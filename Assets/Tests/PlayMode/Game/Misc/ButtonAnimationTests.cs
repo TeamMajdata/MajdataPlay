@@ -12,11 +12,17 @@ using UnityEngine.UI;
 namespace MajdataPlay.Tests.Game.Misc.PlayMode
 {
     /// <summary>
-    /// Covers the press, hold and release animations of <see cref="ButtonAnimation"/> in Play Mode. Input is simulated by
-    /// writing the input manager's per-frame control states, which nothing else updates in the test scene.
+    /// Covers the press, hold, release, extend and retract animations of <see cref="ButtonAnimation"/> in Play Mode. Input
+    /// is simulated by writing the input manager's per-frame control states, which nothing else updates in the test
+    /// scene.
     /// </summary>
     public class ButtonAnimationTests
     {
+        /// <summary>The layer a shown button ends up on.</summary>
+        private static readonly int ShownLayer = LayerMask.NameToLayer("Default");
+        /// <summary>The layer a hidden button ends up on.</summary>
+        private static readonly int HiddenLayer = LayerMask.NameToLayer("Hidden");
+
         /// <summary>The objects created by the test.</summary>
         private TestObjects _objects = null!;
 
@@ -87,6 +93,13 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             PrivateMember.SetField(animation, "_startColor", Color.white);
             PrivateMember.SetField(animation, "_endColor", Color.green);
             return (animation, circle);
+        }
+
+        /// <summary>Slows the animation down so the tests can observe it halfway.</summary>
+        /// <param name="animation">The animation to slow down.</param>
+        private static void UseSlowAnimation(ButtonAnimation animation)
+        {
+            PrivateMember.SetField(animation, "_animationDuration", 0.2f);
         }
 
         /// <summary>Checks that the hold circle is configured as an empty radial fill on start.</summary>
@@ -190,6 +203,152 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             Assert.That(animation.transform.localScale, Is.EqualTo(new Vector3(1.2f, 1.2f, 1.2f)));
         }
 
+        /// <summary>Checks that hiding the button retracts it and hides its layer only after the retract finished.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator SetActiveFalse_RetractsThenHides()
+        {
+            var (animation, _) = CreateButton(0f);
+            UseSlowAnimation(animation);
+            yield return null;
+            var shownLayer = animation.gameObject.layer;
+
+            animation.SetActive(false);
+
+            yield return new WaitForSeconds(0.05f);
+            Assert.That(animation.Active, Is.False);
+            Assert.That(animation.transform.localScale.x, Is.GreaterThan(0f).And.LessThan(1f));
+            Assert.That(animation.gameObject.layer, Is.EqualTo(shownLayer), "a retracting button has to stay rendered");
+
+            yield return new WaitForSeconds(0.4f);
+            Assert.That(animation.transform.localScale.x, Is.EqualTo(0f).Within(1e-3f));
+            Assert.That(animation.gameObject.layer, Is.EqualTo(HiddenLayer));
+        }
+
+        /// <summary>Checks that showing a retracted button extends it back to the released scale.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator SetActiveTrue_ExtendsFromCollapsedScale()
+        {
+            var (animation, _) = CreateButton(0f);
+            UseSlowAnimation(animation);
+            yield return null;
+
+            animation.SetActive(false);
+            yield return new WaitForSeconds(0.4f);
+            Assert.That(animation.gameObject.layer, Is.EqualTo(HiddenLayer));
+
+            animation.SetActive(true);
+
+            yield return new WaitForSeconds(0.05f);
+            Assert.That(animation.Active, Is.True);
+            Assert.That(animation.transform.localScale.x, Is.GreaterThan(0f).And.LessThan(1f));
+            Assert.That(animation.gameObject.layer, Is.EqualTo(ShownLayer));
+
+            yield return new WaitForSeconds(0.4f);
+            Assert.That(animation.transform.localScale.x, Is.EqualTo(1f).Within(1e-3f));
+        }
+
+        /// <summary>Checks that showing again during a retract reverses the animation and keeps the button visible.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator SetActiveTrue_InterruptsRetract()
+        {
+            var (animation, _) = CreateButton(0f);
+            UseSlowAnimation(animation);
+            yield return null;
+
+            animation.SetActive(false);
+            yield return new WaitForSeconds(0.08f);
+            var retractedScale = animation.transform.localScale.x;
+            Assert.That(retractedScale, Is.GreaterThan(0f).And.LessThan(1f));
+
+            animation.SetActive(true);
+
+            yield return new WaitForSeconds(0.05f);
+            Assert.That(
+                animation.transform.localScale.x,
+                Is.GreaterThan(retractedScale),
+                "the extend has to continue from where the retract stopped");
+
+            yield return new WaitForSeconds(0.5f);
+            Assert.That(animation.transform.localScale.x, Is.EqualTo(1f).Within(1e-3f));
+            Assert.That(animation.gameObject.layer, Is.EqualTo(ShownLayer), "an interrupted retract must not hide the button");
+        }
+
+        /// <summary>Checks that hiding again during an extend reverses the animation and hides the button.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator SetActiveFalse_InterruptsExtend()
+        {
+            var (animation, _) = CreateButton(0f);
+            UseSlowAnimation(animation);
+            yield return null;
+
+            animation.SetActive(false);
+            yield return new WaitForSeconds(0.4f);
+
+            animation.SetActive(true);
+            yield return new WaitForSeconds(0.08f);
+            var extendedScale = animation.transform.localScale.x;
+            Assert.That(extendedScale, Is.GreaterThan(0f).And.LessThan(1f));
+
+            animation.SetActive(false);
+
+            yield return new WaitForSeconds(0.05f);
+            Assert.That(animation.transform.localScale.x, Is.LessThan(extendedScale));
+
+            yield return new WaitForSeconds(0.5f);
+            Assert.That(animation.transform.localScale.x, Is.EqualTo(0f).Within(1e-3f));
+            Assert.That(animation.gameObject.layer, Is.EqualTo(HiddenLayer));
+        }
+
+        /// <summary>Checks that a hidden button ignores input and stays retracted.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Hidden_IgnoresInput()
+        {
+            var (animation, _) = CreateButton(0.1f);
+            yield return null;
+
+            animation.SetActive(false);
+            yield return new WaitForSeconds(0.4f);
+
+            SetButton(true, true, false);
+            yield return null;
+            SetButton(true, false, false);
+            yield return new WaitForSeconds(0.1f);
+            SetButton(false, false, true);
+            yield return null;
+            SetButton(false, false, false);
+            yield return new WaitForSeconds(0.1f);
+
+            Assert.That(animation.transform.localScale.x, Is.EqualTo(0f).Within(1e-3f));
+        }
+
+        /// <summary>Checks that activating the GameObject extends a retracted button again.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator OnEnable_ExtendsRetractedButton()
+        {
+            var (animation, _) = CreateButton(0f);
+            UseSlowAnimation(animation);
+            yield return null;
+
+            animation.SetActive(false);
+            yield return new WaitForSeconds(0.4f);
+
+            animation.gameObject.SetActive(false);
+            animation.gameObject.SetActive(true);
+
+            yield return new WaitForSeconds(0.05f);
+            Assert.That(animation.Active, Is.True);
+            Assert.That(animation.transform.localScale.x, Is.GreaterThan(0f).And.LessThan(1f));
+
+            yield return new WaitForSeconds(0.4f);
+            Assert.That(animation.transform.localScale.x, Is.EqualTo(1f).Within(1e-3f));
+        }
+
 #if UNITY_EDITOR
         /// <summary>Checks the editor preview of the click animation and its cancellation.</summary>
         /// <returns>The test coroutine.</returns>
@@ -207,6 +366,29 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             animation.StopAnimationPreview(new Vector3(2f, 2f, 2f));
             yield return new WaitForSeconds(0.1f);
             Assert.That(animation.transform.localScale, Is.EqualTo(new Vector3(2f, 2f, 2f)));
+        }
+
+        /// <summary>Checks that the extend and retract previews move the scale without changing the shown state.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Preview_ExtendAndRetractKeepShownState()
+        {
+            var (animation, _) = CreateButton(0f);
+            UseSlowAnimation(animation);
+            yield return null;
+            var shownLayer = animation.gameObject.layer;
+
+            animation.PlayRetractAnimationPreview();
+            yield return new WaitForSeconds(0.5f);
+            Assert.That(animation.transform.localScale.x, Is.EqualTo(0f).Within(1e-3f));
+            Assert.That(animation.Active, Is.True);
+            Assert.That(animation.gameObject.layer, Is.EqualTo(shownLayer));
+
+            animation.PlayExtendAnimationPreview();
+            yield return new WaitForSeconds(0.5f);
+            Assert.That(animation.transform.localScale.x, Is.EqualTo(1f).Within(1e-3f));
+            Assert.That(animation.Active, Is.True);
+            Assert.That(animation.gameObject.layer, Is.EqualTo(shownLayer));
         }
 #endif
     }
