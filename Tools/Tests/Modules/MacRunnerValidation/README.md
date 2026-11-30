@@ -37,3 +37,8 @@ This suite does not validate Unity entitlements, network activation, project
 import, IL2CPP output, Xcode signing, or Android/iOS/macOS Player behavior. Run a
 manual `Build Project` workflow twice to validate those build layers and compare
 incremental build timings; manual dispatch does not publish releases or stores.
+
+For TestFlight publishing, run `ruby Tools/Tests/Modules/MacRunnerValidation/test_testflight.rb`
+and `python3 -B -m unittest discover -s Tools/Tests/Modules/MacRunnerValidation`.
+These exercise the seven-day boundary, legacy compliance repair, commit notes, and signed
+IPA metadata checks with local fixtures. They do not change App Store Connect.

@@ -1,4 +1,5 @@
 require "minitest/autorun"
+require "yaml"
 require_relative "../../../CI/fastlane/testflight_release"
 
 class TestFlightReleaseTest < Minitest::Test
@@ -71,6 +72,22 @@ class TestFlightReleaseTest < Minitest::Test
     end
     assert_includes error.message, "Apple rejected the request"
     assert old.expired
+  end
+
+  def test_publication_is_independent_and_only_maintains_after_transfer
+    workflow = YAML.safe_load(File.read(File.expand_path("../../../../.github/workflows/main.yml", __dir__)), aliases: true)
+    jobs = workflow.fetch("jobs")
+    job = jobs.fetch("publish-testflight")
+    refute_includes jobs.fetch("publish-nightly").fetch("needs"), "publish-testflight"
+    assert_equal "build-apple", job.fetch("needs")
+    assert_includes job.fetch("if"), "github.event_name == 'push'"
+    assert_includes job.fetch("if"), "!startsWith(github.ref, 'refs/tags/')"
+    transfer, maintenance, distribution = job.fetch("steps").last(3)
+    assert_equal "transfer", transfer.fetch("id")
+    refute transfer["continue-on-error"]
+    assert_includes maintenance.fetch("run"), "fastlane ios maintain"
+    assert_nil maintenance["if"]  # Default success() skips expiry when an upload fails.
+    assert_includes distribution.fetch("if"), "steps.transfer.outcome == 'success'"
   end
 
   def test_testing_notes

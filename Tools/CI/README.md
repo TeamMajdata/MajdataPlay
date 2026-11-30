@@ -150,9 +150,15 @@ Info.plist. Reassess it when the app's cryptography changes, including bundled l
 CI reads the signed IPA's plist and checks the bundle ID, version, build number and
 boolean declaration before storing the artifact.
 
-Testing notes show the commit message, seven-character
+Branch pushes publish the verified IPA in a separate TestFlight job. Nightly artifacts
+can publish independently. Retrying the TestFlight job resumes an existing build of the
+same iOS version and build number. Testing notes show the commit message, seven-character
 SHA, build number and time (UTC+8). For GitHub merge commits the PR title leads the notes.
 
 After each upload, even if external distribution fails, CI expires active MajdataPlay
 iOS builds uploaded strictly more than 168 hours ago across all versions. The same
 pass fills missing declarations for recent builds of the marketing version being published.
+
+Both iOS jobs use the pinned Fastlane and transitive versions in `Tools/CI/Gemfile.lock`.
+The runner reuses installed gems outside the Unity checkout. Android keeps its separate
+Fastlane version.
