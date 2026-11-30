@@ -21,6 +21,28 @@ namespace MajdataPlay.Utils
         /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
         public static float[] FromDecodeChannel(int channel, int sampleRate, CancellationToken token = default)
         {
+            return FromDecodeChannel(channel, sampleRate, 1, token);
+        }
+
+        /// <summary>
+        /// Decodes a channel that nothing else is playing to interleaved samples. The channel's decode position is
+        /// saved and restored around the read, so the caller's own cursor is left where it was.
+        /// </summary>
+        /// <param name="channel">A decode channel, not a mixer source.</param>
+        /// <param name="sampleRate">The sample rate of the returned samples.</param>
+        /// <param name="channels">The channel count of the returned samples.</param>
+        /// <param name="token">Cancels the decode between blocks.</param>
+        /// <returns>The interleaved samples.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="channels"/> is not positive.</exception>
+        /// <exception cref="InvalidOperationException">BASS could not seek, mix or read the channel.</exception>
+        /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
+        public static float[] FromDecodeChannel(int channel, int sampleRate, int channels, CancellationToken token = default)
+        {
+            if (channels <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(channels), channels, "The channel count must be positive.");
+            }
+
             var savedPosition = Bass.ChannelGetPosition(channel, PositionFlags.Decode | PositionFlags.Bytes);
             var mixer = 0;
             try
@@ -32,13 +54,13 @@ namespace MajdataPlay.Utils
 
                 var bytes = Bass.ChannelGetLength(channel, PositionFlags.Decode);
                 var seconds = Bass.ChannelBytes2Seconds(channel, bytes);
-                mixer = BassMix.CreateMixerStream(sampleRate, 1, BassFlags.Float | BassFlags.Decode);
+                mixer = BassMix.CreateMixerStream(sampleRate, channels, BassFlags.Float | BassFlags.Decode);
                 if (mixer == 0 || !BassMix.MixerAddChannel(mixer, channel, BassFlags.Default))
                 {
                     throw new InvalidOperationException($"Cannot mix the decode channel: {Bass.LastError}");
                 }
 
-                return Read(mixer, sampleRate, seconds, token);
+                return Read(mixer, sampleRate, channels, seconds, token);
             }
             finally
             {
@@ -62,12 +84,26 @@ namespace MajdataPlay.Utils
         /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
         public static float[] FromMemory(byte[] data, int sampleRate, CancellationToken token = default)
         {
+            return FromMemory(data, sampleRate, 1, token);
+        }
+
+        /// <summary>Decodes an encoded file that is already in memory to interleaved samples.</summary>
+        /// <param name="data">The encoded file; it must stay pinned for the duration of the call.</param>
+        /// <param name="sampleRate">The sample rate of the returned samples.</param>
+        /// <param name="channels">The channel count of the returned samples.</param>
+        /// <param name="token">Cancels the decode between blocks.</param>
+        /// <returns>The interleaved samples.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="channels"/> is not positive.</exception>
+        /// <exception cref="InvalidOperationException">BASS could not open or mix the track.</exception>
+        /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
+        public static float[] FromMemory(byte[] data, int sampleRate, int channels, CancellationToken token = default)
+        {
             // Pin here rather than letting BASS hold a reference to a managed array: the pin then lives
             // exactly as long as the decode stream, which this method frees before returning.
             var handle = GCHandle.Alloc(data, GCHandleType.Pinned);
             try
             {
-                return FromPinned(handle.AddrOfPinnedObject(), data.LongLength, sampleRate, token);
+                return FromPinned(handle.AddrOfPinnedObject(), data.LongLength, sampleRate, channels, token);
             }
             finally
             {
@@ -87,18 +123,41 @@ namespace MajdataPlay.Utils
         /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
         public static float[] FromPinned(IntPtr data, long length, int sampleRate, CancellationToken token = default)
         {
+            return FromPinned(data, length, sampleRate, 1, token);
+        }
+
+        /// <summary>
+        /// Decodes an encoded file at an address the caller keeps pinned for the duration of the call to interleaved
+        /// samples.
+        /// </summary>
+        /// <param name="data">The address of the encoded file.</param>
+        /// <param name="length">The length of the encoded file in bytes.</param>
+        /// <param name="sampleRate">The sample rate of the returned samples.</param>
+        /// <param name="channels">The channel count of the returned samples.</param>
+        /// <param name="token">Cancels the decode between blocks.</param>
+        /// <returns>The interleaved samples.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="channels"/> is not positive.</exception>
+        /// <exception cref="InvalidOperationException">BASS could not open or mix the track.</exception>
+        /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
+        public static float[] FromPinned(IntPtr data, long length, int sampleRate, int channels, CancellationToken token = default)
+        {
+            if (channels <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(channels), channels, "The channel count must be positive.");
+            }
+
             var decode = BassHelper.CreateStream(data, 0, length, BassFlags.Decode | BassFlags.Prescan);
             var mixer = 0;
             try
             {
                 var seconds = Bass.ChannelBytes2Seconds(decode, Bass.ChannelGetLength(decode));
-                mixer = BassMix.CreateMixerStream(sampleRate, 1, BassFlags.Float | BassFlags.Decode);
+                mixer = BassMix.CreateMixerStream(sampleRate, channels, BassFlags.Float | BassFlags.Decode);
                 if (mixer == 0 || !BassMix.MixerAddChannel(mixer, decode, BassFlags.Default))
                 {
                     throw new InvalidOperationException($"Cannot mix the track: {Bass.LastError}");
                 }
 
-                return Read(mixer, sampleRate, seconds, token);
+                return Read(mixer, sampleRate, channels, seconds, token);
             }
             finally
             {
@@ -112,11 +171,11 @@ namespace MajdataPlay.Utils
             }
         }
 
-        private static float[] Read(int mixer, int sampleRate, double seconds, CancellationToken token)
+        private static float[] Read(int mixer, int sampleRate, int channels, double seconds, CancellationToken token)
         {
-            var capacity = (int)Math.Ceiling(seconds * sampleRate) + sampleRate;
+            var capacity = (int)Math.Ceiling(seconds * sampleRate) * channels + (sampleRate * channels);
             var pcm = new float[capacity];
-            var chunk = new float[sampleRate];
+            var chunk = new float[sampleRate * channels];
             var written = 0;
             while (true)
             {
@@ -130,7 +189,7 @@ namespace MajdataPlay.Utils
                 var count = bytes / sizeof(float);
                 if (written + count > pcm.Length)
                 {
-                    Array.Resize(ref pcm, written + count + sampleRate);
+                    Array.Resize(ref pcm, written + count + (sampleRate * channels));
                 }
 
                 Array.Copy(chunk, 0, pcm, written, count);

@@ -199,6 +199,8 @@
     "MAJSETTING_PROPERTY_Language": "言語 / Language",
     "MAJSETTING_PROPERTY_Language_DESC": "You can change the language. / 言語を変更できます。",
     "MAJSETTING_PROPERTY_Language_OPTION_Unavailable": "利用不可",
+    "MAJSETTING_PROPERTY_LegacyAnswerSound": "旧方式の正解音",
+    "MAJSETTING_PROPERTY_LegacyAnswerSound_DESC": "サンプル同期の正解音トラックを使わず、フレームごとの再生に切り替えます。変更後は譜面を再読み込みしてください。",
     "MAJSETTING_PROPERTY_LeadInTime": "待機時間",
     "MAJSETTING_PROPERTY_LeadInTime_DESC": "ゲーム画面に入ってから、ゲームが正式に開始するまでの待機時間",
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_1": "1秒",

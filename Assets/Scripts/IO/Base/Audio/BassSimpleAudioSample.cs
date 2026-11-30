@@ -114,6 +114,25 @@ namespace MajdataPlay.IO
                 return Bass.ChannelIsActive(_stream) == PlaybackState.Playing;
             }
         }
+
+        /// <inheritdoc/>
+        public override bool SupportsSpeedChange => _isSpeedChangeSupported;
+
+        /// <inheritdoc/>
+        public override AudioTrackFormat SourceFormat
+        {
+            get
+            {
+                ThrowIfDisposed();
+                var handle = _decode > 0 ? _decode : _stream;
+                if (!Bass.ChannelGetInfo(handle, out var info))
+                {
+                    return default;
+                }
+
+                return new AudioTrackFormat(info.Frequency, info.Channels);
+            }
+        }
         readonly GCHandle _dataHandle;
         BassSimpleAudioSample(int stream, double gain, GCHandle dataHandle, bool speedChange = false)
         {
@@ -205,11 +224,50 @@ namespace MajdataPlay.IO
             throw new NotSupportedException("The track is not held in memory.");
         }
 
+        /// <inheritdoc />
+        public ValueTask<float[]> DecodeInterleavedAsync(int sampleRate, int channels, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            if (channels <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(channels), channels, "The channel count must be positive.");
+            }
+
+            var decode = _decode;
+            if (decode > 0)
+            {
+                return new ValueTask<float[]>(Task.Run(() => BassTrackPcm.FromDecodeChannel(decode, sampleRate, channels, token), token));
+            }
+            if (_dataHandle.IsAllocated && _dataHandle.Target is byte[] data)
+            {
+                return new ValueTask<float[]>(Task.Run(() => BassTrackPcm.FromMemory(data, sampleRate, channels, token), token));
+            }
+            throw new NotSupportedException("The track is not held in memory.");
+        }
+
         public override ValueTask DisposeAsync()
         {
             Dispose();
 
             return new ValueTask(Task.CompletedTask);
+        }
+
+        /// <summary>Creates a sample that owns an already created playback stream and its decode source.</summary>
+        /// <param name="decode">The decode channel the playback stream reads; the sample frees it when disposed.</param>
+        /// <param name="stream">The playback channel.</param>
+        /// <param name="speedChange">Whether the playback channel was created by the tempo add-on.</param>
+        /// <returns>The sample.</returns>
+        /// <exception cref="ArgumentException"><paramref name="stream"/> is zero.</exception>
+        internal static BassSimpleAudioSample CreateFromStream(int decode, int stream, bool speedChange)
+        {
+            var sample = new BassSimpleAudioSample(stream, 1, default, speedChange)
+            {
+                CanSeek = true,
+            };
+            sample.Volume = 1;
+            sample._decode = decode == stream ? -1 : decode;
+
+            return sample;
         }
 
         static BassSimpleAudioSample Create(byte[] data, bool normalize, bool speedChange)

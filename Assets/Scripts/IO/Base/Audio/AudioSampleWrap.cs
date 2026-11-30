@@ -23,6 +23,12 @@ namespace MajdataPlay.IO
         public abstract bool IsLoop { get; set; }
         public bool CanSeek { get; protected init; }
 
+        /// <summary>Gets the PCM format the sample decodes to, or an invalid format when the backend cannot report it.</summary>
+        public virtual AudioTrackFormat SourceFormat => default;
+
+        /// <summary>Gets a value indicating whether the backend can change the playback speed without changing pitch.</summary>
+        public virtual bool SupportsSpeedChange => false;
+
         protected bool _isDisposed = false;
 
         public abstract void Play();

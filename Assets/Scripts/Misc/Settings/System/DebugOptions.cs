@@ -9,6 +9,9 @@ namespace MajdataPlay.Settings
         [OptionEnumerator(typeof(GameOffsetEnumerator))]
         public float DisplayOffset { get; set; } = SettingDefaults.Debug.DisplayOffset;
 
+        /// <summary>Gets or sets a value indicating whether the answer sounds use the frame-driven path instead of the sample-aligned track.</summary>
+        public bool LegacyAnswerSound { get; set; } = SettingDefaults.Debug.LegacyAnswerSound;
+
         [HideInSettingUI]
         [JsonIgnoreOnPlatform(SettingPlatform.Mobile)]
         public int MaxQueuedFrames { get; set; } = SettingDefaults.Debug.MaxQueuedFrames;

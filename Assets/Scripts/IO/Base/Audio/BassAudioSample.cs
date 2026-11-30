@@ -128,6 +128,24 @@ namespace MajdataPlay.IO
             }
         }
 
+        /// <inheritdoc/>
+        public override bool SupportsSpeedChange => _isSpeedChangeSupported;
+
+        /// <inheritdoc/>
+        public override AudioTrackFormat SourceFormat
+        {
+            get
+            {
+                ThrowIfDisposed();
+                if (!Bass.ChannelGetInfo(_decode, out var info))
+                {
+                    return default;
+                }
+
+                return new AudioTrackFormat(info.Frequency, info.Channels);
+            }
+        }
+
         private int _decode = -1;
         private double _length = 0;
         private int _resampler = -1;
@@ -243,11 +261,51 @@ namespace MajdataPlay.IO
             throw new NotSupportedException("The track is not held in memory.");
         }
 
+        /// <inheritdoc />
+        /// <remarks>
+        /// This backend's decode channel is a source of the playback mixer, so it is never rewound:
+        /// the encoded track that the sample already holds is decoded into a throwaway stream instead.
+        /// </remarks>
+        public ValueTask<float[]> DecodeInterleavedAsync(int sampleRate, int channels, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            if (channels <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(channels), channels, "The channel count must be positive.");
+            }
+
+            if (_dataHandle.IsAllocated && _dataHandle.Target is byte[] data)
+            {
+                // The pin belongs to this sample, so it stays valid while the decode stream reads it.
+                var addr = _dataHandle.AddrOfPinnedObject();
+                var length = data.LongLength;
+                return new ValueTask<float[]>(
+                    Task.Run(() => BassTrackPcm.FromPinned(addr, length, sampleRate, channels, token), token));
+            }
+            throw new NotSupportedException("The track is not held in memory.");
+        }
+
         public override ValueTask DisposeAsync()
         {
             Dispose();
 
             return new ValueTask(Task.CompletedTask);
+        }
+        /// <summary>Creates a sample that owns an already created decode channel.</summary>
+        /// <param name="decode">The decode channel; the sample frees it when it is disposed.</param>
+        /// <param name="globalMixer">The mixer the sample is played through.</param>
+        /// <param name="speedChange">Whether the channel was created by the tempo add-on.</param>
+        /// <returns>The sample.</returns>
+        /// <exception cref="ArgumentException"><paramref name="decode"/> or <paramref name="globalMixer"/> is zero.</exception>
+        internal static BassAudioSample CreateFromStream(int decode, int globalMixer, bool speedChange)
+        {
+            var sample = new BassAudioSample(decode, globalMixer, 1, default, speedChange)
+            {
+                CanSeek = true,
+            };
+            sample.Volume = 1;
+
+            return sample;
         }
         static BassAudioSample Create(byte[] data, int globalMixer, bool normalize, bool speedChange)
         {

@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game;
@@ -318,6 +320,127 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(_rig.SoundRequests[GameplayRig.SfxAnswerClock], Is.False);
         });
 
+        /// <summary>Checks that the sample-aligned track receives the note answers and only the clocks stay on the frame loop.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator GenerateAnswerSfx_UsesAnswerTrackForNoteAnswers() => UniTask.ToCoroutine(async () =>
+        {
+            var audio = _rig.NoteAudio;
+            var music = new FakeAudioSample("track.mp3", 1f);
+            var track = new FakeAudioSample("answer-track", 1f);
+            AnswerSoundEvent[]? received = null;
+            var receivedFormat = default(AudioTrackFormat);
+            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange) =>
+            {
+                received = events.ToArray();
+                receivedFormat = format;
+                return Task.FromResult<AudioSampleWrap?>(track);
+            };
+
+            await audio.GenerateAnswerSFX(Chart(Point(5.0, Note(SimaiNoteType.Tap))), music, 1f, 1f, false, 1);
+
+            Assert.That(audio.AnswerTrack, Is.SameAs(track));
+            Assert.That(receivedFormat.SampleRate, Is.EqualTo(48000));
+            Assert.That(received!.Select(x => x.Time).ToArray(), Is.EqualTo(new[] { 5.0 }));
+            Assert.That(received[0].Kind, Is.EqualTo(AnswerSoundKind.Normal));
+            Assert.That(ScheduleLength(audio), Is.EqualTo(1), "Only the clock stays on the frame loop");
+
+            audio.PlayAnswerTrack();
+            audio.PauseAnswerTrack();
+            audio.SeekAnswerTrack(10.0, 2f);
+            audio.StopAnswerTrack();
+
+            Assert.That(track.PlayCount, Is.EqualTo(1));
+            Assert.That(track.PauseCount, Is.EqualTo(1));
+            Assert.That(track.CurrentSec, Is.EqualTo(5.0).Within(1e-6));
+            Assert.That(track.StopCount, Is.EqualTo(1));
+        });
+
+        /// <summary>Checks that hold tails answer and that mines use their own sound.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator GenerateAnswerSfx_TrackKeepsHoldTailsAndMines() => UniTask.ToCoroutine(async () =>
+        {
+            var audio = _rig.NoteAudio;
+            var music = new FakeAudioSample("track.mp3", 1f);
+            AnswerSoundEvent[]? received = null;
+            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange) =>
+            {
+                received = events.ToArray();
+                return Task.FromResult<AudioSampleWrap?>(new FakeAudioSample("answer-track", 1f));
+            };
+
+            await audio.GenerateAnswerSFX(
+                Chart(Point(1.0, Note(SimaiNoteType.Hold, holdTime: 0.5)), Point(2.0, Note(SimaiNoteType.Tap, isMine: true))),
+                music,
+                1f,
+                1f,
+                true);
+
+            Assert.That(received!.Select(x => x.Time).ToArray(), Is.EqualTo(new[] { 1.0, 1.5, 2.0 }));
+            Assert.That(received.Select(x => x.Kind).ToArray(),
+                Is.EqualTo(new[] { AnswerSoundKind.Normal, AnswerSoundKind.Normal, AnswerSoundKind.Mine }));
+        });
+
+        /// <summary>Checks that a track that cannot be created falls back to the frame-driven answers.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator GenerateAnswerSfx_FallsBackWhenTrackFails() => UniTask.ToCoroutine(async () =>
+        {
+            var audio = _rig.NoteAudio;
+            var music = new FakeAudioSample("track.mp3", 1f);
+            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange) =>
+                Task.FromResult<AudioSampleWrap?>(null);
+
+            await audio.GenerateAnswerSFX(Chart(Point(1.0, Note(SimaiNoteType.Tap))), music, 1f, 1f, true);
+
+            Assert.That(audio.AnswerTrack, Is.Null);
+            Assert.That(ScheduleLength(audio), Is.EqualTo(1));
+        });
+
+        /// <summary>Checks that the debug switch keeps the frame-driven path without creating a track.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator GenerateAnswerSfx_LegacySwitchSkipsTrack() => UniTask.ToCoroutine(async () =>
+        {
+            var audio = _rig.NoteAudio;
+            var music = new FakeAudioSample("track.mp3", 1f);
+            var called = false;
+            _rig.SystemSettings.Debug.LegacyAnswerSound = true;
+            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange) =>
+            {
+                called = true;
+                return Task.FromResult<AudioSampleWrap?>(new FakeAudioSample("answer-track", 1f));
+            };
+
+            await audio.GenerateAnswerSFX(Chart(Point(1.0, Note(SimaiNoteType.Tap))), music, 1f, 1f, true);
+
+            Assert.That(called, Is.False);
+            Assert.That(audio.AnswerTrack, Is.Null);
+            Assert.That(ScheduleLength(audio), Is.EqualTo(1));
+        });
+
+        /// <summary>Checks that a playback speed modifier keeps the frame-driven path because the tempo stream shifts transients.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator GenerateAnswerSfx_SpeedModifierKeepsFrameAnswers() => UniTask.ToCoroutine(async () =>
+        {
+            var audio = _rig.NoteAudio;
+            var music = new FakeAudioSample("track.mp3", 1f);
+            var called = false;
+            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange) =>
+            {
+                called = true;
+                return Task.FromResult<AudioSampleWrap?>(new FakeAudioSample("answer-track", 1f));
+            };
+
+            await audio.GenerateAnswerSFX(Chart(Point(1.0, Note(SimaiNoteType.Tap))), music, 1.5f, 1f, true);
+
+            Assert.That(called, Is.False);
+            Assert.That(audio.AnswerTrack, Is.Null);
+            Assert.That(ScheduleLength(audio), Is.EqualTo(1));
+        });
+
         /// <summary>Checks that destroying the manager frees its singleton.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -327,6 +450,15 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
 
             Assert.That(Majdata<NoteAudioManager>.IsNull, Is.True);
+        }
+
+        /// <summary>Gets the number of points the frame-driven loop still holds.</summary>
+        /// <param name="audio">The audio manager.</param>
+        /// <returns>The point count.</returns>
+        private static int ScheduleLength(NoteAudioManager audio)
+        {
+            var schedule = PrivateMember.GetField<object>(audio, "_answerTimingPoints");
+            return (int)schedule.GetType().GetProperty("Length")!.GetValue(schedule)!;
         }
 
         /// <summary>Runs the answer schedule for one frame at a chart time.</summary>

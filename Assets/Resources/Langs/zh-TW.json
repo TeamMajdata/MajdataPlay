@@ -199,6 +199,8 @@
     "MAJSETTING_PROPERTY_Language": "語言",
     "MAJSETTING_PROPERTY_Language_DESC": "言語/LANGUAGE",
     "MAJSETTING_PROPERTY_Language_OPTION_Unavailable": "不可用",
+    "MAJSETTING_PROPERTY_LegacyAnswerSound": "舊版正解音",
+    "MAJSETTING_PROPERTY_LegacyAnswerSound_DESC": "改用逐幀觸發的正解音，而不是按取樣對齊的正解音軌。切換後需要重新進入譜面。",
     "MAJSETTING_PROPERTY_LeadInTime": "等待時間",
     "MAJSETTING_PROPERTY_LeadInTime_DESC": "進入遊戲畫面後，正式開始遊戲之前的等待時間",
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_1": "1秒",

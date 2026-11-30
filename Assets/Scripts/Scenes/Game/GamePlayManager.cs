@@ -780,7 +780,7 @@ namespace MajdataPlay.Scenes.Game
             {
                 countnum = 4;
             }
-            _generateAnswerSFXTask = _noteAudioManager.GenerateAnswerSFX(_chart, IsPracticeMode, countnum);
+            _generateAnswerSFXTask = _noteAudioManager.GenerateAnswerSFX(_chart, _audioSample, PlaybackSpeed, 1f, IsPracticeMode, countnum);
         }
 
         /// <summary>
@@ -1012,9 +1012,11 @@ namespace MajdataPlay.Scenes.Game
                 MajDebug.LogDebug("Video wait loop exited");
             });
             _bgManager.SetBrightness(1 - _userSettings.Game.BackgroundDim);
-            _audioSample.Play();
             _audioSample.Volume = 0;
             _audioSample.CurrentSec = startSec;
+            _noteAudioManager.SeekAnswerTrack(startSec, PlaybackSpeed);
+            _audioSample.Play();
+            _noteAudioManager.PlayAnswerTrack();
 
             _audioStartTime = _timer.ElapsedSecondsAsFloat - _audioTrackStartAt;
             MajDebug.LogInfo($"Chart playback speed: {PlaybackSpeed}x");
@@ -1457,6 +1459,7 @@ namespace MajdataPlay.Scenes.Game
             }
             _audioSample.Volume = 0;
             _audioSample.Pause();
+            _noteAudioManager.PauseAnswerTrack();
 
             await UniTask.Delay(200);
             if (_gameInfo.NextRound())
@@ -1499,6 +1502,7 @@ namespace MajdataPlay.Scenes.Game
             CalculateScore(playEffect: false);
             _cts.Cancel();
             _audioSample?.Stop();
+            _noteAudioManager.StopAnswerTrack();
             PlayGameOverEffect();
             EndGame(5000, targetScene: "TotalResult").Forget();
         }
@@ -1648,6 +1652,7 @@ namespace MajdataPlay.Scenes.Game
         #region Clean Up
         private void DisposeAudioTrack()
         {
+            _noteAudioManager?.StopAnswerTrack();
             if (_audioSample is not null)
             {
                 _audioSample.Stop();

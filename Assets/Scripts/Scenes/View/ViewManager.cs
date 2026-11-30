@@ -215,15 +215,19 @@ namespace MajdataPlay.Scenes.View
                 while (_state is ViewStatus.Busy)
                     await UniTask.Yield();
                 _state = ViewStatus.Busy;
-                _playbackSpeed = speed;
+                var viewSpeed = speed > 0f ? speed : 1f;
+                _playbackSpeed = viewSpeed;
                 await UniTask.SwitchToMainThread();
                 await UniTask.Yield();
+                await _noteAudioManager.GenerateAnswerSFX(_chart!, _audioSample!, viewSpeed, 1f / viewSpeed, false, 0);
                 _timerStartAt = _timer.UnscaledElapsedSecondsAsFloat - (float)_audioSample!.CurrentSec;
                 _state = ViewStatus.Playing;
                 _audioTimeNoOffset = (float)_audioSample!.CurrentSec;
-                _audioSample.Speed = speed;
-                _audioSample!.Play();
-                _bgManager.PlayVideo(_audioTimeNoOffset, speed);
+                _audioSample!.Speed = viewSpeed;
+                _noteAudioManager.SeekAnswerTrack(_audioSample.CurrentSec, viewSpeed);
+                _audioSample.Play();
+                _noteAudioManager.PlayAnswerTrack();
+                _bgManager.PlayVideo(_audioTimeNoOffset, viewSpeed);
                 await UniTask.SwitchToThreadPool();
                 return true;
             }
@@ -250,6 +254,7 @@ namespace MajdataPlay.Scenes.View
                 _state = ViewStatus.Busy;
                 await UniTask.Yield();
                 _audioSample!.Pause();
+                _noteAudioManager.PauseAnswerTrack();
                 _bgManager.PauseVideo();
                 _thisFrameSec = (float)_audioSample.CurrentSec;
                 _state = ViewStatus.Paused;
@@ -279,6 +284,7 @@ namespace MajdataPlay.Scenes.View
                 _state = ViewStatus.Busy;
                 await UniTask.Yield();
                 _audioSample!.Stop();
+                _noteAudioManager.StopAnswerTrack();
                 _thisFrameSec = 0;
                 ClearAll();
                 _bgManager.StopVideo();
@@ -429,7 +435,6 @@ namespace MajdataPlay.Scenes.View
                     await _bgManager.SetMovieAsync(_videoPath, _bgCover);
                 }
                 _audioSample!.CurrentSec = startAt;
-                await _noteAudioManager.GenerateAnswerSFX(_chart, false, 0);
                 await UniTask.SwitchToThreadPool();
                 _state = ViewStatus.Ready;
             }
