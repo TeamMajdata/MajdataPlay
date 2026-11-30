@@ -28,6 +28,26 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
 
         Memory<AnswerSoundPoint> _answerTimingPoints = Memory<AnswerSoundPoint>.Empty;
         PooledArray<AnswerSoundPoint> _rentedArrayForAnswerSoundPoints = default;
+        AudioSampleWrap? _answerTrack;
+
+        /// <summary>Creates the sample that plays the answer track; tests replace it to avoid the audio backend.</summary>
+        /// <param name="events">The answer onsets in output seconds.</param>
+        /// <param name="format">The source format of the music sample.</param>
+        /// <param name="durationSec">The length of the track in output seconds.</param>
+        /// <param name="volume">The answer volume.</param>
+        /// <param name="speedChange">Whether the music sample uses a tempo stream the track has to mirror.</param>
+        /// <returns>The track sample, or null when no track can be created.</returns>
+        internal delegate Task<AudioSampleWrap?> AnswerTrackFactoryDelegate(ReadOnlyMemory<AnswerSoundEvent> events,
+                                                                           AudioTrackFormat format,
+                                                                           double durationSec,
+                                                                           float volume,
+                                                                           bool speedChange);
+
+        /// <summary>Gets or sets the factory used to create the answer track.</summary>
+        internal AnswerTrackFactoryDelegate? AnswerTrackFactory { get; set; }
+
+        /// <summary>Gets the answer track sample, or null when the frame-driven path plays the answers.</summary>
+        internal AudioSampleWrap? AnswerTrack => _answerTrack;
 
         readonly static bool[] _noteSFXPlaybackRequests = new bool[16];
         readonly static AudioSampleWrap[] _noteSFXs = new AudioSampleWrap[16];
@@ -106,6 +126,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         void OnDestroy()
         {
             Majdata<NoteAudioManager>.Free();
+            DisposeAnswerTrack();
             foreach (var sfx in _noteSFXs)
             {
                 sfx.Stop();
@@ -389,7 +410,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                     break;
             }
         }
-        internal async Task GenerateAnswerSFX(SimaiChart chart, bool isPracticeMode, int clockCount = 4)
+        /// <summary>Builds the frame-driven answer schedule of a chart.</summary>
+        /// <param name="chart">The chart whose notes answer.</param>
+        /// <param name="isPracticeMode">Whether the clock sounds are omitted.</param>
+        /// <param name="clockCount">The number of clock sounds to schedule.</param>
+        /// <returns>The completed build.</returns>
+        internal async Task GenerateLegacyAnswerSchedule(SimaiChart chart, bool isPracticeMode, int clockCount = 4)
         {
             await Task.Run(() =>
             {
@@ -534,18 +560,295 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                     answerTimingPoints.AddRange(timingBuffer);
                 }
 
+                _rentedArrayForAnswerSoundPoints.Dispose();
                 _rentedArrayForAnswerSoundPoints = Pool<AnswerSoundPoint>.Rent(answerTimingPoints.Count, true);
                 foreach(var (i, tp) in answerTimingPoints.OrderBy(o => o.Timing).WithIndex())
                 {
                     _rentedArrayForAnswerSoundPoints[i] = tp;
                 }
-                print("TimingPoint Count " + answerTimingPoints.Count);
                 _answerTimingPoints = _rentedArrayForAnswerSoundPoints.AsMemory(0, answerTimingPoints.Count);
-                FirstClockTiming = _answerTimingPoints.Span[0].Timing;
+                FirstClockTiming = _answerTimingPoints.Length > 0 ? _answerTimingPoints.Span[0].Timing : 0f;
             });
         }
+        /// <summary>Builds the answer schedule and, when the backend supports it, the sample that plays it.</summary>
+        /// <param name="chart">The chart whose notes answer.</param>
+        /// <param name="music">The music sample the answers follow; null keeps the frame-driven fallback.</param>
+        /// <param name="playbackSpeed">The chart playback speed, which maps music source seconds to output seconds.</param>
+        /// <param name="chartToOutputScale">The factor from chart time to output time.</param>
+        /// <param name="isPracticeMode">Whether the clock sounds are omitted.</param>
+        /// <param name="clockCount">The number of clock sounds to schedule.</param>
+        internal async Task GenerateAnswerSFX(SimaiChart chart,
+                                              AudioSampleWrap? music,
+                                              float playbackSpeed,
+                                              float chartToOutputScale,
+                                              bool isPracticeMode,
+                                              int clockCount = 4)
+        {
+            await GenerateLegacyAnswerSchedule(chart, isPracticeMode, clockCount);
+            DisposeAnswerTrack();
+
+            if (ShouldUseLegacyAnswerPath(music))
+            {
+                return;
+            }
+
+            if (!IsOne(playbackSpeed))
+            {
+                // A tempo stream with a different tempo shifts its transients by a playback-speed dependent amount, so the
+                // sample-aligned track is only used at the unmodified speed.
+                MajDebug.LogDebug($"[AnswerTrack] Playback speed {playbackSpeed} keeps the frame-driven answers");
+                return;
+            }
+
+            var points = ToOutputTime(_answerTimingPoints.Span.ToArray(), chartToOutputScale);
+            var hasPreludeAnswer = false;
+            for (var i = 0; i < points.Length; i++)
+            {
+                if (!points[i].IsClock && points[i].Timing < 0f)
+                {
+                    hasPreludeAnswer = true;
+                    break;
+                }
+            }
+
+            if (hasPreludeAnswer)
+            {
+                MajDebug.LogDebug("[AnswerTrack] The chart answers before the music starts, using the frame-driven answers");
+                AssignAnswerPoints(points);
+                return;
+            }
+
+            var events = BuildAnswerEvents(points);
+            AssignClockPoints(points);
+
+            if (events.Length == 0)
+            {
+                DisposeAnswerTrack();
+                return;
+            }
+
+            var volume = MajEnv.UserSettings.Volume.Answer;
+            if (volume <= 0f)
+            {
+                // The answer group is muted, so the frame-driven schedule only has to stay silent.
+                DisposeAnswerTrack();
+                return;
+            }
+
+            var format = music!.SourceFormat;
+            var speed = playbackSpeed > 0f ? playbackSpeed : 1f;
+            var duration = music.Length.TotalSeconds / speed;
+
+            AudioSampleWrap? track = null;
+            try
+            {
+                var factory = AnswerTrackFactory;
+                track = factory is not null
+                    ? await factory(events, format, duration, volume, music.SupportsSpeedChange)
+                    : await _audioManager.CreateAnswerTrackAsync(events, format, duration, volume, music.SupportsSpeedChange);
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogException(e);
+            }
+
+            if (track is null)
+            {
+                MajDebug.LogWarning("[AnswerTrack] Falling back to the frame-driven answer path");
+                AssignAnswerPoints(points);
+                return;
+            }
+
+            DisposeAnswerTrack();
+            _answerTrack = track;
+        }
+
+        /// <summary>Builds the answer schedule of the frame-driven fallback.</summary>
+        /// <param name="chart">The chart whose notes answer.</param>
+        /// <param name="isPracticeMode">Whether the clock sounds are omitted.</param>
+        /// <param name="clockCount">The number of clock sounds to schedule.</param>
+        /// <returns>The completed build.</returns>
+        internal Task GenerateAnswerSFX(SimaiChart chart, bool isPracticeMode, int clockCount = 4)
+        {
+            return GenerateAnswerSFX(chart, null, 1f, 1f, isPracticeMode, clockCount);
+        }
+
+        /// <summary>Gets whether a playback speed leaves the output timeline at its natural rate.</summary>
+        /// <param name="playbackSpeed">The playback speed.</param>
+        /// <returns>True when the speed is 1 within a negligible tolerance.</returns>
+        static bool IsOne(float playbackSpeed)
+        {
+            return Math.Abs(playbackSpeed - 1f) < 1e-4f;
+        }
+
+        /// <summary>Converts the frame-driven schedule to output time.</summary>
+        /// <param name="points">The schedule built from chart time.</param>
+        /// <param name="chartToOutputScale">The factor from chart time to output time.</param>
+        /// <returns>The schedule in output time.</returns>
+        AnswerSoundPoint[] ToOutputTime(AnswerSoundPoint[] points, float chartToOutputScale)
+        {
+            if (chartToOutputScale == 1f)
+            {
+                return points;
+            }
+
+            var result = new AnswerSoundPoint[points.Length];
+            for (var i = 0; i < points.Length; i++)
+            {
+                var point = points[i];
+                var timing = point.IsClock
+                    ? point.Timing * chartToOutputScale
+                    : (point.Timing - _answerOffsetSec) * chartToOutputScale + _answerOffsetSec;
+                result[i] = new AnswerSoundPoint(timing, point.IsClock, point.IsMine, point.IsNormal);
+            }
+
+            return result;
+        }
+
+        /// <summary>Builds the answer events the track plays.</summary>
+        /// <param name="points">The answer points of the chart.</param>
+        /// <returns>The note answer events in output time.</returns>
+        static AnswerSoundEvent[] BuildAnswerEvents(AnswerSoundPoint[] points)
+        {
+            var events = new List<AnswerSoundEvent>(points.Length);
+            foreach (var point in points)
+            {
+                if (point.IsClock || point.Timing < 0f)
+                {
+                    continue;
+                }
+                if (point.IsNormal)
+                {
+                    events.Add(new AnswerSoundEvent(point.Timing, AnswerSoundKind.Normal));
+                }
+                if (point.IsMine)
+                {
+                    events.Add(new AnswerSoundEvent(point.Timing, AnswerSoundKind.Mine));
+                }
+            }
+
+            return events.ToArray();
+        }
+
+        /// <summary>Gets whether the frame-driven path has to play the answers.</summary>
+        /// <param name="music">The music sample the answers follow.</param>
+        /// <returns>True when no track can be used.</returns>
+        bool ShouldUseLegacyAnswerPath(AudioSampleWrap? music)
+        {
+            if (music is null || music.IsEmpty)
+            {
+                return true;
+            }
+            if (MajEnv.SystemSettings.Debug.LegacyAnswerSound)
+            {
+                return true;
+            }
+            if (MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.Unity)
+            {
+                return true;
+            }
+
+            return !music.SourceFormat.IsValid;
+        }
+
+        /// <summary>Makes the frame-driven loop play every point.</summary>
+        /// <param name="points">The points to assign.</param>
+        void AssignAnswerPoints(AnswerSoundPoint[] points)
+        {
+            _rentedArrayForAnswerSoundPoints.Dispose();
+            _rentedArrayForAnswerSoundPoints = default;
+            _answerTimingPoints = Memory<AnswerSoundPoint>.Empty;
+
+            if (points.Length == 0)
+            {
+                return;
+            }
+
+            _rentedArrayForAnswerSoundPoints = Pool<AnswerSoundPoint>.Rent(points.Length, true);
+            points.AsSpan().CopyTo(_rentedArrayForAnswerSoundPoints.AsSpan(0, points.Length));
+            _answerTimingPoints = _rentedArrayForAnswerSoundPoints.AsMemory(0, points.Length);
+        }
+
+        /// <summary>Makes the frame-driven loop play only the clock points; the track plays the note answers.</summary>
+        /// <param name="points">The points of the chart.</param>
+        void AssignClockPoints(AnswerSoundPoint[] points)
+        {
+            var clocks = new List<AnswerSoundPoint>(points.Length);
+            foreach (var point in points)
+            {
+                if (point.IsClock)
+                {
+                    clocks.Add(point);
+                }
+            }
+
+            AssignAnswerPoints(clocks.ToArray());
+        }
+
+        /// <summary>Stops and releases the answer track.</summary>
+        void DisposeAnswerTrack()
+        {
+            var track = _answerTrack;
+            _answerTrack = null;
+            if (track is null)
+            {
+                return;
+            }
+
+            try
+            {
+                track.Stop();
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogException(e);
+            }
+
+            try
+            {
+                track.Dispose();
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogException(e);
+            }
+        }
+
+        /// <summary>Plays the answer track together with the music.</summary>
+        internal void PlayAnswerTrack()
+        {
+            _answerTrack?.Play();
+        }
+
+        /// <summary>Pauses the answer track together with the music.</summary>
+        internal void PauseAnswerTrack()
+        {
+            _answerTrack?.Pause();
+        }
+
+        /// <summary>Stops the answer track together with the music.</summary>
+        internal void StopAnswerTrack()
+        {
+            _answerTrack?.Stop();
+        }
+
+        /// <summary>Seeks the answer track to the music's source position.</summary>
+        /// <param name="musicSec">The music position in source seconds.</param>
+        /// <param name="playbackSpeed">The current playback speed.</param>
+        internal void SeekAnswerTrack(double musicSec, float playbackSpeed)
+        {
+            var track = _answerTrack;
+            if (track is null)
+            {
+                return;
+            }
+
+            track.CurrentSec = playbackSpeed > 0f ? musicSec / playbackSpeed : musicSec;
+        }
+
         internal void Clear()
         {
+            DisposeAnswerTrack();
             _answerTimingPoints = Memory<AnswerSoundPoint>.Empty;
             foreach (var sfx in _noteSFXs)
             {

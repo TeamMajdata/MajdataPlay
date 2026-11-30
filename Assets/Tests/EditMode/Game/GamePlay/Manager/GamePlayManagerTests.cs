@@ -392,6 +392,23 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             Assert.That(PrivateMember.GetField<UnityEngine.GameObject?>(_manager, "_gameOverAnimation"), Is.Null);
         }
 
+        /// <summary>Checks that the diagnostic text values are smoothed instead of following every frame.</summary>
+        [Test]
+        public void UpdateDiagnosticText_SmoothsValues()
+        {
+            PrivateMember.Invoke(_manager, "UpdateDiagnosticText", 0f, 0f, 0f, 1f / 60f);
+            for (var i = 0; i < 60; i++)
+            {
+                PrivateMember.Invoke(_manager, "UpdateDiagnosticText", 1f, 1f, 1f, 1f / 60f);
+            }
+
+            var expected = 1 - Math.Exp(-2);
+            Assert.That(PrivateMember.GetField<float>(_manager, "_displayedAudioDifference"), Is.EqualTo(expected).Within(1e-3));
+            Assert.That(PrivateMember.GetField<float>(_manager, "_displayedVideoDifference"), Is.EqualTo(expected).Within(1e-3));
+            Assert.That(PrivateMember.GetField<float>(_manager, "_displayedDeviceOffset"), Is.EqualTo(expected).Within(1e-3));
+            Assert.That(PrivateMember.GetField<float>(_manager, "_displayedAudioDifference"), Is.LessThan(1f));
+        }
+
         /// <summary>Creates a cleared object counter in a normal session.</summary>
         /// <returns>The counter.</returns>
         private ObjectCounter CreateCounter()

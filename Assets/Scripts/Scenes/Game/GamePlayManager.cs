@@ -14,6 +14,8 @@ using MajdataPlay.Settings;
 using MajdataPlay.Settings.Runtime;
 using MajdataPlay.Timer;
 using MajdataPlay.Utils;
+using MajdataPlay.Utils.OffsetAnalysis;
+using MajOffset;
 using MajSimai;
 using Newtonsoft.Json.Linq;
 using System;
@@ -195,7 +197,17 @@ namespace MajdataPlay.Scenes.Game
         private readonly ListConfig _listConfig = MajEnv.RuntimeConfig?.List ?? new();
         private readonly SceneSwitcher _sceneSwitcher = MajInstances.SceneSwitcher;
 
-        private static readonly Utf16PreparedFormat<float, float, float> ERROR_TEXT_FORMAT = ZString.PrepareUtf16<float, float, float>("Audio {0:F4}\nVideo {1:F4}\n DEV {2:F4}");
+        private static readonly Utf16PreparedFormat<float, float, float> ERROR_TEXT_FORMAT = ZString.PrepareUtf16<float, float, float>("Audio {0:F3}\nVideo {1:F3}\n DEV {2:F3}");
+
+        /// <summary>Holds the time constant of the exponential smoothing applied to the diagnostic values.</summary>
+        private const float DIAGNOSTIC_SMOOTHING_SEC = 0.5f;
+        /// <summary>Holds the minimum interval between diagnostic text refreshes.</summary>
+        private const float DIAGNOSTIC_TEXT_INTERVAL_SEC = 0.25f;
+        private float _displayedAudioDifference;
+        private float _displayedVideoDifference;
+        private float _displayedDeviceOffset;
+        private float _diagnosticTextTimer;
+        private bool _hasDiagnosticValues;
 
         #region GameLoading
 
@@ -736,6 +748,17 @@ namespace MajdataPlay.Scenes.Game
                 //    }
                 //}
             }
+            // Setting - Judge - AutoAdjustAudioOffset: measure the chart once, remember the result in
+            // the chart settings, and let later loads reuse it instead of measuring again.
+            if (_userSettings.Judge.AutoAdjustAudioOffset)
+            {
+                var analysis = await OffsetAnalysisService.AnalyzeAndStoreAsync(
+                    _songDetail, levelIndex, _chartSetting, _audioSample, _cts.Token);
+                if (analysis is not null && analysis.Confidence is not OffsetConfidence.Unreliable)
+                {
+                    _audioTimeOffsetSec += (float)(analysis.DeltaMilliseconds / 1000.0);
+                }
+            }
             _chart = _chart.AddOffset(_chartOffset + _audioTimeOffsetSec);
             if (ModInfo.PlaybackSpeed != 1)
             {
@@ -767,7 +790,7 @@ namespace MajdataPlay.Scenes.Game
             {
                 countnum = 4;
             }
-            _generateAnswerSFXTask = _noteAudioManager.GenerateAnswerSFX(_chart, IsPracticeMode, countnum);
+            _generateAnswerSFXTask = _noteAudioManager.GenerateAnswerSFX(_chart, _audioSample, PlaybackSpeed, 1f, IsPracticeMode, countnum);
         }
 
         /// <summary>
@@ -999,9 +1022,11 @@ namespace MajdataPlay.Scenes.Game
                 MajDebug.LogDebug("Video wait loop exited");
             });
             _bgManager.SetBrightness(1 - _userSettings.Game.BackgroundDim);
-            _audioSample.Play();
             _audioSample.Volume = 0;
             _audioSample.CurrentSec = startSec;
+            _noteAudioManager.SeekAnswerTrack(startSec, PlaybackSpeed);
+            _audioSample.Play();
+            _noteAudioManager.PlayAnswerTrack();
 
             _audioStartTime = _timer.ElapsedSecondsAsFloat - _audioTrackStartAt;
             MajDebug.LogInfo($"Chart playback speed: {PlaybackSpeed}x");
@@ -1345,20 +1370,58 @@ namespace MajdataPlay.Scenes.Game
                                 }
                             }
 
-                            var sb = ZString.CreateStringBuilder(true);
-                            try
-                            {
-                                ERROR_TEXT_FORMAT.FormatTo(ref sb, realTimeDifference, realTimeDifferenceb, _devicePlaybackOffset);
-                                var a = sb.AsArraySegment();
-                                _errText.SetCharArray(a.Array, a.Offset, a.Count);
-                            }
-                            finally
-                            {
-                                sb.Dispose();
-                            }
+                            UpdateDiagnosticText(realTimeDifference, realTimeDifferenceb, _devicePlaybackOffset, Time.unscaledDeltaTime);
                         }
                         break;
                 }
+            }
+        }
+        /// <summary>Updates the smoothed audio/video synchronization text at a fixed, readable rate.</summary>
+        /// <param name="audioDifference">The current audio time difference in seconds.</param>
+        /// <param name="videoDifference">The current video time difference in seconds.</param>
+        /// <param name="deviceOffset">The current device playback offset in seconds.</param>
+        /// <param name="deltaTime">The frame time in seconds.</param>
+        private void UpdateDiagnosticText(float audioDifference, float videoDifference, float deviceOffset, float deltaTime)
+        {
+            if (!_hasDiagnosticValues)
+            {
+                _displayedAudioDifference = audioDifference;
+                _displayedVideoDifference = videoDifference;
+                _displayedDeviceOffset = deviceOffset;
+                _hasDiagnosticValues = true;
+                _diagnosticTextTimer = DIAGNOSTIC_TEXT_INTERVAL_SEC;
+            }
+            else if (deltaTime > 0f)
+            {
+                // Frame-rate independent exponential smoothing keeps the last digits readable without hiding the trend.
+                var blend = 1f - MathF.Exp(-deltaTime / DIAGNOSTIC_SMOOTHING_SEC);
+                _displayedAudioDifference += (audioDifference - _displayedAudioDifference) * blend;
+                _displayedVideoDifference += (videoDifference - _displayedVideoDifference) * blend;
+                _displayedDeviceOffset += (deviceOffset - _displayedDeviceOffset) * blend;
+            }
+
+            _diagnosticTextTimer += deltaTime;
+            if (_diagnosticTextTimer < DIAGNOSTIC_TEXT_INTERVAL_SEC)
+            {
+                return;
+            }
+            _diagnosticTextTimer %= DIAGNOSTIC_TEXT_INTERVAL_SEC;
+
+            if (_errText is null)
+            {
+                return;
+            }
+
+            var sb = ZString.CreateStringBuilder(true);
+            try
+            {
+                ERROR_TEXT_FORMAT.FormatTo(ref sb, _displayedAudioDifference, _displayedVideoDifference, _displayedDeviceOffset);
+                var a = sb.AsArraySegment();
+                _errText.SetCharArray(a.Array, a.Offset, a.Count);
+            }
+            finally
+            {
+                sb.Dispose();
             }
         }
 
@@ -1444,6 +1507,7 @@ namespace MajdataPlay.Scenes.Game
             }
             _audioSample.Volume = 0;
             _audioSample.Pause();
+            _noteAudioManager.PauseAnswerTrack();
 
             await UniTask.Delay(200);
             if (_gameInfo.NextRound())
@@ -1485,7 +1549,7 @@ namespace MajdataPlay.Scenes.Game
 
             CalculateScore(playEffect: false);
             _cts.Cancel();
-            _audioSample?.Stop();
+            StopPlayback();
             PlayGameOverEffect();
             EndGame(5000, targetScene: "TotalResult").Forget();
         }
@@ -1534,14 +1598,14 @@ namespace MajdataPlay.Scenes.Game
 
             State = GamePlayStatus.Ended;
             _cts.Cancel();
-            _audioSample?.Stop();
+            StopPlayback();
             ExitToScene("Practice", 0).Forget();
         }
 
         private async UniTaskVoid ReturnTo(string sceneName = "List")
         {
             State = GamePlayStatus.Ended;
-            _audioSample?.Stop();
+            StopPlayback();
             await ExitToScene(sceneName, 500, false);
         }
         private async UniTaskVoid TrackSkipTo(string sceneName = "List", int delayMiliseconds = 0)
@@ -1553,7 +1617,7 @@ namespace MajdataPlay.Scenes.Game
 
             State = GamePlayStatus.Ended;
             _cts.Cancel();
-            _audioSample?.Stop();
+            StopPlayback();
             await ExitToScene(sceneName, delayMiliseconds);
         }
         private async UniTaskVoid EnforceTrackSkipTo(string sceneName = "List")
@@ -1565,7 +1629,7 @@ namespace MajdataPlay.Scenes.Game
 
             State = GamePlayStatus.Ended;
             _cts.Cancel();
-            _audioSample?.Stop();
+            StopPlayback();
             PlayGameOverEffect();
             await ExitToScene(sceneName, 5000, true);
         }
@@ -1578,7 +1642,7 @@ namespace MajdataPlay.Scenes.Game
 
             State = GamePlayStatus.Ended;
             _cts.Cancel();
-            _audioSample?.Stop();
+            StopPlayback();
             PlayGameOverEffect();
             await UniTask.Delay(5000);
             MajInstances.SceneSwitcher.FadeIn();
@@ -1633,8 +1697,21 @@ namespace MajdataPlay.Scenes.Game
         #endregion
 
         #region Clean Up
+        /// <summary>Stops the music and the answer track immediately, before an exit transition starts.</summary>
+        private void StopPlayback()
+        {
+            _audioSample?.Stop();
+            if (_noteAudioManager != null)
+            {
+                _noteAudioManager.Clear();
+            }
+        }
         private void DisposeAudioTrack()
         {
+            if (_noteAudioManager != null)
+            {
+                _noteAudioManager.Clear();
+            }
             if (_audioSample is not null)
             {
                 _audioSample.Stop();
@@ -1643,6 +1720,10 @@ namespace MajdataPlay.Scenes.Game
         }
         private void ClearAllResources()
         {
+            if (_noteAudioManager != null)
+            {
+                _noteAudioManager.Clear();
+            }
             StopAllCoroutines();
 
             _cts.Cancel();

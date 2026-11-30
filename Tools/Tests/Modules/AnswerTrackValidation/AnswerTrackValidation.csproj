@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>../../../../Temp/AnswerTrackValidation/obj/</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>../../../../Temp/AnswerTrackValidation/obj/</MSBuildProjectExtensionsPath>
+    <OutputPath>../../../../Temp/AnswerTrackValidation/bin/</OutputPath>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RestoreSources>$(MSBuildThisFileDirectory)</RestoreSources>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackContent.cs" Link="Production/AnswerTrackContent.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackRenderer.cs" Link="Production/AnswerTrackRenderer.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackWav.cs" Link="Production/AnswerTrackWav.cs" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

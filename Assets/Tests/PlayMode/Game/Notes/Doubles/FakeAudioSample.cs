@@ -22,8 +22,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Doubles
         /// <summary>Gets the number of one-shot playbacks.</summary>
         public int PlayOneShotCount { get; private set; }
 
+        /// <summary>Gets the number of playback starts.</summary>
+        public int PlayCount { get; private set; }
+
+        /// <summary>Gets the number of pauses.</summary>
+        public int PauseCount { get; private set; }
+
         /// <summary>Gets the number of stop requests.</summary>
         public int StopCount { get; private set; }
+
+        /// <summary>Gets the source format reported to the answer track builder.</summary>
+        public override AudioTrackFormat SourceFormat { get; } = new AudioTrackFormat(48000, 2);
+
+        /// <summary>Gets a value indicating whether the sample supports speed changes.</summary>
+        public override bool SupportsSpeedChange => true;
 
         /// <summary>Gets a value indicating whether the sample is empty; always false.</summary>
         public override bool IsEmpty => false;
@@ -49,11 +61,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Doubles
         /// <summary>Does nothing.</summary>
         public override void Play()
         {
+            PlayCount++;
         }
 
         /// <summary>Does nothing.</summary>
         public override void Pause()
         {
+            PauseCount++;
         }
 
         /// <summary>Counts the stop request.</summary>

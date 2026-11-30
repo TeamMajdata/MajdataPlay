@@ -1,4 +1,4 @@
-{
+﻿{
   "Code": "zh-CN",
   "Author": "Majdata",
   "Translations": {
@@ -129,6 +129,8 @@
     "MAJSETTING_PROPERTY_DisplaySensor_DESC": "高亮显示触发的触摸区域",
     "MAJSETTING_PROPERTY_EnableJudgeTimingGauge": "显示判定偏移指示器",
     "MAJSETTING_PROPERTY_EnableJudgeTimingGauge_DESC": "显示实时判定偏移与平均判定位置",
+    "MAJSETTING_PROPERTY_AutoAdjustAudioOffset": "自动调节A判",
+    "MAJSETTING_PROPERTY_AutoAdjustAudioOffset_DESC": "进入歌曲时分析谱面偏移，并把结果写入谱面设置",
     "MAJSETTING_PROPERTY_EncodingFormat": "编码格式",
     "MAJSETTING_PROPERTY_EncodingFormat_DESC": "设定录制视频时使用的编码格式",
     "MAJSETTING_PROPERTY_EnforceGameFailure": "强制乐曲失败",
@@ -197,6 +199,8 @@
     "MAJSETTING_PROPERTY_Language": "语言",
     "MAJSETTING_PROPERTY_Language_DESC": "言語/LANGUAGE",
     "MAJSETTING_PROPERTY_Language_OPTION_Unavailable": "不可用",
+    "MAJSETTING_PROPERTY_LegacyAnswerSound": "旧版正解音",
+    "MAJSETTING_PROPERTY_LegacyAnswerSound_DESC": "改用逐帧触发的正解音，而不是按采样对齐的正解音轨。切换后需要重新进入谱面。",
     "MAJSETTING_PROPERTY_LeadInTime": "等待时间",
     "MAJSETTING_PROPERTY_LeadInTime_DESC": "进入游戏界面后，正式开始游戏之前的等待时间",
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_1": "1秒",

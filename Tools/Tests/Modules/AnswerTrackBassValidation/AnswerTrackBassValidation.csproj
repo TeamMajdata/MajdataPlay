@@ -1,0 +1,37 @@
+<Project>
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>../../../../Temp/AnswerTrackBassValidation/obj/</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>../../../../Temp/AnswerTrackBassValidation/obj/</MSBuildProjectExtensionsPath>
+    <OutputPath>../../../../Temp/AnswerTrackBassValidation/bin/</OutputPath>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RestoreSources>$(MSBuildThisFileDirectory)</RestoreSources>
+    <NuGetAudit>false</NuGetAudit>
+    <NoWarn>CS0649;CS0169;CS0414;CS0618;CS1591;CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8612;CS8625;CS8632</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackContent.cs" Link="Production/AnswerTrackContent.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackRenderer.cs" Link="Production/AnswerTrackRenderer.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackWav.cs" Link="Production/AnswerTrackWav.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/VirtualWavFileProcedures.cs" Link="Production/VirtualWavFileProcedures.cs" />
+    <Compile Include="../../../../Assets/Plugins/ManagedBass/src/Bass/Portable/**/*.cs" Link="ManagedBass/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../../../Assets/Plugins/ManagedBass/src/AddOns/BassMix/**/*.cs" Link="BassMix/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../../../Assets/Plugins/ManagedBass/src/AddOns/BassFx/**/*.cs" Link="BassFx/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../../../Assets/Plugins/Un4seen.Bass/Windows/bass.dll" Link="bass.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../../Assets/Plugins/Un4seen.Bass/Windows/bassmix.dll" Link="bassmix.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../../Assets/Plugins/Un4seen.Bass/Windows/bass_fx.dll" Link="bass_fx.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

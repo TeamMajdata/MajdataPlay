@@ -163,6 +163,12 @@ namespace MajdataPlay.Settings
                 }
             }
         }
+        /// <summary>Writes the chart settings to disk now, without waiting for the next global save.</summary>
+        public static void Save()
+        {
+            OnSave(null, null);
+        }
+
         static void OnSave(object? sender, EventArgs? args)
         {
             if (!_isInited)

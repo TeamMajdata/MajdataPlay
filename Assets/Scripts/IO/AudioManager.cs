@@ -9,6 +9,7 @@ using UnityEngine;
 using System;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using MajdataPlay.Extensions;
 using MajdataPlay.Settings;
 using MajdataPlay.Numerics;
@@ -617,6 +618,86 @@ namespace MajdataPlay.IO
             else
             {
                 return AudioSampleWrap.Empty;
+            }
+        }
+
+        /// <summary>Builds the sample that plays the answer track of one chart.</summary>
+        /// <param name="events">The answer onsets in output seconds.</param>
+        /// <param name="format">The source format of the music sample the track follows.</param>
+        /// <param name="durationSec">The length of the track in output seconds.</param>
+        /// <param name="volume">The answer volume.</param>
+        /// <param name="speedChange">Whether the music sample uses a tempo stream the track has to mirror.</param>
+        /// <returns>The track sample, or null when the backend or the sounds cannot provide one.</returns>
+        /// <remarks>
+        /// The track content is rendered in output time, so it is never stretched by a playback speed modifier. A tempo stream
+        /// is still created when the music uses one, so both samples carry the same processing latency.
+        /// </remarks>
+        internal async Task<AudioSampleWrap?> CreateAnswerTrackAsync(ReadOnlyMemory<AnswerSoundEvent> events,
+                                                                     AudioTrackFormat format,
+                                                                     double durationSec,
+                                                                     float volume,
+                                                                     bool speedChange)
+        {
+            if (events.Length == 0 || !format.IsValid || durationSec <= 0)
+            {
+                return null;
+            }
+
+            var normal = GetSFX("answer.wav");
+            var mine = GetSFX("answer_mine.wav");
+            if (normal is not IPcmSource normalSource || mine is not IPcmSource mineSource)
+            {
+                MajDebug.LogWarning("[AnswerTrack] The answer sounds cannot be decoded by the active backend");
+                return null;
+            }
+
+            try
+            {
+                var normalPcm = await normalSource.DecodeInterleavedAsync(format.SampleRate, format.Channels);
+                var minePcm = await mineSource.DecodeInterleavedAsync(format.SampleRate, format.Channels);
+                if (normalPcm.Length == 0 || minePcm.Length == 0)
+                {
+                    MajDebug.LogWarning("[AnswerTrack] The answer sounds decoded to no samples");
+                    return null;
+                }
+
+                var frames = (long)Math.Round(durationSec * format.SampleRate);
+                var content = new AnswerTrackContent(
+                    format.SampleRate,
+                    format.Channels,
+                    frames,
+                    new AnswerSoundPcm(normalPcm, format.SampleRate, format.Channels),
+                    new AnswerSoundPcm(minePcm, format.SampleRate, format.Channels),
+                    events.Span.ToArray());
+
+                var track = CreateAnswerTrack(content, speedChange);
+                if (track is null)
+                {
+                    MajDebug.LogWarning("[AnswerTrack] The active backend cannot play the answer track");
+                    return null;
+                }
+
+                track.SetVolume(volume);
+                return track;
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogException(e);
+                return null;
+            }
+        }
+
+        AudioSampleWrap? CreateAnswerTrack(AnswerTrackContent content, bool speedChange)
+        {
+            switch (MajEnv.SystemSettings.Audio.Backend)
+            {
+                case SoundBackendOption.Asio:
+                case SoundBackendOption.Wasapi:
+                    return BassAnswerTrack.TryCreate(content, useMixer: true, GetBassGlobalMixer(), speedChange);
+                case SoundBackendOption.BassSimple:
+                    return BassAnswerTrack.TryCreate(content, useMixer: false, 0, speedChange);
+                default:
+                    return null;
             }
         }
 

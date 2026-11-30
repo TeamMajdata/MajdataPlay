@@ -8,6 +8,9 @@ namespace MajdataPlay.Settings
         {
             public const float DisplayOffset = 0f;
 
+            /// <summary>Gets the default for the frame-driven answer sound fallback.</summary>
+            public const bool LegacyAnswerSound = false;
+
             public const int MaxQueuedFrames = 2;
 
             public const bool FrameTimingDiagnostics = false;
