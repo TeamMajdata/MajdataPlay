@@ -4,6 +4,7 @@ require_relative "../../../CI/fastlane/testflight_release"
 class TestFlightReleaseTest < Minitest::Test
   NOW = Time.iso8601("2026-12-01T10:00:00+11:00")
   VERSION = "2.1.3"
+  COMMIT = { commit_hash: "0a32b19b4f38bd378bb8a77e1698a72d1c319f3b", message: "修复判定时序" }.freeze
   Version = Struct.new(:version)
 
   Build = Struct.new(:uploaded_date, :pre_release_version, :uses_non_exempt_encryption,
@@ -70,5 +71,16 @@ class TestFlightReleaseTest < Minitest::Test
     end
     assert_includes error.message, "Apple rejected the request"
     assert old.expired
+  end
+
+  def test_testing_notes
+    expected = "修复判定时序\n\n0a32b19 · Build 6241 · 2026-12-01 07:00 UTC+8"
+    assert_equal expected, TestFlightRelease.notes(COMMIT, "6241", now: NOW)
+    merge = COMMIT.merge(message: "Merge pull request #401 from TeamMajdata/fix\n\n修复判定时序\n")
+    assert_equal expected, TestFlightRelease.notes(merge, "6241", now: NOW)
+    long = COMMIT.merge(message: "音" * 5000)
+    notes = TestFlightRelease.notes(long, "6241", now: NOW)
+    assert_equal 4000, notes.length
+    assert notes.end_with?("…\n\n" + expected.split("\n\n").last)
   end
 end

@@ -44,7 +44,7 @@ platform :ios do
       app_identifier: bundle_id, app_platform: "ios",
       app_version: ENV.fetch("BUNDLE_VERSION"), build_number: number,
       distribute_only: true, distribute_external: true, groups: ["beta"],
-      changelog: "Automated CI build\nCommit: #{ENV.fetch('GITHUB_SHA')}\nBuild: #{number}\nBuild at: #{Time.now.getlocal('+08:00').strftime('%Y-%m-%d %H:%M:%S')} (UTC+8)",
+      changelog: TestFlightRelease.notes(last_git_commit, number),
       uses_non_exempt_encryption: false, submit_beta_review: true
     )
   end
