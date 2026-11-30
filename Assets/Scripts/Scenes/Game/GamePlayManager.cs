@@ -197,7 +197,17 @@ namespace MajdataPlay.Scenes.Game
         private readonly ListConfig _listConfig = MajEnv.RuntimeConfig?.List ?? new();
         private readonly SceneSwitcher _sceneSwitcher = MajInstances.SceneSwitcher;
 
-        private static readonly Utf16PreparedFormat<float, float, float> ERROR_TEXT_FORMAT = ZString.PrepareUtf16<float, float, float>("Audio {0:F4}\nVideo {1:F4}\n DEV {2:F4}");
+        private static readonly Utf16PreparedFormat<float, float, float> ERROR_TEXT_FORMAT = ZString.PrepareUtf16<float, float, float>("Audio {0:F3}\nVideo {1:F3}\n DEV {2:F3}");
+
+        /// <summary>Holds the time constant of the exponential smoothing applied to the diagnostic values.</summary>
+        private const float DIAGNOSTIC_SMOOTHING_SEC = 0.5f;
+        /// <summary>Holds the minimum interval between diagnostic text refreshes.</summary>
+        private const float DIAGNOSTIC_TEXT_INTERVAL_SEC = 0.25f;
+        private float _displayedAudioDifference;
+        private float _displayedVideoDifference;
+        private float _displayedDeviceOffset;
+        private float _diagnosticTextTimer;
+        private bool _hasDiagnosticValues;
 
         #region GameLoading
 
@@ -1360,20 +1370,58 @@ namespace MajdataPlay.Scenes.Game
                                 }
                             }
 
-                            var sb = ZString.CreateStringBuilder(true);
-                            try
-                            {
-                                ERROR_TEXT_FORMAT.FormatTo(ref sb, realTimeDifference, realTimeDifferenceb, _devicePlaybackOffset);
-                                var a = sb.AsArraySegment();
-                                _errText.SetCharArray(a.Array, a.Offset, a.Count);
-                            }
-                            finally
-                            {
-                                sb.Dispose();
-                            }
+                            UpdateDiagnosticText(realTimeDifference, realTimeDifferenceb, _devicePlaybackOffset, Time.unscaledDeltaTime);
                         }
                         break;
                 }
+            }
+        }
+        /// <summary>Updates the smoothed audio/video synchronization text at a fixed, readable rate.</summary>
+        /// <param name="audioDifference">The current audio time difference in seconds.</param>
+        /// <param name="videoDifference">The current video time difference in seconds.</param>
+        /// <param name="deviceOffset">The current device playback offset in seconds.</param>
+        /// <param name="deltaTime">The frame time in seconds.</param>
+        private void UpdateDiagnosticText(float audioDifference, float videoDifference, float deviceOffset, float deltaTime)
+        {
+            if (!_hasDiagnosticValues)
+            {
+                _displayedAudioDifference = audioDifference;
+                _displayedVideoDifference = videoDifference;
+                _displayedDeviceOffset = deviceOffset;
+                _hasDiagnosticValues = true;
+                _diagnosticTextTimer = DIAGNOSTIC_TEXT_INTERVAL_SEC;
+            }
+            else if (deltaTime > 0f)
+            {
+                // Frame-rate independent exponential smoothing keeps the last digits readable without hiding the trend.
+                var blend = 1f - MathF.Exp(-deltaTime / DIAGNOSTIC_SMOOTHING_SEC);
+                _displayedAudioDifference += (audioDifference - _displayedAudioDifference) * blend;
+                _displayedVideoDifference += (videoDifference - _displayedVideoDifference) * blend;
+                _displayedDeviceOffset += (deviceOffset - _displayedDeviceOffset) * blend;
+            }
+
+            _diagnosticTextTimer += deltaTime;
+            if (_diagnosticTextTimer < DIAGNOSTIC_TEXT_INTERVAL_SEC)
+            {
+                return;
+            }
+            _diagnosticTextTimer %= DIAGNOSTIC_TEXT_INTERVAL_SEC;
+
+            if (_errText is null)
+            {
+                return;
+            }
+
+            var sb = ZString.CreateStringBuilder(true);
+            try
+            {
+                ERROR_TEXT_FORMAT.FormatTo(ref sb, _displayedAudioDifference, _displayedVideoDifference, _displayedDeviceOffset);
+                var a = sb.AsArraySegment();
+                _errText.SetCharArray(a.Array, a.Offset, a.Count);
+            }
+            finally
+            {
+                sb.Dispose();
             }
         }
 
