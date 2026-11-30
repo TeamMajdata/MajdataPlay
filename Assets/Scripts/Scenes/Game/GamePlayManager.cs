@@ -1501,8 +1501,7 @@ namespace MajdataPlay.Scenes.Game
 
             CalculateScore(playEffect: false);
             _cts.Cancel();
-            _audioSample?.Stop();
-            _noteAudioManager.StopAnswerTrack();
+            StopPlayback();
             PlayGameOverEffect();
             EndGame(5000, targetScene: "TotalResult").Forget();
         }
@@ -1551,14 +1550,14 @@ namespace MajdataPlay.Scenes.Game
 
             State = GamePlayStatus.Ended;
             _cts.Cancel();
-            _audioSample?.Stop();
+            StopPlayback();
             ExitToScene("Practice", 0).Forget();
         }
 
         private async UniTaskVoid ReturnTo(string sceneName = "List")
         {
             State = GamePlayStatus.Ended;
-            _audioSample?.Stop();
+            StopPlayback();
             await ExitToScene(sceneName, 500, false);
         }
         private async UniTaskVoid TrackSkipTo(string sceneName = "List", int delayMiliseconds = 0)
@@ -1570,7 +1569,7 @@ namespace MajdataPlay.Scenes.Game
 
             State = GamePlayStatus.Ended;
             _cts.Cancel();
-            _audioSample?.Stop();
+            StopPlayback();
             await ExitToScene(sceneName, delayMiliseconds);
         }
         private async UniTaskVoid EnforceTrackSkipTo(string sceneName = "List")
@@ -1582,7 +1581,7 @@ namespace MajdataPlay.Scenes.Game
 
             State = GamePlayStatus.Ended;
             _cts.Cancel();
-            _audioSample?.Stop();
+            StopPlayback();
             PlayGameOverEffect();
             await ExitToScene(sceneName, 5000, true);
         }
@@ -1595,7 +1594,7 @@ namespace MajdataPlay.Scenes.Game
 
             State = GamePlayStatus.Ended;
             _cts.Cancel();
-            _audioSample?.Stop();
+            StopPlayback();
             PlayGameOverEffect();
             await UniTask.Delay(5000);
             MajInstances.SceneSwitcher.FadeIn();
@@ -1650,9 +1649,21 @@ namespace MajdataPlay.Scenes.Game
         #endregion
 
         #region Clean Up
+        /// <summary>Stops the music and the answer track immediately, before an exit transition starts.</summary>
+        private void StopPlayback()
+        {
+            _audioSample?.Stop();
+            if (_noteAudioManager != null)
+            {
+                _noteAudioManager.Clear();
+            }
+        }
         private void DisposeAudioTrack()
         {
-            _noteAudioManager?.StopAnswerTrack();
+            if (_noteAudioManager != null)
+            {
+                _noteAudioManager.Clear();
+            }
             if (_audioSample is not null)
             {
                 _audioSample.Stop();
@@ -1661,6 +1672,10 @@ namespace MajdataPlay.Scenes.Game
         }
         private void ClearAllResources()
         {
+            if (_noteAudioManager != null)
+            {
+                _noteAudioManager.Clear();
+            }
             StopAllCoroutines();
 
             _cts.Cancel();

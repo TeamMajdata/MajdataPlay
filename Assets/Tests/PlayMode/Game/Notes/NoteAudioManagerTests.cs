@@ -441,6 +441,27 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(ScheduleLength(audio), Is.EqualTo(1));
         });
 
+        /// <summary>Checks that the answer track is stopped and released when the gameplay audio is cleared.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Clear_DisposesAnswerTrack() => UniTask.ToCoroutine(async () =>
+        {
+            var audio = _rig.NoteAudio;
+            var music = new FakeAudioSample("track.mp3", 1f);
+            var track = new FakeAudioSample("answer-track", 1f);
+            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange) =>
+                Task.FromResult<AudioSampleWrap?>(track);
+
+            await audio.GenerateAnswerSFX(Chart(Point(1.0, Note(SimaiNoteType.Tap))), music, 1f, 1f, true);
+            Assert.That(audio.AnswerTrack, Is.SameAs(track));
+
+            audio.Clear();
+
+            Assert.That(audio.AnswerTrack, Is.Null);
+            Assert.That(track.StopCount, Is.EqualTo(1));
+            Assert.That(ScheduleLength(audio), Is.EqualTo(0));
+        });
+
         /// <summary>Checks that destroying the manager frees its singleton.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
