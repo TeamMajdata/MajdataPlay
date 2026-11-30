@@ -160,6 +160,9 @@ Branch pushes publish the verified IPA in a separate TestFlight job. Nightly art
 can publish independently. Retrying the TestFlight job resumes an existing build of the
 same iOS version and build number. Testing notes show the commit message, seven-character
 SHA, build number and time (UTC+8). For GitHub merge commits the PR title leads the notes.
+CI assigns the external beta group and reads back its build and external state before submitting
+for Beta Review. Apple permits one build per version in review at a time. When Apple rejects a
+competing submission, the job retains the group assignment and can be rerun after review clears.
 
 After each upload, even if external distribution fails, CI expires active MajdataPlay
 iOS builds uploaded strictly more than 168 hours ago across all versions. The same

@@ -108,7 +108,18 @@ class TestFlightReleaseTest < Minitest::Test
       [Struct.new(:build_beta_detail).new(detail)]
     end
 
-    assert_equal "WAITING_FOR_BETA_REVIEW", TestFlightRelease.external_state_for_group(app, "external-group-id", VERSION, "6241")
+    build = TestFlightRelease.build_for_group(app, "external-group-id", VERSION, "6241")
+    assert_equal "WAITING_FOR_BETA_REVIEW", build.build_beta_detail.external_build_state
+  end
+
+  def test_external_group_assignment_precedes_the_review_submission
+    lane = File.read(File.expand_path("../../../CI/fastlane/Fastfile", __dir__)).split("lane :distribute do").fetch(1)
+    assign = lane.index("submit_beta_review: false")
+    confirm = lane.index("TestFlightRelease.build_for_group")
+    submit = lane.index("build.post_beta_app_review_submission")
+    assert_operator assign, :<, confirm
+    assert_operator confirm, :<, submit
+    assert_includes lane, "if build.ready_for_beta_submission?"
   end
 
   def test_testing_notes

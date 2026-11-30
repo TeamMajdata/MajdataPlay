@@ -50,9 +50,17 @@ platform :ios do
       app_version: version, build_number: number,
       distribute_only: true, distribute_external: true, groups: [group.id],
       changelog: TestFlightRelease.notes(last_git_commit, number),
-      uses_non_exempt_encryption: false, submit_beta_review: true
+      uses_non_exempt_encryption: false, submit_beta_review: false
     )
-    state = TestFlightRelease.external_state_for_group(app, group.id, version, number)
+    build = TestFlightRelease.build_for_group(app, group.id, version, number)
+    state = build.build_beta_detail.external_build_state
     UI.success("App Store Connect confirms #{version} (#{number}) in external group #{group.name}: #{state}")
+    if build.ready_for_beta_submission?
+      # Pilot submits before adding groups, which loses the assignment when another build is in review.
+      build.post_beta_app_review_submission
+      UI.success("Apple accepted the Beta Review submission for #{version} (#{number})")
+    elsif %w[BETA_REJECTED EXPIRED PROCESSING_EXCEPTION MISSING_EXPORT_COMPLIANCE].include?(state)
+      UI.user_error!("Build #{number} needs attention in App Store Connect: #{state}")
+    end
   end
 end
