@@ -3,7 +3,7 @@ require "time"
 module TestFlightRelease
   def self.notes(commit, build, now: Time.now)
     timestamp = now.getlocal("+08:00").strftime("%Y-%m-%d %H:%M UTC+8")
-    footer = "\n\n#{commit.fetch(:commit_hash)[0, 7]} · Build #{build} · #{timestamp}"
+    footer = "\n\nCommit #{commit.fetch(:commit_hash)[0, 7]}\nBuild #{build}\n#{timestamp}"
     message = commit.fetch(:message).strip
     # GitHub merge commits put the PR title underneath the generated merge subject.
     subject, body = message.split(/\n\s*\n/, 2)

@@ -123,7 +123,7 @@ class TestFlightReleaseTest < Minitest::Test
   end
 
   def test_testing_notes
-    expected = "修复判定时序\n\n0a32b19 · Build 6241 · 2026-12-01 07:00 UTC+8"
+    expected = "修复判定时序\n\nCommit 0a32b19\nBuild 6241\n2026-12-01 07:00 UTC+8"
     assert_equal expected, TestFlightRelease.notes(COMMIT, "6241", now: NOW)
     merge = COMMIT.merge(message: "Merge pull request #401 from TeamMajdata/fix\n\n修复判定时序\n")
     assert_equal expected, TestFlightRelease.notes(merge, "6241", now: NOW)
