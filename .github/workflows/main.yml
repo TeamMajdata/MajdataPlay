@@ -21,7 +21,6 @@ concurrency:
 
 env:
   UNITY_VERSION: 6000.3.17f1
-  GAME_CI_CLI_VERSION: v0.1.77
   IOS_BUILD_NUMBER_OFFSET: 3162
 
 jobs:
@@ -69,7 +68,7 @@ jobs:
       - name: Build Release
         uses: game-ci/unity-builder@v6.0.0
         with:
-          cliVersion: ${{ env.GAME_CI_CLI_VERSION }}
+          cliVersion: &game-ci-version v0.1.77
           unityVersion: ${{ env.UNITY_VERSION }}
           targetPlatform: ${{ env.TARGET_PLATFORM }}
           versioning: Custom
@@ -203,7 +202,7 @@ jobs:
       - name: Export Android Project
         uses: game-ci/unity-builder@v6.0.0
         with:
-          cliVersion: ${{ env.GAME_CI_CLI_VERSION }}
+          cliVersion: *game-ci-version
           skipActivation: true
           projectPath: ${{ env.CI_PROJECT_PATH }}
           unityVersion: ${{ env.UNITY_VERSION }}
@@ -551,7 +550,7 @@ jobs:
       - name: Build Release
         uses: game-ci/unity-builder@v6.0.0
         with:
-          cliVersion: ${{ env.GAME_CI_CLI_VERSION }}
+          cliVersion: *game-ci-version
           skipActivation: true
           projectPath: ${{ env.CI_PROJECT_PATH }}
           unityVersion: ${{ env.UNITY_VERSION }}
