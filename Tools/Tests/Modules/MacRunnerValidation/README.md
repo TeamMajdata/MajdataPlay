@@ -22,10 +22,9 @@ The iOS append option and persistent Xcode build settings are checked as well.
 Cache migration preserves native object contents and timestamps, repeated patching
 is idempotent, repeated build-phase IDs from append exports are removed per
 target without reordering unique phases, and an unexpected generated Xcode phase
-is rejected. Temporary
-signing keychains use absolute paths and unique names and are cleaned up even
-after failed jobs. Cleanup also covers paths containing spaces, a different home
-directory, and an import that did not create a keychain.
+is rejected. The signing test exercises a runner temp path containing spaces, checks
+the masked password and verifies that the certificate action owns keychain cleanup.
+Android lanes are checked against the shared frozen Fastlane bundle.
 
 The mobile export tests cover initial and subsequent iOS exports, including empty
 Xcode directories and paths containing spaces. Android cache tests invalidate

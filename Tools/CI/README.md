@@ -132,8 +132,8 @@ symlink aliases to the same workspace, retain their native caches.
 Each iOS job imports signing certificates into a keychain in the runner temporary
 directory, using an absolute path named for its run ID and attempt and a masked
 random password. An absolute path avoids default keychain-directory resolution
-in the runner service session. Cleanup uses the same absolute path and removes
-the keychain even if a later step fails. This avoids the fixed `signing_temp` name colliding on the next
+in the runner service session. The certificate action removes its keychain in its
+post-job step, including when a later build step fails. This avoids the fixed `signing_temp` name colliding on the next
 job of a persistent runner. The user's login keychain is not deleted.
 
 Run `python3 -B -m unittest discover -s Tools/Tests/Modules/MacRunnerValidation`
@@ -159,6 +159,5 @@ After each upload, even if external distribution fails, CI expires active Majdat
 iOS builds uploaded strictly more than 168 hours ago across all versions. The same
 pass fills missing declarations for recent builds of the marketing version being published.
 
-Both iOS jobs use the pinned Fastlane and transitive versions in `Tools/CI/Gemfile.lock`.
-The runner reuses installed gems outside the Unity checkout. Android keeps its separate
-Fastlane version.
+Android and iOS use the same Fastlane, Bundler and transitive gem versions from
+`Tools/CI/Gemfile.lock`. Each runner reuses installed gems outside its Unity checkout.
