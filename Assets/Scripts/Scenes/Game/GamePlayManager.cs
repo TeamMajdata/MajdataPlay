@@ -1365,11 +1365,23 @@ namespace MajdataPlay.Scenes.Game
                             var hasHeardPosition = _audioSample.TryGetHeardPosition(out var heardSourceSeconds) && _thisFrameSec >= 0f;
                             var heardOutputSeconds = hasHeardPosition ? heardSourceSeconds / playbackSpeed : 0;
 
-                            if (hasHeardPosition)
+                            if (hasHeardPosition && !_gameClock.IsInitialized && heardOutputSeconds < 0.1)
+                            {
+                                // Wait until the output has actually advanced before anchoring the clock to it;
+                                // the first reports are still at zero while the device buffer is filling.
+                                _thisFrameSec = fallbackTime;
+                            }
+                            else if (hasHeardPosition)
                             {
                                 if (!_gameClock.IsInitialized)
                                 {
-                                    _gameClock.Reset(elapsedSeconds, fallbackTime, heardOutputSeconds);
+                                    // Start from the first stable audible position instead of the wall-clock
+                                    // lead-in, which is ahead by the output latency. A large difference means a
+                                    // seek or a bad reference, so keep the wall-clock time in that case.
+                                    var initialGameTime = Math.Abs((double)fallbackTime - heardOutputSeconds) < 0.25
+                                        ? heardOutputSeconds
+                                        : fallbackTime;
+                                    _gameClock.Reset(elapsedSeconds, initialGameTime, heardOutputSeconds);
                                 }
 
                                 _thisFrameSec = (float)_gameClock.Tick(elapsedSeconds, heardOutputSeconds, true);
@@ -1383,7 +1395,7 @@ namespace MajdataPlay.Scenes.Game
                                 _thisFrameSec = fallbackTime;
                             }
 
-                            var audioDifference = hasHeardPosition
+                            var audioDifference = hasHeardPosition && _gameClock.IsInitialized
                                 ? (float)(heardOutputSeconds - _thisFrameSec)
                                 : (float)_audioSample.CurrentSec - (_thisFrameSec * playbackSpeed);
                             var videoDifference = (float)_bgManager.CurrentSec - (_thisFrameSec * playbackSpeed);

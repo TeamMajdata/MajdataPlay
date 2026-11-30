@@ -151,7 +151,7 @@ namespace MajdataPlay.IO
         {
             seconds = 0;
             ThrowIfDisposed();
-            if (_decode <= 0)
+            if (_decode == 0 || _decode == -1)
             {
                 return false;
             }
@@ -178,7 +178,7 @@ namespace MajdataPlay.IO
                 }
                 else if (latency > 0)
                 {
-                    if (_resampler > 0 && Bass.ChannelGetInfo(_resampler, out var info))
+                    if (_resampler != 0 && _resampler != -1 && Bass.ChannelGetInfo(_resampler, out var info))
                     {
                         var delayBytes = (int)Math.Min(int.MaxValue, latency * info.Frequency * info.Channels * sizeof(float));
                         var delayed = BassMix.ChannelGetPosition(_decode, PositionFlags.Bytes, delayBytes);
