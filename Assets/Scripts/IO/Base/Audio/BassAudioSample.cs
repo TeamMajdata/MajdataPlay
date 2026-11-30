@@ -151,7 +151,7 @@ namespace MajdataPlay.IO
         {
             seconds = 0;
             ThrowIfDisposed();
-            if (_decode <= 0 || BassMix.ChannelHasFlag(_decode, BassFlags.MixerChanPause))
+            if (_decode <= 0)
             {
                 return false;
             }

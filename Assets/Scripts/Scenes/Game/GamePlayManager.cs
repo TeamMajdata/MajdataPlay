@@ -1362,7 +1362,7 @@ namespace MajdataPlay.Scenes.Game
                             var playbackSpeed = PlaybackSpeed;
                             var fallbackTime = (float)(elapsedSeconds - _audioStartTime + _devicePlaybackOffset);
                             var latency = AudioManager.GetOutputLatencySeconds();
-                            var hasHeardPosition = _audioSample.TryGetHeardPosition(out var heardSourceSeconds);
+                            var hasHeardPosition = _audioSample.TryGetHeardPosition(out var heardSourceSeconds) && _thisFrameSec >= 0f;
                             var heardOutputSeconds = hasHeardPosition ? heardSourceSeconds / playbackSpeed : 0;
 
                             if (hasHeardPosition)
