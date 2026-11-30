@@ -159,13 +159,24 @@ namespace MajdataPlay.IO
             try
             {
                 var position = BassMix.ChannelGetPosition(_decode, PositionFlags.Bytes);
+                var latency = AudioManager.GetOutputLatencySeconds();
                 if (position < 0)
                 {
-                    return false;
-                }
+                    // Some BASS configurations cannot report a mixer-source position. The channel position still
+                    // advances with playback, so use it and remove the measured output latency instead of falling
+                    // back to the wall clock.
+                    position = Bass.ChannelGetPosition(_decode, PositionFlags.Bytes);
+                    if (position < 0)
+                    {
+                        return false;
+                    }
 
-                var latency = AudioManager.GetOutputLatencySeconds();
-                if (latency > 0)
+                    if (latency > 0)
+                    {
+                        position -= Bass.ChannelSeconds2Bytes(_decode, latency);
+                    }
+                }
+                else if (latency > 0)
                 {
                     if (_resampler > 0 && Bass.ChannelGetInfo(_resampler, out var info))
                     {
@@ -174,6 +185,10 @@ namespace MajdataPlay.IO
                         if (delayed >= 0)
                         {
                             position = delayed;
+                        }
+                        else
+                        {
+                            position -= Bass.ChannelSeconds2Bytes(_decode, latency);
                         }
                     }
                     else
