@@ -68,7 +68,7 @@ jobs:
       - name: Build Release
         uses: game-ci/unity-builder@v6.0.0
         with:
-          cliVersion: &game-ci-version v0.1.77
+          cliVersion: v0.1.77
           unityVersion: ${{ env.UNITY_VERSION }}
           targetPlatform: ${{ env.TARGET_PLATFORM }}
           versioning: Custom
@@ -200,9 +200,9 @@ jobs:
         run: bundle check || bundle install --jobs 4 --retry 3
 
       - name: Export Android Project
-        uses: game-ci/unity-builder@v6.0.0
+        # The v6 CLI v0.1.77 macOS arm64 release has an invalid executable signature.
+        uses: game-ci/unity-builder@v5.0.1
         with:
-          cliVersion: *game-ci-version
           skipActivation: true
           projectPath: ${{ env.CI_PROJECT_PATH }}
           unityVersion: ${{ env.UNITY_VERSION }}
@@ -548,9 +548,9 @@ jobs:
         run: python3 Tools/CI/prepare_ios_export.py "$CONFIGURATION/iOS/MajdataPlay"
 
       - name: Build Release
-        uses: game-ci/unity-builder@v6.0.0
+        # The v6 CLI v0.1.77 macOS arm64 release has an invalid executable signature.
+        uses: game-ci/unity-builder@v5.0.1
         with:
-          cliVersion: *game-ci-version
           skipActivation: true
           projectPath: ${{ env.CI_PROJECT_PATH }}
           unityVersion: ${{ env.UNITY_VERSION }}
