@@ -1,0 +1,74 @@
+require "minitest/autorun"
+require_relative "../../../CI/fastlane/testflight_release"
+
+class TestFlightReleaseTest < Minitest::Test
+  NOW = Time.iso8601("2026-12-01T10:00:00+11:00")
+  VERSION = "2.1.3"
+  Version = Struct.new(:version)
+
+  Build = Struct.new(:uploaded_date, :pre_release_version, :uses_non_exempt_encryption,
+                     :build_beta_detail, :expired, keyword_init: true) do
+    def version
+      "6241"
+    end
+
+    def expire!
+      raise "already expired" if expired
+      self.expired = true
+    end
+
+    def missing_export_compliance?
+      build_beta_detail == :missing
+    end
+
+    def update(attributes:)
+      self.uses_non_exempt_encryption = attributes.fetch(:uses_non_exempt_encryption)
+    end
+  end
+
+  App = Struct.new(:builds) do
+    def get_builds(filter:, includes:, limit:)
+      raise "unscoped build query" unless filter == { expired: "false", "preReleaseVersion.platform" => "IOS" }
+      raise "missing build details" unless includes == "preReleaseVersion,buildBetaDetail"
+      builds.reject(&:expired)
+    end
+  end
+
+  def test_cutoff_across_versions_and_idempotent_compliance_repair
+    cutoff = NOW - 7 * 86_400
+    old = Build.new(uploaded_date: (cutoff - 1).utc.iso8601, pre_release_version: Version.new("2.1.2"))
+    boundary = Build.new(uploaded_date: cutoff.getlocal("-08:00").iso8601)
+    missing = Build.new(uploaded_date: NOW.iso8601, pre_release_version: Version.new(VERSION), build_beta_detail: :missing)
+    declared = missing.dup
+    declared.uses_non_exempt_encryption = true
+    other_release = missing.dup
+    other_release.pre_release_version = Version.new("2.1.2")
+    processing = missing.dup
+    processing.build_beta_detail = nil
+    expired = missing.dup
+    expired.expired = true
+    app = App.new([boundary, old, missing, declared, other_release, processing, expired])
+
+    capture_io { 2.times { TestFlightRelease.maintain_builds(app, VERSION, now: NOW) } }
+    assert old.expired
+    refute boundary.expired
+    refute missing.expired
+    assert_equal false, missing.uses_non_exempt_encryption
+    assert_equal true, declared.uses_non_exempt_encryption
+    [other_release, processing, expired].each { |build| assert_nil build.uses_non_exempt_encryption }
+  end
+
+  def test_a_failed_update_is_reported_after_processing_other_builds
+    old = Build.new(uploaded_date: (NOW - 8 * 86_400).iso8601)
+    failing = old.dup
+    def failing.expire!
+      raise "Apple rejected the request"
+    end
+
+    error = assert_raises(RuntimeError) do
+      capture_io { TestFlightRelease.maintain_builds(App.new([failing, old]), VERSION, now: NOW) }
+    end
+    assert_includes error.message, "Apple rejected the request"
+    assert old.expired
+  end
+end

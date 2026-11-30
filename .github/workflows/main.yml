@@ -665,48 +665,28 @@ jobs:
         run: |
           python3 Tools/CI/verify_ios_ipa.py "$CONFIGURATION/iOS/export/MajdataPlay.ipa" "$BUNDLE_VERSION" "$BUNDLE_VERSION_CODE"
 
-      - name: Upload to TestFlight
-        # Manual runs must not publish; the IPA is still kept as a workflow artifact.
+      - name: Upload or resume the exact IPA
         if: ${{ github.event_name == 'push' && env.TARGET_PLATFORM == 'iOS' }}
-        continue-on-error: true
-        env:
+        working-directory: ${{ env.PROJECT_ROOT }}/Tools/CI
+        id: transfer
+        env: &testflight-credentials
           APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
           APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
           APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
-          IOS_EXPORT_DIR: ${{ env.CONFIGURATION }}/iOS/export
-          GITHUB_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
+        run: IPA_PATH="$PROJECT_ROOT/$CONFIGURATION/iOS/export/MajdataPlay.ipa" bundle exec fastlane ios upload
 
-          BUILD_AT="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')"
-          export BUILD_AT
+      - name: Expire old iOS builds and fill missing declarations
+        if: ${{ github.event_name == 'push' && env.TARGET_PLATFORM == 'iOS' }}
+        working-directory: ${{ env.PROJECT_ROOT }}/Tools/CI
+        env: *testflight-credentials
+        run: bundle exec fastlane ios maintain
 
-          mkdir -p fastlane
-          cat > fastlane/Fastfile <<'EOF'
-          default_platform(:ios)
-
-          platform :ios do
-            lane :ci do
-              api_key = app_store_connect_api_key(
-                key_id: ENV["APPSTORE_KEY_ID"],
-                issuer_id: ENV["APPSTORE_ISSUER_ID"],
-                key_content: ENV["APPSTORE_PRIVATE_KEY"]
-              )
-
-              upload_to_testflight(
-                api_key: api_key,
-                ipa: File.join(ENV["IOS_EXPORT_DIR"], "MajdataPlay.ipa"),
-                distribute_external: true,
-                groups: ["beta"],
-                changelog: "Automated CI build\nCommit: #{ENV["GITHUB_SHA"]}\nBuild: #{ENV["BUNDLE_VERSION_CODE"]}\nBuild at: #{ENV["BUILD_AT"]} (UTC+8)",
-                submit_beta_review: true,
-                skip_waiting_for_build_processing: false
-              )
-            end
-          end
-          EOF
-
-          bundle exec fastlane ios ci
+      - name: Distribute this build to beta
+        # A maintenance error stays visible while this upload can still reach testers.
+        if: ${{ !cancelled() && steps.transfer.outcome == 'success' }}
+        working-directory: ${{ env.PROJECT_ROOT }}/Tools/CI
+        env: *testflight-credentials
+        run: bundle exec fastlane ios distribute
 
       - name: Package macOS output as zip
         if: ${{ env.TARGET_PLATFORM == 'StandaloneOSX' }}

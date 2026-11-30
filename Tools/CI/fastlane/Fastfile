@@ -1,0 +1,51 @@
+require_relative "testflight_release"
+
+default_platform(:ios)
+
+platform :ios do
+  bundle_id = "net.majdata.majdataplay"
+
+  before_all do
+    app_store_connect_api_key(
+      key_id: ENV.fetch("APPSTORE_KEY_ID"),
+      issuer_id: ENV.fetch("APPSTORE_ISSUER_ID"),
+      key_content: ENV.fetch("APPSTORE_PRIVATE_KEY")
+    )
+  end
+
+  private_lane :testflight_app do
+    Spaceship::ConnectAPI::App.find(bundle_id) || UI.user_error!("App Store Connect could not find #{bundle_id}")
+  end
+
+  lane :upload do
+    app = testflight_app
+    version = ENV.fetch("BUNDLE_VERSION")
+    number = ENV.fetch("BUNDLE_VERSION_CODE")
+    existing = app.get_builds(filter: {
+      "preReleaseVersion.platform" => "IOS", "preReleaseVersion.version" => version, version: number
+    }, limit: 1).first
+
+    if existing
+      UI.user_error!("TestFlight build #{version} (#{number}) is expired") if existing.expired
+      UI.message("Resuming publication of uploaded build #{version} (#{number})")
+    else
+      upload_to_testflight(app_identifier: bundle_id, ipa: ENV.fetch("IPA_PATH"),
+                           skip_waiting_for_build_processing: true)
+    end
+  end
+
+  lane :maintain do
+    TestFlightRelease.maintain_builds(testflight_app, ENV.fetch("BUNDLE_VERSION"))
+  end
+
+  lane :distribute do
+    number = ENV.fetch("BUNDLE_VERSION_CODE")
+    upload_to_testflight(
+      app_identifier: bundle_id, app_platform: "ios",
+      app_version: ENV.fetch("BUNDLE_VERSION"), build_number: number,
+      distribute_only: true, distribute_external: true, groups: ["beta"],
+      changelog: "Automated CI build\nCommit: #{ENV.fetch('GITHUB_SHA')}\nBuild: #{number}\nBuild at: #{Time.now.getlocal('+08:00').strftime('%Y-%m-%d %H:%M:%S')} (UTC+8)",
+      uses_non_exempt_encryption: false, submit_beta_review: true
+    )
+  end
+end

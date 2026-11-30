@@ -149,3 +149,7 @@ The iOS exporter records the publisher's exempt-encryption declaration in the ap
 Info.plist. Reassess it when the app's cryptography changes, including bundled libraries.
 CI reads the signed IPA's plist and checks the bundle ID, version, build number and
 boolean declaration before storing the artifact.
+
+After each upload, even if external distribution fails, CI expires active MajdataPlay
+iOS builds uploaded strictly more than 168 hours ago across all versions. The same
+pass fills missing declarations for recent builds of the marketing version being published.
