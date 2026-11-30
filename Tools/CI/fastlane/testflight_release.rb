@@ -26,6 +26,15 @@ module TestFlightRelease
     raise "App Store Connect did not confirm #{version} (#{number}) in the external group"
   end
 
+  def self.builds_in_review(app, version)
+    builds = app.get_builds(filter: { expired: "false", "preReleaseVersion.platform" => "IOS",
+                                      "preReleaseVersion.version" => version }, includes: "buildBetaDetail", limit: 200)
+    builds.filter_map do |build|
+      state = build.build_beta_detail&.external_build_state
+      "#{build.version} (#{state})" if %w[WAITING_FOR_BETA_REVIEW IN_BETA_REVIEW].include?(state)
+    end
+  end
+
   def self.maintain_builds(app, version, now: Time.now)
     cutoff = now - 7 * 24 * 60 * 60
     # Spaceship follows all pages before we mutate the filtered collection.

@@ -57,7 +57,14 @@ platform :ios do
     UI.success("App Store Connect confirms #{version} (#{number}) in external group #{group.name}: #{state}")
     if build.ready_for_beta_submission?
       # Pilot submits before adding groups, which loses the assignment when another build is in review.
-      build.post_beta_app_review_submission
+      begin
+        build.post_beta_app_review_submission
+      rescue Spaceship::UnexpectedResponse => error
+        raise unless error.message.include?("Another build in the same train is already in beta review")
+        pending = TestFlightRelease.builds_in_review(app, version)
+        UI.important("Apple review for #{version}: #{pending.join(', ')}") unless pending.empty?
+        UI.user_error!("Build #{number} is assigned to beta. Retry this job when Apple's current Beta Review finishes. #{error.message}")
+      end
       UI.success("Apple accepted the Beta Review submission for #{version} (#{number})")
     elsif %w[BETA_REJECTED EXPIRED PROCESSING_EXCEPTION MISSING_EXPORT_COMPLIANCE].include?(state)
       UI.user_error!("Build #{number} needs attention in App Store Connect: #{state}")

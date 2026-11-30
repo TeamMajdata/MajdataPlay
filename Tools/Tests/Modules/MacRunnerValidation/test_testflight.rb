@@ -122,6 +122,19 @@ class TestFlightReleaseTest < Minitest::Test
     assert_includes lane, "if build.ready_for_beta_submission?"
   end
 
+  def test_lists_only_builds_in_the_apple_review_queue
+    app = Object.new
+    def app.get_builds(filter:, includes:, limit:)
+      raise "wrong train" unless filter == { expired: "false", "preReleaseVersion.platform" => "IOS",
+                                             "preReleaseVersion.version" => "2.1.3" } && includes == "buildBetaDetail"
+      build = Struct.new(:version, :build_beta_detail)
+      detail = Struct.new(:external_build_state)
+      [build.new("6239", detail.new("IN_BETA_REVIEW")), build.new("6241", detail.new("WAITING_FOR_BETA_REVIEW")),
+       build.new("6243", detail.new("READY_FOR_BETA_SUBMISSION")), build.new("6244", nil)]
+    end
+    assert_equal ["6239 (IN_BETA_REVIEW)", "6241 (WAITING_FOR_BETA_REVIEW)"], TestFlightRelease.builds_in_review(app, VERSION)
+  end
+
   def test_testing_notes
     expected = "修复判定时序\n\nCommit 0a32b19\nBuild 6241\n2026-12-01 07:00 UTC+8"
     assert_equal expected, TestFlightRelease.notes(COMMIT, "6241", now: NOW)
