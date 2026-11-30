@@ -665,28 +665,10 @@ jobs:
 
           bundle exec fastlane ios ci
 
-      - name: Verify IPA build number
+      - name: Verify signed IPA metadata
         if: ${{ env.TARGET_PLATFORM == 'iOS' }}
         run: |
-          set -euo pipefail
-          IPA_PATH="${{ env.CONFIGURATION }}/iOS/export/MajdataPlay.ipa"
-          TMP_DIR="$(mktemp -d)"
-          unzip -q "$IPA_PATH" -d "$TMP_DIR"
-
-          APP_DIR="$(find "$TMP_DIR/Payload" -maxdepth 1 -name "*.app" -type d | head -n 1)"
-          INFO_PLIST="$APP_DIR/Info.plist"
-
-          echo "App bundle: $APP_DIR"
-          echo "Info.plist: $INFO_PLIST"
-
-          echo "CFBundleIdentifier:"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$INFO_PLIST"
-
-          echo "CFBundleShortVersionString:"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$INFO_PLIST" || true
-
-          echo "CFBundleVersion:"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$INFO_PLIST"
+          python3 Tools/CI/verify_ios_ipa.py "$CONFIGURATION/iOS/export/MajdataPlay.ipa" "$BUNDLE_VERSION" "$BUNDLE_VERSION_CODE"
 
       - name: Upload to TestFlight
         # Manual runs must not publish; the IPA is still kept as a workflow artifact.

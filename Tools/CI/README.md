@@ -142,3 +142,10 @@ and builds with `workflow_dispatch`; dispatches retain artifacts without
 publishing nightly releases, Google Play uploads or TestFlight submissions.
 Android AABs stay on the runner and are not uploaded as workflow artifacts; APK
 and symbol uploads continue. Push builds can still submit the AAB to Google Play.
+
+## TestFlight publication
+
+The iOS exporter records the publisher's exempt-encryption declaration in the app's
+Info.plist. Reassess it when the app's cryptography changes, including bundled libraries.
+CI reads the signed IPA's plist and checks the bundle ID, version, build number and
+boolean declaration before storing the artifact.
