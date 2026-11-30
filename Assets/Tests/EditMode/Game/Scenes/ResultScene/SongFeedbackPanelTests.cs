@@ -3,6 +3,7 @@ using System.Collections;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
@@ -11,6 +12,7 @@ using MajdataPlay.Tests.Game.Misc.Support;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using TMPro;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
@@ -25,6 +27,28 @@ namespace MajdataPlay.Tests.Game.Scenes.ResultScene
     /// </summary>
     public class SongFeedbackPanelTests
     {
+        /// <summary>The font the panel draws its labels with, which is the font of the comment input.</summary>
+        private const string PanelFacePath = "Assets/Fonts/TMP Font Assets/UI/[UI]AlimamaFang.asset";
+
+        /// <summary>Every language key whose value the panel can show.</summary>
+        private static readonly string[] s_panelKeys =
+        {
+            "MAJTEXT_FEEDBACK_BACK",
+            "MAJTEXT_FEEDBACK_COMMENT",
+            "MAJTEXT_FEEDBACK_DISLIKE",
+            "MAJTEXT_FEEDBACK_FAILED",
+            "MAJTEXT_FEEDBACK_LIKE",
+            "MAJTEXT_FEEDBACK_LOADING",
+            "MAJTEXT_FEEDBACK_LOAD_FAILED",
+            "MAJTEXT_FEEDBACK_NEXT",
+            "MAJTEXT_FEEDBACK_OPEN",
+            "MAJTEXT_FEEDBACK_PLACEHOLDER",
+            "MAJTEXT_FEEDBACK_QUESTION",
+            "MAJTEXT_FEEDBACK_SENDING",
+            "MAJTEXT_FEEDBACK_SUBMIT",
+            "MAJTEXT_LOGIN_SESSION_EXPIRED",
+        };
+
         /// <summary>The stub HTTP clients.</summary>
         private StubHttpScope _http = null!;
 
@@ -260,6 +284,79 @@ namespace MajdataPlay.Tests.Game.Scenes.ResultScene
                 Assert.That(_http.Requests.Count(request => request.Method == HttpMethod.Post), Is.EqualTo(1));
                 Assert.That(_http.Requests.Any(request => request.Method == HttpMethod.Put), Is.False);
             });
+        }
+
+        /// <summary>
+        /// Checks that every label of the panel follows the font of the comment input, which is the face that contains
+        /// the panel's text. Labels on another face take characters from TMP's fallback atlases and can show a glyph of
+        /// another string once the shared atlas changes.
+        /// </summary>
+        [Test]
+        public void ApplyInputFontToLabels_UsesTheInputFontForEveryLabel()
+        {
+            var face = LoadPanelFace();
+            var input = Input();
+            input.textComponent.font = face;
+            input.textComponent.fontSharedMaterial = face.material;
+
+            _panel.ApplyInputFontToLabels();
+
+            var panel = PrivateMember.GetField<GameObject>(_panel, "_panel");
+            var labels = panel.GetComponentsInChildren<TMP_Text>(true)
+                .Concat(new[]
+                {
+                    PrivateMember.GetField<TMP_Text>(_panel, "_feedbackEntryLabel"),
+                    PrivateMember.GetField<TMP_Text>(_panel, "_backLabel"),
+                    PrivateMember.GetField<TMP_Text>(_panel, "_nextLabel"),
+                    PrivateMember.GetField<TMP_Text>(_panel, "_status"),
+                })
+                .ToArray();
+            Assert.That(labels, Is.Not.Empty);
+            foreach (var label in labels)
+            {
+                Assert.That(label.font, Is.SameAs(face), $"{label.name} kept another font");
+            }
+        }
+
+        /// <summary>
+        /// Checks that the panel face contains every character the panel can show in the languages that face serves, so
+        /// those labels are drawn from one atlas instead of mixing the static atlas with the shared fallbacks.
+        /// </summary>
+        /// <param name="language">The code of the language file to check.</param>
+        [TestCase("zh-CN")]
+        [TestCase("en-US")]
+        public void PanelFace_CoversTheLabelsOfTheLanguage(string language)
+        {
+            var face = LoadPanelFace();
+            var document = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/Resources/Langs/{language}.json");
+            Assert.That(document, Is.Not.Null);
+            var translations = JObject.Parse(document!.text)["Translations"] as JObject;
+            Assert.That(translations, Is.Not.Null);
+
+            var missing = new StringBuilder();
+            foreach (var key in s_panelKeys)
+            {
+                var label = translations![key]?.Value<string>();
+                Assert.That(label, Is.Not.Null, key);
+                foreach (var character in label!)
+                {
+                    if (!char.IsWhiteSpace(character) && !face.HasCharacter(character) && missing.ToString().IndexOf(character) < 0)
+                    {
+                        missing.Append(character);
+                    }
+                }
+            }
+
+            Assert.That(missing.ToString(), Is.Empty, $"The panel face has no glyph for: {missing}");
+        }
+
+        /// <summary>Loads the font the labels of the panel are drawn with.</summary>
+        /// <returns>The font asset.</returns>
+        private static TMP_FontAsset LoadPanelFace()
+        {
+            var face = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(PanelFacePath);
+            Assert.That(face, Is.Not.Null, PanelFacePath);
+            return face!;
         }
 
         /// <summary>Gets the comment input of the panel.</summary>

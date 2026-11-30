@@ -63,6 +63,55 @@ namespace MajdataPlay.Scenes.Result.Components
             _clearButton.onClick.AddListener(ClearComment);
             _commentInput.onValueChanged.AddListener(_ => UpdateClearButton());
             _commentInput.richText = false;
+            ApplyInputFontToLabels();
+        }
+
+        /// <summary>
+        /// Draws every label of the panel with the font of the comment input, so each label is taken from one atlas.
+        /// </summary>
+        /// <remarks>
+        /// The labels are authored with the Japanese UI face, whose atlas has no glyph for 提, 继, 续, 评 and the other
+        /// characters of the panel's own text. TMP renders such a character from the dynamic fallback atlases that the
+        /// whole screen shares, so one short label mixes atlases: the submit label takes 交 from the static atlas and
+        /// 提 from a fallback. A label that is generated again after another string rasterized a glyph into the same
+        /// fallback atlas can then show that other glyph (the wrong character reported for the submit button). The
+        /// comment input already uses the face that contains the panel's text, so the labels follow it and no label
+        /// needs a fallback to be drawn.
+        /// </remarks>
+        internal void ApplyInputFontToLabels()
+        {
+            var source = _commentInput == null ? null : _commentInput.textComponent;
+            if (source == null || source.font == null)
+            {
+                return;
+            }
+            var font = source.font;
+            var material = source.fontSharedMaterial;
+            foreach (var label in _panel.GetComponentsInChildren<TMP_Text>(true))
+            {
+                UseFont(label, font, material);
+            }
+            UseFont(_feedbackEntryLabel, font, material);
+            UseFont(_backLabel, font, material);
+            UseFont(_nextLabel, font, material);
+            UseFont(_status, font, material);
+        }
+
+        /// <summary>Switches one label to the panel font, keeping its size, color and alignment.</summary>
+        /// <param name="label">The label to switch; skipped when it is null or already uses the font.</param>
+        /// <param name="font">The font asset the panel draws its text with.</param>
+        /// <param name="material">The material of <paramref name="font"/>, or null to keep the default material of the font.</param>
+        static void UseFont(TMP_Text? label, TMP_FontAsset font, Material? material)
+        {
+            if (label == null || label.font == font)
+            {
+                return;
+            }
+            label.font = font;
+            if (material != null)
+            {
+                label.fontSharedMaterial = material;
+            }
         }
 
         /// <summary>
