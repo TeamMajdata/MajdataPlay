@@ -21,6 +21,8 @@ concurrency:
 
 env:
   UNITY_VERSION: 6000.3.17f1
+  UNITY_BUILDER_CLI_VERSION: v0.1.77
+  UNITY_BUILDER_MAC_SHA256: 33dc0feb205d462209d9b6add635718bf1674c6bf1030afd24911f8b25376b55
   IOS_BUILD_NUMBER_OFFSET: 3162
 
 jobs:
@@ -68,7 +70,7 @@ jobs:
       - name: Build Release
         uses: game-ci/unity-builder@v6.0.0
         with:
-          cliVersion: v0.1.77
+          cliVersion: ${{ env.UNITY_BUILDER_CLI_VERSION }}
           unityVersion: ${{ env.UNITY_VERSION }}
           targetPlatform: ${{ env.TARGET_PLATFORM }}
           versioning: Custom
@@ -200,20 +202,10 @@ jobs:
         run: bundle check || bundle install --jobs 4 --retry 3
 
       - name: Export Android Project
-        # The v6 CLI v0.1.77 macOS arm64 release has an invalid executable signature.
-        uses: game-ci/unity-builder@v5.0.1
-        with:
-          skipActivation: true
-          projectPath: ${{ env.CI_PROJECT_PATH }}
-          unityVersion: ${{ env.UNITY_VERSION }}
-          targetPlatform: ${{ env.TARGET_PLATFORM }}
-          versioning: Custom
-          version: ${{ env.BUNDLE_VERSION_WITH_HASH }}
-          androidVersionCode: ${{ env.BUNDLE_VERSION_CODE_FOR_APK }}
-          buildName: MajdataPlay
-          buildsPath: ${{ env.CI_PROJECT_PATH }}/${{ env.CONFIGURATION }}
-          androidExportType: androidStudioProject
-          androidSymbolType: debugging
+        run: |
+          bash Tools/CI/build_macos_runner.sh --version="$BUNDLE_VERSION_WITH_HASH" \
+            --androidVersionCode="$BUNDLE_VERSION_CODE_FOR_APK" \
+            --androidExportType=androidStudioProject --androidSymbolType=debugging
 
       - name: Setup Java
         uses: actions/setup-java@v6.3.0
@@ -548,21 +540,16 @@ jobs:
         run: python3 Tools/CI/prepare_ios_export.py "$CONFIGURATION/iOS/MajdataPlay"
 
       - name: Build Release
-        # The v6 CLI v0.1.77 macOS arm64 release has an invalid executable signature.
-        uses: game-ci/unity-builder@v5.0.1
-        with:
-          skipActivation: true
-          projectPath: ${{ env.CI_PROJECT_PATH }}
-          unityVersion: ${{ env.UNITY_VERSION }}
-          targetPlatform: ${{ env.TARGET_PLATFORM }}
-          versioning: Custom
-          version: ${{ env.APP_VERSION }}
-          buildName: MajdataPlay
-          buildsPath: ${{ env.CI_PROJECT_PATH }}/${{ env.CONFIGURATION }}
-          # The macOS player ships Apple silicon only: the x86_64 FFmpeg/libcurl dylibs are
-          # Editor-only, and Unity drops ARM64-only plugins from a Universal player.
-          buildMethod: ${{ env.TARGET_PLATFORM == 'StandaloneOSX' && 'MajdataPlay.Editor.CustomBuild.BuildRelease' || '' }}
-          customParameters: ${{ env.TARGET_PLATFORM == 'StandaloneOSX' && '-macOSArchitecture ARM64' || steps.ios-export.outputs.custom_parameters }}
+        env:
+          IOS_EXPORT_PARAMETERS: ${{ steps.ios-export.outputs.custom_parameters }}
+        run: |
+          if [[ "$TARGET_PLATFORM" == StandaloneOSX ]]; then
+            # The player ships ARM64-only FFmpeg/libcurl plugins.
+            bash Tools/CI/build_macos_runner.sh --version="$APP_VERSION" \
+              --buildMethod=MajdataPlay.Editor.CustomBuild.BuildRelease --customParameters="-macOSArchitecture ARM64"
+          else
+            bash Tools/CI/build_macos_runner.sh --version="$APP_VERSION" --customParameters="$IOS_EXPORT_PARAMETERS"
+          fi
 
       - name: Preserve iOS IL2CPP compilation cache
         if: ${{ env.TARGET_PLATFORM == 'iOS' }}

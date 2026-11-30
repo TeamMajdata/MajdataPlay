@@ -61,7 +61,13 @@ never printed. The private activation log is kept at
 `~/Library/Application Support/MajdataPlayCI/license-activation.log`; inspect it
 locally if activation fails and do not upload it as a workflow artifact.
 
-The build action uses `skipActivation: true` after preparation. Jobs retain the
+The Mac runners use the same GameCI CLI release as the hosted build action.
+`build_macos_runner.sh` checks the official ARM64 archive against its pinned
+SHA-256 before extraction. If the CLI's embedded signature fails verification,
+the script ad-hoc signs the temporary executable and verifies it again. The
+job directory is removed on exit. Update the archive digest with the CLI version.
+
+The CLI uses `--skipActivation` after preparation. Jobs retain the
 license rather than returning it while another runner is building. The machine's
 license must be managed as a persistent activation, including returning it before
 decommissioning the Mac. A license in another user's Unity Hub session alone is
