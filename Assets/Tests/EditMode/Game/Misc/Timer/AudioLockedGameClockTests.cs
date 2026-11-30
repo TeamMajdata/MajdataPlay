@@ -27,6 +27,22 @@ namespace MajdataPlay.Tests.Game.Misc.Timer
             Assert.That(Math.Abs(clock.PhaseError), Is.LessThan(0.001));
         }
 
+        /// <summary>Checks that normal-rate frames accumulate regression samples instead of never crossing the interval.</summary>
+        [Test]
+        public void Tick_SamplesAtNormalFrameRate()
+        {
+            var clock = new AudioLockedGameClock();
+            clock.Reset(0, 0, 0);
+            for (var frame = 1; frame <= 60 * 10; frame++)
+            {
+                var wall = frame / 60.0;
+                clock.Tick(wall, wall, true);
+            }
+
+            Assert.That(clock.SampleCount, Is.GreaterThanOrEqualTo(32));
+            Assert.That(clock.EstimatedSlope, Is.EqualTo(1).Within(1e-6));
+        }
+
         /// <summary>Checks that the rate follows a slightly faster audio clock without leaving a phase error behind.</summary>
         [Test]
         public void Tick_FollowsAudioRateWithoutDrift()
@@ -40,8 +56,10 @@ namespace MajdataPlay.Tests.Game.Misc.Timer
                 clock.Tick(wall, wall * audioRate, true);
             }
 
-            Assert.That(clock.Rate, Is.EqualTo(audioRate).Within(0.0002));
-            Assert.That(Math.Abs(clock.PhaseError), Is.LessThan(0.003));
+            Assert.That(clock.SampleCount, Is.GreaterThanOrEqualTo(32));
+            Assert.That(clock.EstimatedSlope, Is.EqualTo(audioRate).Within(1e-6));
+            Assert.That(clock.Rate, Is.EqualTo(audioRate).Within(0.00005));
+            Assert.That(Math.Abs(clock.PhaseError), Is.LessThan(0.001));
         }
 
         /// <summary>Checks that a missing audio reference falls back to the system clock without changing the rate.</summary>

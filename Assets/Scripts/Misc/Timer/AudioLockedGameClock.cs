@@ -43,6 +43,8 @@ namespace MajdataPlay.Timer
         double _filteredError;
         double _integral;
         double _lastHeard;
+        double _sampleElapsed;
+        double _estimatedSlope = 1;
         bool _initialized;
 
         /// <summary>Gets a value indicating whether <see cref="Reset"/> has supplied a starting position.</summary>
@@ -57,6 +59,12 @@ namespace MajdataPlay.Timer
         /// <summary>Gets the phase error between the heard audio position and the game time in seconds.</summary>
         internal double PhaseError => _phaseError;
 
+        /// <summary>Gets the number of regression samples currently retained.</summary>
+        internal int SampleCount => _sampleCount;
+
+        /// <summary>Gets the last frequency estimate made from the regression window.</summary>
+        internal double EstimatedSlope => _estimatedSlope;
+
         /// <summary>Drops the current state so the next <see cref="Tick"/> starts a new acquisition.</summary>
         internal void Clear()
         {
@@ -67,6 +75,8 @@ namespace MajdataPlay.Timer
             _filteredError = 0;
             _integral = 0;
             _lastHeard = 0;
+            _sampleElapsed = 0;
+            _estimatedSlope = 1;
             _sampleCount = 0;
             _sampleHead = 0;
             _initialized = false;
@@ -85,6 +95,8 @@ namespace MajdataPlay.Timer
             _filteredError = _phaseError;
             _integral = 0;
             _lastHeard = heardSeconds;
+            _sampleElapsed = 0;
+            _estimatedSlope = 1;
             _sampleCount = 0;
             _sampleHead = 0;
             _initialized = true;
@@ -116,6 +128,7 @@ namespace MajdataPlay.Timer
 
             if (!hasReference)
             {
+                _estimatedSlope = 1;
                 _rate = MoveTowards(_rate, 1, RateSlewPerSecond * deltaTime);
                 return _gameTime;
             }
@@ -132,12 +145,17 @@ namespace MajdataPlay.Timer
             var filter = 1 - Math.Exp(-deltaTime / ErrorFilterSeconds);
             _filteredError += (_phaseError - _filteredError) * filter;
 
-            if (deltaTime >= SampleIntervalSeconds)
+            // Accumulate time since the last sample rather than looking at one frame interval: at 60 FPS a frame is
+            // only about 16 ms, so a direct deltaTime comparison would never take a sample.
+            _sampleElapsed += deltaTime;
+            if (_sampleElapsed >= SampleIntervalSeconds)
             {
                 AddSample(wallSeconds, heardSeconds);
+                _sampleElapsed %= SampleIntervalSeconds;
             }
 
             var slope = EstimateSlope(wallSeconds);
+            _estimatedSlope = slope;
             var trimLimit = Math.Abs(_filteredError) > LockThresholdSeconds ? AcquireTrimLimit : LockedTrimLimit;
             _integral += _filteredError * deltaTime * 0.05;
             _integral = Clamp(_integral, -trimLimit, trimLimit);
