@@ -1,4 +1,4 @@
-using MajdataPlay.Diagnostics;
+﻿using MajdataPlay.Diagnostics;
 using MajdataPlay.Extensions;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Numerics;
@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 #nullable enable
 namespace MajdataPlay.IO
 {
-    public class BassSimpleAudioSample : AudioSampleWrap
+    public class BassSimpleAudioSample : AudioSampleWrap, IPcmSource
     {
         private int _stream = -1;
         private int _decode = -1;
@@ -189,6 +189,22 @@ namespace MajdataPlay.IO
                 _dataHandle.Free();
             }
         }
+        /// <inheritdoc />
+        public ValueTask<float[]> DecodeMonoAsync(int sampleRate, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            var decode = _decode;
+            if (decode > 0)
+            {
+                return new ValueTask<float[]>(Task.Run(() => BassTrackPcm.FromDecodeChannel(decode, sampleRate, token), token));
+            }
+            if (_dataHandle.IsAllocated && _dataHandle.Target is byte[] data)
+            {
+                return new ValueTask<float[]>(Task.Run(() => BassTrackPcm.FromMemory(data, sampleRate, token), token));
+            }
+            throw new NotSupportedException("The track is not held in memory.");
+        }
+
         public override ValueTask DisposeAsync()
         {
             Dispose();

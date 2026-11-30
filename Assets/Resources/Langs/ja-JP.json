@@ -1,4 +1,4 @@
-{
+﻿{
   "Code": "ja-JP",
   "Author": "HakuhoSan",
   "Translations": {
@@ -129,6 +129,8 @@
     "MAJSETTING_PROPERTY_DisplaySensor_DESC": "センサーの判定状況を表示します。",
     "MAJSETTING_PROPERTY_EnableJudgeTimingGauge": "判定タイミングゲージ",
     "MAJSETTING_PROPERTY_EnableJudgeTimingGauge_DESC": "リアルタイムの判定ずれと平均判定位置を表示します。",
+    "MAJSETTING_PROPERTY_AutoAdjustAudioOffset": "オフセット自動調整",
+    "MAJSETTING_PROPERTY_AutoAdjustAudioOffset_DESC": "楽曲開始時に譜面のオフセットを測定し、譜面設定に保存します",
     "MAJSETTING_PROPERTY_EncodingFormat": "エンコード形式",
     "MAJSETTING_PROPERTY_EncodingFormat_DESC": "録画に使用する動画のエンコード形式を設定します。",
     "MAJSETTING_PROPERTY_EnforceGameFailure": "目標未達時の自動処理",

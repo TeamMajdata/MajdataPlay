@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 namespace MajdataPlay.Settings
 {
     public static partial class SettingDefaults
@@ -14,6 +14,9 @@ namespace MajdataPlay.Settings
             public const float TouchPanelOffset = 0f;
 
             public const bool EnableJudgeTimingGauge = false;
+
+        /// <summary>Measures the chart offset on load and stores it in the chart settings.</summary>
+        public const bool AutoAdjustAudioOffset = false;
 
             public const OffsetUnitOption OffsetUnit = OffsetUnitOption.Frame;
 

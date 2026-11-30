@@ -1,4 +1,4 @@
-using MajdataPlay.Diagnostics;
+﻿using MajdataPlay.Diagnostics;
 using MajdataPlay.Extensions;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Numerics;
@@ -15,7 +15,7 @@ using System.Threading.Tasks;
 #nullable enable
 namespace MajdataPlay.IO
 {
-    public class BassAudioSample : AudioSampleWrap
+    public class BassAudioSample : AudioSampleWrap, IPcmSource
     {
         public override bool IsLoop
         {
@@ -224,6 +224,21 @@ namespace MajdataPlay.IO
                 _dataHandle.Free();
             }
         }
+        /// <inheritdoc />
+        /// <remarks>
+        /// This backend's decode channel is a source of the playback mixer, so it is not rewound:
+        /// the encoded track that the sample already holds is decoded into a throwaway stream instead.
+        /// </remarks>
+        public ValueTask<float[]> DecodeMonoAsync(int sampleRate, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            if (_dataHandle.IsAllocated && _dataHandle.Target is byte[] data)
+            {
+                return new ValueTask<float[]>(Task.Run(() => BassTrackPcm.FromMemory(data, sampleRate, token), token));
+            }
+            throw new NotSupportedException("The track is not held in memory.");
+        }
+
         public override ValueTask DisposeAsync()
         {
             Dispose();

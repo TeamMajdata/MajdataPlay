@@ -14,6 +14,8 @@ using MajdataPlay.Settings;
 using MajdataPlay.Settings.Runtime;
 using MajdataPlay.Timer;
 using MajdataPlay.Utils;
+using MajdataPlay.Utils.OffsetAnalysis;
+using MajOffset;
 using MajSimai;
 using Newtonsoft.Json.Linq;
 using System;
@@ -735,6 +737,17 @@ namespace MajdataPlay.Scenes.Game
                 //        _audioTrackStartAt = (float)startAt;
                 //    }
                 //}
+            }
+            // Setting - Judge - AutoAdjustAudioOffset: measure the chart once, remember the result in
+            // the chart settings, and let later loads reuse it instead of measuring again.
+            if (_userSettings.Judge.AutoAdjustAudioOffset)
+            {
+                var analysis = await OffsetAnalysisService.AnalyzeAndStoreAsync(
+                    _songDetail, levelIndex, _chartSetting, _audioSample, _cts.Token);
+                if (analysis is not null && analysis.Confidence is not OffsetConfidence.Unreliable)
+                {
+                    _audioTimeOffsetSec += (float)(analysis.DeltaMilliseconds / 1000.0);
+                }
             }
             _chart = _chart.AddOffset(_chartOffset + _audioTimeOffsetSec);
             if (ModInfo.PlaybackSpeed != 1)

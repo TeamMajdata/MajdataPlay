@@ -1,4 +1,4 @@
-using MajdataPlay.Settings.OptionEnumerators;
+﻿using MajdataPlay.Settings.OptionEnumerators;
 using MajdataPlay.Settings.Runtime;
 using System;
 using System.Collections.Generic;
@@ -27,5 +27,7 @@ namespace MajdataPlay.Settings
         [Optional]
         [UseGeneralTranslation(TranslationTarget.OptionValue)]
         public bool? SlideSkipping { get; set; } = SettingDefaults.Chart.SlideSkipping;
+        [HideInSettingUI, Preserve]
+        public bool OffsetAutoAnalyzed { get; set; } = SettingDefaults.Chart.OffsetAutoAnalyzed;
     }
 }

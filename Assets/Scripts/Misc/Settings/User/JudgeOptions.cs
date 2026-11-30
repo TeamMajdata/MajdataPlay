@@ -1,4 +1,4 @@
-using MajdataPlay.Settings.OptionEnumerators;
+﻿using MajdataPlay.Settings.OptionEnumerators;
 using MajdataPlay.Settings.Runtime;
 #nullable enable
 namespace MajdataPlay.Settings
@@ -18,6 +18,8 @@ namespace MajdataPlay.Settings
         public float TouchPanelOffset { get; set; } = SettingDefaults.Judge.TouchPanelOffset;
 
         public bool EnableJudgeTimingGauge { get; set; } = SettingDefaults.Judge.EnableJudgeTimingGauge;
+
+        public bool AutoAdjustAudioOffset { get; set; } = SettingDefaults.Judge.AutoAdjustAudioOffset;
 
         public OffsetUnitOption OffsetUnit { get; set; } = SettingDefaults.Judge.OffsetUnit;
 

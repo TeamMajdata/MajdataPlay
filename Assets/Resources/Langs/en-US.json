@@ -1,4 +1,4 @@
-{
+﻿{
   "Code": "en-US",
   "Author": "Community",
   "Translations": {
@@ -160,6 +160,8 @@
     "MAJSETTING_PROPERTY_DisplaySensor_DESC": "Display Touch sensor status",
     "MAJSETTING_PROPERTY_EnableJudgeTimingGauge": "Judgment Timing Gauge",
     "MAJSETTING_PROPERTY_EnableJudgeTimingGauge_DESC": "Show real-time timing offsets and the average judgment position",
+    "MAJSETTING_PROPERTY_AutoAdjustAudioOffset": "Auto Adjust Audio Offset",
+    "MAJSETTING_PROPERTY_AutoAdjustAudioOffset_DESC": "Measure the chart offset when a song loads and store it in the chart settings",
     "MAJSETTING_PROPERTY_EncodingFormat": "Encoding Format",
     "MAJSETTING_PROPERTY_EncodingFormat_DESC": "Set the video encoding format used for recording.",
     "MAJSETTING_PROPERTY_EnforceGameFailure": "Force Track Failure",

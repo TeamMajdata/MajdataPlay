@@ -1,4 +1,4 @@
-{
+﻿{
   "Code": "zh-TW",
   "Author": "小向",
   "Translations": {
@@ -129,6 +129,8 @@
     "MAJSETTING_PROPERTY_DisplaySensor_DESC": "開啟後，被觸發的傳感器會被渲染",
     "MAJSETTING_PROPERTY_EnableJudgeTimingGauge": "判定偏移指示器",
     "MAJSETTING_PROPERTY_EnableJudgeTimingGauge_DESC": "顯示即時判定偏移與平均判定位置",
+    "MAJSETTING_PROPERTY_AutoAdjustAudioOffset": "自動調節A判",
+    "MAJSETTING_PROPERTY_AutoAdjustAudioOffset_DESC": "進入歌曲時分析譜面偏移，並把結果寫入譜面設定",
     "MAJSETTING_PROPERTY_EncodingFormat": "編碼格式",
     "MAJSETTING_PROPERTY_EncodingFormat_DESC": "設定錄製影片時使用的編碼格式。",
     "MAJSETTING_PROPERTY_EnforceGameFailure": "強制樂曲失敗",
