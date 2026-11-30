@@ -483,6 +483,8 @@ jobs:
       TARGET_PLATFORM: ${{ matrix.platform }}
       CI_PROJECT_PATH: projects/${{ matrix.platform }}
       PROJECT_ROOT: ${{ github.workspace }}/projects/${{ matrix.platform }}
+      BUNDLE_GEMFILE: ${{ github.workspace }}/projects/${{ matrix.platform }}/Tools/CI/Gemfile
+      BUNDLE_FROZEN: 'true'
 
     defaults:
       run:
@@ -583,14 +585,7 @@ jobs:
       - name: Install fastlane
         if: ${{ env.TARGET_PLATFORM == 'iOS' }}
         run: |
-          gem install bundler
-          cat > Gemfile <<'EOF'
-          source "https://rubygems.org"
-          gem "fastlane", "2.236.1"
-          gem "xcodeproj"
-          gem "multi_json"
-          EOF
-          bundle install
+          bundle check || bundle install --jobs 4 --retry 3
 
       - name: Build IPA Release
         if: ${{ env.TARGET_PLATFORM == 'iOS' }}
