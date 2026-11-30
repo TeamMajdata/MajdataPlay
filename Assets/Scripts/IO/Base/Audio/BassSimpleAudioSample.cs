@@ -1,4 +1,4 @@
-﻿using MajdataPlay.Diagnostics;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.Extensions;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Numerics;
@@ -124,13 +124,41 @@ namespace MajdataPlay.IO
             get
             {
                 ThrowIfDisposed();
-                var handle = _decode > 0 ? _decode : _stream;
+                var handle = _decode != 0 && _decode != -1 ? _decode : _stream;
                 if (!Bass.ChannelGetInfo(handle, out var info))
                 {
                     return default;
                 }
 
                 return new AudioTrackFormat(info.Frequency, info.Channels);
+            }
+        }
+
+        /// <inheritdoc/>
+        public override bool TryGetHeardPosition(out double seconds)
+        {
+            seconds = 0;
+            ThrowIfDisposed();
+            if (_stream == 0 || _stream == -1 || Bass.ChannelIsActive(_stream) != PlaybackState.Playing)
+            {
+                return false;
+            }
+
+            try
+            {
+                var position = Bass.ChannelGetPosition(_stream, PositionFlags.Bytes);
+                if (position < 0)
+                {
+                    return false;
+                }
+
+                seconds = Bass.ChannelBytes2Seconds(_stream, position);
+                return true;
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogException(e);
+                return false;
             }
         }
         readonly GCHandle _dataHandle;
@@ -213,7 +241,7 @@ namespace MajdataPlay.IO
         {
             ThrowIfDisposed();
             var decode = _decode;
-            if (decode > 0)
+            if (decode != 0 && decode != -1)
             {
                 return new ValueTask<float[]>(Task.Run(() => BassTrackPcm.FromDecodeChannel(decode, sampleRate, token), token));
             }
@@ -234,7 +262,7 @@ namespace MajdataPlay.IO
             }
 
             var decode = _decode;
-            if (decode > 0)
+            if (decode != 0 && decode != -1)
             {
                 return new ValueTask<float[]>(Task.Run(() => BassTrackPcm.FromDecodeChannel(decode, sampleRate, channels, token), token));
             }

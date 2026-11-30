@@ -766,6 +766,47 @@ namespace MajdataPlay.IO
                 throw;
             }
         }
+        /// <summary>Gets the audio currently buffered by the active output, in seconds.</summary>
+        /// <returns>The output latency in seconds, or zero when the backend cannot report it.</returns>
+        /// <remarks>
+        /// WASAPI reports the bytes queued in its device buffer; ASIO reports the driver latency; BassSimple plays channels
+        /// directly, so its channel position is already the position being heard.
+        /// </remarks>
+        internal static double GetOutputLatencySeconds()
+        {
+            try
+            {
+                switch (MajEnv.SystemSettings.Audio.Backend)
+                {
+#if UNITY_STANDALONE_WIN
+                    case SoundBackendOption.Asio:
+                        {
+                            var samples = BassAsio.GetLatency(false);
+                            var rate = BassAsio.Rate;
+                            return samples > 0 && rate > 0 ? samples / rate : 0;
+                        }
+                    case SoundBackendOption.Wasapi:
+                        {
+                            var bytes = BassWasapi.GetData(IntPtr.Zero, (int)DataFlags.Available);
+                            if (bytes <= 0 || !BassWasapi.GetInfo(out var info))
+                            {
+                                return 0;
+                            }
+
+                            var bytesPerSecond = (double)info.Frequency * info.Channels * sizeof(float);
+                            return bytesPerSecond > 0 ? bytes / bytesPerSecond : 0;
+                        }
+#endif
+                    default:
+                        return 0;
+                }
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
         /// <summary>Gets the global mixer feeding the WASAPI or ASIO device.</summary>
         /// <returns>The decoding mixer handle.</returns>
         /// <exception cref="InvalidOperationException">The mixer has not been created.</exception>

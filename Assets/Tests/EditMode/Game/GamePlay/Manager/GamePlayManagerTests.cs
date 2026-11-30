@@ -396,16 +396,17 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         [Test]
         public void UpdateDiagnosticText_SmoothsValues()
         {
-            PrivateMember.Invoke(_manager, "UpdateDiagnosticText", 0f, 0f, 0f, 1f / 60f);
+            PrivateMember.Invoke(_manager, "UpdateDiagnosticText", 0f, 0f, 0f, 0f, 1f / 60f);
             for (var i = 0; i < 60; i++)
             {
-                PrivateMember.Invoke(_manager, "UpdateDiagnosticText", 1f, 1f, 1f, 1f / 60f);
+                PrivateMember.Invoke(_manager, "UpdateDiagnosticText", 1f, 1f, 1f, 1f, 1f / 60f);
             }
 
             var expected = 1 - Math.Exp(-2);
             Assert.That(PrivateMember.GetField<float>(_manager, "_displayedAudioDifference"), Is.EqualTo(expected).Within(1e-3));
             Assert.That(PrivateMember.GetField<float>(_manager, "_displayedVideoDifference"), Is.EqualTo(expected).Within(1e-3));
-            Assert.That(PrivateMember.GetField<float>(_manager, "_displayedDeviceOffset"), Is.EqualTo(expected).Within(1e-3));
+            Assert.That(PrivateMember.GetField<float>(_manager, "_displayedLatency"), Is.EqualTo(expected).Within(1e-3));
+            Assert.That(PrivateMember.GetField<float>(_manager, "_displayedRatePpm"), Is.EqualTo(expected).Within(1e-3));
             Assert.That(PrivateMember.GetField<float>(_manager, "_displayedAudioDifference"), Is.LessThan(1f));
         }
 

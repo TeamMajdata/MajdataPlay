@@ -1,0 +1,270 @@
+using System;
+#nullable enable
+namespace MajdataPlay.Timer
+{
+    /// <summary>Advances the gameplay clock at a rate locked to the position that is currently being heard.</summary>
+    /// <remarks>
+    /// The clock is a monotonic integral of its rate, so changing the rate never moves the time backwards or jumps it. The
+    /// rate is the sum of a frequency estimate over a sliding window and a small phase correction, both limited so the
+    /// clock stays continuous while it removes the drift between the system clock and the audio output clock.
+    /// </remarks>
+    internal sealed class AudioLockedGameClock
+    {
+        /// <summary>Limits how far the rate may deviate from one.</summary>
+        private const double MaxRateDeviation = 0.005;
+        /// <summary>Limits the frequency estimate taken from the regression window.</summary>
+        private const double SlopeLimit = 0.002;
+        /// <summary>Limits the phase correction while the clock is acquiring the audio position.</summary>
+        private const double AcquireTrimLimit = 0.002;
+        /// <summary>Limits the phase correction once the clock is close to the audio position.</summary>
+        private const double LockedTrimLimit = 0.0002;
+        /// <summary>Limits the time constant used to filter the phase error.</summary>
+        private const double ErrorFilterSeconds = 0.2;
+        /// <summary>Sets how often a regression sample is taken.</summary>
+        private const double SampleIntervalSeconds = 0.1;
+        /// <summary>Sets how much history the regression uses.</summary>
+        private const double WindowSeconds = 4;
+        /// <summary>Sets the capacity of the regression history.</summary>
+        private const int MaxSamples = 64;
+        /// <summary>Sets how fast the rate may change per second.</summary>
+        private const double RateSlewPerSecond = 0.003;
+        /// <summary>Sets the phase error below which the clock is considered locked.</summary>
+        private const double LockThresholdSeconds = 0.003;
+
+        readonly double[] _sampleWall = new double[MaxSamples];
+        readonly double[] _sampleHeard = new double[MaxSamples];
+        int _sampleCount;
+        int _sampleHead;
+
+        double _gameTime;
+        double _rate = 1;
+        double _lastWall;
+        double _phaseError;
+        double _filteredError;
+        double _integral;
+        double _lastHeard;
+        double _sampleElapsed;
+        double _estimatedSlope = 1;
+        bool _initialized;
+
+        /// <summary>Gets a value indicating whether <see cref="Reset"/> has supplied a starting position.</summary>
+        internal bool IsInitialized => _initialized;
+
+        /// <summary>Gets the current game time in seconds.</summary>
+        internal double GameTime => _gameTime;
+
+        /// <summary>Gets the current clock rate, where one means the system clock rate.</summary>
+        internal double Rate => _rate;
+
+        /// <summary>Gets the phase error between the heard audio position and the game time in seconds.</summary>
+        internal double PhaseError => _phaseError;
+
+        /// <summary>Gets the number of regression samples currently retained.</summary>
+        internal int SampleCount => _sampleCount;
+
+        /// <summary>Gets the last frequency estimate made from the regression window.</summary>
+        internal double EstimatedSlope => _estimatedSlope;
+
+        /// <summary>Drops the current state so the next <see cref="Tick"/> starts a new acquisition.</summary>
+        internal void Clear()
+        {
+            _gameTime = 0;
+            _rate = 1;
+            _lastWall = 0;
+            _phaseError = 0;
+            _filteredError = 0;
+            _integral = 0;
+            _lastHeard = 0;
+            _sampleElapsed = 0;
+            _estimatedSlope = 1;
+            _sampleCount = 0;
+            _sampleHead = 0;
+            _initialized = false;
+        }
+
+        /// <summary>Starts the clock at a known game and audio position.</summary>
+        /// <param name="wallSeconds">The current system time in seconds.</param>
+        /// <param name="gameSeconds">The game time that corresponds to <paramref name="heardSeconds"/>.</param>
+        /// <param name="heardSeconds">The audio position that is currently being heard, in output seconds.</param>
+        internal void Reset(double wallSeconds, double gameSeconds, double heardSeconds)
+        {
+            _gameTime = gameSeconds;
+            _rate = 1;
+            _lastWall = wallSeconds;
+            _phaseError = heardSeconds - gameSeconds;
+            _filteredError = _phaseError;
+            _integral = 0;
+            _lastHeard = heardSeconds;
+            _sampleElapsed = 0;
+            _estimatedSlope = 1;
+            _sampleCount = 0;
+            _sampleHead = 0;
+            _initialized = true;
+        }
+
+        /// <summary>Advances the clock to a system time and follows the heard audio position.</summary>
+        /// <param name="wallSeconds">The current system time in seconds.</param>
+        /// <param name="heardSeconds">The audio position that is currently being heard, in output seconds.</param>
+        /// <param name="hasReference">Whether <paramref name="heardSeconds"/> is a valid reference.</param>
+        /// <returns>The game time for the current frame.</returns>
+        internal double Tick(double wallSeconds, double heardSeconds, bool hasReference)
+        {
+            if (!_initialized)
+            {
+                Reset(wallSeconds, 0, hasReference ? heardSeconds : 0);
+                return _gameTime;
+            }
+
+            var deltaTime = wallSeconds - _lastWall;
+            if (deltaTime < 0)
+            {
+                // The wall clock jumped backwards; keep the game time but restart the measurement.
+                _lastWall = wallSeconds;
+                return _gameTime;
+            }
+
+            _lastWall = wallSeconds;
+            _gameTime += deltaTime * _rate;
+
+            if (!hasReference)
+            {
+                _estimatedSlope = 1;
+                _rate = MoveTowards(_rate, 1, RateSlewPerSecond * deltaTime);
+                return _gameTime;
+            }
+
+            // A seek or a backend restart moves the reference by a large step; do not let it warp the clock.
+            if (Math.Abs(heardSeconds - _lastHeard) > 1.0)
+            {
+                Reset(wallSeconds, _gameTime, heardSeconds);
+                return _gameTime;
+            }
+
+            _lastHeard = heardSeconds;
+            _phaseError = heardSeconds - _gameTime;
+            var filter = 1 - Math.Exp(-deltaTime / ErrorFilterSeconds);
+            _filteredError += (_phaseError - _filteredError) * filter;
+
+            // Accumulate time since the last sample rather than looking at one frame interval: at 60 FPS a frame is
+            // only about 16 ms, so a direct deltaTime comparison would never take a sample.
+            _sampleElapsed += deltaTime;
+            if (_sampleElapsed >= SampleIntervalSeconds)
+            {
+                AddSample(wallSeconds, heardSeconds);
+                _sampleElapsed %= SampleIntervalSeconds;
+            }
+
+            var slope = EstimateSlope(wallSeconds);
+            _estimatedSlope = slope;
+            var trimLimit = Math.Abs(_filteredError) > LockThresholdSeconds ? AcquireTrimLimit : LockedTrimLimit;
+            _integral += _filteredError * deltaTime * 0.05;
+            _integral = Clamp(_integral, -trimLimit, trimLimit);
+            var trim = Clamp(0.25 * _filteredError + _integral, -trimLimit, trimLimit);
+            var target = Clamp(slope + trim, 1 - MaxRateDeviation, 1 + MaxRateDeviation);
+            _rate = MoveTowards(_rate, target, RateSlewPerSecond * deltaTime);
+
+            return _gameTime;
+        }
+
+        void AddSample(double wallSeconds, double heardSeconds)
+        {
+            var index = (_sampleHead + _sampleCount) % MaxSamples;
+            if (_sampleCount < MaxSamples)
+            {
+                index = (_sampleHead + _sampleCount) % MaxSamples;
+                _sampleCount++;
+            }
+            else
+            {
+                index = _sampleHead;
+                _sampleHead = (_sampleHead + 1) % MaxSamples;
+            }
+
+            _sampleWall[index] = wallSeconds;
+            _sampleHeard[index] = heardSeconds;
+        }
+
+        double EstimateSlope(double wallSeconds)
+        {
+            if (_sampleCount < 8)
+            {
+                return 1;
+            }
+
+            var cutoff = wallSeconds - WindowSeconds;
+            var count = 0;
+            var sumWall = 0.0;
+            var sumHeard = 0.0;
+            var sumWallSquared = 0.0;
+            var sumWallHeard = 0.0;
+            var oldestWall = double.MaxValue;
+            var newestWall = double.MinValue;
+            for (var i = 0; i < _sampleCount; i++)
+            {
+                var index = (_sampleHead + i) % MaxSamples;
+                var wall = _sampleWall[index];
+                if (wall < cutoff)
+                {
+                    continue;
+                }
+
+                var heard = _sampleHeard[index];
+                count++;
+                sumWall += wall;
+                sumHeard += heard;
+                sumWallSquared += wall * wall;
+                sumWallHeard += wall * heard;
+                oldestWall = Math.Min(oldestWall, wall);
+                newestWall = Math.Max(newestWall, wall);
+            }
+
+            if (count < 8 || newestWall - oldestWall < 2)
+            {
+                return 1;
+            }
+
+            var denominator = count * sumWallSquared - sumWall * sumWall;
+            if (Math.Abs(denominator) < 1e-9)
+            {
+                return 1;
+            }
+
+            var slope = (count * sumWallHeard - sumWall * sumHeard) / denominator;
+            return Clamp(slope, 1 - SlopeLimit, 1 + SlopeLimit);
+        }
+
+        static double MoveTowards(double current, double target, double maxDelta)
+        {
+            if (maxDelta <= 0)
+            {
+                return current;
+            }
+
+            var delta = target - current;
+            if (delta > maxDelta)
+            {
+                return current + maxDelta;
+            }
+            if (delta < -maxDelta)
+            {
+                return current - maxDelta;
+            }
+
+            return target;
+        }
+
+        static double Clamp(double value, double minimum, double maximum)
+        {
+            if (value < minimum)
+            {
+                return minimum;
+            }
+            if (value > maximum)
+            {
+                return maximum;
+            }
+
+            return value;
+        }
+    }
+}

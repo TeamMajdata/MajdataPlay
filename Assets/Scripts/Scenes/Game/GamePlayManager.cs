@@ -197,15 +197,17 @@ namespace MajdataPlay.Scenes.Game
         private readonly ListConfig _listConfig = MajEnv.RuntimeConfig?.List ?? new();
         private readonly SceneSwitcher _sceneSwitcher = MajInstances.SceneSwitcher;
 
-        private static readonly Utf16PreparedFormat<float, float, float> ERROR_TEXT_FORMAT = ZString.PrepareUtf16<float, float, float>("Audio {0:F3}\nVideo {1:F3}\n DEV {2:F3}");
+        private static readonly Utf16PreparedFormat<float, float, float, float> ERROR_TEXT_FORMAT = ZString.PrepareUtf16<float, float, float, float>("Audio {0:F3}\nVideo {1:F3}\nLat {2:F3}\nRate {3:F0}ppm");
 
         /// <summary>Holds the time constant of the exponential smoothing applied to the diagnostic values.</summary>
         private const float DIAGNOSTIC_SMOOTHING_SEC = 0.5f;
         /// <summary>Holds the minimum interval between diagnostic text refreshes.</summary>
         private const float DIAGNOSTIC_TEXT_INTERVAL_SEC = 0.25f;
+        private readonly AudioLockedGameClock _gameClock = new();
         private float _displayedAudioDifference;
         private float _displayedVideoDifference;
-        private float _displayedDeviceOffset;
+        private float _displayedLatency;
+        private float _displayedRatePpm;
         private float _diagnosticTextTimer;
         private bool _hasDiagnosticValues;
 
@@ -982,6 +984,7 @@ namespace MajdataPlay.Scenes.Game
             await MajInstances.SceneSwitcher.FadeOutAsync(); //wait the animation
 
             _audioStartTime = (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
+            _gameClock.Clear();
             _thisFrameSec = -extraTime;
             _thisFixedUpdateSec = _thisFrameSec;
 
@@ -1029,6 +1032,7 @@ namespace MajdataPlay.Scenes.Game
             _noteAudioManager.PlayAnswerTrack();
 
             _audioStartTime = _timer.ElapsedSecondsAsFloat - _audioTrackStartAt;
+            _gameClock.Clear();
             MajDebug.LogInfo($"Chart playback speed: {PlaybackSpeed}x");
             _bgInfoHeaderAnim.SetTrigger("fadeIn");
             if (IsPracticeMode)
@@ -1354,40 +1358,68 @@ namespace MajdataPlay.Scenes.Game
                         {
                             //Do not use this!!!! This have connection with sample batch size
                             //AudioTime = (float)audioSample.GetCurrentTime();
-                            var elapsedSeconds = _timer.ElapsedSecondsAsFloat;
+                            var elapsedSeconds = _timer.ElapsedSeconds;
                             var playbackSpeed = PlaybackSpeed;
-                            var timeOffset = elapsedSeconds - _audioStartTime + _devicePlaybackOffset;
-                            var realTimeDifference = (float)_audioSample.CurrentSec - (timeOffset * playbackSpeed);
-                            var realTimeDifferenceb = (float)_bgManager.CurrentSec - (timeOffset * playbackSpeed);
+                            var fallbackTime = (float)(elapsedSeconds - _audioStartTime + _devicePlaybackOffset);
+                            var latency = AudioManager.GetOutputLatencySeconds();
+                            var hasHeardPosition = _audioSample.TryGetHeardPosition(out var heardSourceSeconds) && _thisFrameSec >= 0f;
+                            var heardOutputSeconds = hasHeardPosition ? heardSourceSeconds / playbackSpeed : 0;
 
-                            _thisFrameSec = timeOffset;
-                            if (MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.BassSimple)
+                            if (hasHeardPosition && !_gameClock.IsInitialized && heardOutputSeconds < 0.1)
                             {
-                                var diff = _thisFrameSec - _audioTrackStartAt;
-                                if (diff <= 2f && diff >= 0f)
+                                // Wait until the output has actually advanced before anchoring the clock to it;
+                                // the first reports are still at zero while the device buffer is filling.
+                                _thisFrameSec = fallbackTime;
+                            }
+                            else if (hasHeardPosition)
+                            {
+                                if (!_gameClock.IsInitialized)
                                 {
-                                    _devicePlaybackOffset += realTimeDifference * 0.8f;
+                                    // Start from the first stable audible position instead of the wall-clock
+                                    // lead-in, which is ahead by the output latency. A large difference means a
+                                    // seek or a bad reference, so keep the wall-clock time in that case.
+                                    var initialGameTime = Math.Abs((double)fallbackTime - heardOutputSeconds) < 0.25
+                                        ? heardOutputSeconds
+                                        : fallbackTime;
+                                    _gameClock.Reset(elapsedSeconds, initialGameTime, heardOutputSeconds);
                                 }
+
+                                _thisFrameSec = (float)_gameClock.Tick(elapsedSeconds, heardOutputSeconds, true);
+                            }
+                            else if (_gameClock.IsInitialized)
+                            {
+                                _thisFrameSec = (float)_gameClock.Tick(elapsedSeconds, 0, false);
+                            }
+                            else
+                            {
+                                _thisFrameSec = fallbackTime;
                             }
 
-                            UpdateDiagnosticText(realTimeDifference, realTimeDifferenceb, _devicePlaybackOffset, Time.unscaledDeltaTime);
+                            var audioDifference = hasHeardPosition && _gameClock.IsInitialized
+                                ? (float)(heardOutputSeconds - _thisFrameSec)
+                                : (float)_audioSample.CurrentSec - (_thisFrameSec * playbackSpeed);
+                            var videoDifference = (float)_bgManager.CurrentSec - (_thisFrameSec * playbackSpeed);
+                            var ratePpm = (float)((_gameClock.Rate - 1) * 1_000_000);
+                            UpdateDiagnosticText(audioDifference, videoDifference, (float)latency, ratePpm, Time.unscaledDeltaTime);
                         }
                         break;
                 }
             }
         }
         /// <summary>Updates the smoothed audio/video synchronization text at a fixed, readable rate.</summary>
-        /// <param name="audioDifference">The current audio time difference in seconds.</param>
-        /// <param name="videoDifference">The current video time difference in seconds.</param>
-        /// <param name="deviceOffset">The current device playback offset in seconds.</param>
+        /// <param name="audioDifference">The heard audio position minus the game time, in seconds.</param>
+        /// <param name="videoDifference">The video position minus the game time, in seconds.</param>
+        /// <param name="latency">The output latency reported by the audio backend, in seconds.</param>
+        /// <param name="ratePpm">The clock rate deviation from the system clock, in parts per million.</param>
         /// <param name="deltaTime">The frame time in seconds.</param>
-        private void UpdateDiagnosticText(float audioDifference, float videoDifference, float deviceOffset, float deltaTime)
+        private void UpdateDiagnosticText(float audioDifference, float videoDifference, float latency, float ratePpm, float deltaTime)
         {
             if (!_hasDiagnosticValues)
             {
                 _displayedAudioDifference = audioDifference;
                 _displayedVideoDifference = videoDifference;
-                _displayedDeviceOffset = deviceOffset;
+                _displayedLatency = latency;
+                _displayedRatePpm = ratePpm;
                 _hasDiagnosticValues = true;
                 _diagnosticTextTimer = DIAGNOSTIC_TEXT_INTERVAL_SEC;
             }
@@ -1397,7 +1429,8 @@ namespace MajdataPlay.Scenes.Game
                 var blend = 1f - MathF.Exp(-deltaTime / DIAGNOSTIC_SMOOTHING_SEC);
                 _displayedAudioDifference += (audioDifference - _displayedAudioDifference) * blend;
                 _displayedVideoDifference += (videoDifference - _displayedVideoDifference) * blend;
-                _displayedDeviceOffset += (deviceOffset - _displayedDeviceOffset) * blend;
+                _displayedLatency += (latency - _displayedLatency) * blend;
+                _displayedRatePpm += (ratePpm - _displayedRatePpm) * blend;
             }
 
             _diagnosticTextTimer += deltaTime;
@@ -1415,7 +1448,7 @@ namespace MajdataPlay.Scenes.Game
             var sb = ZString.CreateStringBuilder(true);
             try
             {
-                ERROR_TEXT_FORMAT.FormatTo(ref sb, _displayedAudioDifference, _displayedVideoDifference, _displayedDeviceOffset);
+                ERROR_TEXT_FORMAT.FormatTo(ref sb, _displayedAudioDifference, _displayedVideoDifference, _displayedLatency, _displayedRatePpm);
                 var a = sb.AsArraySegment();
                 _errText.SetCharArray(a.Array, a.Offset, a.Count);
             }

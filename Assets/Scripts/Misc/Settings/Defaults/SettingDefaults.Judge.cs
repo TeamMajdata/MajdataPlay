@@ -16,7 +16,7 @@ namespace MajdataPlay.Settings
             public const bool EnableJudgeTimingGauge = false;
 
         /// <summary>Measures the chart offset on load and stores it in the chart settings.</summary>
-        public const bool AutoAdjustAudioOffset = false;
+        public const bool AutoAdjustAudioOffset = true;
 
             public const OffsetUnitOption OffsetUnit = OffsetUnitOption.Frame;
 
