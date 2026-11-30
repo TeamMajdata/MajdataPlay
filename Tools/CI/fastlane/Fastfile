@@ -19,7 +19,7 @@ platform :ios do
 
   lane :upload do
     app = testflight_app
-    version = ENV.fetch("BUNDLE_VERSION")
+    version = ENV.fetch("APP_VERSION")
     number = ENV.fetch("BUNDLE_VERSION_CODE")
     existing = app.get_builds(filter: {
       "preReleaseVersion.platform" => "IOS", "preReleaseVersion.version" => version, version: number
@@ -35,17 +35,24 @@ platform :ios do
   end
 
   lane :maintain do
-    TestFlightRelease.maintain_builds(testflight_app, ENV.fetch("BUNDLE_VERSION"))
+    TestFlightRelease.maintain_builds(testflight_app, ENV.fetch("APP_VERSION"))
   end
 
   lane :distribute do
+    app = testflight_app
+    group = app.get_beta_groups.find { |candidate| candidate.name == "beta" && !candidate.is_internal_group }
+    UI.user_error!("External TestFlight group beta was not found") unless group
+
+    version = ENV.fetch("APP_VERSION")
     number = ENV.fetch("BUNDLE_VERSION_CODE")
     upload_to_testflight(
       app_identifier: bundle_id, app_platform: "ios",
-      app_version: ENV.fetch("BUNDLE_VERSION"), build_number: number,
-      distribute_only: true, distribute_external: true, groups: ["beta"],
+      app_version: version, build_number: number,
+      distribute_only: true, distribute_external: true, groups: [group.id],
       changelog: TestFlightRelease.notes(last_git_commit, number),
       uses_non_exempt_encryption: false, submit_beta_review: true
     )
+    state = TestFlightRelease.external_state_for_group(app, group.id, version, number)
+    UI.success("App Store Connect confirms #{version} (#{number}) in external group #{group.name}: #{state}")
   end
 end

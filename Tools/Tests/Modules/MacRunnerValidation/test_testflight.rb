@@ -90,6 +90,27 @@ class TestFlightReleaseTest < Minitest::Test
     assert_includes distribution.fetch("if"), "steps.transfer.outcome == 'success'"
   end
 
+  def test_app_version_does_not_override_the_bundler_version
+    workflow = File.read(File.expand_path("../../../../.github/workflows/main.yml", __dir__))
+    refute_match(/\bBUNDLE_VERSION\b/, workflow)
+    jobs = YAML.safe_load(workflow, aliases: true).fetch("jobs")
+    publisher = jobs.fetch("publish-testflight").fetch("env")
+    assert_equal "${{ needs.build-apple.outputs.ios-version }}", publisher.fetch("APP_VERSION")
+  end
+
+  def test_group_confirmation_reads_the_exact_ios_build_and_reports_pending_review
+    app = Object.new
+    def app.get_builds(filter:, includes:, limit:)
+      expected = { betaGroups: "external-group-id", "preReleaseVersion.platform" => "IOS",
+                   "preReleaseVersion.version" => "2.1.3", version: "6241" }
+      raise "unexpected query" unless filter == expected && includes == "buildBetaDetail" && limit == 1
+      detail = Struct.new(:external_build_state).new("WAITING_FOR_BETA_REVIEW")
+      [Struct.new(:build_beta_detail).new(detail)]
+    end
+
+    assert_equal "WAITING_FOR_BETA_REVIEW", TestFlightRelease.external_state_for_group(app, "external-group-id", VERSION, "6241")
+  end
+
   def test_testing_notes
     expected = "修复判定时序\n\n0a32b19 · Build 6241 · 2026-12-01 07:00 UTC+8"
     assert_equal expected, TestFlightRelease.notes(COMMIT, "6241", now: NOW)

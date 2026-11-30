@@ -54,7 +54,7 @@ jobs:
         run: |
           VERSION=$(grep -m1 'bundleVersion:' ProjectSettings/ProjectSettings.asset | awk '{print $2}')
           VERSION_WITH_HASH="${VERSION}-$(date +%Y%m%d)-${GITHUB_SHA::7}"
-          echo "BUNDLE_VERSION=$VERSION" >> $GITHUB_ENV
+          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
           echo "BUNDLE_VERSION_WITH_HASH=$VERSION_WITH_HASH" >> $GITHUB_ENV
 
       - name: Cache Unity Library
@@ -116,7 +116,7 @@ jobs:
           {
             echo "channel=$channel"
             echo "prune=$prune"
-            echo "version=$BUNDLE_VERSION-${GITHUB_SHA::7}"
+            echo "version=$APP_VERSION-${GITHUB_SHA::7}"
             echo "path=$STAGE"
           } >> "$GITHUB_OUTPUT"
 
@@ -179,7 +179,7 @@ jobs:
         run: |
           VERSION=$(grep -m1 'bundleVersion:' ProjectSettings/ProjectSettings.asset | awk '{print $2}')
           VERSION_WITH_HASH="${VERSION}-$(date +%Y%m%d)-${GITHUB_SHA::7}"
-          echo "BUNDLE_VERSION=$VERSION" >> $GITHUB_ENV
+          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
           echo "BUNDLE_VERSION_WITH_HASH=$VERSION_WITH_HASH" >> $GITHUB_ENV
 
       - name: Calculate Android version code
@@ -529,7 +529,7 @@ jobs:
         run: |
           VERSION=$(grep -m1 'bundleVersion:' ProjectSettings/ProjectSettings.asset | awk '{print $2}')
           VERSION_WITH_HASH="${VERSION}-${GITHUB_SHA::7}"
-          echo "BUNDLE_VERSION=$VERSION" >> $GITHUB_ENV
+          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
           echo "BUNDLE_VERSION_WITH_HASH=$VERSION_WITH_HASH" >> $GITHUB_ENV
 
       - name: Calculate Apple build number
@@ -551,7 +551,7 @@ jobs:
           unityVersion: ${{ env.UNITY_VERSION }}
           targetPlatform: ${{ env.TARGET_PLATFORM }}
           versioning: Custom
-          version: ${{ env.BUNDLE_VERSION }}
+          version: ${{ env.APP_VERSION }}
           buildName: MajdataPlay
           buildsPath: ${{ env.CI_PROJECT_PATH }}/${{ env.CONFIGURATION }}
           # The macOS player ships Apple silicon only: the x86_64 FFmpeg/libcurl dylibs are
@@ -635,7 +635,7 @@ jobs:
 
               increment_version_number(
                 xcodeproj: ENV["IOS_PROJECT_PATH"],
-                version_number: ENV["BUNDLE_VERSION"]
+                version_number: ENV["APP_VERSION"]
               )
 
               increment_build_number(
@@ -643,7 +643,7 @@ jobs:
                 build_number: ENV["BUNDLE_VERSION_CODE"]
               )
 
-              UI.message("Version: #{ENV["BUNDLE_VERSION"]}")
+              UI.message("Version: #{ENV["APP_VERSION"]}")
               UI.message("Build number: #{ENV["BUNDLE_VERSION_CODE"]}")
 
               gym(
@@ -674,8 +674,8 @@ jobs:
         id: verify-ipa
         if: ${{ env.TARGET_PLATFORM == 'iOS' }}
         run: |
-          python3 Tools/CI/verify_ios_ipa.py "$CONFIGURATION/iOS/export/MajdataPlay.ipa" "$BUNDLE_VERSION" "$BUNDLE_VERSION_CODE"
-          echo "version=$BUNDLE_VERSION" >> "$GITHUB_OUTPUT"
+          python3 Tools/CI/verify_ios_ipa.py "$CONFIGURATION/iOS/export/MajdataPlay.ipa" "$APP_VERSION" "$BUNDLE_VERSION_CODE"
+          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
           echo "build=$BUNDLE_VERSION_CODE" >> "$GITHUB_OUTPUT"
 
       - name: Package macOS output as zip
@@ -735,7 +735,7 @@ jobs:
           {
             echo "channel=$channel"
             echo "prune=$prune"
-            echo "version=$BUNDLE_VERSION-${GITHUB_SHA::7}"
+            echo "version=$APP_VERSION-${GITHUB_SHA::7}"
             echo "path=$STAGE"
           } >> "$GITHUB_OUTPUT"
 
@@ -772,7 +772,7 @@ jobs:
       BUNDLE_GEMFILE: ${{ github.workspace }}/testflight/Tools/CI/Gemfile
       BUNDLE_PATH: ${{ github.workspace }}/.ios-gems
       BUNDLE_FROZEN: 'true'
-      BUNDLE_VERSION: ${{ needs.build-apple.outputs.ios-version }}
+      APP_VERSION: ${{ needs.build-apple.outputs.ios-version }}
       BUNDLE_VERSION_CODE: ${{ needs.build-apple.outputs.ios-build }}
     defaults:
       run:

@@ -14,6 +14,19 @@ module TestFlightRelease
     message + footer
   end
 
+  def self.external_state_for_group(app, group_id, version, number)
+    filters = { betaGroups: group_id, "preReleaseVersion.platform" => "IOS",
+                "preReleaseVersion.version" => version, version: number }
+    # Allow App Store Connect to propagate the new build/group relationship.
+    6.times do |attempt|
+      build = app.get_builds(filter: filters, includes: "buildBetaDetail", limit: 1).first
+      state = build&.build_beta_detail&.external_build_state
+      return state if state
+      sleep(10) if attempt < 5
+    end
+    raise "App Store Connect did not confirm #{version} (#{number}) in the external group"
+  end
+
   def self.maintain_builds(app, version, now: Time.now)
     cutoff = now - 7 * 24 * 60 * 60
     # Spaceship follows all pages before we mutate the filtered collection.
