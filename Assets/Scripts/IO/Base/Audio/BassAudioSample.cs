@@ -146,6 +146,57 @@ namespace MajdataPlay.IO
             }
         }
 
+        /// <inheritdoc/>
+        public override bool TryGetHeardPosition(out double seconds)
+        {
+            seconds = 0;
+            ThrowIfDisposed();
+            if (_decode <= 0 || BassMix.ChannelHasFlag(_decode, BassFlags.MixerChanPause))
+            {
+                return false;
+            }
+
+            try
+            {
+                var position = BassMix.ChannelGetPosition(_decode, PositionFlags.Bytes);
+                if (position < 0)
+                {
+                    return false;
+                }
+
+                var latency = AudioManager.GetOutputLatencySeconds();
+                if (latency > 0)
+                {
+                    if (_resampler > 0 && Bass.ChannelGetInfo(_resampler, out var info))
+                    {
+                        var delayBytes = (int)Math.Min(int.MaxValue, latency * info.Frequency * info.Channels * sizeof(float));
+                        var delayed = BassMix.ChannelGetPosition(_decode, PositionFlags.Bytes, delayBytes);
+                        if (delayed >= 0)
+                        {
+                            position = delayed;
+                        }
+                    }
+                    else
+                    {
+                        position -= Bass.ChannelSeconds2Bytes(_decode, latency);
+                    }
+                }
+
+                if (position < 0)
+                {
+                    position = 0;
+                }
+
+                seconds = Bass.ChannelBytes2Seconds(_decode, position);
+                return true;
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogException(e);
+                return false;
+            }
+        }
+
         private int _decode = -1;
         private double _length = 0;
         private int _resampler = -1;
@@ -169,7 +220,7 @@ namespace MajdataPlay.IO
 
             Bass.ChannelSetPosition(_decode, 0, PositionFlags.Decode | PositionFlags.Bytes);
             var reqfreq = (int)Bass.ChannelGetAttribute(globalMixer, ChannelAttribute.Frequency);
-            _resampler = BassMix.CreateMixerStream(reqfreq, 2, BassFlags.MixerChanPause | BassFlags.Decode | BassFlags.Float);
+            _resampler = BassMix.CreateMixerStream(reqfreq, 2, BassFlags.MixerChanPause | BassFlags.MixerPositionEx | BassFlags.Decode | BassFlags.Float);
             Bass.ChannelSetAttribute(_resampler, ChannelAttribute.Buffer, 0);
             BassMix.MixerAddChannel(_resampler, _decode, BassFlags.Default);
             BassMix.ChannelAddFlag(_decode, BassFlags.MixerChanPause);

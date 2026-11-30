@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,6 +28,15 @@ namespace MajdataPlay.IO
 
         /// <summary>Gets a value indicating whether the backend can change the playback speed without changing pitch.</summary>
         public virtual bool SupportsSpeedChange => false;
+
+        /// <summary>Gets the position that is currently being heard, in source seconds.</summary>
+        /// <param name="seconds">The heard position in source seconds when the backend reports one.</param>
+        /// <returns>True when the backend can report the position that is currently being heard.</returns>
+        public virtual bool TryGetHeardPosition(out double seconds)
+        {
+            seconds = 0;
+            return false;
+        }
 
         protected bool _isDisposed = false;
 

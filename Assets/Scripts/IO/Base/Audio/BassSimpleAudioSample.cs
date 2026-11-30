@@ -1,4 +1,4 @@
-﻿using MajdataPlay.Diagnostics;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.Extensions;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Numerics;
@@ -131,6 +131,34 @@ namespace MajdataPlay.IO
                 }
 
                 return new AudioTrackFormat(info.Frequency, info.Channels);
+            }
+        }
+
+        /// <inheritdoc/>
+        public override bool TryGetHeardPosition(out double seconds)
+        {
+            seconds = 0;
+            ThrowIfDisposed();
+            if (_stream <= 0 || Bass.ChannelIsActive(_stream) != PlaybackState.Playing)
+            {
+                return false;
+            }
+
+            try
+            {
+                var position = Bass.ChannelGetPosition(_stream, PositionFlags.Bytes);
+                if (position < 0)
+                {
+                    return false;
+                }
+
+                seconds = Bass.ChannelBytes2Seconds(_stream, position);
+                return true;
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogException(e);
+                return false;
             }
         }
         readonly GCHandle _dataHandle;
