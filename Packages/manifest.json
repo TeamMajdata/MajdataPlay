@@ -1,9 +1,9 @@
 {
   "dependencies": {
-    "net.majdata.ffmpeg-autogen": "file:../ThirdParty/FFmpeg.AutoGen/Unity",
-    "com.cysharp.unitask": "file:../ThirdParty/UniTask/src/UniTask/Assets/Plugins/UniTask",
     "com.ammariqais.skiaforunity": "file:../ThirdParty/SkiaForUnity",
     "com.annulusgames.lit-motion": "https://github.com/annulusgames/LitMotion.git?path=src/LitMotion/Assets/LitMotion",
+    "com.coplaydev.unity-mcp": "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#main",
+    "com.cysharp.unitask": "file:../ThirdParty/UniTask/src/UniTask/Assets/Plugins/UniTask",
     "com.gilzoide.sqlite-net": "https://github.com/gilzoide/unity-sqlite-net.git#1.3.2",
     "com.github-glitchenzo.nugetforunity": "https://github.com/GlitchEnzo/NuGetForUnity.git?path=/src/NuGetForUnity",
     "com.unity.collab-proxy": "2.12.4",
@@ -23,6 +23,7 @@
     "com.unity.ugui": "2.0.0",
     "com.unity.vectorgraphics": "3.0.0-preview.7",
     "com.unity.visualscripting": "1.9.11",
+    "net.majdata.ffmpeg-autogen": "file:../ThirdParty/FFmpeg.AutoGen/Unity",
     "unity-missing-scripts-finder": "https://github.com/RimuruDev/Unity-MissingScriptsFinder.git",
     "com.unity.modules.accessibility": "1.0.0",
     "com.unity.modules.adaptiveperformance": "1.0.0",
