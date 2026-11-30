@@ -61,11 +61,39 @@ namespace MajdataPlay.Utils.OffsetAnalysis
                 notes[i] = chart.NoteTimings[i].Timing;
             }
 
-            var pcm = await pcmSource.DecodeMonoAsync(OffsetAnalyzer.SampleRate, token);
+            float[] pcm;
+            try
+            {
+                pcm = await pcmSource.DecodeMonoAsync(OffsetAnalyzer.SampleRate, token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                // A backend that cannot hand out its samples must not abort the chart load.
+                MajDebug.LogWarning(nameof(OffsetAnalysisService), $"[Offset] cannot decode the track: {e.Message}");
+                return null;
+            }
+
             await UniTask.SwitchToThreadPool();
 
-            using var analyzer = new OffsetAnalyzer();
-            var result = analyzer.Measure(pcm, notes, file.Offset);
+            OffsetAnalysisResult result;
+            try
+            {
+                using var analyzer = new OffsetAnalyzer();
+                result = analyzer.Measure(pcm, notes, file.Offset);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogWarning(nameof(OffsetAnalysisService), $"[Offset] analysis failed: {e.Message}");
+                return null;
+            }
 
             MajDebug.LogInfo(nameof(OffsetAnalysisService),
                 $"[Offset] Δ={result.DeltaMilliseconds:+0.0;-0.0} ms  {result.Confidence}  " +

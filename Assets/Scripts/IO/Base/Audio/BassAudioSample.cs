@@ -1,4 +1,4 @@
-﻿using MajdataPlay.Diagnostics;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.Extensions;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Numerics;
@@ -226,7 +226,7 @@ namespace MajdataPlay.IO
         }
         /// <inheritdoc />
         /// <remarks>
-        /// This backend's decode channel is a source of the playback mixer, so it is not rewound:
+        /// This backend's decode channel is a source of the playback mixer, so it is never rewound:
         /// the encoded track that the sample already holds is decoded into a throwaway stream instead.
         /// </remarks>
         public ValueTask<float[]> DecodeMonoAsync(int sampleRate, CancellationToken token = default)
@@ -234,7 +234,11 @@ namespace MajdataPlay.IO
             ThrowIfDisposed();
             if (_dataHandle.IsAllocated && _dataHandle.Target is byte[] data)
             {
-                return new ValueTask<float[]>(Task.Run(() => BassTrackPcm.FromMemory(data, sampleRate, token), token));
+                // The pin belongs to this sample, so it stays valid while the decode stream reads it.
+                var addr = _dataHandle.AddrOfPinnedObject();
+                var length = data.LongLength;
+                return new ValueTask<float[]>(
+                    Task.Run(() => BassTrackPcm.FromPinned(addr, length, sampleRate, token), token));
             }
             throw new NotSupportedException("The track is not held in memory.");
         }
@@ -281,7 +285,10 @@ namespace MajdataPlay.IO
                     gain = 1 / channelmax;
                 }
 
-                var sample = new BassAudioSample(decode, globalMixer, gain, speedChange)
+                // The sample owns the pin from here on: BASS keeps reading the buffer it points at, and
+                // Dispose frees it. Without this the pin would leak, and DecodeMonoAsync would have no
+                // bytes to decode.
+                var sample = new BassAudioSample(decode, globalMixer, gain, handle, speedChange)
                 {
                     CanSeek = true,
                 };

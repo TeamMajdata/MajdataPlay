@@ -1,6 +1,7 @@
 using ManagedBass;
 using ManagedBass.Mix;
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace MajdataPlay.Utils
@@ -61,7 +62,32 @@ namespace MajdataPlay.Utils
         /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
         public static float[] FromMemory(byte[] data, int sampleRate, CancellationToken token = default)
         {
-            var decode = BassHelper.CreateStream(data, 0, data.LongLength, BassFlags.Decode | BassFlags.Prescan);
+            // Pin here rather than letting BASS hold a reference to a managed array: the pin then lives
+            // exactly as long as the decode stream, which this method frees before returning.
+            var handle = GCHandle.Alloc(data, GCHandleType.Pinned);
+            try
+            {
+                return FromPinned(handle.AddrOfPinnedObject(), data.LongLength, sampleRate, token);
+            }
+            finally
+            {
+                handle.Free();
+            }
+        }
+
+        /// <summary>
+        /// Decodes an encoded file at an address the caller keeps pinned for the duration of the call.
+        /// </summary>
+        /// <param name="data">The address of the encoded file.</param>
+        /// <param name="length">The length of the encoded file in bytes.</param>
+        /// <param name="sampleRate">The sample rate of the returned samples.</param>
+        /// <param name="token">Cancels the decode between blocks.</param>
+        /// <returns>The mono samples.</returns>
+        /// <exception cref="InvalidOperationException">BASS could not open or mix the track.</exception>
+        /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
+        public static float[] FromPinned(IntPtr data, long length, int sampleRate, CancellationToken token = default)
+        {
+            var decode = BassHelper.CreateStream(data, 0, length, BassFlags.Decode | BassFlags.Prescan);
             var mixer = 0;
             try
             {
