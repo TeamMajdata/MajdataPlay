@@ -69,6 +69,24 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             });
         }
 
+        /// <summary>Checks that a file-wide &amp;des designer fills charts without their own designer.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ParseAsync_UsesFileDesignerWhenLevelDesignersAreMissing()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var directory = ChartFixture.CreateChart(_temporary.Directory, "Chart", "Title");
+                var maidata = ChartFixture.CreateMaidata("Title").Replace("&des_5=Designer", "&des=Designer");
+                directory.FindFile("maidata.txt")!.WriteAllText(maidata);
+
+                using var song = await SongDetail.ParseAsync(directory);
+
+                Assert.That(song.Designers[4], Is.EqualTo("Designer"));
+                Assert.That(song.Designers[0], Is.EqualTo("Designer"));
+            });
+        }
+
         /// <summary>Checks that scanning computes the server's normalized level identity without loading note timings.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
