@@ -1074,12 +1074,12 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         }
 
         /// <summary>
-        /// Checks that a chart the server deleted stays in the collection, marked deleted, while its chart file and track
-        /// are stored, both after a refresh from changes and after the whole list is read again.
+        /// Checks that a chart the server deleted leaves the collection and loses its cache row, even while its chart file
+        /// and track are stored, both after a refresh from changes and after the whole list is read again.
         /// </summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
-        public IEnumerator GetOnlineCollection_KeepsStoredDeletedCharts()
+        public IEnumerator GetOnlineCollection_DropsDeletedCharts()
         {
             return UniTask.ToCoroutine(async () =>
             {
@@ -1110,16 +1110,15 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 var refreshed = (await GetOnlineCollectionAsync(endpoint)).Cast<OnlineSongDetail>().ToArray();
                 songs.AddRange(refreshed);
 
-                Assert.That(refreshed.Select(song => song.Id), Is.EqualTo(ids));
-                Assert.That(refreshed.Select(song => song.Record.IsDeletedOnServer), Is.EqualTo(new[] { true, false }));
+                Assert.That(refreshed.Select(song => song.Id), Is.EqualTo(new[] { ids[1] }));
+                Assert.That(CountOnlineChartRows(ids[0]), Is.Zero);
 
                 ExpireOnlineFullSync();
                 var reread = (await GetOnlineCollectionAsync(endpoint)).Cast<OnlineSongDetail>().ToArray();
                 songs.AddRange(reread);
 
-                Assert.That(reread.Select(song => song.Id), Is.EqualTo(new[] { ids[1], ids[0] }));
-                Assert.That(reread[1].Record.IsDeletedOnServer, Is.True);
-                Assert.That(reread[1].Title, Is.EqualTo($"Title {ids[0]}"));
+                Assert.That(reread.Select(song => song.Id), Is.EqualTo(new[] { ids[1] }));
+                Assert.That(CountOnlineChartRows(ids[0]), Is.Zero);
                 foreach (var song in songs)
                 {
                     song.Dispose();

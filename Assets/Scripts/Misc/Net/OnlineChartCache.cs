@@ -67,6 +67,8 @@ namespace MajdataPlay.Net
         private const string LegacyEndpointColumnName = "Endpoint";
         /// <summary>The unique index on the chart identity and the endpoint URL before charts were keyed by server.</summary>
         private const string LegacyChartIndexName = "IX_OnlineChartCache_ChartId_Endpoint";
+        /// <summary>The column that marked a chart the server deleted while the row was kept.</summary>
+        private const string LegacyDeletionMarkColumnName = "IsDeletedOnServer";
         /// <summary>Every resource kind, in declaration order.</summary>
         private static readonly OnlineChartResourceKind[] s_kinds = (OnlineChartResourceKind[])Enum.GetValues(typeof(OnlineChartResourceKind));
 
@@ -237,10 +239,10 @@ namespace MajdataPlay.Net
         /// A chart with info gets the info's digests, replacing the digests of files the server changed. A chart without
         /// info keeps its recorded digests while its chart hash is unchanged; otherwise its digests are cleared, so its
         /// files are downloaded from the chart endpoint again. The charts of the list are marked listed in list order. A
-        /// listed chart that left the list was deleted: when its chart file and track are stored it is marked deleted and
-        /// stays listed after the list, read back with <see cref="LoadChartsDeletedOnServer"/>. A deleted chart whose files are no
-        /// longer stored loses its row, and the other charts of the server are unlisted. A database failure is logged
-        /// and the records then only live in memory.
+        /// listed chart that left the list was deleted on the server, so its row is removed and the objects of its files
+        /// are released by the next scan of the object store. A row outside the list keeps its digests, so a chart reached
+        /// another way, such as a recommendation, keeps its files. A database failure is logged and the records then only
+        /// live in memory.
         /// </remarks>
         public async Task<Dictionary<string, OnlineChartRecord>> SyncAsync(ApiEndpoint api, ReadOnlyMemory<MajnetSongDetail> charts, IReadOnlyDictionary<string, MajNetChartInfo>? infos, DateTime? changesTo = null)
         {
@@ -287,33 +289,15 @@ namespace MajdataPlay.Net
                             }
                             records[chart.Id] = CreateRecord(row, info, true);
                         }
-                        var missingRows = rows.Values.Where(row => !records.ContainsKey(row.ChartId) && (row.IsListed || row.IsDeletedOnServer))
-                                                     .OrderBy(row => row.ListOrder)
-                                                     .ThenBy(row => row.Id)
-                                                     .ToList();
-                        foreach (var row in missingRows)
+                        foreach (var row in rows.Values)
                         {
-                            var isPlayable = HasPlayableFiles(row);
-                            if (row.IsListed && isPlayable)
+                            if (records.ContainsKey(row.ChartId) || !row.IsListed)
                             {
-                                // A listed chart that left the list was deleted; its stored files keep it listed after the server's charts.
-                                row.IsDeletedOnServer = true;
-                                SetListed(row, listOrder++);
-                                row.UpdatedAtTicks = DateTime.UtcNow.Ticks;
-                                connection.Update(row);
+                                continue;
                             }
-                            else if (row.IsDeletedOnServer && !isPlayable)
-                            {
-                                // The stored files that kept the deleted chart are gone, so nothing plays it any more.
-                                connection.Delete(row);
-                            }
-                            else if (row.IsListed)
-                            {
-                                // A row outside the list keeps its digests, so a chart reached another way, such as a recommendation, keeps its files.
-                                row.IsListed = false;
-                                row.UpdatedAtTicks = DateTime.UtcNow.Ticks;
-                                connection.Update(row);
-                            }
+                            // A listed chart that left the list was deleted on the server, so its row goes with it and its
+                            // files are released at the next scan of the object store.
+                            connection.Delete(row);
                         }
                         if (changesTo is { } to)
                         {
@@ -365,12 +349,10 @@ namespace MajdataPlay.Net
         /// database could not be written, in which case nothing changed.
         /// </returns>
         /// <remarks>
-        /// A deleted chart whose chart file and track are stored is marked deleted and keeps its row and its place, so it
-        /// stays playable; any other deleted chart loses its row, so the objects of its files are released. An added or
-        /// modified chart takes its metadata and digests from its info, which also clears a deletion mark, and is listed,
-        /// a chart that was not listed going before every listed chart. One without info was deleted after the range: it
-        /// is unlisted unless its chart file and track are stored, and its deletion arrives with a later range. The time
-        /// of the last full sync is kept. A database failure is logged.
+        /// A deleted chart loses its row, so its files are released by the next scan of the object store; a chart that was
+        /// listed also leaves the list. An added or modified chart takes its metadata and digests from its info and is
+        /// listed, a chart that was not listed going before every listed chart. One without info was deleted after the
+        /// range, so it loses its row too. The time of the last full sync is kept. A database failure is logged.
         /// </remarks>
         /// <exception cref="ArgumentException"><paramref name="changes"/> is not complete.</exception>
         public async Task<IReadOnlyList<(MajnetSongDetail Detail, OnlineChartRecord Record)>?> ApplyChangesAsync(ApiEndpoint api, MajNetChartChanges changes, IReadOnlyDictionary<string, MajNetChartInfo> infos)
@@ -410,21 +392,8 @@ namespace MajdataPlay.Net
                         rows.TryGetValue(chartId, out var row);
                         if (change.Kind == MajNetChartChangeKind.Deleted)
                         {
-                            if (row is null)
-                            {
-                                continue;
-                            }
-                            if (HasPlayableFiles(row))
-                            {
-                                // The stored chart stays playable, so it keeps its row and its place in the list.
-                                if (!row.IsDeletedOnServer)
-                                {
-                                    row.IsDeletedOnServer = true;
-                                    row.UpdatedAtTicks = DateTime.UtcNow.Ticks;
-                                    connection.Update(row);
-                                }
-                            }
-                            else
+                            // The server no longer serves the chart, so its row goes with it and its files are released.
+                            if (row is not null)
                             {
                                 connection.Delete(row);
                                 rows.Remove(chartId);
@@ -434,12 +403,12 @@ namespace MajdataPlay.Net
                         var info = FindInfo(infos, chartId);
                         if (info?.Metadata is not { } detail)
                         {
-                            // The chart was deleted after the range; the deletion arrives with a later range, which keeps a stored chart listed.
-                            if (row is { IsListed: true } && !HasPlayableFiles(row))
+                            // The chart was deleted after the range: the server does not serve its info any more, so its row
+                            // is removed instead of waiting for the deletion to arrive with a later range.
+                            if (row is not null)
                             {
-                                row.IsListed = false;
-                                row.UpdatedAtTicks = DateTime.UtcNow.Ticks;
-                                connection.Update(row);
+                                connection.Delete(row);
+                                rows.Remove(chartId);
                             }
                             continue;
                         }
@@ -610,41 +579,6 @@ namespace MajdataPlay.Net
             return charts;
         }
 
-        /// <summary>
-        /// Loads the listed charts of an endpoint's server that the server deleted, which stay listed because their chart
-        /// and track are stored, so a chart list read in full lists them after the server's charts.
-        /// </summary>
-        /// <param name="api">The endpoint.</param>
-        /// <returns>
-        /// The metadata and record of every such chart in list order; empty when the cache is not persistent or the
-        /// database could not be read.
-        /// </returns>
-        /// <remarks>Run this off the main thread; a database failure and rows whose metadata cannot be read are logged.</remarks>
-        public IReadOnlyList<(MajnetSongDetail Detail, OnlineChartRecord Record)> LoadChartsDeletedOnServer(ApiEndpoint api)
-        {
-            var charts = new List<(MajnetSongDetail, OnlineChartRecord)>();
-            if (!IsPersistent)
-            {
-                return charts;
-            }
-            var server = GetServerKey(api);
-            try
-            {
-                EnsureTable();
-                var rows = MajDatabase.Runtime.Read(connection => connection.Table<OnlineChartRow>()
-                                                                            .Where(row => row.Server == server && row.IsListed == true && row.IsDeletedOnServer == true)
-                                                                            .OrderBy(row => row.ListOrder)
-                                                                            .ThenBy(row => row.Id)
-                                                                            .ToList());
-                AddCharts(charts, rows, null);
-            }
-            catch (Exception e)
-            {
-                MajDebug.LogError(nameof(OnlineChartCache), $"Failed to read the deleted charts of {api.Name}: {e}");
-            }
-            return charts;
-        }
-
         /// <summary>Gets every SHA-256 digest the table records, so the object store keeps the objects charts still use.</summary>
         /// <returns>The recorded digests.</returns>
         /// <exception cref="SQLiteException">The table could not be read.</exception>
@@ -724,7 +658,11 @@ namespace MajdataPlay.Net
             }
         }
 
-        /// <summary>Creates the tables and their indexes once, upgrading a chart table keyed by endpoint URL.</summary>
+        /// <summary>Creates the tables and their indexes once, upgrading the tables of earlier versions.</summary>
+        /// <remarks>
+        /// A chart table keyed by endpoint URL is renamed in place and keeps its rows. A chart table that marked a chart
+        /// the server deleted loses those rows, because a deletion now removes the row instead of keeping it listed.
+        /// </remarks>
         /// <exception cref="SQLiteException">The tables could not be created or upgraded.</exception>
         private void EnsureTable()
         {
@@ -737,6 +675,8 @@ namespace MajdataPlay.Net
                 var chartColumns = connection.GetTableInfo(TableName);
                 var needsLevelHashRefresh = chartColumns.Count > 0
                     && chartColumns.All(column => column.Name != nameof(OnlineChartRow.LevelHashes));
+                var needsDeletionMarkCleanup = chartColumns.Count > 0
+                    && chartColumns.Any(column => column.Name == LegacyDeletionMarkColumnName);
                 RenameLegacyEndpointColumn(connection);
                 connection.CreateTable<OnlineChartRow>();
                 connection.CreateTable<OnlineServerRow>();
@@ -745,6 +685,16 @@ namespace MajdataPlay.Net
                 {
                     // A changes-only refresh would never request level hashes for unchanged charts in the old cache.
                     connection.DeleteAll<ChangeQueryRow>();
+                }
+                if (needsDeletionMarkCleanup)
+                {
+                    // The rows marked deleted kept the objects of charts the server no longer serves; they now go, so the
+                    // next scan of the object store releases their files.
+                    var deleted = connection.Execute($"DELETE FROM {TableName} WHERE {LegacyDeletionMarkColumnName} = 1");
+                    if (deleted != 0)
+                    {
+                        MajDebug.LogInfo(nameof(OnlineChartCache), $"Removed {deleted} charts an earlier version kept after the server deleted them");
+                    }
                 }
             });
             Volatile.Write(ref _isTableReady, 1);
@@ -881,12 +831,6 @@ namespace MajdataPlay.Net
                 row.ChartHash = chartHash;
                 isChanged = true;
             }
-            if (row.IsDeletedOnServer)
-            {
-                // The server reported the chart again, so it exists.
-                row.IsDeletedOnServer = false;
-                isChanged = true;
-            }
             if (isChanged)
             {
                 row.UpdatedAtTicks = DateTime.UtcNow.Ticks;
@@ -954,7 +898,7 @@ namespace MajdataPlay.Net
         /// <returns>The record.</returns>
         private OnlineChartRecord CreateRecord(OnlineChartRow row, MajNetChartInfo? info, bool isPersistent)
         {
-            var record = new OnlineChartRecord(this, row.Server, row.ChartId, row.ChartHash, row.IsResolved, isPersistent, row.IsDeletedOnServer);
+            var record = new OnlineChartRecord(this, row.Server, row.ChartId, row.ChartHash, row.IsResolved, isPersistent);
             if (!string.IsNullOrEmpty(row.LevelHashes)
                 && Serializer.Json.TryDeserialize<string?[]>(row.LevelHashes, out var hashes, out _)
                 && hashes is not null)
@@ -1087,11 +1031,6 @@ namespace MajdataPlay.Net
             public bool IsListed { get; set; }
             /// <summary>Gets or sets the position of the chart in the chart list, lower first; meaningful while <see cref="IsListed"/> is true.</summary>
             public long ListOrder { get; set; }
-            /// <summary>
-            /// Gets or sets whether the server deleted the chart. Only a chart whose chart file and track are stored keeps its
-            /// row once deleted, and a listed one stays listed, after the charts of the server's list.
-            /// </summary>
-            public bool IsDeletedOnServer { get; set; }
             /// <summary>Gets or sets when the row last changed, in UTC ticks.</summary>
             public long UpdatedAtTicks { get; set; }
         }
