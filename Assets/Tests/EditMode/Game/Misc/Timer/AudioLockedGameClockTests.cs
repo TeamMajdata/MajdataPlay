@@ -62,6 +62,24 @@ namespace MajdataPlay.Tests.Game.Misc.Timer
             Assert.That(Math.Abs(clock.PhaseError), Is.LessThan(0.001));
         }
 
+        /// <summary>Checks that an initial phase error is removed with a temporary rate without moving time backwards.</summary>
+        [Test]
+        public void Reset_WithCatchUpKeepsTimeMonotonic()
+        {
+            var clock = new AudioLockedGameClock();
+            clock.Reset(0, 0, -0.05, 2);
+            var previous = 0.0;
+            for (var frame = 1; frame <= 60 * 4; frame++)
+            {
+                var wall = frame / 60.0;
+                var game = clock.Tick(wall, wall - 0.05, true);
+                Assert.That(game, Is.GreaterThanOrEqualTo(previous));
+                previous = game;
+            }
+
+            Assert.That(Math.Abs(clock.PhaseError), Is.LessThan(0.005));
+        }
+
         /// <summary>Checks that a missing audio reference falls back to the system clock without changing the rate.</summary>
         [Test]
         public void Tick_WithoutReferenceKeepsTheSystemRate()

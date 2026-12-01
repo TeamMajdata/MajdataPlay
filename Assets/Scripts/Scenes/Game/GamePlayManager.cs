@@ -1387,13 +1387,10 @@ namespace MajdataPlay.Scenes.Game
                             {
                                 if (!_gameClock.IsInitialized)
                                 {
-                                    // Start from the first stable audible position instead of the wall-clock
-                                    // lead-in, which is ahead by the output latency. A large difference means a
-                                    // seek or a bad reference, so keep the wall-clock time in that case.
-                                    var initialGameTime = Math.Abs((double)fallbackTime - heardOutputSeconds) < 0.25
-                                        ? heardOutputSeconds
-                                        : fallbackTime;
-                                    _gameClock.Reset(elapsedSeconds, initialGameTime, heardOutputSeconds);
+                                    // Keep the wall-clock value so the clock never steps backwards. The first
+                                    // audible position can be behind it by the output latency; a short temporary
+                                    // rate removes that phase error continuously.
+                                    _gameClock.Reset(elapsedSeconds, fallbackTime, heardOutputSeconds, 2.0);
                                 }
 
                                 _thisFrameSec = (float)_gameClock.Tick(elapsedSeconds, heardOutputSeconds, true);
