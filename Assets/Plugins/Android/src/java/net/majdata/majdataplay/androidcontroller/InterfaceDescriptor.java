@@ -24,6 +24,8 @@ final class InterfaceDescriptor {
     final int interfaceClass;
     /** The interface subclass. */
     final int interfaceSubclass;
+    /** The interface protocol. */
+    final int interfaceProtocol;
     /** The interface string, or null while it cannot be read. */
     final String name;
     /** The data interface named by a CDC union functional descriptor, or -1. */
@@ -40,17 +42,19 @@ final class InterfaceDescriptor {
      * @param alternateSetting The alternate setting.
      * @param interfaceClass The interface class.
      * @param interfaceSubclass The interface subclass.
+     * @param interfaceProtocol The interface protocol.
      * @param name The interface string, or null.
      * @param cdcDataInterface The CDC union data interface, or -1.
      * @param hidReports The HID report layout, or null.
      * @param endpoints The endpoints.
      */
-    InterfaceDescriptor(int id, int alternateSetting, int interfaceClass, int interfaceSubclass, String name,
-                        int cdcDataInterface, HidReportInfo hidReports, List<EndpointDescriptor> endpoints) {
+    InterfaceDescriptor(int id, int alternateSetting, int interfaceClass, int interfaceSubclass, int interfaceProtocol,
+                        String name, int cdcDataInterface, HidReportInfo hidReports, List<EndpointDescriptor> endpoints) {
         this.id = id;
         this.alternateSetting = alternateSetting;
         this.interfaceClass = interfaceClass;
         this.interfaceSubclass = interfaceSubclass;
+        this.interfaceProtocol = interfaceProtocol;
         this.name = name;
         this.cdcDataInterface = cdcDataInterface;
         this.hidReports = hidReports;

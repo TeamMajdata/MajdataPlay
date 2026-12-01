@@ -10,8 +10,7 @@ $src = "$project/Assets/Plugins/Android/src/java/net/majdata/majdataplay/android
 $work = "$PSScriptRoot/.work/hid"
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
 New-Item -ItemType Directory -Force "$work/src", "$work/classes" | Out-Null
-$files = @('UsbIo', 'Io4Output', 'Protocol', 'InterfaceDescriptor', 'EndpointDescriptor', 'UsbDeviceDescriptor',
-    'HidReportInfo') | ForEach-Object { "$src/$_.java" }
+$files = @('UsbIo', 'InterfaceDescriptor', 'EndpointDescriptor', 'UsbDeviceDescriptor', 'HidReportInfo') | ForEach-Object { "$src/$_.java" }
 foreach ($fixture in Get-ChildItem "$PSScriptRoot/hid-transport" -Filter '*.fixture') {
     $target = "$work/src/$($fixture.Name.Replace('.fixture', ''))"
     Copy-Item -LiteralPath $fixture.FullName -Destination $target

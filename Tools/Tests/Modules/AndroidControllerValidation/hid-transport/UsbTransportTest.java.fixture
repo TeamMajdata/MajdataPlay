@@ -18,7 +18,9 @@ public final class UsbTransportTest {
         UsbIo.Hid hid=new UsbIo.Hid(new UsbManager(conn),new UsbIo.Port(new UsbDevice(intf),intf,"IO4"),prepend,bytes,failure);
         check(conn.inputQueued.await(1,TimeUnit.SECONDS),"HID input reader did not queue");return hid;
     }
-    private static void writeFails(UsbIo.Hid h){try{h.writeCeiling(0x123456);throw new AssertionError("output failure not reported");}catch(IOException expected){checks++;}}
+    /** The 64-byte IO4 ceiling report of the C# encoder: report ID 0x10, 41 FC 00, then R R G G B B, zero filled. */
+    private static byte[] ceiling(int rgb){byte[] r=new byte[64];r[0]=0x10;r[1]=0x41;r[2]=(byte)0xFC;r[4]=r[5]=(byte)(rgb>>16);r[6]=r[7]=(byte)(rgb>>8);r[8]=r[9]=(byte)rgb;return r;}
+    private static void writeFails(UsbIo.Hid h){try{h.write(ceiling(0x123456),true);throw new AssertionError("output failure not reported");}catch(IOException expected){checks++;}}
     public static void main(String[] args)throws Exception {
         api=args.length>0?Integer.parseInt(args[0]):26;
         android.os.Build.VERSION.SDK_INT=api;
@@ -26,6 +28,7 @@ public final class UsbTransportTest {
         daoReportTests();
         shortReadTests();
         cdcReadTests();
+        cdcSettingsTests();
         System.out.println("PASS: "+checks+" real HID transport checks (API "+api+")");
     }
     /** Returns whether received bytes start with the delivered report, as each API path reports them. */
@@ -113,6 +116,25 @@ public final class UsbTransportTest {
         cdc.close();
         check(failures.isEmpty(),"one failure per reader");
     }
+    /** The CDC port follows the plan: explicit data interface and endpoints, line coding and control lines. */
+    private static void cdcSettingsTests()throws Exception{
+        UsbInterface control=new UsbInterface(3,2);
+        UsbInterface data=new UsbInterface(5,InterfaceDescriptor.CLASS_CDC_DATA,new UsbEndpoint(128,2,0x81),new UsbEndpoint(0,2,0x02),new UsbEndpoint(128,2,0x83));
+        UsbDeviceConnection conn=new UsbDeviceConnection();
+        UsbIo.Cdc cdc=new UsbIo.Cdc(new UsbManager(conn),new UsbIo.Port(new UsbDevice(control,data),3,false,"led"),5,0x83,0x02,
+                new UsbIo.LineSettings(115200,7,2,2,false,true));
+        check(Arrays.equals(conn.lineCoding,new byte[]{0x00,(byte)0xC2,0x01,0,2,2,7}),"the plan's line coding is applied");
+        check(conn.controlLines==2,"only RTS is asserted");
+        check(conn.claims.equals(Arrays.asList(3,5)),"the planned control and data interfaces are claimed");
+        cdc.write(new byte[]{1,2,3});
+        check(conn.lastBulkOut==0x02,"the planned OUT endpoint is written");
+        cdc.close();
+        UsbIo.LineSettings line=UsbIo.LineSettings.eightN1(9600);
+        check(Arrays.equals(line.coding(),new byte[]{(byte)0x80,0x25,0,0,0,0,8})&&line.controlLines()==3,"9600 8N1 with DTR and RTS");
+        check(UsbIo.Cdc.unionData(null,3)==4,"without a union the next interface is the data interface");
+        byte[] raw={9,4,3,0,1,2,2,1,0, 5,0x24,6,3,7};
+        check(UsbIo.Cdc.unionData(raw,3)==7,"a CDC union names the data interface");
+    }
     /** Waits until the reader requeued its input request. */
     private static void waitQueued(UsbDeviceConnection conn)throws InterruptedException{
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(1);
@@ -123,20 +145,20 @@ public final class UsbTransportTest {
         UsbDeviceConnection out=new UsbDeviceConnection();List<String> errors=Collections.synchronizedList(new ArrayList<>());
         CountDownLatch input=new CountDownLatch(1);AtomicReference<byte[]> inputBytes=new AtomicReference<>();
         UsbIo.Hid h=hid(out,true,(bytes,n)->{inputBytes.set(bytes);input.countDown();},errors::add);
-        h.writeCeiling(0x12d0e0);
+        h.write(ceiling(0x12d0e0),true);
         check(out.outputWrites.get()==1&&out.setReports.get()==0,"interrupt OUT must be preferred to control");
-        check(Arrays.equals(out.lastReport,Io4Output.ceiling(0x12d0e0)),"interrupt report packing");
+        check(Arrays.equals(out.lastReport,ceiling(0x12d0e0)),"interrupt report packing");
         check(out.claims.equals(Arrays.asList(7)),"ceiling output claimed another USB handle/interface");
         out.deliverInput(new byte[]{1,2,3});check(input.await(1,TimeUnit.SECONDS),"input lost after output completion");
         check(received(inputBytes.get(),new byte[]{1,2,3})&&errors.isEmpty(),"output completion was dispatched as button input");
-        h.writeCeiling(0);check(out.outputWrites.get()==2,"second output failed");h.close();h.close();
+        h.write(ceiling(0),true);check(out.outputWrites.get()==2,"second output failed");h.close();h.close();
         writeFails(h);check(out.closes.get()==1&&out.outputWrites.get()==2,"closed HID sent report or double closed fd");
 
         UsbDeviceConnection control=new UsbDeviceConnection();UsbIo.Hid c=hid(control,false,(bytes,n)->{},errors::add);
-        c.writeCeiling(0x123456);
+        c.write(ceiling(0x123456),true);
         check(control.setReports.get()==1&&control.outputWrites.get()==0,"missing OUT did not use SET_REPORT");
         check(control.reportType==0x21&&control.reportRequest==9&&control.reportValue==0x210&&control.reportIndex==7,"SET_REPORT setup incorrect");
-        check(control.reportTimeout>0&&control.reportTimeout<=500&&Arrays.equals(control.lastReport,Io4Output.ceiling(0x123456)),"SET_REPORT bound or payload incorrect");c.close();
+        check(control.reportTimeout>0&&control.reportTimeout<=500&&Arrays.equals(control.lastReport,ceiling(0x123456)),"SET_REPORT bound or payload incorrect");c.close();
 
         UsbDeviceConnection shortReport=new UsbDeviceConnection();shortReport.shortOutput=true;
         UsbIo.Hid sh=hid(shortReport,true,(bytes,n)->{},errors::add);
@@ -145,8 +167,8 @@ public final class UsbTransportTest {
         // The output channel recovers on its own with a fresh request; input keeps running throughout.
         shortReport.shortOutput=false;
         check(sh.resetOutput(),"failed output can be re-armed while the handle is open");
-        sh.writeCeiling(0x00ff00);
-        check(shortReport.outputWrites.get()==2&&Arrays.equals(shortReport.lastReport,Io4Output.ceiling(0x00ff00)),"re-armed output delivers the retried report");
+        sh.write(ceiling(0x00ff00),true);
+        check(shortReport.outputWrites.get()==2&&Arrays.equals(shortReport.lastReport,ceiling(0x00ff00)),"re-armed output delivers the retried report");
         sh.close();
         check(!sh.resetOutput(),"a closed handle cannot re-arm output");
 
@@ -159,7 +181,7 @@ public final class UsbTransportTest {
 
         UsbDeviceConnection closing=new UsbDeviceConnection();closing.blockOutput=true;
         UsbIo.Hid ch=hid(closing,true,(bytes,n)->{},errors::add);AtomicReference<Throwable> failure=new AtomicReference<>();
-        Thread writer=new Thread(()->{try{ch.writeCeiling(0xff0000);}catch(Throwable e){failure.set(e);}});writer.start();
+        Thread writer=new Thread(()->{try{ch.write(ceiling(0xff0000),true);}catch(Throwable e){failure.set(e);}});writer.start();
         check(closing.outputQueued.await(1,TimeUnit.SECONDS),"close test output did not queue");
         Thread close=new Thread(ch::close);close.start();writer.join(1500);close.join(1500);
         check(!writer.isAlive()&&!close.isAlive()&&failure.get() instanceof IOException,"HID close did not cancel pending output");
@@ -167,7 +189,7 @@ public final class UsbTransportTest {
 
         UsbDeviceConnection controlClosing=new UsbDeviceConnection();controlClosing.writing=new CountDownLatch(1);controlClosing.proceed=new CountDownLatch(1);
         UsbIo.Hid cc=hid(controlClosing,false,(bytes,n)->{},errors::add);AtomicReference<Throwable> controlFailure=new AtomicReference<>();
-        Thread controlWriter=new Thread(()->{try{cc.writeCeiling(0xabc123);}catch(Throwable e){controlFailure.set(e);}});controlWriter.start();
+        Thread controlWriter=new Thread(()->{try{cc.write(ceiling(0xabc123),true);}catch(Throwable e){controlFailure.set(e);}});controlWriter.start();
         check(controlClosing.writing.await(1,TimeUnit.SECONDS),"control write did not start");
         Thread controlCloser=new Thread(cc::close);controlCloser.start();
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(1);

@@ -167,22 +167,23 @@ public final class UsbRecoveryTest {
         // Review case M4: onResume() runs before the window regains focus. Reports arriving in between are discarded,
         // and once both hold, Unity must see a neutral report before it accepts presses again.
         UsbRecovery.Foreground foreground = new UsbRecovery.Foreground();
-        HidReportQueue reports = new HidReportQueue(8);
-        reports.connect();
+        UsbBatchQueue reports = new UsbBatchQueue();
+        reports.bind(1, 1);
         reports.foreground(foreground.focused(false));
-        reports.drain();
+        reports.drain(0, 0);
         reports.foreground(foreground.resumed(true));
         check(!foreground.active(), "a resumed Activity without window focus delivers no input");
-        reports.offer(new byte[] {1, 0}, 2);
-        reports.offer(new byte[] {1, 1}, 2);
-        reports.offer(new byte[] {1, 0}, 2);
-        byte[] unfocused = reports.drain();
-        check(unfocused.length == HidReportQueue.HEADER_LENGTH, "a tap between onResume() and focus is discarded");
+        reports.hidReport(1, 0, 1, 1, new byte[] {1, 0}, 2);
+        reports.hidReport(1, 0, 1, 2, new byte[] {1, 1}, 2);
+        reports.hidReport(1, 0, 1, 3, new byte[] {1, 0}, 2);
+        UsbBatchTestSupport.Batch unfocused = UsbBatchTestSupport.decode(reports.drain(4, 0));
+        check(unfocused.records.isEmpty() && (unfocused.flags & UsbBatch.FLAG_INPUT_OPEN) == 0,
+                "a tap between onResume() and focus is discarded");
         reports.foreground(foreground.focused(true));
         check(foreground.active(), "resumed and focused input flows");
-        byte[] focused = reports.drain();
-        check((focused[0] & HidReportQueue.FLAG_AWAIT_NEUTRAL) != 0 && (focused[0] & HidReportQueue.FLAG_RESET) != 0,
-                "regaining focus requires a neutral report");
+        int focused = UsbBatchTestSupport.decode(reports.drain(5, 0)).flags;
+        check((focused & UsbBatch.FLAG_AWAIT_NEUTRAL) != 0 && (focused & UsbBatch.FLAG_RESET) != 0
+                && (focused & UsbBatch.FLAG_INPUT_OPEN) != 0, "regaining focus requires a neutral report");
         check(!foreground.focused(false) && !foreground.resumed(false) && !foreground.focused(true),
                 "losing either state stops input");
         System.out.println("UsbRecovery: " + checks + " checks passed");

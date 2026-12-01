@@ -1,44 +1,26 @@
 package net.majdata.majdataplay.androidcontroller;
 
 import java.util.ArrayDeque;
-import java.util.Arrays;
+import java.util.Iterator;
+import java.util.List;
 
 /**
- * Buffers every raw HID input report between two Unity polls, so a press and release that both arrive between two
- * frames still reach the shared decoder. The queue is bounded: on overflow it drops the queued reports, keeps the
- * newest one and flags it, so Unity rebuilds its state from that report instead of replaying a gap. Every batch carries
- * the connection generation, and the queue flags every moment the held state must be released: a disconnect, a reader
- * failure, a new connection and a return to the foreground. Reports that arrive while the Activity is in the
- * background are discarded. No Android dependency.
+ * Buffers every complete HID input report between two Unity polls, so a press and release that both arrive between
+ * two frames still reach the managed decoder. The FIFO is bounded: on overflow it drops the queued reports and keeps
+ * the newest, and {@link UsbBatchQueue} emits a gap for each channel that lost reports, so Unity seeds its held state
+ * from the retained report instead of replaying a hole. Reports keep their boundaries. Not thread-safe:
+ * {@link UsbBatchQueue} serializes access. No Android dependency.
  */
 final class HidReportQueue {
     /** The default number of buffered reports. */
     static final int DEFAULT_CAPACITY = 512;
     /** The longest report kept; longer reports are truncated, which the decoders accept. */
     static final int MAX_REPORT_LENGTH = 255;
-    /** The batch header length: one flags byte and the big-endian 32-bit connection generation. */
-    static final int HEADER_LENGTH = 5;
-    /** The batch flag set when reports were dropped; the newest report is still in the batch. */
-    static final int FLAG_DROPPED = 1;
-    /** The batch flag set when Unity must release every held control before applying the records. */
-    static final int FLAG_RESET = 2;
-    /** The batch flag set when Unity must see a neutral report before it accepts presses again. */
-    static final int FLAG_AWAIT_NEUTRAL = 4;
-    /** The generation of a queue without a bound controller. */
-    static final int NO_CONNECTION = 0;
 
     /** The buffered reports, oldest first. */
-    private final ArrayDeque<byte[]> reports = new ArrayDeque<>();
+    private final ArrayDeque<UsbRecord> reports = new ArrayDeque<>();
     /** The maximum number of buffered reports. */
     private final int capacity;
-    /** The flags of the next batch. */
-    private int flags;
-    /** The generation of the current connection, or {@link #NO_CONNECTION}. */
-    private int generation = NO_CONNECTION;
-    /** The last generation handed out; never reused, so a reconnect of the same profile changes it. */
-    private int lastGeneration;
-    /** Whether the Activity is in the foreground, so reports are accepted. */
-    private boolean foreground = true;
     /** The total number of reports dropped by overflow. */
     private long dropped;
 
@@ -56,100 +38,94 @@ final class HidReportQueue {
     }
 
     /**
-     * Buffers one report of the current connection. Reports are discarded while no controller is bound or the
-     * Activity is in the background.
+     * Copies the valid bytes of a report into a record payload.
      *
      * @param report The report bytes.
-     * @param length The number of valid bytes; reports without bytes are ignored.
+     * @param length The number of valid bytes.
+     * @return The payload, truncated to {@link #MAX_REPORT_LENGTH}, or null for an empty report.
      */
-    synchronized void offer(byte[] report, int length) {
-        if (report == null || length <= 0 || generation == NO_CONNECTION || !foreground) {
-            return;
+    static byte[] payload(byte[] report, int length) {
+        if (report == null || length <= 0) {
+            return null;
         }
+        int kept = Math.min(length, Math.min(report.length, MAX_REPORT_LENGTH));
+        byte[] payload = new byte[kept];
+        System.arraycopy(report, 0, payload, 0, kept);
+        return payload;
+    }
+
+    /**
+     * Buffers one report. When the FIFO is full, every queued report is dropped first and moved to {@code lost}.
+     *
+     * @param record The report record.
+     * @param lost Receives the dropped reports in arrival order.
+     */
+    void offer(UsbRecord record, List<UsbRecord> lost) {
         if (reports.size() >= capacity) {
             dropped += reports.size();
+            lost.addAll(reports);
             reports.clear();
-            flags |= FLAG_DROPPED;
         }
-        reports.addLast(Arrays.copyOf(report, Math.min(length, Math.min(report.length, MAX_REPORT_LENGTH))));
+        reports.addLast(record);
     }
 
     /**
-     * Starts a new connection: drops the reports of the previous one and flags the release of every held control.
+     * Returns the oldest report without removing it.
      *
-     * @return The new connection generation; never {@link #NO_CONNECTION} and never a previous value.
+     * @return The report, or null.
      */
-    synchronized int connect() {
-        reports.clear();
-        lastGeneration++;
-        if (lastGeneration == NO_CONNECTION) {
-            lastGeneration++;
-        }
-        generation = lastGeneration;
-        flags |= FLAG_RESET;
-        return generation;
+    UsbRecord peek() {
+        return reports.peekFirst();
     }
 
     /**
-     * Ends the connection after a disconnect, a detach or a reader failure: drops every buffered report and flags the
-     * release of every held control.
-     */
-    synchronized void disconnect() {
-        reports.clear();
-        generation = NO_CONNECTION;
-        flags |= FLAG_RESET;
-    }
-
-    /**
-     * Applies whether the Activity is in the foreground. Leaving it drops the buffered reports and releases the held
-     * controls; returning also requires a neutral report, so a control held in the background never presses.
+     * Removes the oldest report.
      *
-     * @param value Whether the Activity is in the foreground with window focus.
+     * @return The report, or null.
      */
-    synchronized void foreground(boolean value) {
-        if (value == foreground) {
-            return;
-        }
-        foreground = value;
-        reports.clear();
-        flags |= value ? FLAG_RESET | FLAG_AWAIT_NEUTRAL : FLAG_RESET;
+    UsbRecord poll() {
+        return reports.pollFirst();
     }
 
     /**
-     * Takes every buffered report as one batch.
+     * Drops the reports of one channel slot.
      *
-     * @return A {@link #HEADER_LENGTH}-byte header (flags, then the big-endian connection generation) followed by
-     *         records of one length byte and that many report bytes, oldest first. The flags are delivered once.
+     * @param slot The slot.
      */
-    synchronized byte[] drain() {
-        int size = HEADER_LENGTH;
-        for (byte[] report : reports) {
-            size += 1 + report.length;
+    void clear(int slot) {
+        Iterator<UsbRecord> iterator = reports.iterator();
+        while (iterator.hasNext()) {
+            if (iterator.next().slot == slot) {
+                iterator.remove();
+            }
         }
-        byte[] batch = new byte[size];
-        batch[0] = (byte) flags;
-        batch[1] = (byte) (generation >>> 24);
-        batch[2] = (byte) (generation >>> 16);
-        batch[3] = (byte) (generation >>> 8);
-        batch[4] = (byte) generation;
-        int position = HEADER_LENGTH;
-        for (byte[] report : reports) {
-            batch[position++] = (byte) report.length;
-            System.arraycopy(report, 0, batch, position, report.length);
-            position += report.length;
-        }
+    }
+
+    /** Drops every queued report. */
+    void clear() {
         reports.clear();
-        flags = 0;
-        return batch;
     }
 
     /**
-     * Returns the generation of the current connection.
+     * Returns the number of queued reports.
      *
-     * @return The generation, or {@link #NO_CONNECTION}.
+     * @return The count.
      */
-    synchronized int generation() {
-        return generation;
+    int size() {
+        return reports.size();
+    }
+
+    /**
+     * Returns the encoded length of every queued report record.
+     *
+     * @return The sum of the record lengths.
+     */
+    int encodedLength() {
+        int length = 0;
+        for (UsbRecord record : reports) {
+            length += record.length();
+        }
+        return length;
     }
 
     /**
@@ -157,7 +133,7 @@ final class HidReportQueue {
      *
      * @return The total since creation.
      */
-    synchronized long dropped() {
+    long dropped() {
         return dropped;
     }
 }

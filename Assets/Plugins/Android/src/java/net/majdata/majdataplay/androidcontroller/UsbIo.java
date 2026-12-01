@@ -38,6 +38,27 @@ final class UsbIo {
     private UsbIo() {
     }
 
+    /**
+     * Returns a byte as an unsigned value.
+     *
+     * @param value The byte.
+     * @return The value from 0 to 255.
+     */
+    static int u(byte value) {
+        return value & 0xff;
+    }
+
+    /**
+     * Reads a little-endian unsigned 16-bit value.
+     *
+     * @param data The bytes.
+     * @param offset The offset of the low byte.
+     * @return The value.
+     */
+    static int u16(byte[] data, int offset) {
+        return u(data[offset]) | (u(data[offset + 1]) << 8);
+    }
+
     /** Receives bytes from a reader thread. */
     interface Bytes {
         /**
@@ -115,8 +136,8 @@ final class UsbIo {
                         endpoint.getDirection() == UsbConstants.USB_DIR_IN, endpoint.getMaxPacketSize()));
             }
             interfaces.add(new InterfaceDescriptor(descriptor.getId(), descriptor.getAlternateSetting(),
-                    descriptor.getInterfaceClass(), descriptor.getInterfaceSubclass(), descriptor.getName(), -1, null,
-                    endpoints));
+                    descriptor.getInterfaceClass(), descriptor.getInterfaceSubclass(), descriptor.getInterfaceProtocol(),
+                    descriptor.getName(), -1, null, endpoints));
         }
         return new UsbDeviceDescriptor(device.getDeviceName(), device.getVendorId(), device.getProductId(), null, null,
                 false, interfaces);
@@ -160,8 +181,8 @@ final class UsbIo {
                 }
                 Integer union = unions.get(descriptor.getId());
                 interfaces.add(new InterfaceDescriptor(descriptor.getId(), descriptor.getAlternateSetting(),
-                        descriptor.getInterfaceClass(), descriptor.getInterfaceSubclass(), name,
-                        union == null ? -1 : union, reports, endpoints));
+                        descriptor.getInterfaceClass(), descriptor.getInterfaceSubclass(),
+                        descriptor.getInterfaceProtocol(), name, union == null ? -1 : union, reports, endpoints));
             }
             return new UsbDeviceDescriptor(device.getDeviceName(), device.getVendorId(), device.getProductId(),
                     permitted ? safe(device::getManufacturerName) : null, permitted ? safe(device::getProductName) : null,
@@ -216,28 +237,28 @@ final class UsbIo {
         }
         byte[] languages = new byte[255];
         int count = connection.controlTransfer(0x80, GET_DESCRIPTOR, 0x300, 0, languages, languages.length, 300);
-        int language = count >= 4 ? Protocol.u16(languages, 2) : 0x0409;
+        int language = count >= 4 ? u16(languages, 2) : 0x0409;
         int current = -1;
         for (int position = 0; position + 2 <= raw.length; ) {
-            int length = Protocol.u(raw[position]);
-            int type = Protocol.u(raw[position + 1]);
+            int length = u(raw[position]);
+            int type = u(raw[position + 1]);
             if (length < 2 || position + length > raw.length) {
                 break;
             }
             if (type == 4 && length >= 9) {
-                current = Protocol.u(raw[position + 2]);
-                int index = Protocol.u(raw[position + 8]);
+                current = u(raw[position + 2]);
+                int index = u(raw[position + 8]);
                 String name = readString(connection, index, language);
                 if (name != null && !names.containsKey(current)) {
                     names.put(current, name);
                 }
             }
-            else if (type == 0x24 && length >= 5 && Protocol.u(raw[position + 2]) == 6
-                    && Protocol.u(raw[position + 3]) == current) {
-                unions.put(current, Protocol.u(raw[position + 4]));
+            else if (type == 0x24 && length >= 5 && u(raw[position + 2]) == 6
+                    && u(raw[position + 3]) == current) {
+                unions.put(current, u(raw[position + 4]));
             }
-            else if (type == HID_DESCRIPTOR && length >= 9 && Protocol.u(raw[position + 6]) == REPORT_DESCRIPTOR) {
-                reportLengths.put(current, Protocol.u16(raw, position + 7));
+            else if (type == HID_DESCRIPTOR && length >= 9 && u(raw[position + 6]) == REPORT_DESCRIPTOR) {
+                reportLengths.put(current, u16(raw, position + 7));
             }
             position += length;
         }
@@ -260,7 +281,7 @@ final class UsbIo {
         if (count < 2) {
             return null;
         }
-        int end = Math.min(count, Protocol.u(buffer[0]));
+        int end = Math.min(count, u(buffer[0]));
         if (end < 2) {
             return null;
         }
@@ -295,9 +316,22 @@ final class UsbIo {
      * @throws IOException The interface does not exist.
      */
     private static UsbInterface byId(UsbDevice device, int id) throws IOException {
+        return byId(device, id, 0);
+    }
+
+    /**
+     * Finds an interface with an alternate setting.
+     *
+     * @param device The device.
+     * @param id The interface number.
+     * @param alternate The alternate setting.
+     * @return The interface.
+     * @throws IOException The interface does not exist.
+     */
+    private static UsbInterface byId(UsbDevice device, int id, int alternate) throws IOException {
         for (int n = 0; n < device.getInterfaceCount(); n++) {
             UsbInterface candidate = device.getInterface(n);
-            if (candidate.getId() == id && candidate.getAlternateSetting() == 0) {
+            if (candidate.getId() == id && candidate.getAlternateSetting() == alternate) {
                 return candidate;
             }
         }
@@ -343,6 +377,71 @@ final class UsbIo {
         }
     }
 
+    /** The line settings of a CDC-ACM port. */
+    static final class LineSettings {
+        /** The baud rate. */
+        final int baud;
+        /** The data bits. */
+        final int dataBits;
+        /** The stop bits: 1 or 2. */
+        final int stopBits;
+        /** The CDC parity type, zero for none. */
+        final int parity;
+        /** Whether DTR is asserted. */
+        final boolean dtr;
+        /** Whether RTS is asserted. */
+        final boolean rts;
+
+        /**
+         * Creates line settings.
+         *
+         * @param baud The baud rate.
+         * @param dataBits The data bits.
+         * @param stopBits The stop bits: 1 or 2.
+         * @param parity The CDC parity type, zero for none.
+         * @param dtr Whether DTR is asserted.
+         * @param rts Whether RTS is asserted.
+         */
+        LineSettings(int baud, int dataBits, int stopBits, int parity, boolean dtr, boolean rts) {
+            this.baud = baud;
+            this.dataBits = dataBits;
+            this.stopBits = stopBits;
+            this.parity = parity;
+            this.dtr = dtr;
+            this.rts = rts;
+        }
+
+        /**
+         * Returns 8N1 at a baud rate with DTR and RTS asserted.
+         *
+         * @param baud The baud rate.
+         * @return The settings.
+         */
+        static LineSettings eightN1(int baud) {
+            return new LineSettings(baud, 8, 1, 0, true, true);
+        }
+
+        /**
+         * Encodes the SET_LINE_CODING payload.
+         *
+         * @return Seven bytes: the little-endian baud rate, the stop-bit format, the parity and the data bits.
+         */
+        byte[] coding() {
+            int format = stopBits == 2 ? 2 : 0;
+            return new byte[]{(byte) baud, (byte) (baud >> 8), (byte) (baud >> 16), (byte) (baud >> 24),
+                (byte) format, (byte) parity, (byte) dataBits};
+        }
+
+        /**
+         * Returns the SET_CONTROL_LINE_STATE value.
+         *
+         * @return Bit 0 for DTR and bit 1 for RTS.
+         */
+        int controlLines() {
+            return (dtr ? 1 : 0) | (rts ? 2 : 0);
+        }
+    }
+
     /** A CDC-ACM serial port with its own device handle. */
     static final class Cdc implements AutoCloseable {
         /** The device handle. */
@@ -357,7 +456,7 @@ final class UsbIo {
         private Thread reader;
 
         /**
-         * Opens a CDC-ACM port at 8N1 with DTR and RTS set.
+         * Opens a CDC-ACM port at 8N1 with DTR and RTS set, finding the data interface through the CDC union.
          *
          * @param manager Android's USB manager.
          * @param port The control interface.
@@ -365,6 +464,22 @@ final class UsbIo {
          * @throws IOException The port could not be opened; nothing stays open.
          */
         Cdc(UsbManager manager, Port port, int baud) throws IOException {
+            this(manager, port, -1, -1, -1, LineSettings.eightN1(baud));
+        }
+
+        /**
+         * Opens a CDC-ACM port.
+         *
+         * @param manager Android's USB manager.
+         * @param port The control interface.
+         * @param dataId The data interface, or -1 for the CDC union, falling back to the next interface.
+         * @param inAddress The bulk IN endpoint address, or -1 for the data interface's first one.
+         * @param outAddress The bulk OUT endpoint address, or -1 for the data interface's first one.
+         * @param line The line settings.
+         * @throws IOException The port could not be opened; nothing stays open.
+         */
+        Cdc(UsbManager manager, Port port, int dataId, int inAddress, int outAddress, LineSettings line)
+                throws IOException {
             if (port.hid) {
                 throw new IOException("Not a serial interface");
             }
@@ -377,30 +492,7 @@ final class UsbIo {
             }
             try {
                 control = byId(port.device, port.controlId);
-                int dataId = -1;
-                byte[] raw = conn.getRawDescriptors();
-                int current = -1;
-                if (raw != null) {
-                    for (int p = 0; p + 2 <= raw.length; ) {
-                        int len = Protocol.u(raw[p]);
-                        int type = Protocol.u(raw[p + 1]);
-                        if (len < 2 || p + len > raw.length) {
-                            break;
-                        }
-                        if (type == 4 && len >= 9) {
-                            current = Protocol.u(raw[p + 2]);
-                        }
-                        if (type == 0x24 && len >= 5 && Protocol.u(raw[p + 2]) == 6 && current == control.getId()
-                                && Protocol.u(raw[p + 3]) == control.getId()) {
-                            dataId = Protocol.u(raw[p + 4]);
-                        }
-                        p += len;
-                    }
-                }
-                if (dataId < 0) {
-                    dataId = control.getId() + 1;
-                }
-                data = byId(port.device, dataId);
+                data = byId(port.device, dataId >= 0 ? dataId : unionData(conn.getRawDescriptors(), control.getId()));
                 if (data.getInterfaceClass() != InterfaceDescriptor.CLASS_CDC_DATA) {
                     throw new IOException("Not a CDC data interface");
                 }
@@ -413,20 +505,22 @@ final class UsbIo {
                         continue;
                     }
                     if (endpoint.getDirection() == UsbConstants.USB_DIR_IN) {
-                        in = endpoint;
+                        if (in == null && (inAddress < 0 || endpoint.getAddress() == inAddress)) {
+                            in = endpoint;
+                        }
                     }
-                    else {
+                    else if (out == null && (outAddress < 0 || endpoint.getAddress() == outAddress)) {
                         out = endpoint;
                     }
                 }
                 if (in == null || out == null) {
                     throw new IOException("CDC bulk endpoints missing");
                 }
-                byte[] coding = {(byte) baud, (byte) (baud >> 8), (byte) (baud >> 16), (byte) (baud >> 24), 0, 0, 8};
+                byte[] coding = line.coding();
                 if (conn.controlTransfer(0x21, 0x20, 0, control.getId(), coding, coding.length, 1000) != 7) {
                     throw new IOException("CDC line coding failed");
                 }
-                if (conn.controlTransfer(0x21, 0x22, 3, control.getId(), null, 0, 1000) < 0) {
+                if (conn.controlTransfer(0x21, 0x22, line.controlLines(), control.getId(), null, 0, 1000) < 0) {
                     throw new IOException("CDC DTR/RTS failed");
                 }
             }
@@ -434,6 +528,35 @@ final class UsbIo {
                 close();
                 throw error instanceof IOException ? (IOException) error : new IOException(error);
             }
+        }
+
+        /**
+         * Returns the data interface a CDC union functional descriptor names for a control interface.
+         *
+         * @param raw The raw configuration descriptors, or null.
+         * @param controlId The control interface number.
+         * @return The data interface, or the next interface number without a union.
+         */
+        static int unionData(byte[] raw, int controlId) {
+            int current = -1;
+            if (raw != null) {
+                for (int p = 0; p + 2 <= raw.length; ) {
+                    int len = u(raw[p]);
+                    int type = u(raw[p + 1]);
+                    if (len < 2 || p + len > raw.length) {
+                        break;
+                    }
+                    if (type == 4 && len >= 9) {
+                        current = u(raw[p + 2]);
+                    }
+                    if (type == 0x24 && len >= 5 && u(raw[p + 2]) == 6 && current == controlId
+                            && u(raw[p + 3]) == controlId) {
+                        return u(raw[p + 4]);
+                    }
+                    p += len;
+                }
+            }
+            return controlId + 1;
         }
 
         /**
@@ -780,16 +903,6 @@ final class UsbIo {
         }
 
         /**
-         * Writes the IO4 ceiling light report. Blocking and bounded: call from a worker, never the UI or input thread.
-         *
-         * @param rgb The color as {@code 0xRRGGBB}.
-         * @throws IOException Output is unavailable, failed or timed out; input keeps running.
-         */
-        synchronized void writeCeiling(int rgb) throws IOException {
-            write(Io4Output.ceiling(rgb), true);
-        }
-
-        /**
          * Writes one output report. Blocking and bounded: call from a worker, never the UI or input thread. An output
          * error disables further writes on this handle without closing input.
          *
@@ -810,7 +923,7 @@ final class UsbIo {
             if (report == null || report.length == 0) {
                 throw new IOException("Empty HID output report");
             }
-            int reportId = numbered ? Protocol.u(report[0]) : 0;
+            int reportId = numbered ? u(report[0]) : 0;
             byte[] wire = numbered ? report : Arrays.copyOfRange(report, 1, report.length);
             if (!interruptOutput) {
                 int sent;
@@ -975,6 +1088,229 @@ final class UsbIo {
             }
             retiredOutputs.clear();
             pendingOutput = null;
+        }
+    }
+
+    /**
+     * Descriptor-selected raw bulk or interrupt endpoints of one claimed interface: an optional IN reader and an
+     * optional OUT endpoint, each transfer bounded.
+     */
+    static final class Raw implements AutoCloseable {
+        /** The device handle. */
+        private final UsbDeviceConnection conn;
+        /** The claimed interface. */
+        private UsbInterface intf;
+        /** The IN endpoint, or null. */
+        private UsbEndpoint in;
+        /** The OUT endpoint, or null. */
+        private UsbEndpoint out;
+        /** Whether the handle is open. */
+        private volatile boolean open = true;
+        /** The reader thread, or null. */
+        private Thread reader;
+
+        /**
+         * Opens raw endpoints of an interface.
+         *
+         * @param manager Android's USB manager.
+         * @param port The interface.
+         * @param alternate The alternate setting.
+         * @param inAddress The IN endpoint address, or -1.
+         * @param outAddress The OUT endpoint address, or -1.
+         * @throws IOException The interface could not be opened; nothing stays open.
+         */
+        Raw(UsbManager manager, Port port, int alternate, int inAddress, int outAddress) throws IOException {
+            if (!manager.hasPermission(port.device)) {
+                throw new IOException("USB permission missing");
+            }
+            conn = manager.openDevice(port.device);
+            if (conn == null) {
+                throw new IOException("USB device could not be opened");
+            }
+            try {
+                intf = byId(port.device, port.controlId, alternate);
+                if (!conn.claimInterface(intf, true)) {
+                    throw new IOException("Raw interface busy");
+                }
+                if (alternate != 0 && !conn.setInterface(intf)) {
+                    throw new IOException("Raw alternate setting failed");
+                }
+                for (int n = 0; n < intf.getEndpointCount(); n++) {
+                    UsbEndpoint endpoint = intf.getEndpoint(n);
+                    if (endpoint.getAddress() == inAddress && endpoint.getDirection() == UsbConstants.USB_DIR_IN) {
+                        in = endpoint;
+                    }
+                    else if (endpoint.getAddress() == outAddress && endpoint.getDirection() == UsbConstants.USB_DIR_OUT) {
+                        out = endpoint;
+                    }
+                }
+                if ((inAddress >= 0 && in == null) || (outAddress >= 0 && out == null)) {
+                    throw new IOException("Raw endpoints missing");
+                }
+            }
+            catch (Exception error) {
+                close();
+                throw error instanceof IOException ? (IOException) error : new IOException(error);
+            }
+        }
+
+        /**
+         * Starts the IN reader when the channel has an IN endpoint.
+         *
+         * @param callback Receives incoming bytes.
+         * @param failure Receives a reader failure while open.
+         */
+        void start(Bytes callback, Failure failure) {
+            if (in == null) {
+                return;
+            }
+            reader = new Thread(() -> {
+                byte[] buffer = new byte[Math.max(64, in.getMaxPacketSize())];
+                ReadErrors errors = new ReadErrors();
+                try {
+                    while (open) {
+                        long started = System.nanoTime();
+                        int count = conn.bulkTransfer(in, buffer, buffer.length, READ_TIMEOUT_MS);
+                        if (count > 0) {
+                            errors.reset();
+                            callback.accept(buffer, count);
+                        }
+                        else if (open && errors.failed(count, System.nanoTime() - started)) {
+                            throw new IOException("Raw read failed " + ReadErrors.MAX_CONSECUTIVE + " times in a row");
+                        }
+                    }
+                }
+                catch (Exception error) {
+                    if (open) {
+                        failure.accept(error.toString());
+                    }
+                }
+            }, "AndroidController-Raw-" + intf.getId());
+            reader.start();
+        }
+
+        /**
+         * Writes bytes to the OUT endpoint.
+         *
+         * @param bytes The bytes.
+         * @throws IOException The channel has no OUT endpoint, is closed, or the transfer failed.
+         */
+        synchronized void write(byte[] bytes) throws IOException {
+            if (!open || out == null) {
+                throw new IOException("Raw output unavailable");
+            }
+            int sent = conn.bulkTransfer(out, bytes, bytes.length, 1000);
+            if (sent != bytes.length) {
+                throw new IOException("Raw write incomplete: " + sent + "/" + bytes.length);
+            }
+        }
+
+        @Override
+        public void close() {
+            open = false;
+            try {
+                if (intf != null) {
+                    conn.releaseInterface(intf);
+                }
+            }
+            catch (Exception ignored) {
+                // The device may already be gone.
+            }
+            synchronized (this) {
+                conn.close();
+            }
+            if (reader != null && Thread.currentThread() != reader) {
+                try {
+                    reader.join(500);
+                }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+    }
+
+    /**
+     * Bounded control transfers on one claimed interface. A payload is an eight-byte setup packet followed by the OUT
+     * data; an IN transfer returns the bytes the device sent.
+     */
+    static final class Control implements AutoCloseable {
+        /** The setup packet length. */
+        static final int SETUP_LENGTH = 8;
+        /** The timeout of one control transfer in milliseconds. */
+        static final int TIMEOUT_MS = 500;
+
+        /** The device handle. */
+        private final UsbDeviceConnection conn;
+        /** The claimed interface. */
+        private UsbInterface intf;
+
+        /**
+         * Claims an interface for control transfers.
+         *
+         * @param manager Android's USB manager.
+         * @param port The interface.
+         * @throws IOException The interface could not be claimed; nothing stays open.
+         */
+        Control(UsbManager manager, Port port) throws IOException {
+            if (!manager.hasPermission(port.device)) {
+                throw new IOException("USB permission missing");
+            }
+            conn = manager.openDevice(port.device);
+            if (conn == null) {
+                throw new IOException("USB device could not be opened");
+            }
+            try {
+                intf = byId(port.device, port.controlId);
+                if (!conn.claimInterface(intf, true)) {
+                    throw new IOException("Control interface busy");
+                }
+            }
+            catch (Exception error) {
+                close();
+                throw error instanceof IOException ? (IOException) error : new IOException(error);
+            }
+        }
+
+        /**
+         * Runs one control transfer.
+         *
+         * @param payload The setup packet (request type, request, little-endian value, index and length), then the OUT
+         *                data.
+         * @return The bytes an IN transfer returned, or an empty array for an OUT transfer.
+         * @throws IOException The payload is malformed or the transfer failed.
+         */
+        synchronized byte[] transfer(byte[] payload) throws IOException {
+            if (payload == null || payload.length < SETUP_LENGTH) {
+                throw new IOException("A control transfer needs its setup packet");
+            }
+            int type = u(payload[0]);
+            int request = u(payload[1]);
+            int value = u16(payload, 2);
+            int index = u16(payload, 4);
+            int length = u16(payload, 6);
+            boolean in = (type & UsbConstants.USB_DIR_IN) != 0;
+            byte[] buffer = in ? new byte[length] : Arrays.copyOfRange(payload, SETUP_LENGTH, payload.length);
+            int count = conn.controlTransfer(type, request, value, index, buffer, buffer.length, TIMEOUT_MS);
+            if (count < 0 || (!in && count != buffer.length)) {
+                throw new IOException("Control transfer failed: " + count);
+            }
+            return in ? Arrays.copyOf(buffer, count) : new byte[0];
+        }
+
+        @Override
+        public void close() {
+            try {
+                if (intf != null) {
+                    conn.releaseInterface(intf);
+                }
+            }
+            catch (Exception ignored) {
+                // The device may already be gone.
+            }
+            synchronized (this) {
+                conn.close();
+            }
         }
     }
 }

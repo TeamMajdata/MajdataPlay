@@ -14,7 +14,7 @@ import net.majdata.majdataplay.MajdataPlayActivity;
 /**
  * The Android USB controller session owned by one {@link MajdataPlayActivity}. The Activity holds no session while
  * the feature is off and then behaves exactly like the stock Activity. A session exists only after Unity enabled the
- * feature through {@link AndroidControllerBridge#setEnabled(boolean)}.
+ * feature through {@link AndroidControllerBridge#setEnabled(boolean, String)}.
  */
 public final class AndroidControllerActivityDelegate {
     /** The log tag of the session lifecycle. */
@@ -60,7 +60,7 @@ public final class AndroidControllerActivityDelegate {
             public void confirmRoute(Runnable onConfirmed) {
                 activity.confirmDisplayRoute(onConfirmed);
             }
-        }, usb);
+        }, usb.diagnostics());
         AndroidControllerBridge.replay(this);
     }
 

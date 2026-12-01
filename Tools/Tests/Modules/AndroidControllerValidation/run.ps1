@@ -13,12 +13,11 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 # Production sources without Android framework dependencies beyond the JVM fakes in fakes/.
 $sources = @(
-    # USB host, profiles and protocols.
-    'ControllerStatus', 'Protocol', 'KeyboardState', 'InputSnapshot', 'LedChannel', 'LedFrames', 'LedOutput',
-    'Io4Output', 'CeilingOutput', 'UsbRecovery', 'HidReportQueue', 'HidReportInfo', 'UsbDeviceDescriptor',
-    'InterfaceDescriptor', 'EndpointDescriptor', 'ControllerBinding', 'ControllerMatch', 'ControllerProfile',
-    'ControllerSink', 'ControllerConnection', 'UsbTransports', 'OniimaiProfile', 'MaimollerProfile',
-    'ControllerProfileRegistry',
+    # Generic USB transport: discovery, plans, batches, output policies and dashboard diagnostics.
+    'ControllerStatus', 'KeyboardState', 'UsbRecovery', 'HidReportQueue', 'HidReportInfo', 'UsbDeviceDescriptor',
+    'InterfaceDescriptor', 'EndpointDescriptor', 'UsbJson', 'UsbCandidateRules', 'UsbCatalogue', 'UsbOpenPlan',
+    'UsbBatch', 'UsbRecord', 'CdcStreamQueue', 'UsbBatchQueue', 'UsbChannelIo', 'UsbOutputWorker',
+    'DashboardInputSource', 'DashboardDiagnostics',
     # External display and dashboard logic.
     'DisplayGeometry', 'OutputMode', 'SurfaceRetirement', 'PlayerFence', 'RouteLifecycle', 'RetiringSessions',
     'ControllerSessions', 'DisplayHandshake', 'RenderSession', 'DashboardArtwork', 'TextAutoSize', 'UsbAttachAlias', 'DashboardBackKey', 'DashboardLayout',
@@ -31,9 +30,8 @@ $files = @($sources) + @(Get-ChildItem $PSScriptRoot -Filter '*.java' -Recurse |
 if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
 
 $tests = @(
-    'ProtocolTest', 'KeyboardStateTest', 'InputSnapshotTest', 'LedTest', 'LedOutputTest', 'Io4OutputTest',
-    'CeilingOutputTest', 'LightingHeartbeatTest', 'MaimollerOutputTest', 'UsbRecoveryTest',
-    'ControllerProfileRegistryTest', 'HidReportQueueTest',
+    'KeyboardStateTest', 'UsbRecoveryTest', 'HidReportQueueTest', 'HidReportInfoTest', 'CdcStreamQueueTest',
+    'UsbOutputWorkerTest', 'UsbDiscoveryPlanTest', 'UsbBatchGoldenTest', 'DashboardDiagnosticsTest',
     'DisplayGeometryTest', 'OutputModeTest', 'SurfaceRetirementTest', 'RouteLifecycleTest', 'ControllerSessionsTest',
     'DisplayHandshakeTest',
     'RenderSessionTest', 'DashboardArtworkTest', 'TextAutoSizeTest', 'UsbAttachAliasTest', 'DashboardBackKeyTest',

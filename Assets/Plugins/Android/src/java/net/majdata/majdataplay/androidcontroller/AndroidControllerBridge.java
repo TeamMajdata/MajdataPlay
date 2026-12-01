@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.graphics.Point;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import net.majdata.majdataplay.MajdataPlayActivity;
 
@@ -13,8 +14,6 @@ import net.majdata.majdataplay.MajdataPlayActivity;
  * and layout are kept for the process so that a recreated Activity's session replays them.
  */
 public final class AndroidControllerBridge {
-    /** The number of values returned by {@link #pollInput()}. */
-    public static final int INPUT_FRAME_LENGTH = 7;
     /** The artwork slot of the song cover. */
     public static final int ARTWORK_COVER = 0;
     /** The artwork slot of the density graph. */
@@ -28,6 +27,8 @@ public final class AndroidControllerBridge {
     /** Unity's own secondary display window is active, so the external display has an ambiguous owner. */
     public static final int DISPLAY_SECONDARY_ACTIVE = 3;
 
+    /** The log tag. */
+    private static final String TAG = "AndroidController";
     /** The UI thread handler. */
     private static final Handler main = new Handler(Looper.getMainLooper());
     /** Whether Unity enabled the feature in this process. */
@@ -48,17 +49,33 @@ public final class AndroidControllerBridge {
     private static final DashboardArtwork artwork = new DashboardArtwork();
     /** Whether a Unity text field has focus. */
     private static volatile boolean textInputFocused;
+    /** The candidate rules Unity installed, replayed into every later host. */
+    private static volatile UsbCandidateRules candidateRules = UsbCandidateRules.NONE;
 
     private AndroidControllerBridge() {
     }
 
     /**
-     * Switches the Android USB controller feature on or off. On starts the session of the current Activity, registers
-     * the USB receiver and enables the USB attach shortcut; off stops everything and restores the stock Activity.
+     * Switches the Android USB controller feature on or off. On installs the candidate rules first, then starts the
+     * session of the current Activity, registers the USB receiver and enables the USB attach shortcut; off stops
+     * everything, runs the prearmed terminal steps of every open output, and restores the stock Activity. The rules
+     * are kept for the process, so a replacement Activity's host enumerates with them too.
      *
      * @param value Whether the feature is enabled.
+     * @param candidateRulesJson The candidate rules of every registered controller profile, or null to keep the
+     *                           installed ones; devices no rule accepts are never enumerated, opened or asked for the
+     *                           USB permission.
      */
-    public static void setEnabled(boolean value) {
+    public static void setEnabled(boolean value, String candidateRulesJson) {
+        if (candidateRulesJson != null) {
+            try {
+                candidateRules = UsbCandidateRules.parse(candidateRulesJson);
+            }
+            catch (IllegalArgumentException malformed) {
+                Log.w(TAG, "Rejected USB candidate rules: " + malformed.getMessage());
+                candidateRules = UsbCandidateRules.NONE;
+            }
+        }
         enabled = value;
         main.post(() -> {
             AndroidControllerActivityDelegate.apply(enabled);
@@ -85,7 +102,7 @@ public final class AndroidControllerBridge {
     /**
      * Returns whether the feature is enabled.
      *
-     * @return True after {@link #setEnabled(boolean)} switched it on.
+     * @return True after {@link #setEnabled(boolean, String)} switched it on.
      */
     public static boolean isEnabled() {
         return enabled;
@@ -115,105 +132,112 @@ public final class AndroidControllerBridge {
     }
 
     /**
-     * Reads and consumes one controller input frame.
+     * Drains everything the USB transport queued since the previous call: HID reports, CDC stream chunks, owned key
+     * events, and lifecycle and output completion records, in arrival order, after a header with the catalogue
+     * revision, the bound attachment and binding generation, the live dashboard token, the transport status and the
+     * capture cutoff. Never blocks; Unity calls it once per input update.
      *
-     * @return {@link #INPUT_FRAME_LENGTH} values: held-or-pulsed buttons, held-or-pulsed physical touch, button rising
-     *         edges, touch rising edges, status flags, buttons held right now and physical touch held right now; all
-     *         zero while the feature is off. The last two values never include a press released before this call.
+     * @return The batch in the little-endian format of {@code AndroidUsbBatchCodec}, or an empty array while the
+     *         feature is off.
      */
-    public static long[] pollInput() {
+    public static byte[] pollUsb() {
         AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
-        if (session == null) {
-            return new long[INPUT_FRAME_LENGTH];
-        }
-        return session.usb.poll();
+        return session == null ? new byte[0] : session.usb.poll();
     }
 
     /**
-     * Reads and consumes the raw HID input reports received since the previous call, for profiles whose protocol is
-     * decoded in Unity.
+     * Returns the immutable descriptor snapshot of a catalogue revision: every attached candidate with its attachment
+     * token, device path, IDs, permission and denial state, the strings available so far, and its interfaces,
+     * alternates, CDC unions, endpoints and HID report sizes by report ID.
      *
-     * @return A batch of a {@link HidReportQueue#HEADER_LENGTH}-byte header followed by records. Byte 0 holds the
-     *         {@code HidReportQueue.FLAG_*} flags; bytes 1 to 4 hold the big-endian connection generation, which is zero
-     *         while no controller is bound and changes on every new connection, including a reconnect of the same
-     *         profile. Each record is one length byte and that many report bytes, starting with the report ID (zero for
-     *         an unnumbered report). Unity releases every held control when the generation changes or a reset flag is
-     *         set; an empty array is returned while the feature is off.
+     * @param revision The revision Unity saw in a batch.
+     * @return The snapshot JSON, or null once the revision is superseded or while the feature is off.
      */
-    public static byte[] pollHidReports() {
+    public static String usbDescriptors(long revision) {
         AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
-        if (session == null) {
-            return new byte[0];
-        }
-        return session.usb.pollHidReports();
+        return session == null ? null : session.usb.descriptors(revision);
     }
 
     /**
-     * Publishes the controller state that Unity decoded from the raw HID reports, so the dashboard diagnostics show it
-     * like the input of profiles decoded in Java. Unity calls it only when the state changes.
+     * Applies Unity's selection for a catalogue revision: wait, unsupported, ambiguous, request the permission of an
+     * attachment, or open it with a plan. Java rechecks the revision, attachment, permission and endpoint ownership
+     * before it opens anything.
      *
-     * @param buttons The held buttons: bits 0 to 7 are A1 to A8 and bit 8 is P1.
-     * @param touch The held physical touch sensors: bits 0 to 33, with C1 at bit 16 and C2 at bit 17.
+     * @param revision The revision Unity selected from.
+     * @param attachment The attachment token of the selected device, or zero.
+     * @param action 0 wait, 1 unsupported, 2 ambiguous, 3 request the permission, 4 open.
+     * @param planJson The open plan of action 4; otherwise null or a status object with the status to show.
+     * @return True when accepted for the current revision.
      */
-    public static void reportDecodedInput(long buttons, long touch) {
+    public static boolean selectUsb(long revision, long attachment, int action, String planJson) {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        return session != null && session.usb.select(revision, attachment, action, planJson);
+    }
+
+    /**
+     * Submits one output operation to a channel of the binding. A latest-frame channel keeps only the newest payload;
+     * an acknowledged channel queues commands in order. Write results arrive in a later batch or through
+     * {@link #waitUsbIo(long, long, int)}. Never blocks on a device.
+     *
+     * @param binding The binding generation the payload was encoded for.
+     * @param handle The current handle of the channel; for kind 2 any handle of the channel.
+     * @param operation An operation number reported with the result.
+     * @param kind 1 writes the payload; 2 opens a new handle of an optional output channel.
+     * @param payload The payload of kind 1.
+     * @return True when accepted.
+     */
+    public static boolean submitUsb(long binding, long handle, long operation, int kind, byte[] payload) {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        return session != null && session.usb.submit(binding, handle, operation, kind, payload);
+    }
+
+    /**
+     * Waits for the I/O records of an acknowledged channel: reply chunks, write results, and its handles' opening,
+     * closing and failure. Called by Unity's background worker, never by its main thread.
+     *
+     * @param binding The binding generation.
+     * @param handle Any handle of the channel.
+     * @param timeoutMs The longest wait in milliseconds; zero does not wait.
+     * @return The records as a batch, possibly without records, or null when the binding or channel is gone.
+     */
+    public static byte[] waitUsbIo(long binding, long handle, int timeoutMs) {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        return session == null ? null : session.usb.waitIo(binding, handle, timeoutMs);
+    }
+
+    /**
+     * Fails a channel handle Unity found broken, such as after a malformed report or a missing reply. A required input
+     * channel ends the binding and retries on Java's backoff; an optional output channel closes only that handle.
+     *
+     * @param binding The binding generation.
+     * @param handle The handle.
+     * @return True when the handle was current.
+     */
+    public static boolean failUsbChannel(long binding, long handle) {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        return session != null && session.usb.failChannel(binding, handle);
+    }
+
+    /**
+     * Publishes the normalized controller state Unity decoded, for the live external dashboard only. A stale token or
+     * binding is ignored; Java shows the held state only until its deadline.
+     *
+     * @param dashboard The dashboard token of the batch.
+     * @param binding The binding generation the state belongs to.
+     * @param touch34 The held physical touch sensors, bits 0 to 33.
+     * @param buttons12 The held buttons by managed slot, bits 0 to 11; slot 9 is P1.
+     * @param flags 1 touch live, 2 buttons live, 4 input gated, 8 lights connected.
+     * @param status The controller status code.
+     * @param touchUntilMs The uptime until which the touch state is valid.
+     * @param buttonsUntilMs The uptime until which the button state is valid.
+     */
+    public static void publishDiagnostics(long dashboard, long binding, long touch34, int buttons12, int flags,
+                                          int status, long touchUntilMs, long buttonsUntilMs) {
         AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
         if (session != null) {
-            session.usb.decodedInput(buttons, touch);
+            session.usb.publishDiagnostics(dashboard, binding, touch34, buttons12, flags, status, touchUntilMs,
+                    buttonsUntilMs);
         }
-    }
-
-    /**
-     * Sends one encoded HID output report to the bound controller, for profiles whose protocol is encoded in Unity.
-     *
-     * @param report The full output report, starting with its report ID (zero for an unnumbered report).
-     * @return True when the report was queued for the bound controller.
-     */
-    public static boolean submitHidOutput(byte[] report) {
-        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
-        return session != null && session.usb.submitHidOutput(report);
-    }
-
-    /**
-     * Submits one lighting frame for profiles whose lighting protocol runs in Java. Java keeps showing an accepted frame
-     * only for a limited time, so Unity resubmits its current frame periodically while the session runs.
-     *
-     * @param rgb The packed {@code 0xRRGGBB} colors: eight ring LEDs followed by the cabinet light.
-     * @return True when an open lighting channel of the bound controller accepted the frame; false without one, so
-     *         Unity keeps the frame pending and retries.
-     */
-    public static boolean submitLights(int[] rgb) {
-        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
-        return session != null && session.usb.lights(rgb);
-    }
-
-    /**
-     * Returns the controller status code.
-     *
-     * @return The status of the bound or awaited controller; 0 while the feature is off.
-     */
-    public static int controllerStatus() {
-        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
-        return session == null ? ControllerStatus.WAITING_FOR_CONTROLLER : session.usb.status();
-    }
-
-    /**
-     * Returns whether the lighting channel of the bound controller is open and has not failed.
-     *
-     * @return True while lights can be delivered; false while the feature is off or no lighting channel is open.
-     */
-    public static boolean lightsConnected() {
-        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
-        return session != null && session.usb.lightsConnected();
-    }
-
-    /**
-     * Returns the identifier of the bound controller profile.
-     *
-     * @return The profile identifier, such as {@code oniimai} or {@code maimoller}, or an empty string.
-     */
-    public static String controllerProfile() {
-        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
-        return session == null ? "" : session.usb.profileId();
     }
 
     /**
@@ -397,6 +421,15 @@ public final class AndroidControllerBridge {
             dashboardLayout = changed;
         }
         return changed;
+    }
+
+    /**
+     * Returns the candidate rules Unity installed, for every host's enumeration.
+     *
+     * @return The rules; {@link UsbCandidateRules#NONE} before Unity installed any.
+     */
+    static UsbCandidateRules candidateRules() {
+        return candidateRules;
     }
 
     /**

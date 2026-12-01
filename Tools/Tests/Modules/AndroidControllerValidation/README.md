@@ -60,18 +60,22 @@ JVM fakes and runs every test class. Each test prints `PASS: ...` (or a check co
 and the script ends with `PASS: <n> Android controller Java test classes`; the
 first failure throws and stops the script.
 
+The controller protocols, lighting state machines, profile matching and input semantics now live in C#
+(`Assets/Scripts/IO/Devices/General/`, `Dao/` and `AndroidUsb/`); their former Java tests are ported to
+`Tools/Tests/Modules/IOValidation/` and the EditMode suites. The Java tests cover the generic transport.
+
 | Test | Coverage |
 |---|---|
-| `ControllerProfileRegistryTest` | onii-mai (IF0 IO4, IF1 keyboard left unclaimed, named touch/LED CDC with data interfaces, NFC and command ignored, keyboard button mode), Maimoller HID report layouts, wrong VID/PID, an unrelated IO4 board sharing `3235:33`, missing or partial strings before permission (awaiting permission, then verified against the IF0 IO4 / IF1 keyboard composite layout), duplicate interfaces, two attached controllers, a denied identifiable device never hiding a granted one, HID report-descriptor parsing |
-| `HidReportQueueTest` | every raw HID report delivered in order with the 5-byte header (flags and connection generation), quick press/release between polls, truncation, bounded overflow, release flags on disconnect, reader failure and same-profile reconnect, background discard and the neutral report required on return |
+| `UsbDiscoveryPlanTest` | the candidate rules Unity installs (exact VID/PID, normalized product or interface name prefixes, nothing without rules), process-unique attachment tokens that a reattached device never reuses, the descriptor snapshot JSON (byte-identical to the fixture the C# parser checks) with denial, protected strings, outstanding permission and HID report sizes by ID, and the open plan: parsing in the C# writer's form, keyboard routes, rejected versions, duplicate slots, empty terminal steps and out-of-range bytes, and the recheck against the current descriptor (missing or foreign endpoints, repeated interfaces, a claimed keyboard interface) |
+| `UsbBatchGoldenTest` | the Java batch writer equals the C# golden vector `UsbFixtures.GoldenBatchHex` byte for byte; the vector is read from the C# fixture itself |
+| `HidReportQueueTest` | every raw HID report delivered in order with its handle, time and binding generation, quick press/release between polls, truncation, bounded overflow with a gap before the retained report, lifecycle and completion records merged in arrival order with their own capacity, release flags on a lost binding, a bare rebind (reset) and a physical reattachment (reset and neutral), background discard and the neutral report required on return, owned key taps and text-focus muting that removes an undrained press |
+| `CdcStreamQueueTest` | the preallocated CDC ring: bytes copied before the reader reuses its buffer, one-byte chunks, wrapping, an overflow refused whole with one gap counting every later byte of its slot while other channels keep theirs, focus flushes; and the acknowledged channel I/O Unity's managed worker takes with `waitUsbIo` (wakeable wait, handle-tagged replies, write results, terminal replies matched across chunks, close) |
+| `UsbOutputWorkerTest` | latest-frame coalescing while a write is in flight, the failure backoff with a newer frame and output re-arm, the prearmed blackout written once after a lit write and serialized behind the write in flight, a blackout pending during a backoff written at once, no blackout on a never-lit idle handle or after the game's own blackout, pause and resume restoring the last lit frame, acknowledged commands in order with every result, terminal steps confirmed by their exact replies or left unconfirmed at their deadline |
+| `DashboardDiagnosticsTest` | diagnostics accepted only for the live dashboard token and binding, the transport status until Unity published, all 34 sensors, P1 at slot 9 shown at dashboard bit 8, side-effect-free reads, per-source expiry at Unity's deadlines, local clearing on deactivation and a new token for a recreated dashboard |
+| `HidReportInfoTest` | HID report-descriptor parsing moved from the former profile registry test: numbered and unnumbered Dao layouts, HidSharp-style lengths with the report-ID slot, push and pop, long items, malformed descriptors |
 | `UsbRecoveryTest` | detach filtering (unrelated and unnamed detaches), permission bookkeeping per attachment with process-wide request tokens (stale and device-less replies, also across successive hosts), denied candidates skipped, input gated until the Activity is both resumed and focused, generation-scoped handles and retry backoff |
-| `InputSnapshotTest` | held state, observed ON/OFF, latched edges, side-effect-free diagnostics (including Maimoller input decoded in Unity, never delivered as game edges), per-stream expiry, neutral gate, keyboard mute, center press count between polls (C1, release, C2 is two; a slide is one) |
-| `KeyboardStateTest` | controller keyboard routing and text-field focus |
-| `ProtocolTest` | touch stream parser, Mai2LED framing, IO4 report decoding |
-| `LedTest`, `LedOutputTest`, `Io4OutputTest`, `CeilingOutputTest` | LED framing, acknowledged delivery, retries, background blanking, IO4 ceiling output |
-| `LightingHeartbeatTest` | a steady Oniimai ring and ceiling color resubmitted every 400 ms stays lit past the one-second timeout, and blanks once submissions stop |
-| `MaimollerOutputTest` | Maimoller LED output kept until written, newest frame retried on the output backoff without closing input, final blackout written before the handle closes, and a blackout written on close after a lit frame without Unity's blackout |
-| Display and dashboard tests | external display geometry (`DisplayGeometryTest` also holds the rotation angles and texture-matrix corner and aspect checks formerly at the end of `InputSnapshotTest`), output mode (any positive game frame rate, supported-rate fallback), surface retirement and the player fence, holder tracking, dashboard Back ownership, layout, widget fields, text catalog and theme resources |
+| `KeyboardStateTest` | the controller keyboard router configured from the plan's routes (P1 at slot 9), ownership from press to release, text-field focus and muting, and an empty plan routing nothing |
+| Display and dashboard tests | external display geometry (`DisplayGeometryTest` also holds the rotation angles and texture-matrix corner and aspect checks of the former `InputSnapshotTest`), output mode (any positive game frame rate, supported-rate fallback), surface retirement and the player fence, holder tracking, dashboard Back ownership, layout, widget fields, text catalog and theme resources |
 | `RouteLifecycleTest` | live opt-out releasing the HDMI surface through the owning player's acknowledgement while the Activity runs, refused-detach retries past 60 refusals, no detach while a newer session claims the route, a USB-only re-enable on the same Activity letting the prior session drain, drained sessions leaving the shutdown list, engine shutdown waiting for `finishDestroy` |
 | `ControllerSessionsTest` | the stopping session moving from live to retiring in one step, so a concurrent Unity `displaySession()`/`displayEpoch()` poll reads 1/1 before, during and after the USB receiver teardown while the detach is refused and 0/2 only after Unity accepts it, and never 0/0 across 200,000 handoffs |
 | `DisplayHandshakeTest` | external display offered to Unity before it binds, matching authorization, stale or withdrawn candidates ignored, candidate visible until the bind published its render session |
@@ -93,8 +97,10 @@ cancellation and closing). Both paths take the transferred length from the buffe
 position, so short reads and short writes are asserted on API 25 as well. It covers
 interrupt OUT versus SET_REPORT output, short and stalled output, output re-armed
 after a failure, cancellation and late completions, numbered and unnumbered Dao
-reports with the HidSharp-style report-ID slot, quick press/release delivery, and the
-CDC reader (timeouts stay idle, a bounded run of fast read errors ends the reader).
+reports with the HidSharp-style report-ID slot, quick press/release delivery, the
+CDC reader (timeouts stay idle, a bounded run of fast read errors ends the reader),
+and a CDC port opened from a plan: explicit data interface and endpoints, line coding
+with stop bits and parity, DTR/RTS, and the CDC union lookup.
 Expected output:
 
 ```text

@@ -6,6 +6,7 @@ public final class UsbInterface {
     public int getInterfaceClass(){return type;}
     public int getInterfaceSubclass(){return 2;}
     public int getAlternateSetting(){return 0;}
+    public int getInterfaceProtocol(){return 0;}
     public String getName(){return "Test IF"+id;}
     public int getEndpointCount(){return endpoints.length;}
     public UsbEndpoint getEndpoint(int n){return endpoints[n];}

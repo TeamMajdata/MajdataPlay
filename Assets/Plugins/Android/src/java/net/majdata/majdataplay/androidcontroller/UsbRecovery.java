@@ -112,6 +112,9 @@ final class UsbRecovery {
         /** Returns whether a request is outstanding. */
         synchronized boolean pending() { return pending != null; }
 
+        /** Returns the device whose permission reply is outstanding, or null. */
+        synchronized String pendingDevice() { return pending; }
+
         /**
          * Forgets the devices that were detached: the named one, or for an unnamed broadcast every device that is no
          * longer attached. Entries of devices that stay attached are kept.

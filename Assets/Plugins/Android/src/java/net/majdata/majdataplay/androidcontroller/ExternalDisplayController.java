@@ -762,6 +762,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             return;
         }
         dashboard = new DashboardView(theme(), layoutStore, this, this::switchToPhone);
+        // A new token makes Unity publish a full diagnostic snapshot for this dashboard only.
+        input.dashboardActive(true);
         activity.addContentView(dashboard, new ViewGroup.LayoutParams(-1, -1));
         dashboard.requestApplyInsets();
     }
@@ -770,6 +772,9 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private void removeDashboard() {
         if (dashboard != null && dashboard.getParent() instanceof ViewGroup) {
             ((ViewGroup) dashboard.getParent()).removeView(dashboard);
+        }
+        if (dashboard != null) {
+            input.dashboardActive(false);
         }
         dashboard = null;
     }

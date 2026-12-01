@@ -15,12 +15,14 @@ public final class UsbDeviceConnection {
     public volatile byte[] lastReport;
     public int reportType,reportRequest,reportValue,reportIndex,reportTimeout;
     public final List<Integer> lineStates=new ArrayList<>();
+    public volatile byte[] lineCoding;public volatile int controlLines=-1,lastBulkOut=-1;
+    public boolean setInterface(UsbInterface value){return true;}
     public byte[] getRawDescriptors(){return null;}
     public boolean claimInterface(UsbInterface value,boolean force){claims.add(value.getId());return value.getId()!=failClaim;}
     public boolean releaseInterface(UsbInterface value){releases.add(value.getId());if(value.getId()==throwRelease)throw new IllegalStateException("Release failed");return true;}
     public int controlTransfer(int type,int request,int value,int index,byte[] data,int length,int timeout){
-        if(request==0x20){coding.incrementAndGet();return failCoding?-1:length;}
-        if(request==0x22){lineStates.add(value);if(value==0)dtrOff.incrementAndGet();else dtrOn.incrementAndGet();}
+        if(request==0x20){coding.incrementAndGet();lineCoding=Arrays.copyOf(data,length);return failCoding?-1:length;}
+        if(request==0x22){lineStates.add(value);controlLines=value;if(value==0)dtrOff.incrementAndGet();else dtrOn.incrementAndGet();}
         if(request==9){
             setReports.incrementAndGet();lastReport=Arrays.copyOf(data,length);
             reportType=type;reportRequest=request;reportValue=value;reportIndex=index;reportTimeout=timeout;
@@ -39,7 +41,7 @@ public final class UsbDeviceConnection {
         return result;
     }
     public int bulkTransfer(UsbEndpoint endpoint,byte[] data,int offset,int length,int timeout){
-        writes.incrementAndGet();blockWrite();
+        writes.incrementAndGet();lastBulkOut=endpoint.getAddress();blockWrite();
         if(closes.get()!=0)throw new IllegalStateException("write raced closed fd");return length;
     }
     private void blockWrite(){CountDownLatch started=writing,go=proceed;

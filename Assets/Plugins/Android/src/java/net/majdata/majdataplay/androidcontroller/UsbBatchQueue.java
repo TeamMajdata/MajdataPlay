@@ -1,0 +1,392 @@
+package net.majdata.majdataplay.androidcontroller;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Everything Unity drains with one nonblocking {@code pollUsb()} call per input update: the 512-report HID FIFO, the
+ * preallocated 4 KiB CDC stream ring, owned key events, and lifecycle and output completion records with their own
+ * capacity. Records of every queue are merged in arrival order. Ingress is gated: data arriving while the Activity is
+ * not resumed and focused, or for another binding generation, is discarded. The header flags every moment the held
+ * state must be released (a new binding, a reattachment, a lost binding, focus changes) and every lost record. Readers
+ * and the UI thread produce, the Unity thread drains; every member is synchronized. No Android dependency.
+ */
+final class UsbBatchQueue {
+    /** The capacity of lifecycle and output completion records. */
+    static final int EVENT_CAPACITY = 256;
+    /** The capacity of owned key events. */
+    static final int KEY_CAPACITY = 128;
+    /** The record slot of owned key events, which belong to no USB channel. */
+    static final int KEY_SLOT = 255;
+
+    /** The HID input reports. */
+    private final HidReportQueue hid;
+    /** The CDC stream chunks. */
+    private final CdcStreamQueue cdc;
+    /** The lifecycle and output completion records. */
+    private final ArrayDeque<UsbRecord> events = new ArrayDeque<>();
+    /** The owned key events. */
+    private final ArrayDeque<UsbRecord> keys = new ArrayDeque<>();
+    /** The reports lost by the latest HID overflow; reused. */
+    private final List<UsbRecord> lost = new ArrayList<>();
+    /** The pending gap of each slot: its arrival order, or zero when none. */
+    private final long[] gapOrders = new long[256];
+    /** The handle of each slot's pending gap. */
+    private final long[] gapHandles = new long[256];
+    /** The lost records or bytes of each slot's pending gap. */
+    private final long[] gapCounts = new long[256];
+    /** The next arrival order; also the sequence number of the next record. */
+    private long nextOrder = 1;
+    /** The flags of the next batch, without {@link UsbBatch#FLAG_INPUT_OPEN}. */
+    private int flags;
+    /** Whether gameplay ingress is open. */
+    private boolean inputOpen = true;
+    /** The latest catalogue revision. */
+    private long revision;
+    /** The bound attachment, or zero. */
+    private long attachment;
+    /** The attachment of the previous binding, or zero; a different one marks a reattachment. */
+    private long previousAttachment;
+    /** The binding generation, or zero. */
+    private long binding;
+    /** The transport status code. */
+    private int status;
+
+    /** Creates a queue with the default capacities. */
+    UsbBatchQueue() {
+        this(HidReportQueue.DEFAULT_CAPACITY, CdcStreamQueue.DEFAULT_CAPACITY);
+    }
+
+    /**
+     * Creates a queue.
+     *
+     * @param hidCapacity The HID FIFO capacity in reports.
+     * @param cdcCapacity The CDC ring capacity in bytes.
+     */
+    UsbBatchQueue(int hidCapacity, int cdcCapacity) {
+        hid = new HidReportQueue(hidCapacity);
+        cdc = new CdcStreamQueue(cdcCapacity);
+    }
+
+    /**
+     * Records the latest catalogue revision.
+     *
+     * @param value The revision.
+     */
+    synchronized void catalogue(long value) {
+        revision = value;
+    }
+
+    /**
+     * Sets the transport status code.
+     *
+     * @param value The status, one of the {@link ControllerStatus} controller codes.
+     */
+    synchronized void status(int value) {
+        status = value;
+    }
+
+    /**
+     * Returns the transport status code.
+     *
+     * @return The status.
+     */
+    synchronized int status() {
+        return status;
+    }
+
+    /**
+     * Starts a binding generation: drops everything queued for the previous one and releases every held control. A
+     * physical reattachment, a different attachment than the previous binding's, also waits for a neutral report.
+     *
+     * @param generation The binding generation; not zero.
+     * @param device The attachment token.
+     */
+    synchronized void bind(long generation, long device) {
+        clearInput();
+        events.clear();
+        binding = generation;
+        boolean reattached = previousAttachment != 0 && previousAttachment != device;
+        attachment = device;
+        previousAttachment = device;
+        flags |= UsbBatch.FLAG_RESET | (reattached ? UsbBatch.FLAG_AWAIT_NEUTRAL : 0);
+    }
+
+    /** Ends the binding after a detach, a failure or a stop: drops its data and releases every held control. */
+    synchronized void unbind() {
+        clearInput();
+        events.clear();
+        binding = 0;
+        attachment = 0;
+        flags |= UsbBatch.FLAG_RESET;
+    }
+
+    /**
+     * Returns the binding generation.
+     *
+     * @return The generation, or zero.
+     */
+    synchronized long binding() {
+        return binding;
+    }
+
+    /**
+     * Returns the bound attachment.
+     *
+     * @return The attachment token, or zero.
+     */
+    synchronized long attachment() {
+        return attachment;
+    }
+
+    /**
+     * Opens or closes gameplay ingress. Leaving drops queued input and releases the held controls; returning also
+     * waits for a neutral report, so a control held meanwhile never presses.
+     *
+     * @param value Whether the Activity is resumed and its window has focus.
+     */
+    synchronized void foreground(boolean value) {
+        if (value == inputOpen) {
+            return;
+        }
+        inputOpen = value;
+        clearInput();
+        flags |= value ? UsbBatch.FLAG_RESET | UsbBatch.FLAG_AWAIT_NEUTRAL : UsbBatch.FLAG_RESET;
+    }
+
+    /**
+     * Queues one HID input report of the current binding.
+     *
+     * @param generation The binding generation of the reader.
+     * @param slot The channel slot.
+     * @param handle The handle incarnation.
+     * @param captureMs The capture time.
+     * @param report The report bytes, starting with the report ID.
+     * @param length The number of valid bytes.
+     */
+    synchronized void hidReport(long generation, int slot, long handle, long captureMs, byte[] report, int length) {
+        if (!accepts(generation)) {
+            return;
+        }
+        byte[] payload = HidReportQueue.payload(report, length);
+        if (payload == null) {
+            return;
+        }
+        hid.offer(new UsbRecord(nextOrder++, UsbBatch.KIND_HID_REPORT, slot, handle, captureMs, payload), lost);
+        if (!lost.isEmpty()) {
+            for (UsbRecord dropped : lost) {
+                gap(dropped.slot, dropped.handle, dropped.order, 1);
+            }
+            lost.clear();
+        }
+    }
+
+    /**
+     * Queues one chunk of a CDC or raw stream of the current binding. A chunk that does not fit is lost with every
+     * later chunk of its slot until the next drain, and one gap record counts the lost bytes.
+     *
+     * @param generation The binding generation of the reader.
+     * @param slot The channel slot.
+     * @param handle The handle incarnation.
+     * @param captureMs The capture time.
+     * @param data The reader's buffer; copied before this returns.
+     * @param offset The first valid byte.
+     * @param length The number of valid bytes.
+     */
+    synchronized void stream(long generation, int slot, long handle, long captureMs, byte[] data, int offset,
+                             int length) {
+        if (!accepts(generation) || length <= 0) {
+            return;
+        }
+        long order = nextOrder++;
+        if (gapOrders[slot] != 0 || !cdc.offer(order, slot, handle, captureMs, data, offset, length)) {
+            gap(slot, handle, order, length);
+        }
+    }
+
+    /**
+     * Queues an owned key change.
+     *
+     * @param buttonSlot The managed button slot.
+     * @param down Whether the key was pressed.
+     * @param captureMs The capture time.
+     */
+    synchronized void key(int buttonSlot, boolean down, long captureMs) {
+        if (binding == 0 || !inputOpen) {
+            return;
+        }
+        if (keys.size() >= KEY_CAPACITY) {
+            keys.clear();
+            gap(KEY_SLOT, 0, nextOrder++, KEY_CAPACITY);
+        }
+        keys.addLast(new UsbRecord(nextOrder++, UsbBatch.KIND_KEY_EVENT, KEY_SLOT, 0, captureMs,
+                new byte[]{(byte) buttonSlot, (byte) (down ? 1 : 0)}));
+    }
+
+    /**
+     * Releases an owned key for the game because a text field took focus. A press Unity has not drained yet is
+     * removed, so no click is manufactured; otherwise a release is queued. Touch and HID edges stay untouched.
+     *
+     * @param buttonSlot The managed button slot.
+     * @param captureMs The capture time.
+     */
+    synchronized void keyMuted(int buttonSlot, long captureMs) {
+        UsbRecord last = null;
+        for (UsbRecord record : keys) {
+            if (record.payload[0] == (byte) buttonSlot) {
+                last = record;
+            }
+        }
+        if (last != null && last.payload[1] == 1) {
+            keys.removeLastOccurrence(last);
+            return;
+        }
+        key(buttonSlot, false, captureMs);
+    }
+
+    /**
+     * Queues a lifecycle record (opened, closed, failed) of the current binding; never dropped for capacity.
+     *
+     * @param generation The binding generation of the channel.
+     * @param kind The record kind.
+     * @param slot The channel slot.
+     * @param handle The handle incarnation.
+     * @param captureMs The event time.
+     */
+    synchronized void lifecycle(long generation, int kind, int slot, long handle, long captureMs) {
+        if (generation == 0 || generation != binding) {
+            return;
+        }
+        events.addLast(new UsbRecord(nextOrder++, kind, slot, handle, captureMs, new byte[0]));
+    }
+
+    /**
+     * Queues an output completion of the current binding. When the event capacity is used up, the completion is
+     * dropped and counted as a gap of its slot.
+     *
+     * @param generation The binding generation of the channel.
+     * @param slot The channel slot.
+     * @param handle The handle incarnation.
+     * @param captureMs The completion time.
+     * @param operation The operation Unity supplied.
+     * @param result The status, one of the {@code UsbBatch.STATUS_*} constants.
+     * @param returned Bytes returned by the operation, or null.
+     */
+    synchronized void completed(long generation, int slot, long handle, long captureMs, long operation, int result,
+                                byte[] returned) {
+        if (generation == 0 || generation != binding) {
+            return;
+        }
+        if (events.size() >= EVENT_CAPACITY) {
+            gap(slot, handle, nextOrder++, 1);
+            return;
+        }
+        events.addLast(new UsbRecord(nextOrder++, UsbBatch.KIND_OUTPUT_COMPLETED, slot, handle, captureMs,
+                UsbBatch.completion(operation, result, returned)));
+    }
+
+    /**
+     * Takes everything queued as one batch, oldest record first. The flags are delivered once.
+     *
+     * @param cutoffMs The monotonic time up to which the records were captured.
+     * @param dashboardToken The diagnostic token of the live external dashboard, or zero.
+     * @return The encoded batch.
+     */
+    synchronized byte[] drain(long cutoffMs, long dashboardToken) {
+        List<UsbRecord> gaps = new ArrayList<>();
+        for (int slot = 0; slot < gapOrders.length; slot++) {
+            if (gapOrders[slot] != 0) {
+                gaps.add(new UsbRecord(gapOrders[slot], UsbBatch.KIND_GAP, slot, gapHandles[slot], cutoffMs,
+                        UsbBatch.count(gapCounts[slot])));
+                gapOrders[slot] = 0;
+                gapCounts[slot] = 0;
+            }
+        }
+        gaps.sort((left, right) -> Long.compare(left.order, right.order));
+        int size = UsbBatch.HEADER_LENGTH + cdc.size() + cdc.chunks() * UsbBatch.RECORD_HEADER_LENGTH;
+        int count = cdc.chunks();
+        for (UsbRecord record : events) {
+            size += record.length();
+        }
+        for (UsbRecord record : keys) {
+            size += record.length();
+        }
+        for (UsbRecord record : gaps) {
+            size += record.length();
+        }
+        size += hid.encodedLength();
+        count += events.size() + keys.size() + gaps.size() + hid.size();
+        byte[] batch = new byte[size];
+        int batchFlags = flags | (inputOpen ? UsbBatch.FLAG_INPUT_OPEN : 0);
+        UsbBatch.writeHeader(batch, batchFlags, revision, attachment, binding, dashboardToken, status, cutoffMs, count);
+        int offset = UsbBatch.HEADER_LENGTH;
+        int gapIndex = 0;
+        while (true) {
+            long hidOrder = hid.peek() == null ? Long.MAX_VALUE : hid.peek().order;
+            long cdcOrder = cdc.peekOrder();
+            long eventOrder = events.isEmpty() ? Long.MAX_VALUE : events.peekFirst().order;
+            long keyOrder = keys.isEmpty() ? Long.MAX_VALUE : keys.peekFirst().order;
+            long gapOrder = gapIndex < gaps.size() ? gaps.get(gapIndex).order : Long.MAX_VALUE;
+            long next = Math.min(Math.min(hidOrder, cdcOrder), Math.min(Math.min(eventOrder, keyOrder), gapOrder));
+            if (next == Long.MAX_VALUE) {
+                break;
+            }
+            if (next == gapOrder) {
+                offset = UsbBatch.writeRecord(batch, offset, gaps.get(gapIndex++));
+            }
+            else if (next == hidOrder) {
+                offset = UsbBatch.writeRecord(batch, offset, hid.poll());
+            }
+            else if (next == cdcOrder) {
+                offset = cdc.writeOldest(batch, offset);
+            }
+            else if (next == eventOrder) {
+                offset = UsbBatch.writeRecord(batch, offset, events.pollFirst());
+            }
+            else {
+                offset = UsbBatch.writeRecord(batch, offset, keys.pollFirst());
+            }
+        }
+        flags = 0;
+        return batch;
+    }
+
+    /**
+     * Returns whether input of a binding generation is accepted now.
+     *
+     * @param generation The generation of the reader.
+     * @return True for the current binding while ingress is open.
+     */
+    private boolean accepts(long generation) {
+        return inputOpen && generation != 0 && generation == binding;
+    }
+
+    /**
+     * Counts lost records or bytes of a slot into its pending gap, which keeps the order of its first loss.
+     *
+     * @param slot The slot.
+     * @param handle The handle incarnation.
+     * @param order The arrival order of the first loss.
+     * @param amount The lost records or bytes.
+     */
+    private void gap(int slot, long handle, long order, long amount) {
+        if (gapOrders[slot] == 0) {
+            gapOrders[slot] = order;
+            gapHandles[slot] = handle;
+        }
+        gapCounts[slot] += amount;
+        flags |= UsbBatch.FLAG_RECORDS_DROPPED;
+    }
+
+    /** Drops queued input and pending gaps; lifecycle and completion records stay. */
+    private void clearInput() {
+        hid.clear();
+        cdc.clear();
+        keys.clear();
+        for (int slot = 0; slot < gapOrders.length; slot++) {
+            gapOrders[slot] = 0;
+            gapCounts[slot] = 0;
+        }
+    }
+}

@@ -1,11 +1,11 @@
 package net.majdata.majdataplay.androidcontroller;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks that every raw HID report reaches Unity in order with the connection generation, the bounded overflow, and
- * the release flags of a disconnect, a reader failure, a reconnect and the background.
+ * Checks that every raw HID report reaches Unity in order with its binding generation, the bounded overflow with its
+ * gap, the release flags of a new binding, a reattachment, a lost binding and the background, and the owned key
+ * events with their text-focus muting.
  */
 public final class HidReportQueueTest {
     private static int checks;
@@ -17,91 +17,137 @@ public final class HidReportQueueTest {
         }
     }
 
-    /** Decodes a batch into its flags, its generation and its reports. */
-    private static List<byte[]> records(byte[] batch, int[] header) {
-        List<byte[]> result = new ArrayList<>();
-        check(batch.length >= HidReportQueue.HEADER_LENGTH, "every batch has a header");
-        header[0] = batch[0] & 255;
-        header[1] = ((batch[1] & 255) << 24) | ((batch[2] & 255) << 16) | ((batch[3] & 255) << 8) | (batch[4] & 255);
-        for (int position = HidReportQueue.HEADER_LENGTH; position < batch.length; ) {
-            int length = batch[position++] & 255;
-            byte[] report = new byte[length];
-            System.arraycopy(batch, position, report, 0, length);
-            result.add(report);
-            position += length;
-        }
-        return result;
+    private static UsbBatchTestSupport.Batch drain(UsbBatchQueue queue) {
+        return UsbBatchTestSupport.decode(queue.drain(100, 0));
     }
 
     public static void main(String[] args) {
-        HidReportQueue queue = new HidReportQueue(4);
-        int[] header = new int[2];
-        List<byte[]> reports = records(queue.drain(), header);
-        check(reports.isEmpty() && header[0] == 0 && header[1] == HidReportQueue.NO_CONNECTION,
-                "an idle queue returns a header without a connection");
-        queue.offer(new byte[]{1}, 1);
-        check(records(queue.drain(), header).isEmpty(), "reports without a connection are discarded");
+        UsbBatchQueue queue = new UsbBatchQueue(4, 64);
+        UsbBatchTestSupport.Batch batch = drain(queue);
+        check(batch.records.isEmpty() && batch.binding == 0 && batch.flags == UsbBatch.FLAG_INPUT_OPEN,
+                "an idle queue returns a header without a binding");
+        queue.hidReport(0, 0, 1, 1, new byte[]{1}, 1);
+        check(drain(queue).records.isEmpty(), "reports without a binding are discarded");
 
-        int first = queue.connect();
-        reports = records(queue.drain(), header);
-        check(first != HidReportQueue.NO_CONNECTION && header[1] == first, "the batch carries the connection generation");
-        check(header[0] == HidReportQueue.FLAG_RESET && reports.isEmpty(), "a new connection releases the held state");
+        queue.bind(5, 11);
+        batch = drain(queue);
+        check(batch.binding == 5 && batch.attachment == 11, "the batch carries the binding and attachment");
+        check(batch.flags == (UsbBatch.FLAG_RESET | UsbBatch.FLAG_INPUT_OPEN) && batch.records.isEmpty(),
+                "a first binding releases the held state without awaiting neutral");
+        queue.hidReport(4, 0, 1, 1, new byte[]{1}, 1);
+        check(drain(queue).records.isEmpty(), "reports of a previous binding generation are discarded");
 
         // A press and release between two Unity frames: both reports are delivered, oldest first.
-        queue.offer(new byte[]{0, 1, 0, 0, 0, 0, 1, 0}, 8);
-        queue.offer(new byte[]{0, 0, 0, 0, 0, 0, 0, 0}, 8);
-        reports = records(queue.drain(), header);
-        check(header[0] == 0 && reports.size() == 2, "both reports arrive without flags");
-        check(reports.get(0)[1] == 1 && reports.get(1)[1] == 0, "press before release");
-        reports = records(queue.drain(), header);
-        check(reports.isEmpty() && header[0] == 0 && header[1] == first, "a batch is delivered once; the header stays");
+        queue.hidReport(5, 0, 7, 10, new byte[]{0, 1, 0, 0, 0, 0, 1, 0}, 8);
+        queue.hidReport(5, 0, 7, 11, new byte[]{0, 0, 0, 0, 0, 0, 0, 0}, 8);
+        batch = drain(queue);
+        check(batch.flags == UsbBatch.FLAG_INPUT_OPEN && batch.records.size() == 2, "both reports arrive without flags");
+        check(batch.records.get(0).payload[1] == 1 && batch.records.get(1).payload[1] == 0, "press before release");
+        check(batch.records.get(0).handle == 7 && batch.records.get(0).capture == 10
+                && batch.records.get(0).sequence < batch.records.get(1).sequence, "records keep handle, time and order");
+        check(drain(queue).records.isEmpty(), "a batch is delivered once");
 
         // Partial lengths and oversize reports.
-        queue.offer(new byte[]{1, 2, 3, 4}, 2);
-        queue.offer(new byte[300], 300);
-        queue.offer(new byte[]{9}, 0);
-        reports = records(queue.drain(), header);
-        check(reports.size() == 2 && reports.get(0).length == 2 && reports.get(1).length == HidReportQueue.MAX_REPORT_LENGTH,
+        queue.hidReport(5, 0, 7, 12, new byte[]{1, 2, 3, 4}, 2);
+        queue.hidReport(5, 0, 7, 12, new byte[300], 300);
+        queue.hidReport(5, 0, 7, 12, new byte[]{9}, 0);
+        List<UsbBatchTestSupport.Record> records = drain(queue).records;
+        check(records.size() == 2 && records.get(0).payload.length == 2
+                && records.get(1).payload.length == HidReportQueue.MAX_REPORT_LENGTH,
                 "only valid bytes are kept, oversize reports are truncated and empty ones ignored");
 
-        // Overflow: drop the queued reports, keep the newest and flag the drop.
+        // Overflow: drop the queued reports, keep the newest and emit one gap before it.
         for (int i = 0; i < 5; i++) {
-            queue.offer(new byte[]{(byte) i}, 1);
+            queue.hidReport(5, 1, 8, 20 + i, new byte[]{(byte) i}, 1);
         }
-        reports = records(queue.drain(), header);
-        check(header[0] == HidReportQueue.FLAG_DROPPED && reports.size() == 1 && reports.get(0)[0] == 4,
-                "overflow keeps the newest report and flags the drop");
-        check(queue.dropped() == 4, "dropped reports are counted");
+        batch = drain(queue);
+        check((batch.flags & UsbBatch.FLAG_RECORDS_DROPPED) != 0, "overflow flags the drop");
+        check(batch.records.size() == 2 && batch.records.get(0).kind == UsbBatch.KIND_GAP
+                && batch.records.get(0).slot == 1 && UsbBatch.getInt(batch.records.get(0).payload, 0) == 4,
+                "a gap counts the dropped reports of the channel");
+        check(batch.records.get(1).kind == UsbBatch.KIND_HID_REPORT && batch.records.get(1).payload[0] == 4,
+                "overflow keeps the newest report after the gap");
 
-        // A disconnect or a reader failure drops stale reports, ends the generation and releases the held state.
-        queue.offer(new byte[]{7}, 1);
-        queue.disconnect();
-        reports = records(queue.drain(), header);
-        check(header[0] == HidReportQueue.FLAG_RESET && header[1] == HidReportQueue.NO_CONNECTION && reports.isEmpty(),
-                "a disconnect releases the held state and ends the generation");
-        reports = records(queue.drain(), header);
-        check(reports.isEmpty() && header[0] == 0 && header[1] == HidReportQueue.NO_CONNECTION,
-                "an empty batch after a disconnect still says that nothing is connected");
+        // Lifecycle and completion records keep their own capacity and order.
+        queue.lifecycle(5, UsbBatch.KIND_OPENED, 2, 9, 30);
+        queue.hidReport(5, 0, 7, 31, new byte[]{3}, 1);
+        queue.completed(5, 0, 7, 32, 77, UsbBatch.STATUS_FAILED, null);
+        records = drain(queue).records;
+        check(records.size() == 3 && records.get(0).kind == UsbBatch.KIND_OPENED
+                && records.get(1).kind == UsbBatch.KIND_HID_REPORT && records.get(2).kind == UsbBatch.KIND_OUTPUT_COMPLETED,
+                "records of every queue merge in arrival order");
+        check(UsbBatch.getLong(records.get(2).payload, 0) == 77 && UsbBatch.getInt(records.get(2).payload, 8) == 1,
+                "a completion carries its operation and status");
+        queue.lifecycle(4, UsbBatch.KIND_CLOSED, 2, 9, 33);
+        check(drain(queue).records.isEmpty(), "a lifecycle record of another binding is discarded");
+        for (int i = 0; i < UsbBatchQueue.EVENT_CAPACITY + 3; i++) {
+            queue.completed(5, 0, 7, 40, i, UsbBatch.STATUS_OK, null);
+        }
+        queue.lifecycle(5, UsbBatch.KIND_FAILED, 0, 7, 41);
+        batch = drain(queue);
+        int completions = 0;
+        boolean failed = false;
+        boolean gap = false;
+        for (UsbBatchTestSupport.Record record : batch.records) {
+            completions += record.kind == UsbBatch.KIND_OUTPUT_COMPLETED ? 1 : 0;
+            failed |= record.kind == UsbBatch.KIND_FAILED;
+            gap |= record.kind == UsbBatch.KIND_GAP;
+        }
+        check(completions == UsbBatchQueue.EVENT_CAPACITY && gap && failed,
+                "completions beyond the capacity become a gap; a lifecycle record is never dropped");
 
-        // A reconnect of the same profile gets a new generation.
-        int second = queue.connect();
-        records(queue.drain(), header);
-        check(second != first && header[1] == second && header[0] == HidReportQueue.FLAG_RESET,
-                "a same-profile reconnect changes the generation");
+        // A lost binding drops stale reports and releases the held state.
+        queue.hidReport(5, 0, 7, 50, new byte[]{7}, 1);
+        queue.unbind();
+        batch = drain(queue);
+        check(batch.records.isEmpty() && batch.binding == 0 && (batch.flags & UsbBatch.FLAG_RESET) != 0,
+                "a lost binding releases the held state");
 
-        // Background: reports are discarded; the return releases and requires a neutral report.
-        queue.offer(new byte[]{5}, 1);
+        // A same-attachment rebind is a bare reset; a physical reattachment also awaits neutral.
+        queue.bind(6, 11);
+        check(drain(queue).flags == (UsbBatch.FLAG_RESET | UsbBatch.FLAG_INPUT_OPEN), "a bare rebind is a reset");
+        queue.unbind();
+        queue.bind(7, 12);
+        check(drain(queue).flags == (UsbBatch.FLAG_RESET | UsbBatch.FLAG_AWAIT_NEUTRAL | UsbBatch.FLAG_INPUT_OPEN),
+                "a physical reattachment resets and awaits a neutral report");
+
+        // Background: input is discarded; the return releases and requires a neutral report.
+        queue.hidReport(7, 0, 9, 60, new byte[]{5}, 1);
         queue.foreground(false);
-        queue.offer(new byte[]{6}, 1);
-        reports = records(queue.drain(), header);
-        check(reports.isEmpty() && header[0] == HidReportQueue.FLAG_RESET, "background reports are discarded and released");
+        queue.hidReport(7, 0, 9, 61, new byte[]{6}, 1);
+        queue.lifecycle(7, UsbBatch.KIND_OPENED, 1, 10, 62);
+        batch = drain(queue);
+        check(batch.flags == UsbBatch.FLAG_RESET && batch.records.size() == 1
+                && batch.records.get(0).kind == UsbBatch.KIND_OPENED,
+                "background input is discarded and released; lifecycle records survive");
         queue.foreground(true);
-        queue.offer(new byte[]{8}, 1);
-        reports = records(queue.drain(), header);
-        check(header[0] == (HidReportQueue.FLAG_RESET | HidReportQueue.FLAG_AWAIT_NEUTRAL) && reports.size() == 1
-                && reports.get(0)[0] == 8 && header[1] == second, "the return to the foreground waits for a neutral report");
+        queue.hidReport(7, 0, 9, 63, new byte[]{8}, 1);
+        batch = drain(queue);
+        check(batch.flags == (UsbBatch.FLAG_RESET | UsbBatch.FLAG_AWAIT_NEUTRAL | UsbBatch.FLAG_INPUT_OPEN)
+                && batch.records.size() == 1 && batch.records.get(0).payload[0] == 8,
+                "the return to the foreground waits for a neutral report");
         queue.foreground(true);
-        check(records(queue.drain(), header).isEmpty() && header[0] == 0, "an unchanged foreground flags nothing");
+        check(drain(queue).flags == UsbBatch.FLAG_INPUT_OPEN, "an unchanged foreground flags nothing");
+
+        // Owned keys: a quick tap keeps both edges; muting removes an undrained press without a click.
+        queue.key(0, true, 70);
+        queue.key(0, false, 71);
+        records = drain(queue).records;
+        check(records.size() == 2 && records.get(0).kind == UsbBatch.KIND_KEY_EVENT && records.get(0).payload[1] == 1
+                && records.get(1).payload[1] == 0 && records.get(0).slot == UsbBatchQueue.KEY_SLOT,
+                "a quick key tap keeps its press and release");
+        queue.key(3, true, 72);
+        queue.hidReport(7, 0, 9, 73, new byte[]{1}, 1);
+        queue.keyMuted(3, 74);
+        records = drain(queue).records;
+        check(records.size() == 1 && records.get(0).kind == UsbBatch.KIND_HID_REPORT,
+                "muting removes the undrained press and keeps the HID edge");
+        queue.key(4, true, 75);
+        drain(queue);
+        queue.keyMuted(4, 76);
+        records = drain(queue).records;
+        check(records.size() == 1 && records.get(0).payload[0] == 4 && records.get(0).payload[1] == 0,
+                "muting a delivered press releases it");
 
         try {
             new HidReportQueue(0);
