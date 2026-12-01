@@ -236,6 +236,23 @@ namespace MajdataPlay.IO
                 _dataHandle.Free();
             }
         }
+        /// <summary>Gets the pinned encoded bytes of the track, when the sample owns them.</summary>
+        /// <param name="address">Receives the address of the pinned bytes.</param>
+        /// <param name="length">Receives the length of the encoded bytes.</param>
+        /// <returns>True when the sample holds its encoded track in memory.</returns>
+        internal bool TryGetEncodedData(out IntPtr address, out long length)
+        {
+            if (!_isDisposed && _dataHandle.IsAllocated && _dataHandle.Target is byte[] data)
+            {
+                address = _dataHandle.AddrOfPinnedObject();
+                length = data.LongLength;
+                return true;
+            }
+            address = IntPtr.Zero;
+            length = 0;
+            return false;
+        }
+
         /// <inheritdoc />
         public ValueTask<float[]> DecodeMonoAsync(int sampleRate, CancellationToken token = default)
         {

@@ -12,16 +12,25 @@ namespace MajdataPlay.IO
         /// <summary>Holds the size of the canonical WAV header this class writes.</summary>
         public const int HeaderSize = 44;
 
-        readonly AnswerTrackRenderer _renderer;
+        readonly IWavPcmSource _renderer;
         readonly byte[] _header;
         readonly int _frameBytes;
+        readonly object _sync = new object();
         byte[] _scratch = Array.Empty<byte>();
 
         /// <summary>Creates a WAV source for a rendered track.</summary>
         /// <param name="renderer">The renderer that produces the PCM.</param>
         /// <exception cref="ArgumentNullException"><paramref name="renderer"/> is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">The track is too long for a WAV file.</exception>
-        public AnswerTrackWav(AnswerTrackRenderer renderer)
+        public AnswerTrackWav(AnswerTrackRenderer renderer) : this((IWavPcmSource)renderer)
+        {
+        }
+
+        /// <summary>Creates a WAV source for any PCM source, such as a pre-roll track.</summary>
+        /// <param name="renderer">The source that produces the PCM.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="renderer"/> is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The track is too long for a WAV file.</exception>
+        internal AnswerTrackWav(IWavPcmSource renderer)
         {
             if (renderer is null)
             {
@@ -69,26 +78,31 @@ namespace MajdataPlay.IO
                 return 0;
             }
 
-            var count = (int)Math.Min(destination.Length, Length - position);
-            var headerCount = 0;
-            if (position < HeaderSize)
+            // The backend may decode a non-mixing stream and a mixing stream from the same file at once, so the scratch
+            // buffer and the renderer cursor need one reader at a time.
+            lock (_sync)
             {
-                headerCount = (int)Math.Min(count, HeaderSize - position);
-                _header.AsSpan((int)position, headerCount).CopyTo(destination);
-            }
-
-            if (headerCount < count)
-            {
-                var dataPosition = position + headerCount - HeaderSize;
-                if (dataPosition < 0)
+                var count = (int)Math.Min(destination.Length, Length - position);
+                var headerCount = 0;
+                if (position < HeaderSize)
                 {
-                    dataPosition = 0;
+                    headerCount = (int)Math.Min(count, HeaderSize - position);
+                    _header.AsSpan((int)position, headerCount).CopyTo(destination);
                 }
 
-                ReadData(dataPosition, destination.Slice(headerCount, count - headerCount));
-            }
+                if (headerCount < count)
+                {
+                    var dataPosition = position + headerCount - HeaderSize;
+                    if (dataPosition < 0)
+                    {
+                        dataPosition = 0;
+                    }
 
-            return count;
+                    ReadData(dataPosition, destination.Slice(headerCount, count - headerCount));
+                }
+
+                return count;
+            }
         }
 
         void ReadData(long byteOffset, Span<byte> destination)

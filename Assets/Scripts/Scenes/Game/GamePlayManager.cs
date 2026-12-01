@@ -192,6 +192,7 @@ namespace MajdataPlay.Scenes.Game
         private GameplayScreenRotationAngleOption _screenRotationAngle = GameplayScreenRotationAngleOption.Zero;
 
         private AudioSampleWrap? _audioSample = null;
+        private bool _hasPreRollMusic;
 
         private BGManager _bgManager;
         private NoteLoader _noteLoader;
@@ -933,6 +934,18 @@ namespace MajdataPlay.Scenes.Game
                 extraTime = MathF.Min(extraTime, (-FirstNoteAppearTiming + leadInTime));
             }
 
+            // Bake the lead-in into the music stream so it starts before chart zero and the clock can lock to it from the
+            // first frame. Practice mode seeks into the track and keeps the frame-driven start.
+            var preRollSample = !IsPracticeMode && MathF.Abs(PlaybackSpeed - 1f) < 1e-3f
+                ? AudioManager.TryCreatePreRollMusic(_audioSample!, extraTime)
+                : null;
+            _hasPreRollMusic = preRollSample is not null;
+            if (_hasPreRollMusic)
+            {
+                _audioSample = preRollSample;
+                _audioSample!.SetVolume(_trackVolume);
+            }
+
             await _noteManager.InitAsync();
             while (!_generateAnswerSFXTask.IsCompleted)
             {
@@ -993,7 +1006,9 @@ namespace MajdataPlay.Scenes.Game
 
             await MajInstances.SceneSwitcher.FadeOutAsync(); //wait the animation
 
-            _audioStartTime = (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
+            _audioStartTime = _hasPreRollMusic
+                ? (float)(_timer.ElapsedSecondsAsFloat + extraTime)
+                : (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
             _gameClock.Clear();
             _musicTimeMap.Clear();
             _thisFrameSec = -extraTime;
@@ -1002,6 +1017,12 @@ namespace MajdataPlay.Scenes.Game
             State = GamePlayStatus.Running;
             IsStart = true;
             var startSec = _audioTrackStartAt * PlaybackSpeed;
+            if (_hasPreRollMusic)
+            {
+                // The virtual stream starts now with its silent pre-roll and reaches the chart start when the wait ends.
+                _audioSample.CurrentSec = -extraTime;
+                _audioSample.Play();
+            }
             if (!IsPracticeMode)
             {
                 var userSettingBGDim = _userSettings.Game.BackgroundDim;
@@ -1036,15 +1057,22 @@ namespace MajdataPlay.Scenes.Game
                 MajDebug.LogDebug("Video wait loop exited");
             });
             _bgManager.SetBrightness(1 - _userSettings.Game.BackgroundDim);
-            _audioSample.Volume = 0;
-            _audioSample.CurrentSec = startSec;
+            if (!_hasPreRollMusic)
+            {
+                _audioSample.Volume = 0;
+                _audioSample.CurrentSec = startSec;
+                _audioSample.Play();
+            }
             _noteAudioManager.SeekAnswerTrack(startSec, PlaybackSpeed);
-            _audioSample.Play();
             _noteAudioManager.PlayAnswerTrack();
 
             _audioStartTime = _timer.ElapsedSecondsAsFloat - _audioTrackStartAt;
-            _gameClock.Clear();
-            _musicTimeMap.Clear();
+            if (!_hasPreRollMusic)
+            {
+                // The pre-roll already locked the clock while the silence played; keep that lock across chart zero.
+                _gameClock.Clear();
+                _musicTimeMap.Clear();
+            }
             MajDebug.LogInfo($"Chart playback speed: {PlaybackSpeed}x");
             _bgInfoHeaderAnim.SetTrigger("fadeIn");
             if (IsPracticeMode)
@@ -1374,10 +1402,11 @@ namespace MajdataPlay.Scenes.Game
                             var playbackSpeed = PlaybackSpeed;
                             var fallbackTime = (float)(elapsedSeconds - _audioStartTime + _devicePlaybackOffset);
                             var latency = AudioManager.GetOutputLatencySeconds();
-                            var hasHeardPosition = _audioSample.TryGetHeardPosition(out var heardSourceSeconds) && _thisFrameSec >= 0f;
+                            var hasHeardPosition = _audioSample.TryGetHeardPosition(out var heardSourceSeconds) &&
+                                                   (_hasPreRollMusic || _thisFrameSec >= 0f);
                             var heardOutputSeconds = hasHeardPosition ? heardSourceSeconds / playbackSpeed : 0;
 
-                            if (hasHeardPosition && !_gameClock.IsInitialized && heardOutputSeconds < 0.1)
+                            if (hasHeardPosition && !_gameClock.IsInitialized && !_hasPreRollMusic && heardOutputSeconds < 0.1)
                             {
                                 // Wait until the output has actually advanced before anchoring the clock to it;
                                 // the first reports are still at zero while the device buffer is filling.
