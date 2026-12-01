@@ -92,8 +92,12 @@ namespace MajdataPlay.IO
 
         public void ReadButtons(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _buttons.CopyTo(states, hadOn, hadOff);
+        public void ReadButtonEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks) =>
+            _buttons.CopyToEdgeTicks(pressTicks, releaseTicks);
         public void ReadTouchPanel(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _sensors.CopyTo(states, hadOn, hadOff);
+        public void ReadTouchPanelEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks) =>
+            _sensors.CopyToEdgeTicks(pressTicks, releaseTicks);
         public bool IsButtonCurrentlyOn(int index) => _buttons.IsCurrentlyOn(index);
         public bool IsSensorCurrentlyOn(int index) => _sensors.IsCurrentlyOn(index);
     }

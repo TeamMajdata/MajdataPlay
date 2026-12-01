@@ -41,6 +41,8 @@ namespace MajdataPlay.IO
 
         public void ReadButtons(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _states.CopyTo(states, hadOn, hadOff);
+        public void ReadButtonEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks) =>
+            _states.CopyToEdgeTicks(pressTicks, releaseTicks);
         public bool IsButtonCurrentlyOn(int index) => _states.IsCurrentlyOn(index);
     }
 }

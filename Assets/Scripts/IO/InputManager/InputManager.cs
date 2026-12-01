@@ -71,6 +71,24 @@ namespace MajdataPlay.IO
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get => _sensorStatusInPreviousFrame;
         }
+        /// <summary>
+        /// Gets the <see cref="InputClock"/> timestamp of the press that produced each button click of this frame, or zero
+        /// when the device could not date it.
+        /// </summary>
+        public static ReadOnlySpan<long> ButtonClickTicksInThisFrame
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => _btnClickTicksInThisFrame;
+        }
+        /// <summary>
+        /// Gets the <see cref="InputClock"/> timestamp of the press that produced each sensor click of this frame, or zero
+        /// when the device could not date it.
+        /// </summary>
+        public static ReadOnlySpan<long> SensorClickTicksInThisFrame
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => _sensorClickTicksInThisFrame;
+        }
         public static ref readonly InputControlState GetButtonState(ButtonZone zone)
         {
             ThrowIfButtonIndexOutOfRange(zone);
@@ -130,6 +148,7 @@ namespace MajdataPlay.IO
         readonly static TimeSpan[] _btnLastTriggerTimes = new TimeSpan[12];
         readonly static SwitchStatus[] _btnStatusInPreviousFrame = new SwitchStatus[12];
         readonly static SwitchStatus[] _btnStatusInThisFrame = new SwitchStatus[12];
+        readonly static long[] _btnClickTicksInThisFrame = new long[12];
         readonly static InputControlState[] _buttonControlStates = new InputControlState[12];
 
         readonly static ReadOnlyMemory<Sensor> _sensors = new Sensor[33]
@@ -272,6 +291,7 @@ namespace MajdataPlay.IO
         readonly static Memory<bool> _sensorStates = new bool[35];
         readonly static SwitchStatus[] _sensorStatusInPreviousFrame = new SwitchStatus[33];
         readonly static SwitchStatus[] _sensorStatusInThisFrame = new SwitchStatus[33];
+        readonly static long[] _sensorClickTicksInThisFrame = new long[33];
         readonly static InputControlState[] _sensorControlStates = new InputControlState[33];
 #if UNITY_ANDROID || UNITY_IOS
         readonly static int[] _btnClickedCountInThisFrame = new int[8];
@@ -405,6 +425,8 @@ namespace MajdataPlay.IO
         }
         internal static void ResetUIInputForSceneChange()
         {
+            Array.Clear(_btnClickTicksInThisFrame, 0, _btnClickTicksInThisFrame.Length);
+            Array.Clear(_sensorClickTicksInThisFrame, 0, _sensorClickTicksInThisFrame.Length);
             for (var i = 0; i < _buttonControlStates.Length; i++)
             {
                 _buttonControlStates[i].ResetForSceneChange(
@@ -812,6 +834,19 @@ namespace MajdataPlay.IO
             return false;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static long Earliest(long left, long right)
+        {
+            if (left == 0)
+            {
+                return right;
+            }
+            if (right == 0)
+            {
+                return left;
+            }
+            return Math.Min(left, right);
+        }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static void ThrowIfButtonIndexOutOfRange(ButtonZone target)
         {

@@ -1,4 +1,4 @@
-﻿using Cysharp.Text;
+using Cysharp.Text;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Numerics;
 using MajdataPlay.Utils;
@@ -22,6 +22,9 @@ namespace MajdataPlay.IO
             var now = MajTimeline.UnscaledTime;
             
             Span<SwitchStatus> newStates = stackalloc SwitchStatus[12];
+            Span<long> newTicks = stackalloc long[12];
+            newTicks.Clear();
+            Array.Clear(_btnClickTicksInThisFrame, 0, _btnClickTicksInThisFrame.Length);
 
             while (_buttonRingInputBuffer.TryDequeue(out var report))
             {
@@ -31,6 +34,10 @@ namespace MajdataPlay.IO
                     continue;
                 }
                 newStates[index] |= report.State;
+                if (report.State == SwitchStatus.On && report.Timestamp != 0)
+                {
+                    newTicks[index] = Earliest(newTicks[index], report.Timestamp);
+                }
             }
 
 #if UNITY_STANDALONE || UNITY_ANDROID || UNITY_IOS
@@ -38,6 +45,11 @@ namespace MajdataPlay.IO
             {
                 var state = (ButtonRing.IsOn(i) || ButtonRing.IsHadOn(i)) ? SwitchStatus.On : SwitchStatus.Off;
                 newStates[i] |= state;
+                var pressTicks = ButtonRing.GetPressTicks(i);
+                if (pressTicks != 0)
+                {
+                    newTicks[i] = Earliest(newTicks[i], pressTicks);
+                }
             }
 #endif
 
@@ -70,6 +82,10 @@ namespace MajdataPlay.IO
                 };
                 button.PushEvent(msg);
                 PushEvent(msg);
+                if (oldState == SwitchStatus.Off && newState == SwitchStatus.On)
+                {
+                    _btnClickTicksInThisFrame[i] = newTicks[i];
+                }
             }
             Profiler.EndSample();
         }

@@ -1,4 +1,4 @@
-﻿using Cysharp.Text;
+using Cysharp.Text;
 using MajdataPlay.Collections;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Extensions;
@@ -24,6 +24,9 @@ namespace MajdataPlay.IO
             var now = MajTimeline.UnscaledTime;
             var sensorStates = _sensorStates.Span;
             Span<SwitchStatus> newStates = stackalloc SwitchStatus[34];
+            Span<long> newTicks = stackalloc long[34];
+            newTicks.Clear();
+            Array.Clear(_sensorClickTicksInThisFrame, 0, _sensorClickTicksInThisFrame.Length);
 
             while (_touchPanelInputBuffer.TryDequeue(out var report))
             {
@@ -34,6 +37,10 @@ namespace MajdataPlay.IO
                 }
 
                 newStates[index] |= report.State;
+                if (report.State == SwitchStatus.On && report.Timestamp != 0)
+                {
+                    newTicks[index] = Earliest(newTicks[index], report.Timestamp);
+                }
             }
 
             for (var i = 0; i < 34; i++)
@@ -41,14 +48,22 @@ namespace MajdataPlay.IO
 #if UNITY_STANDALONE
                 var state = TouchPanel.IsOn(i) || TouchPanel.IsHadOn(i);
                 newStates[i] |= state ? SwitchStatus.On : SwitchStatus.Off;
+                var pressTicks = TouchPanel.GetPressTicks(i);
+                if (pressTicks != 0)
+                {
+                    newTicks[i] = Earliest(newTicks[i], pressTicks);
+                }
 #endif
                 sensorStates[i] = newStates[i] is SwitchStatus.On;
             }
 
             var C = newStates[16] | newStates[17];
             newStates[16] = C;
+            newTicks[16] = Earliest(newTicks[16], newTicks[17]);
             newStates.Slice(18).CopyTo(newStates.Slice(17));
+            newTicks.Slice(18).CopyTo(newTicks.Slice(17));
             newStates = newStates.Slice(0, 33);
+            newTicks = newTicks.Slice(0, 33);
 
             for (var i = 0; i < 33; i++)
             {
@@ -87,6 +102,10 @@ namespace MajdataPlay.IO
                 };
                 sensor.PushEvent(msg);
                 PushEvent(msg);
+                if (oldState == SwitchStatus.Off && newState == SwitchStatus.On)
+                {
+                    _sensorClickTicksInThisFrame[i] = newTicks[i];
+                }
             }
             Profiler.EndSample();
         }

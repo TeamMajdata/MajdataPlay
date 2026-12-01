@@ -78,11 +78,15 @@ namespace MajdataPlay.IO
                 Span<bool> mouseStates = stackalloc bool[35];
                 Span<bool> hadOn = stackalloc bool[35];
                 Span<bool> hadOff = stackalloc bool[35];
+                Span<long> screenPressTicks = stackalloc long[35];
+                Span<long> mousePressTicks = stackalloc long[35];
+                Span<long> releaseTicks = stackalloc long[35];
 
                 screenPanel.ReadTouchPanel(screenStates, hadOn, hadOff);
+                screenPanel.ReadTouchPanelEdgeTicks(screenPressTicks, releaseTicks);
                 for (var i = 0; i < 34; i++) screenStates[i] |= hadOn[i];
                 mousePanel.ReadTouchPanel(mouseStates, hadOn, hadOff);
-                var now = MajTimeline.UnscaledTime;
+                mousePanel.ReadTouchPanelEdgeTicks(mousePressTicks, releaseTicks);
                 for (var i = 0; i < 34; i++)
                 {
                     var state = screenStates[i] || mouseStates[i] || hadOn[i];
@@ -90,13 +94,15 @@ namespace MajdataPlay.IO
                     {
                         Index = i,
                         State = state ? SwitchStatus.On : SwitchStatus.Off,
-                        Timestamp = now,
+                        Timestamp = Earliest(screenPressTicks[i], mousePressTicks[i]),
                     });
                 }
 
                 screenButtons.ReadButtons(screenStates, hadOn, hadOff);
+                screenButtons.ReadButtonEdgeTicks(screenPressTicks, releaseTicks);
                 for (var i = 0; i < 12; i++) screenStates[i] |= hadOn[i];
                 mouseButtons.ReadButtons(mouseStates, hadOn, hadOff);
+                mouseButtons.ReadButtonEdgeTicks(mousePressTicks, releaseTicks);
                 for (var i = 0; i < 12; i++)
                 {
                     var state = screenStates[i] || mouseStates[i] || hadOn[i];
@@ -104,7 +110,7 @@ namespace MajdataPlay.IO
                     {
                         Index = i,
                         State = state ? SwitchStatus.On : SwitchStatus.Off,
-                        Timestamp = now,
+                        Timestamp = Earliest(screenPressTicks[i], mousePressTicks[i]),
                     });
                 }
 
