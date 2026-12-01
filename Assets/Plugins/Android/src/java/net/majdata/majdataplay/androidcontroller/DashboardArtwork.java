@@ -27,6 +27,11 @@ final class DashboardArtwork {
 
     /** The sequence number of no image; a new owner shows nothing yet. */
     static final long NONE = 0;
+    /**
+     * The sequence number of a slot whose delivery was dropped because output was switched off; older than every
+     * image, so the next {@link #sync} sends the slot again, and a cleared slot as an empty image.
+     */
+    private static final long STALE = -1;
 
     /** The images one dashboard owner shows. Accessed by one thread only, the Android UI thread. */
     static final class Cursor {
@@ -97,5 +102,23 @@ final class DashboardArtwork {
             }
         }
         return sent;
+    }
+
+    /**
+     * Decides, on the UI thread right before an owner decodes an image {@link #sync} sent it, whether it still does. A
+     * delivery the owner posted runs later; once external output was switched off meanwhile it decodes nothing, and the
+     * slot is marked stale so that the next {@link #sync} after output was switched on sends its latest image again.
+     *
+     * @param cursor The images the owner shows.
+     * @param kind The delivered slot: {@link #COVER} or {@link #GRAPH}.
+     * @param externalOutput Whether external display output is enabled right now.
+     * @return True when the owner may decode the image.
+     */
+    static boolean decodes(Cursor cursor, int kind, boolean externalOutput) {
+        if (externalOutput) {
+            return true;
+        }
+        cursor.shown[kind] = STALE;
+        return false;
     }
 }

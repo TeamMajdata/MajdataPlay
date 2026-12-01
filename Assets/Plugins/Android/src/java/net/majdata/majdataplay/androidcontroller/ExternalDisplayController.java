@@ -342,21 +342,26 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      * Receives the cached artwork this controller does not show yet. UI thread.
      *
      * @param cache The process-wide artwork cache.
-     * @param externalOutput Whether external display output is enabled; nothing is decoded while it is off.
+     * @param externalOutput Returns whether external display output is enabled right now; nothing is decoded while it
+     *                       is off, also by a delivery that was posted before output was switched off.
      */
-    void syncArtwork(DashboardArtwork cache, boolean externalOutput) {
-        cache.sync(artworkCursor, externalOutput, this::artwork);
+    void syncArtwork(DashboardArtwork cache, BooleanSupplier externalOutput) {
+        cache.sync(artworkCursor, externalOutput.getAsBoolean(), (kind, png) -> artwork(kind, png, externalOutput));
     }
 
     /**
-     * Shows one artwork slot. Any thread; decoding runs on the UI thread.
+     * Shows one artwork slot. Decoding runs on the UI thread, and only while external output is still enabled then.
+     * UI thread.
      *
      * @param kind 0 for the cover, 1 for the density graph.
      * @param png The encoded PNG, or an empty array to clear the slot.
+     * @param externalOutput Returns whether external display output is enabled right now.
      */
-    void artwork(int kind, byte[] png) {
+    private void artwork(int kind, byte[] png, BooleanSupplier externalOutput) {
         main.post(() -> {
-            if (!lifecycle.live()) {
+            // Unity switches the output state before the configuration reaches this controller, so both are checked.
+            if (!lifecycle.live()
+                || !DashboardArtwork.decodes(artworkCursor, kind, output && externalOutput.getAsBoolean())) {
                 return;
             }
             Bitmap image = null;

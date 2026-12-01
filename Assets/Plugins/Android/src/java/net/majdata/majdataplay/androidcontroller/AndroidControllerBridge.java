@@ -246,13 +246,13 @@ public final class AndroidControllerBridge {
     }
 
     /**
-     * Returns the external display session that owns Unity's output.
+     * Returns the external display session that owns Unity's output. A session stopped by the master switch keeps it
+     * while Unity refuses its detach, also after the feature was switched off or on again without external output.
      *
      * @return The session, or zero while the phone owns the output.
      */
     public static long displaySession() {
-        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
-        return session == null ? 0 : session.display.renderSession();
+        return AndroidControllerActivityDelegate.displaySession();
     }
 
     /**
@@ -281,14 +281,14 @@ public final class AndroidControllerBridge {
     }
 
     /**
-     * Returns the epoch of the last surface change the current session queued to Unity. A changed epoch tells Unity
-     * that the output moved, even when a whole external session started and ended between two of its polls.
+     * Returns the epoch of the last surface change the current session, or a stopped session that still retires
+     * surfaces, queued to Unity. A changed epoch tells Unity that the output moved, even when a whole external session
+     * started and ended between two of its polls.
      *
      * @return The route epoch, or zero before the first change.
      */
     public static long displayEpoch() {
-        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
-        return session == null ? SurfaceRetirement.NONE : session.display.routeEpoch();
+        return AndroidControllerActivityDelegate.displayEpoch();
     }
 
     /**
@@ -428,7 +428,8 @@ public final class AndroidControllerBridge {
      * @param session The session.
      */
     private static void syncArtwork(AndroidControllerActivityDelegate session) {
-        session.display.syncArtwork(artwork, externalOutput);
+        // The live setting, read again right before each decode: a delivery may run after output was switched off.
+        session.display.syncArtwork(artwork, () -> externalOutput);
     }
 
     /**

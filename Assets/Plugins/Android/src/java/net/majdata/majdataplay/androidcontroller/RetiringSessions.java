@@ -2,11 +2,14 @@ package net.majdata.majdataplay.androidcontroller;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ToLongFunction;
 
 /**
  * The stopped sessions whose external surfaces still wait for release, each with the Activity that owns its Unity
- * player. A session leaves when it drained or when its Activity's engine shut down. No Android dependencies; UI thread
- * only.
+ * player. A session leaves when it drained or when its Activity's engine shut down. No Android dependencies.
+ *
+ * <p>Sessions are added and removed on the UI thread. Unity reads {@link #displaySession} and {@link #displayEpoch}
+ * from its own thread, so every method holds the instance lock.
  *
  * @param <S> The session type.
  */
@@ -22,7 +25,7 @@ final class RetiringSessions<S> {
      * @param session The session.
      * @param owner The Activity that owns the session's player.
      */
-    void add(S session, Object owner) {
+    synchronized void add(S session, Object owner) {
         if (sessions.contains(session)) {
             return;
         }
@@ -36,7 +39,7 @@ final class RetiringSessions<S> {
      * @param session The session.
      * @return True when the session was waiting.
      */
-    boolean remove(S session) {
+    synchronized boolean remove(S session) {
         int index = sessions.indexOf(session);
         if (index < 0) {
             return false;
@@ -52,7 +55,7 @@ final class RetiringSessions<S> {
      * @param owner The Activity.
      * @return The sessions of that Activity, in the order they were added.
      */
-    List<S> finish(Object owner) {
+    synchronized List<S> finish(Object owner) {
         ArrayList<S> finished = new ArrayList<>();
         for (int i = 0; i < sessions.size(); i++) {
             if (owners.get(i) == owner) {
@@ -71,7 +74,7 @@ final class RetiringSessions<S> {
      * @param session The session.
      * @return True while it waits.
      */
-    boolean contains(S session) {
+    synchronized boolean contains(S session) {
         return sessions.contains(session);
     }
 
@@ -80,7 +83,45 @@ final class RetiringSessions<S> {
      *
      * @return The count.
      */
-    int size() {
+    synchronized int size() {
         return sessions.size();
+    }
+
+    /**
+     * Returns the render session that owns, or may still own, Unity's output. A stopped session whose detach Unity
+     * refused may still render into its former external surface, so it keeps the output external after the feature was
+     * switched off, or switched on again without an external surface, until Unity queued its detach. Any thread.
+     *
+     * @param live The render session of the live session, or {@link RenderSession#NONE} without one.
+     * @param session Reads the render session of a waiting session; called under the lock, so it must not block.
+     * @return {@code live} when it is a session, else the newest session a waiting session still holds, else
+     *         {@link RenderSession#NONE}.
+     */
+    synchronized long displaySession(long live, ToLongFunction<S> session) {
+        if (live != RenderSession.NONE) {
+            return live;
+        }
+        // Session identifiers grow process-wide, so the largest one is the newest.
+        long newest = RenderSession.NONE;
+        for (S waiting : sessions) {
+            newest = Math.max(newest, session.applyAsLong(waiting));
+        }
+        return newest;
+    }
+
+    /**
+     * Returns the latest route epoch of the live session and the waiting ones, so Unity also notices the surface
+     * changes a stopped session queues, such as its detach Unity accepted at last. Any thread.
+     *
+     * @param live The route epoch of the live session, or {@link SurfaceRetirement#NONE} without one.
+     * @param epoch Reads the route epoch of a waiting session; called under the lock, so it must not block.
+     * @return The largest of the epochs, which grow process-wide, or {@link SurfaceRetirement#NONE} before any change.
+     */
+    synchronized long displayEpoch(long live, ToLongFunction<S> epoch) {
+        long latest = live;
+        for (S waiting : sessions) {
+            latest = Math.max(latest, epoch.applyAsLong(waiting));
+        }
+        return latest;
     }
 }

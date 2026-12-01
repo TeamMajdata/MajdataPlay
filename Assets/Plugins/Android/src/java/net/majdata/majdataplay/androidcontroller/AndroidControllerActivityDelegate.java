@@ -22,7 +22,7 @@ public final class AndroidControllerActivityDelegate {
     /**
      * Detached sessions whose retired external surfaces still wait. A session stopped while its Activity keeps running
      * leaves once its player acknowledged the detach; a session of a destroyed Activity leaves after that Activity's
-     * {@code super.onDestroy()} shut its engine down. UI thread only.
+     * {@code super.onDestroy()} shut its engine down. Changed on the UI thread; Unity reads their display state.
      */
     private static final RetiringSessions<AndroidControllerActivityDelegate> shuttingDown = new RetiringSessions<>();
     /** The live session, or null while the feature is off or no Activity exists. */
@@ -137,6 +137,30 @@ public final class AndroidControllerActivityDelegate {
      */
     static AndroidControllerActivityDelegate current() {
         return current;
+    }
+
+    /**
+     * Returns the external display session that owns, or may still own, Unity's output. A stopped session whose
+     * detach Unity refused keeps it while the feature is off or a newer session holds no external surface. Any thread.
+     *
+     * @return The render session, or zero while the phone owns the output.
+     */
+    static long displaySession() {
+        AndroidControllerActivityDelegate live = current;
+        long session = live == null ? RenderSession.NONE : live.display.renderSession();
+        return shuttingDown.displaySession(session, retiring -> retiring.display.renderSession());
+    }
+
+    /**
+     * Returns the latest route epoch of the live session and of the stopped sessions that still retire surfaces. Any
+     * thread.
+     *
+     * @return The route epoch, or zero before the first change.
+     */
+    static long displayEpoch() {
+        AndroidControllerActivityDelegate live = current;
+        long epoch = live == null ? SurfaceRetirement.NONE : live.display.routeEpoch();
+        return shuttingDown.displayEpoch(epoch, retiring -> retiring.display.routeEpoch());
     }
 
     /** Resumes a session created while its Activity was already resumed. */

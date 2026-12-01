@@ -7,7 +7,8 @@ import java.util.List;
 /**
  * Checks that the latest dashboard artwork is kept for the process and replayed into the session of a recreated
  * Activity, so a cover or graph accepted just before the Activity died is never lost; that an older image never
- * overwrites a newer one while an Activity is replaced; and that nothing is decoded while external output is off.
+ * overwrites a newer one while an Activity is replaced; and that nothing is decoded while external output is off, also
+ * by a delivery that was queued before output was switched off.
  */
 public final class DashboardArtworkTest {
     /** The number of passed checks. */
@@ -61,6 +62,62 @@ public final class DashboardArtworkTest {
                 }
             }
             return null;
+        }
+    }
+
+    /**
+     * A dashboard owner that posts each delivery to the UI thread and decodes it there, as
+     * {@code ExternalDisplayController.artwork} does.
+     */
+    private static final class Display implements DashboardArtwork.Sink {
+        /** The images this owner shows. */
+        final DashboardArtwork.Cursor cursor = new DashboardArtwork.Cursor();
+        /** The UI thread queue. */
+        final ArrayDeque<Runnable> ui;
+        /** The live external output setting, which Unity switches from its own thread. */
+        final boolean[] output;
+        /** The decoded images, in decode order. */
+        final List<byte[]> decoded = new ArrayList<>();
+
+        /**
+         * Creates the owner.
+         *
+         * @param ui The UI thread queue.
+         * @param output The live external output setting.
+         */
+        Display(ArrayDeque<Runnable> ui, boolean[] output) {
+            this.ui = ui;
+            this.output = output;
+        }
+
+        @Override
+        public void artwork(int kind, byte[] png) {
+            ui.add(() -> {
+                if (DashboardArtwork.decodes(cursor, kind, output[0])) {
+                    decoded.add(png);
+                }
+            });
+        }
+
+        /**
+         * Runs the replay of {@code AndroidControllerBridge.syncArtwork}, reading the live setting.
+         *
+         * @param cache The artwork cache.
+         * @return The number of sent slots.
+         */
+        int sync(DashboardArtwork cache) {
+            return cache.sync(cursor, output[0], this);
+        }
+    }
+
+    /**
+     * Drains a UI thread queue.
+     *
+     * @param ui The queue.
+     */
+    private static void drain(ArrayDeque<Runnable> ui) {
+        while (!ui.isEmpty()) {
+            ui.poll().run();
         }
     }
 
@@ -141,6 +198,42 @@ public final class DashboardArtworkTest {
             "a new image while output is off is not decoded either");
         check(cached.sync(usbOnly.cursor, true, usbOnly) == 2 && usbOnly.shown(DashboardArtwork.GRAPH) == graph2,
             "switching output on delivers the latest images");
+
+        // Review case M8 (c): a replay queued before Unity switched external output off runs after the switch.
+        DashboardArtwork replayed = new DashboardArtwork();
+        replayed.retain(DashboardArtwork.COVER, cover);
+        replayed.retain(DashboardArtwork.GRAPH, graph);
+        ArrayDeque<Runnable> queue = new ArrayDeque<>();
+        boolean[] output = {true};
+        Display display = new Display(queue, output);
+        // setArtwork or setExternalDisplay posted the replay; output is switched off before the UI thread drains.
+        queue.add(() -> display.sync(replayed));
+        output[0] = false;
+        drain(queue);
+        check(display.decoded.isEmpty(), "a replay that runs after output off: 0 PNG decodes");
+        // The replay already ran and posted its decodes when output is switched off.
+        output[0] = true;
+        check(display.sync(replayed) == 2 && queue.size() == 2, "the replay posts both decodes");
+        output[0] = false;
+        drain(queue);
+        check(display.decoded.isEmpty(), "decodes queued before output off: 0 PNG decodes");
+        output[0] = true;
+        check(display.sync(replayed) == 2, "switching output on again sends the dropped slots again");
+        drain(queue);
+        check(display.decoded.size() == 2 && display.decoded.get(0) == cover && display.decoded.get(1) == graph,
+            "the dropped images are decoded once output is on");
+        check(display.sync(replayed) == 0, "a decoded image is not sent again");
+        // A slot cleared while its dropped image waits reaches the owner as a clear.
+        output[0] = true;
+        replayed.retain(DashboardArtwork.COVER, graph2);
+        display.sync(replayed);
+        output[0] = false;
+        drain(queue);
+        replayed.retain(DashboardArtwork.COVER, null);
+        output[0] = true;
+        check(display.sync(replayed) == 1, "the cleared slot is sent to the owner");
+        drain(queue);
+        check(display.decoded.get(display.decoded.size() - 1).length == 0, "the owner clears the cover");
         System.out.println("DashboardArtwork: " + checks + " checks passed");
     }
 }

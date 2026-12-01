@@ -5,7 +5,8 @@ import java.util.ArrayDeque;
 /**
  * Checks the live stop of an external route while its Activity keeps running: the owning player's {@link PlayerFence}
  * acknowledgement releases the external surface, refused detaches are retried, and the stopped session leaves the
- * shutdown list once drained. An engine shutdown still waits for {@code finishDestroy}.
+ * shutdown list once drained. An engine shutdown still waits for {@code finishDestroy}. While a stopped session's detach
+ * is refused, Unity still reads its render session, also after the feature was switched off or on again USB-only.
  */
 public final class RouteLifecycleTest {
     /** The number of passed checks. */
@@ -104,6 +105,8 @@ public final class RouteLifecycleTest {
         final ArrayDeque<Runnable> ui = new ArrayDeque<>();
         /** Whether the owning Activity still runs. */
         boolean alive = true;
+        /** The render session Unity reads; only a queued detach ends it. */
+        final RenderSession session = new RenderSession();
         /** The surfaces waiting for release. */
         final SurfaceRetirement retirement;
         /** The lifecycle under test. */
@@ -115,7 +118,12 @@ public final class RouteLifecycleTest {
 
         /** Creates the route of one session. */
         Route() {
-            retirement = new SurfaceRetirement(player::detach, this::confirm, error -> {
+            // The detach supplier of ExternalDisplayController: displaySurface(null), then the session follows it.
+            retirement = new SurfaceRetirement(() -> {
+                boolean queued = player.detach();
+                session.detach(queued);
+                return queued;
+            }, this::confirm, error -> {
                 throw new AssertionError(error);
             });
             lifecycle = new RouteLifecycle(retirement);
@@ -138,6 +146,7 @@ public final class RouteLifecycleTest {
         void bind() {
             retirement.replacementRequested();
             retirement.routeChanged(now);
+            session.bound();
         }
 
         /** Closes the external window as {@code closeMonitor} does: detach, then retire the referenced surface. */
@@ -153,6 +162,30 @@ public final class RouteLifecycleTest {
                 ui.poll().run();
             }
         }
+    }
+
+    /**
+     * Reads the render session Unity polls, as {@code AndroidControllerBridge.displaySession()} does.
+     *
+     * @param retiring The stopped sessions that still retire surfaces.
+     * @param live The live session, or null while the feature is off.
+     * @return The render session, or {@link RenderSession#NONE} while the phone owns the output.
+     */
+    private static long displaySession(RetiringSessions<Route> retiring, Route live) {
+        long session = live == null ? RenderSession.NONE : live.session.current();
+        return retiring.displaySession(session, route -> route.session.current());
+    }
+
+    /**
+     * Reads the route epoch Unity polls, as {@code AndroidControllerBridge.displayEpoch()} does.
+     *
+     * @param retiring The stopped sessions that still retire surfaces.
+     * @param live The live session, or null while the feature is off.
+     * @return The route epoch.
+     */
+    private static long displayEpoch(RetiringSessions<Route> retiring, Route live) {
+        long epoch = live == null ? SurfaceRetirement.NONE : live.retirement.epoch();
+        return retiring.displayEpoch(epoch, route -> route.retirement.epoch());
     }
 
     /**
@@ -262,6 +295,58 @@ public final class RouteLifecycleTest {
         usbOnly.pump();
         check(usbOnly.released == 1 && !shuttingDown.contains("usbOnly"),
             "the accepted late retry drains the prior session's retired surface");
+
+        // Review case M1: an external session is active, Unity refuses its detach, and the user switches the feature off
+        // and then on again in USB-only mode. Until Unity queued the detach it may still render into the external
+        // surface, so it must keep reading the stopped session; then the phone owns the output again.
+        RetiringSessions<Route> retiring = new RetiringSessions<>();
+        Route external = new Route();
+        external.bind();
+        external.pump();
+        long externalSession = external.session.current();
+        check(displaySession(retiring, external) == externalSession && externalSession != RenderSession.NONE,
+            "the live external session owns the output");
+        external.player.accepts = false;
+        Route[] live = {null};
+        retiring.add(external, activity);
+        // A USB-only session of the same Activity claims no surface, so the stopped one keeps retrying.
+        external.lifecycle.stop(() -> RouteLifecycle.routeFree(activity, live[0] == null ? null : activity, false),
+            () -> retiring.remove(external));
+        external.close();
+        external.lifecycle.settle(external.now);
+        long refusedEpoch = external.retirement.epoch();
+        check(external.retirement.detachPending() && retiring.contains(external), "the opt-out's detach is refused");
+        check(displaySession(retiring, null) == externalSession,
+            "master opt-out: the refused detach keeps the session nonzero");
+        check(displayEpoch(retiring, null) == refusedEpoch, "master opt-out: the stopped session's epoch stays visible");
+        Route usbOnlyLive = new Route();
+        live[0] = usbOnlyLive;
+        check(usbOnlyLive.session.current() == RenderSession.NONE, "the USB-only session reports session 0 itself");
+        check(displaySession(retiring, usbOnlyLive) == externalSession,
+            "USB-only re-enable: the refused detach keeps the session nonzero");
+        check(displayEpoch(retiring, usbOnlyLive) == refusedEpoch, "USB-only re-enable: the stopped epoch stays visible");
+        for (int i = 0; i < 70; i++) {
+            external.now += SurfaceRetirement.DETACH_RETRY_MAX_MS;
+            external.lifecycle.tick(external.now, true);
+            check(displaySession(retiring, usbOnlyLive) == externalSession, "every refused retry keeps it nonzero");
+        }
+        external.player.accepts = true;
+        external.now += SurfaceRetirement.DETACH_RETRY_MAX_MS;
+        external.lifecycle.tick(external.now, true);
+        check(!external.retirement.detachPending() && displaySession(retiring, usbOnlyLive) == RenderSession.NONE,
+            "the session becomes 0 once Unity queued the detach");
+        check(displayEpoch(retiring, usbOnlyLive) == external.retirement.epoch()
+            && external.retirement.epoch() != refusedEpoch, "Unity notices the accepted detach through the epoch");
+        external.pump();
+        check(external.released == 1 && retiring.size() == 0, "the acknowledgement drains the stopped session");
+        check(displaySession(retiring, usbOnlyLive) == RenderSession.NONE
+            && displaySession(retiring, null) == RenderSession.NONE, "the phone owns the output afterwards");
+        Route newer = new Route();
+        newer.bind();
+        retiring.add(external, activity);
+        external.session.bound();
+        check(displaySession(retiring, newer) == newer.session.current(), "a live external session takes precedence");
+        retiring.remove(external);
 
         // The engine shutdown: acknowledgements are ignored and finishDestroy releases after super.onDestroy().
         Route destroyed = new Route();
