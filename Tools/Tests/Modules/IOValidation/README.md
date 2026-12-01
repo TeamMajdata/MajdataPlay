@@ -50,7 +50,7 @@ sensor-only gestures, touchscreen priority over mouse, release/disconnect, and
 one main-thread sample per supplemental device per factory frame.
 
 The onii-mai protocol checks (`OniimaiProtocolChecks.cs`) link the pure C# codecs and
-lighting state machines of `Assets/Scripts/IO/Devices/Oniimai/` and port the Java
+lighting state machines of `Assets/Scripts/IO/Devices/General/` and port the Java
 `ProtocolTest`, `LedTest`, `LedOutputTest`, `Io4OutputTest`, `CeilingOutputTest` and
 `LightingHeartbeatTest`: all 34 touch sensors, every split point and concatenated or
 malformed touch streams, IO4 buttons and P1, the published Mai2LED vectors, escaped
