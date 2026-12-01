@@ -11,6 +11,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../../Assets/Scripts/IO/Base/Devices/IODevice.cs" Link="Production/IODevice.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/InputClock.cs" Link="Production/InputClock.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/RuntimeClockCalibration.cs" Link="Production/RuntimeClockCalibration.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Devices/InputStateBuffer.cs" Link="Production/InputStateBuffer.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Devices/IGameDevice.cs" Link="Production/IGameDevice.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Devices/IButtonRingDevice.cs" Link="Production/IButtonRingDevice.cs" />

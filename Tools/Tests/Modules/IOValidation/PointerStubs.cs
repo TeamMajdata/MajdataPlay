@@ -46,6 +46,7 @@ namespace UnityEngine.InputSystem.EnhancedTouch
         public int touchId { get; set; }
         public Vector2 radius { get; set; }
         public Vector2 screenPosition { get; set; }
+        public double startTime { get; set; }
         public bool ended { get; set; }
     }
 }
