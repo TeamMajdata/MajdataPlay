@@ -1,0 +1,307 @@
+#nullable enable
+using System;
+using MajdataPlay.IO.AndroidController;
+
+namespace MajdataPlay.IO
+{
+    /// <summary>
+    /// Merges the held masks of a controller's input sources, such as a touch stream, a HID button board and owned
+    /// keys, into one <see cref="AndroidControllerInputState"/>. Every report updates only its own source and is
+    /// observed in order, so a tap between two game frames is kept and one source can never release another. An
+    /// expiring source that does not report for more than <see cref="StaleMs"/> is released at the batch cutoff; when it
+    /// was held, its reports count as released until it reports neutral once, so a stuck stream that resumes cannot
+    /// press a menu. After a reset that awaits neutral, input stays released until every required source reported and
+    /// every source is released. A gap in a source's records releases it unless a report follows in the same batch.
+    /// </summary>
+    internal sealed class AndroidUsbInputSources
+    {
+        /// <summary>A source that does not report for longer than this is released, in milliseconds.</summary>
+        internal const long StaleMs = 500;
+
+        /// <summary>The held touch sensors of each source.</summary>
+        private readonly long[] _touch;
+        /// <summary>The held buttons of each source, by managed slot.</summary>
+        private readonly int[] _buttons;
+        /// <summary>The capture time of each source's latest report, or -1.</summary>
+        private readonly long[] _reportedAt;
+        /// <summary>Whether each source expired while held and waits for a neutral report.</summary>
+        private readonly bool[] _gated;
+        /// <summary>Whether each source reported since the latest reset.</summary>
+        private readonly bool[] _reported;
+        /// <summary>Whether each source lost records and has not reported since.</summary>
+        private readonly bool[] _resync;
+        /// <summary>Whether each source expires.</summary>
+        private readonly bool[] _expires;
+        /// <summary>Whether each source must report before input arms after a reset that awaits neutral.</summary>
+        private readonly bool[] _required;
+        /// <summary>The touch states passed to <see cref="AndroidControllerInputState.Observe"/>.</summary>
+        private readonly bool[] _touchStates = new bool[AndroidControllerFrame.RawTouchCount];
+        /// <summary>The button states passed to <see cref="AndroidControllerInputState.Observe"/>.</summary>
+        private readonly bool[] _buttonStates = new bool[AndroidControllerFrame.ButtonStateCount];
+        /// <summary>Whether input stays released until every required source reported a neutral state.</summary>
+        private bool _awaitNeutral;
+
+        /// <summary>Creates released sources that neither expire nor are required.</summary>
+        /// <param name="count">The number of sources.</param>
+        /// <param name="awaitNeutral">Whether input stays released until every required source reported a neutral state.</param>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is not positive.</exception>
+        internal AndroidUsbInputSources(int count, bool awaitNeutral)
+        {
+            if (count <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(count), count, "At least one input source is required.");
+            }
+            _touch = new long[count];
+            _buttons = new int[count];
+            _reportedAt = new long[count];
+            _gated = new bool[count];
+            _reported = new bool[count];
+            _resync = new bool[count];
+            _expires = new bool[count];
+            _required = new bool[count];
+            Array.Fill(_reportedAt, -1L);
+            _awaitNeutral = awaitNeutral;
+        }
+
+        /// <summary>Gets whether input stays released until every required source reported a neutral state.</summary>
+        internal bool IsAwaitingNeutral => _awaitNeutral;
+
+        /// <summary>Sets the behavior of one source.</summary>
+        /// <param name="source">The source index.</param>
+        /// <param name="expires">Whether the source is released after <see cref="StaleMs"/> without a report.</param>
+        /// <param name="required">Whether the source must report before input arms after a reset that awaits neutral.</param>
+        internal void Configure(int source, bool expires, bool required)
+        {
+            _expires[source] = expires;
+            _required[source] = required;
+        }
+
+        /// <summary>Releases every control and source.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="awaitNeutral">Whether input stays released until every required source reported a neutral state.</param>
+        internal void Reset(AndroidControllerInputState input, bool awaitNeutral)
+        {
+            Array.Clear(_touch, 0, _touch.Length);
+            Array.Clear(_buttons, 0, _buttons.Length);
+            Array.Fill(_reportedAt, -1L);
+            Array.Clear(_gated, 0, _gated.Length);
+            Array.Clear(_reported, 0, _reported.Length);
+            Array.Clear(_resync, 0, _resync.Length);
+            _awaitNeutral = awaitNeutral;
+            input.Release();
+        }
+
+        /// <summary>Starts one batch.</summary>
+        /// <param name="input">The game input.</param>
+        internal void Begin(AndroidControllerInputState input)
+        {
+            input.BeginObservations();
+        }
+
+        /// <summary>Applies one report of a source.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="source">The source index.</param>
+        /// <param name="touch">The held physical touch sensors, bits 0 to 33.</param>
+        /// <param name="buttons">The held buttons by managed slot, bits 0 to 11.</param>
+        /// <param name="captureMs">The capture time of the report.</param>
+        internal void Report(AndroidControllerInputState input, int source, long touch, int buttons, long captureMs)
+        {
+            touch &= OniimaiProtocol.TouchSensorMask;
+            buttons &= (1 << AndroidControllerFrame.ButtonStateCount) - 1;
+            if (_gated[source])
+            {
+                if (touch == 0 && buttons == 0)
+                {
+                    _gated[source] = false;
+                }
+                else
+                {
+                    touch = 0;
+                    buttons = 0;
+                }
+            }
+            _touch[source] = touch;
+            _buttons[source] = buttons;
+            _reportedAt[source] = captureMs;
+            _reported[source] = true;
+            _resync[source] = false;
+            Changed(input);
+        }
+
+        /// <summary>Releases one source, for example when its channel closed or failed.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="source">The source index.</param>
+        internal void Release(AndroidControllerInputState input, int source)
+        {
+            var held = _touch[source] != 0 || _buttons[source] != 0;
+            _touch[source] = 0;
+            _buttons[source] = 0;
+            _reportedAt[source] = -1;
+            _gated[source] = false;
+            _resync[source] = false;
+            if (held)
+            {
+                Changed(input);
+            }
+        }
+
+        /// <summary>Records that a source lost records; it is released at the batch end unless it reports first.</summary>
+        /// <param name="source">The source index.</param>
+        internal void MarkGap(int source)
+        {
+            _resync[source] = true;
+        }
+
+        /// <summary>Finishes one batch: lost and stale sources are released, then the frame is completed.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="cutoffMs">The capture cutoff of the batch.</param>
+        internal void End(AndroidControllerInputState input, long cutoffMs)
+        {
+            var changed = false;
+            for (var i = 0; i < _touch.Length; i++)
+            {
+                var held = _touch[i] != 0 || _buttons[i] != 0;
+                if (_resync[i])
+                {
+                    // Nothing decoded after the lost records, so the held state of this source is unknown.
+                    _resync[i] = false;
+                    _touch[i] = 0;
+                    _buttons[i] = 0;
+                    changed |= held;
+                    continue;
+                }
+                if (IsStale(i, cutoffMs))
+                {
+                    _gated[i] |= held;
+                    _touch[i] = 0;
+                    _buttons[i] = 0;
+                    _reportedAt[i] = -1;
+                    changed |= held;
+                }
+            }
+            if (changed)
+            {
+                Changed(input);
+            }
+            TryArm();
+            input.EndObservations();
+        }
+
+        /// <summary>Returns whether a source reported within <see cref="StaleMs"/> of a time.</summary>
+        /// <param name="source">The source index.</param>
+        /// <param name="nowMs">The time.</param>
+        /// <returns>True for a source with a report that is not stale.</returns>
+        internal bool IsLive(int source, long nowMs)
+        {
+            return _reportedAt[source] >= 0 && !IsStale(source, nowMs);
+        }
+
+        /// <summary>Returns the merged held touch sensors at a time, leaving out stale sources, without changing anything.</summary>
+        /// <param name="nowMs">The time.</param>
+        /// <returns>The held physical touch sensors.</returns>
+        internal long PeekTouch(long nowMs)
+        {
+            var touch = 0L;
+            for (var i = 0; i < _touch.Length; i++)
+            {
+                if (!IsStale(i, nowMs))
+                {
+                    touch |= _touch[i];
+                }
+            }
+            return touch;
+        }
+
+        /// <summary>Returns the merged held buttons at a time, leaving out stale sources, without changing anything.</summary>
+        /// <param name="nowMs">The time.</param>
+        /// <returns>The held buttons by managed slot.</returns>
+        internal int PeekButtons(long nowMs)
+        {
+            var buttons = 0;
+            for (var i = 0; i < _buttons.Length; i++)
+            {
+                if (!IsStale(i, nowMs))
+                {
+                    buttons |= _buttons[i];
+                }
+            }
+            return buttons;
+        }
+
+        /// <summary>
+        /// Returns whether input is gated at a time: it awaits neutral, a source is gated, or a held source is stale
+        /// and will be gated at the next batch end. Nothing is changed.
+        /// </summary>
+        /// <param name="nowMs">The time.</param>
+        /// <returns>True when gated.</returns>
+        internal bool PeekGated(long nowMs)
+        {
+            if (_awaitNeutral)
+            {
+                return true;
+            }
+            for (var i = 0; i < _touch.Length; i++)
+            {
+                if (_gated[i] || (IsStale(i, nowMs) && (_touch[i] != 0 || _buttons[i] != 0)))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Returns whether an expiring source has not reported for longer than <see cref="StaleMs"/>.</summary>
+        /// <param name="source">The source index.</param>
+        /// <param name="nowMs">The time.</param>
+        /// <returns>True when stale.</returns>
+        private bool IsStale(int source, long nowMs)
+        {
+            return _expires[source] && _reportedAt[source] >= 0 && nowMs - _reportedAt[source] > StaleMs;
+        }
+
+        /// <summary>Observes the merged held state, or arms input after a reset that awaits neutral.</summary>
+        /// <param name="input">The game input.</param>
+        private void Changed(AndroidControllerInputState input)
+        {
+            if (_awaitNeutral)
+            {
+                // The report that arms input holds nothing, so it creates no edge.
+                TryArm();
+                return;
+            }
+            var touch = 0L;
+            var buttons = 0;
+            for (var i = 0; i < _touch.Length; i++)
+            {
+                touch |= _touch[i];
+                buttons |= _buttons[i];
+            }
+            for (var i = 0; i < _touchStates.Length; i++)
+            {
+                _touchStates[i] = (touch & (1L << i)) != 0;
+            }
+            for (var i = 0; i < _buttonStates.Length; i++)
+            {
+                _buttonStates[i] = (buttons & (1 << i)) != 0;
+            }
+            input.Observe(_touchStates, _buttonStates);
+        }
+
+        /// <summary>Arms input once every required source reported and every source is released.</summary>
+        private void TryArm()
+        {
+            if (!_awaitNeutral)
+            {
+                return;
+            }
+            for (var i = 0; i < _touch.Length; i++)
+            {
+                if ((_required[i] && !_reported[i]) || _touch[i] != 0 || _buttons[i] != 0)
+                {
+                    return;
+                }
+            }
+            _awaitNeutral = false;
+        }
+    }
+}

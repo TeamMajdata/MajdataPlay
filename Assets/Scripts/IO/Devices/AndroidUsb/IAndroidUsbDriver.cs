@@ -1,0 +1,166 @@
+#nullable enable
+using System;
+using MajdataPlay.IO.AndroidController;
+using UnityEngine;
+
+namespace MajdataPlay.IO
+{
+    /// <summary>Receives the output operations a driver produces; the Android implementation calls <c>submitUsb</c>.</summary>
+    internal interface IAndroidUsbOutputSink
+    {
+        /// <summary>Submits the latest payload of a latest-frame output channel.</summary>
+        /// <param name="slot">The managed channel slot.</param>
+        /// <param name="handle">The handle incarnation the payload was encoded for.</param>
+        /// <param name="payload">The payload, such as a descriptor-sized HID output report with its report-ID slot.</param>
+        /// <returns>True when Java accepted the payload for that handle; write completion is reported separately.</returns>
+        bool Submit(int slot, long handle, ReadOnlySpan<byte> payload);
+    }
+
+    /// <summary>A side-effect-free view of a driver's input for the dashboard diagnostics.</summary>
+    internal readonly struct AndroidUsbDriverDiagnostics
+    {
+        /// <summary>Creates a view.</summary>
+        /// <param name="touch">The held physical touch sensors, bits 0 to 33.</param>
+        /// <param name="buttons">The held buttons by managed slot, bits 0 to 11.</param>
+        /// <param name="gated">Whether input waits for a neutral report or a stale source is gated.</param>
+        /// <param name="touchLive">Whether a touch source is live.</param>
+        /// <param name="buttonsLive">Whether a button source is live.</param>
+        internal AndroidUsbDriverDiagnostics(long touch, int buttons, bool gated, bool touchLive, bool buttonsLive)
+        {
+            Touch = touch;
+            Buttons = buttons;
+            IsGated = gated;
+            IsTouchLive = touchLive;
+            IsButtonsLive = buttonsLive;
+        }
+
+        /// <summary>Gets the held physical touch sensors, bits 0 to 33.</summary>
+        internal long Touch { get; }
+        /// <summary>Gets the held buttons by managed slot, bits 0 to 11; slot 9 is P1.</summary>
+        internal int Buttons { get; }
+        /// <summary>Gets whether input waits for a neutral report or a stale source is gated.</summary>
+        internal bool IsGated { get; }
+        /// <summary>Gets whether a touch source is live.</summary>
+        internal bool IsTouchLive { get; }
+        /// <summary>Gets whether a button source is live.</summary>
+        internal bool IsButtonsLive { get; }
+    }
+
+    /// <summary>
+    /// A profile-bound driver for one binding generation. It consumes the ordered records of every channel into an
+    /// <see cref="AndroidControllerInputState"/>, keeping a held mask per source, and turns the desired lighting into
+    /// output operations. Records of a handle incarnation other than the channel's current one are ignored. All members
+    /// run on the Unity main thread.
+    /// </summary>
+    internal interface IAndroidUsbDriver
+    {
+        /// <summary>Gets the profile identifier.</summary>
+        string ProfileId { get; }
+        /// <summary>Gets whether the touch input of the controller is live.</summary>
+        bool IsTouchConnected { get; }
+        /// <summary>Gets whether the button input of the controller is live.</summary>
+        bool IsButtonConnected { get; }
+
+        /// <summary>Releases every control and source.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="awaitNeutral">Whether input stays released until every required source reported a neutral state.</param>
+        void Reset(AndroidControllerInputState input, bool awaitNeutral);
+
+        /// <summary>Starts one batch.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="cutoffMs">The monotonic capture cutoff of the batch.</param>
+        void BeginBatch(AndroidControllerInputState input, long cutoffMs);
+
+        /// <summary>Consumes one record in batch order.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="record">The record.</param>
+        void Consume(AndroidControllerInputState input, in AndroidUsbBatchRecord record);
+
+        /// <summary>Finishes one batch: stale sources expire at the cutoff, then the frame is completed.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="cutoffMs">The monotonic capture cutoff of the batch.</param>
+        void EndBatch(AndroidControllerInputState input, long cutoffMs);
+
+        /// <summary>Takes a channel failure the driver detected, such as a malformed report, for <c>failUsbChannel</c>.</summary>
+        /// <param name="slot">Receives the channel slot.</param>
+        /// <param name="handle">Receives the handle incarnation.</param>
+        /// <returns>True when a failure was pending; it is reported once.</returns>
+        bool TryTakeChannelFailure(out int slot, out long handle);
+
+        /// <summary>Renews the desired lighting.</summary>
+        /// <param name="ringColors">The ring colors, at least eight entries.</param>
+        /// <param name="cabinetBrightness">The cabinet light brightness.</param>
+        /// <param name="nowMs">The current monotonic time in milliseconds.</param>
+        /// <exception cref="ArgumentException"><paramref name="ringColors"/> has fewer than eight entries.</exception>
+        void SetLighting(ReadOnlySpan<Color> ringColors, byte cabinetBrightness, long nowMs);
+
+        /// <summary>Submits the latest-frame output operations that are due.</summary>
+        /// <param name="nowMs">The current monotonic time in milliseconds.</param>
+        /// <param name="sink">Receives the operations.</param>
+        void FlushOutput(long nowMs, IAndroidUsbOutputSink sink);
+
+        /// <summary>Returns the diagnostic view at a time without expiring or consuming anything.</summary>
+        /// <param name="nowMs">The current monotonic time in milliseconds.</param>
+        /// <returns>The view.</returns>
+        AndroidUsbDriverDiagnostics GetDiagnostics(long nowMs);
+    }
+
+    /// <summary>Applies one drained batch to the driver of its binding generation.</summary>
+    internal static class AndroidUsbBatchDispatcher
+    {
+        /// <summary>
+        /// Applies a batch: a reset flag, or closed gameplay ingress, releases every control first and may await a
+        /// neutral state; then every record is consumed in order and the frame is finished at the batch cutoff. A batch
+        /// of another binding generation is not applied, so a quarter-second status poll can never select the wrong
+        /// codec; the caller then releases input and rebinds.
+        /// </summary>
+        /// <param name="driver">The driver of the expected binding.</param>
+        /// <param name="bindingGeneration">The binding generation the driver was created for.</param>
+        /// <param name="input">The game input.</param>
+        /// <param name="batch">The batch.</param>
+        /// <param name="header">Receives the header when it could be read.</param>
+        /// <returns>True when applied; false for a malformed batch or another binding generation.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="driver"/> or <paramref name="input"/> is null.</exception>
+        internal static bool Apply(IAndroidUsbDriver driver, long bindingGeneration, AndroidControllerInputState input,
+                                   ReadOnlySpan<byte> batch, out AndroidUsbBatchHeader header)
+        {
+            if (driver is null)
+            {
+                throw new ArgumentNullException(nameof(driver));
+            }
+            if (input is null)
+            {
+                throw new ArgumentNullException(nameof(input));
+            }
+            if (!AndroidUsbBatchCodec.TryReadHeader(batch, out header) || header.BindingGeneration != bindingGeneration)
+            {
+                return false;
+            }
+            var flags = header.Flags;
+            var awaitNeutral = (flags & AndroidUsbBatchFlags.AwaitNeutral) != 0;
+            if ((flags & AndroidUsbBatchFlags.InputOpen) == 0)
+            {
+                // Without gameplay ingress nothing stays held, and focus return waits for a neutral state.
+                driver.Reset(input, true);
+            }
+            else if ((flags & AndroidUsbBatchFlags.Reset) != 0 || awaitNeutral)
+            {
+                driver.Reset(input, awaitNeutral);
+            }
+            driver.BeginBatch(input, header.CutoffMs);
+            var offset = AndroidUsbBatchCodec.FirstRecordOffset(batch);
+            for (var i = 0; i < header.RecordCount; i++)
+            {
+                if (!AndroidUsbBatchCodec.TryReadRecord(batch, ref offset, out var record))
+                {
+                    // A truncated batch leaves the held state unknown.
+                    driver.Reset(input, false);
+                    return false;
+                }
+                driver.Consume(input, record);
+            }
+            driver.EndBatch(input, header.CutoffMs);
+            return true;
+        }
+    }
+}

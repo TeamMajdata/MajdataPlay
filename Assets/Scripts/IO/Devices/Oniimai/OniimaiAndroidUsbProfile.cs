@@ -1,0 +1,710 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using MajdataPlay.IO;
+using MajdataPlay.IO.AndroidController;
+using UnityEngine;
+
+[assembly: AndroidUsbProfile(typeof(OniimaiAndroidUsbProfileFactory), OniimaiAndroidUsbProfile.Priority)]
+
+namespace MajdataPlay.IO
+{
+    /// <summary>Creates the <see cref="OniimaiAndroidUsbProfile"/>; named by its assembly registration.</summary>
+#if UNITY_5_3_OR_NEWER
+    [UnityEngine.Scripting.Preserve]
+#endif
+    internal sealed class OniimaiAndroidUsbProfileFactory : IAndroidUsbControllerProfileFactory
+    {
+        /// <summary>Creates the factory.</summary>
+#if UNITY_5_3_OR_NEWER
+        [UnityEngine.Scripting.Preserve]
+#endif
+        public OniimaiAndroidUsbProfileFactory()
+        {
+        }
+
+        /// <summary>Creates the profile.</summary>
+        /// <returns>A new <see cref="OniimaiAndroidUsbProfile"/>.</returns>
+        public IAndroidUsbControllerProfile Create()
+        {
+            return new OniimaiAndroidUsbProfile();
+        }
+    }
+
+    /// <summary>
+    /// The onii-mai controller: a composite device whose IF0 is a SEGA IO4 board (<c>I/O CONTROL BD;15257;...</c>), IF1
+    /// a keyboard, and whose named CDC interfaces carry touch (<c>onii-mai Touch</c>), lighting (<c>onii-mai LED</c>)
+    /// and a configuration command channel this app does not use. The NFC interface is ignored. In IO4 mode the
+    /// keyboard interface stays unclaimed and keeps working as an ordinary Android keyboard; named variants without
+    /// IO4 route the controller keyboard to the buttons instead.
+    /// </summary>
+    internal sealed class OniimaiAndroidUsbProfile : IAndroidUsbControllerProfile
+    {
+        /// <summary>The profile identifier.</summary>
+        internal const string ProfileId = "oniimai";
+        /// <summary>The matching priority: before Maimoller, like the former Java registry.</summary>
+        internal const int Priority = 100;
+        /// <summary>The vendor ID of the observed IO4-mode controller, shared with SEGA IO4 boards.</summary>
+        internal const int VendorId = 3235;
+        /// <summary>The product ID of the observed IO4-mode controller, shared with SEGA IO4 boards.</summary>
+        internal const int ProductId = 33;
+
+        /// <summary>The normalized IO4 HID interface identity shared by SEGA IO4 boards.</summary>
+        private const string Io4Identity = "i/o control bd;15257;";
+
+        /// <summary>The candidate rules: the shared IO4 pair, or an onii-mai product or interface name.</summary>
+        private static readonly AndroidUsbCandidateRule[] s_rules =
+        {
+            AndroidUsbCandidateRule.ForDevice(VendorId, ProductId),
+            AndroidUsbCandidateRule.ForNames("onii-mai ", "oniimai "),
+        };
+
+        /// <summary>The interface roles.</summary>
+        internal enum Role
+        {
+            /// <summary>No role; the command and NFC interfaces have none.</summary>
+            None,
+            /// <summary>The touch sensor stream (CDC).</summary>
+            Touch,
+            /// <summary>The IO4 button board (HID).</summary>
+            Io4,
+            /// <summary>The LED board (CDC).</summary>
+            Led,
+            /// <summary>The controller keyboard (HID), delivered by Android as key events.</summary>
+            Keyboard,
+        }
+
+        /// <inheritdoc />
+        public string Id => ProfileId;
+
+        /// <inheritdoc />
+        public IReadOnlyList<AndroidUsbCandidateRule> CandidateRules => s_rules;
+
+        /// <summary>
+        /// Matches a device. A candidate that cannot be verified before the permission, because Android knows only some
+        /// of its strings or none, awaits the permission and is verified with its complete descriptors afterwards.
+        /// </summary>
+        /// <param name="device">The device.</param>
+        /// <returns>The match result.</returns>
+        public AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device)
+        {
+            if (!IsCandidate(device))
+            {
+                return AndroidUsbProfileMatch.Unsupported;
+            }
+            var verified = Verify(device);
+            if (verified.Kind != AndroidUsbMatchKind.Unsupported || device.IsPermitted)
+            {
+                return verified;
+            }
+            return AndroidUsbProfileMatch.AwaitingPermission;
+        }
+
+        /// <summary>Returns the role of one interface from its class and name.</summary>
+        /// <param name="descriptor">The interface.</param>
+        /// <returns>The role; alternate settings other than zero have none.</returns>
+        internal static Role RoleOf(AndroidUsbInterfaceDescriptor descriptor)
+        {
+            if (descriptor.AlternateSetting != 0)
+            {
+                return Role.None;
+            }
+            var name = descriptor.NormalizedName;
+            if (descriptor.IsHid)
+            {
+                if (name.StartsWith(Io4Identity, StringComparison.Ordinal))
+                {
+                    return Role.Io4;
+                }
+                if (!IsNamed(name))
+                {
+                    return Role.None;
+                }
+                if (name.EndsWith(" io4", StringComparison.Ordinal) || name.EndsWith(" io4 hid", StringComparison.Ordinal))
+                {
+                    return Role.Io4;
+                }
+                return name.EndsWith(" keyboard", StringComparison.Ordinal) ? Role.Keyboard : Role.None;
+            }
+            if (!descriptor.IsCdcControl || !IsNamed(name))
+            {
+                return Role.None;
+            }
+            if (name.EndsWith(" touch", StringComparison.Ordinal))
+            {
+                return Role.Touch;
+            }
+            return name.EndsWith(" led", StringComparison.Ordinal) ? Role.Led : Role.None;
+        }
+
+        /// <summary>Returns whether a string names an onii-mai firmware interface or product.</summary>
+        /// <param name="value">The string, or null.</param>
+        /// <returns>True when it starts with <c>onii-mai </c> or <c>oniimai </c>, ignoring case and outer spaces.</returns>
+        internal static bool IsNamed(string? value)
+        {
+            if (value is null)
+            {
+                return false;
+            }
+            var name = AndroidUsbInterfaceDescriptor.Normalize(value);
+            return name.StartsWith("onii-mai ", StringComparison.Ordinal) || name.StartsWith("oniimai ", StringComparison.Ordinal);
+        }
+
+        /// <summary>Returns the CDC data interface of a control interface: its union, or the next interface.</summary>
+        /// <param name="device">The device.</param>
+        /// <param name="control">The CDC control interface.</param>
+        /// <returns>The data interface when it is unambiguous and has a bulk IN and a bulk OUT endpoint, otherwise null.</returns>
+        internal static AndroidUsbInterfaceDescriptor? FindCdcData(AndroidUsbDeviceDescriptor device,
+                                                                   AndroidUsbInterfaceDescriptor control)
+        {
+            var dataId = control.CdcDataInterface >= 0 ? control.CdcDataInterface : control.Id + 1;
+            var data = device.FindInterfaces(dataId);
+            if (data.Count != 1)
+            {
+                return null;
+            }
+            var candidate = data[0];
+            var valid = candidate.InterfaceClass == AndroidUsbInterfaceDescriptor.ClassCdcData
+                && candidate.FindEndpoint(AndroidUsbEndpointDescriptor.TypeBulk, true) is not null
+                && candidate.FindEndpoint(AndroidUsbEndpointDescriptor.TypeBulk, false) is not null;
+            return valid ? candidate : null;
+        }
+
+        /// <summary>Returns whether one of the candidate rules accepts a device.</summary>
+        /// <param name="device">The device.</param>
+        /// <returns>True for a candidate.</returns>
+        private static bool IsCandidate(AndroidUsbDeviceDescriptor device)
+        {
+            foreach (var rule in s_rules)
+            {
+                if (rule.Matches(device))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Verifies a candidate with the strings and interfaces its descriptor holds.</summary>
+        /// <param name="device">The device.</param>
+        /// <returns>A match, an ambiguity, or unsupported when the descriptor does not prove an onii-mai controller.</returns>
+        private static AndroidUsbProfileMatch Verify(AndroidUsbDeviceDescriptor device)
+        {
+            AndroidUsbInterfaceDescriptor? touch = null;
+            AndroidUsbInterfaceDescriptor? io4 = null;
+            AndroidUsbInterfaceDescriptor? led = null;
+            AndroidUsbInterfaceDescriptor? keyboard = null;
+            var evidence = IsNamed(device.Product);
+            foreach (var candidate in device.Interfaces)
+            {
+                if (IsNamed(candidate.Name))
+                {
+                    evidence = true;
+                }
+                switch (RoleOf(candidate))
+                {
+                    case Role.Touch:
+                        if (touch is not null)
+                        {
+                            return AndroidUsbProfileMatch.Ambiguous;
+                        }
+                        touch = candidate;
+                        break;
+                    case Role.Io4:
+                        if (io4 is not null)
+                        {
+                            return AndroidUsbProfileMatch.Ambiguous;
+                        }
+                        io4 = candidate;
+                        break;
+                    case Role.Led:
+                        if (led is not null)
+                        {
+                            return AndroidUsbProfileMatch.Ambiguous;
+                        }
+                        led = candidate;
+                        break;
+                    case Role.Keyboard:
+                        if (keyboard is not null)
+                        {
+                            return AndroidUsbProfileMatch.Ambiguous;
+                        }
+                        keyboard = candidate;
+                        break;
+                }
+            }
+            // A bare SEGA IO4 identity is shared by unrelated boards: require onii-mai evidence and its touch stream.
+            if (!evidence || touch is null)
+            {
+                return AndroidUsbProfileMatch.Unsupported;
+            }
+            var touchData = FindCdcData(device, touch);
+            var ledData = led is null ? null : FindCdcData(device, led);
+            if (touchData is null || (led is not null && ledData is null))
+            {
+                return AndroidUsbProfileMatch.Unsupported;
+            }
+            if (io4 is not null && io4.FindEndpoint(AndroidUsbEndpointDescriptor.TypeInterrupt, true) is null)
+            {
+                return AndroidUsbProfileMatch.Unsupported;
+            }
+            if (device.VendorId == VendorId && device.ProductId == ProductId && !IsComposite(device))
+            {
+                return AndroidUsbProfileMatch.Unsupported;
+            }
+            return AndroidUsbProfileMatch.Of(new OniimaiAndroidUsbBinding(device, touch, touchData, io4,
+                io4 is null ? keyboard : null, led, ledData));
+        }
+
+        /// <summary>
+        /// Returns whether an IO4-mode device has the onii-mai composite layout: IF0 is the SEGA IO4 board and IF1 the
+        /// controller keyboard.
+        /// </summary>
+        /// <param name="device">The device.</param>
+        /// <returns>True when both interfaces are present once and have those roles.</returns>
+        private static bool IsComposite(AndroidUsbDeviceDescriptor device)
+        {
+            var first = device.FindInterfaces(0);
+            var second = device.FindInterfaces(1);
+            return first.Count == 1 && RoleOf(first[0]) == Role.Io4 && second.Count == 1 && RoleOf(second[0]) == Role.Keyboard;
+        }
+    }
+
+    /// <summary>The verified interfaces of one onii-mai controller and its open plan.</summary>
+    internal sealed class OniimaiAndroidUsbBinding : AndroidUsbControllerBinding
+    {
+        /// <summary>The managed slot of the touch stream.</summary>
+        internal const int TouchSlot = 0;
+        /// <summary>The managed slot of the IO4 board, which also carries the ceiling light output.</summary>
+        internal const int Io4Slot = 1;
+        /// <summary>The managed slot of the LED board.</summary>
+        internal const int LedSlot = 2;
+        /// <summary>The deadline of a terminal HID write, in milliseconds.</summary>
+        internal const int TerminalWriteDeadlineMs = 1000;
+
+        /// <summary>The Android key codes of A1 to A8 and P1 (numpad multiply), with their managed button slots.</summary>
+        private static readonly AndroidUsbKeyRoute[] s_keyRoutes =
+        {
+            new(51, 0), new(33, 1), new(32, 2), new(31, 3), new(52, 4), new(54, 5), new(29, 6), new(45, 7),
+            new(155, AndroidControllerFrame.P1ButtonIndex),
+        };
+
+        /// <summary>Creates a binding.</summary>
+        /// <param name="device">The device.</param>
+        /// <param name="touch">The touch CDC control interface.</param>
+        /// <param name="touchData">The touch CDC data interface.</param>
+        /// <param name="io4">The IO4 HID interface, or null.</param>
+        /// <param name="keyboard">The keyboard interface routed to the buttons without IO4, or null.</param>
+        /// <param name="led">The LED CDC control interface, or null.</param>
+        /// <param name="ledData">The LED CDC data interface, or null.</param>
+        internal OniimaiAndroidUsbBinding(AndroidUsbDeviceDescriptor device, AndroidUsbInterfaceDescriptor touch,
+                                          AndroidUsbInterfaceDescriptor touchData, AndroidUsbInterfaceDescriptor? io4,
+                                          AndroidUsbInterfaceDescriptor? keyboard, AndroidUsbInterfaceDescriptor? led,
+                                          AndroidUsbInterfaceDescriptor? ledData)
+            : base(OniimaiAndroidUsbProfile.ProfileId, device)
+        {
+            Touch = touch;
+            TouchData = touchData;
+            Io4 = io4;
+            Keyboard = keyboard;
+            Led = led;
+            LedData = ledData;
+        }
+
+        /// <summary>Gets the touch CDC control interface.</summary>
+        internal AndroidUsbInterfaceDescriptor Touch { get; }
+        /// <summary>Gets the touch CDC data interface.</summary>
+        internal AndroidUsbInterfaceDescriptor TouchData { get; }
+        /// <summary>Gets the IO4 HID interface, or null in keyboard mode.</summary>
+        internal AndroidUsbInterfaceDescriptor? Io4 { get; }
+        /// <summary>Gets the keyboard interface routed to the buttons, or null in IO4 mode, where IF1 stays unclaimed.</summary>
+        internal AndroidUsbInterfaceDescriptor? Keyboard { get; }
+        /// <summary>Gets the LED CDC control interface, or null.</summary>
+        internal AndroidUsbInterfaceDescriptor? Led { get; }
+        /// <summary>Gets the LED CDC data interface, or null.</summary>
+        internal AndroidUsbInterfaceDescriptor? LedData { get; }
+
+        /// <summary>
+        /// Creates the plan: the touch CDC at 9600 baud with <c>{HALT}{RSET}{STAT}</c> after the reader starts and
+        /// <c>{HALT}</c> before closing; the IO4 HID input with the 64-byte ceiling output and its blackout report; the
+        /// LED CDC at 115200 baud with the acknowledged ring blackout; and the keyboard routing in keyboard mode.
+        /// </summary>
+        /// <returns>The plan.</returns>
+        internal override AndroidUsbOpenPlan CreateOpenPlan()
+        {
+            var channels = new List<AndroidUsbChannelPlan>(3)
+            {
+                CreateCdc(TouchSlot, Touch, TouchData, OniimaiProtocol.TouchBaudRate, true),
+            };
+            var touch = channels[0];
+            touch.StartupBytes = OniimaiProtocol.TouchStartCommand.ToArray();
+            touch.ClosingBytes = OniimaiProtocol.TouchStopCommand.ToArray();
+            if (Io4 is not null)
+            {
+                var out4 = Io4.FindEndpoint(AndroidUsbEndpointDescriptor.TypeInterrupt, false);
+                var dark = new byte[OniimaiProtocol.CeilingReportLength];
+                OniimaiProtocol.EncodeCeilingReport(0, dark);
+                var blackout = new[] { new AndroidUsbTerminalStep(dark, null, TerminalWriteDeadlineMs) };
+                channels.Add(new AndroidUsbChannelPlan(Io4Slot, AndroidUsbTransferKind.Hid, Io4.Id)
+                {
+                    InEndpoint = Io4.FindEndpoint(AndroidUsbEndpointDescriptor.TypeInterrupt, true)!.Address,
+                    OutEndpoint = out4 is null ? -1 : out4.Address,
+                    HidNumbered = true,
+                    HidInputReportLength = OniimaiProtocol.Io4ReportLength,
+                    HidOutputReportId = OniimaiProtocol.CeilingReportId,
+                    HidOutputReportLength = OniimaiProtocol.CeilingReportLength,
+                    OutputPolicy = AndroidUsbOutputPolicy.LatestFrame,
+                    OutputRetryFirstMs = (int)OniimaiCeilingOutput.RetryDelayMs,
+                    OutputRetryMaxMs = (int)OniimaiCeilingOutput.RetryDelayMs,
+                    PauseSteps = blackout,
+                    CloseSteps = blackout,
+                });
+            }
+            if (Led is not null && LedData is not null)
+            {
+                var led = CreateCdc(LedSlot, Led, LedData, OniimaiProtocol.LedBaudRate, false);
+                var blackout = new List<AndroidUsbTerminalStep>();
+                foreach (var step in OniimaiProtocol.CreateTerminalBlackout(OniimaiProtocol.LedNode, OniimaiProtocol.LedBase,
+                             OniimaiAndroidUsbDriver.CabinetLightEnabled))
+                {
+                    blackout.Add(new AndroidUsbTerminalStep(step.Packet, step.ExpectedReply, (int)OniimaiLedSession.AckTimeoutMs));
+                }
+                led.OutputPolicy = AndroidUsbOutputPolicy.Acknowledged;
+                led.PauseSteps = blackout;
+                led.CloseSteps = blackout;
+                channels.Add(led);
+            }
+            return Keyboard is null
+                ? new AndroidUsbOpenPlan(ProfileId, Device.Attachment, channels, -1, Array.Empty<AndroidUsbKeyRoute>())
+                : new AndroidUsbOpenPlan(ProfileId, Device.Attachment, channels, Keyboard.Id, s_keyRoutes);
+        }
+
+        /// <summary>Creates the driver of one opened binding generation.</summary>
+        /// <returns>A new <see cref="OniimaiAndroidUsbDriver"/>.</returns>
+        internal override IAndroidUsbDriver CreateDriver()
+        {
+            return new OniimaiAndroidUsbDriver(Io4 is not null, Keyboard is not null);
+        }
+
+        /// <summary>Creates a CDC ACM channel at 8N1 with DTR and RTS asserted.</summary>
+        /// <param name="slot">The managed slot.</param>
+        /// <param name="control">The control interface.</param>
+        /// <param name="data">The data interface.</param>
+        /// <param name="baud">The baud rate.</param>
+        /// <param name="requiredInput">Whether the channel is required input.</param>
+        /// <returns>The channel.</returns>
+        private static AndroidUsbChannelPlan CreateCdc(int slot, AndroidUsbInterfaceDescriptor control,
+                                                       AndroidUsbInterfaceDescriptor data, int baud, bool requiredInput)
+        {
+            return new AndroidUsbChannelPlan(slot, AndroidUsbTransferKind.CdcAcm, control.Id)
+            {
+                DataInterfaceId = data.Id,
+                InEndpoint = data.FindEndpoint(AndroidUsbEndpointDescriptor.TypeBulk, true)!.Address,
+                OutEndpoint = data.FindEndpoint(AndroidUsbEndpointDescriptor.TypeBulk, false)!.Address,
+                IsRequiredInput = requiredInput,
+                BaudRate = baud,
+                Dtr = true,
+                Rts = true,
+            };
+        }
+    }
+
+    /// <summary>
+    /// The driver of one onii-mai binding generation. Touch frames and IO4 reports are separate sources that expire
+    /// independently after more than <see cref="AndroidUsbInputSources.StaleMs"/>; a malformed IO4 report is a channel
+    /// failure. Owned keyboard keys form a third source that never expires. After a reset that awaits neutral, input
+    /// arms once the touch stream and, when bound, the IO4 board reported with everything released. The ceiling light
+    /// follows the desired lighting; the ring lighting is exposed for the acknowledged LED worker.
+    /// </summary>
+    internal sealed class OniimaiAndroidUsbDriver : IAndroidUsbDriver, IOniimaiCeilingTransport
+    {
+        /// <summary>Whether the cabinet (FET) light is driven; the shipped profile leaves it off.</summary>
+        internal const bool CabinetLightEnabled = false;
+        /// <summary>The ring and ceiling brightness in percent.</summary>
+        internal const int Brightness = 100;
+
+        /// <summary>The touch source.</summary>
+        private const int TouchSource = 0;
+        /// <summary>The IO4 source.</summary>
+        private const int Io4Source = 1;
+        /// <summary>The owned keyboard source.</summary>
+        private const int KeySource = 2;
+
+        /// <summary>The held input of each source.</summary>
+        private readonly AndroidUsbInputSources _sources = new(3, true);
+        /// <summary>The touch stream framing.</summary>
+        private readonly OniimaiTouchStreamParser _touchParser = new();
+        /// <summary>The ceiling light output.</summary>
+        private readonly OniimaiCeilingOutput _ceiling = new();
+        /// <summary>The desired lighting: eight packed ring colors, then the cabinet light.</summary>
+        private readonly int[] _lighting = new int[OniimaiProtocol.LightingFrameLength];
+        /// <summary>Whether an IO4 board is bound.</summary>
+        private readonly bool _hasIo4;
+        /// <summary>Whether the controller keyboard supplies the buttons.</summary>
+        private readonly bool _hasKeyboard;
+        /// <summary>The current handle of the touch channel, or zero.</summary>
+        private long _touchHandle;
+        /// <summary>The current handle of the IO4 channel, or zero.</summary>
+        private long _io4Handle;
+        /// <summary>The held owned keys by managed slot.</summary>
+        private int _keys;
+        /// <summary>The output sink of the flush in progress.</summary>
+        private IAndroidUsbOutputSink? _sink;
+        /// <summary>The slot of a pending channel failure, or -1.</summary>
+        private int _failedSlot = -1;
+        /// <summary>The handle of a pending channel failure.</summary>
+        private long _failedHandle;
+        /// <summary>The cutoff of the latest batch.</summary>
+        private long _cutoffMs;
+
+        /// <summary>Creates a released driver awaiting the first reports of its required sources.</summary>
+        /// <param name="hasIo4">Whether an IO4 board is bound.</param>
+        /// <param name="hasKeyboard">Whether the controller keyboard supplies the buttons.</param>
+        internal OniimaiAndroidUsbDriver(bool hasIo4, bool hasKeyboard)
+        {
+            _hasIo4 = hasIo4;
+            _hasKeyboard = hasKeyboard;
+            _sources.Configure(TouchSource, true, true);
+            _sources.Configure(Io4Source, true, hasIo4);
+            _sources.Configure(KeySource, false, false);
+            _ceiling.Configure(true, Brightness);
+        }
+
+        /// <inheritdoc />
+        public string ProfileId => OniimaiAndroidUsbProfile.ProfileId;
+        /// <inheritdoc />
+        public bool IsTouchConnected => _touchHandle != 0 && _sources.IsLive(TouchSource, _cutoffMs);
+        /// <inheritdoc />
+        public bool IsButtonConnected => _hasKeyboard || (_io4Handle != 0 && _sources.IsLive(Io4Source, _cutoffMs));
+        /// <summary>Gets the time the desired lighting was last renewed, in milliseconds.</summary>
+        internal long LightingRenewedMs { get; private set; }
+        /// <summary>Gets the ceiling light output.</summary>
+        internal OniimaiCeilingOutput Ceiling => _ceiling;
+
+        /// <inheritdoc />
+        public void Reset(AndroidControllerInputState input, bool awaitNeutral)
+        {
+            _touchParser.Reset();
+            _keys = 0;
+            _sources.Reset(input, awaitNeutral);
+        }
+
+        /// <inheritdoc />
+        public void BeginBatch(AndroidControllerInputState input, long cutoffMs)
+        {
+            _sources.Begin(input);
+        }
+
+        /// <inheritdoc />
+        public void Consume(AndroidControllerInputState input, in AndroidUsbBatchRecord record)
+        {
+            if (record.Kind == AndroidUsbRecordKind.KeyEvent)
+            {
+                ConsumeKey(input, record);
+                return;
+            }
+            switch (record.Slot)
+            {
+                case OniimaiAndroidUsbBinding.TouchSlot:
+                    ConsumeTouch(input, record);
+                    break;
+                case OniimaiAndroidUsbBinding.Io4Slot:
+                    if (_hasIo4)
+                    {
+                        ConsumeIo4(input, record);
+                    }
+                    break;
+            }
+        }
+
+        /// <inheritdoc />
+        public void EndBatch(AndroidControllerInputState input, long cutoffMs)
+        {
+            _cutoffMs = cutoffMs;
+            _sources.End(input, cutoffMs);
+        }
+
+        /// <inheritdoc />
+        public bool TryTakeChannelFailure(out int slot, out long handle)
+        {
+            slot = _failedSlot;
+            handle = _failedHandle;
+            if (_failedSlot < 0)
+            {
+                return false;
+            }
+            _failedSlot = -1;
+            _failedHandle = 0;
+            return true;
+        }
+
+        /// <inheritdoc />
+        public void SetLighting(ReadOnlySpan<Color> ringColors, byte cabinetBrightness, long nowMs)
+        {
+            if (ringColors.Length < OniimaiProtocol.RingLampCount)
+            {
+                throw new ArgumentException("Eight ring colors are required.", nameof(ringColors));
+            }
+            for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+            {
+                Color32 color = ringColors[i];
+                _lighting[i] = (color.r << 16) | (color.g << 8) | color.b;
+            }
+            _lighting[OniimaiProtocol.RingLampCount] = cabinetBrightness * 0x010101;
+            LightingRenewedMs = nowMs;
+            _ceiling.SubmitFrame(_lighting, nowMs);
+        }
+
+        /// <summary>Copies the desired lighting for the acknowledged LED worker.</summary>
+        /// <param name="frame">Receives eight packed ring colors, then the cabinet light.</param>
+        /// <exception cref="ArgumentException"><paramref name="frame"/> is shorter than nine entries.</exception>
+        internal void CopyLighting(Span<int> frame)
+        {
+            if (frame.Length < _lighting.Length)
+            {
+                throw new ArgumentException("A lighting frame holds nine colors.", nameof(frame));
+            }
+            _lighting.AsSpan().CopyTo(frame);
+        }
+
+        /// <inheritdoc />
+        public void FlushOutput(long nowMs, IAndroidUsbOutputSink sink)
+        {
+            if (!_hasIo4)
+            {
+                return;
+            }
+            _sink = sink ?? throw new ArgumentNullException(nameof(sink));
+            try
+            {
+                _ceiling.Update(_io4Handle, nowMs, this);
+            }
+            finally
+            {
+                _sink = null;
+            }
+        }
+
+        /// <inheritdoc />
+        public AndroidUsbDriverDiagnostics GetDiagnostics(long nowMs)
+        {
+            return new AndroidUsbDriverDiagnostics(_sources.PeekTouch(nowMs), _sources.PeekButtons(nowMs),
+                _sources.PeekGated(nowMs), _touchHandle != 0 && _sources.IsLive(TouchSource, nowMs),
+                _hasKeyboard || (_io4Handle != 0 && _sources.IsLive(Io4Source, nowMs)));
+        }
+
+        /// <summary>Forwards one ceiling report to the sink of the flush in progress.</summary>
+        /// <param name="handle">The IO4 handle incarnation.</param>
+        /// <param name="report">The report.</param>
+        /// <returns>True when Java accepted the report.</returns>
+        bool IOniimaiCeilingTransport.Write(long handle, ReadOnlySpan<byte> report)
+        {
+            return _sink is not null && _sink.Submit(OniimaiAndroidUsbBinding.Io4Slot, handle, report);
+        }
+
+        /// <summary>Consumes one record of the touch channel.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="record">The record.</param>
+        private void ConsumeTouch(AndroidControllerInputState input, in AndroidUsbBatchRecord record)
+        {
+            if (!Lifecycle(input, record, TouchSource, ref _touchHandle))
+            {
+                return;
+            }
+            switch (record.Kind)
+            {
+                case AndroidUsbRecordKind.Gap:
+                    // A partial frame across the lost bytes must not commit.
+                    _touchParser.Reset();
+                    _sources.MarkGap(TouchSource);
+                    break;
+                case AndroidUsbRecordKind.StreamData:
+                    var chunk = record.Payload;
+                    while (_touchParser.TryRead(ref chunk, out var sensors))
+                    {
+                        _sources.Report(input, TouchSource, sensors, 0, record.CaptureMs);
+                    }
+                    break;
+            }
+        }
+
+        /// <summary>Consumes one record of the IO4 channel.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="record">The record.</param>
+        private void ConsumeIo4(AndroidControllerInputState input, in AndroidUsbBatchRecord record)
+        {
+            if (!Lifecycle(input, record, Io4Source, ref _io4Handle))
+            {
+                return;
+            }
+            switch (record.Kind)
+            {
+                case AndroidUsbRecordKind.Gap:
+                    _sources.MarkGap(Io4Source);
+                    break;
+                case AndroidUsbRecordKind.HidReport:
+                    if (!OniimaiProtocol.TryDecodeIo4(record.Payload, 0, out var mask))
+                    {
+                        // A malformed IO4 report is an input failure: release the buttons and recover the channel.
+                        _sources.Release(input, Io4Source);
+                        _failedSlot = OniimaiAndroidUsbBinding.Io4Slot;
+                        _failedHandle = record.Handle;
+                        return;
+                    }
+                    var buttons = mask & ((1 << OniimaiProtocol.Io4RingButtonCount) - 1);
+                    if ((mask & (1 << OniimaiProtocol.Io4P1Bit)) != 0)
+                    {
+                        buttons |= 1 << AndroidControllerFrame.P1ButtonIndex;
+                    }
+                    _sources.Report(input, Io4Source, 0, buttons, record.CaptureMs);
+                    break;
+            }
+        }
+
+        /// <summary>Consumes one owned key event: the managed button slot, then 1 for down or 0 for up.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="record">The record.</param>
+        private void ConsumeKey(AndroidControllerInputState input, in AndroidUsbBatchRecord record)
+        {
+            var payload = record.Payload;
+            if (!_hasKeyboard || payload.Length < 2 || payload[0] >= AndroidControllerFrame.ButtonStateCount)
+            {
+                return;
+            }
+            var bit = 1 << payload[0];
+            _keys = payload[1] != 0 ? _keys | bit : _keys & ~bit;
+            _sources.Report(input, KeySource, 0, _keys, record.CaptureMs);
+        }
+
+        /// <summary>Applies the open, close and failure records of a channel and filters retired handles.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="record">The record.</param>
+        /// <param name="source">The source of the channel.</param>
+        /// <param name="handle">The current handle of the channel.</param>
+        /// <returns>True when the record is a data or gap record of the current handle.</returns>
+        private bool Lifecycle(AndroidControllerInputState input, in AndroidUsbBatchRecord record, int source, ref long handle)
+        {
+            switch (record.Kind)
+            {
+                case AndroidUsbRecordKind.Opened:
+                    handle = record.Handle;
+                    if (source == TouchSource)
+                    {
+                        _touchParser.Reset();
+                    }
+                    _sources.Release(input, source);
+                    return false;
+                case AndroidUsbRecordKind.Closed:
+                case AndroidUsbRecordKind.Failed:
+                    if (record.Handle == handle)
+                    {
+                        handle = 0;
+                        _sources.Release(input, source);
+                    }
+                    return false;
+                default:
+                    return handle != 0 && record.Handle == handle;
+            }
+        }
+    }
+}
