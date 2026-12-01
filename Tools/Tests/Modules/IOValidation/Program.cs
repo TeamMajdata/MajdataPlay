@@ -34,6 +34,8 @@ internal static partial class Program
         VerifySupplementalDeviceFactory();
         VerifyAndroidUsbController();
         VerifyAndroidUsbOverflowResync();
+        VerifyAndroidUsbOniimaiSession();
+        VerifyAndroidUsbSnapshotInterop();
         VerifyOniimaiProtocol();
         VerifyAndroidUsbProfiles();
         VerifyAudioSampleRingBuffer();

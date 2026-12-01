@@ -105,6 +105,81 @@ namespace MajdataPlay.IO
         AndroidUsbDriverDiagnostics GetDiagnostics(long nowMs);
     }
 
+    /// <summary>
+    /// The command channel of one acknowledged output channel, implemented over <c>submitUsb</c> and
+    /// <c>failUsbChannel</c> for the managed output worker. Handles are the incarnations Java announces.
+    /// </summary>
+    internal interface IAndroidUsbCommandChannel
+    {
+        /// <summary>Claims the handle Java announced last, or asks Java to open a new one.</summary>
+        /// <returns>The handle, or zero when none could be opened.</returns>
+        long Open();
+
+        /// <summary>Writes one command.</summary>
+        /// <param name="handle">The claimed handle.</param>
+        /// <param name="payload">The encoded command.</param>
+        /// <returns>True when Java accepted the command; its write result arrives as a record.</returns>
+        bool Write(long handle, ReadOnlySpan<byte> payload);
+
+        /// <summary>Retires a handle without terminal steps; its later records are ignored.</summary>
+        /// <param name="handle">The handle.</param>
+        void Close(long handle);
+    }
+
+    /// <summary>
+    /// A managed session that owns one acknowledged output channel on the background output worker, such as a lighting
+    /// board that acknowledges every command. Only the worker thread calls its members, except the thread-safe
+    /// <see cref="IsReady"/> and <see cref="IsFailed"/> snapshots.
+    /// </summary>
+    internal interface IAndroidUsbAcknowledgedSession
+    {
+        /// <summary>Gets whether the session delivers output now; safe from any thread.</summary>
+        bool IsReady { get; }
+        /// <summary>Gets whether the latest connection failed and a reconnection is pending; safe from any thread.</summary>
+        bool IsFailed { get; }
+        /// <summary>Gets the time at which <see cref="Update"/> has work to do.</summary>
+        long NextDueMs { get; }
+
+        /// <summary>Starts the session on the handle Java announced when the channel opened.</summary>
+        /// <param name="nowMs">The worker's monotonic time in milliseconds.</param>
+        void Start(long nowMs);
+
+        /// <summary>Renews the desired output from its driver and runs the work that is due.</summary>
+        /// <param name="nowMs">The worker's monotonic time in milliseconds.</param>
+        void Update(long nowMs);
+
+        /// <summary>Feeds reply bytes read from a handle.</summary>
+        /// <param name="handle">The handle the bytes were read from.</param>
+        /// <param name="bytes">The bytes.</param>
+        /// <param name="nowMs">The worker's monotonic time in milliseconds.</param>
+        void Received(long handle, ReadOnlySpan<byte> bytes, long nowMs);
+
+        /// <summary>Reports that a handle failed: a write failed, replies were lost, or its reader ended.</summary>
+        /// <param name="handle">The handle.</param>
+        /// <param name="nowMs">The worker's monotonic time in milliseconds.</param>
+        void Failed(long handle, long nowMs);
+
+        /// <summary>Reports that Java closed a handle without a failure, such as for a pause.</summary>
+        /// <param name="handle">The handle.</param>
+        /// <param name="nowMs">The worker's monotonic time in milliseconds.</param>
+        void Closed(long handle, long nowMs);
+
+        /// <summary>Reports that Java opened a new handle, such as after a pause; the session may claim it at once.</summary>
+        /// <param name="handle">The handle.</param>
+        /// <param name="nowMs">The worker's monotonic time in milliseconds.</param>
+        void Opened(long handle, long nowMs);
+    }
+
+    /// <summary>Implemented by drivers whose bindings plan acknowledged output channels.</summary>
+    internal interface IAndroidUsbAcknowledgedOutputs
+    {
+        /// <summary>Creates the managed session of an acknowledged output channel.</summary>
+        /// <param name="slot">The managed channel slot.</param>
+        /// <param name="channel">The command channel.</param>
+        /// <returns>The session, or null when the driver does not own that slot.</returns>
+        IAndroidUsbAcknowledgedSession? CreateAcknowledgedSession(int slot, IAndroidUsbCommandChannel channel);
+    }
+
     /// <summary>Applies one drained batch to the driver of its binding generation.</summary>
     internal static class AndroidUsbBatchDispatcher
     {

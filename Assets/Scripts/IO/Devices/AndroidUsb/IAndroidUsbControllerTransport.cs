@@ -1,57 +1,88 @@
 #nullable enable
 namespace MajdataPlay.IO
 {
+    /// <summary>The kinds of <c>submitUsb</c> operations.</summary>
+    internal enum AndroidUsbSubmitKind
+    {
+        /// <summary>Writes the payload to the channel's output.</summary>
+        Write = 1,
+        /// <summary>Opens a new handle of an optional output channel; its opened record announces the handle.</summary>
+        Open = 2,
+    }
+
     /// <summary>
-    /// The Java side of the Android USB controller session, as seen by <see cref="AndroidUsbControllerDevice"/>.
-    /// The player implementation calls the generated wrapper of <c>AndroidControllerBridge</c>; tests supply a fake.
-    /// Every member is called on the Unity main thread.
+    /// The generic Java USB byte transport of <c>AndroidControllerBridge</c>, as seen by
+    /// <see cref="AndroidUsbControllerDevice"/>. The player implementation calls the generated wrapper; tests supply a
+    /// fake. Java knows no controller: it enumerates the candidates Unity's rules accept, publishes descriptor
+    /// snapshots, executes the plans Unity selects, and moves bytes. Members are called on the Unity main thread
+    /// unless their documentation names the managed output worker.
     /// </summary>
     internal interface IAndroidUsbControllerTransport
     {
-        /// <summary>Starts or stops the Java controller session, its USB receiver and the USB attach shortcut.</summary>
+        /// <summary>Starts or stops the Java session, its USB receiver and the USB attach shortcut.</summary>
         /// <param name="enabled">Whether the session runs.</param>
-        void SetEnabled(bool enabled);
+        /// <param name="candidateRulesJson">The candidate rules of every registered profile, installed before the session starts; null keeps the installed rules.</param>
+        void SetEnabled(bool enabled, string? candidateRulesJson);
 
-        /// <summary>Reads and consumes one input frame of a profile decoded in Java.</summary>
-        /// <returns>The frame described by <see cref="AndroidController.AndroidControllerFrame"/>, or null.</returns>
-        long[]? PollInput();
+        /// <summary>Drains everything queued since the previous call without blocking.</summary>
+        /// <returns>The batch in the <see cref="AndroidUsbBatchCodec"/> format, an empty array while the feature is off, or null.</returns>
+        sbyte[]? PollUsb();
 
-        /// <summary>Reads and consumes the raw HID input reports received since the previous call.</summary>
-        /// <returns>
-        /// The batch: a header of one flags byte and the big-endian connection generation, then records of one length
-        /// byte and that many report bytes (see <see cref="AndroidUsbControllerDevice.HidHeaderLength"/>); or null.
-        /// </returns>
-        sbyte[]? PollHidReports();
+        /// <summary>Returns the descriptor snapshot of a catalogue revision.</summary>
+        /// <param name="revision">The revision of a batch header.</param>
+        /// <returns>The snapshot JSON, or null once the revision is superseded.</returns>
+        string? UsbDescriptors(long revision);
 
-        /// <summary>Publishes the held state decoded from the raw HID reports for the dashboard diagnostics.</summary>
-        /// <param name="buttons">The held buttons: bits 0 to 7 are A1 to A8 and bit 8 is P1.</param>
-        /// <param name="touch">The held physical touch sensors, bits 0 to 33.</param>
-        void ReportDecodedInput(long buttons, long touch);
+        /// <summary>Returns Unity's selection for a catalogue revision.</summary>
+        /// <param name="revision">The revision selected from.</param>
+        /// <param name="attachment">The attachment token of the selected device, or zero.</param>
+        /// <param name="action">The <see cref="AndroidUsbSelectionAction"/>.</param>
+        /// <param name="planJson">The open plan of an <see cref="AndroidUsbSelectionAction.Open"/>, otherwise the status JSON.</param>
+        /// <returns>True when Java accepted it for the current revision.</returns>
+        bool SelectUsb(long revision, long attachment, int action, string planJson);
 
-        /// <summary>Sends one encoded HID output report.</summary>
-        /// <param name="report">The report; byte 0 is the report-ID slot.</param>
-        /// <returns>True when the report was queued for the bound controller.</returns>
-        bool SubmitHidOutput(sbyte[] report);
+        /// <summary>Submits one output operation; never blocks on a device. Also called by the managed output worker.</summary>
+        /// <param name="binding">The binding generation the payload was encoded for.</param>
+        /// <param name="handle">The handle of the channel.</param>
+        /// <param name="operation">The operation number reported with the result.</param>
+        /// <param name="kind">The <see cref="AndroidUsbSubmitKind"/>.</param>
+        /// <param name="payload">The payload, an empty array for <see cref="AndroidUsbSubmitKind.Open"/>.</param>
+        /// <returns>True when accepted.</returns>
+        bool SubmitUsb(long binding, long handle, long operation, int kind, sbyte[] payload);
 
-        /// <summary>Submits one lighting frame of a profile whose lighting protocol runs in Java.</summary>
-        /// <param name="rgb">Eight packed <c>0xRRGGBB</c> ring colors followed by the cabinet light.</param>
-        /// <returns>True when an open lighting channel of the bound controller accepted the frame.</returns>
-        bool SubmitLights(int[] rgb);
+        /// <summary>Waits for the I/O records of an acknowledged channel. Called by the managed output worker only.</summary>
+        /// <param name="binding">The binding generation.</param>
+        /// <param name="handle">Any handle of the channel.</param>
+        /// <param name="timeoutMs">The longest wait in milliseconds; zero does not wait.</param>
+        /// <returns>The records in the <see cref="AndroidUsbBatchCodec"/> format, or null when the binding or channel is gone.</returns>
+        sbyte[]? WaitUsbIo(long binding, long handle, int timeoutMs);
 
-        /// <summary>Returns the controller status code.</summary>
-        /// <returns>The status of the bound or awaited controller.</returns>
-        int ControllerStatus();
+        /// <summary>Fails a channel handle Unity found broken. Also called by the managed output worker.</summary>
+        /// <param name="binding">The binding generation.</param>
+        /// <param name="handle">The handle.</param>
+        /// <returns>True when the handle was current.</returns>
+        bool FailUsbChannel(long binding, long handle);
 
-        /// <summary>Returns the identifier of the bound controller profile.</summary>
-        /// <returns>The identifier, such as <c>oniimai</c> or <c>maimoller</c>, or an empty string.</returns>
-        string ControllerProfile();
-
-        /// <summary>Returns whether the lighting channel of the bound controller is open and has not failed.</summary>
-        /// <returns>True while lights can be delivered.</returns>
-        bool LightsConnected();
+        /// <summary>Publishes the normalized diagnostics of the live external dashboard.</summary>
+        /// <param name="dashboard">The dashboard token of the batch.</param>
+        /// <param name="binding">The binding generation.</param>
+        /// <param name="touch34">The held physical touch sensors, bits 0 to 33.</param>
+        /// <param name="buttons12">The held buttons by managed slot, bits 0 to 11.</param>
+        /// <param name="flags">1 touch live, 2 buttons live, 4 input gated, 8 lights connected.</param>
+        /// <param name="status">The controller status code.</param>
+        /// <param name="touchUntilMs">The Java uptime until which the touch state is valid.</param>
+        /// <param name="buttonsUntilMs">The Java uptime until which the button state is valid.</param>
+        void PublishDiagnostics(long dashboard, long binding, long touch34, int buttons12, int flags, int status,
+                                long touchUntilMs, long buttonsUntilMs);
 
         /// <summary>Tells Java whether a Unity text field has focus, so controller keyboard keys keep reaching it.</summary>
         /// <param name="focused">Whether a text field has focus.</param>
         void SetTextInputFocused(bool focused);
+
+        /// <summary>Attaches the calling managed output worker thread to the JVM before its first call.</summary>
+        void AttachWorkerThread();
+
+        /// <summary>Detaches the calling managed output worker thread from the JVM after its last call.</summary>
+        void DetachWorkerThread();
     }
 }

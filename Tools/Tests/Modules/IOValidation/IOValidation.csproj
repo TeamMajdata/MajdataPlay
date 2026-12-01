@@ -50,6 +50,7 @@
     <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbBatchCodec.cs" Link="Production/AndroidUsbBatchCodec.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/IAndroidUsbDriver.cs" Link="Production/IAndroidUsbDriver.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbInputSources.cs" Link="Production/AndroidUsbInputSources.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbAcknowledgedWorker.cs" Link="Production/AndroidUsbAcknowledgedWorker.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/General/OniimaiProtocol.cs" Link="Production/OniimaiProtocol.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/General/OniimaiLedSession.cs" Link="Production/OniimaiLedSession.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/General/OniimaiAndroidUsbProfile.cs" Link="Production/OniimaiAndroidUsbProfile.cs" />

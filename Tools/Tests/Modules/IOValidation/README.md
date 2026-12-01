@@ -69,6 +69,21 @@ input merging, expiry, gaps, stale handles, `RESET` versus `AWAIT_NEUTRAL`, cent
 clicks and latest-frame output. `Assets/Tests/EditMode/Game/IO/OniimaiProtocolTests.cs`
 holds the same cases as NUnit EditMode tests.
 
+The Android USB controller checks (`AndroidUsbControllerChecks.cs`) drive the production
+`AndroidUsbControllerDevice` against `FakeJavaUsb`, a simulation of the generic Java
+transport that writes batches in the production format: no JNI before the first update,
+the candidate rules installed with the session, one `pollUsb()` per frame for the three
+views, selection and the open plan per catalogue revision, permission and unsupported
+statuses, Maimoller input and Dao output, gaps, closed ingress and focus return, a bare
+rebind versus a physical reattachment, stale handles, rejected output retried after its
+delay, lamp failures that keep input, the onii-mai touch stream, IO4 and keyboard mode,
+the managed acknowledged LED worker (handshake, frames, a silent board, reopening, and a
+pause and resume) pumped on a simulated clock, a malformed IO4 report failing its channel,
+the dashboard diagnostics (live token only, every sensor, P1 at slot 9, replay and
+renewal), live installation in `GameDeviceManager`, and the JSON documents both languages
+exchange. `Assets/Tests/EditMode/Game/IO/AndroidUsbControllerTests.cs` holds the
+corresponding NUnit EditMode tests with `FakeJavaUsbTransport.cs`.
+
 Expected result: `IO_VALIDATION_PASSED` with an assertion count. Physical device
 discovery, native USB/HID/serial driver cancellation, mobile keyboard/gamepad
 readers, screen-to-sensor geometry, and Unity lifecycle still require integration

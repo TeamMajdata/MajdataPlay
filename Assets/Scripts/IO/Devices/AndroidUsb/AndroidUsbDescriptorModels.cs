@@ -272,7 +272,7 @@ namespace MajdataPlay.IO
 
     /// <summary>
     /// One immutable catalogue of attached candidate devices published by Java under a revision. The JSON form is
-    /// <c>{"revision":r,"devices":[{"attachment":a,"path":p,"vendorId":v,"productId":i,"manufacturer":s|null,
+    /// <c>{"revision":r,"pendingPermission":a,"devices":[{"attachment":a,"path":p,"vendorId":v,"productId":i,"manufacturer":s|null,
     /// "product":s|null,"permitted":b,"denied":b,"interfaces":[{"id":n,"alternate":n,"class":n,"subclass":n,
     /// "protocol":n,"name":s|null,"cdcData":n,"hid":null|{"numbered":b,"input":[{"id":n,"size":n}],
     /// "output":[{"id":n,"size":n}]},"endpoints":[{"address":n,"type":n,"maxPacket":n}]}]}]}</c>; an endpoint's
@@ -283,14 +283,19 @@ namespace MajdataPlay.IO
         /// <summary>Creates a snapshot.</summary>
         /// <param name="revision">The catalogue revision.</param>
         /// <param name="devices">The attached candidate devices.</param>
-        internal AndroidUsbDescriptorSnapshot(long revision, IEnumerable<AndroidUsbDeviceDescriptor> devices)
+        /// <param name="pendingPermission">The attachment token of the outstanding permission request, or zero.</param>
+        internal AndroidUsbDescriptorSnapshot(long revision, IEnumerable<AndroidUsbDeviceDescriptor> devices,
+                                              long pendingPermission = 0)
         {
             Revision = revision;
             Devices = new List<AndroidUsbDeviceDescriptor>(devices);
+            PendingPermission = pendingPermission;
         }
 
         /// <summary>Gets the catalogue revision.</summary>
         internal long Revision { get; }
+        /// <summary>Gets the attachment token of the outstanding permission request, or zero; one request is asked at a time.</summary>
+        internal long PendingPermission { get; }
         /// <summary>Gets the attached candidate devices.</summary>
         internal IReadOnlyList<AndroidUsbDeviceDescriptor> Devices { get; }
 
@@ -306,7 +311,8 @@ namespace MajdataPlay.IO
             {
                 devices.Add(ParseDevice(device));
             }
-            return new AndroidUsbDescriptorSnapshot(AndroidUsbJson.Integer(root, "revision"), devices);
+            return new AndroidUsbDescriptorSnapshot(AndroidUsbJson.Integer(root, "revision"), devices,
+                AndroidUsbJson.Integer(root, "pendingPermission", 0));
         }
 
         /// <summary>Parses a snapshot, reporting malformed JSON as a failure instead of an exception.</summary>

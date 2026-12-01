@@ -341,6 +341,42 @@ namespace MajdataPlay.IO
             Fail(nowMs, "LED read failed");
         }
 
+        /// <summary>
+        /// Reports that the transport closed a handle without a failure, such as for a pause after it blacked the board
+        /// out itself: the handle is retired without counting a failure, and reopening is scheduled after
+        /// <see cref="BackgroundRetryMs"/> unless <see cref="Reconnect"/> brings it forward.
+        /// </summary>
+        /// <param name="handle">The incarnation of the closed handle.</param>
+        /// <param name="nowMs">The current monotonic time in milliseconds.</param>
+        internal void Suspend(long handle, long nowMs)
+        {
+            if (handle == 0 || handle != _handle)
+            {
+                return;
+            }
+            Retire();
+            _hasLast = false;
+            _lastCabinet = false;
+            if (!_running || _destroyed || _stopRequested)
+            {
+                _stopRequested = false;
+                _phase = Phase.Idle;
+                return;
+            }
+            _phase = Phase.Retrying;
+            _nextAt = nowMs + BackgroundRetryMs;
+        }
+
+        /// <summary>Reopens at once when a reopening is scheduled, because the transport announced a new handle.</summary>
+        /// <param name="nowMs">The current monotonic time in milliseconds.</param>
+        internal void Reconnect(long nowMs)
+        {
+            if (_running && !_destroyed && _phase == Phase.Retrying)
+            {
+                _nextAt = nowMs;
+            }
+        }
+
         /// <summary>Runs the work due at a time: an expired reply deadline, a reopening attempt or a render.</summary>
         /// <param name="nowMs">The current monotonic time in milliseconds.</param>
         internal void Update(long nowMs)

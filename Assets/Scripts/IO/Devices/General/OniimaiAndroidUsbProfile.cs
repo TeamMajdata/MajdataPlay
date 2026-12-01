@@ -414,9 +414,10 @@ namespace MajdataPlay.IO
     /// independently after more than <see cref="AndroidUsbInputSources.StaleMs"/>; a malformed IO4 report is a channel
     /// failure. Owned keyboard keys form a third source that never expires. After a reset that awaits neutral, input
     /// arms once the touch stream and, when bound, the IO4 board reported with everything released. The ceiling light
-    /// follows the desired lighting; the ring lighting is exposed for the acknowledged LED worker.
+    /// follows the desired lighting; the ring lighting is delivered by the acknowledged LED session that
+    /// <see cref="CreateAcknowledgedSession"/> creates for the managed output worker.
     /// </summary>
-    internal sealed class OniimaiAndroidUsbDriver : IAndroidUsbDriver, IOniimaiCeilingTransport
+    internal sealed class OniimaiAndroidUsbDriver : IAndroidUsbDriver, IOniimaiCeilingTransport, IAndroidUsbAcknowledgedOutputs
     {
         /// <summary>Whether the cabinet (FET) light is driven; the shipped profile leaves it off.</summary>
         internal const bool CabinetLightEnabled = false;
@@ -436,8 +437,10 @@ namespace MajdataPlay.IO
         private readonly OniimaiTouchStreamParser _touchParser = new();
         /// <summary>The ceiling light output.</summary>
         private readonly OniimaiCeilingOutput _ceiling = new();
-        /// <summary>The desired lighting: eight packed ring colors, then the cabinet light.</summary>
+        /// <summary>The desired lighting: eight packed ring colors, then the cabinet light; guarded by <see cref="_lightingLock"/>.</summary>
         private readonly int[] _lighting = new int[OniimaiProtocol.LightingFrameLength];
+        /// <summary>Guards the desired lighting, which the managed LED worker copies from its own thread.</summary>
+        private readonly object _lightingLock = new();
         /// <summary>Whether an IO4 board is bound.</summary>
         private readonly bool _hasIo4;
         /// <summary>Whether the controller keyboard supplies the buttons.</summary>
@@ -456,6 +459,8 @@ namespace MajdataPlay.IO
         private long _failedHandle;
         /// <summary>The cutoff of the latest batch.</summary>
         private long _cutoffMs;
+        /// <summary>The number of lighting renewals; guarded by <see cref="_lightingLock"/>.</summary>
+        private long _lightingVersion;
 
         /// <summary>Creates a released driver awaiting the first reports of its required sources.</summary>
         /// <param name="hasIo4">Whether an IO4 board is bound.</param>
@@ -545,12 +550,16 @@ namespace MajdataPlay.IO
             {
                 throw new ArgumentException("Eight ring colors are required.", nameof(ringColors));
             }
-            for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+            lock (_lightingLock)
             {
-                Color32 color = ringColors[i];
-                _lighting[i] = (color.r << 16) | (color.g << 8) | color.b;
+                for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+                {
+                    Color32 color = ringColors[i];
+                    _lighting[i] = (color.r << 16) | (color.g << 8) | color.b;
+                }
+                _lighting[OniimaiProtocol.RingLampCount] = cabinetBrightness * 0x010101;
+                _lightingVersion++;
             }
-            _lighting[OniimaiProtocol.RingLampCount] = cabinetBrightness * 0x010101;
             LightingRenewedMs = nowMs;
             _ceiling.SubmitFrame(_lighting, nowMs);
         }
@@ -564,7 +573,42 @@ namespace MajdataPlay.IO
             {
                 throw new ArgumentException("A lighting frame holds nine colors.", nameof(frame));
             }
-            _lighting.AsSpan().CopyTo(frame);
+            lock (_lightingLock)
+            {
+                _lighting.AsSpan().CopyTo(frame);
+            }
+        }
+
+        /// <summary>Copies the desired lighting when it was renewed since a version; safe from the LED worker thread.</summary>
+        /// <param name="frame">Receives eight packed ring colors, then the cabinet light.</param>
+        /// <param name="version">The version the caller holds; updated when a newer frame is copied.</param>
+        /// <returns>True when a renewed frame was copied.</returns>
+        /// <exception cref="ArgumentException"><paramref name="frame"/> is shorter than nine entries.</exception>
+        internal bool TryCopyRenewedLighting(Span<int> frame, ref long version)
+        {
+            if (frame.Length < _lighting.Length)
+            {
+                throw new ArgumentException("A lighting frame holds nine colors.", nameof(frame));
+            }
+            lock (_lightingLock)
+            {
+                if (_lightingVersion == version)
+                {
+                    return false;
+                }
+                _lighting.AsSpan().CopyTo(frame);
+                version = _lightingVersion;
+                return true;
+            }
+        }
+
+        /// <summary>Creates the acknowledged LED session of the LED board slot.</summary>
+        /// <param name="slot">The managed channel slot.</param>
+        /// <param name="channel">The command channel.</param>
+        /// <returns>The LED session for <see cref="OniimaiAndroidUsbBinding.LedSlot"/>, otherwise null.</returns>
+        public IAndroidUsbAcknowledgedSession? CreateAcknowledgedSession(int slot, IAndroidUsbCommandChannel channel)
+        {
+            return slot == OniimaiAndroidUsbBinding.LedSlot ? new OniimaiAndroidUsbLedChannel(this, channel) : null;
         }
 
         /// <inheritdoc />
@@ -705,6 +749,127 @@ namespace MajdataPlay.IO
                 default:
                     return handle != 0 && record.Handle == handle;
             }
+        }
+    }
+
+    /// <summary>
+    /// The acknowledged LED board session of one onii-mai binding on the managed output worker: it adapts
+    /// <see cref="OniimaiLedSession"/> to the command channel Java provides, renews the session's desired frame
+    /// whenever the game renewed the driver's lighting, and publishes thread-safe readiness snapshots. Java blacks the
+    /// board out with the prearmed terminal steps on pause, close, detach and destroy, so this session never needs a
+    /// stop of its own.
+    /// </summary>
+    internal sealed class OniimaiAndroidUsbLedChannel : IAndroidUsbAcknowledgedSession, IOniimaiLedTransport
+    {
+        /// <summary>The driver whose desired lighting is shown.</summary>
+        private readonly OniimaiAndroidUsbDriver _driver;
+        /// <summary>The command channel.</summary>
+        private readonly IAndroidUsbCommandChannel _channel;
+        /// <summary>The LED board state machine.</summary>
+        private readonly OniimaiLedSession _session;
+        /// <summary>The reusable copy of the desired lighting.</summary>
+        private readonly int[] _frame = new int[OniimaiProtocol.LightingFrameLength];
+        /// <summary>The lighting version last submitted to the session.</summary>
+        private long _version;
+        /// <summary>The readiness snapshot.</summary>
+        private volatile bool _ready;
+        /// <summary>The failure snapshot.</summary>
+        private volatile bool _failed;
+
+        /// <summary>Creates the session of one LED channel.</summary>
+        /// <param name="driver">The driver whose desired lighting is shown.</param>
+        /// <param name="channel">The command channel.</param>
+        /// <exception cref="ArgumentNullException">An argument is null.</exception>
+        internal OniimaiAndroidUsbLedChannel(OniimaiAndroidUsbDriver driver, IAndroidUsbCommandChannel channel)
+        {
+            _driver = driver ?? throw new ArgumentNullException(nameof(driver));
+            _channel = channel ?? throw new ArgumentNullException(nameof(channel));
+            _session = new OniimaiLedSession(this);
+            _session.Configure(OniimaiAndroidUsbDriver.Brightness, 0, false, OniimaiAndroidUsbDriver.CabinetLightEnabled);
+        }
+
+        /// <inheritdoc />
+        public bool IsReady => _ready;
+        /// <inheritdoc />
+        public bool IsFailed => _failed;
+        /// <inheritdoc />
+        public long NextDueMs => _session.NextDueMs;
+        /// <summary>Gets the LED board state machine, for tests.</summary>
+        internal OniimaiLedSession Session => _session;
+
+        /// <inheritdoc />
+        public void Start(long nowMs)
+        {
+            _session.Start(nowMs);
+            Publish();
+        }
+
+        /// <inheritdoc />
+        public void Update(long nowMs)
+        {
+            if (_driver.TryCopyRenewedLighting(_frame, ref _version))
+            {
+                _session.SubmitFrame(_frame, nowMs);
+            }
+            _session.Update(nowMs);
+            Publish();
+        }
+
+        /// <inheritdoc />
+        public void Received(long handle, ReadOnlySpan<byte> bytes, long nowMs)
+        {
+            _session.Receive(handle, bytes, nowMs);
+            Publish();
+        }
+
+        /// <inheritdoc />
+        public void Failed(long handle, long nowMs)
+        {
+            _session.ReadFailed(handle, nowMs);
+            Publish();
+        }
+
+        /// <inheritdoc />
+        public void Closed(long handle, long nowMs)
+        {
+            _session.Suspend(handle, nowMs);
+            Publish();
+        }
+
+        /// <inheritdoc />
+        public void Opened(long handle, long nowMs)
+        {
+            _session.Reconnect(nowMs);
+        }
+
+        /// <summary>Claims the announced handle or asks Java for a new one.</summary>
+        /// <returns>The handle, or zero.</returns>
+        long IOniimaiLedTransport.Open()
+        {
+            return _channel.Open();
+        }
+
+        /// <summary>Submits one encoded command.</summary>
+        /// <param name="handle">The handle.</param>
+        /// <param name="packet">The command.</param>
+        /// <returns>True when Java accepted it.</returns>
+        bool IOniimaiLedTransport.Write(long handle, ReadOnlySpan<byte> packet)
+        {
+            return _channel.Write(handle, packet);
+        }
+
+        /// <summary>Retires a handle without terminal steps.</summary>
+        /// <param name="handle">The handle.</param>
+        void IOniimaiLedTransport.Close(long handle)
+        {
+            _channel.Close(handle);
+        }
+
+        /// <summary>Publishes the readiness snapshots.</summary>
+        private void Publish()
+        {
+            _ready = _session.IsReady;
+            _failed = _session.IsFailed;
         }
     }
 }

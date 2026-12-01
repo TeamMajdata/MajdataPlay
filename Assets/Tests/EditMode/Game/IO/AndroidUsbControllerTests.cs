@@ -15,11 +15,12 @@ using UnityEngine;
 namespace MajdataPlay.Tests.Game.IO
 {
     /// <summary>
-    /// Verifies the Android USB controller device and its integration: one poll per frame shared by the three capability
-    /// views, Oniimai frames and Maimoller HID reports through the shared Dao codec, independent channel retries, live
-    /// installation in <see cref="GameDeviceManager"/> with the live handover of the input facade, the lighting
-    /// heartbeat and retries, the Maimoller connection generation and neutral gate, the OFF path, and the three IO
-    /// settings.
+    /// Verifies the Android USB controller device on the generic Java transport, simulated by
+    /// <see cref="FakeJavaUsbTransport"/>: the candidate rules and selection, one poll per frame shared by the three
+    /// capability views, onii-mai touch, IO4 and keyboard records and Maimoller HID reports through the shared Dao codec,
+    /// gaps, reconnects and the neutral gate, independent channel retries and lamp failures, the acknowledged LED worker,
+    /// the dashboard diagnostics, live installation in <see cref="GameDeviceManager"/> with the live handover of the
+    /// input facade, the OFF path, and the three IO settings.
     /// </summary>
     public class AndroidUsbControllerTests
     {
@@ -73,16 +74,17 @@ namespace MajdataPlay.Tests.Game.IO
 
         /// <summary>
         /// Checks live enable and disable: the session publishes its three views, keeps the previous ring as fallback,
-        /// is ticked once, and removing it stops Java and restores exactly the previous capabilities.
+        /// makes no JNI call before its first update, then installs the candidate rules once and drains one batch per
+        /// frame; removing it stops Java and restores exactly the previous capabilities.
         /// </summary>
         [Test]
         public void LiveEnableDisable_PublishesViewsAndRestoresPreviousDevices()
         {
-            var transport = new FakeTransport();
+            var java = new FakeJavaUsbTransport();
             var republished = 0;
             Action count = () => republished++;
             GameDeviceManager.DevicesRepublished += count;
-            var controller = GameDeviceManager.SetAndroidUsbController(transport)!;
+            var controller = GameDeviceManager.SetAndroidUsbController(java)!;
 
             Assert.That(controller, Is.Not.Null);
             Assert.That(republished, Is.EqualTo(1), "initialized facades read the new devices");
@@ -91,15 +93,20 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(GameDeviceManager.LedDevice, Is.SameAs(controller.LedDevice));
             Assert.That(GameDeviceManager.FallbackButtonRing, Is.SameAs(_published.Ring));
             Assert.That(InputManager.IsAndroidUsbControllerEnabled, Is.True);
-            Assert.That(GameDeviceManager.SetAndroidUsbController(new FakeTransport()), Is.SameAs(controller),
+            Assert.That(GameDeviceManager.SetAndroidUsbController(new FakeJavaUsbTransport()), Is.SameAs(controller),
                 "enabling twice keeps the running session");
+            Assert.That(java.EnableCalls, Is.Empty, "no JNI call before the first update");
 
             GameDeviceManager.OnPreUpdate();
-            Assert.That(transport.EnableCalls, Is.EqualTo(new[] { true }));
-            Assert.That(transport.InputPolls, Is.EqualTo(1), "three views, one poll");
+            Assert.That(java.EnableCalls.Count, Is.EqualTo(1));
+            Assert.That(java.EnableCalls[0].Enabled, Is.True);
+            Assert.That(java.EnableCalls[0].Rules, Does.Contain("\"profile\":\"oniimai\"").And.Contain("\"profile\":\"maimoller\""),
+                "the candidate rules are installed with the session");
+            Assert.That(java.Polls, Is.EqualTo(1), "three views, one poll");
 
             GameDeviceManager.SetAndroidUsbController(null);
-            Assert.That(transport.EnableCalls, Is.EqualTo(new[] { true, false }));
+            Assert.That(java.EnableCalls.Count, Is.EqualTo(2));
+            Assert.That(java.EnableCalls[1].Enabled, Is.False);
             Assert.That(GameDeviceManager.AndroidUsbController, Is.Null);
             Assert.That(GameDeviceManager.ButtonRing, Is.SameAs(_published.Ring));
             Assert.That(GameDeviceManager.TouchPanel, Is.SameAs(_published.Touch));
@@ -108,151 +115,366 @@ namespace MajdataPlay.Tests.Game.IO
             GameDeviceManager.DevicesRepublished -= count;
             Assert.That(republished, Is.EqualTo(2), "removing the session republishes the previous devices once");
 
-            var polls = transport.InputPolls;
+            var polls = java.Polls;
             GameDeviceManager.OnPreUpdate();
-            Assert.That(transport.InputPolls, Is.EqualTo(polls), "a removed session is never ticked again");
+            Assert.That(java.Polls, Is.EqualTo(polls), "a removed session is never ticked again");
         }
 
         /// <summary>
-        /// Checks the Oniimai frame path: held state, a complete press and release between frames, P1 at index 9, the
-        /// connection flags, and that the views read without consuming.
+        /// Checks the onii-mai path end to end: selection and the open plan, then a touch frame split across chunks, an
+        /// IO4 report with P1 at slot 9, held state, and one poll shared by the views.
         /// </summary>
         [Test]
-        public void Oniimai_FrameDrivesViews()
+        public void Oniimai_TouchAndIo4DriveViews()
         {
-            var transport = new FakeTransport { Profile = "oniimai" };
-            using var device = new AndroidUsbControllerDevice(transport, () => 0f, () => false);
-            transport.Frames.Enqueue(Frame(heldButtons: 1L << AndroidControllerFrame.P1Bit, heldTouch: 1L << 3,
-                buttonEdges: 1L << 0, touchEdges: 1L << 3, status: 3));
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+            var (touch, io4, _) = BindOniimai(java, device);
+            var frame = OniimaiFixtures.TouchFrame(1L << 3);
+            java.Stream(0, touch, frame.AsSpan(0, 3).ToArray());
+            java.Stream(0, touch, frame.AsSpan(3).ToArray());
+            java.Hid(1, io4, OniimaiFixtures.Io4Report(1, true));
             device.OnPreUpdate();
 
-            var states = new bool[35];
-            var hadOn = new bool[35];
-            var hadOff = new bool[35];
-            device.TouchPanel.ReadTouchPanel(states, hadOn, hadOff);
-            Assert.That(states[3], Is.True);
+            Assert.That(device.Driver?.ProfileId, Is.EqualTo(OniimaiAndroidUsbProfile.ProfileId));
             Assert.That(device.TouchPanel.IsSensorCurrentlyOn(3), Is.True);
             Assert.That(device.TouchPanel.SensorClicks[3], Is.EqualTo(1));
-            device.ButtonRing.ReadButtons(states, hadOn, hadOff);
-            Assert.That(states[0], Is.False, "A1 was pressed and released before the frame");
-            Assert.That(hadOn[0], Is.True);
-            Assert.That(device.ButtonRing.ButtonClicks[0], Is.EqualTo(1));
-            Assert.That(states[AndroidControllerFrame.P1ButtonIndex], Is.True);
+            Assert.That(device.ButtonRing.IsButtonCurrentlyOn(0), Is.True);
+            Assert.That(device.Input.ButtonStates[AndroidControllerFrame.P1ButtonIndex], Is.True, "P1 is slot 9");
             Assert.That(device.IsTouchConnected && device.IsButtonConnected, Is.True);
-
-            device.ButtonRing.ReadButtons(states, hadOn, hadOff);
-            Assert.That(hadOn[0], Is.True, "reading a view does not consume the frame");
-            Assert.That(transport.InputPolls, Is.EqualTo(1));
+            Assert.That(java.Polls, Is.EqualTo(3), "one poll per update");
         }
 
         /// <summary>
-        /// Checks the Maimoller path: Android HID reports are decoded with <see cref="DaoProtocol.TryDecodeInput"/>, every
-        /// report of a batch counts, and lights are encoded with <see cref="DaoProtocol.EncodeOutput"/> and sent once.
+        /// Checks the center-click count across interleaved reports between two frames: <c>C1 → both → C2</c> is one
+        /// click and <c>C1 → released → C2</c> is two, like the former Java input snapshot.
         /// </summary>
+        /// <param name="released">Whether both C sensors are released between C1 and C2.</param>
+        /// <param name="expected">The expected center clicks.</param>
+        [TestCase(false, 1)]
+        [TestCase(true, 2)]
+        public void Oniimai_CenterClicksCountRisingC(bool released, int expected)
+        {
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+            var (touch, io4, _) = BindOniimai(java, device);
+            java.Hid(1, io4, OniimaiFixtures.Io4Report(0, false));
+            java.Stream(0, touch, OniimaiFixtures.TouchFrame(1L << 16));
+            java.Stream(0, touch, OniimaiFixtures.TouchFrame(released ? 0 : (1L << 16) | (1L << 17)));
+            java.Stream(0, touch, OniimaiFixtures.TouchFrame(1L << 17));
+            device.OnPreUpdate();
+            var logical = new int[AndroidControllerFrame.LogicalSensorCount];
+            device.TouchPanel.MergeClicks(logical);
+            Assert.That(logical[AndroidControllerFrame.RawC1Index], Is.EqualTo(expected));
+        }
+
+        /// <summary>Checks the Maimoller path: selection, Dao input and Dao output sized to the descriptor.</summary>
         [Test]
         public void Maimoller_HidReportsAndLightsUseDaoProtocol()
         {
-            var transport = new FakeTransport { Profile = AndroidUsbControllerDevice.MaimollerProfileId, Status = AndroidUsbControllerDevice.StatusConnected };
-            using var device = new AndroidUsbControllerDevice(transport, () => 0f, () => false);
-            var pressed = DaoReport(sensorA: 0x01, ring: 0x02);
-            var released = DaoReport(sensorA: 0x00, ring: 0x00);
-            var held = DaoReport(sensorA: 0x00, ring: 0x00, sensorC: 0x02);
-            transport.Batches.Enqueue(Batch(0, 1, pressed, released, held));
-
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+            var handle = BindMaimoller(java, device);
             var colors = new Color[8];
-            colors[0] = Color.red;
+            colors[1] = new Color(0, 0, 1);
             device.LedDevice.WriteLeds(colors, 128);
+            java.Hid(0, handle, DaoReport(0x80, 0x01));
+            java.Hid(0, handle, DaoReport(0, 0));
             device.OnPreUpdate();
 
-            Assert.That(device.TouchPanel.SensorClicks[0], Is.EqualTo(1), "a tap inside one batch is kept");
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0), Is.False);
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(AndroidControllerFrame.RawC2Index), Is.True);
-            Assert.That(device.ButtonRing.ButtonClicks[1], Is.EqualTo(1));
-            Assert.That(device.ButtonRing.IsButtonCurrentlyOn(1), Is.False);
-            Assert.That(device.IsTouchConnected, Is.True);
-            Assert.That(transport.FramePolls, Is.Zero, "Maimoller input never uses the Java frame");
-
-            Assert.That(transport.HidOutputs.Count, Is.EqualTo(1));
-            var expected = new byte[DaoProtocol.MinOutputReportLength];
-            DaoProtocol.EncodeOutput(expected, 0, colors, 128, 1f);
-            Assert.That(ToBytes(transport.HidOutputs[0]), Is.EqualTo(expected));
-
+            Assert.That(device.TouchPanel.SensorClicks[7], Is.EqualTo(1), "a tap within one batch is one click");
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(7), Is.False);
+            Assert.That(device.ButtonRing.ButtonClicks[0], Is.EqualTo(1));
+            var encoded = new byte[DaoProtocol.MinOutputReportLength];
+            DaoProtocol.EncodeOutput(encoded, 0, colors, 128, 1f);
+            var expected = new byte[26];
+            MaimollerAndroidUsbProfile.SizeOutput(encoded, 1, expected);
+            var writes = java.Writes(handle);
+            Assert.That(writes.Count, Is.EqualTo(1));
+            Assert.That(writes[0], Is.EqualTo(expected), "Dao output with the descriptor's report ID");
             device.OnPreUpdate();
-            Assert.That(transport.HidOutputs.Count, Is.EqualTo(1), "unchanged lights are not resent");
+            Assert.That(java.Writes(handle).Count, Is.EqualTo(1), "unchanged lights are not written again");
         }
 
-        /// <summary>Checks that the Oniimai lighting frame packs eight ring colors and the cabinet grayscale.</summary>
+        /// <summary>
+        /// Checks gaps: a gap whose retained report cannot be decoded releases the held state, and a gap with a valid
+        /// retained report keeps the held state without a new press.
+        /// </summary>
         [Test]
-        public void Oniimai_LightsPackRingAndCabinet()
+        public void Maimoller_GapResynchronizesFromRetainedReport()
         {
-            var transport = new FakeTransport { Profile = "oniimai" };
-            using var device = new AndroidUsbControllerDevice(transport, () => 0f, () => false);
-            var colors = new Color[8];
-            colors[7] = new Color32(1, 2, 3, 255);
-            device.LedDevice.WriteLeds(colors, 0x40);
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+            var handle = BindMaimoller(java, device);
+            java.Hid(0, handle, DaoReport(0x80, 0x01));
             device.OnPreUpdate();
-            Assert.That(transport.Lights.Count, Is.EqualTo(1));
-            Assert.That(transport.Lights[0][7], Is.EqualTo(0x010203));
-            Assert.That(transport.Lights[0][8], Is.EqualTo(0x404040));
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(7), Is.True);
 
-            device.Dispose();
-            Assert.That(transport.Lights.Count, Is.EqualTo(2), "shutdown blanks the lights once");
-            Assert.That(transport.Lights[1], Is.All.Zero);
-            Assert.That(transport.EnableCalls, Is.EqualTo(new[] { true, false }));
+            java.Gap(0, handle, 600);
+            java.Hid(0, handle, new byte[] { 1, 1 });
+            device.OnPreUpdate();
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(7), Is.False, "nothing decodable: released");
+
+            java.Hid(0, handle, DaoReport(0x80, 0x01));
+            device.OnPreUpdate();
+            java.Gap(0, handle, 600);
+            java.Hid(0, handle, DaoReport(0x80, 0x01));
+            device.OnPreUpdate();
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(7), Is.True);
+            Assert.That(device.TouchPanel.SensorClicks[7], Is.Zero, "the retained report manufactures no press");
         }
 
-        /// <summary>Checks that a failing lighting channel backs off on its own while input keeps working.</summary>
+        /// <summary>
+        /// Checks reconnect semantics: a bare rebind of the same attachment accepts a held report, a physical
+        /// reattachment and a focus return wait for a neutral report, and a stale handle changes nothing.
+        /// </summary>
         [Test]
-        public void Retry_LightingFailureKeepsInput()
+        public void Maimoller_ReattachAndFocusReturnWaitForNeutral()
         {
-            var now = 0f;
-            var transport = new FakeTransport { Profile = "oniimai", FailLights = true };
-            using var device = new AndroidUsbControllerDevice(transport, () => now, () => false);
-            device.LedDevice.WriteLeds(new Color[8] { Color.white, Color.white, Color.white, Color.white,
-                Color.white, Color.white, Color.white, Color.white }, 255);
-            transport.Frames.Enqueue(Frame(0, 1L << 1, 0, 1L << 1, 1));
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+            var handle = BindMaimoller(java, device);
+            var held = DaoReport(0x80, 0x01);
+            java.Hid(0, handle, held);
             device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(1), Is.True);
-            Assert.That(transport.LightAttempts, Is.EqualTo(1));
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(7), Is.True);
 
-            now = 0.5f;
-            transport.Frames.Enqueue(Frame(0, 1L << 2, 0, 1L << 2, 1));
+            java.Hid(0, handle + 50, DaoReport(0, 0));
             device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(2), Is.True, "input continues during the lighting backoff");
-            Assert.That(transport.LightAttempts, Is.EqualTo(1), "lighting waits for its backoff");
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(7), Is.True, "a stale handle changes nothing");
 
-            now = 1.5f;
-            transport.FailLights = false;
+            java.InputOpen = false;
             device.OnPreUpdate();
-            Assert.That(transport.LightAttempts, Is.EqualTo(2));
-            Assert.That(transport.Lights.Count, Is.EqualTo(1));
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(7), Is.False, "closed ingress releases");
+            java.InputOpen = true;
+            java.Hid(0, handle, held);
+            device.OnPreUpdate();
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(7), Is.False, "focus return waits for neutral");
+
+            java.Unbind();
+            device.OnPreUpdate();
+            Assert.That(device.Driver, Is.Null);
+            java.Publish(FakeJavaUsbTransport.WithAttachment(MaimollerDevice(), java.Selections[0].Attachment));
+            device.OnPreUpdate();
+            handle = java.Bind(java.Selections[0].Attachment, 0);
+            java.Hid(0, handle, held);
+            device.OnPreUpdate();
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(7), Is.True, "a bare rebind accepts a held report");
+
+            java.Unbind();
+            device.OnPreUpdate();
+            var reattached = java.Attach(MaimollerDevice());
+            device.OnPreUpdate();
+            handle = java.Bind(reattached, 0, true);
+            java.Hid(0, handle, held);
+            device.OnPreUpdate();
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(7), Is.False, "a physical reattachment waits for neutral");
         }
 
-        /// <summary>Checks that an input failure releases every control and that input recovers after its backoff.</summary>
+        /// <summary>Checks that a failing batch read releases input and recovers on its own backoff.</summary>
         [Test]
         public void Retry_InputFailureReleasesAndRecovers()
         {
             var now = 0f;
-            var transport = new FakeTransport { Profile = "oniimai" };
-            using var device = new AndroidUsbControllerDevice(transport, () => now, () => false);
-            transport.Frames.Enqueue(Frame(1, 0, 1, 0, 2));
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => now, () => false, null, null, false);
+            var handle = BindMaimoller(java, device);
+            java.Hid(0, handle, DaoReport(0x80, 0x01));
+            device.OnPreUpdate();
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(7), Is.True);
+
+            java.FailPoll = true;
+            device.OnPreUpdate();
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(7), Is.False);
+            Assert.That(device.IsTouchConnected, Is.False);
+            var polls = java.Polls;
+            device.OnPreUpdate();
+            Assert.That(java.Polls, Is.EqualTo(polls), "the read waits for its backoff");
+            java.FailPoll = false;
+            now += 1f;
+            java.Hid(0, handle, DaoReport(0x80, 0x01));
+            device.OnPreUpdate();
+            Assert.That(device.IsTouchConnected, Is.True, "input recovers");
+        }
+
+        /// <summary>
+        /// Checks latest-frame lighting: a rejected report waits for its retry delay, then is accepted; a failed write
+        /// is a lamp error that never disconnects input, and the dashboard sees it.
+        /// </summary>
+        [Test]
+        public void Lighting_RejectedRetriedAndFailureIsolated()
+        {
+            var now = 0f;
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => now, () => false, null, null, false);
+            var handle = BindMaimoller(java, device);
+            java.AcceptWrites = false;
+            device.LedDevice.WriteLeds(new Color[8], 10);
+            device.OnPreUpdate();
+            Assert.That(java.Submits.Count, Is.EqualTo(1));
+            device.OnPreUpdate();
+            Assert.That(java.Submits.Count, Is.EqualTo(1), "a rejected report waits");
+            java.AcceptWrites = true;
+            now += AndroidUsbControllerDevice.LightingRejectedRetryDelay;
+            device.OnPreUpdate();
+            Assert.That(java.Submits.Count, Is.EqualTo(2));
+            Assert.That(device.IsLedConnected, Is.True);
+
+            java.Completed(0, handle, java.Submits[1].Operation, 1);
+            java.Dashboard = 5;
+            device.OnPreUpdate();
+            Assert.That(device.IsLedConnected, Is.False);
+            Assert.That(device.IsTouchConnected, Is.True, "a lamp failure keeps input");
+            Assert.That(device.Status, Is.EqualTo(AndroidUsbControllerDevice.StatusLedError));
+            Assert.That(java.LastDiagnostics?.Status, Is.EqualTo(AndroidUsbControllerDevice.StatusLedError));
+        }
+
+        /// <summary>Checks that a steady color renews the driver's desired lighting every 400 ms without a game change.</summary>
+        [Test]
+        public void Lighting_SteadyColorIsRenewed()
+        {
+            var now = 0f;
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => now, () => false, null, null, false);
+            BindOniimai(java, device);
+            var colors = new Color[8];
+            colors[0] = new Color(1, 0, 0);
+            device.LedDevice.WriteLeds(colors, 255);
+            device.OnPreUpdate();
+            var driver = (OniimaiAndroidUsbDriver)device.Driver!;
+            var first = driver.LightingRenewedMs;
+            now += 0.2f;
+            device.OnPreUpdate();
+            Assert.That(driver.LightingRenewedMs, Is.EqualTo(first), "no renewal before 400 ms");
+            now += 0.25f;
+            device.OnPreUpdate();
+            Assert.That(driver.LightingRenewedMs, Is.GreaterThan(first), "a steady color is renewed");
+        }
+
+        /// <summary>
+        /// Checks the acknowledged LED worker: it handshakes on the announced handle and renders between frames over
+        /// <c>submitUsb</c>/<c>waitUsbIo</c>; a silent board fails only the LED channel; a pause and resume reconnect.
+        /// </summary>
+        [Test]
+        public void Oniimai_AcknowledgedLedWorker()
+        {
+            var workerMs = 0L;
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => workerMs, false);
+            var (_, io4, led) = BindOniimai(java, device);
+            var worker = device.AcknowledgedWorker!;
+            Assert.That(worker, Is.Not.Null);
+            var red = new Color(1, 0, 0);
+            device.LedDevice.WriteLeds(new[] { red, red, red, red, red, red, red, red }, 0);
+            device.OnPreUpdate();
+            Pump(worker, ref workerMs, 60);
+            var commands = java.Commands(led);
+            Assert.That(commands, Has.Member(0x7D).And.Member(0xF0).And.Member(0x31).And.Member(0x3C));
+            Assert.That(worker.IsReady && !worker.IsFailed, Is.True);
+
+            java.SilentLed = true;
+            device.LedDevice.WriteLeds(new Color[8], 0);
+            device.OnPreUpdate();
+            Pump(worker, ref workerMs, 300);
+            java.Hid(1, io4, OniimaiFixtures.Io4Report(0, false));
+            device.OnPreUpdate();
+            Assert.That(worker.IsFailed, Is.True);
+            Assert.That(device.IsLedConnected, Is.False);
+            Assert.That(device.IsButtonConnected, Is.True, "input keeps running");
+            Assert.That(java.FailedChannels, Has.Member(led));
+
+            java.SilentLed = false;
+            Pump(worker, ref workerMs, 2000);
+            Assert.That(worker.IsReady && !worker.IsFailed, Is.True, "the LED channel reconnects on its backoff");
+            var current = java.LedHandle;
+            java.SuspendLed();
+            Pump(worker, ref workerMs, 1);
+            Assert.That(worker.IsReady || worker.IsFailed, Is.False, "a paused channel is idle");
+            java.ResumeLed();
+            Pump(worker, ref workerMs, 60);
+            Assert.That(worker.IsReady, Is.True);
+            Assert.That(java.LedHandle, Is.Not.EqualTo(current));
+        }
+
+        /// <summary>Checks that a malformed IO4 report releases its buttons and fails that channel once.</summary>
+        [Test]
+        public void Oniimai_MalformedIo4FailsItsChannel()
+        {
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+            var (_, io4, _) = BindOniimai(java, device);
+            java.Hid(1, io4, OniimaiFixtures.Io4Report(1, false));
             device.OnPreUpdate();
             Assert.That(device.ButtonRing.IsButtonCurrentlyOn(0), Is.True);
-
-            transport.FailInput = true;
-            now = 0.1f;
+            java.Hid(1, io4, new byte[] { 1, 2 });
             device.OnPreUpdate();
             Assert.That(device.ButtonRing.IsButtonCurrentlyOn(0), Is.False);
-            Assert.That(device.IsButtonConnected, Is.False);
+            Assert.That(java.FailedChannels, Is.EqualTo(new[] { io4 }));
+        }
 
-            transport.FailInput = false;
-            transport.Frames.Enqueue(Frame(1, 0, 0, 0, 2));
-            now = 0.5f;
+        /// <summary>
+        /// Checks the dashboard diagnostics: nothing without a live token, a full snapshot on activation with every
+        /// sensor and P1 at slot 9, no republication of unchanged state, a replay for a new token and a renewal before
+        /// the deadline.
+        /// </summary>
+        [Test]
+        public void Diagnostics_PublishedOnlyForLiveDashboard()
+        {
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+            var (touch, io4, _) = BindOniimai(java, device);
+            java.BeforePoll = () =>
+            {
+                java.Stream(0, touch, OniimaiFixtures.TouchFrame((1L << 34) - 1));
+                java.Hid(1, io4, OniimaiFixtures.Io4Report(1, true));
+            };
             device.OnPreUpdate();
-            Assert.That(device.ButtonRing.IsButtonCurrentlyOn(0), Is.False, "still backing off");
-            now = 1.2f;
+            Assert.That(java.Diagnostics, Is.Empty);
+            java.Dashboard = 7;
             device.OnPreUpdate();
-            Assert.That(device.ButtonRing.IsButtonCurrentlyOn(0), Is.True);
+            var published = java.LastDiagnostics!;
+            Assert.That(published.Token, Is.EqualTo(7));
+            Assert.That(published.Binding, Is.EqualTo(java.Binding));
+            Assert.That(published.Touch, Is.EqualTo((1L << 34) - 1));
+            Assert.That(published.Buttons & (1 << AndroidControllerFrame.P1ButtonIndex), Is.Not.Zero);
+            Assert.That(published.Status, Is.EqualTo(AndroidUsbControllerDevice.StatusConnected));
+            device.OnPreUpdate();
+            Assert.That(java.Diagnostics.Count, Is.EqualTo(1), "unchanged state is not published again");
+            java.Dashboard = 8;
+            device.OnPreUpdate();
+            Assert.That(java.Diagnostics.Count, Is.EqualTo(2), "a recreated dashboard receives a replay");
+            java.Cutoff += AndroidUsbControllerDevice.DiagnosticsRefreshMs;
+            device.OnPreUpdate();
+            Assert.That(java.Diagnostics.Count, Is.EqualTo(3), "renewed before the deadline");
+            java.Dashboard = 0;
+            device.OnPreUpdate();
+            Assert.That(java.Diagnostics.Count, Is.EqualTo(3));
+        }
+
+        /// <summary>Checks keyboard mode: owned key events press buttons, with P1 at slot 9.</summary>
+        [Test]
+        public void Oniimai_KeyboardModeOwnedKeys()
+        {
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+            var attachment = java.Attach(UsbFixtures.Device("/dev/k", 0x1234, 0x5678, null, "onii-mai pad", true,
+                new List<AndroidUsbInterfaceDescriptor>
+                {
+                    UsbFixtures.Hid(1, "onii-mai Keyboard", null, UsbFixtures.In(3)),
+                    UsbFixtures.Cdc(3, "onii-mai Touch", 4),
+                    UsbFixtures.Data(4),
+                }));
+            device.OnPreUpdate();
+            StringAssert.Contains("\"keyboard\":{\"interface\":1", java.Selections[0].Json);
+            var touch = java.Bind(attachment, 0);
+            java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
+            java.Key(0, true);
+            java.Key(0, false);
+            java.Key(AndroidControllerFrame.P1ButtonIndex, true);
+            device.OnPreUpdate();
+            Assert.That(device.ButtonRing.ButtonClicks[0], Is.EqualTo(1));
+            Assert.That(device.ButtonRing.IsButtonCurrentlyOn(0), Is.False);
+            Assert.That(device.Input.ButtonStates[AndroidControllerFrame.P1ButtonIndex], Is.True);
         }
 
         /// <summary>
@@ -266,14 +488,22 @@ namespace MajdataPlay.Tests.Game.IO
             using var scope = new InputManagerScope();
             var mobile = scope.Device;
             _facades.BindButtonRing(mobile);
-            var transport = new FakeTransport { Profile = "oniimai" };
-            GameDeviceManager.SetAndroidUsbController(transport);
+            var java = new FakeJavaUsbTransport();
+            var device = GameDeviceManager.SetAndroidUsbController(java)!;
             Assert.That(GameDeviceManager.FallbackButtonRing, Is.SameAs(mobile));
 
-            transport.Frames.Enqueue(Frame(0, 0, 0, 0, AndroidControllerFrame.ButtonConnectedFlag));
+            var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
             InputManager.OnPreUpdate();
+            var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
+            java.BeforePoll = () =>
+            {
+                java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
+                java.Hid(1, io4, OniimaiFixtures.Io4Report(0, false));
+            };
+            InputManager.OnPreUpdate();
+            Assert.That(device.IsButtonConnected, Is.True);
             mobile.Buttons[0] = true;
-            transport.Frames.Enqueue(Frame(0, 0, 0, 0, AndroidControllerFrame.ButtonConnectedFlag));
             InputManager.OnPreUpdate();
             Assert.That(InputManager.CheckButtonStatus(ButtonZone.A1, SwitchStatus.On), Is.False,
                 "the connected controller ring is the source");
@@ -307,263 +537,10 @@ namespace MajdataPlay.Tests.Game.IO
             PrivateMember.SetStaticField(typeof(GameDeviceManager), nameof(GameDeviceManager.DevicesRepublished), null);
             PrivateMember.SetStaticField(ringType, "_followsRepublish", false);
             PrivateMember.SetStaticField(ringType, "_device", injected);
-            GameDeviceManager.SetAndroidUsbController(new FakeTransport());
+            GameDeviceManager.SetAndroidUsbController(new FakeJavaUsbTransport());
             GameDeviceManager.SetAndroidUsbController(null);
             Assert.That(PrivateMember.GetStaticField<object?>(ringType, "_device"), Is.SameAs(injected));
             Assert.That(PrivateMember.GetStaticField<bool>(ringType, "_awaitNeutral"), Is.False);
-        }
-
-        /// <summary>
-        /// Checks that a steady Oniimai color is submitted again before Java's one-second staleness timeout blanks it,
-        /// without a color change from the game.
-        /// </summary>
-        [Test]
-        public void Oniimai_SteadyColorIsRefreshedBeforeJavaTimeout()
-        {
-            var now = 0f;
-            var transport = new FakeTransport { Profile = "oniimai" };
-            using var device = new AndroidUsbControllerDevice(transport, () => now, () => false);
-            var colors = new Color[8];
-            colors[0] = Color.red;
-            device.LedDevice.WriteLeds(colors, 255);
-            var times = new List<float>();
-            for (var i = 0; i <= 25; i++)
-            {
-                now = i * .1f;
-                var before = transport.Lights.Count;
-                device.OnPreUpdate();
-                if (transport.Lights.Count > before)
-                {
-                    times.Add(now);
-                }
-            }
-            Assert.That(times.Count, Is.GreaterThanOrEqualTo(5), "the frame keeps being submitted for 2.5 s");
-            for (var i = 1; i < times.Count; i++)
-            {
-                Assert.That(times[i] - times[i - 1], Is.LessThan(.6f), "every gap stays well inside Java's 1 s timeout");
-                Assert.That(transport.Lights[i], Is.EqualTo(transport.Lights[0]));
-            }
-        }
-
-        /// <summary>
-        /// Checks that a lighting frame Java rejects while the controller is still connecting stays pending, is retried
-        /// shortly after, and is delivered once accepted.
-        /// </summary>
-        [Test]
-        public void Oniimai_RejectedLightsStayPendingUntilAccepted()
-        {
-            var now = 0f;
-            var transport = new FakeTransport { Profile = "oniimai", AcceptLights = false };
-            using var device = new AndroidUsbControllerDevice(transport, () => now, () => false);
-            var colors = new Color[8];
-            colors[3] = Color.blue;
-            device.LedDevice.WriteLeds(colors, 255);
-            device.OnPreUpdate();
-            Assert.That(transport.LightAttempts, Is.EqualTo(1));
-            now = .1f;
-            device.OnPreUpdate();
-            Assert.That(transport.LightAttempts, Is.EqualTo(1), "a rejected frame waits for the retry delay");
-            now = .3f;
-            device.OnPreUpdate();
-            Assert.That(transport.LightAttempts, Is.EqualTo(2), "the rejected frame is retried");
-            Assert.That(transport.Lights, Is.Empty);
-
-            transport.AcceptLights = true;
-            now = .6f;
-            device.OnPreUpdate();
-            Assert.That(transport.Lights.Count, Is.EqualTo(1));
-            Assert.That(transport.Lights[0][3], Is.EqualTo(0x0000FF));
-        }
-
-        /// <summary>
-        /// Checks that a Maimoller output report Java rejects while connecting stays pending and is retried until
-        /// accepted, after which unchanged lights are not resent.
-        /// </summary>
-        [Test]
-        public void Maimoller_RejectedOutputIsRetriedUntilAccepted()
-        {
-            var now = 0f;
-            var transport = new FakeTransport
-            {
-                Profile = AndroidUsbControllerDevice.MaimollerProfileId,
-                Status = AndroidUsbControllerDevice.StatusConnected,
-                AcceptHidOutput = false
-            };
-            using var device = new AndroidUsbControllerDevice(transport, () => now, () => false);
-            var colors = new Color[8];
-            colors[1] = Color.green;
-            device.LedDevice.WriteLeds(colors, 64);
-            device.OnPreUpdate();
-            now = .3f;
-            device.OnPreUpdate();
-            Assert.That(transport.HidOutputAttempts, Is.EqualTo(2));
-            Assert.That(transport.HidOutputs, Is.Empty);
-
-            transport.AcceptHidOutput = true;
-            now = .6f;
-            device.OnPreUpdate();
-            Assert.That(transport.HidOutputs.Count, Is.EqualTo(1));
-            now = 2f;
-            device.OnPreUpdate();
-            Assert.That(transport.HidOutputs.Count, Is.EqualTo(1), "an accepted Maimoller frame is not resent");
-        }
-
-        /// <summary>
-        /// Checks that a disconnect, a reset flag or a new connection generation releases the held Maimoller state, and
-        /// that a batch without reports never republishes the state held before.
-        /// </summary>
-        [Test]
-        public void Maimoller_ConnectionLossReleasesHeldState()
-        {
-            var transport = new FakeTransport
-            {
-                Profile = AndroidUsbControllerDevice.MaimollerProfileId,
-                Status = AndroidUsbControllerDevice.StatusConnected
-            };
-            using var device = new AndroidUsbControllerDevice(transport, () => 0f, () => false);
-            var held = DaoReport(sensorA: 0x01, ring: 0x01);
-            transport.Batches.Enqueue(Batch(0, 1, held));
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0) && device.ButtonRing.IsButtonCurrentlyOn(0), Is.True);
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0), Is.True, "a batch without reports keeps the held state");
-
-            transport.Batches.Enqueue(Batch(AndroidUsbControllerDevice.HidResetFlag, 1));
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0) || device.ButtonRing.IsButtonCurrentlyOn(0), Is.False,
-                "a reset releases every control");
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0), Is.False, "the old state is never republished");
-
-            transport.Batches.Enqueue(Batch(0, 1, held));
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0), Is.True);
-            transport.Batches.Enqueue(Batch(0, 2));
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0), Is.False, "a reconnect of the same profile starts released");
-
-            transport.Batches.Enqueue(Batch(0, 2, held));
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0), Is.True);
-            transport.Batches.Enqueue(Batch(0, 0));
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0), Is.False, "nothing is held without a bound controller");
-        }
-
-        /// <summary>
-        /// Checks that after Java flags a return from the background, held reports are ignored until a report holds every
-        /// control released, and a fresh press afterwards counts.
-        /// </summary>
-        [Test]
-        public void Maimoller_ResumeWaitsForNeutralReport()
-        {
-            var transport = new FakeTransport
-            {
-                Profile = AndroidUsbControllerDevice.MaimollerProfileId,
-                Status = AndroidUsbControllerDevice.StatusConnected
-            };
-            using var device = new AndroidUsbControllerDevice(transport, () => 0f, () => false);
-            var held = DaoReport(sensorA: 0x02, ring: 0x00);
-            var neutral = DaoReport(sensorA: 0x00, ring: 0x00);
-            var resume = (byte)(AndroidUsbControllerDevice.HidResetFlag | AndroidUsbControllerDevice.HidAwaitNeutralFlag);
-            transport.Batches.Enqueue(Batch(resume, 1, held));
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(1), Is.False, "a touch held across the background is ignored");
-            Assert.That(device.TouchPanel.SensorClicks[1], Is.Zero);
-            transport.Batches.Enqueue(Batch(0, 1, held));
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(1), Is.False);
-
-            transport.Batches.Enqueue(Batch(0, 1, neutral, held));
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(1), Is.True, "after a neutral report presses count again");
-            Assert.That(device.TouchPanel.SensorClicks[1], Is.EqualTo(1));
-        }
-
-        /// <summary>
-        /// Checks that an overflow whose retained report is too short to decode releases the held state, since the reports
-        /// that changed it were dropped, while an overflow with a valid retained report rebuilds the held state from it.
-        /// </summary>
-        [Test]
-        public void Maimoller_OverflowWithShortReportReleasesHeldState()
-        {
-            var transport = new FakeTransport
-            {
-                Profile = AndroidUsbControllerDevice.MaimollerProfileId,
-                Status = AndroidUsbControllerDevice.StatusConnected
-            };
-            using var device = new AndroidUsbControllerDevice(transport, () => 0f, () => false);
-            var held = DaoReport(sensorA: 0x01, ring: 0x01);
-            transport.Batches.Enqueue(Batch(0, 1, held));
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0) && device.ButtonRing.IsButtonCurrentlyOn(0), Is.True);
-
-            var overflow = (byte)AndroidUsbControllerDevice.HidReportsDroppedFlag;
-            transport.Batches.Enqueue(Batch(overflow, 1, new byte[] { 0, 1 }));
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0) || device.ButtonRing.IsButtonCurrentlyOn(0), Is.False,
-                "an overflow with only a short report keeps no stale held control");
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0), Is.False, "the stale state is never republished");
-
-            transport.Batches.Enqueue(Batch(0, 1, held));
-            device.OnPreUpdate();
-            transport.Batches.Enqueue(Batch(overflow, 1, held));
-            device.OnPreUpdate();
-            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0), Is.True, "a valid retained report keeps the held state");
-            Assert.That(device.TouchPanel.SensorClicks[0], Is.Zero, "resynchronizing to a held control is no new press");
-        }
-
-        /// <summary>
-        /// Checks that the decoded Maimoller state reaches the dashboard diagnostics, only when it changes, and that a
-        /// reset publishes the released state.
-        /// </summary>
-        [Test]
-        public void Maimoller_DecodedInputReachesDashboardDiagnostics()
-        {
-            var transport = new FakeTransport
-            {
-                Profile = AndroidUsbControllerDevice.MaimollerProfileId,
-                Status = AndroidUsbControllerDevice.StatusConnected
-            };
-            using var device = new AndroidUsbControllerDevice(transport, () => 0f, () => false);
-            transport.Batches.Enqueue(Batch(0, 1, DaoReport(sensorA: 0x01, ring: 0x02, sensorC: 0x01)));
-            device.OnPreUpdate();
-            var touch = 1L | (1L << AndroidControllerFrame.RawC1Index);
-            Assert.That(transport.Decoded[transport.Decoded.Count - 1], Is.EqualTo((1L << 1, touch)));
-            var count = transport.Decoded.Count;
-            device.OnPreUpdate();
-            Assert.That(transport.Decoded.Count, Is.EqualTo(count), "an unchanged state does not cross JNI");
-
-            transport.Batches.Enqueue(Batch(AndroidUsbControllerDevice.HidResetFlag, 1));
-            device.OnPreUpdate();
-            Assert.That(transport.Decoded[transport.Decoded.Count - 1], Is.EqualTo((0L, 0L)));
-        }
-
-        /// <summary>
-        /// Checks the center fold of HID reports inside one batch: releasing C1 and then pressing C2 is two clicks of C,
-        /// while sliding from C1 over C1 and C2 to C2 is one click.
-        /// </summary>
-        /// <param name="first">The C bits of the first report.</param>
-        /// <param name="second">The C bits of the second report.</param>
-        /// <param name="third">The C bits of the third report.</param>
-        /// <param name="expected">The expected clicks of the game's C sensor.</param>
-        [TestCase((byte)0x01, (byte)0x00, (byte)0x02, 2)]
-        [TestCase((byte)0x01, (byte)0x03, (byte)0x02, 1)]
-        public void Maimoller_CenterClicksCountPressesOfC(byte first, byte second, byte third, int expected)
-        {
-            var transport = new FakeTransport
-            {
-                Profile = AndroidUsbControllerDevice.MaimollerProfileId,
-                Status = AndroidUsbControllerDevice.StatusConnected
-            };
-            using var device = new AndroidUsbControllerDevice(transport, () => 0f, () => false);
-            transport.Batches.Enqueue(Batch(0, 1, DaoReport(0, 0, first), DaoReport(0, 0, second), DaoReport(0, 0, third)));
-            device.OnPreUpdate();
-            var logical = new int[AndroidControllerFrame.LogicalSensorCount];
-            device.TouchPanel.MergeClicks(logical);
-            Assert.That(logical[AndroidControllerFrame.RawC1Index], Is.EqualTo(expected));
-            Assert.That(logical[AndroidControllerFrame.RawC1Index + 1], Is.Zero, "C2 never counts as the sensor after C");
         }
 
         /// <summary>Checks that only changes of the text-field focus cross to Java.</summary>
@@ -571,13 +548,13 @@ namespace MajdataPlay.Tests.Game.IO
         public void TextFocus_OnlyChangesAreReported()
         {
             var focused = false;
-            var transport = new FakeTransport { Profile = "oniimai" };
-            using var device = new AndroidUsbControllerDevice(transport, () => 0f, () => focused);
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => focused, null, null, false);
             device.OnPreUpdate();
             device.OnPreUpdate();
             focused = true;
             device.OnPreUpdate();
-            Assert.That(transport.FocusCalls, Is.EqualTo(new[] { false, true }));
+            Assert.That(java.TextFocus, Is.EqualTo(new[] { false, true }));
         }
 
         /// <summary>Checks the defaults and the Degrees90/Degrees270 mapping of the three IO settings.</summary>
@@ -704,199 +681,69 @@ namespace MajdataPlay.Tests.Game.IO
             };
         }
 
-        /// <summary>Builds a Java input frame.</summary>
-        /// <param name="heldButtons">The buttons held now.</param>
-        /// <param name="heldTouch">The physical touch held now.</param>
-        /// <param name="buttonEdges">The button rising edges.</param>
-        /// <param name="touchEdges">The touch rising edges.</param>
-        /// <param name="status">The status flags.</param>
-        /// <returns>The frame.</returns>
-        private static long[] Frame(long heldButtons, long heldTouch, long buttonEdges, long touchEdges, long status)
+        /// <summary>Returns the recorded Maimoller with a numbered Dao layout and interrupt OUT.</summary>
+        /// <returns>The device.</returns>
+        private static AndroidUsbDeviceDescriptor MaimollerDevice()
         {
-            return new[]
-            {
-                heldButtons | buttonEdges, heldTouch | touchEdges, buttonEdges, touchEdges, status, heldButtons, heldTouch
-            };
+            return UsbFixtures.Maimoller("/dev/bus/usb/001/002", true, 0,
+                UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(true), UsbFixtures.In(3), UsbFixtures.Out(3)));
         }
 
-        /// <summary>Builds a normalized Dao input report.</summary>
+        /// <summary>Attaches a Maimoller, lets the device select it and binds the plan.</summary>
+        /// <param name="java">The simulated transport.</param>
+        /// <param name="device">The device.</param>
+        /// <returns>The HID handle.</returns>
+        private static long BindMaimoller(FakeJavaUsbTransport java, AndroidUsbControllerDevice device)
+        {
+            var attachment = java.Attach(MaimollerDevice());
+            device.OnPreUpdate();
+            Assert.That(java.Selections[java.Selections.Count - 1].Action, Is.EqualTo((int)AndroidUsbSelectionAction.Open));
+            StringAssert.Contains("\"profile\":\"maimoller\"", java.Selections[java.Selections.Count - 1].Json);
+            return java.Bind(attachment, MaimollerAndroidUsbBinding.HidSlot);
+        }
+
+        /// <summary>Attaches the recorded onii-mai, lets the device select it, binds the plan and arms its input.</summary>
+        /// <param name="java">The simulated transport.</param>
+        /// <param name="device">The device.</param>
+        /// <returns>The touch, IO4 and LED handles.</returns>
+        private static (long Touch, long Io4, long Led) BindOniimai(FakeJavaUsbTransport java, AndroidUsbControllerDevice device)
+        {
+            var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
+            device.OnPreUpdate();
+            StringAssert.Contains("\"profile\":\"oniimai\"", java.Selections[java.Selections.Count - 1].Json);
+            var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
+            var led = java.Open(OniimaiAndroidUsbBinding.LedSlot);
+            java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
+            java.Hid(1, io4, OniimaiFixtures.Io4Report(0, false));
+            device.OnPreUpdate();
+            return (touch, io4, led);
+        }
+
+        /// <summary>Pumps the acknowledged worker on a simulated clock.</summary>
+        /// <param name="worker">The worker.</param>
+        /// <param name="nowMs">The simulated worker time, advanced 5 ms per pump.</param>
+        /// <param name="count">The number of pumps.</param>
+        private static void Pump(AndroidUsbAcknowledgedWorker worker, ref long nowMs, int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                nowMs += 5;
+                worker.Pump(0);
+            }
+        }
+
+        /// <summary>Builds a numbered Dao input report.</summary>
         /// <param name="sensorA">The A sensor bits.</param>
         /// <param name="ring">The ring button bits.</param>
-        /// <param name="sensorC">The C1 and C2 bits.</param>
         /// <returns>The report, starting with report ID 1.</returns>
-        private static byte[] DaoReport(byte sensorA, byte ring, byte sensorC = 0)
+        private static byte[] DaoReport(byte sensorA, byte ring)
         {
             var report = new byte[DaoProtocol.MinInputReportLength];
             report[0] = 1;
             report[1] = sensorA;
-            report[3] = sensorC;
             report[6] = ring;
             return report;
-        }
-
-        /// <summary>Builds a Java HID report batch.</summary>
-        /// <param name="flags">The batch flags.</param>
-        /// <param name="generation">The connection generation; zero while no controller is bound.</param>
-        /// <param name="reports">The reports in arrival order.</param>
-        /// <returns>The batch as the generated wrapper returns it.</returns>
-        private static sbyte[] Batch(byte flags, int generation, params byte[][] reports)
-        {
-            var bytes = new List<byte>
-            {
-                flags, (byte)(generation >> 24), (byte)(generation >> 16), (byte)(generation >> 8), (byte)generation
-            };
-            foreach (var report in reports)
-            {
-                bytes.Add((byte)report.Length);
-                bytes.AddRange(report);
-            }
-            var batch = new sbyte[bytes.Count];
-            for (var i = 0; i < batch.Length; i++)
-            {
-                batch[i] = unchecked((sbyte)bytes[i]);
-            }
-            return batch;
-        }
-
-        /// <summary>Converts a wrapper byte array back to bytes.</summary>
-        /// <param name="value">The signed bytes.</param>
-        /// <returns>The unsigned bytes.</returns>
-        private static byte[] ToBytes(sbyte[] value)
-        {
-            var bytes = new byte[value.Length];
-            for (var i = 0; i < value.Length; i++)
-            {
-                bytes[i] = unchecked((byte)value[i]);
-            }
-            return bytes;
-        }
-
-        /// <summary>Records the calls the device makes to Java and replays scripted input.</summary>
-        private sealed class FakeTransport : IAndroidUsbControllerTransport
-        {
-            /// <summary>Gets or sets the bound profile.</summary>
-            public string Profile { get; set; } = string.Empty;
-            /// <summary>Gets or sets the controller status code.</summary>
-            public int Status { get; set; }
-            /// <summary>Gets or sets whether input reads throw.</summary>
-            public bool FailInput { get; set; }
-            /// <summary>Gets or sets whether lighting writes throw.</summary>
-            public bool FailLights { get; set; }
-            /// <summary>Gets or sets whether Java accepts lighting frames, as an open lighting channel does.</summary>
-            public bool AcceptLights { get; set; } = true;
-            /// <summary>Gets or sets whether Java accepts HID output reports, as an open output channel does.</summary>
-            public bool AcceptHidOutput { get; set; } = true;
-            /// <summary>Gets or sets the connection generation of the header returned when no batch is scripted.</summary>
-            public int HidGeneration { get; set; } = 1;
-            /// <summary>Gets the Java frames returned by the next input reads.</summary>
-            public Queue<long[]> Frames { get; } = new();
-            /// <summary>Gets the HID batches returned by the next report reads.</summary>
-            public Queue<sbyte[]> Batches { get; } = new();
-            /// <summary>Gets the session switch calls.</summary>
-            public List<bool> EnableCalls { get; } = new();
-            /// <summary>Gets the text-focus calls.</summary>
-            public List<bool> FocusCalls { get; } = new();
-            /// <summary>Gets the delivered Java lighting frames.</summary>
-            public List<int[]> Lights { get; } = new();
-            /// <summary>Gets the delivered HID output reports.</summary>
-            public List<sbyte[]> HidOutputs { get; } = new();
-            /// <summary>Gets the decoded states published for the dashboard diagnostics.</summary>
-            public List<(long Buttons, long Touch)> Decoded { get; } = new();
-            /// <summary>Gets the number of HID output attempts, accepted or not.</summary>
-            public int HidOutputAttempts { get; private set; }
-            /// <summary>Gets the number of input reads of either kind.</summary>
-            public int InputPolls { get; private set; }
-            /// <summary>Gets the number of Java frame reads.</summary>
-            public int FramePolls { get; private set; }
-            /// <summary>Gets the number of lighting attempts, failed or not.</summary>
-            public int LightAttempts { get; private set; }
-
-            /// <inheritdoc/>
-            public void SetEnabled(bool enabled)
-            {
-                EnableCalls.Add(enabled);
-            }
-
-            /// <inheritdoc/>
-            public long[]? PollInput()
-            {
-                InputPolls++;
-                FramePolls++;
-                if (FailInput)
-                {
-                    throw new InvalidOperationException("input failed");
-                }
-                return Frames.Count > 0 ? Frames.Dequeue() : new long[AndroidControllerFrame.FrameLength];
-            }
-
-            /// <inheritdoc/>
-            public sbyte[]? PollHidReports()
-            {
-                InputPolls++;
-                if (FailInput)
-                {
-                    throw new InvalidOperationException("input failed");
-                }
-                return Batches.Count > 0 ? Batches.Dequeue() : Batch(0, HidGeneration);
-            }
-
-            /// <inheritdoc/>
-            public void ReportDecodedInput(long buttons, long touch)
-            {
-                Decoded.Add((buttons, touch));
-            }
-
-            /// <inheritdoc/>
-            public bool SubmitHidOutput(sbyte[] report)
-            {
-                HidOutputAttempts++;
-                if (!AcceptHidOutput)
-                {
-                    return false;
-                }
-                HidOutputs.Add((sbyte[])report.Clone());
-                return true;
-            }
-
-            /// <inheritdoc/>
-            public bool SubmitLights(int[] rgb)
-            {
-                LightAttempts++;
-                if (FailLights)
-                {
-                    throw new InvalidOperationException("lights failed");
-                }
-                if (!AcceptLights)
-                {
-                    return false;
-                }
-                Lights.Add((int[])rgb.Clone());
-                return true;
-            }
-
-            /// <inheritdoc/>
-            public int ControllerStatus()
-            {
-                return Status;
-            }
-
-            /// <inheritdoc/>
-            public string ControllerProfile()
-            {
-                return Profile;
-            }
-
-            /// <inheritdoc/>
-            public bool LightsConnected()
-            {
-                return Lights.Count > 0;
-            }
-
-            /// <inheritdoc/>
-            public void SetTextInputFocused(bool focused)
-            {
-                FocusCalls.Add(focused);
-            }
         }
 
         /// <summary>

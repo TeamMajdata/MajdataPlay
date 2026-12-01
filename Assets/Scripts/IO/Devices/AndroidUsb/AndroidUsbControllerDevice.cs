@@ -2,6 +2,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using System.Text;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO.AndroidController;
 using UnityEngine;
@@ -9,119 +10,148 @@ using UnityEngine;
 namespace MajdataPlay.IO
 {
     /// <summary>
-    /// Owns the active Android USB controller session and publishes its input, lighting and connection state once per
-    /// game frame. Its three capability views, <see cref="ButtonRing"/>, <see cref="TouchPanel"/> and
-    /// <see cref="LedDevice"/>, share that single poll, so every latched edge is consumed exactly once. Controllers whose
-    /// protocol runs in Java (Oniimai) deliver one folded input frame; Maimoller delivers its raw HID reports, which are
-    /// decoded with the shared <see cref="DaoProtocol"/> codec. Session start, status, input and lighting each retry on
-    /// their own backoff, so a failing lighting channel never stops input. Lighting frames stay pending until Java accepts
-    /// them, and profiles whose lighting runs in Java receive the current frame again periodically, because Java blanks a
-    /// frame that is not refreshed. All members run on the Unity main thread.
+    /// Owns the active Android USB controller session on top of the generic Java USB transport and publishes its
+    /// input, lighting and connection state once per game frame. Java knows no controller: this device installs the
+    /// candidate rules of the registered profiles, selects a controller from each descriptor catalogue revision,
+    /// sends Java the open plan, and drains every channel record with one <c>pollUsb()</c> call per
+    /// <see cref="OnPreUpdate"/>. The records are decoded by the active <see cref="IAndroidUsbDriver"/> of the batch's
+    /// binding generation, so the three capability views, <see cref="ButtonRing"/>, <see cref="TouchPanel"/> and
+    /// <see cref="LedDevice"/>, share that single poll and every latched edge is consumed exactly once. Latest-frame
+    /// lighting is submitted from the main thread; acknowledged lighting runs on an enabled-only background worker.
+    /// While the feature is off no device, registry, worker or JNI call exists. Session start, input, selection,
+    /// lighting and diagnostics each retry on their own backoff, so a failing lighting channel never stops input. All
+    /// members run on the Unity main thread.
     /// </summary>
     internal sealed class AndroidUsbControllerDevice : IGameDevice, IDisposable
     {
-        /// <summary>The profile identifier of Maimoller controllers, whose HID reports are decoded in Unity.</summary>
-        internal const string MaimollerProfileId = "maimoller";
         /// <summary>The Java status code of a connected controller.</summary>
         internal const int StatusConnected = 6;
         /// <summary>The Java status code of a connected controller waiting for every control to be released.</summary>
         internal const int StatusReleaseInputs = 9;
         /// <summary>The Java status code of a connected controller whose lighting channel failed.</summary>
         internal const int StatusLedError = 11;
-        /// <summary>The length of the HID batch header: the flags byte and the big-endian connection generation.</summary>
-        internal const int HidHeaderLength = 5;
-        /// <summary>The batch flag that reports dropped HID input reports; the newest report is still in the batch.</summary>
-        internal const int HidReportsDroppedFlag = 1;
-        /// <summary>The batch flag of a lost, failed or resumed connection: every held control is released first.</summary>
-        internal const int HidResetFlag = 2;
-        /// <summary>The batch flag that makes the input wait for a report with every control released.</summary>
-        internal const int HidAwaitNeutralFlag = 4;
-        /// <summary>The interval at which a lighting frame of a Java lighting profile is submitted again, in seconds.</summary>
-        internal const float LightingRefreshInterval = .4f;
-        /// <summary>The delay before a lighting frame that Java did not accept is submitted again, in seconds.</summary>
+        /// <summary>The interval at which the desired lighting is renewed for the drivers, in seconds.</summary>
+        internal const float LightingRenewalInterval = .4f;
+        /// <summary>The delay before a latest-frame output that Java rejected is submitted again, in seconds.</summary>
         internal const float LightingRejectedRetryDelay = .25f;
+        /// <summary>How long published dashboard diagnostics stay valid in Java, in milliseconds.</summary>
+        internal const long DiagnosticsValidityMs = 1000;
+        /// <summary>The interval at which unchanged dashboard diagnostics are published again, in milliseconds.</summary>
+        internal const long DiagnosticsRefreshMs = 500;
+        /// <summary>The diagnostics flag of a live touch source.</summary>
+        internal const int DiagnosticsTouchFlag = 1;
+        /// <summary>The diagnostics flag of a live button source.</summary>
+        internal const int DiagnosticsButtonsFlag = 2;
+        /// <summary>The diagnostics flag of input gated until every control is released.</summary>
+        internal const int DiagnosticsGatedFlag = 4;
+        /// <summary>The diagnostics flag of connected lights.</summary>
+        internal const int DiagnosticsLightsFlag = 8;
 
-        /// <summary>The interval between controller status reads, in seconds.</summary>
-        private const float StatusInterval = .25f;
         /// <summary>The first retry delay of a failed call group, in seconds.</summary>
         private const float FirstRetryDelay = 1f;
         /// <summary>The longest retry delay of a failed call group, in seconds.</summary>
         private const float MaxRetryDelay = 30f;
+        /// <summary>The number of managed channel slots.</summary>
+        private const int SlotCount = 256;
 
-        /// <summary>The Java session.</summary>
+        /// <summary>The Java transport.</summary>
         private readonly IAndroidUsbControllerTransport _transport;
         /// <summary>Returns the current unscaled time in seconds.</summary>
         private readonly Func<float> _clock;
         /// <summary>Returns whether a Unity text field has focus.</summary>
         private readonly Func<bool> _textFocus;
+        /// <summary>Returns the profile registry; called once, when the session starts.</summary>
+        private readonly Func<AndroidUsbProfileRegistry> _registryFactory;
+        /// <summary>Returns the output worker's monotonic time in milliseconds, or null for a stopwatch.</summary>
+        private readonly Func<long>? _workerClockMs;
+        /// <summary>Whether acknowledged output runs on its own thread; tests pump it instead.</summary>
+        private readonly bool _threadedOutput;
         /// <summary>The input of the current game frame.</summary>
         private readonly AndroidControllerInputState _input = new();
         /// <summary>The backoff of starting the Java session.</summary>
         private readonly AndroidControllerRetry _sessionRetry = new(FirstRetryDelay, MaxRetryDelay);
-        /// <summary>The backoff of the status reads.</summary>
-        private readonly AndroidControllerRetry _statusRetry = new(FirstRetryDelay, MaxRetryDelay);
-        /// <summary>The backoff of the input reads.</summary>
+        /// <summary>The backoff of the batch reads.</summary>
         private readonly AndroidControllerRetry _inputRetry = new(FirstRetryDelay, MaxRetryDelay);
-        /// <summary>The backoff of the lighting writes.</summary>
+        /// <summary>The backoff of the controller selection.</summary>
+        private readonly AndroidControllerRetry _selectionRetry = new(FirstRetryDelay, MaxRetryDelay);
+        /// <summary>The backoff of the lighting output.</summary>
         private readonly AndroidControllerRetry _lightingRetry = new(FirstRetryDelay, MaxRetryDelay);
-        /// <summary>The touch states of one decoded HID report.</summary>
-        private readonly bool[] _reportTouch = new bool[DaoProtocol.SensorCount];
-        /// <summary>The button states of one decoded HID report.</summary>
-        private readonly bool[] _reportButtons = new bool[DaoProtocol.ButtonCount];
+        /// <summary>The backoff of the dashboard diagnostics.</summary>
+        private readonly AndroidControllerRetry _diagnosticsRetry = new(FirstRetryDelay, MaxRetryDelay);
         /// <summary>The latest ring colors written by the game.</summary>
         private readonly Color[] _ledColors = new Color[DaoProtocol.RingLedCount];
-        /// <summary>The reusable Java lighting frame: eight packed ring colors and the cabinet light.</summary>
-        private readonly int[] _lightFrame = new int[DaoProtocol.RingLedCount + 1];
-        /// <summary>The reusable Maimoller output report; Java sizes it to the descriptor and sets its report ID.</summary>
-        private readonly sbyte[] _hidOutput = new sbyte[DaoProtocol.MinOutputReportLength];
+        /// <summary>The handle of each slot of the binding, or zero.</summary>
+        private readonly long[] _slotHandles = new long[SlotCount];
+        /// <summary>Whether the latest output write of each latest-frame slot failed.</summary>
+        private readonly bool[] _slotOutputFailed = new bool[SlotCount];
+        /// <summary>The latest-frame output sink of the main thread.</summary>
+        private readonly OutputSink _sink;
+        /// <summary>The profile registry, created when the session starts.</summary>
+        private AndroidUsbProfileRegistry? _registry;
+        /// <summary>The driver of the current binding generation, or null.</summary>
+        private IAndroidUsbDriver? _driver;
+        /// <summary>The plan of the current binding generation, or null.</summary>
+        private AndroidUsbOpenPlan? _plan;
+        /// <summary>The acknowledged output worker of the current binding, or null.</summary>
+        private AndroidUsbAcknowledgedWorker? _worker;
+        /// <summary>The binding Java was asked to open, until its generation appears in a batch.</summary>
+        private AndroidUsbControllerBinding? _pendingBinding;
+        /// <summary>The plan of <see cref="_pendingBinding"/>.</summary>
+        private AndroidUsbOpenPlan? _pendingPlan;
+        /// <summary>The binding generation of <see cref="_driver"/>, or zero.</summary>
+        private long _bindingGeneration;
+        /// <summary>The catalogue revision last selected from.</summary>
+        private long _selectedRevision;
         /// <summary>The latest cabinet brightness written by the game.</summary>
         private byte _cabinetBrightness = byte.MaxValue;
-        /// <summary>Whether the latest lighting frame has not been delivered yet.</summary>
-        private bool _lightsPending;
-        /// <summary>Whether a lighting frame was delivered, so shutdown blanks the lights.</summary>
-        private bool _lightsDelivered;
-        /// <summary>The time from which a pending lighting frame that Java did not accept is submitted again.</summary>
-        private float _nextLightRetry;
-        /// <summary>The time from which the delivered lighting frame of a Java lighting profile is submitted again.</summary>
-        private float _nextLightRefresh;
-        /// <summary>The connection generation of the latest HID batch, or zero.</summary>
-        private int _hidGeneration;
-        /// <summary>Whether HID reports are ignored until one holds every control released.</summary>
-        private bool _hidAwaitNeutral;
-        /// <summary>Whether the decoded HID state was published for the dashboard diagnostics at least once.</summary>
-        private bool _decodedInputReported;
-        /// <summary>The held buttons last published for the dashboard diagnostics.</summary>
-        private long _reportedButtons;
-        /// <summary>The held physical touch sensors last published for the dashboard diagnostics.</summary>
-        private long _reportedTouch;
-        /// <summary>The identifier of the bound profile, or an empty string.</summary>
-        private string _profile = string.Empty;
-        /// <summary>The profile whose input <see cref="_input"/> holds.</summary>
-        private string _inputProfile = string.Empty;
-        /// <summary>The latest Java status code.</summary>
-        private int _status;
-        /// <summary>The time of the next status read.</summary>
-        private float _nextStatus;
+        /// <summary>Whether the game wrote lighting at least once.</summary>
+        private bool _hasLighting;
+        /// <summary>Whether the game changed the lighting since the drivers were renewed.</summary>
+        private bool _lightingChanged;
+        /// <summary>The time from which the desired lighting is renewed again.</summary>
+        private float _nextLightingRenewal;
         /// <summary>The text-field focus last reported to Java.</summary>
         private bool _textFocused;
         /// <summary>Whether <see cref="_textFocused"/> was reported at least once.</summary>
         private bool _textFocusReported;
+        /// <summary>The dashboard token of the last published diagnostics, or zero.</summary>
+        private long _publishedToken;
+        /// <summary>The binding of the last published diagnostics.</summary>
+        private long _publishedBinding;
+        /// <summary>The touch state of the last published diagnostics.</summary>
+        private long _publishedTouch;
+        /// <summary>The buttons of the last published diagnostics.</summary>
+        private int _publishedButtons;
+        /// <summary>The flags of the last published diagnostics.</summary>
+        private int _publishedFlags;
+        /// <summary>The status of the last published diagnostics.</summary>
+        private int _publishedStatus;
+        /// <summary>The Java time from which unchanged diagnostics are published again.</summary>
+        private long _diagnosticsRefreshAt;
         /// <summary>Whether the Java session runs.</summary>
         private bool _sessionStarted;
         /// <summary>Whether <see cref="Dispose"/> ran.</summary>
         private bool _disposed;
 
         /// <summary>Creates the device; the Java session starts at the first <see cref="OnPreUpdate"/>.</summary>
-        /// <param name="transport">The Java session.</param>
+        /// <param name="transport">The Java transport.</param>
         /// <param name="clock">Returns the current unscaled time in seconds; null selects <see cref="Time.unscaledTime"/>.</param>
         /// <param name="textFocus">Returns whether a Unity text field has focus; null selects <see cref="InputManager.SuppressKeyboardGameButtons"/>.</param>
+        /// <param name="registry">Returns the profile registry when the session starts; null selects <see cref="AndroidUsbProfileRegistry.Shared"/>.</param>
+        /// <param name="workerClockMs">Returns the output worker's monotonic time in milliseconds; null selects a stopwatch.</param>
+        /// <param name="threadedOutput">Whether acknowledged output runs on its own thread; false lets tests pump it.</param>
         /// <exception cref="ArgumentNullException"><paramref name="transport"/> is null.</exception>
         public AndroidUsbControllerDevice(IAndroidUsbControllerTransport transport, Func<float>? clock = null,
-                                          Func<bool>? textFocus = null)
+                                          Func<bool>? textFocus = null, Func<AndroidUsbProfileRegistry>? registry = null,
+                                          Func<long>? workerClockMs = null, bool threadedOutput = true)
         {
             _transport = transport ?? throw new ArgumentNullException(nameof(transport));
             _clock = clock ?? (() => Time.unscaledTime);
             _textFocus = textFocus ?? (() => InputManager.SuppressKeyboardGameButtons);
+            _registryFactory = registry ?? (() => AndroidUsbProfileRegistry.Shared);
+            _workerClockMs = workerClockMs;
+            _threadedOutput = threadedOutput;
+            _sink = new OutputSink(this);
             ButtonRing = new AndroidUsbButtonRingDevice(this);
             TouchPanel = new AndroidUsbTouchPanelDevice(this);
             LedDevice = new AndroidUsbLedDevice(this);
@@ -137,16 +167,25 @@ namespace MajdataPlay.IO
         public bool IsTouchConnected { get; private set; }
         /// <summary>Gets whether the controller reports a live button stream.</summary>
         public bool IsButtonConnected { get; private set; }
-        /// <summary>Gets whether the lighting channel of the controller is open and has not failed.</summary>
+        /// <summary>Gets whether a lighting channel of the controller is open and has not failed.</summary>
         public bool IsLedConnected { get; private set; }
         /// <summary>Gets whether any input or lighting channel of the controller is connected.</summary>
         public bool IsConnected => IsTouchConnected || IsButtonConnected || IsLedConnected;
         /// <summary>Gets the input of the current game frame.</summary>
         internal AndroidControllerInputState Input => _input;
+        /// <summary>Gets the driver of the current binding generation, or null.</summary>
+        internal IAndroidUsbDriver? Driver => _driver;
+        /// <summary>Gets the binding generation of the current driver, or zero.</summary>
+        internal long BindingGeneration => _bindingGeneration;
+        /// <summary>Gets the acknowledged output worker of the current binding, or null.</summary>
+        internal AndroidUsbAcknowledgedWorker? AcknowledgedWorker => _worker;
+        /// <summary>Gets the controller status of the latest batch, refined by the driver's gate and lamp health.</summary>
+        internal int Status { get; private set; }
 
         /// <summary>
-        /// Starts the Java session when needed, then reads the status, the input and the pending lighting frame once.
-        /// Does nothing after <see cref="Dispose"/>.
+        /// Starts the Java session when needed, then drains the batch once: selects a controller when the catalogue
+        /// changed, applies the records to the driver of the batch's binding, flushes the lighting and publishes the
+        /// dashboard diagnostics. Does nothing after <see cref="Dispose"/>.
         /// </summary>
         public void OnPreUpdate()
         {
@@ -155,17 +194,25 @@ namespace MajdataPlay.IO
                 return;
             }
             var now = _clock();
-            if (!StartSession(now))
+            if (!StartSession(now) || !_inputRetry.IsReady(now))
             {
                 ReleaseInput();
                 return;
             }
-            RefreshStatus(now);
-            PollInput(now);
-            FlushLights(now);
+            try
+            {
+                ReportTextFocus();
+                ApplyBatch(_transport.PollUsb(), now);
+                Succeed(_inputRetry, "Input");
+            }
+            catch (Exception e)
+            {
+                ReleaseInput();
+                Fail(_inputRetry, "Input", now, e);
+            }
         }
 
-        /// <summary>Buffers the ring colors and the cabinet brightness for the next frame's lighting write.</summary>
+        /// <summary>Buffers the ring colors and the cabinet brightness for the next lighting renewal.</summary>
         /// <param name="colors">The ring colors, at least eight entries.</param>
         /// <param name="cabinetBrightness">The cabinet light brightness.</param>
         /// <exception cref="ArgumentException"><paramref name="colors"/> has fewer than eight entries.</exception>
@@ -175,23 +222,25 @@ namespace MajdataPlay.IO
             {
                 throw new ArgumentException("Eight ring colors are required.", nameof(colors));
             }
-            if (_cabinetBrightness != cabinetBrightness)
+            if (!_hasLighting || _cabinetBrightness != cabinetBrightness)
             {
                 _cabinetBrightness = cabinetBrightness;
-                _lightsPending = true;
+                _lightingChanged = true;
             }
             for (var i = 0; i < _ledColors.Length; i++)
             {
                 if (_ledColors[i] != colors[i])
                 {
                     _ledColors[i] = colors[i];
-                    _lightsPending = true;
+                    _lightingChanged = true;
                 }
             }
+            _hasLighting = true;
         }
 
         /// <summary>
-        /// Blanks the lights once when a lighting frame was delivered, releases every control and stops the Java session.
+        /// Releases every control, stops the output worker and stops the Java session, which runs the prearmed terminal
+        /// steps of every lit output before it releases the handles.
         /// </summary>
         public void Dispose()
         {
@@ -202,26 +251,14 @@ namespace MajdataPlay.IO
             _disposed = true;
             ReleaseInput();
             IsLedConnected = false;
+            StopWorker();
             if (!_sessionStarted)
             {
                 return;
             }
             try
             {
-                if (_lightsDelivered)
-                {
-                    Array.Clear(_ledColors, 0, _ledColors.Length);
-                    _cabinetBrightness = 0;
-                    SendLights();
-                }
-            }
-            catch (Exception e)
-            {
-                MajDebug.LogWarning(nameof(AndroidUsbControllerDevice), "Blanking the lights failed: " + e.Message);
-            }
-            try
-            {
-                _transport.SetEnabled(false);
+                _transport.SetEnabled(false, null);
                 MajDebug.LogInfo(nameof(AndroidUsbControllerDevice), "Android USB controller session stopped");
             }
             catch (Exception e)
@@ -231,7 +268,7 @@ namespace MajdataPlay.IO
             _sessionStarted = false;
         }
 
-        /// <summary>Starts the Java session on its own backoff.</summary>
+        /// <summary>Starts the Java session with the candidate rules of every registered profile, on its own backoff.</summary>
         /// <param name="now">The current time in seconds.</param>
         /// <returns>True while the session runs.</returns>
         private bool StartSession(float now)
@@ -246,10 +283,12 @@ namespace MajdataPlay.IO
             }
             try
             {
-                _transport.SetEnabled(true);
+                _registry ??= _registryFactory();
+                _transport.SetEnabled(true, _registry.CandidateRulesJson);
                 _sessionStarted = true;
                 _sessionRetry.Succeed();
-                MajDebug.LogInfo(nameof(AndroidUsbControllerDevice), "Android USB controller session started");
+                MajDebug.LogInfo(nameof(AndroidUsbControllerDevice),
+                    $"Android USB controller session started with {_registry.Profiles.Count} profiles");
                 return true;
             }
             catch (Exception e)
@@ -259,248 +298,280 @@ namespace MajdataPlay.IO
             }
         }
 
-        /// <summary>Reads the status, the bound profile and the lighting connection at a limited rate.</summary>
+        /// <summary>Applies one drained batch.</summary>
+        /// <param name="raw">The batch, or null.</param>
         /// <param name="now">The current time in seconds.</param>
-        private void RefreshStatus(float now)
+        private void ApplyBatch(sbyte[]? raw, float now)
         {
-            if (now < _nextStatus || !_statusRetry.IsReady(now))
-            {
-                return;
-            }
-            _nextStatus = now + StatusInterval;
-            try
-            {
-                _status = _transport.ControllerStatus();
-                var profile = _transport.ControllerProfile();
-                if (profile != _profile)
-                {
-                    // A newly bound controller receives the current lights even when the game did not change them.
-                    _profile = profile;
-                    _lightsPending = true;
-                }
-                IsLedConnected = _transport.LightsConnected();
-                Succeed(_statusRetry, "Status");
-            }
-            catch (Exception e)
-            {
-                IsLedConnected = false;
-                Fail(_statusRetry, "Status", now, e);
-            }
-        }
-
-        /// <summary>Reads and consumes one frame of input in the format of the bound profile.</summary>
-        /// <param name="now">The current time in seconds.</param>
-        private void PollInput(float now)
-        {
-            if (!_inputRetry.IsReady(now))
+            var batch = raw is null ? ReadOnlySpan<byte>.Empty : MemoryMarshal.Cast<sbyte, byte>(raw.AsSpan());
+            if (!AndroidUsbBatchCodec.TryReadHeader(batch, out var header))
             {
                 ReleaseInput();
                 return;
             }
+            Select(header, now);
+            if (header.BindingGeneration != _bindingGeneration)
+            {
+                Bind(header);
+            }
+            var driver = _driver;
+            if (driver is null)
+            {
+                ReleaseInput();
+                Status = header.TransportStatus;
+                PublishDiagnostics(header, now);
+                return;
+            }
+            if (!AndroidUsbBatchDispatcher.Apply(driver, _bindingGeneration, _input, batch, out _))
+            {
+                _input.Release();
+            }
+            Track(batch, header);
+            if (driver.TryTakeChannelFailure(out _, out var failedHandle))
+            {
+                _transport.FailUsbChannel(_bindingGeneration, failedHandle);
+            }
+            IsTouchConnected = driver.IsTouchConnected;
+            IsButtonConnected = driver.IsButtonConnected;
+            IsLedConnected = LightsConnected();
+            FlushLighting(driver, header.CutoffMs, now);
+            Status = ComputeStatus(header.TransportStatus, driver.GetDiagnostics(header.CutoffMs).IsGated);
+            PublishDiagnostics(header, now);
+        }
+
+        /// <summary>
+        /// Selects a controller from a new catalogue revision and returns the action to Java: open the selected device
+        /// with its plan, ask for its permission, or report why nothing opens. A device already bound stays bound.
+        /// </summary>
+        /// <param name="header">The batch header.</param>
+        /// <param name="now">The current time in seconds.</param>
+        private void Select(in AndroidUsbBatchHeader header, float now)
+        {
+            if (header.CatalogueRevision == 0 || header.CatalogueRevision == _selectedRevision || !_selectionRetry.IsReady(now))
+            {
+                return;
+            }
             try
             {
-                ReportTextFocus();
-                if (_inputProfile != _profile)
+                var revision = header.CatalogueRevision;
+                var json = _transport.UsbDescriptors(revision);
+                if (!AndroidUsbDescriptorSnapshot.TryParse(json, out var snapshot) || snapshot is null)
                 {
-                    // A new binding starts released, so no control of the previous controller stays held.
-                    _input.Release();
-                    _inputProfile = _profile;
-                    _hidGeneration = 0;
-                    _hidAwaitNeutral = false;
+                    // A superseded revision returns null; the next batch carries the newer one.
+                    _selectedRevision = revision;
+                    if (json is not null)
+                    {
+                        MajDebug.LogWarning(nameof(AndroidUsbControllerDevice), $"Malformed descriptor snapshot {revision}");
+                    }
+                    return;
                 }
-                if (_profile == MaimollerProfileId)
+                var registry = _registry ??= _registryFactory();
+                var selection = registry.Select(snapshot.Devices, header.Attachment, snapshot.PendingPermission);
+                var attachment = selection.Device?.Attachment ?? 0;
+                if (selection.Action == AndroidUsbSelectionAction.Open && selection.Binding is not null)
                 {
-                    var connected = _status == StatusConnected || _status == StatusReleaseInputs || _status == StatusLedError;
-                    DecodeHidReports(_transport.PollHidReports(), connected);
-                    IsTouchConnected = connected;
-                    IsButtonConnected = connected;
+                    if (header.BindingGeneration == 0 || header.Attachment != attachment)
+                    {
+                        var plan = selection.Binding.CreateOpenPlan();
+                        if (_transport.SelectUsb(revision, attachment, (int)selection.Action, plan.ToJson()))
+                        {
+                            _pendingBinding = selection.Binding;
+                            _pendingPlan = plan;
+                            MajDebug.LogInfo(nameof(AndroidUsbControllerDevice),
+                                $"Opening {selection.Binding.ProfileId} at {selection.Device!.DevicePath}");
+                        }
+                    }
                 }
                 else
                 {
-                    var frame = _transport.PollInput();
-                    if (!_input.ApplyFrame(frame))
-                    {
-                        _input.Release();
-                    }
-                    var status = frame is null || frame.Length != AndroidControllerFrame.FrameLength
-                        ? 0 : frame[AndroidControllerFrame.StatusIndex];
-                    IsTouchConnected = (status & AndroidControllerFrame.TouchConnectedFlag) != 0;
-                    IsButtonConnected = (status & AndroidControllerFrame.ButtonConnectedFlag) != 0;
+                    _transport.SelectUsb(revision, attachment, (int)selection.Action, StatusJson(selection.Status));
                 }
-                Succeed(_inputRetry, "Input");
+                _selectedRevision = revision;
+                Succeed(_selectionRetry, "Selection");
             }
             catch (Exception e)
             {
-                ReleaseInput();
-                Fail(_inputRetry, "Input", now, e);
+                Fail(_selectionRetry, "Selection", now, e);
             }
         }
 
         /// <summary>
-        /// Decodes every HID input report of a batch in arrival order, so a tap between two frames is kept. When Java
-        /// dropped reports, its newest report is still in the batch and gives the current held state; when no report of
-        /// such a batch can be decoded, the held state is unknown and every control is released. Every held control is
-        /// released first when the controller is not connected, the batch has no header, the connection generation
-        /// changed (including a reconnect of the same profile) or Java flagged a reset; after Java flags a resume,
-        /// reports are ignored until one holds every control released. The decoded held state is then published for the
-        /// dashboard diagnostics.
+        /// Follows the binding generation of a batch: the generation Java opened for the pending plan creates a new
+        /// driver; any other generation, including none, leaves no driver. Input is released either way.
         /// </summary>
-        /// <param name="batch">The batch described by <see cref="IAndroidUsbControllerTransport.PollHidReports"/>, or null.</param>
-        /// <param name="connected">Whether the controller status reports a connected controller.</param>
-        private void DecodeHidReports(sbyte[]? batch, bool connected)
+        /// <param name="header">The batch header.</param>
+        private void Bind(in AndroidUsbBatchHeader header)
         {
-            if (batch is null || batch.Length < HidHeaderLength)
-            {
-                _input.Release();
-                _hidGeneration = 0;
-                PublishDecodedInput();
-                return;
-            }
-            var bytes = MemoryMarshal.Cast<sbyte, byte>(batch.AsSpan());
-            var flags = bytes[0];
-            var generation = BinaryPrimitives.ReadInt32BigEndian(bytes.Slice(1, sizeof(int)));
-            if (!connected || generation == 0 || generation != _hidGeneration || (flags & HidResetFlag) != 0)
-            {
-                // A lost, replaced or resumed connection keeps nothing held from before.
-                _input.Release();
-                _hidGeneration = generation;
-            }
-            if ((flags & HidAwaitNeutralFlag) != 0)
-            {
-                _hidAwaitNeutral = true;
-            }
-            var dropped = (flags & HidReportsDroppedFlag) != 0;
-            if (dropped)
-            {
-                MajDebug.LogDebug(nameof(AndroidUsbControllerDevice), "HID input reports were dropped; resynchronizing");
-            }
-            _input.BeginObservations();
-            var decoded = false;
-            var offset = HidHeaderLength;
-            while (offset < bytes.Length)
-            {
-                var length = bytes[offset];
-                offset++;
-                if (offset + length > bytes.Length)
-                {
-                    break;
-                }
-                var report = bytes.Slice(offset, length);
-                offset += length;
-                if (!DaoProtocol.TryDecodeInput(report, _reportTouch, _reportButtons))
-                {
-                    continue;
-                }
-                decoded = true;
-                if (_hidAwaitNeutral)
-                {
-                    if (!IsNeutralReport())
-                    {
-                        continue;
-                    }
-                    _hidAwaitNeutral = false;
-                }
-                _input.Observe(_reportTouch, _reportButtons);
-            }
-            if (dropped && !decoded)
-            {
-                // The reports that held or released a control were dropped and none was left to resynchronize from.
-                _input.Release();
-            }
-            else
-            {
-                _input.EndObservations();
-            }
-            PublishDecodedInput();
-        }
-
-        /// <summary>Returns whether the latest decoded report holds every touch sensor and button released.</summary>
-        /// <returns>True when nothing is held in the report.</returns>
-        private bool IsNeutralReport()
-        {
-            foreach (var on in _reportTouch)
-            {
-                if (on)
-                {
-                    return false;
-                }
-            }
-            foreach (var on in _reportButtons)
-            {
-                if (on)
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        /// <summary>Publishes the decoded held state to Java for the dashboard sensor diagnostics; only changes cross JNI.</summary>
-        private void PublishDecodedInput()
-        {
-            var buttons = 0L;
-            var buttonStates = _input.ButtonStates;
-            for (var i = 0; i < AndroidControllerFrame.RingButtonBits; i++)
-            {
-                if (buttonStates[i])
-                {
-                    buttons |= 1L << i;
-                }
-            }
-            if (buttonStates[AndroidControllerFrame.P1ButtonIndex])
-            {
-                buttons |= 1L << AndroidControllerFrame.P1Bit;
-            }
-            var touch = 0L;
-            var touchStates = _input.TouchStates;
-            for (var i = 0; i < AndroidControllerFrame.RawTouchCount; i++)
-            {
-                if (touchStates[i])
-                {
-                    touch |= 1L << i;
-                }
-            }
-            if (_decodedInputReported && buttons == _reportedButtons && touch == _reportedTouch)
+            StopWorker();
+            _driver = null;
+            _plan = null;
+            Array.Clear(_slotHandles, 0, _slotHandles.Length);
+            Array.Clear(_slotOutputFailed, 0, _slotOutputFailed.Length);
+            _input.Release();
+            _bindingGeneration = header.BindingGeneration;
+            var pending = _pendingBinding;
+            if (header.BindingGeneration == 0 || pending is null || pending.Device.Attachment != header.Attachment)
             {
                 return;
             }
-            _transport.ReportDecodedInput(buttons, touch);
-            _reportedButtons = buttons;
-            _reportedTouch = touch;
-            _decodedInputReported = true;
+            _driver = pending.CreateDriver();
+            _plan = _pendingPlan;
+            _pendingBinding = null;
+            _pendingPlan = null;
+            _sink.Reset();
+            // A new binding receives the current lights even when the game did not change them.
+            _lightingChanged = _hasLighting;
+            MajDebug.LogInfo(nameof(AndroidUsbControllerDevice), $"Bound {_driver.ProfileId} as binding {_bindingGeneration}");
         }
 
         /// <summary>
-        /// Delivers the latest lighting frame on its own backoff. A changed frame is sent at once; a frame Java did not
-        /// accept, for example while the controller is still connecting, stays pending and is sent again after
-        /// <see cref="LightingRejectedRetryDelay"/>; and the delivered frame of a Java lighting profile is sent again
-        /// every <see cref="LightingRefreshInterval"/> so that a steady color stays lit.
+        /// Follows the lifecycle and output records of a batch: the handle of each slot, the health of latest-frame
+        /// outputs, and the opening of an acknowledged channel, which starts its output worker.
         /// </summary>
-        /// <param name="now">The current time in seconds.</param>
-        private void FlushLights(float now)
+        /// <param name="batch">The batch.</param>
+        /// <param name="header">The batch header.</param>
+        private void Track(ReadOnlySpan<byte> batch, in AndroidUsbBatchHeader header)
         {
-            if (_profile.Length == 0 || !_lightingRetry.IsReady(now))
+            var offset = AndroidUsbBatchCodec.FirstRecordOffset(batch);
+            for (var i = 0; i < header.RecordCount; i++)
             {
-                return;
+                if (!AndroidUsbBatchCodec.TryReadRecord(batch, ref offset, out var record))
+                {
+                    return;
+                }
+                switch (record.Kind)
+                {
+                    case AndroidUsbRecordKind.Opened:
+                        _slotHandles[record.Slot] = record.Handle;
+                        _slotOutputFailed[record.Slot] = false;
+                        StartWorker(record.Slot, record.Handle);
+                        break;
+                    case AndroidUsbRecordKind.Closed:
+                    case AndroidUsbRecordKind.Failed:
+                        if (_slotHandles[record.Slot] == record.Handle)
+                        {
+                            _slotHandles[record.Slot] = 0;
+                        }
+                        break;
+                    case AndroidUsbRecordKind.OutputCompleted:
+                        if (record.Payload.Length >= 12 && record.Handle == _slotHandles[record.Slot])
+                        {
+                            var status = BinaryPrimitives.ReadInt32LittleEndian(record.Payload.Slice(8));
+                            if (status == 0)
+                            {
+                                _slotOutputFailed[record.Slot] = false;
+                            }
+                            else if (status == 1)
+                            {
+                                _slotOutputFailed[record.Slot] = true;
+                            }
+                        }
+                        break;
+                }
             }
-            var refresh = _lightsDelivered && _profile != MaimollerProfileId && now >= _nextLightRefresh;
-            var due = _lightsPending ? now >= _nextLightRetry : refresh;
-            if (!due)
+        }
+
+        /// <summary>Starts the output worker of an acknowledged channel once, when Java opened it.</summary>
+        /// <param name="slot">The channel slot.</param>
+        /// <param name="handle">The handle Java opened.</param>
+        private void StartWorker(int slot, long handle)
+        {
+            var channel = _plan?.FindChannel(slot);
+            if (_worker is not null || channel is null || channel.OutputPolicy != AndroidUsbOutputPolicy.Acknowledged
+                || _driver is not IAndroidUsbAcknowledgedOutputs outputs)
             {
                 return;
             }
             try
             {
-                if (SendLights())
+                _worker = new AndroidUsbAcknowledgedWorker(_transport, _bindingGeneration, slot, handle, outputs,
+                    _workerClockMs, _threadedOutput);
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogError(nameof(AndroidUsbControllerDevice), $"Starting the output worker of slot {slot} failed: {e.Message}");
+            }
+        }
+
+        /// <summary>Stops the output worker, if any.</summary>
+        private void StopWorker()
+        {
+            var worker = _worker;
+            _worker = null;
+            worker?.Dispose();
+        }
+
+        /// <summary>Returns whether a lighting channel of the binding is open and has not failed.</summary>
+        /// <returns>The acknowledged worker's readiness, or the health of an open latest-frame output.</returns>
+        private bool LightsConnected()
+        {
+            if (_worker is not null)
+            {
+                return _worker.IsReady;
+            }
+            var plan = _plan;
+            if (plan is null)
+            {
+                return false;
+            }
+            foreach (var channel in plan.Channels)
+            {
+                if (channel.OutputPolicy == AndroidUsbOutputPolicy.LatestFrame && _slotHandles[channel.Slot] != 0
+                    && !_slotOutputFailed[channel.Slot])
                 {
-                    _lightsPending = false;
-                    _nextLightRefresh = now + LightingRefreshInterval;
+                    return true;
                 }
-                else
+            }
+            return false;
+        }
+
+        /// <summary>Returns whether an output channel of the binding failed.</summary>
+        /// <returns>True when the acknowledged worker or a latest-frame output reports a failure.</returns>
+        private bool LightsFailed()
+        {
+            if (_worker is not null && _worker.IsFailed)
+            {
+                return true;
+            }
+            var plan = _plan;
+            if (plan is null)
+            {
+                return false;
+            }
+            foreach (var channel in plan.Channels)
+            {
+                if (channel.OutputPolicy == AndroidUsbOutputPolicy.LatestFrame && _slotOutputFailed[channel.Slot])
                 {
-                    _lightsPending = true;
-                    _nextLightRetry = now + LightingRejectedRetryDelay;
+                    return true;
                 }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Renews the driver's desired lighting when the game changed it or every
+        /// <see cref="LightingRenewalInterval"/>, so a steady color stays fresh, then submits the latest-frame output
+        /// that is due, on its own backoff.
+        /// </summary>
+        /// <param name="driver">The driver.</param>
+        /// <param name="nowMs">The batch cutoff in Java's monotonic milliseconds.</param>
+        /// <param name="now">The current time in seconds.</param>
+        private void FlushLighting(IAndroidUsbDriver driver, long nowMs, float now)
+        {
+            if (!_lightingRetry.IsReady(now))
+            {
+                return;
+            }
+            try
+            {
+                if (_hasLighting && (_lightingChanged || now >= _nextLightingRenewal))
+                {
+                    driver.SetLighting(_ledColors, _cabinetBrightness, nowMs);
+                    _lightingChanged = false;
+                    _nextLightingRenewal = now + LightingRenewalInterval;
+                }
+                _sink.Begin(now);
+                driver.FlushOutput(nowMs, _sink);
                 Succeed(_lightingRetry, "Lighting");
             }
             catch (Exception e)
@@ -510,29 +581,87 @@ namespace MajdataPlay.IO
             }
         }
 
-        /// <summary>Sends the buffered lighting frame in the format of the bound profile.</summary>
-        /// <returns>True when Java accepted the frame for an open lighting channel.</returns>
-        private bool SendLights()
+        /// <summary>
+        /// Publishes the normalized diagnostics only while Java reports a live external dashboard token: a full
+        /// snapshot for a new token or binding, then every change of the held state, gate, connection, status or lamp
+        /// health, and again before the previous snapshot's validity ends.
+        /// </summary>
+        /// <param name="header">The batch header.</param>
+        /// <param name="now">The current time in seconds.</param>
+        private void PublishDiagnostics(in AndroidUsbBatchHeader header, float now)
         {
-            bool accepted;
-            if (_profile == MaimollerProfileId)
+            var token = header.DashboardToken;
+            if (token == 0)
             {
-                DaoProtocol.EncodeOutput(MemoryMarshal.Cast<sbyte, byte>(_hidOutput.AsSpan()), 0, _ledColors,
-                    _cabinetBrightness, 1f);
-                accepted = _transport.SubmitHidOutput(_hidOutput);
+                _publishedToken = 0;
+                return;
             }
-            else
+            if (!_diagnosticsRetry.IsReady(now))
             {
-                for (var i = 0; i < _ledColors.Length; i++)
-                {
-                    Color32 color = _ledColors[i];
-                    _lightFrame[i] = (color.r << 16) | (color.g << 8) | color.b;
-                }
-                _lightFrame[_ledColors.Length] = _cabinetBrightness * 0x010101;
-                accepted = _transport.SubmitLights(_lightFrame);
+                return;
             }
-            _lightsDelivered |= accepted;
-            return accepted;
+            var cutoff = header.CutoffMs;
+            var diagnostics = _driver?.GetDiagnostics(cutoff) ?? default;
+            var flags = (diagnostics.IsTouchLive ? DiagnosticsTouchFlag : 0)
+                | (diagnostics.IsButtonsLive ? DiagnosticsButtonsFlag : 0)
+                | (diagnostics.IsGated ? DiagnosticsGatedFlag : 0)
+                | (IsLedConnected ? DiagnosticsLightsFlag : 0);
+            var binding = _driver is null ? 0 : _bindingGeneration;
+            var unchanged = token == _publishedToken && binding == _publishedBinding && diagnostics.Touch == _publishedTouch
+                && diagnostics.Buttons == _publishedButtons && flags == _publishedFlags && Status == _publishedStatus
+                && cutoff < _diagnosticsRefreshAt;
+            if (unchanged)
+            {
+                return;
+            }
+            try
+            {
+                var until = cutoff + DiagnosticsValidityMs;
+                _transport.PublishDiagnostics(token, header.BindingGeneration, diagnostics.Touch, diagnostics.Buttons, flags,
+                    Status, until, until);
+                _publishedToken = token;
+                _publishedBinding = binding;
+                _publishedTouch = diagnostics.Touch;
+                _publishedButtons = diagnostics.Buttons;
+                _publishedFlags = flags;
+                _publishedStatus = Status;
+                _diagnosticsRefreshAt = cutoff + DiagnosticsRefreshMs;
+                Succeed(_diagnosticsRetry, "Diagnostics");
+            }
+            catch (Exception e)
+            {
+                Fail(_diagnosticsRetry, "Diagnostics", now, e);
+            }
+        }
+
+        /// <summary>Refines Java's transport status with the driver's neutral gate and the lamp health.</summary>
+        /// <param name="transportStatus">The transport status of the batch.</param>
+        /// <param name="gated">Whether input waits for a neutral report.</param>
+        /// <returns>The status code; release-inputs takes precedence over a lamp error.</returns>
+        private int ComputeStatus(int transportStatus, bool gated)
+        {
+            if (transportStatus != StatusConnected)
+            {
+                return transportStatus;
+            }
+            if (gated)
+            {
+                return StatusReleaseInputs;
+            }
+            return LightsFailed() ? StatusLedError : StatusConnected;
+        }
+
+        /// <summary>Returns the status document of a selection without a plan.</summary>
+        /// <param name="status">The selection status.</param>
+        /// <returns>The JSON.</returns>
+        private static string StatusJson(AndroidUsbSelectionStatus status)
+        {
+            var builder = new StringBuilder(32);
+            builder.Append('{');
+            AndroidUsbJson.WriteProperty(builder, "version", AndroidUsbOpenPlan.Version, true);
+            AndroidUsbJson.WriteProperty(builder, "status", (int)status);
+            builder.Append('}');
+            return builder.ToString();
         }
 
         /// <summary>Tells Java when a Unity text field gains or loses focus; only changes cross JNI.</summary>
@@ -576,6 +705,71 @@ namespace MajdataPlay.IO
         {
             var delay = retry.Fail(now);
             MajDebug.LogWarning(nameof(AndroidUsbControllerDevice), $"{name} failed, retry in {delay:0.#}s: {error.Message}");
+        }
+
+        /// <summary>
+        /// Submits latest-frame outputs to Java from the main thread. A payload Java rejected, for example during its
+        /// own pause, is not submitted again before <see cref="LightingRejectedRetryDelay"/>; the reused buffers keep
+        /// steady-state output free of allocations.
+        /// </summary>
+        private sealed class OutputSink : IAndroidUsbOutputSink
+        {
+            /// <summary>The owning device.</summary>
+            private readonly AndroidUsbControllerDevice _owner;
+            /// <summary>The reusable payload buffers by length.</summary>
+            private readonly sbyte[]?[] _buffers = new sbyte[]?[256];
+            /// <summary>The time of the flush in progress.</summary>
+            private float _now;
+            /// <summary>The time before which no payload is submitted after a rejection.</summary>
+            private float _rejectedUntil;
+            /// <summary>The next operation number.</summary>
+            private long _operation;
+
+            /// <summary>Creates the sink.</summary>
+            /// <param name="owner">The owning device.</param>
+            internal OutputSink(AndroidUsbControllerDevice owner)
+            {
+                _owner = owner;
+            }
+
+            /// <summary>Starts a flush.</summary>
+            /// <param name="now">The current time in seconds.</param>
+            internal void Begin(float now)
+            {
+                _now = now;
+            }
+
+            /// <summary>Forgets a rejection, for a new binding.</summary>
+            internal void Reset()
+            {
+                _rejectedUntil = 0;
+            }
+
+            /// <inheritdoc />
+            public bool Submit(int slot, long handle, ReadOnlySpan<byte> payload)
+            {
+                if (_now < _rejectedUntil || handle == 0)
+                {
+                    return false;
+                }
+                var buffer = payload.Length < _buffers.Length ? _buffers[payload.Length] : null;
+                if (buffer is null)
+                {
+                    buffer = new sbyte[payload.Length];
+                    if (payload.Length < _buffers.Length)
+                    {
+                        _buffers[payload.Length] = buffer;
+                    }
+                }
+                MemoryMarshal.Cast<byte, sbyte>(payload).CopyTo(buffer);
+                var accepted = _owner._transport.SubmitUsb(_owner._bindingGeneration, handle, ++_operation,
+                    (int)AndroidUsbSubmitKind.Write, buffer);
+                if (!accepted)
+                {
+                    _rejectedUntil = _now + LightingRejectedRetryDelay;
+                }
+                return accepted;
+            }
         }
     }
 }

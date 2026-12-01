@@ -1,73 +1,81 @@
 #nullable enable
 #if UNITY_ANDROID && !UNITY_EDITOR
+using UnityEngine;
 using Bridge = MajdataPlay.Platform.Android.Runtime.Bindings.Net.Majdata.Majdataplay.Androidcontroller.AndroidControllerBridge;
 
 namespace MajdataPlay.IO
 {
     /// <summary>
-    /// Connects <see cref="AndroidUsbControllerDevice"/> to the Java controller session through the generated wrapper of
-    /// <c>net.majdata.majdataplay.androidcontroller.AndroidControllerBridge</c>.
+    /// Connects <see cref="AndroidUsbControllerDevice"/> to the generic Java USB transport through the generated
+    /// wrapper of <c>net.majdata.majdataplay.androidcontroller.AndroidControllerBridge</c>.
     /// </summary>
     internal sealed class AndroidUsbBridgeTransport : IAndroidUsbControllerTransport
     {
         /// <inheritdoc/>
-        public void SetEnabled(bool enabled)
+        public void SetEnabled(bool enabled, string? candidateRulesJson)
         {
-            Bridge.SetEnabled(enabled);
+            Bridge.SetEnabled(enabled, candidateRulesJson);
         }
 
         /// <inheritdoc/>
-        public long[]? PollInput()
+        public sbyte[]? PollUsb()
         {
-            return Bridge.PollInput();
+            return Bridge.PollUsb();
         }
 
         /// <inheritdoc/>
-        public sbyte[]? PollHidReports()
+        public string? UsbDescriptors(long revision)
         {
-            return Bridge.PollHidReports();
+            return Bridge.UsbDescriptors(revision);
         }
 
         /// <inheritdoc/>
-        public void ReportDecodedInput(long buttons, long touch)
+        public bool SelectUsb(long revision, long attachment, int action, string planJson)
         {
-            Bridge.ReportDecodedInput(buttons, touch);
+            return Bridge.SelectUsb(revision, attachment, action, planJson);
         }
 
         /// <inheritdoc/>
-        public bool SubmitHidOutput(sbyte[] report)
+        public bool SubmitUsb(long binding, long handle, long operation, int kind, sbyte[] payload)
         {
-            return Bridge.SubmitHidOutput(report);
+            return Bridge.SubmitUsb(binding, handle, operation, kind, payload);
         }
 
         /// <inheritdoc/>
-        public bool SubmitLights(int[] rgb)
+        public sbyte[]? WaitUsbIo(long binding, long handle, int timeoutMs)
         {
-            return Bridge.SubmitLights(rgb);
+            return Bridge.WaitUsbIo(binding, handle, timeoutMs);
         }
 
         /// <inheritdoc/>
-        public int ControllerStatus()
+        public bool FailUsbChannel(long binding, long handle)
         {
-            return Bridge.ControllerStatus();
+            return Bridge.FailUsbChannel(binding, handle);
         }
 
         /// <inheritdoc/>
-        public string ControllerProfile()
+        public void PublishDiagnostics(long dashboard, long binding, long touch34, int buttons12, int flags, int status,
+                                       long touchUntilMs, long buttonsUntilMs)
         {
-            return Bridge.ControllerProfile() ?? string.Empty;
-        }
-
-        /// <inheritdoc/>
-        public bool LightsConnected()
-        {
-            return Bridge.LightsConnected();
+            Bridge.PublishDiagnostics(dashboard, binding, touch34, buttons12, flags, status, touchUntilMs, buttonsUntilMs);
         }
 
         /// <inheritdoc/>
         public void SetTextInputFocused(bool focused)
         {
             Bridge.SetTextInputFocused(focused);
+        }
+
+        /// <inheritdoc/>
+        public void AttachWorkerThread()
+        {
+            AndroidJNI.AttachCurrentThread();
+        }
+
+        /// <inheritdoc/>
+        public void DetachWorkerThread()
+        {
+            AndroidJNI.DetachCurrentThread();
         }
 
         /// <summary>
