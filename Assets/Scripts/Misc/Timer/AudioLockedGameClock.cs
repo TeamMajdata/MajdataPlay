@@ -4,9 +4,9 @@ namespace MajdataPlay.Timer
 {
     /// <summary>Advances the gameplay clock at a rate locked to the position that is currently being heard.</summary>
     /// <remarks>
-    /// The clock is a monotonic integral of its rate, so changing the rate never moves the time backwards or jumps it. The
-    /// rate is the sum of a frequency estimate over a sliding window and a small phase correction, both limited so the
-    /// clock stays continuous while it removes the drift between the system clock and the audio output clock.
+    /// The clock is a monotonic integral of its rate, so changing the rate never moves the time backwards or jumps it. A
+    /// trusted startup error can use a temporary rate while audio samples are available. Ordinary locking combines a
+    /// frequency estimate over a sliding window with a small phase correction.
     /// </remarks>
     internal sealed class AudioLockedGameClock
     {
@@ -30,6 +30,10 @@ namespace MajdataPlay.Timer
         private const double RateSlewPerSecond = 0.003;
         /// <summary>Limits the temporary rate used to catch up an initial phase error.</summary>
         private const double MaxCatchUpDeviation = 0.05;
+        /// <summary>Defines the exclusive limit for trusting an initial phase error as output latency.</summary>
+        private const double MaxInitialCatchUpPhaseSeconds = 0.25;
+        /// <summary>Sets the tolerated difference between actual and expected audio advancement.</summary>
+        private const double ReferenceDiscontinuitySeconds = 1.0;
         /// <summary>Sets the phase error below which the clock is considered locked.</summary>
         private const double LockThresholdSeconds = 0.003;
 
@@ -45,10 +49,11 @@ namespace MajdataPlay.Timer
         double _filteredError;
         double _integral;
         double _lastHeard;
+        double? _lastReferenceWall;
         double _sampleElapsed;
         double _estimatedSlope = 1;
         double _catchUpRemaining;
-        bool _catchingUp;
+        bool _hadReferenceOnLastTick;
         bool _initialized;
 
         /// <summary>Gets a value indicating whether <see cref="Reset"/> has supplied a starting position.</summary>
@@ -79,10 +84,11 @@ namespace MajdataPlay.Timer
             _filteredError = 0;
             _integral = 0;
             _lastHeard = 0;
+            _lastReferenceWall = null;
             _sampleElapsed = 0;
             _estimatedSlope = 1;
             _catchUpRemaining = 0;
-            _catchingUp = false;
+            _hadReferenceOnLastTick = false;
             _sampleCount = 0;
             _sampleHead = 0;
             _initialized = false;
@@ -90,27 +96,24 @@ namespace MajdataPlay.Timer
 
         /// <summary>Starts the clock at a known game and audio position.</summary>
         /// <param name="wallSeconds">The current system time in seconds.</param>
-        /// <param name="gameSeconds">The game time that corresponds to <paramref name="heardSeconds"/>.</param>
+        /// <param name="gameSeconds">The game time at <paramref name="wallSeconds"/>.</param>
         /// <param name="heardSeconds">The audio position that is currently being heard, in output seconds.</param>
         /// <param name="catchUpSeconds">
-        /// The time over which an initial phase error is removed with a temporary rate. Zero disables catch-up.
+        /// The minimum duration of a temporary correction for a trusted initial phase error. Zero disables it.
         /// </param>
         internal void Reset(double wallSeconds, double gameSeconds, double heardSeconds, double catchUpSeconds = 0)
         {
             _gameTime = gameSeconds;
-            _rate = 1;
             _lastWall = wallSeconds;
             _phaseError = heardSeconds - gameSeconds;
             _filteredError = _phaseError;
             _integral = 0;
             _lastHeard = heardSeconds;
+            _lastReferenceWall = wallSeconds;
+            _hadReferenceOnLastTick = true;
             _sampleElapsed = 0;
             _estimatedSlope = 1;
-            _catchUpRemaining = Math.Max(0, catchUpSeconds);
-            _catchingUp = _catchUpRemaining > 0;
-            _rate = _catchingUp
-                ? Clamp(1 + _phaseError / _catchUpRemaining, 1 - MaxCatchUpDeviation, 1 + MaxCatchUpDeviation)
-                : 1;
+            StartCatchUp(catchUpSeconds);
             _sampleCount = 0;
             _sampleHead = 0;
             _initialized = true;
@@ -126,6 +129,11 @@ namespace MajdataPlay.Timer
             if (!_initialized)
             {
                 Reset(wallSeconds, 0, hasReference ? heardSeconds : 0);
+                if (!hasReference)
+                {
+                    _lastReferenceWall = null;
+                    _hadReferenceOnLastTick = false;
+                }
                 return _gameTime;
             }
 
@@ -137,24 +145,46 @@ namespace MajdataPlay.Timer
                 return _gameTime;
             }
 
+            var hadReference = _hadReferenceOnLastTick;
+            var referenceJumped = hasReference && _lastReferenceWall is double referenceWall &&
+                Math.Abs(heardSeconds - _lastHeard - Math.Max(0, wallSeconds - referenceWall) * _estimatedSlope) >
+                ReferenceDiscontinuitySeconds;
             _lastWall = wallSeconds;
-            _gameTime += deltaTime * _rate;
+            _hadReferenceOnLastTick = hasReference;
+
+            var catchUpDelta = 0.0;
+            if (_catchUpRemaining > 0)
+            {
+                // Apply the temporary rate only across a verified interval and stop it at its exact deadline.
+                var canCatchUp = hasReference && hadReference && !referenceJumped;
+                catchUpDelta = canCatchUp ? Math.Min(deltaTime, _catchUpRemaining) : 0;
+                _catchUpRemaining -= catchUpDelta;
+                _gameTime += deltaTime + catchUpDelta * (_rate - 1);
+                if (!canCatchUp || _catchUpRemaining == 0)
+                {
+                    _rate = 1;
+                }
+            }
+            else
+            {
+                _gameTime += deltaTime * _rate;
+            }
 
             if (!hasReference)
             {
-                _estimatedSlope = 1;
                 _rate = MoveTowards(_rate, 1, RateSlewPerSecond * deltaTime);
                 return _gameTime;
             }
 
-            // A seek or a backend restart moves the reference by a large step; do not let it warp the clock.
-            if (Math.Abs(heardSeconds - _lastHeard) > 1.0)
+            // A seek or a backend restart changes the reference beyond its expected advance.
+            if (referenceJumped)
             {
                 Reset(wallSeconds, _gameTime, heardSeconds);
                 return _gameTime;
             }
 
             _lastHeard = heardSeconds;
+            _lastReferenceWall = wallSeconds;
             _phaseError = heardSeconds - _gameTime;
             var filter = 1 - Math.Exp(-deltaTime / ErrorFilterSeconds);
             _filteredError += (_phaseError - _filteredError) * filter;
@@ -171,31 +201,41 @@ namespace MajdataPlay.Timer
             var slope = EstimateSlope(wallSeconds);
             _estimatedSlope = slope;
 
-            if (_catchingUp)
+            if (!hadReference && _catchUpRemaining > 0)
             {
-                _catchUpRemaining -= deltaTime;
-                if (_catchUpRemaining <= 0 || Math.Abs(_filteredError) <= LockedTrimLimit)
-                {
-                    _catchingUp = false;
-                    _catchUpRemaining = 0;
-                    _rate = 1;
-                }
-                else
-                {
-                    // Hold the rate chosen from the initial phase error. Over the catch-up duration it removes
-                    // exactly that error without changing the direction of the clock.
-                    return _gameTime;
-                }
+                StartCatchUp(_catchUpRemaining);
+            }
+            if (_catchUpRemaining > 0)
+            {
+                return _gameTime;
             }
 
+            var trimDelta = deltaTime - catchUpDelta;
             var trimLimit = Math.Abs(_filteredError) > LockThresholdSeconds ? AcquireTrimLimit : LockedTrimLimit;
-            _integral += _filteredError * deltaTime * 0.05;
+            _integral += _filteredError * trimDelta * 0.05;
             _integral = Clamp(_integral, -trimLimit, trimLimit);
             var trim = Clamp(0.25 * _filteredError + _integral, -trimLimit, trimLimit);
             var target = Clamp(slope + trim, 1 - MaxRateDeviation, 1 + MaxRateDeviation);
-            _rate = MoveTowards(_rate, target, RateSlewPerSecond * deltaTime);
+            _rate = MoveTowards(_rate, target, RateSlewPerSecond * trimDelta);
 
             return _gameTime;
+        }
+
+        /// <summary>Chooses a temporary rate that can fully correct a trusted phase error.</summary>
+        /// <param name="minimumSeconds">The minimum available correction time, or zero to skip it.</param>
+        void StartCatchUp(double minimumSeconds)
+        {
+            var absoluteError = Math.Abs(_phaseError);
+            if (minimumSeconds > 0 && absoluteError > LockedTrimLimit && absoluteError < MaxInitialCatchUpPhaseSeconds)
+            {
+                _catchUpRemaining = Math.Max(minimumSeconds, absoluteError / MaxCatchUpDeviation);
+                _rate = 1 + _phaseError / _catchUpRemaining;
+            }
+            else
+            {
+                _catchUpRemaining = 0;
+                _rate = 1;
+            }
         }
 
         void AddSample(double wallSeconds, double heardSeconds)
