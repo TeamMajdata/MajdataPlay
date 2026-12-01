@@ -47,6 +47,15 @@ namespace MajdataPlay.Scenes.Game
         /// The timing of the current Update<para>Unit: Second</para>
         /// </summary>
         public float ThisFrameSec => _thisFrameSec;
+
+        /// <summary>Maps an input timestamp of the current frame onto the chart time the press happened at.</summary>
+        /// <param name="inputTicks">The <see cref="InputClock"/> timestamp of the press.</param>
+        /// <param name="seconds">Receives the chart time of the press.</param>
+        /// <returns>True when the timestamp belongs to the current frame and could be mapped.</returns>
+        public bool TryGetMusicTimeAt(long inputTicks, out float seconds)
+        {
+            return _musicTimeMap.TryMap(inputTicks, MajTimeline.FrameCount, out seconds);
+        }
         /// <summary>
         ///  The first Note appear timing
         /// </summary>
@@ -204,6 +213,7 @@ namespace MajdataPlay.Scenes.Game
         /// <summary>Holds the minimum interval between diagnostic text refreshes.</summary>
         private const float DIAGNOSTIC_TEXT_INTERVAL_SEC = 0.25f;
         private readonly AudioLockedGameClock _gameClock = new();
+        private MusicTimeMap _musicTimeMap = new();
         private float _displayedAudioDifference;
         private float _displayedVideoDifference;
         private float _displayedLatency;
@@ -985,6 +995,7 @@ namespace MajdataPlay.Scenes.Game
 
             _audioStartTime = (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
             _gameClock.Clear();
+            _musicTimeMap.Clear();
             _thisFrameSec = -extraTime;
             _thisFixedUpdateSec = _thisFrameSec;
 
@@ -1033,6 +1044,7 @@ namespace MajdataPlay.Scenes.Game
 
             _audioStartTime = _timer.ElapsedSecondsAsFloat - _audioTrackStartAt;
             _gameClock.Clear();
+            _musicTimeMap.Clear();
             MajDebug.LogInfo($"Chart playback speed: {PlaybackSpeed}x");
             _bgInfoHeaderAnim.SetTrigger("fadeIn");
             if (IsPracticeMode)
@@ -1395,6 +1407,7 @@ namespace MajdataPlay.Scenes.Game
                                 _thisFrameSec = fallbackTime;
                             }
 
+                            _musicTimeMap.Update(InputClock.Now, _thisFrameSec, MajTimeline.FrameCount);
                             var audioDifference = hasHeardPosition && _gameClock.IsInitialized
                                 ? (float)(heardOutputSeconds - _thisFrameSec)
                                 : (float)_audioSample.CurrentSec - (_thisFrameSec * playbackSpeed);

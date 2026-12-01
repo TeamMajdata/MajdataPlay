@@ -1,4 +1,4 @@
-﻿using MajdataPlay.Buffers;
+using MajdataPlay.Buffers;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Game.Notes;
 using MajdataPlay.IO;
@@ -321,11 +321,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             if (NoteManager.IsButtonClickedInThisFrame(_buttonPos) && NoteManager.TryUseButtonClickEvent(_buttonPos))
             {
-                Judge(ThisFrameSec);
+                Judge(NoteManager.GetButtonClickMusicTime(_buttonPos, ThisFrameSec));
             }
             else if (NoteManager.IsSensorClickedInThisFrame(SensorPos) && NoteManager.TryUseSensorClickEvent(SensorPos))
             {
-                Judge(ThisFrameSec - USERSETTING_TOUCHPANEL_OFFSET_SEC);
+                Judge(NoteManager.GetSensorClickMusicTime(SensorPos, ThisFrameSec) - USERSETTING_TOUCHPANEL_OFFSET_SEC);
             }
             else
             {

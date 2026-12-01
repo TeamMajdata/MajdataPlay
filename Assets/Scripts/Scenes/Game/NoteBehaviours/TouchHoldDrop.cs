@@ -494,7 +494,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 #if UNITY_ANDROID || UNITY_IOS
             if (NoteManager.IsSensorClickedInThisFrame(SensorPos) && NoteManager.TryUseSensorClickEvent(SensorPos))
             {
-                Judge(ThisFrameSec - USERSETTING_TOUCHPANEL_OFFSET_SEC);
+                Judge(NoteManager.GetSensorClickMusicTime(SensorPos, ThisFrameSec) - USERSETTING_TOUCHPANEL_OFFSET_SEC);
             }
             else
             {
@@ -505,11 +505,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 NoteManager.IsButtonClickedInThisFrame(_buttonPos) &&
                 NoteManager.TryUseButtonClickEvent(_buttonPos))
             {
-                Judge(ThisFrameSec);
+                Judge(NoteManager.GetButtonClickMusicTime(_buttonPos, ThisFrameSec));
             }
             else if (NoteManager.IsSensorClickedInThisFrame(SensorPos) && NoteManager.TryUseSensorClickEvent(SensorPos))
             {
-                Judge(ThisFrameSec - USERSETTING_TOUCHPANEL_OFFSET_SEC);
+                Judge(NoteManager.GetSensorClickMusicTime(SensorPos, ThisFrameSec) - USERSETTING_TOUCHPANEL_OFFSET_SEC);
             }
             else
             {

@@ -60,6 +60,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         readonly bool[] _isBtnClickedInThisFrame = new bool[8];
         readonly bool[] _isSensorClickedInThisFrame = new bool[33];
 
+        readonly long[] _btnClickTicksInThisFrame = new long[8];
+        readonly long[] _sensorClickTicksInThisFrame = new long[33];
+
+        INoteTimeProvider? _noteTimeProvider;
+
 #if UNITY_ANDROID || UNITY_IOS
         readonly int[] _btnClickedCountInThisFrame = new int[8];
         readonly int[] _btnUsedCountInThisFrame = new int[8];
@@ -93,6 +98,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             Array.Fill(_sensorStatusInPreviousFrame, SwitchStatus.Off);
             Array.Fill(_isBtnClickedInThisFrame, false);
             Array.Fill(_isSensorClickedInThisFrame, false);
+            Array.Clear(_btnClickTicksInThisFrame, 0, _btnClickTicksInThisFrame.Length);
+            Array.Clear(_sensorClickTicksInThisFrame, 0, _sensorClickTicksInThisFrame.Length);
 #if UNITY_ANDROID || UNITY_IOS
             Array.Fill(_btnUsedCountInThisFrame, 0);
             Array.Fill(_sensorUsedCountInThisFrame, 0);
@@ -276,6 +283,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             Array.Fill(_sensorStatusInNextFrame, SwitchStatus.Off);
             Array.Fill(_sensorStatusInThisFrame, SwitchStatus.Off);
             Array.Fill(_sensorStatusInPreviousFrame, SwitchStatus.Off);
+            Array.Clear(_btnClickTicksInThisFrame, 0, _btnClickTicksInThisFrame.Length);
+            Array.Clear(_sensorClickTicksInThisFrame, 0, _sensorClickTicksInThisFrame.Length);
 #if UNITY_ANDROID || UNITY_IOS
             Array.Fill(_btnUsedCountInThisFrame, 0);
             Array.Fill(_sensorUsedCountInThisFrame, 0);
@@ -297,6 +306,71 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 _touchCurrentIndex[i] = 0;
             }
         }
+
+        /// <summary>Gets the chart clock that maps press timestamps onto chart time.</summary>
+        INoteTimeProvider? NoteTimeProvider
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => _noteTimeProvider ??= Majdata<INoteController>.Instance;
+        }
+
+        /// <summary>
+        /// Gets the chart time a button press happened at, or the frame time when the press cannot be dated.
+        /// </summary>
+        /// <param name="zone">The button of the note, or null when the note has none.</param>
+        /// <param name="fallbackSec">The chart time of the current frame.</param>
+        /// <returns>The chart time the press is judged at.</returns>
+        public float GetButtonClickMusicTime(ButtonZone? zone, float fallbackSec)
+        {
+            if (zone is null || zone < ButtonZone.A1 || zone > ButtonZone.A8)
+            {
+                return fallbackSec;
+            }
+            if (!MajEnv.SystemSettings.Debug.InputTimestampJudge)
+            {
+                return fallbackSec;
+            }
+            var ticks = _btnClickTicksInThisFrame[(int)zone];
+            if (ticks == 0)
+            {
+                return fallbackSec;
+            }
+            var provider = NoteTimeProvider;
+            if (provider is null || !provider.TryGetMusicTimeAt(ticks, out var seconds))
+            {
+                return fallbackSec;
+            }
+            return seconds;
+        }
+
+        /// <summary>
+        /// Gets the chart time a sensor press happened at, or the frame time when the press cannot be dated.
+        /// </summary>
+        /// <param name="area">The sensor of the note, or null when the note has none.</param>
+        /// <param name="fallbackSec">The chart time of the current frame.</param>
+        /// <returns>The chart time the press is judged at.</returns>
+        public float GetSensorClickMusicTime(SensorArea? area, float fallbackSec)
+        {
+            if (area is null || area < SensorArea.A1 || area > SensorArea.E8)
+            {
+                return fallbackSec;
+            }
+            if (!MajEnv.SystemSettings.Debug.InputTimestampJudge)
+            {
+                return fallbackSec;
+            }
+            var ticks = _sensorClickTicksInThisFrame[(int)area];
+            if (ticks == 0)
+            {
+                return fallbackSec;
+            }
+            var provider = NoteTimeProvider;
+            if (provider is null || !provider.TryGetMusicTimeAt(ticks, out var seconds))
+            {
+                return fallbackSec;
+            }
+            return seconds;
+        }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void GameIOUpdate()
         {
@@ -306,6 +380,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             var previousSensorStatus = InputManager.SensorStatusInPreviousFrame;
             var currentSensorStatus = InputManager.SensorStatusInThisFrame;
 
+            var buttonClickTicks = InputManager.ButtonClickTicksInThisFrame;
+            var sensorClickTicks = InputManager.SensorClickTicksInThisFrame;
+
 #if UNITY_ANDROID || UNITY_IOS
             var btnClickedCount = InputManager.ButtonClickedCountInThisFrame;
             var sensorClickedCount = InputManager.SensorClickedCountInThisFrame;
@@ -313,6 +390,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             {
                 _btnStatusInPreviousFrame[i] = previousButtonStatus[i];
                 _btnStatusInThisFrame[i] = currentButtonStatus[i];
+                _btnClickTicksInThisFrame[i] = buttonClickTicks[i];
 
                 _isBtnClickedInThisFrame[i] = btnClickedCount[i] != 0;
                 _btnClickedCountInThisFrame[i] = btnClickedCount[i];
@@ -321,6 +399,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             {
                 _sensorStatusInPreviousFrame[i] = previousSensorStatus[i];
                 _sensorStatusInThisFrame[i] = currentSensorStatus[i];
+                _sensorClickTicksInThisFrame[i] = sensorClickTicks[i];
 
                 _isSensorClickedInThisFrame[i] = sensorClickedCount[i] != 0;
                 _sensorClickedCountInThisFrame[i] = sensorClickedCount[i];
@@ -330,6 +409,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             {
                 _btnStatusInPreviousFrame[i] = previousButtonStatus[i];
                 _btnStatusInThisFrame[i] = currentButtonStatus[i];
+                _btnClickTicksInThisFrame[i] = buttonClickTicks[i];
                 _isBtnClickedInThisFrame[i] = _btnStatusInPreviousFrame[i] == SwitchStatus.Off &&
                                               _btnStatusInThisFrame[i] == SwitchStatus.On;
             }
@@ -337,12 +417,18 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             {
                 _sensorStatusInPreviousFrame[i] = previousSensorStatus[i];
                 _sensorStatusInThisFrame[i] = currentSensorStatus[i];
+                _sensorClickTicksInThisFrame[i] = sensorClickTicks[i];
                 if (_isUseButtonRingForTouch && i < 8)
                 {
                     _sensorStatusInThisFrame[i] |= _btnStatusInThisFrame[i];
                 }
                 _isSensorClickedInThisFrame[i] = _sensorStatusInPreviousFrame[i] == SwitchStatus.Off &&
                                                  _sensorStatusInThisFrame[i] == SwitchStatus.On;
+                if (_isUseButtonRingForTouch && i < 8 && _sensorClickTicksInThisFrame[i] == 0)
+                {
+                    // The sensor edge was produced by merging the button ring, so it inherits the button's press time.
+                    _sensorClickTicksInThisFrame[i] = _btnClickTicksInThisFrame[i];
+                }
             }
 #endif
         }

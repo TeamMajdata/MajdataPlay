@@ -205,6 +205,16 @@ namespace MajdataPlay.TestScenes.SlideTest
         /// <summary>Gets the chart time of this frame in seconds.</summary>
         public float ThisFrameSec => _thisFrameSec;
 
+        /// <summary>The slide test never judges player input, so no input timestamp is mapped.</summary>
+        /// <param name="inputTicks">The input timestamp.</param>
+        /// <param name="seconds">Receives the current frame time.</param>
+        /// <returns>Always false.</returns>
+        public bool TryGetMusicTimeAt(long inputTicks, out float seconds)
+        {
+            seconds = _thisFrameSec;
+            return false;
+        }
+
         /// <summary>Gets the state of the test clock.</summary>
         internal SlideTestState State => _state;
 
