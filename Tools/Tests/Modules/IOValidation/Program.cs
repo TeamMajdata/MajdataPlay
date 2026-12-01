@@ -17,6 +17,7 @@ internal static partial class Program
     {
         IODeviceLifecycleTests.Run();
         VerifyDeviceHierarchy();
+        VerifyInputStateBufferDisconnect();
         VerifyKeyboardMappings();
         VerifyKeyboardSampling();
         VerifyButtonProtocols();
@@ -39,6 +40,47 @@ internal static partial class Program
     {
         _assertions++;
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    /// <summary>Verifies that a disconnect preserves pending and published edge snapshots.</summary>
+    static void VerifyInputStateBufferDisconnect()
+    {
+        var buffer = new InputStateBuffer(2);
+        var states = new bool[2];
+        var hadOn = new bool[2];
+        var hadOff = new bool[2];
+        var press = new long[2];
+        var release = new long[2];
+        buffer.Publish(new[] { true, true }, 7000);
+        buffer.Publish(new[] { false, true }, 7100);
+        buffer.Publish(new[] { true, true }, 7150);
+        buffer.Clear(7200);
+        buffer.OnPreUpdate();
+        buffer.CopyTo(states, hadOn, hadOff);
+        buffer.CopyToEdgeTicks(press, release);
+        Check(!states[0] && !states[1] && hadOn[0] && hadOn[1] && hadOff[0] && hadOff[1],
+            "A disconnect before the snapshot preserves pending pulses and releases live state");
+        Check(press[0] == 7000 && press[1] == 7000 && release[0] == 7100 && release[1] == 7200,
+            "A disconnect dates the release of held channels without replacing their first pending edge times");
+
+        buffer.Publish(new[] { true, true }, 8000);
+        buffer.Publish(new[] { false, true }, 8100);
+        buffer.OnPreUpdate();
+        buffer.Clear(8200);
+        buffer.Clear(8300);
+        buffer.CopyTo(states, hadOn, hadOff);
+        buffer.CopyToEdgeTicks(press, release);
+        Check(!buffer.IsCurrentlyOn(1) && !states[0] && states[1] && hadOn[0] && hadOn[1] && hadOff[0] && !hadOff[1],
+            "A disconnect after the snapshot releases live state while preserving published edges");
+        Check(press[0] == 8000 && press[1] == 8000 && release[0] == 8100 && release[1] == 0,
+            "Reading after a disconnect still returns the published edge timestamps");
+
+        buffer.OnPreUpdate();
+        buffer.CopyTo(states, hadOn, hadOff);
+        buffer.CopyToEdgeTicks(press, release);
+        Check(!states[0] && !states[1] && !hadOn[0] && !hadOn[1] && hadOff[0] && hadOff[1] &&
+            press[0] == 0 && press[1] == 0 && release[0] == 0 && release[1] == 8200,
+            "The next snapshot reports both channels off and dates only the actual disconnect release");
     }
 
     static void VerifyDeviceHierarchy()

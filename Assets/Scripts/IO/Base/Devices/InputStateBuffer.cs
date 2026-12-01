@@ -113,22 +113,28 @@ namespace MajdataPlay.IO
             }
         }
 
-        /// <summary>Clears the live and the frame state, including every recorded transition time.</summary>
-        public void Clear()
+        /// <summary>Releases held channels while preserving pending edges and the published snapshot.</summary>
+        /// <param name="timestampTicks">The disconnect time, or null to sample <see cref="InputClock"/>.</param>
+        public void Clear(long? timestampTicks = null)
         {
             using (AcquireLock())
             {
-                _current.AsSpan().Clear();
-                for (var i = 0; i < _pendingOff.Length; i++)
+                var releaseTicks = timestampTicks ?? InputClock.Now;
+                _pendingOff.AsSpan().Fill(true);
+                for (var i = 0; i < _current.Length; i++)
                 {
-                    _pendingOff[i] = true;
+                    if (!_current[i])
+                    {
+                        continue;
+                    }
+
+                    _current[i] = false;
+                    if (!_hasPendingOffTick[i])
+                    {
+                        _pendingOffTicks[i] = releaseTicks;
+                        _hasPendingOffTick[i] = true;
+                    }
                 }
-                _pendingOnTicks.AsSpan().Clear();
-                _pendingOffTicks.AsSpan().Clear();
-                _hasPendingOnTick.AsSpan().Clear();
-                _hasPendingOffTick.AsSpan().Clear();
-                _frameOnTicks.AsSpan().Clear();
-                _frameOffTicks.AsSpan().Clear();
             }
         }
 

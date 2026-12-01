@@ -172,19 +172,55 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(press[0], Is.Zero, "a held channel has no new press time");
         }
 
-        /// <summary>Checks that clearing drops the recorded times.</summary>
+        /// <summary>Checks that a disconnect preserves the published snapshot until the next frame.</summary>
         [Test]
-        public void Clear_DropsTheRecordedTimes()
+        public void Clear_KeepsCapturedEdgesAndTheirTimes()
         {
-            var buffer = new InputStateBuffer(1);
-            buffer.Publish(new[] { true }, 7000);
-            buffer.Clear();
+            var buffer = new InputStateBuffer(2);
+            buffer.Publish(new[] { true, true }, 7000);
+            buffer.Publish(new[] { false, true }, 7100);
             buffer.OnPreUpdate();
 
-            var (press, release) = ReadTicks(buffer, 1);
+            buffer.Clear(7200);
+            buffer.Clear(7300);
+            Assert.That(buffer.IsCurrentlyOn(1), Is.False);
 
-            Assert.That(press[0], Is.Zero);
-            Assert.That(release[0], Is.Zero);
+            var snapshot = Read(buffer, 2);
+            var (press, release) = ReadTicks(buffer, 2);
+            Assert.That(snapshot.States, Is.EqualTo(new[] { false, true }));
+            Assert.That(snapshot.HadOn, Is.EqualTo(new[] { true, true }));
+            Assert.That(snapshot.HadOff, Is.EqualTo(new[] { true, false }));
+            Assert.That(press, Is.EqualTo(new long[] { 7000, 7000 }));
+            Assert.That(release, Is.EqualTo(new long[] { 7100, 0 }));
+
+            buffer.OnPreUpdate();
+            snapshot = Read(buffer, 2);
+            (press, release) = ReadTicks(buffer, 2);
+            Assert.That(snapshot.States, Is.EqualTo(new[] { false, false }));
+            Assert.That(snapshot.HadOn, Is.EqualTo(new[] { false, false }));
+            Assert.That(snapshot.HadOff, Is.EqualTo(new[] { true, true }));
+            Assert.That(press, Is.EqualTo(new long[] { 0, 0 }));
+            Assert.That(release, Is.EqualTo(new long[] { 0, 7200 }));
+        }
+
+        /// <summary>Checks that a disconnect preserves pending physical edges and their timestamps.</summary>
+        [Test]
+        public void Clear_KeepsPendingEdgesAndTheirTimes()
+        {
+            var buffer = new InputStateBuffer(2);
+            buffer.Publish(new[] { true, true }, 7000);
+            buffer.Publish(new[] { false, true }, 7100);
+            buffer.Publish(new[] { true, true }, 7150);
+            buffer.Clear(7200);
+            buffer.OnPreUpdate();
+
+            var snapshot = Read(buffer, 2);
+            var (press, release) = ReadTicks(buffer, 2);
+            Assert.That(snapshot.States, Is.EqualTo(new[] { false, false }));
+            Assert.That(snapshot.HadOn, Is.EqualTo(new[] { true, true }));
+            Assert.That(snapshot.HadOff, Is.EqualTo(new[] { true, true }));
+            Assert.That(press, Is.EqualTo(new long[] { 7000, 7000 }));
+            Assert.That(release, Is.EqualTo(new long[] { 7100, 7200 }));
         }
 
         /// <summary>Checks that copying into edge destinations that are too short is rejected.</summary>
