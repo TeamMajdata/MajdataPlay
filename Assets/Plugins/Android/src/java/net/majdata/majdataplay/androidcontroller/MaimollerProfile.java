@@ -149,8 +149,10 @@ final class MaimollerProfile extends ControllerProfile {
 
     /**
      * The open HID handle of one Maimoller controller. The latest LED output report is kept until it was written: a
-     * failed write is retried with the newest report on the output channel's own backoff, without touching input, and
-     * closing writes a report that is still pending (such as Unity's final blackout) before the handle closes.
+     * failed write is retried with the newest report on the output channel's own backoff, without touching input.
+     * Closing leaves the LEDs dark before the handle closes: a pending blackout, such as Unity's final one, is written,
+     * and when the last written report still lit any LED, for example because the Activity is torn down without
+     * Unity's blackout, a blackout report is written instead.
      */
     static final class Connection extends ControllerConnection {
         /** The first delay before an output write is retried, in milliseconds. */
@@ -182,6 +184,8 @@ final class MaimollerProfile extends ControllerProfile {
         private volatile boolean outputFailed;
         /** Whether an output report was delivered. */
         private volatile boolean outputDelivered;
+        /** Whether the last written output report lit any LED, so closing must write a blackout. Writer thread. */
+        private boolean lit;
 
         /**
          * Creates the connection.
@@ -275,6 +279,7 @@ final class MaimollerProfile extends ControllerProfile {
                 hid.write(report, numbered);
                 outputFailed = false;
                 outputDelivered = true;
+                lit = !dark(report);
                 return true;
             }
             catch (IOException | RuntimeException error) {
@@ -294,17 +299,41 @@ final class MaimollerProfile extends ControllerProfile {
             return outputFailed;
         }
 
+        /**
+         * Returns whether a sized output report leaves every LED dark: every RGB channel and the cabinet brightness are
+         * zero.
+         *
+         * @param report The sized report; byte 0 is the report ID.
+         * @return True when every payload byte is zero.
+         */
+        private static boolean dark(byte[] report) {
+            for (int i = 1; i < report.length; i++) {
+                if (report[i] != 0) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /**
+         * Leaves the LEDs dark before the handle closes. A pending blackout is written; a lit pending report is
+         * skipped, since it would be blacked out at once. Writer thread.
+         */
+        private void writeFinalBlackout() {
+            byte[] report = pendingOutput.getAndSet(null);
+            if (report != null && dark(report)) {
+                write(report);
+            }
+            if (lit) {
+                write(sizeOutput(new byte[1], outputReportId, outputPayload));
+            }
+        }
+
         @Override
         void close() {
             if (!writer.isShutdown()) {
-                // A pending report, such as Unity's final blackout, is written before the handle closes.
                 try {
-                    writer.execute(() -> {
-                        byte[] report = pendingOutput.getAndSet(null);
-                        if (report != null) {
-                            write(report);
-                        }
-                    });
+                    writer.execute(this::writeFinalBlackout);
                 }
                 catch (RejectedExecutionException alreadyClosed) {
                     // Closed concurrently.

@@ -29,7 +29,6 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import java.lang.reflect.Method;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
 import net.majdata.majdataplay.SurfaceRefreshRate;
@@ -50,8 +49,6 @@ import net.majdata.majdataplay.androidcontroller.dashboard.R;
 final class ExternalDisplayController implements DisplayManager.DisplayListener, DashboardView.Source {
     /** The log tag. */
     private static final String TAG = "ExternalDisplay";
-    /** The source of render session identifiers. */
-    private static final AtomicLong NEXT_SESSION = new AtomicLong();
     /** The interval between attempts to hand a surface to a player that is still starting. */
     private static final long BIND_RETRY_MS = 500;
     /** The attempts made before giving up on a player that never becomes ready (30 s). */
@@ -99,12 +96,14 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private Bitmap coverArt;
     /** The density graph, or null. */
     private Bitmap graphArt;
+    /** The cached artwork this controller received. UI thread. */
+    private final DashboardArtwork.Cursor artworkCursor = new DashboardArtwork.Cursor();
     /** The latest statistics document. */
     private volatile String latestStats = "{}";
     /** The uptime the latest statistics arrived. */
     private volatile long statsAt;
-    /** The render session that owns Unity's output, or 0 while the phone owns it. */
-    private volatile long renderSession;
+    /** The render session that owns, or after a refused detach may still own, Unity's output. */
+    private final RenderSession renderSession = new RenderSession();
     /** Whether Unity renders to the external surface. */
     private volatile boolean active;
     /** The display status code. */
@@ -145,7 +144,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         this.main = main;
         this.route = route;
         this.input = input;
-        retirement = new SurfaceRetirement(() -> route.displaySurface(null), this::confirmRoute,
+        retirement = new SurfaceRetirement(this::detachSurface, this::confirmRoute,
             error -> Log.e(TAG, "External surface retirement failed", error));
         lifecycle = new RouteLifecycle(retirement);
         displays = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
@@ -249,10 +248,21 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     /**
      * Returns the render session that owns Unity's output. Any thread.
      *
-     * @return The session, or 0 while the phone owns the output.
+     * @return The session, or 0 once Unity queued the detach and the phone owns the output. A detach Unity refused
+     *         keeps the former session, because Unity may still render into that external surface.
      */
     long renderSession() {
-        return active ? renderSession : 0;
+        return renderSession.current();
+    }
+
+    /**
+     * Returns whether this controller requested or holds an external surface on its player, so a detach of another
+     * session of the same Activity would move its output. UI thread.
+     *
+     * @return True from the surface request until the detach of that surface was issued.
+     */
+    boolean routeClaimed() {
+        return overrideRequested || bound;
     }
 
     /**
@@ -311,7 +321,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         }
         main.post(() -> {
             // Ignore a report queued before a detach, a route switch or an Activity recreation.
-            if (!lifecycle.live() || !active || session != renderSession || monitor == null) {
+            if (!lifecycle.live() || !active || session != renderSession.current() || monitor == null) {
                 return;
             }
             monitor.renderSize(width, height);
@@ -326,6 +336,16 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     void stats(String statsJson) {
         latestStats = statsJson == null ? "{}" : statsJson;
         statsAt = SystemClock.uptimeMillis();
+    }
+
+    /**
+     * Receives the cached artwork this controller does not show yet. UI thread.
+     *
+     * @param cache The process-wide artwork cache.
+     * @param externalOutput Whether external display output is enabled; nothing is decoded while it is off.
+     */
+    void syncArtwork(DashboardArtwork cache, boolean externalOutput) {
+        cache.sync(artworkCursor, externalOutput, this::artwork);
     }
 
     /**
@@ -627,7 +647,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         }
         retirement.routeChanged(SystemClock.uptimeMillis());
         bound = true;
-        renderSession = NEXT_SESSION.incrementAndGet();
+        renderSession.bound();
         active = true;
         // The render session now tells Unity about the route; publish it before the candidate disappears.
         handshake.bound();
@@ -646,7 +666,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         bound = false;
         if (overrideRequested) {
             // displayChanged only queues the detach (or times out waiting); it cannot confirm it. A refused detach
-            // publishes no epoch: the retirement retries it, and the owning player's route fence confirms it.
+            // publishes no epoch and keeps the render session, since Unity may still render into the external
+            // surface: the retirement retries it, and the owning player's route fence confirms it.
             overrideRequested = false;
             boolean queued = retirement.requestDetach(SystemClock.uptimeMillis());
             Log.i(TAG, queued ? "Unity surface restore queued" : "Unity refused the surface restore; retrying");
@@ -655,9 +676,20 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             scheduleRetirement();
         }
         active = false;
-        renderSession = 0;
         removeDashboard();
         return referenced;
+    }
+
+    /**
+     * Asks Unity to move its output back to the phone, for {@link SurfaceRetirement}. Only a queued detach ends the
+     * render session Unity reads.
+     *
+     * @return True when Unity queued the detach.
+     */
+    private boolean detachSurface() {
+        boolean queued = route.displaySurface(null);
+        renderSession.detach(queued);
+        return queued;
     }
 
     /** Closes the external window, keeping a surface Unity may still render into until it is retired. */
@@ -1062,7 +1094,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             sourceWidth = width;
             sourceHeight = height;
             sourceMeasured = true;
-            Log.i(TAG, "Unity render size confirmed: " + width + "x" + height + " session=" + renderSession);
+            Log.i(TAG, "Unity render size confirmed: " + width + "x" + height + " session=" + renderSession.current());
             rotate();
         }
 

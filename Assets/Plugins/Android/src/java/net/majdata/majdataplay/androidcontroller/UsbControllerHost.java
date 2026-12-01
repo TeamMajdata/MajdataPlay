@@ -78,6 +78,8 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
     private volatile int status = ControllerStatus.WAITING_FOR_CONTROLLER;
     /** Whether the Activity is resumed. */
     private volatile boolean resumed;
+    /** Whether input reaches the game: the Activity is resumed and its window has focus. UI thread. */
+    private final UsbRecovery.Foreground foreground = new UsbRecovery.Foreground();
     /** Whether {@link #destroy()} ran. */
     private volatile boolean destroyed;
     /** Whether a Unity text field has focus. */
@@ -157,7 +159,8 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
     }
 
     /**
-     * Applies the Activity's resumed state: enumerates on resume and releases held input on pause. UI thread.
+     * Applies the Activity's resumed state: enumerates on resume and releases held input on pause. Input reaches the
+     * game again only once the window has focus as well. UI thread.
      *
      * @param value Whether the Activity is resumed.
      */
@@ -166,8 +169,7 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
             return;
         }
         resumed = value;
-        state.foreground(value);
-        hidReports.foreground(value);
+        applyForeground(foreground.resumed(value));
         ControllerConnection current = connection;
         if (current != null) {
             current.foreground(value);
@@ -183,7 +185,8 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
     }
 
     /**
-     * Applies the window focus: input is released while another window has focus. UI thread.
+     * Applies the window focus: input is released while another window has focus, and reaches the game again only
+     * while the Activity is resumed as well. UI thread.
      *
      * @param value Whether the Activity window has focus.
      */
@@ -194,6 +197,16 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
         if (!value) {
             clearKeys();
         }
+        applyForeground(foreground.focused(value));
+    }
+
+    /**
+     * Opens or closes the input of the game. Reports arriving while it is closed are discarded, and reopening requires
+     * a neutral report, so a control pressed meanwhile never presses. UI thread.
+     *
+     * @param value Whether the Activity is resumed and its window has focus.
+     */
+    private void applyForeground(boolean value) {
         state.foreground(value);
         hidReports.foreground(value);
     }
@@ -255,7 +268,9 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
             return;
         }
         ControllerBinding current = binding;
-        ControllerBinding selected = registry.select(descriptors, current == null ? null : current.device.deviceName);
+        // A device the user denied is skipped before selection, so it never hides a granted or another supported one.
+        ControllerBinding selected = registry.select(UsbRecovery.selectable(descriptors, denied),
+                current == null ? null : current.device.deviceName);
         if (selected != null && selected.device.permitted) {
             connect(selected);
             return;

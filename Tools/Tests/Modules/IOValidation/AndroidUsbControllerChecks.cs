@@ -69,12 +69,53 @@ internal static partial class Program
         }
     }
 
+    /// <summary>
+    /// Checks that a Maimoller overflow whose retained report is too short to decode releases the held state, while an
+    /// overflow with a valid retained report rebuilds it without a new press.
+    /// </summary>
+    static void VerifyAndroidUsbOverflowResync()
+    {
+        var transport = new FakeAndroidUsbTransport { Profile = AndroidUsbControllerDevice.MaimollerProfileId };
+        using var device = new AndroidUsbControllerDevice(transport, () => 0f, () => false);
+        var held = new byte[DaoProtocol.MinInputReportLength];
+        held[1] = 0x80;
+        held[6] = 0x01;
+        transport.Batches.Enqueue(Batch(held));
+        device.OnPreUpdate();
+        Check(device.TouchPanel.IsSensorCurrentlyOn(7) && device.ButtonRing.IsButtonCurrentlyOn(0),
+            "Maimoller held sensor and button before the overflow");
+
+        var dropped = (byte)AndroidUsbControllerDevice.HidReportsDroppedFlag;
+        transport.Batches.Enqueue(FlaggedBatch(dropped, new byte[] { 0, 1 }));
+        device.OnPreUpdate();
+        Check(!device.TouchPanel.IsSensorCurrentlyOn(7) && !device.ButtonRing.IsButtonCurrentlyOn(0),
+            "Maimoller overflow with only a short report clears the stale held state");
+        device.OnPreUpdate();
+        Check(!device.TouchPanel.IsSensorCurrentlyOn(7), "Maimoller stale held state is never republished");
+
+        transport.Batches.Enqueue(Batch(held));
+        device.OnPreUpdate();
+        transport.Batches.Enqueue(FlaggedBatch(dropped, held));
+        device.OnPreUpdate();
+        Check(device.TouchPanel.IsSensorCurrentlyOn(7) && device.TouchPanel.SensorClicks[7] == 0,
+            "Maimoller overflow with a valid retained report keeps the held state without a new press");
+    }
+
     /// <summary>Builds a Java HID report batch without flags for connection generation 1.</summary>
     /// <param name="reports">The reports in arrival order.</param>
     /// <returns>The batch as the generated wrapper returns it.</returns>
     static sbyte[] Batch(params byte[][] reports)
     {
-        var bytes = new List<sbyte> { 0, 0, 0, 0, 1 };
+        return FlaggedBatch(0, reports);
+    }
+
+    /// <summary>Builds a Java HID report batch for connection generation 1.</summary>
+    /// <param name="flags">The batch flags.</param>
+    /// <param name="reports">The reports in arrival order.</param>
+    /// <returns>The batch as the generated wrapper returns it.</returns>
+    static sbyte[] FlaggedBatch(byte flags, params byte[][] reports)
+    {
+        var bytes = new List<sbyte> { unchecked((sbyte)flags), 0, 0, 0, 1 };
         foreach (var report in reports)
         {
             bytes.Add((sbyte)report.Length);

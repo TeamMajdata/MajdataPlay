@@ -24,8 +24,9 @@ import java.util.function.LongConsumer;
  * </ul>
  * Pausing releases nothing: Unity's {@code onPause()} may defer the pause until {@code onStop()} or return after a
  * timeout, so a returned {@code super.onPause()} does not prove that the player stopped rendering. A detach Unity
- * refused is retried a bounded number of times, and a queued detach that stays unacknowledged while the player runs is
- * issued again. Neither path releases a surface by itself.
+ * refused is retried with a bounded backoff until Unity accepts it, a replacement supersedes it or the engine shuts
+ * down, and a queued detach that stays unacknowledged while the player runs is issued again. Neither path releases a
+ * surface by itself.
  *
  * <p>Each tracker belongs to one controller and its Activity's player. It starts without an epoch and accepts only
  * acknowledgements of epochs it published itself. Acknowledgements come only from the fence started on its own
@@ -35,10 +36,15 @@ import java.util.function.LongConsumer;
  * <p>{@link #epoch()} may be read from any thread; every other method runs on the Android UI thread.
  */
 final class SurfaceRetirement {
-    /** The interval between attempts to queue a detach the player refused, in milliseconds. */
+    /** The interval between the first attempts to queue a detach the player refused, in milliseconds. */
     static final long DETACH_RETRY_MS = 500;
-    /** The attempts made to queue a refused detach (30 s). Afterwards the surface waits for a replacement or shutdown. */
-    static final int DETACH_ATTEMPTS = 60;
+    /** The attempts made at {@link #DETACH_RETRY_MS} (30 s); later ones back off to {@link #DETACH_RETRY_MAX_MS}. */
+    static final int DETACH_FAST_ATTEMPTS = 60;
+    /**
+     * The interval between attempts once {@link #DETACH_FAST_ATTEMPTS} were refused, in milliseconds. A refused detach
+     * is never abandoned: Unity may still render into the retired surface until it accepts one.
+     */
+    static final long DETACH_RETRY_MAX_MS = 5000;
     /** The time a queued detach may stay unacknowledged while the player runs before it is issued again, in milliseconds. */
     static final long ACK_TIMEOUT_MS = 3000;
     /** The epoch of a retirement whose detach Unity has not accepted yet; no acknowledgement can release it. */
@@ -164,7 +170,7 @@ final class SurfaceRetirement {
      */
     long tick(long now, boolean reissue) {
         if (detachPending) {
-            if (detachAttempts < DETACH_ATTEMPTS) attemptDetach(now);
+            attemptDetach(now);
         } else if (reissue && awaitingAcknowledgement() && now - queuedAt >= ACK_TIMEOUT_MS) {
             attemptDetach(now);
         }
@@ -177,7 +183,7 @@ final class SurfaceRetirement {
      * @return The delay in milliseconds, or -1 when nothing waits for a tick.
      */
     long nextDelay(long now) {
-        if (detachPending && detachAttempts < DETACH_ATTEMPTS) return DETACH_RETRY_MS;
+        if (detachPending) return detachAttempts < DETACH_FAST_ATTEMPTS ? DETACH_RETRY_MS : DETACH_RETRY_MAX_MS;
         if (!awaitingAcknowledgement()) return -1;
         long due = queuedAt + ACK_TIMEOUT_MS - now;
         return due > 0 ? due : ACK_TIMEOUT_MS;

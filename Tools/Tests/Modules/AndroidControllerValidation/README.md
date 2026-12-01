@@ -62,19 +62,20 @@ first failure throws and stops the script.
 
 | Test | Coverage |
 |---|---|
-| `ControllerProfileRegistryTest` | onii-mai (IF0 IO4, IF1 keyboard left unclaimed, named touch/LED CDC with data interfaces, NFC and command ignored, keyboard button mode), Maimoller HID report layouts, wrong VID/PID, an unrelated IO4 board sharing `3235:33`, missing or partial strings before permission (awaiting permission, then verified against the IF0 IO4 / IF1 keyboard composite layout), duplicate interfaces, two attached controllers, HID report-descriptor parsing |
+| `ControllerProfileRegistryTest` | onii-mai (IF0 IO4, IF1 keyboard left unclaimed, named touch/LED CDC with data interfaces, NFC and command ignored, keyboard button mode), Maimoller HID report layouts, wrong VID/PID, an unrelated IO4 board sharing `3235:33`, missing or partial strings before permission (awaiting permission, then verified against the IF0 IO4 / IF1 keyboard composite layout), duplicate interfaces, two attached controllers, a denied identifiable device never hiding a granted one, HID report-descriptor parsing |
 | `HidReportQueueTest` | every raw HID report delivered in order with the 5-byte header (flags and connection generation), quick press/release between polls, truncation, bounded overflow, release flags on disconnect, reader failure and same-profile reconnect, background discard and the neutral report required on return |
-| `UsbRecoveryTest` | detach filtering (unrelated and unnamed detaches), permission bookkeeping per attachment with request tokens (stale and device-less replies), denied candidates skipped, generation-scoped handles and retry backoff |
-| `InputSnapshotTest` | held state, observed ON/OFF, latched edges, side-effect-free diagnostics (including Maimoller input decoded in Unity, never delivered as game edges), per-stream expiry, neutral gate, keyboard mute |
+| `UsbRecoveryTest` | detach filtering (unrelated and unnamed detaches), permission bookkeeping per attachment with process-wide request tokens (stale and device-less replies, also across successive hosts), denied candidates skipped, input gated until the Activity is both resumed and focused, generation-scoped handles and retry backoff |
+| `InputSnapshotTest` | held state, observed ON/OFF, latched edges, side-effect-free diagnostics (including Maimoller input decoded in Unity, never delivered as game edges), per-stream expiry, neutral gate, keyboard mute, center press count between polls (C1, release, C2 is two; a slide is one) |
 | `KeyboardStateTest` | controller keyboard routing and text-field focus |
 | `ProtocolTest` | touch stream parser, Mai2LED framing, IO4 report decoding |
 | `LedTest`, `LedOutputTest`, `Io4OutputTest`, `CeilingOutputTest` | LED framing, acknowledged delivery, retries, background blanking, IO4 ceiling output |
 | `LightingHeartbeatTest` | a steady Oniimai ring and ceiling color resubmitted every 400 ms stays lit past the one-second timeout, and blanks once submissions stop |
-| `MaimollerOutputTest` | Maimoller LED output kept until written, newest frame retried on the output backoff without closing input, final blackout written before the handle closes |
+| `MaimollerOutputTest` | Maimoller LED output kept until written, newest frame retried on the output backoff without closing input, final blackout written before the handle closes, and a blackout written on close after a lit frame without Unity's blackout |
 | Display and dashboard tests | external display geometry, output mode (any positive game frame rate, supported-rate fallback), surface retirement and the player fence, holder tracking, dashboard Back ownership, layout, widget fields, text catalog and theme resources |
-| `RouteLifecycleTest` | live opt-out releasing the HDMI surface through the owning player's acknowledgement while the Activity runs, refused-detach retries, no detach while a newer session owns the route, drained sessions leaving the shutdown list, engine shutdown waiting for `finishDestroy` |
+| `RouteLifecycleTest` | live opt-out releasing the HDMI surface through the owning player's acknowledgement while the Activity runs, refused-detach retries past 60 refusals, no detach while a newer session claims the route, a USB-only re-enable on the same Activity letting the prior session drain, drained sessions leaving the shutdown list, engine shutdown waiting for `finishDestroy` |
 | `DisplayHandshakeTest` | external display offered to Unity before it binds, matching authorization, stale or withdrawn candidates ignored, candidate visible until the bind published its render session |
-| `DashboardArtworkTest` | latest cover and graph kept for the process and replayed into a recreated Activity's session |
+| `RenderSessionTest` | the render session Unity reads stays nonzero while Unity refuses the detach, and becomes zero once a detach is queued |
+| `DashboardArtworkTest` | latest cover and graph kept for the process and replayed into a recreated Activity's session, a newer image never overwritten by an older replay, no decoding while external output is off |
 | `TextAutoSizeTest` | default dashboard sensor widget keeps the themed text size on API 25 and auto-sizes from API 26 |
 | `UsbAttachAliasTest` | USB attach alias reconciled at a cold start with the feature off, written only when its state differs (uses the `android.content` fakes) |
 

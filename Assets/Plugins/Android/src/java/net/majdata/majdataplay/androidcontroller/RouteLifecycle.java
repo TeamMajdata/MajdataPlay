@@ -60,6 +60,21 @@ final class RouteLifecycle {
     }
 
     /**
+     * Returns whether a stopped owner may issue detaches on its Activity's player. Only a newer session of the same
+     * Activity that holds a surface override on that player blocks it; a newer session without one, such as a USB-only
+     * session with external output off, leaves the phone owning the route, so the stopped owner keeps retrying its
+     * refused detach until its retired surfaces drain.
+     *
+     * @param owner The Activity of the stopped owner.
+     * @param liveOwner The Activity of the live session, or null without one.
+     * @param liveClaimsRoute Whether the live session requested or holds an external surface on its player.
+     * @return True when the stopped owner's detach cannot move a newer session's output.
+     */
+    static boolean routeFree(Object owner, Object liveOwner, boolean liveClaimsRoute) {
+        return liveOwner != owner || !liveClaimsRoute;
+    }
+
+    /**
      * Stops opening routes while the Activity keeps running. The caller closes its route afterwards and then calls
      * {@link #settle(long)}, so a route that never held a surface drains at once.
      *

@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** USB recovery decisions of the controller, kept free of Android dependencies for tests. */
 final class UsbRecovery {
@@ -56,13 +57,16 @@ final class UsbRecovery {
     static final class PermissionRequests {
         /** The token of a reply that belongs to no request. */
         static final int NO_REQUEST = 0;
+        /**
+         * The source of request tokens. It is process-wide, so a host that replaced an earlier one never reuses a token
+         * that a late reply to the earlier host may still carry.
+         */
+        private static final AtomicInteger NEXT_REQUEST_TOKEN = new AtomicInteger(NO_REQUEST);
 
         private final Set<String> asked = new HashSet<>();
         private String pending;
         /** The token of the outstanding request, or {@link #NO_REQUEST}. */
         private int pendingToken = NO_REQUEST;
-        /** The last token handed out; never reused, so a reply to an earlier attachment is recognized as stale. */
-        private int lastToken;
 
         /** Returns whether the permission of {@code device} may be requested now. */
         synchronized boolean mayAsk(String device) { return pending == null && !asked.contains(device); }
@@ -76,11 +80,11 @@ final class UsbRecovery {
         synchronized int asked(String device) {
             asked.add(device);
             pending = device;
-            lastToken++;
-            if (lastToken == NO_REQUEST) {
-                lastToken++;
+            int token = NEXT_REQUEST_TOKEN.incrementAndGet();
+            if (token == NO_REQUEST) {
+                token = NEXT_REQUEST_TOKEN.incrementAndGet();
             }
-            pendingToken = lastToken;
+            pendingToken = token;
             return pendingToken;
         }
 
@@ -154,6 +158,68 @@ final class UsbRecovery {
             }
         }
         return null;
+    }
+
+    /**
+     * Returns the devices a controller may be selected from: every candidate except those the user denied during
+     * their attachment. A denied device is skipped before selection, so it never hides an already granted or another
+     * supported device.
+     *
+     * @param descriptors The prefiltered candidates.
+     * @param denied The device names the user denied during their attachment.
+     * @return The candidates that were not denied, in their original order.
+     */
+    static List<UsbDeviceDescriptor> selectable(List<UsbDeviceDescriptor> descriptors, Collection<String> denied) {
+        List<UsbDeviceDescriptor> selectable = new ArrayList<>(descriptors.size());
+        for (UsbDeviceDescriptor descriptor : descriptors) {
+            if (!denied.contains(descriptor.deviceName)) {
+                selectable.add(descriptor);
+            }
+        }
+        return selectable;
+    }
+
+    /**
+     * Whether controller input reaches the game. Input flows only while the Activity is resumed and its window has
+     * focus: {@code onResume()} runs before the window regains focus, and reports arriving in between are discarded.
+     * UI thread.
+     */
+    static final class Foreground {
+        /** Whether the Activity is resumed. */
+        private boolean resumed;
+        /** Whether the Activity window has focus. */
+        private boolean focused;
+
+        /**
+         * Applies the Activity's resumed state.
+         *
+         * @param value Whether the Activity is resumed.
+         * @return Whether input flows now.
+         */
+        boolean resumed(boolean value) {
+            resumed = value;
+            return active();
+        }
+
+        /**
+         * Applies the window focus.
+         *
+         * @param value Whether the Activity window has focus.
+         * @return Whether input flows now.
+         */
+        boolean focused(boolean value) {
+            focused = value;
+            return active();
+        }
+
+        /**
+         * Returns whether input flows.
+         *
+         * @return True while the Activity is resumed and its window has focus.
+         */
+        boolean active() {
+            return resumed && focused;
+        }
     }
 
     /**

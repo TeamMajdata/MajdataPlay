@@ -3,6 +3,12 @@ package net.majdata.majdataplay.androidcontroller;
 /** USB/UI producers and Unity consumer share one atomic snapshot. No Android dependencies. */
 final class InputSnapshot {
     static final long TOUCH_MASK = (1L << 34) - 1;
+    /** The physical touch bits of C1 and C2, which form the game's single center sensor. */
+    static final long CENTER_MASK = 3L << 16;
+    /** The status-word bit at which {@link #read} reports the center presses since the previous read. */
+    static final int CENTER_CLICKS_SHIFT = 24;
+    /** The largest center press count {@link #read} reports; more presses between two reads saturate. */
+    static final int MAX_CENTER_CLICKS = 0xFF;
     /** A stream without a report for longer than this is treated as released. */
     private static final long STALE_MS = 500;
     /** Held masks per source, and button edges queued per source until the next {@link #read}. */
@@ -21,6 +27,11 @@ final class InputSnapshot {
     private long decodedTouch;
     /** Whether Unity reported decoded input for the current connection. */
     private boolean decodedLive;
+    /**
+     * The presses of the center sensor queued until the next {@link #read}: each report in which C1 or C2 becomes held
+     * while neither was held counts one, so releasing C1 and pressing C2 counts twice while sliding counts once.
+     */
+    private int centerClicks;
 
     /**
      * Records the controller state Unity decoded from raw HID reports, so the dashboard diagnostics show it. It never
@@ -47,7 +58,7 @@ final class InputSnapshot {
     }
     synchronized void panel(boolean value) { panel = value; resetGate(); }
     synchronized void awaitStreams(boolean touch, boolean hid) { waitingTouch = touch; waitingHid = hid; resetGate(); }
-    private void resetGate() { pressedKeys = pressedHid = 0; pressedTouch = 0; awaitNeutral = true; }
+    private void resetGate() { pressedKeys = pressedHid = 0; pressedTouch = 0; centerClicks = 0; awaitNeutral = true; }
     private boolean active() { return enabled && foreground && !panel; }
     private void changed(int oldButtons, long oldTouch, boolean fromHid) {
         int buttons = keyboard | hid;
@@ -60,7 +71,8 @@ final class InputSnapshot {
         else pressedKeys |= buttons & ~oldButtons;
         long risingTouch = touch & ~oldTouch;
         // The game has one center zone: moving a finger from C1 to C2 is not another click.
-        if ((oldTouch & (3L << 16)) != 0) risingTouch &= ~(3L << 16);
+        if ((oldTouch & CENTER_MASK) != 0) risingTouch &= ~CENTER_MASK;
+        else if ((touch & CENTER_MASK) != 0 && centerClicks < MAX_CENTER_CLICKS) centerClicks++;
         pressedTouch |= risingTouch;
     }
     synchronized void keyboard(int mask, boolean connected) {
@@ -112,17 +124,20 @@ final class InputSnapshot {
     /**
      * held-or-pulse buttons, held-or-pulse raw touch, button edges, touch edges, connection flags, then the buttons
      * and raw touch held right now. The held words never include a pulse, so a press released before this read is
-     * only visible through the first four words.
+     * only visible through the first four words. Bits {@link #CENTER_CLICKS_SHIFT} and up of the connection flags hold
+     * the presses of the center sensor since the previous read, saturated at {@link #MAX_CENTER_CLICKS}; the edge words
+     * latch C1 and C2 once each, so they cannot tell a second press of the center apart from the first.
      */
     synchronized long[] read(long now) {
         expire(now);
         if (awaitNeutral && active() && !waitingTouch && !waitingHid && (keyboard | hid) == 0 && touch == 0) awaitNeutral = false;
         boolean send = active() && !awaitNeutral;
         long status = (touchAt >= 0 ? 1 : 0) | (hidAt >= 0 || keyboardConnected ? 2 : 0);
+        if (send) status |= (long) centerClicks << CENTER_CLICKS_SHIFT;
         long[] result = {send ? (keyboard | hid | pressedKeys | pressedHid) : 0,
             send ? touch | pressedTouch : 0, send ? pressedKeys | pressedHid : 0, send ? pressedTouch : 0, status,
             send ? keyboard | hid : 0, send ? touch : 0};
-        pressedKeys = pressedHid = 0; pressedTouch = 0;
+        pressedKeys = pressedHid = 0; pressedTouch = 0; centerClicks = 0;
         return result;
     }
     /**

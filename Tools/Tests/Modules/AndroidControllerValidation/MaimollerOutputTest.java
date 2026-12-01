@@ -87,6 +87,35 @@ public final class MaimollerOutputTest {
         check(Arrays.equals(flaky.last, MaimollerProfile.sizeOutput(frame(0), 0, 30)),
                 "the blackout pending during a backoff is written on close");
         check(System.nanoTime() - started < 900_000_000L && flaky.closed, "closing does not wait for the backoff");
+        // Review case M3: the Activity is torn down after a lit frame without Unity's blackout. Closing writes one
+        // blackout with the descriptor's report ID and length before the handle closes.
+        UsbIo.Hid torn = new UsbIo.Hid();
+        MaimollerProfile.Connection lit = new MaimollerProfile.Connection(torn, true, 1, 25);
+        check(lit.hidOutput(frame(30)), "a lit frame is accepted");
+        await(() -> torn.writes == 1, "the lit frame is written");
+        lit.close();
+        check(torn.writes == 2 && Arrays.equals(torn.last, wire(0)) && torn.last.length == 26,
+                "closing after a lit frame writes exactly one blackout");
+        check(torn.closed, "the handle closes after the blackout");
+
+        // A lit frame still pending at close is never shown: only the blackout is written.
+        UsbIo.Hid pending = new UsbIo.Hid();
+        MaimollerProfile.Connection late = new MaimollerProfile.Connection(pending, false, 0, 30);
+        late.hidOutput(frame(40));
+        await(() -> pending.writes == 1, "the first lit frame is written");
+        pending.fail = true;
+        late.hidOutput(frame(41));
+        await(() -> late.lightsFailed(), "the second lit frame waits for a retry");
+        pending.fail = false;
+        late.close();
+        check(pending.writes == 2 && Arrays.equals(pending.last, MaimollerProfile.sizeOutput(frame(0), 0, 30)),
+                "a lit pending frame is replaced by the blackout");
+
+        // Without a lit frame nothing extra is written.
+        UsbIo.Hid dark = new UsbIo.Hid();
+        MaimollerProfile.Connection idle = new MaimollerProfile.Connection(dark, true, 1, 25);
+        idle.close();
+        check(dark.writes == 0 && dark.closed, "closing a dark connection writes nothing");
         System.out.println("PASS: " + checks + " Maimoller output checks");
     }
 }

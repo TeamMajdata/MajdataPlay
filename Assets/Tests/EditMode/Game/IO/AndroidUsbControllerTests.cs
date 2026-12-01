@@ -481,6 +481,40 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
+        /// Checks that an overflow whose retained report is too short to decode releases the held state, since the reports
+        /// that changed it were dropped, while an overflow with a valid retained report rebuilds the held state from it.
+        /// </summary>
+        [Test]
+        public void Maimoller_OverflowWithShortReportReleasesHeldState()
+        {
+            var transport = new FakeTransport
+            {
+                Profile = AndroidUsbControllerDevice.MaimollerProfileId,
+                Status = AndroidUsbControllerDevice.StatusConnected
+            };
+            using var device = new AndroidUsbControllerDevice(transport, () => 0f, () => false);
+            var held = DaoReport(sensorA: 0x01, ring: 0x01);
+            transport.Batches.Enqueue(Batch(0, 1, held));
+            device.OnPreUpdate();
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0) && device.ButtonRing.IsButtonCurrentlyOn(0), Is.True);
+
+            var overflow = (byte)AndroidUsbControllerDevice.HidReportsDroppedFlag;
+            transport.Batches.Enqueue(Batch(overflow, 1, new byte[] { 0, 1 }));
+            device.OnPreUpdate();
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0) || device.ButtonRing.IsButtonCurrentlyOn(0), Is.False,
+                "an overflow with only a short report keeps no stale held control");
+            device.OnPreUpdate();
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0), Is.False, "the stale state is never republished");
+
+            transport.Batches.Enqueue(Batch(0, 1, held));
+            device.OnPreUpdate();
+            transport.Batches.Enqueue(Batch(overflow, 1, held));
+            device.OnPreUpdate();
+            Assert.That(device.TouchPanel.IsSensorCurrentlyOn(0), Is.True, "a valid retained report keeps the held state");
+            Assert.That(device.TouchPanel.SensorClicks[0], Is.Zero, "resynchronizing to a held control is no new press");
+        }
+
+        /// <summary>
         /// Checks that the decoded Maimoller state reaches the dashboard diagnostics, only when it changes, and that a
         /// reset publishes the released state.
         /// </summary>

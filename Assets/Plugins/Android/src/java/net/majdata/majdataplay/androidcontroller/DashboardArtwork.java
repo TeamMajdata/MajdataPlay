@@ -3,6 +3,10 @@ package net.majdata.majdataplay.androidcontroller;
 /**
  * The latest song cover and density graph Unity sent, kept for the process like the dashboard text and layout, so that
  * the session of a recreated Activity shows them again. No Android dependencies; thread-safe.
+ *
+ * <p>Every retained image gets a new sequence number. A dashboard owner only ever receives the latest image of a slot
+ * through {@link #sync}, and only when it is newer than the one it already shows, so an older image can never
+ * overwrite a newer one, also while an Activity is being replaced.
  */
 final class DashboardArtwork {
     /** The artwork slot of the song cover. */
@@ -21,8 +25,21 @@ final class DashboardArtwork {
         void artwork(int kind, byte[] png);
     }
 
+    /** The sequence number of no image; a new owner shows nothing yet. */
+    static final long NONE = 0;
+
+    /** The images one dashboard owner shows. Accessed by one thread only, the Android UI thread. */
+    static final class Cursor {
+        /** The sequence number of the image shown in each slot, or {@link #NONE}. */
+        private final long[] shown = new long[2];
+    }
+
     /** The encoded PNG of each slot, or null while the slot is empty. */
     private final byte[][] slots = new byte[2][];
+    /** The sequence number of each slot's latest change, or {@link #NONE} before the first one. */
+    private final long[] sequences = new long[2];
+    /** The last sequence number handed out. */
+    private long sequence = NONE;
 
     /**
      * Keeps the latest artwork of a slot.
@@ -36,31 +53,49 @@ final class DashboardArtwork {
             return false;
         }
         slots[kind] = png == null || png.length == 0 ? null : png;
+        sequences[kind] = ++sequence;
         return true;
     }
 
     /**
-     * Sends every retained slot to a new dashboard owner.
+     * Sends each slot whose latest image is newer than the one a dashboard owner shows. A cleared slot is sent as an
+     * empty image only to an owner that shows an image in it. Nothing is sent while external output is off: the
+     * dashboard exists only while an external display shows the game, so no image is decoded for nothing, and a later
+     * call after output was switched on sends the latest images.
      *
-     * @param sink The new owner.
-     * @return The number of replayed slots.
+     * @param cursor The images the owner shows; updated with the sent images.
+     * @param externalOutput Whether external display output is enabled.
+     * @param sink The owner.
+     * @return The number of sent slots.
      */
-    int replay(Sink sink) {
-        byte[] cover;
-        byte[] graph;
+    int sync(Cursor cursor, boolean externalOutput, Sink sink) {
+        if (!externalOutput) {
+            return 0;
+        }
+        byte[][] images = new byte[2][];
+        long[] changed = new long[2];
         synchronized (this) {
-            cover = slots[COVER];
-            graph = slots[GRAPH];
+            for (int kind = COVER; kind <= GRAPH; kind++) {
+                images[kind] = slots[kind];
+                changed[kind] = sequences[kind];
+            }
         }
-        int replayed = 0;
-        if (cover != null) {
-            sink.artwork(COVER, cover);
-            replayed++;
+        int sent = 0;
+        for (int kind = COVER; kind <= GRAPH; kind++) {
+            if (changed[kind] <= cursor.shown[kind]) {
+                continue;
+            }
+            boolean showing = cursor.shown[kind] != NONE;
+            cursor.shown[kind] = changed[kind];
+            if (images[kind] != null) {
+                sink.artwork(kind, images[kind]);
+                sent++;
+            }
+            else if (showing) {
+                sink.artwork(kind, new byte[0]);
+                sent++;
+            }
         }
-        if (graph != null) {
-            sink.artwork(GRAPH, graph);
-            replayed++;
-        }
-        return replayed;
+        return sent;
     }
 }

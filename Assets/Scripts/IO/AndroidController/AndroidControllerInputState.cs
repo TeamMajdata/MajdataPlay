@@ -69,8 +69,10 @@ namespace MajdataPlay.IO.AndroidController
 
         /// <summary>
         /// Applies one Java input frame. The held words give the exact held state; the edge words, which Java already
-        /// folds for C1 and C2, give the clicks. A control was on during the frame when it is held or had an edge, and
-        /// off when it is released now or had an edge, because a rising edge follows a released moment.
+        /// folds for C1 and C2, give the clicks. When Java counted presses of the center sensor, that count replaces
+        /// the C1 and C2 edges, so releasing C1 and pressing C2 between two reads stays two clicks of C; a frame
+        /// without the count keeps the folded edges. A control was on during the frame when it is held or had an edge,
+        /// and off when it is released now or had an edge, because a rising edge follows a released moment.
         /// </summary>
         /// <param name="frame">The frame of <see cref="AndroidControllerFrame.FrameLength"/> values.</param>
         /// <returns>True when the frame was applied; false when it is missing or has another length.</returns>
@@ -88,6 +90,12 @@ namespace MajdataPlay.IO.AndroidController
                 var edge = (touchEdges & (1L << i)) != 0;
                 ApplyControl(_touchStates, _touchHadOn, _touchHadOff, i, held, edge);
                 _touchClicks[i] = edge ? 1 : 0;
+            }
+            var centerClicks = AndroidControllerFrame.CenterClicks(frame);
+            if (centerClicks > 0)
+            {
+                _touchClicks[AndroidControllerFrame.RawC1Index] = centerClicks;
+                _touchClicks[AndroidControllerFrame.RawC2Index] = 0;
             }
             ClearUnusedTouchSlot();
 

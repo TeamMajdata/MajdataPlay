@@ -251,6 +251,19 @@ public final class ControllerProfileRegistryTest {
         check(registry.select(both, null).device == other, "deterministic choice by device path");
         check(registry.select(both, first.deviceName).device == first, "the current controller is kept");
         check(registry.select(Collections.singletonList(io4Only), null) == null, "nothing matching selects nothing");
+
+        // Review case M6: a fully identifiable device the user denied at /dev/a never hides an already granted
+        // supported device at /dev/b.
+        UsbDeviceDescriptor deniedA = oniimai("/dev/a", false, true);
+        UsbDeviceDescriptor grantedB = maimoller("/dev/b", true, dao);
+        List<UsbDeviceDescriptor> attachedAB = Arrays.asList(deniedA, grantedB);
+        check(registry.match(deniedA).kind == ControllerMatch.MATCH && registry.select(attachedAB, null).device == deniedA,
+                "the identifiable denied device sorts first");
+        ControllerBinding chosen = registry.select(UsbRecovery.selectable(attachedAB, Collections.singleton("/dev/a")), null);
+        check(chosen != null && chosen.device == grantedB && chosen.device.permitted,
+                "the granted device is selected once the denied one is skipped");
+        check(UsbRecovery.selectable(attachedAB, Collections.emptySet()).size() == 2,
+                "nothing is skipped without a denial");
         check(registry.profile(OniimaiProfile.ID) != null && registry.profile("maipico") == null,
                 "maipico is not implemented");
 

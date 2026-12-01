@@ -254,8 +254,18 @@ public final class AndroidControllerActivityDelegate {
         }
         stopSession();
         shuttingDown.add(this, activity);
-        // A newer session of this Activity owns the player's route; this one must not detach it meanwhile.
-        display.stop(() -> current == null || current.activity != activity, () -> shuttingDown.remove(this));
+        // A newer session of this Activity that claims the player's route must not lose it to this one's detach.
+        display.stop(this::routeFree, () -> shuttingDown.remove(this));
+    }
+
+    /**
+     * Returns whether this stopped session may still issue detaches on its Activity's player. UI thread.
+     *
+     * @return False while a newer session of the same Activity requested or holds an external surface.
+     */
+    private boolean routeFree() {
+        AndroidControllerActivityDelegate live = current;
+        return live == null || RouteLifecycle.routeFree(activity, live.activity, live.display.routeClaimed());
     }
 
     /** Unpublishes the session and stops input, USB and lighting. UI thread. */

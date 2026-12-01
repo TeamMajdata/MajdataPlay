@@ -16,6 +16,11 @@ namespace MajdataPlay.IO.AndroidController
     {
         /// <summary>The interval between display-session polls, in seconds.</summary>
         public const float PollInterval = .1f;
+        /// <summary>
+        /// The interval between renderer availability checks while only Unity's own secondary display window blocks
+        /// external output, in seconds.
+        /// </summary>
+        public const float BusyRecheckInterval = 1f;
 
         /// <summary>The Java session.</summary>
         private readonly IAndroidDashboardBridge _bridge;
@@ -39,6 +44,8 @@ namespace MajdataPlay.IO.AndroidController
         private long _authorized;
         /// <summary>The time of the next display poll.</summary>
         private float _nextPoll;
+        /// <summary>The time of the next availability check while Unity's secondary display blocks output.</summary>
+        private float _nextBusyRecheck;
 
         /// <summary>Creates the session; nothing is acquired until Java reports a waiting external display.</summary>
         /// <param name="bridge">The Java session.</param>
@@ -80,10 +87,12 @@ namespace MajdataPlay.IO.AndroidController
         /// <param name="availability">The availability code from <see cref="ExternalDisplayAvailability"/>.</param>
         public void Configure(bool output, int rotationDegrees, int frameRate, int availability)
         {
+            var now = _clock();
             _request = new Request(output, rotationDegrees, frameRate, availability);
             _configPending = true;
             _nextPoll = 0;
-            FlushConfiguration(_clock());
+            _nextBusyRecheck = now + BusyRecheckInterval;
+            FlushConfiguration(now);
         }
 
         /// <summary>Switches external output off and keeps following ownership until the phone buffer settled.</summary>
@@ -99,6 +108,7 @@ namespace MajdataPlay.IO.AndroidController
         public void OnPreUpdate()
         {
             var now = _clock();
+            RecheckBusy(now);
             FlushConfiguration(now);
             if ((!OutputRequested && _ownership is null) || now < _nextPoll || !_pollRetry.IsReady(now))
             {
@@ -142,10 +152,37 @@ namespace MajdataPlay.IO.AndroidController
         }
 
         /// <summary>
+        /// Checks the renderer availability again while Unity's own secondary display window blocks external output.
+        /// That block is temporary: once the window closed, Java is configured as available again, so a connected or
+        /// later hotplugged display is offered and authorized as usual instead of staying blocked until the settings
+        /// change.
+        /// </summary>
+        /// <param name="now">The current time in seconds.</param>
+        private void RecheckBusy(float now)
+        {
+            if (!_request.Output || _request.Availability != ExternalDisplayAvailability.SecondaryDisplayActive
+                || now < _nextBusyRecheck)
+            {
+                return;
+            }
+            _nextBusyRecheck = now + BusyRecheckInterval;
+            var availability = _resolveAvailability();
+            if (availability == _request.Availability)
+            {
+                return;
+            }
+            _host.Log($"External display availability changed from {_request.Availability} to {availability}");
+            Configure(_request.Output, _request.RotationDegrees, _request.FrameRate, availability);
+        }
+
+        /// <summary>
         /// Authorizes Java to bind a waiting display after checking the renderer availability again and suspending phone
-        /// scaling. A blocked renderer tells Java the reason instead, so the display is not bound.
+        /// scaling. A blocked renderer tells Java the reason instead, so the display is not bound. When the
+        /// authorization cannot reach Java, nothing can bind: an override acquired for it is released again, and the
+        /// candidate is authorized again on the poll backoff.
         /// </summary>
         /// <param name="candidate">The waiting display reported by Java.</param>
+        /// <exception cref="Exception">The authorization call into Java failed.</exception>
         private void Authorize(long candidate)
         {
             var availability = _resolveAvailability();
@@ -155,15 +192,32 @@ namespace MajdataPlay.IO.AndroidController
                 Configure(_request.Output, _request.RotationDegrees, _request.FrameRate, availability);
                 return;
             }
+            var acquired = false;
             if (_ownership is null)
             {
                 // Suspend phone scaling before Java can bind, so an external buffer never becomes the phone baseline.
                 _host.SetExternalOverride(true);
                 _ownership = new ExternalDisplayOwnership(_host);
+                acquired = true;
             }
             _host.Hold = true;
+            try
+            {
+                _bridge.AuthorizeExternalDisplay(candidate);
+            }
+            catch
+            {
+                // Java was never authorized, so the display cannot bind and the buffer is still the phone's own; the
+                // next poll authorizes the candidate again.
+                _host.Hold = false;
+                if (acquired)
+                {
+                    _host.Release(0, 0);
+                    _ownership = null;
+                }
+                throw;
+            }
             _authorized = candidate;
-            _bridge.AuthorizeExternalDisplay(candidate);
             _host.Log($"External display {candidate} authorized");
         }
 

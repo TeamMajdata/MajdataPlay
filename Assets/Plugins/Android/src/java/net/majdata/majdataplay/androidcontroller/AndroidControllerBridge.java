@@ -108,6 +108,8 @@ public final class AndroidControllerBridge {
             AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
             if (session != null) {
                 configureDisplay(session);
+                // Artwork cached while output was off reaches the dashboard once output is on.
+                syncArtwork(session);
             }
         });
     }
@@ -327,7 +329,9 @@ public final class AndroidControllerBridge {
 
     /**
      * Shows one dashboard artwork slot. The artwork is kept for the process like the dashboard text and layout, so the
-     * session of a recreated Activity shows it again even when the current session ends before it was displayed.
+     * session of a recreated Activity shows it again even when the current session ends before it was displayed. The
+     * session receives it on the UI thread, which also creates and publishes sessions, and always receives the latest
+     * image of the slot, so an Activity replacement never shows an older image after a newer one was accepted.
      *
      * @param kind The slot: {@link #ARTWORK_COVER} or {@link #ARTWORK_GRAPH}.
      * @param png The encoded PNG, or an empty array to clear the slot.
@@ -338,10 +342,12 @@ public final class AndroidControllerBridge {
         if (!enabled || !artwork.retain(kind, png)) {
             return false;
         }
-        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
-        if (session != null) {
-            session.display.artwork(kind, png);
-        }
+        main.post(() -> {
+            AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+            if (session != null) {
+                syncArtwork(session);
+            }
+        });
         return true;
     }
 
@@ -403,7 +409,8 @@ public final class AndroidControllerBridge {
     }
 
     /**
-     * Replays the process-wide settings, text, layout and artwork into a new session. UI thread.
+     * Replays the process-wide settings, text, layout and artwork into a new session. Artwork is replayed only while
+     * external output is on, since only then is it shown. UI thread.
      *
      * @param session The new session.
      */
@@ -411,8 +418,17 @@ public final class AndroidControllerBridge {
         session.usb.textInputFocused(textInputFocused);
         session.display.text(text);
         session.display.layout(dashboardLayout);
-        artwork.replay(session.display::artwork);
+        syncArtwork(session);
         configureDisplay(session);
+    }
+
+    /**
+     * Sends the latest cached artwork that a session does not show yet, while external output is on. UI thread.
+     *
+     * @param session The session.
+     */
+    private static void syncArtwork(AndroidControllerActivityDelegate session) {
+        session.display.syncArtwork(artwork, externalOutput);
     }
 
     /**

@@ -220,6 +220,66 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
+        /// Checks that a failed authorization call into Java releases the override it acquired, because nothing can bind
+        /// without it, and that the waiting display is authorized again on the poll backoff.
+        /// </summary>
+        [Test]
+        public void DisplaySession_FailedAuthorizationReleasesOverrideAndRetries()
+        {
+            var calls = new List<string>();
+            var now = 0f;
+            var bridge = new FakeBridge(calls) { AuthorizeFailures = 1 };
+            var session = new ExternalDisplaySession(bridge, new FakeHost(calls), () => now, Available);
+            session.Configure(true, 90, 60, ExternalDisplayAvailability.Available);
+            bridge.Pending = 42;
+            Advance(session, ref now, .1f);
+            Assert.That(calls, Is.EqualTo(new[] { "display True 90 60 0", "override True", "override False 0 0" }),
+                "the override is released at once when Java was never authorized");
+            Assert.That(session.HoldsDisplay, Is.False);
+
+            Advance(session, ref now, 2f);
+            Assert.That(calls, Is.EqualTo(new[]
+            {
+                "display True 90 60 0", "override True", "override False 0 0", "override True", "authorize 42",
+            }), "the candidate is authorized again after the backoff");
+            Assert.That(session.HoldsDisplay, Is.True);
+
+            bridge.Pending = 0;
+            Advance(session, ref now, 1f);
+            Assert.That(calls[calls.Count - 1], Is.EqualTo("override False 1080 2400"), "the retried route releases normally");
+            Assert.That(session.HoldsDisplay, Is.False);
+        }
+
+        /// <summary>
+        /// Checks that Unity's own secondary display window blocks external output only while it is active: once it
+        /// closed, Java is configured as available again and the waiting display is authorized.
+        /// </summary>
+        [Test]
+        public void DisplaySession_TemporaryBusyRecoversOnLaterHotplug()
+        {
+            var calls = new List<string>();
+            var now = 0f;
+            var bridge = new FakeBridge(calls);
+            var busy = true;
+            var session = new ExternalDisplaySession(bridge, new FakeHost(calls), () => now,
+                () => busy ? ExternalDisplayAvailability.SecondaryDisplayActive : ExternalDisplayAvailability.Available);
+            session.Configure(true, 90, 60, ExternalDisplayAvailability.Available);
+            bridge.Pending = 42;
+            Advance(session, ref now, 2f);
+            Assert.That(calls, Is.EqualTo(new[] { "display True 90 60 0", "display True 90 60 3" }));
+            Assert.That(session.OutputRequested, Is.False, "the busy renderer blocks the bind");
+
+            busy = false;
+            Advance(session, ref now, ExternalDisplaySession.BusyRecheckInterval + .2f);
+            Assert.That(calls, Is.EqualTo(new[]
+            {
+                "display True 90 60 0", "display True 90 60 3", "display True 90 60 0", "override True", "authorize 42",
+            }), "the cleared block lets the later hotplug check authorize the display");
+            Assert.That(session.OutputRequested, Is.True);
+            Assert.That(session.HoldsDisplay, Is.True);
+        }
+
+        /// <summary>
         /// Checks that the dashboard resolves the practice scene from the real Unity scene name <c>Practice</c>, which the
         /// stock scene lookup cannot map, and labels it <c>Practice</c>.
         /// </summary>
@@ -351,6 +411,8 @@ namespace MajdataPlay.Tests.Game.IO
             public long Session { get; set; }
             /// <summary>Gets or sets the route epoch.</summary>
             public long Epoch { get; set; }
+            /// <summary>Gets or sets the number of upcoming authorization calls that fail.</summary>
+            public int AuthorizeFailures { get; set; }
 
             /// <inheritdoc/>
             public void SetExternalDisplay(bool output, int rotationDegrees, int frameRate, int availability)
@@ -371,8 +433,14 @@ namespace MajdataPlay.Tests.Game.IO
             }
 
             /// <inheritdoc/>
+            /// <exception cref="InvalidOperationException">An authorization failure was scripted.</exception>
             public void AuthorizeExternalDisplay(long candidate)
             {
+                if (AuthorizeFailures > 0)
+                {
+                    AuthorizeFailures--;
+                    throw new InvalidOperationException("Scripted authorization failure");
+                }
                 _calls.Add($"authorize {candidate}");
             }
 

@@ -146,6 +146,29 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
+        /// Checks the Oniimai center fold between two Unity polls: Java latches C1 and C2 once each, so its center press
+        /// count decides; C1, release, C2 is two clicks of C, sliding C1, C1+C2, C2 is one, and a frame without the
+        /// count keeps the folded edges.
+        /// </summary>
+        /// <param name="touchEdges">The latched C1 and C2 edges.</param>
+        /// <param name="centerClicks">The center press count Java reports in the status word.</param>
+        /// <param name="expected">The expected clicks of the game's C sensor.</param>
+        [TestCase(3L << AndroidControllerFrame.RawC1Index, 2L, 2)]
+        [TestCase(1L << AndroidControllerFrame.RawC1Index, 1L, 1)]
+        [TestCase(3L << AndroidControllerFrame.RawC1Index, 0L, 1)]
+        public void InputState_OniimaiCenterClickCount(long touchEdges, long centerClicks, int expected)
+        {
+            var state = new AndroidControllerInputState();
+            var status = 3 | (centerClicks << AndroidControllerFrame.CenterClicksShift);
+            Assert.That(state.ApplyFrame(JavaFrame(0, 1L << AndroidControllerFrame.RawC2Index, 0, touchEdges, status)), Is.True);
+            var logical = new int[AndroidControllerFrame.LogicalSensorCount];
+            AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
+            Assert.That(logical[AndroidControllerFrame.RawC1Index], Is.EqualTo(expected));
+            Assert.That(logical[AndroidControllerFrame.RawC1Index + 1], Is.Zero, "C2 never counts as the sensor after C");
+            Assert.That(state.TouchStates[AndroidControllerFrame.RawC2Index], Is.True, "the held state is unchanged");
+        }
+
+        /// <summary>
         /// Checks the click arbitration: per game sensor and per button, the merged count is the larger of the pointer
         /// count and the controller count, C folds C1 and C2, and an idle controller leaves the stock pointer counts.
         /// </summary>

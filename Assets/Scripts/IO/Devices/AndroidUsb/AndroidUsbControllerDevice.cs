@@ -338,8 +338,9 @@ namespace MajdataPlay.IO
 
         /// <summary>
         /// Decodes every HID input report of a batch in arrival order, so a tap between two frames is kept. When Java
-        /// dropped reports, its newest report is still in the batch and gives the current held state. Every held control
-        /// is released first when the controller is not connected, the batch has no header, the connection generation
+        /// dropped reports, its newest report is still in the batch and gives the current held state; when no report of
+        /// such a batch can be decoded, the held state is unknown and every control is released. Every held control is
+        /// released first when the controller is not connected, the batch has no header, the connection generation
         /// changed (including a reconnect of the same profile) or Java flagged a reset; after Java flags a resume,
         /// reports are ignored until one holds every control released. The decoded held state is then published for the
         /// dashboard diagnostics.
@@ -368,11 +369,13 @@ namespace MajdataPlay.IO
             {
                 _hidAwaitNeutral = true;
             }
-            if ((flags & HidReportsDroppedFlag) != 0)
+            var dropped = (flags & HidReportsDroppedFlag) != 0;
+            if (dropped)
             {
                 MajDebug.LogDebug(nameof(AndroidUsbControllerDevice), "HID input reports were dropped; resynchronizing");
             }
             _input.BeginObservations();
+            var decoded = false;
             var offset = HidHeaderLength;
             while (offset < bytes.Length)
             {
@@ -388,6 +391,7 @@ namespace MajdataPlay.IO
                 {
                     continue;
                 }
+                decoded = true;
                 if (_hidAwaitNeutral)
                 {
                     if (!IsNeutralReport())
@@ -398,7 +402,15 @@ namespace MajdataPlay.IO
                 }
                 _input.Observe(_reportTouch, _reportButtons);
             }
-            _input.EndObservations();
+            if (dropped && !decoded)
+            {
+                // The reports that held or released a control were dropped and none was left to resynchronize from.
+                _input.Release();
+            }
+            else
+            {
+                _input.EndObservations();
+            }
             PublishDecodedInput();
         }
 

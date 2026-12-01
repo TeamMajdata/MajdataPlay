@@ -150,6 +150,41 @@ public final class UsbRecoveryTest {
         check(UsbRecovery.detachActions(null, inputs, ledBoard, Set.of()) == (UsbRecovery.DROP_INPUT | UsbRecovery.STOP_LEDS),
                 "an unnamed detach of every device stops both");
         check(UsbRecovery.detachActions(ledBoard, Set.of(), null, live) == 0, "nothing running, nothing to stop");
+
+        // Review case M6: two successive hosts (an Activity recreated, or the feature enabled again) never issue the
+        // same token, so a late device-less reply to the first host never consumes the second host's request.
+        UsbRecovery.PermissionRequests firstHost = new UsbRecovery.PermissionRequests();
+        int firstToken = firstHost.asked("/dev/bus/usb/001/002");
+        UsbRecovery.PermissionRequests secondHost = new UsbRecovery.PermissionRequests();
+        int secondToken = secondHost.asked("/dev/bus/usb/001/002");
+        check(firstToken != secondToken && secondToken != UsbRecovery.PermissionRequests.NO_REQUEST,
+                "request tokens are process-wide");
+        check(secondHost.replied(null, firstToken) == null && secondHost.pending(),
+                "the first host's late device-less reply leaves the second host's request pending");
+        check("/dev/bus/usb/001/002".equals(secondHost.replied(null, secondToken)),
+                "the second host's own reply answers its request");
+
+        // Review case M4: onResume() runs before the window regains focus. Reports arriving in between are discarded,
+        // and once both hold, Unity must see a neutral report before it accepts presses again.
+        UsbRecovery.Foreground foreground = new UsbRecovery.Foreground();
+        HidReportQueue reports = new HidReportQueue(8);
+        reports.connect();
+        reports.foreground(foreground.focused(false));
+        reports.drain();
+        reports.foreground(foreground.resumed(true));
+        check(!foreground.active(), "a resumed Activity without window focus delivers no input");
+        reports.offer(new byte[] {1, 0}, 2);
+        reports.offer(new byte[] {1, 1}, 2);
+        reports.offer(new byte[] {1, 0}, 2);
+        byte[] unfocused = reports.drain();
+        check(unfocused.length == HidReportQueue.HEADER_LENGTH, "a tap between onResume() and focus is discarded");
+        reports.foreground(foreground.focused(true));
+        check(foreground.active(), "resumed and focused input flows");
+        byte[] focused = reports.drain();
+        check((focused[0] & HidReportQueue.FLAG_AWAIT_NEUTRAL) != 0 && (focused[0] & HidReportQueue.FLAG_RESET) != 0,
+                "regaining focus requires a neutral report");
+        check(!foreground.focused(false) && !foreground.resumed(false) && !foreground.focused(true),
+                "losing either state stops input");
         System.out.println("UsbRecovery: " + checks + " checks passed");
     }
 }

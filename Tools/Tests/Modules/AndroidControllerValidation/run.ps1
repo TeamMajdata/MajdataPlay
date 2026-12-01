@@ -21,7 +21,7 @@ $sources = @(
     'ControllerProfileRegistry',
     # External display and dashboard logic.
     'DisplayGeometry', 'OutputMode', 'SurfaceRetirement', 'PlayerFence', 'RouteLifecycle', 'RetiringSessions',
-    'DisplayHandshake', 'DashboardArtwork', 'TextAutoSize', 'UsbAttachAlias', 'DashboardBackKey', 'DashboardLayout',
+    'DisplayHandshake', 'RenderSession', 'DashboardArtwork', 'TextAutoSize', 'UsbAttachAlias', 'DashboardBackKey', 'DashboardLayout',
     'WidgetFields', 'DashboardTextCatalog', 'FlatJson', 'DashboardLayoutStore'
 ) | ForEach-Object { "$src/$_.java" }
 $sources += "$app/SurfaceHolderTracker.java"
@@ -35,8 +35,8 @@ $tests = @(
     'CeilingOutputTest', 'LightingHeartbeatTest', 'MaimollerOutputTest', 'UsbRecoveryTest',
     'ControllerProfileRegistryTest', 'HidReportQueueTest',
     'DisplayGeometryTest', 'OutputModeTest', 'SurfaceRetirementTest', 'RouteLifecycleTest', 'DisplayHandshakeTest',
-    'DashboardArtworkTest', 'TextAutoSizeTest', 'UsbAttachAliasTest', 'DashboardBackKeyTest', 'DashboardLayoutTest',
-    'WidgetFieldsTest', 'DashboardTextCatalogTest', 'DashboardLayoutStoreTest', 'DashboardThemeResourceTest'
+    'RenderSessionTest', 'DashboardArtworkTest', 'TextAutoSizeTest', 'UsbAttachAliasTest', 'DashboardBackKeyTest',
+    'DashboardLayoutTest', 'WidgetFieldsTest', 'DashboardTextCatalogTest', 'DashboardLayoutStoreTest', 'DashboardThemeResourceTest'
 ) | ForEach-Object { "net.majdata.majdataplay.androidcontroller.$_" }
 # Activity-level helpers outside the controller package.
 $tests += 'net.majdata.majdataplay.SurfaceHolderTrackerTest'

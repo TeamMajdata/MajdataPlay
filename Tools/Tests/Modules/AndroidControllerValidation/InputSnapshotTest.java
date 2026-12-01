@@ -6,6 +6,10 @@ public final class InputSnapshotTest {
         checks++; if (expected != actual) throw new AssertionError("expected " + expected + ", got " + actual + " (#" + checks + ")");
     }
     private static InputSnapshot armed() { InputSnapshot s = new InputSnapshot(); s.enabled(true); s.read(0); return s; }
+    /** Returns the center press count of a frame read by Unity. */
+    private static long centerClicks(long[] frame) {
+        return (frame[4] >>> InputSnapshot.CENTER_CLICKS_SHIFT) & InputSnapshot.MAX_CENTER_CLICKS;
+    }
     public static void main(String[] args) {
         InputSnapshot s = new InputSnapshot();
         s.keyboard(1, true); eq(0, s.read(0)[0]); // off by default
@@ -72,6 +76,23 @@ public final class InputSnapshotTest {
         s.touch(3L << 16, 1); eq(0, s.read(1)[3]);
         s.touch(1L << 17, 2); eq(0, s.read(2)[3]);
         s.touch(0, 3); s.touch(1L << 17, 4); eq(1L << 17, s.read(4)[3]);
+        // Review case M5: the center press count between two reads. C1, release, C2 is two presses of the center,
+        // while sliding C1 -> C1+C2 -> C2 is one; the low status bits stay unchanged.
+        s = armed(); s.touch(0, 0); s.read(0);
+        s.touch(1L << 16, 1); s.touch(0, 2); s.touch(1L << 17, 3);
+        s.diagnostic(3); eq(2, centerClicks(s.read(3)));
+        s.touch(0, 4); s.read(4);
+        s.touch(1L << 16, 5); s.touch(3L << 16, 6); s.touch(1L << 17, 7);
+        long[] slide = s.read(7);
+        eq(1, centerClicks(slide)); eq(1, slide[4] & 3);
+        eq(0, centerClicks(s.read(8))); // read() consumes the count
+        s.touch(0, 9); s.touch(1L << 16, 10); s.diagnostic(10); s.diagnostic(11);
+        eq(1, centerClicks(s.read(11))); // diagnostic() never consumes it
+        s.touch(0, 12);
+        for (int i = 0; i < 300; i++) { s.touch(1L << (16 + (i & 1)), 13 + 2 * i); s.touch(0, 14 + 2 * i); }
+        long[] burst = s.read(700);
+        eq(InputSnapshot.MAX_CENTER_CLICKS, centerClicks(burst)); eq(1, burst[4] & 0xFFFFFF); // saturated
+        s.foreground(false); s.touch(1L << 16, 701); eq(0, centerClicks(s.read(701))); // nothing counts in the background
         s = armed(); s.awaitStreams(true, true); s.read(0);
         s.touch(1, 1); eq(0, s.read(1)[1]); // first report held during connection: suppress
         s.touch(0, 2); s.touch(1, 3); eq(0, s.read(3)[1]); // still waiting for HID's initial report

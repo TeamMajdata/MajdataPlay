@@ -33,6 +33,7 @@ internal static class FrameChecks
         CheckButtons();
         CheckMalformed();
         CheckReports();
+        CheckCenterClickCount();
         CheckRandomReportSequences();
         CheckClickMerge();
         Console.WriteLine("FrameMerge: " + s_checks + " checks passed");
@@ -165,6 +166,41 @@ internal static class FrameChecks
         touch[AndroidControllerFrame.RawC1Index] = false;
         state.Observe(touch, buttons);
         state.EndObservations();
+        logical = new int[AndroidControllerFrame.LogicalSensorCount];
+        AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
+        Check(logical[AndroidControllerFrame.RawC1Index] == 1);
+    }
+
+    /// <summary>
+    /// Checks the Oniimai center press count of a Java frame: C1, release, C2 between two reads latches both edges once
+    /// and is two clicks of C; sliding C1, C1+C2, C2 is one; a frame without the count keeps the folded edges.
+    /// </summary>
+    private static void CheckCenterClickCount()
+    {
+        var c1 = 1L << AndroidControllerFrame.RawC1Index;
+        var c2 = 1L << AndroidControllerFrame.RawC2Index;
+        var tapThenTap = Frame(0, c2, 0, c1 | c2);
+        tapThenTap[AndroidControllerFrame.StatusIndex] |= 2L << AndroidControllerFrame.CenterClicksShift;
+        Check(AndroidControllerFrame.CenterClicks(tapThenTap) == 2);
+        Check((tapThenTap[AndroidControllerFrame.StatusIndex] & AndroidControllerFrame.TouchConnectedFlag) != 0);
+        var state = new AndroidControllerInputState();
+        Check(state.ApplyFrame(tapThenTap));
+        var logical = new int[AndroidControllerFrame.LogicalSensorCount];
+        AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
+        Check(logical[AndroidControllerFrame.RawC1Index] == 2 && state.TouchStates[AndroidControllerFrame.RawC2Index]);
+
+        var slide = Frame(0, c2, 0, c1);
+        slide[AndroidControllerFrame.StatusIndex] |= 1L << AndroidControllerFrame.CenterClicksShift;
+        state = new AndroidControllerInputState();
+        Check(state.ApplyFrame(slide));
+        logical = new int[AndroidControllerFrame.LogicalSensorCount];
+        AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
+        Check(logical[AndroidControllerFrame.RawC1Index] == 1);
+
+        var legacy = Frame(0, 0, 0, c1 | c2);
+        Check(AndroidControllerFrame.CenterClicks(legacy) == 0);
+        state = new AndroidControllerInputState();
+        Check(state.ApplyFrame(legacy));
         logical = new int[AndroidControllerFrame.LogicalSensorCount];
         AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
         Check(logical[AndroidControllerFrame.RawC1Index] == 1);

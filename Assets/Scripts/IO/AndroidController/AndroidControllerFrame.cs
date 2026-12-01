@@ -26,6 +26,13 @@ namespace MajdataPlay.IO.AndroidController
         public const long TouchConnectedFlag = 1;
         /// <summary>The status flag of a live button stream.</summary>
         public const long ButtonConnectedFlag = 2;
+        /// <summary>
+        /// The status-word bit at which Java reports the presses of the center sensor (C1 or C2 becoming held while
+        /// neither was held) since the previous read.
+        /// </summary>
+        public const int CenterClicksShift = 24;
+        /// <summary>The mask of the center press count after shifting by <see cref="CenterClicksShift"/>.</summary>
+        public const long CenterClicksMask = 0xFF;
 
         /// <summary>The number of physical touch sensors, with C1 and C2 reported separately.</summary>
         public const int RawTouchCount = 34;
@@ -47,6 +54,17 @@ namespace MajdataPlay.IO.AndroidController
         public const int P1Bit = 8;
         /// <summary>The button index of P1.</summary>
         public const int P1ButtonIndex = 9;
+
+        /// <summary>
+        /// Returns the presses of the center sensor Java counted since the previous read. The edge words latch C1 and
+        /// C2 once each, so releasing C1 and pressing C2 between two reads needs this count to stay two presses.
+        /// </summary>
+        /// <param name="frame">The frame of <see cref="FrameLength"/> values.</param>
+        /// <returns>The center press count; zero when Java reported none, as in frames without the count.</returns>
+        public static int CenterClicks(long[] frame)
+        {
+            return (int)((frame[StatusIndex] >> CenterClicksShift) & CenterClicksMask);
+        }
 
         /// <summary>
         /// Merges controller button clicks into the pointer clicks of this frame: each of A1 to A8 takes the larger of

@@ -228,6 +228,41 @@ public final class RouteLifecycleTest {
         blocked.pump();
         check(blocked.released == 1 && shuttingDown.size() == 0, "once free, the route detaches and drains");
 
+        // Review case B5: the feature is re-enabled on the same Activity in USB-only mode while the stopped session's
+        // detach is refused more than 60 times. The new session claims no surface, so the old one keeps retrying and
+        // drains once Unity accepts; a newer session that claims the route still blocks it.
+        Route usbOnly = new Route();
+        usbOnly.bind();
+        usbOnly.pump();
+        usbOnly.player.accepts = false;
+        Object[] liveOwner = {null};
+        boolean[] liveClaims = {false};
+        shuttingDown.add("usbOnly", activity);
+        usbOnly.lifecycle.stop(() -> RouteLifecycle.routeFree(activity, liveOwner[0], liveClaims[0]),
+            () -> shuttingDown.remove("usbOnly"));
+        usbOnly.close();
+        liveOwner[0] = activity;
+        check(!RouteLifecycle.routeFree(activity, activity, true) && RouteLifecycle.routeFree(activity, activity, false)
+            && RouteLifecycle.routeFree(activity, new Object(), true), "only a same-Activity route claim blocks");
+        for (int i = 0; i < 100; i++) {
+            usbOnly.now += SurfaceRetirement.DETACH_RETRY_MAX_MS;
+            check(usbOnly.lifecycle.tick(usbOnly.now, true) > 0, "a refused detach keeps the stopped route ticking");
+        }
+        check(usbOnly.player.detaches == 101 && usbOnly.retirement.detachPending() && shuttingDown.contains("usbOnly"),
+            "a USB-only session of the same Activity never suppresses more than 60 retries");
+        liveClaims[0] = true;
+        int claimedDetaches = usbOnly.player.detaches;
+        usbOnly.now += SurfaceRetirement.DETACH_RETRY_MAX_MS;
+        check(usbOnly.lifecycle.tick(usbOnly.now, true) == RouteLifecycle.BLOCKED_RECHECK_MS
+            && usbOnly.player.detaches == claimedDetaches, "a newer session that claims the route blocks the retry");
+        liveClaims[0] = false;
+        usbOnly.player.accepts = true;
+        usbOnly.now += SurfaceRetirement.DETACH_RETRY_MAX_MS;
+        usbOnly.lifecycle.tick(usbOnly.now, true);
+        usbOnly.pump();
+        check(usbOnly.released == 1 && !shuttingDown.contains("usbOnly"),
+            "the accepted late retry drains the prior session's retired surface");
+
         // The engine shutdown: acknowledgements are ignored and finishDestroy releases after super.onDestroy().
         Route destroyed = new Route();
         destroyed.bind();

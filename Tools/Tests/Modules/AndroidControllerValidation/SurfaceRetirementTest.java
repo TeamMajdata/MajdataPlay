@@ -132,14 +132,28 @@ public final class SurfaceRetirementTest {
         check(!r.detachPending() && accepted > refusedFrom && released.isEmpty(), "the accepted retry publishes the detach epoch");
         check(r.acknowledge(accepted) == 1 && released.equals(List.of("refused")), "only its acknowledgement releases the surface");
 
-        // The refusal retry is bounded; afterwards the surface waits for a replacement or shutdown.
+        // Review case B5: the refusal retry backs off but never stops while the surface waits.
         released.clear(); player.detaches = 0; player.accepts = false;
         r.requestDetach(500_000); r.retire(() -> released.add("never detached"));
         long t = 500_000;
         while (r.tick(t, true) == SurfaceRetirement.DETACH_RETRY_MS) t += SurfaceRetirement.DETACH_RETRY_MS;
-        check(player.detaches == SurfaceRetirement.DETACH_ATTEMPTS && released.isEmpty(), "bounded detach attempts");
-        check(r.tick(t + 60_000, true) == -1 && player.detaches == SurfaceRetirement.DETACH_ATTEMPTS, "no attempts after the bound");
-        // A replacement surface accepted by Unity supersedes the refused detach; its acknowledgement releases.
+        check(player.detaches == SurfaceRetirement.DETACH_FAST_ATTEMPTS && released.isEmpty(),
+                "the fast retries end after the bound");
+        check(r.nextDelay(t) == SurfaceRetirement.DETACH_RETRY_MAX_MS, "later retries back off to the cap");
+        for (int i = 0; i < 100; i++) { t += SurfaceRetirement.DETACH_RETRY_MAX_MS; r.tick(t, true); }
+        check(player.detaches == SurfaceRetirement.DETACH_FAST_ATTEMPTS + 100 && r.detachPending() && released.isEmpty()
+                && r.nextDelay(t) == SurfaceRetirement.DETACH_RETRY_MAX_MS, "more than 60 refusals keep retrying");
+        // Unity accepts a late retry; the owning player's acknowledgement then drains the surface.
+        long lateFrom = r.epoch();
+        player.accepts = true;
+        t += SurfaceRetirement.DETACH_RETRY_MAX_MS;
+        check(r.tick(t, true) == SurfaceRetirement.ACK_TIMEOUT_MS && !r.detachPending() && r.epoch() > lateFrom,
+                "an accepted late retry publishes the detach epoch");
+        check(r.acknowledge(r.epoch()) == 1 && released.equals(List.of("never detached")) && r.tick(t + 1, true) == -1,
+                "its acknowledgement releases the surface after more than 60 refusals");
+        // A replacement surface accepted by Unity supersedes a refused detach; its acknowledgement releases.
+        released.clear(); player.accepts = false;
+        r.requestDetach(t + 2); r.retire(() -> released.add("never detached"));
         r.replacementRequested();
         long replacement = r.routeChanged(t + 61_000);
         check(!r.detachPending() && r.pending() == 1, "binding the replacement does not release by itself");
