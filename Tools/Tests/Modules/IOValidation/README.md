@@ -38,6 +38,12 @@ connection options, LED-only mode with no input reads, input-only mode with no L
 writes, and all capabilities disabled. Enabled capabilities share one device and
 one HID connection.
 
+The shared Dao HID codec (`DaoProtocol`) checks cover every input bit for numbered
+and unnumbered reports, the function-button masks, longer and short reports,
+output framing, truncation, brightness scaling and zero padding, argument
+validation, and byte-for-byte equality with the previous inline standalone decoder
+and encoder over 2000 random reports each.
+
 Pointer checks retain separate clicks from simultaneous fingers, both center
 sensor halves, ended/missing pointer history, outer-ring/sensor transitions,
 sensor-only gestures, touchscreen priority over mouse, release/disconnect, and

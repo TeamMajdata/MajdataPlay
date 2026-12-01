@@ -127,7 +127,7 @@ namespace MajdataPlay
 {
     internal static class MajEnv
     {
-        public static SettingsStub Settings { get; } = new();
+        public static SettingsStub SystemSettings { get; } = new();
         public static CancellationToken GlobalCT { get; set; } = CancellationToken.None;
         public const int IO_DEVICE_RECONNECT_INTERVAL_MSEC = 20;
         public const int IO_DEVICE_RECONNECT_MAX_RETRIES = 5;

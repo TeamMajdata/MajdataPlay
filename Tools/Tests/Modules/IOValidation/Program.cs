@@ -27,6 +27,7 @@ internal static partial class Program
         VerifyPipeFraming();
         VerifySerialLedPackets();
         VerifyDaoLedPackets();
+        VerifyDaoProtocol();
         VerifyNproProtocol();
         VerifySharedDeviceFactory();
         VerifyPointerDevices();

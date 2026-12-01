@@ -54,7 +54,7 @@ namespace MajdataPlay.IO
             if (!ReferenceEquals(_reportDevice, device))
             {
                 var reportLength = device.GetMaxOutputReportLength();
-                if (reportLength < 26)
+                if (reportLength < DaoProtocol.MinOutputReportLength)
                 {
                     throw new InvalidDataException($"Dao LED output report is too short: {reportLength}.");
                 }
@@ -83,17 +83,7 @@ namespace MajdataPlay.IO
 
         internal static ReadOnlySpan<byte> BuildUpdatePacket(Span<byte> packet, byte reportId, ReadOnlySpan<Color> colors, byte cabinetBrightness, float brightness)
         {
-            packet.Clear();
-            packet[0] = reportId;
-            for (var i = 0; i < 8; i++)
-            {
-                var color = colors[i];
-                var offset = 1 + i * 3;
-                packet[offset] = (byte)(color.r * 255 * brightness);
-                packet[offset + 1] = (byte)(color.g * 255 * brightness);
-                packet[offset + 2] = (byte)(color.b * 255 * brightness);
-            }
-            packet[25] = (byte)(cabinetBrightness * brightness);
+            DaoProtocol.EncodeOutput(packet, reportId, colors, cabinetBrightness, brightness);
             return packet;
         }
     }

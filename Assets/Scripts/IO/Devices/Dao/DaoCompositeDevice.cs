@@ -62,27 +62,14 @@ namespace MajdataPlay.IO
 
         protected override void Parse(ReadOnlySpan<byte> report)
         {
-            if (report.Length < 8) return;
             lock (_reportLock)
             {
-                var data = report.Slice(1);
-                Span<bool> states = stackalloc bool[12];
-                for (var i = 0; i < 8; i++) states[i] = (data[5] & (1 << i)) != 0;
-                states[8] = (data[6] & 4) != 0;
-                states[9] = (data[6] & 8) != 0;
-                states[10] = (data[6] & 1) != 0;
-                states[11] = (data[6] & 2) != 0;
-                KeyboardHelper.ReadFunctionButtons(states);
-
-                for (var i = 0; i < 8; i++)
+                Span<bool> states = stackalloc bool[DaoProtocol.ButtonCount];
+                if (!DaoProtocol.TryDecodeInput(report, _reportTouch, states))
                 {
-                    _reportTouch[i] = (data[0] & (1 << i)) != 0;
-                    _reportTouch[i + 8] = (data[1] & (1 << i)) != 0;
-                    _reportTouch[i + 18] = (data[3] & (1 << i)) != 0;
-                    _reportTouch[i + 26] = (data[4] & (1 << i)) != 0;
+                    return;
                 }
-                _reportTouch[16] = (data[2] & 1) != 0;
-                _reportTouch[17] = (data[2] & 2) != 0;
+                KeyboardHelper.ReadFunctionButtons(states);
                 _buttons.Publish(states);
                 _touch.Publish(_reportTouch);
             }
