@@ -295,6 +295,32 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(press[WrittenSensor], Is.Zero, "held pointers do not date the press again");
         }
 
+        /// <summary>Checks that a second finger on an already pressed area keeps its own click time.</summary>
+        [Test]
+        public void PointerState_SecondFingerOnHeldArea_KeepsItsOwnClickTime()
+        {
+            var state = new PointerInputState();
+            state.BeginFrame();
+            state.AddPointer(1, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 1000);
+            state.EndFrame();
+
+            state.BeginFrame();
+            state.AddPointer(1, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 1000);
+            state.AddPointer(2, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 2000);
+            state.EndFrame();
+
+            var buttonTicks = new long[12];
+            var sensorTicks = new long[35];
+            state.ReadClickTicks(buttonTicks, sensorTicks);
+            Assert.That(state.SensorClickedCount[WrittenSensor], Is.EqualTo(1), "the second finger is a click");
+            Assert.That(sensorTicks[WrittenSensor], Is.EqualTo(2000), "it carries its own time");
+
+            var press = new long[35];
+            var release = new long[35];
+            state.ReadTouchPanelEdgeTicks(press, release);
+            Assert.That(press[WrittenSensor], Is.Zero, "the aggregate state did not change again");
+        }
+
         /// <summary>Converts a world position on the touch plane to a screen position of the test camera.</summary>
         /// <param name="x">The world x coordinate.</param>
         /// <param name="y">The world y coordinate.</param>

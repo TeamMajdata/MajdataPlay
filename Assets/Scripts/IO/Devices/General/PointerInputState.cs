@@ -114,6 +114,18 @@ namespace MajdataPlay.IO
             _sensors.OnPreUpdate();
         }
 
+        /// <summary>
+        /// Copies the press time of the first click of this frame for every channel, whether or not the aggregate channel
+        /// state changed, so a second finger on an already pressed area still carries its own time.
+        /// </summary>
+        /// <param name="buttonTicks">Receives the button click times; entries without a click are zero.</param>
+        /// <param name="sensorTicks">Receives the sensor click times; entries without a click are zero.</param>
+        public void ReadClickTicks(Span<long> buttonTicks, Span<long> sensorTicks)
+        {
+            _buttonPressTicks.AsSpan().CopyTo(buttonTicks);
+            _sensorPressTicks.AsSpan().CopyTo(sensorTicks);
+        }
+
         public void ReadButtons(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _buttons.CopyTo(states, hadOn, hadOff);
         public void ReadButtonEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks) =>

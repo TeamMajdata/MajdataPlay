@@ -81,6 +81,23 @@ namespace MajdataPlay.IO
                 Span<long> screenPressTicks = stackalloc long[35];
                 Span<long> mousePressTicks = stackalloc long[35];
                 Span<long> releaseTicks = stackalloc long[35];
+                Span<long> screenButtonClickTicks = stackalloc long[12];
+                Span<long> screenSensorClickTicks = stackalloc long[35];
+                Span<long> mouseButtonClickTicks = stackalloc long[12];
+                Span<long> mouseSensorClickTicks = stackalloc long[35];
+
+                Array.Clear(_pointerButtonClickTicks, 0, _pointerButtonClickTicks.Length);
+                Array.Clear(_pointerSensorClickTicks, 0, _pointerSensorClickTicks.Length);
+                screen.ReadClickTicks(screenButtonClickTicks, screenSensorClickTicks);
+                mouse.ReadClickTicks(mouseButtonClickTicks, mouseSensorClickTicks);
+                for (var i = 0; i < 12; i++)
+                {
+                    _pointerButtonClickTicks[i] = Earliest(screenButtonClickTicks[i], mouseButtonClickTicks[i]);
+                }
+                for (var i = 0; i < 35; i++)
+                {
+                    _pointerSensorClickTicks[i] = Earliest(screenSensorClickTicks[i], mouseSensorClickTicks[i]);
+                }
 
                 screenPanel.ReadTouchPanel(screenStates, hadOn, hadOff);
                 screenPanel.ReadTouchPanelEdgeTicks(screenPressTicks, releaseTicks);

@@ -38,9 +38,10 @@ namespace MajdataPlay.IO
                     var touch = touches[i];
                     if (!touch.valid) continue;
                     var radius = touch.radius.magnitude;
-                    // startTime shares the Time.realtimeSinceStartup timeline, which InputManager pairs with the input
-                    // clock once per frame; an unknown or stale time falls back to the sample time.
-                    var pressTicks = InputClock.TryFromRuntime(touch.startTime, 0, InputClock.Now, out var ticks)
+                    // time shares the Time.realtimeSinceStartup timeline, which InputManager pairs with the input clock
+                    // once per frame. It is the event that changed this touch, so a finger sliding into a new area is
+                    // dated by the move rather than by the moment it first landed.
+                    var pressTicks = InputClock.TryFromRuntime(touch.time, 0, InputClock.Now, out var ticks)
                         ? ticks
                         : 0;
                     _state.AddPointer(touch.touchId, touch.screenPosition,
@@ -66,6 +67,8 @@ namespace MajdataPlay.IO
             _state.ReadTouchPanel(states, hadOn, hadOff);
         public void ReadTouchPanelEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks) =>
             _state.ReadTouchPanelEdgeTicks(pressTicks, releaseTicks);
+        public void ReadClickTicks(Span<long> buttonTicks, Span<long> sensorTicks) =>
+            _state.ReadClickTicks(buttonTicks, sensorTicks);
         public bool IsButtonCurrentlyOn(int index) => _state.IsButtonCurrentlyOn(index);
         public bool IsSensorCurrentlyOn(int index) => _state.IsSensorCurrentlyOn(index);
     }

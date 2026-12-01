@@ -149,6 +149,7 @@ namespace MajdataPlay.IO
         readonly static SwitchStatus[] _btnStatusInPreviousFrame = new SwitchStatus[12];
         readonly static SwitchStatus[] _btnStatusInThisFrame = new SwitchStatus[12];
         readonly static long[] _btnClickTicksInThisFrame = new long[12];
+        readonly static long[] _pointerButtonClickTicks = new long[12];
         readonly static InputControlState[] _buttonControlStates = new InputControlState[12];
 
         readonly static ReadOnlyMemory<Sensor> _sensors = new Sensor[33]
@@ -292,6 +293,7 @@ namespace MajdataPlay.IO
         readonly static SwitchStatus[] _sensorStatusInPreviousFrame = new SwitchStatus[33];
         readonly static SwitchStatus[] _sensorStatusInThisFrame = new SwitchStatus[33];
         readonly static long[] _sensorClickTicksInThisFrame = new long[33];
+        readonly static long[] _pointerSensorClickTicks = new long[35];
         readonly static InputControlState[] _sensorControlStates = new InputControlState[33];
 #if UNITY_ANDROID || UNITY_IOS
         readonly static int[] _btnClickedCountInThisFrame = new int[8];

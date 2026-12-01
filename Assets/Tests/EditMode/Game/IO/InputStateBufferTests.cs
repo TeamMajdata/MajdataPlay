@@ -213,6 +213,23 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(press[1], Is.InRange(before, after), "a channel without a time uses the current time");
         }
 
+        /// <summary>Checks that a disconnect keeps the snapshot that was already taken, with its times.</summary>
+        [Test]
+        public void Clear_KeepsTheFrameSnapshotTimes()
+        {
+            var buffer = new InputStateBuffer(1);
+            buffer.Publish(new[] { true }, 7000);
+            buffer.OnPreUpdate();
+
+            buffer.Clear();
+            var (press, _) = ReadTicks(buffer, 1);
+            Assert.That(press[0], Is.EqualTo(7000), "a click that was already taken keeps the time it happened at");
+
+            buffer.OnPreUpdate();
+            (press, _) = ReadTicks(buffer, 1);
+            Assert.That(press[0], Is.Zero, "the click is gone from the next snapshot");
+        }
+
         /// <summary>Copies a snapshot out of a buffer.</summary>
         /// <param name="buffer">The buffer to read.</param>
         /// <param name="length">The destination length.</param>

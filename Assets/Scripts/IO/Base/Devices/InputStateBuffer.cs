@@ -113,12 +113,16 @@ namespace MajdataPlay.IO
             }
         }
 
-        /// <summary>Clears the live and the frame state, including every recorded transition time.</summary>
+        /// <summary>
+        /// Releases every channel and drops the pending edges of the device, leaving the last frame snapshot untouched so
+        /// a click that was already taken keeps the time that belongs to it.
+        /// </summary>
         public void Clear()
         {
             using (AcquireLock())
             {
                 _current.AsSpan().Clear();
+                _pendingOn.AsSpan().Clear();
                 for (var i = 0; i < _pendingOff.Length; i++)
                 {
                     _pendingOff[i] = true;
@@ -127,8 +131,6 @@ namespace MajdataPlay.IO
                 _pendingOffTicks.AsSpan().Clear();
                 _hasPendingOnTick.AsSpan().Clear();
                 _hasPendingOffTick.AsSpan().Clear();
-                _frameOnTicks.AsSpan().Clear();
-                _frameOffTicks.AsSpan().Clear();
             }
         }
 

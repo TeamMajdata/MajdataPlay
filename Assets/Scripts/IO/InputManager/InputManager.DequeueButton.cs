@@ -87,6 +87,11 @@ namespace MajdataPlay.IO
                     _btnClickTicksInThisFrame[i] = newTicks[i];
                 }
             }
+            // The pointer path counts clicks per contact, so a click can exist without an aggregate state change.
+            for (var i = 0; i < 12; i++)
+            {
+                _btnClickTicksInThisFrame[i] = Earliest(_btnClickTicksInThisFrame[i], _pointerButtonClickTicks[i]);
+            }
             Profiler.EndSample();
         }
         public static void BindButton(EventHandler<InputEventArgs> checker, ButtonZone zone)

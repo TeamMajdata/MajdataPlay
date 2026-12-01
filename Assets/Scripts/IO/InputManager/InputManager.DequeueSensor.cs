@@ -107,6 +107,15 @@ namespace MajdataPlay.IO
                     _sensorClickTicksInThisFrame[i] = newTicks[i];
                 }
             }
+            // The pointer path counts clicks per contact, so a click can exist without an aggregate state change. Slot
+            // 16 is the merged C area and every slot after it is shifted back by the C1/C2 merge.
+            for (var i = 0; i < 33; i++)
+            {
+                var ticks = i == 16
+                    ? Earliest(_pointerSensorClickTicks[16], _pointerSensorClickTicks[17])
+                    : _pointerSensorClickTicks[i <= 16 ? i : i + 1];
+                _sensorClickTicksInThisFrame[i] = Earliest(_sensorClickTicksInThisFrame[i], ticks);
+            }
             Profiler.EndSample();
         }
         static void SetSensorState(SensorArea type,SwitchStatus nState)

@@ -46,6 +46,8 @@ namespace MajdataPlay.IO
             _state.ReadTouchPanel(states, hadOn, hadOff);
         public void ReadTouchPanelEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks) =>
             _state.ReadTouchPanelEdgeTicks(pressTicks, releaseTicks);
+        public void ReadClickTicks(Span<long> buttonTicks, Span<long> sensorTicks) =>
+            _state.ReadClickTicks(buttonTicks, sensorTicks);
         public bool IsButtonCurrentlyOn(int index) => _state.IsButtonCurrentlyOn(index);
         public bool IsSensorCurrentlyOn(int index) => _state.IsSensorCurrentlyOn(index);
     }
