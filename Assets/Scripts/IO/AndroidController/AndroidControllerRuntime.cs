@@ -5,6 +5,7 @@ using MajdataPlay.Scenes.Game;
 using MajdataPlay.Settings;
 using MajdataPlay.Utils;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace MajdataPlay.IO.AndroidController
 {
@@ -32,8 +33,10 @@ namespace MajdataPlay.IO.AndroidController
         private static ExternalDisplaySession? s_display;
         /// <summary>The dashboard text delivery, or null while the feature is off.</summary>
         private static DashboardTextSync? s_text;
-        /// <summary>The dashboard statistics, or null while the feature is off.</summary>
+        /// <summary>The dashboard statistics, or null while the feature or external display output is off.</summary>
         private static DashboardStatsBridge? s_stats;
+        /// <summary>The active scene, resolved from the Unity scene name while the feature is on.</summary>
+        private static MajScenes s_scene;
         /// <summary>The dashboard layout storage, or null while the feature is off.</summary>
         private static DashboardLayoutStorage? s_layout;
         /// <summary>Whether the saved layout still has to reach Java.</summary>
@@ -79,7 +82,11 @@ namespace MajdataPlay.IO.AndroidController
             {
                 // The device session starts the Java session; the dashboard and display calls follow it.
                 GameDeviceManager.ApplyAndroidUsbControllerSetting();
-                Start(s_bridge ??= new AndroidDashboardBridge());
+                var bridge = s_bridge ??= new AndroidDashboardBridge();
+                Start(bridge);
+                // The statistics and artwork only feed the dashboard shown while the game runs on an external display.
+                s_stats = SyncStats(s_stats, MajEnv.SystemSettings.IO.ExternalDisplayOutput,
+                    () => new DashboardStatsBridge(bridge, () => Time.unscaledTime));
                 ConfigureDisplay();
             }
             else
@@ -127,11 +134,8 @@ namespace MajdataPlay.IO.AndroidController
                 return;
             }
             text.Flush();
-            if (MajEnv.SystemSettings.IO.ExternalDisplayOutput)
-            {
-                s_stats?.Update(SceneSwitcher.CurrentScene, Majdata<GamePlayManager>.Instance,
-                    Majdata<ObjectCounter>.Instance, ExternalDisplayLayout.IsActive);
-            }
+            s_stats?.Update(s_scene, Majdata<GamePlayManager>.Instance, Majdata<ObjectCounter>.Instance,
+                ExternalDisplayLayout.IsActive);
             PollLayout(Time.unscaledTime);
         }
 
@@ -162,11 +166,12 @@ namespace MajdataPlay.IO.AndroidController
             Func<float> clock = () => Time.unscaledTime;
             if (s_display is null)
             {
-                s_display = new ExternalDisplaySession(bridge, new UnityExternalDisplayHost(bridge), clock);
+                s_display = new ExternalDisplaySession(bridge, new UnityExternalDisplayHost(bridge), clock, ResolveAvailability);
                 s_display.PhoneRestored += OnPhoneRestored;
             }
             s_text = new DashboardTextSync(bridge, clock);
-            s_stats = new DashboardStatsBridge(bridge, clock);
+            s_scene = DashboardStatsBridge.ResolveScene(SceneManager.GetActiveScene().name, SceneSwitcher.CurrentScene);
+            SceneManager.activeSceneChanged += OnActiveSceneChanged;
             s_layout = new DashboardLayoutStorage(MajEnv.PersistentDirectory);
             s_layoutLoadPending = true;
             s_layoutChange = null;
@@ -187,9 +192,9 @@ namespace MajdataPlay.IO.AndroidController
             PollLayout(float.MaxValue);
             s_display?.Stop();
             s_text.Dispose();
-            s_stats?.Dispose();
+            s_stats = SyncStats(s_stats, false, null);
             s_text = null;
-            s_stats = null;
+            SceneManager.activeSceneChanged -= OnActiveSceneChanged;
             s_layout = null;
             Screen.orientation = s_savedOrientation;
             MajDebug.LogInfo(nameof(AndroidControllerRuntime), "Android USB controller runtime stopped");
@@ -204,7 +209,7 @@ namespace MajdataPlay.IO.AndroidController
                 return;
             }
             var io = MajEnv.SystemSettings.IO;
-            var availability = ExternalDisplayAvailability.Resolve(SystemInfo.graphicsDeviceType, IsSecondaryDisplayActive());
+            var availability = ResolveAvailability();
             if (io.ExternalDisplayOutput && availability != ExternalDisplayAvailability.Available)
             {
                 MajDebug.LogWarning(nameof(AndroidControllerRuntime),
@@ -212,6 +217,40 @@ namespace MajdataPlay.IO.AndroidController
             }
             display.Configure(io.ExternalDisplayOutput, IOOptions.ToDegrees(io.ExternalDisplayRotation),
                 MajEnv.SystemSettings.Rendering.FPSLimit, availability);
+        }
+
+        /// <summary>
+        /// Creates the dashboard statistics while external display output is on and disposes them while it is off, so
+        /// USB-only mode never subscribes to results, reads statistics or encodes artwork.
+        /// </summary>
+        /// <param name="stats">The current statistics, or null.</param>
+        /// <param name="externalOutput">Whether external display output is on.</param>
+        /// <param name="create">Creates the statistics; only called when they are needed and missing.</param>
+        /// <returns>The statistics to keep, or null.</returns>
+        internal static DashboardStatsBridge? SyncStats(DashboardStatsBridge? stats, bool externalOutput,
+                                                        Func<DashboardStatsBridge>? create)
+        {
+            if (!externalOutput)
+            {
+                stats?.Dispose();
+                return null;
+            }
+            return stats ?? create?.Invoke();
+        }
+
+        /// <summary>Resolves the renderer availability of external output for the current graphics backend.</summary>
+        /// <returns>One of the codes of <see cref="ExternalDisplayAvailability"/>.</returns>
+        private static int ResolveAvailability()
+        {
+            return ExternalDisplayAvailability.Resolve(SystemInfo.graphicsDeviceType, IsSecondaryDisplayActive());
+        }
+
+        /// <summary>Tracks the active scene by its Unity name, which also resolves the practice scene.</summary>
+        /// <param name="previous">The previously active scene.</param>
+        /// <param name="next">The newly active scene.</param>
+        private static void OnActiveSceneChanged(Scene previous, Scene next)
+        {
+            s_scene = DashboardStatsBridge.ResolveScene(next.name, s_scene);
         }
 
         /// <summary>Returns whether Unity activated its own window on a secondary display.</summary>

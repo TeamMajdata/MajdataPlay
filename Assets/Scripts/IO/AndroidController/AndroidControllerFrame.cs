@@ -69,8 +69,9 @@ namespace MajdataPlay.IO.AndroidController
 
         /// <summary>
         /// Merges physical controller touch clicks into the logical sensor clicks of this frame. C1 and C2 fold into C
-        /// by maximum and the physical sensors after C2 shift down by one; each game sensor then takes the larger of its
-        /// pointer clicks and its controller clicks.
+        /// by maximum, because each controller source already counts a press of the center zone once (Java folds the
+        /// edges of its frames; HID reports count C in the C1 slot); the physical sensors after C2 shift down by one.
+        /// Each game sensor then takes the larger of its pointer clicks and its controller clicks.
         /// </summary>
         /// <param name="controllerClicks">The physical controller click counts, at least <see cref="RawTouchCount"/> entries.</param>
         /// <param name="target">The logical sensor click counts holding the pointer clicks, <see cref="LogicalSensorCount"/> entries.</param>
@@ -95,22 +96,6 @@ namespace MajdataPlay.IO.AndroidController
                 var logical = i < RawC2Index ? i : i - 1;
                 target[logical] = Math.Max(target[logical], clicks);
             }
-        }
-
-        /// <summary>
-        /// Removes the C1 and C2 rising edges that only move a press within the center zone: while C1 or C2 was held,
-        /// pressing the other one is not another click of C.
-        /// </summary>
-        /// <param name="previousC">Whether C1 or C2 was held before the change.</param>
-        /// <param name="rising">The physical touch rising edges of the change.</param>
-        /// <returns>The rising edges without C1 and C2 when <paramref name="previousC"/> is set.</returns>
-        public static long FoldCenterEdges(bool previousC, long rising)
-        {
-            if (!previousC)
-            {
-                return rising;
-            }
-            return rising & ~((1L << RawC1Index) | (1L << RawC2Index));
         }
     }
 }

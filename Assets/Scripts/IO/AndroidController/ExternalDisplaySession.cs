@@ -4,10 +4,13 @@ using System;
 namespace MajdataPlay.IO.AndroidController
 {
     /// <summary>
-    /// Routes Unity's output between the phone and an external display. The phone-scaler override is acquired before
-    /// Java may bind an external surface and stays held while external output is requested; after output is switched off
-    /// or the feature stops, ownership is followed until the phone buffer settles, and only then is the override released
-    /// with the validated phone size. The class has no Unity dependency so that tests can run it directly.
+    /// Routes Unity's output between the phone and an external display with a per-route handshake. While no external
+    /// display waits or owns the output, phone display scaling runs normally, even with external output switched on.
+    /// When Java reports a waiting display, the renderer availability is checked again, the phone-scaler override is
+    /// acquired, and only then is Java authorized to bind that display. After the display is unplugged, the output
+    /// returns to the phone or output is switched off, ownership is followed until Java confirmed the detach and the
+    /// phone rendering buffer matched the phone display in two samples; only then is the override released with the
+    /// validated phone size. The class has no Unity dependency so that tests can run it directly.
     /// </summary>
     internal sealed class ExternalDisplaySession
     {
@@ -16,10 +19,12 @@ namespace MajdataPlay.IO.AndroidController
 
         /// <summary>The Java session.</summary>
         private readonly IAndroidDashboardBridge _bridge;
-        /// <summary>The Unity display operations, wrapped so that the override stays held while output is requested.</summary>
+        /// <summary>The Unity display operations, wrapped so that a release waits while Java may still bind.</summary>
         private readonly HoldingHost _host;
         /// <summary>Returns the current unscaled time in seconds.</summary>
         private readonly Func<float> _clock;
+        /// <summary>Resolves the current renderer availability, see <see cref="ExternalDisplayAvailability"/>.</summary>
+        private readonly Func<int> _resolveAvailability;
         /// <summary>The backoff of the display polls.</summary>
         private readonly AndroidControllerRetry _pollRetry = new(1f, 30f);
         /// <summary>The backoff of the display configuration.</summary>
@@ -30,19 +35,27 @@ namespace MajdataPlay.IO.AndroidController
         private Request _request;
         /// <summary>Whether <see cref="_request"/> still has to reach Java.</summary>
         private bool _configPending;
+        /// <summary>The waiting display that Java was authorized to bind and has not bound or dropped yet, or zero.</summary>
+        private long _authorized;
         /// <summary>The time of the next display poll.</summary>
         private float _nextPoll;
 
-        /// <summary>Creates the session; nothing is acquired until <see cref="Configure"/> requests output.</summary>
+        /// <summary>Creates the session; nothing is acquired until Java reports a waiting external display.</summary>
         /// <param name="bridge">The Java session.</param>
         /// <param name="host">The Unity display operations.</param>
         /// <param name="clock">Returns the current unscaled time in seconds.</param>
+        /// <param name="resolveAvailability">
+        /// Resolves the current renderer availability before a waiting display is authorized, see
+        /// <see cref="ExternalDisplayAvailability.Resolve"/>.
+        /// </param>
         /// <exception cref="ArgumentNullException">An argument is null.</exception>
-        public ExternalDisplaySession(IAndroidDashboardBridge bridge, IExternalDisplayHost host, Func<float> clock)
+        public ExternalDisplaySession(IAndroidDashboardBridge bridge, IExternalDisplayHost host, Func<float> clock,
+                                      Func<int> resolveAvailability)
         {
             _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
             _host = new HoldingHost(host ?? throw new ArgumentNullException(nameof(host)));
             _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+            _resolveAvailability = resolveAvailability ?? throw new ArgumentNullException(nameof(resolveAvailability));
         }
 
         /// <summary>Raised when the phone buffer settled after an external route, so the phone refresh request is reapplied.</summary>
@@ -58,8 +71,8 @@ namespace MajdataPlay.IO.AndroidController
         public bool OutputRequested => _request.Output && _request.Availability == ExternalDisplayAvailability.Available;
 
         /// <summary>
-        /// Requests a display configuration. When output may bind, the override is acquired first; Java receives the
-        /// request on this call or, after a failure, on its retry.
+        /// Requests a display configuration; Java receives it on this call or, after a failure, on its retry. Nothing is
+        /// acquired or released here: the display polls of <see cref="OnPreUpdate"/> follow Java.
         /// </summary>
         /// <param name="output">Whether external output is enabled.</param>
         /// <param name="rotationDegrees">The external rotation: 90 or 270.</param>
@@ -68,19 +81,8 @@ namespace MajdataPlay.IO.AndroidController
         public void Configure(bool output, int rotationDegrees, int frameRate, int availability)
         {
             _request = new Request(output, rotationDegrees, frameRate, availability);
-            _host.Hold = OutputRequested;
-            if (OutputRequested && _ownership is null)
-            {
-                // Suspend phone scaling before Java can bind, so an external buffer never becomes the phone baseline.
-                _host.SetExternalOverride(true);
-                _ownership = new ExternalDisplayOwnership(_host);
-                _nextPoll = 0;
-            }
-            else if (!OutputRequested)
-            {
-                ReleaseIfSettled();
-            }
             _configPending = true;
+            _nextPoll = 0;
             FlushConfiguration(_clock());
         }
 
@@ -90,20 +92,39 @@ namespace MajdataPlay.IO.AndroidController
             Configure(false, _request.RotationDegrees, _request.FrameRate, _request.Availability);
         }
 
-        /// <summary>Delivers a pending configuration and polls ownership at <see cref="PollInterval"/>; idle without a held override.</summary>
+        /// <summary>
+        /// Delivers a pending configuration and polls Java at <see cref="PollInterval"/> while external output is
+        /// requested, an authorized display may still bind, or the override is held; idle otherwise.
+        /// </summary>
         public void OnPreUpdate()
         {
             var now = _clock();
             FlushConfiguration(now);
-            if (_ownership is null || now < _nextPoll || !_pollRetry.IsReady(now))
+            if ((!OutputRequested && _ownership is null) || now < _nextPoll || !_pollRetry.IsReady(now))
             {
                 return;
             }
             _nextPoll = now + PollInterval;
             try
             {
+                var pending = OutputRequested || _authorized != 0 ? _bridge.DisplayPending() : 0;
+                if (pending != 0 && pending != _authorized && OutputRequested)
+                {
+                    Authorize(pending);
+                }
+                if (_ownership is null)
+                {
+                    _pollRetry.Succeed();
+                    return;
+                }
                 var session = _bridge.DisplaySession();
                 var epoch = _bridge.DisplayEpoch();
+                if (_authorized != 0 && (session != 0 || pending != _authorized))
+                {
+                    // Java bound the authorized display or dropped it; ownership follows the route from here.
+                    _authorized = 0;
+                }
+                _host.Hold = _authorized != 0;
                 var restored = _ownership.Update(now, session, epoch);
                 _pollRetry.Succeed();
                 if (restored)
@@ -114,10 +135,36 @@ namespace MajdataPlay.IO.AndroidController
             }
             catch (Exception e)
             {
-                // Without a poll, ownership stays as last confirmed and phone scaling stays suspended.
+                // Without a poll, ownership stays as last confirmed and phone scaling stays as it is.
                 _pollRetry.Fail(now);
                 _host.Log("Display poll failed: " + e.Message);
             }
+        }
+
+        /// <summary>
+        /// Authorizes Java to bind a waiting display after checking the renderer availability again and suspending phone
+        /// scaling. A blocked renderer tells Java the reason instead, so the display is not bound.
+        /// </summary>
+        /// <param name="candidate">The waiting display reported by Java.</param>
+        private void Authorize(long candidate)
+        {
+            var availability = _resolveAvailability();
+            if (availability != ExternalDisplayAvailability.Available)
+            {
+                _host.Log($"External display {candidate} not authorized: availability {availability}");
+                Configure(_request.Output, _request.RotationDegrees, _request.FrameRate, availability);
+                return;
+            }
+            if (_ownership is null)
+            {
+                // Suspend phone scaling before Java can bind, so an external buffer never becomes the phone baseline.
+                _host.SetExternalOverride(true);
+                _ownership = new ExternalDisplayOwnership(_host);
+            }
+            _host.Hold = true;
+            _authorized = candidate;
+            _bridge.AuthorizeExternalDisplay(candidate);
+            _host.Log($"External display {candidate} authorized");
         }
 
         /// <summary>Sends the latest configuration to Java on its own backoff.</summary>
@@ -141,10 +188,13 @@ namespace MajdataPlay.IO.AndroidController
             }
         }
 
-        /// <summary>Releases the override once output is no longer requested and the phone buffer settled.</summary>
+        /// <summary>
+        /// Releases the override once Java confirmed that no authorized display may still bind and the phone buffer
+        /// settled after the route returned to the phone.
+        /// </summary>
         private void ReleaseIfSettled()
         {
-            if (_ownership is null || OutputRequested || !_ownership.PhoneSettled)
+            if (_ownership is null || _authorized != 0 || !_ownership.PhoneSettled)
             {
                 return;
             }
@@ -178,7 +228,7 @@ namespace MajdataPlay.IO.AndroidController
             }
         }
 
-        /// <summary>Keeps the phone-scaler override held while external output is requested.</summary>
+        /// <summary>Keeps the phone-scaler override held while an authorized display may still bind.</summary>
         private sealed class HoldingHost : IExternalDisplayHost
         {
             /// <summary>The Unity display operations.</summary>
@@ -193,7 +243,7 @@ namespace MajdataPlay.IO.AndroidController
                 _inner = inner;
             }
 
-            /// <summary>Gets or sets whether a release requested by ownership is deferred because output is requested.</summary>
+            /// <summary>Gets or sets whether a release requested by ownership is deferred because Java may still bind.</summary>
             public bool Hold { get; set; }
 
             /// <inheritdoc/>

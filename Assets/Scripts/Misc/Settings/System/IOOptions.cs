@@ -12,6 +12,7 @@ namespace MajdataPlay.Settings
         /// <summary>The platforms that do not store the Android USB controller options.</summary>
         private const SettingPlatform NonAndroid = SettingPlatform.Desktop | SettingPlatform.IOS;
 
+        /// <summary>The stored external display rotation; unknown values are replaced by 90 degrees when set.</summary>
         private ExternalDisplayRotationOption _externalDisplayRotation = SettingDefaults.IO.ExternalDisplayRotation;
 
 #if UNITY_STANDALONE

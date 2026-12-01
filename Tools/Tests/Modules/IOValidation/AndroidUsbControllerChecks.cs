@@ -20,9 +20,11 @@ internal static partial class Program
         var transport = new FakeAndroidUsbTransport { Profile = AndroidUsbControllerDevice.MaimollerProfileId };
         try
         {
-            var generation = GameDeviceManager.Generation;
+            var republished = 0;
+            Action count = () => republished++;
+            GameDeviceManager.DevicesRepublished += count;
             var controller = GameDeviceManager.SetAndroidUsbController(transport)!;
-            Check(controller != null && GameDeviceManager.Generation != generation, "Android USB session installs and republishes");
+            Check(controller != null && republished == 1, "Android USB session installs and republishes");
             Check(ReferenceEquals(GameDeviceManager.ButtonRing, controller!.ButtonRing)
                 && ReferenceEquals(GameDeviceManager.TouchPanel, controller.TouchPanel)
                 && ReferenceEquals(GameDeviceManager.LedDevice, controller.LedDevice), "Android USB session publishes three views");
@@ -50,6 +52,8 @@ internal static partial class Program
             Check(sensorClicks[7] == 1, "Simultaneous phone and controller taps count once");
 
             GameDeviceManager.SetAndroidUsbController(null);
+            GameDeviceManager.DevicesRepublished -= count;
+            Check(republished == 2, "Android USB session removal republishes once");
             Check(GameDeviceManager.AndroidUsbController == null && ReferenceEquals(GameDeviceManager.ButtonRing, ring)
                 && GameDeviceManager.TouchPanel == null && GameDeviceManager.LedDevice == null
                 && GameDeviceManager.FallbackButtonRing == null, "Android USB session removal restores the previous devices");
@@ -65,12 +69,12 @@ internal static partial class Program
         }
     }
 
-    /// <summary>Builds a Java HID report batch without flags.</summary>
+    /// <summary>Builds a Java HID report batch without flags for connection generation 1.</summary>
     /// <param name="reports">The reports in arrival order.</param>
     /// <returns>The batch as the generated wrapper returns it.</returns>
     static sbyte[] Batch(params byte[][] reports)
     {
-        var bytes = new List<sbyte> { 0 };
+        var bytes = new List<sbyte> { 0, 0, 0, 0, 1 };
         foreach (var report in reports)
         {
             bytes.Add((sbyte)report.Length);
@@ -157,7 +161,11 @@ internal static partial class Program
         public sbyte[]? PollHidReports()
         {
             Polls++;
-            return Batches.Count > 0 ? Batches.Dequeue() : Array.Empty<sbyte>();
+            return Batches.Count > 0 ? Batches.Dequeue() : Batch();
+        }
+        /// <inheritdoc/>
+        public void ReportDecodedInput(long buttons, long touch)
+        {
         }
         /// <inheritdoc/>
         public bool SubmitHidOutput(sbyte[] report)
@@ -166,8 +174,9 @@ internal static partial class Program
             return true;
         }
         /// <inheritdoc/>
-        public void SubmitLights(int[] rgb)
+        public bool SubmitLights(int[] rgb)
         {
+            return false;
         }
         /// <inheritdoc/>
         public int ControllerStatus()

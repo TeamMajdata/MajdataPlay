@@ -36,11 +36,20 @@ namespace MajdataPlay.IO
                 newStates[index] |= report.State;
             }
 
+#if UNITY_STANDALONE
+            var readPanel = true;
+#elif UNITY_ANDROID
+            // The Android player only binds a touch panel during a USB controller session.
+            var readPanel = TouchPanel.HasDevice;
+#endif
             for (var i = 0; i < 34; i++)
             {
 #if UNITY_STANDALONE || UNITY_ANDROID
-                var state = TouchPanel.IsOn(i) || TouchPanel.IsHadOn(i);
-                newStates[i] |= state ? SwitchStatus.On : SwitchStatus.Off;
+                if (readPanel)
+                {
+                    var state = TouchPanel.IsOn(i) || TouchPanel.IsHadOn(i);
+                    newStates[i] |= state ? SwitchStatus.On : SwitchStatus.Off;
+                }
 #endif
                 sensorStates[i] = newStates[i] is SwitchStatus.On;
             }

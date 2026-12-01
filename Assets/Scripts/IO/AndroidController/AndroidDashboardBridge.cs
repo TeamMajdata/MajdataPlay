@@ -24,6 +24,18 @@ namespace MajdataPlay.IO.AndroidController
         }
 
         /// <inheritdoc/>
+        public long DisplayPending()
+        {
+            return Bridge.DisplayPending();
+        }
+
+        /// <inheritdoc/>
+        public void AuthorizeExternalDisplay(long candidate)
+        {
+            Bridge.AuthorizeExternalDisplay(candidate);
+        }
+
+        /// <inheritdoc/>
         public long DisplayEpoch()
         {
             return Bridge.DisplayEpoch();

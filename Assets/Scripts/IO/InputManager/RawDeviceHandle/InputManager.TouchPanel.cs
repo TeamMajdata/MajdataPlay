@@ -11,33 +11,47 @@ namespace MajdataPlay.IO
         static class TouchPanel
         {
             static ITouchPanelDevice? _device;
-            /// <summary>The <see cref="GameDeviceManager.Generation"/> that <see cref="_device"/> was read from.</summary>
-            static int _generation;
+            /// <summary>Whether <see cref="Init"/> subscribed to <see cref="GameDeviceManager.DevicesRepublished"/>.</summary>
+            static bool _followsRepublish;
             readonly static bool[] _sensorStates = new bool[35];
             readonly static bool[] _isSensorHadOn = new bool[35];
             readonly static bool[] _isSensorHadOff = new bool[35];
 
             public static bool IsConnected => _device?.IsConnected ?? false;
+            /// <summary>Gets whether a touch panel device is bound; the Android player only has one during a controller session.</summary>
+            public static bool HasDevice => _device is not null;
 
             public static void Init()
             {
                 GameDeviceManager.Init();
-                _generation = GameDeviceManager.Generation;
                 _device = GameDeviceManager.TouchPanel;
+                if (!_followsRepublish)
+                {
+                    _followsRepublish = true;
+                    GameDeviceManager.DevicesRepublished += Rebind;
+                }
             }
 
             public static void OnPreUpdate()
             {
-                if (_generation != GameDeviceManager.Generation)
-                {
-                    // A panel was installed or removed at runtime; forget the old panel's frame.
-                    _generation = GameDeviceManager.Generation;
-                    _device = GameDeviceManager.TouchPanel;
-                    Array.Clear(_sensorStates, 0, _sensorStates.Length);
-                    Array.Clear(_isSensorHadOn, 0, _isSensorHadOn.Length);
-                    Array.Clear(_isSensorHadOff, 0, _isSensorHadOff.Length);
-                }
                 _device?.ReadTouchPanel(_sensorStates, _isSensorHadOn, _isSensorHadOff);
+            }
+
+            /// <summary>
+            /// Reads the published panel after <see cref="GameDeviceManager"/> replaced it at runtime, such as when the
+            /// Android USB controller session is switched on or off, and forgets the old panel's frame.
+            /// </summary>
+            static void Rebind()
+            {
+                var device = GameDeviceManager.TouchPanel;
+                if (ReferenceEquals(device, _device))
+                {
+                    return;
+                }
+                _device = device;
+                Array.Clear(_sensorStates, 0, _sensorStates.Length);
+                Array.Clear(_isSensorHadOn, 0, _isSensorHadOn.Length);
+                Array.Clear(_isSensorHadOff, 0, _isSensorHadOff.Length);
             }
 
             /// <summary>

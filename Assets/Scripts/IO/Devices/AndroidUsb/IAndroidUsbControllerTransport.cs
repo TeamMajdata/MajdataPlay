@@ -17,8 +17,16 @@ namespace MajdataPlay.IO
         long[]? PollInput();
 
         /// <summary>Reads and consumes the raw HID input reports received since the previous call.</summary>
-        /// <returns>The batch: one flags byte, then records of one length byte and that many report bytes; or null.</returns>
+        /// <returns>
+        /// The batch: a header of one flags byte and the big-endian connection generation, then records of one length
+        /// byte and that many report bytes (see <see cref="AndroidUsbControllerDevice.HidHeaderLength"/>); or null.
+        /// </returns>
         sbyte[]? PollHidReports();
+
+        /// <summary>Publishes the held state decoded from the raw HID reports for the dashboard diagnostics.</summary>
+        /// <param name="buttons">The held buttons: bits 0 to 7 are A1 to A8 and bit 8 is P1.</param>
+        /// <param name="touch">The held physical touch sensors, bits 0 to 33.</param>
+        void ReportDecodedInput(long buttons, long touch);
 
         /// <summary>Sends one encoded HID output report.</summary>
         /// <param name="report">The report; byte 0 is the report-ID slot.</param>
@@ -27,7 +35,8 @@ namespace MajdataPlay.IO
 
         /// <summary>Submits one lighting frame of a profile whose lighting protocol runs in Java.</summary>
         /// <param name="rgb">Eight packed <c>0xRRGGBB</c> ring colors followed by the cabinet light.</param>
-        void SubmitLights(int[] rgb);
+        /// <returns>True when an open lighting channel of the bound controller accepted the frame.</returns>
+        bool SubmitLights(int[] rgb);
 
         /// <summary>Returns the controller status code.</summary>
         /// <returns>The status of the bound or awaited controller.</returns>

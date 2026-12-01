@@ -57,6 +57,7 @@ namespace MajdataPlay.IO.AndroidController
             _clock = clock;
             _sendArtwork = SendArtwork;
             GamePlayManager.ResultRecorded += OnResultRecorded;
+            IsCapturing = true;
         }
 
         /// <summary>
@@ -69,6 +70,26 @@ namespace MajdataPlay.IO.AndroidController
         {
             return scene == MajScenes.Parctice ? "Practice" : scene.ToString();
         }
+
+        /// <summary>
+        /// Resolves the scene from the active Unity scene name. The practice scene asset is named <c>Practice</c> while
+        /// the enum spells it <c>Parctice</c>, so the stock exact-name lookup of the scene switcher cannot track it.
+        /// </summary>
+        /// <param name="activeSceneName">The name of the active Unity scene.</param>
+        /// <param name="fallback">The scene returned when the name matches no scene.</param>
+        /// <returns>The resolved scene, or <paramref name="fallback"/>.</returns>
+        public static MajScenes ResolveScene(string activeSceneName, MajScenes fallback)
+        {
+            if (activeSceneName == "Practice")
+            {
+                return MajScenes.Parctice;
+            }
+            return Enum.TryParse<MajScenes>(activeSceneName, false, out var scene) && Enum.IsDefined(typeof(MajScenes), scene)
+                ? scene : fallback;
+        }
+
+        /// <summary>Gets whether the bridge captures final results; false after <see cref="Dispose"/>.</summary>
+        public bool IsCapturing { get; private set; }
 
         /// <summary>Samples and delivers the statistics at a limited rate, and retries pending artwork.</summary>
         /// <param name="scene">The current scene.</param>
@@ -98,6 +119,7 @@ namespace MajdataPlay.IO.AndroidController
         public void Dispose()
         {
             GamePlayManager.ResultRecorded -= OnResultRecorded;
+            IsCapturing = false;
         }
 
         /// <summary>

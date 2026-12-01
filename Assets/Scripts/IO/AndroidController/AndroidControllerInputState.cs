@@ -120,8 +120,10 @@ namespace MajdataPlay.IO.AndroidController
         }
 
         /// <summary>
-        /// Applies one decoded input report in arrival order. Every rising edge counts as a click, except that pressing
-        /// C1 or C2 while the other one is held stays one press of C.
+        /// Applies one decoded input report in arrival order. Every rising edge counts as a click. C1 and C2 form the
+        /// game's single center sensor: each report in which C1 or C2 becomes held while neither was held counts one
+        /// click of C, recorded in the C1 slot, so sliding from C1 to C2 stays one press while releasing C1 and then
+        /// pressing C2 counts twice.
         /// </summary>
         /// <param name="touch">The physical touch states, at least <see cref="AndroidControllerFrame.RawTouchCount"/> entries.</param>
         /// <param name="buttons">The button states, at least <see cref="AndroidControllerFrame.ButtonStateCount"/> entries.</param>
@@ -133,23 +135,20 @@ namespace MajdataPlay.IO.AndroidController
                 throw new ArgumentException("An observation must hold every touch sensor and button.");
             }
             _observed = true;
-            var previousC = _touchStates[AndroidControllerFrame.RawC1Index] || _touchStates[AndroidControllerFrame.RawC2Index];
-            var rising = 0L;
-            for (var i = 0; i < AndroidControllerFrame.RawTouchCount; i++)
+            var c1 = AndroidControllerFrame.RawC1Index;
+            var c2 = AndroidControllerFrame.RawC2Index;
+            var previousC = _touchStates[c1] || _touchStates[c2];
+            if (!previousC && (touch[c1] || touch[c2]))
             {
-                if (touch[i] && !_touchStates[i])
-                {
-                    rising |= 1L << i;
-                }
+                _touchClicks[c1]++;
             }
-            rising = AndroidControllerFrame.FoldCenterEdges(previousC, rising);
             for (var i = 0; i < AndroidControllerFrame.RawTouchCount; i++)
             {
-                ObserveControl(_touchStates, _touchHadOn, _touchHadOff, i, touch[i]);
-                if ((rising & (1L << i)) != 0)
+                if (i != c1 && i != c2 && touch[i] && !_touchStates[i])
                 {
                     _touchClicks[i]++;
                 }
+                ObserveControl(_touchStates, _touchHadOn, _touchHadOff, i, touch[i]);
             }
             for (var i = 0; i < AndroidControllerFrame.ButtonStateCount; i++)
             {

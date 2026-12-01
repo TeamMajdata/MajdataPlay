@@ -140,11 +140,40 @@ internal static class FrameChecks
         state.BeginObservations();
         state.EndObservations();
         Check(state.TouchStates[AndroidControllerFrame.RawC1Index] && !state.TouchHadOff[AndroidControllerFrame.RawC1Index]);
+
+        // Releasing C1 and pressing C2 inside one batch is two presses of C; a held slide over C1 and C2 is one.
+        state.Release();
+        state.BeginObservations();
+        Array.Clear(touch, 0, touch.Length);
+        touch[AndroidControllerFrame.RawC1Index] = true;
+        state.Observe(touch, buttons);
+        touch[AndroidControllerFrame.RawC1Index] = false;
+        state.Observe(touch, buttons);
+        touch[AndroidControllerFrame.RawC2Index] = true;
+        state.Observe(touch, buttons);
+        state.EndObservations();
+        logical = new int[AndroidControllerFrame.LogicalSensorCount];
+        AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
+        Check(logical[AndroidControllerFrame.RawC1Index] == 2);
+        state.Release();
+        state.BeginObservations();
+        Array.Clear(touch, 0, touch.Length);
+        touch[AndroidControllerFrame.RawC1Index] = true;
+        state.Observe(touch, buttons);
+        touch[AndroidControllerFrame.RawC2Index] = true;
+        state.Observe(touch, buttons);
+        touch[AndroidControllerFrame.RawC1Index] = false;
+        state.Observe(touch, buttons);
+        state.EndObservations();
+        logical = new int[AndroidControllerFrame.LogicalSensorCount];
+        AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
+        Check(logical[AndroidControllerFrame.RawC1Index] == 1);
     }
 
     /// <summary>
     /// Replays random report sequences and checks the invariants: the held state equals the last report, every report
-    /// state is observed, and clicks equal the rising edges except C1/C2 moves while C stays held.
+    /// state is observed, clicks equal the rising edges outside the center, and the C1 slot counts every report in which
+    /// C1 or C2 becomes held while neither was held, so the C2 slot never counts.
     /// </summary>
     private static void CheckRandomReportSequences()
     {
@@ -167,11 +196,16 @@ internal static class FrameChecks
                     touch[i] = random.Next(4) == 0;
                 }
                 var previousC = previous[AndroidControllerFrame.RawC1Index] || previous[AndroidControllerFrame.RawC2Index];
+                var nowC = touch[AndroidControllerFrame.RawC1Index] || touch[AndroidControllerFrame.RawC2Index];
+                if (nowC && !previousC)
+                {
+                    expectedClicks[AndroidControllerFrame.RawC1Index]++;
+                }
                 for (var i = 0; i < touch.Length; i++)
                 {
                     var rising = touch[i] && !previous[i];
                     var center = i == AndroidControllerFrame.RawC1Index || i == AndroidControllerFrame.RawC2Index;
-                    if (rising && !(center && previousC))
+                    if (rising && !center)
                     {
                         expectedClicks[i]++;
                     }

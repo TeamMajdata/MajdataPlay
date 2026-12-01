@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO.AndroidController;
@@ -13,7 +14,9 @@ namespace MajdataPlay.IO
     /// <see cref="LedDevice"/>, share that single poll, so every latched edge is consumed exactly once. Controllers whose
     /// protocol runs in Java (Oniimai) deliver one folded input frame; Maimoller delivers its raw HID reports, which are
     /// decoded with the shared <see cref="DaoProtocol"/> codec. Session start, status, input and lighting each retry on
-    /// their own backoff, so a failing lighting channel never stops input. All members run on the Unity main thread.
+    /// their own backoff, so a failing lighting channel never stops input. Lighting frames stay pending until Java accepts
+    /// them, and profiles whose lighting runs in Java receive the current frame again periodically, because Java blanks a
+    /// frame that is not refreshed. All members run on the Unity main thread.
     /// </summary>
     internal sealed class AndroidUsbControllerDevice : IGameDevice, IDisposable
     {
@@ -25,8 +28,18 @@ namespace MajdataPlay.IO
         internal const int StatusReleaseInputs = 9;
         /// <summary>The Java status code of a connected controller whose lighting channel failed.</summary>
         internal const int StatusLedError = 11;
-        /// <summary>The batch flag that reports dropped HID input reports.</summary>
+        /// <summary>The length of the HID batch header: the flags byte and the big-endian connection generation.</summary>
+        internal const int HidHeaderLength = 5;
+        /// <summary>The batch flag that reports dropped HID input reports; the newest report is still in the batch.</summary>
         internal const int HidReportsDroppedFlag = 1;
+        /// <summary>The batch flag of a lost, failed or resumed connection: every held control is released first.</summary>
+        internal const int HidResetFlag = 2;
+        /// <summary>The batch flag that makes the input wait for a report with every control released.</summary>
+        internal const int HidAwaitNeutralFlag = 4;
+        /// <summary>The interval at which a lighting frame of a Java lighting profile is submitted again, in seconds.</summary>
+        internal const float LightingRefreshInterval = .4f;
+        /// <summary>The delay before a lighting frame that Java did not accept is submitted again, in seconds.</summary>
+        internal const float LightingRejectedRetryDelay = .25f;
 
         /// <summary>The interval between controller status reads, in seconds.</summary>
         private const float StatusInterval = .25f;
@@ -67,6 +80,20 @@ namespace MajdataPlay.IO
         private bool _lightsPending;
         /// <summary>Whether a lighting frame was delivered, so shutdown blanks the lights.</summary>
         private bool _lightsDelivered;
+        /// <summary>The time from which a pending lighting frame that Java did not accept is submitted again.</summary>
+        private float _nextLightRetry;
+        /// <summary>The time from which the delivered lighting frame of a Java lighting profile is submitted again.</summary>
+        private float _nextLightRefresh;
+        /// <summary>The connection generation of the latest HID batch, or zero.</summary>
+        private int _hidGeneration;
+        /// <summary>Whether HID reports are ignored until one holds every control released.</summary>
+        private bool _hidAwaitNeutral;
+        /// <summary>Whether the decoded HID state was published for the dashboard diagnostics at least once.</summary>
+        private bool _decodedInputReported;
+        /// <summary>The held buttons last published for the dashboard diagnostics.</summary>
+        private long _reportedButtons;
+        /// <summary>The held physical touch sensors last published for the dashboard diagnostics.</summary>
+        private long _reportedTouch;
         /// <summary>The identifier of the bound profile, or an empty string.</summary>
         private string _profile = string.Empty;
         /// <summary>The profile whose input <see cref="_input"/> holds.</summary>
@@ -278,11 +305,13 @@ namespace MajdataPlay.IO
                     // A new binding starts released, so no control of the previous controller stays held.
                     _input.Release();
                     _inputProfile = _profile;
+                    _hidGeneration = 0;
+                    _hidAwaitNeutral = false;
                 }
                 if (_profile == MaimollerProfileId)
                 {
-                    DecodeHidReports(_transport.PollHidReports());
                     var connected = _status == StatusConnected || _status == StatusReleaseInputs || _status == StatusLedError;
+                    DecodeHidReports(_transport.PollHidReports(), connected);
                     IsTouchConnected = connected;
                     IsButtonConnected = connected;
                 }
@@ -309,51 +338,157 @@ namespace MajdataPlay.IO
 
         /// <summary>
         /// Decodes every HID input report of a batch in arrival order, so a tap between two frames is kept. When Java
-        /// dropped reports, its newest report is still in the batch and gives the current held state.
+        /// dropped reports, its newest report is still in the batch and gives the current held state. Every held control
+        /// is released first when the controller is not connected, the batch has no header, the connection generation
+        /// changed (including a reconnect of the same profile) or Java flagged a reset; after Java flags a resume,
+        /// reports are ignored until one holds every control released. The decoded held state is then published for the
+        /// dashboard diagnostics.
         /// </summary>
         /// <param name="batch">The batch described by <see cref="IAndroidUsbControllerTransport.PollHidReports"/>, or null.</param>
-        private void DecodeHidReports(sbyte[]? batch)
+        /// <param name="connected">Whether the controller status reports a connected controller.</param>
+        private void DecodeHidReports(sbyte[]? batch, bool connected)
         {
-            _input.BeginObservations();
-            if (batch is not null && batch.Length > 0)
+            if (batch is null || batch.Length < HidHeaderLength)
             {
-                var bytes = MemoryMarshal.Cast<sbyte, byte>(batch.AsSpan());
-                if ((bytes[0] & HidReportsDroppedFlag) != 0)
+                _input.Release();
+                _hidGeneration = 0;
+                PublishDecodedInput();
+                return;
+            }
+            var bytes = MemoryMarshal.Cast<sbyte, byte>(batch.AsSpan());
+            var flags = bytes[0];
+            var generation = BinaryPrimitives.ReadInt32BigEndian(bytes.Slice(1, sizeof(int)));
+            if (!connected || generation == 0 || generation != _hidGeneration || (flags & HidResetFlag) != 0)
+            {
+                // A lost, replaced or resumed connection keeps nothing held from before.
+                _input.Release();
+                _hidGeneration = generation;
+            }
+            if ((flags & HidAwaitNeutralFlag) != 0)
+            {
+                _hidAwaitNeutral = true;
+            }
+            if ((flags & HidReportsDroppedFlag) != 0)
+            {
+                MajDebug.LogDebug(nameof(AndroidUsbControllerDevice), "HID input reports were dropped; resynchronizing");
+            }
+            _input.BeginObservations();
+            var offset = HidHeaderLength;
+            while (offset < bytes.Length)
+            {
+                var length = bytes[offset];
+                offset++;
+                if (offset + length > bytes.Length)
                 {
-                    MajDebug.LogDebug(nameof(AndroidUsbControllerDevice), "HID input reports were dropped; resynchronizing");
+                    break;
                 }
-                var offset = 1;
-                while (offset < bytes.Length)
+                var report = bytes.Slice(offset, length);
+                offset += length;
+                if (!DaoProtocol.TryDecodeInput(report, _reportTouch, _reportButtons))
                 {
-                    var length = bytes[offset];
-                    offset++;
-                    if (offset + length > bytes.Length)
-                    {
-                        break;
-                    }
-                    var report = bytes.Slice(offset, length);
-                    offset += length;
-                    if (DaoProtocol.TryDecodeInput(report, _reportTouch, _reportButtons))
-                    {
-                        _input.Observe(_reportTouch, _reportButtons);
-                    }
+                    continue;
                 }
+                if (_hidAwaitNeutral)
+                {
+                    if (!IsNeutralReport())
+                    {
+                        continue;
+                    }
+                    _hidAwaitNeutral = false;
+                }
+                _input.Observe(_reportTouch, _reportButtons);
             }
             _input.EndObservations();
+            PublishDecodedInput();
         }
 
-        /// <summary>Delivers the latest lighting frame on its own backoff when it changed.</summary>
+        /// <summary>Returns whether the latest decoded report holds every touch sensor and button released.</summary>
+        /// <returns>True when nothing is held in the report.</returns>
+        private bool IsNeutralReport()
+        {
+            foreach (var on in _reportTouch)
+            {
+                if (on)
+                {
+                    return false;
+                }
+            }
+            foreach (var on in _reportButtons)
+            {
+                if (on)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>Publishes the decoded held state to Java for the dashboard sensor diagnostics; only changes cross JNI.</summary>
+        private void PublishDecodedInput()
+        {
+            var buttons = 0L;
+            var buttonStates = _input.ButtonStates;
+            for (var i = 0; i < AndroidControllerFrame.RingButtonBits; i++)
+            {
+                if (buttonStates[i])
+                {
+                    buttons |= 1L << i;
+                }
+            }
+            if (buttonStates[AndroidControllerFrame.P1ButtonIndex])
+            {
+                buttons |= 1L << AndroidControllerFrame.P1Bit;
+            }
+            var touch = 0L;
+            var touchStates = _input.TouchStates;
+            for (var i = 0; i < AndroidControllerFrame.RawTouchCount; i++)
+            {
+                if (touchStates[i])
+                {
+                    touch |= 1L << i;
+                }
+            }
+            if (_decodedInputReported && buttons == _reportedButtons && touch == _reportedTouch)
+            {
+                return;
+            }
+            _transport.ReportDecodedInput(buttons, touch);
+            _reportedButtons = buttons;
+            _reportedTouch = touch;
+            _decodedInputReported = true;
+        }
+
+        /// <summary>
+        /// Delivers the latest lighting frame on its own backoff. A changed frame is sent at once; a frame Java did not
+        /// accept, for example while the controller is still connecting, stays pending and is sent again after
+        /// <see cref="LightingRejectedRetryDelay"/>; and the delivered frame of a Java lighting profile is sent again
+        /// every <see cref="LightingRefreshInterval"/> so that a steady color stays lit.
+        /// </summary>
         /// <param name="now">The current time in seconds.</param>
         private void FlushLights(float now)
         {
-            if (!_lightsPending || _profile.Length == 0 || !_lightingRetry.IsReady(now))
+            if (_profile.Length == 0 || !_lightingRetry.IsReady(now))
+            {
+                return;
+            }
+            var refresh = _lightsDelivered && _profile != MaimollerProfileId && now >= _nextLightRefresh;
+            var due = _lightsPending ? now >= _nextLightRetry : refresh;
+            if (!due)
             {
                 return;
             }
             try
             {
-                SendLights();
-                _lightsPending = false;
+                if (SendLights())
+                {
+                    _lightsPending = false;
+                    _nextLightRefresh = now + LightingRefreshInterval;
+                }
+                else
+                {
+                    _lightsPending = true;
+                    _nextLightRetry = now + LightingRejectedRetryDelay;
+                }
                 Succeed(_lightingRetry, "Lighting");
             }
             catch (Exception e)
@@ -364,23 +499,28 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>Sends the buffered lighting frame in the format of the bound profile.</summary>
-        private void SendLights()
+        /// <returns>True when Java accepted the frame for an open lighting channel.</returns>
+        private bool SendLights()
         {
+            bool accepted;
             if (_profile == MaimollerProfileId)
             {
                 DaoProtocol.EncodeOutput(MemoryMarshal.Cast<sbyte, byte>(_hidOutput.AsSpan()), 0, _ledColors,
                     _cabinetBrightness, 1f);
-                _lightsDelivered |= _transport.SubmitHidOutput(_hidOutput);
-                return;
+                accepted = _transport.SubmitHidOutput(_hidOutput);
             }
-            for (var i = 0; i < _ledColors.Length; i++)
+            else
             {
-                Color32 color = _ledColors[i];
-                _lightFrame[i] = (color.r << 16) | (color.g << 8) | color.b;
+                for (var i = 0; i < _ledColors.Length; i++)
+                {
+                    Color32 color = _ledColors[i];
+                    _lightFrame[i] = (color.r << 16) | (color.g << 8) | color.b;
+                }
+                _lightFrame[_ledColors.Length] = _cabinetBrightness * 0x010101;
+                accepted = _transport.SubmitLights(_lightFrame);
             }
-            _lightFrame[_ledColors.Length] = _cabinetBrightness * 0x010101;
-            _transport.SubmitLights(_lightFrame);
-            _lightsDelivered = true;
+            _lightsDelivered |= accepted;
+            return accepted;
         }
 
         /// <summary>Tells Java when a Unity text field gains or loses focus; only changes cross JNI.</summary>

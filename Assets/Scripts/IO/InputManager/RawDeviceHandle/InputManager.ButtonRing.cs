@@ -12,17 +12,19 @@ namespace MajdataPlay.IO
             static IButtonRingDevice? _device;
             /// <summary>The ring used while <see cref="_device"/> is disconnected, or null without a fallback.</summary>
             static IButtonRingDevice? _fallback;
-            /// <summary>The ring read in the current frame: <see cref="_device"/> or <see cref="_fallback"/>.</summary>
-            static IButtonRingDevice? _source;
-            /// <summary>The <see cref="GameDeviceManager.Generation"/> that the rings were read from.</summary>
-            static int _generation;
+            /// <summary>Whether the previous frame read <see cref="_fallback"/> instead of <see cref="_device"/>.</summary>
+            static bool _usingFallback;
+            /// <summary>Whether <see cref="Init"/> subscribed to <see cref="GameDeviceManager.DevicesRepublished"/>.</summary>
+            static bool _followsRepublish;
             /// <summary>Whether the newly selected ring must report every button released before it counts.</summary>
             static bool _awaitNeutral;
             public static bool IsConnected => _device?.IsConnected ?? false;
             /// <summary>Gets whether the Android USB controller ring is the connected source of this frame.</summary>
-            public static bool IsControllerConnected => _source is AndroidUsbButtonRingDevice controller && controller.IsConnected;
+            public static bool IsControllerConnected => Source is AndroidUsbButtonRingDevice controller && controller.IsConnected;
             /// <summary>Gets whether this frame's clicks come from the Android USB controller instead of state changes.</summary>
-            public static bool UsesControllerClicks => _source is AndroidUsbButtonRingDevice;
+            public static bool UsesControllerClicks => Source is AndroidUsbButtonRingDevice;
+            /// <summary>Gets the ring read in the current frame: <see cref="_device"/> or <see cref="_fallback"/>.</summary>
+            static IButtonRingDevice? Source => _usingFallback ? _fallback : _device;
             static readonly bool[] _buttonStates = new bool[12];
             static readonly bool[] _isBtnHadOn = new bool[12];
             static readonly bool[] _isBtnHadOff = new bool[12];
@@ -33,37 +35,34 @@ namespace MajdataPlay.IO
             public static void Init()
             {
                 GameDeviceManager.Init();
-                Bind();
+                _device = GameDeviceManager.ButtonRing;
+                _fallback = GameDeviceManager.FallbackButtonRing;
+                _usingFallback = ShouldUseFallback();
+                if (!_followsRepublish)
+                {
+                    _followsRepublish = true;
+                    GameDeviceManager.DevicesRepublished += Rebind;
+                }
             }
 
             /// <summary>Reads the frame snapshot and suppresses keyboard game keys consumed by text input.</summary>
             public static void OnPreUpdate()
             {
-                if (_generation != GameDeviceManager.Generation)
-                {
-                    // A ring was installed or removed at runtime; forget the old ring's frame.
-                    Bind();
-                    ReleaseFrame();
-                }
-                var source = SelectSource();
-                if (!ReferenceEquals(source, _source))
-                {
-                    // One active ring: a handover waits until the new ring reports every button released.
-                    _awaitNeutral = _source is not null && source is not null;
-                    _source = source;
-                    ReleaseFrame();
-                }
-                _source?.ReadButtons(_buttonStates, _isBtnHadOn, _isBtnHadOff);
+                var previous = Source;
+                _usingFallback = ShouldUseFallback();
+                HandOver(previous);
+                var source = Source;
+                source?.ReadButtons(_buttonStates, _isBtnHadOn, _isBtnHadOff);
                 if (_awaitNeutral)
                 {
                     ApplyNeutralGate();
                 }
 #if UNITY_STANDALONE
-                FilterTextInputKeys(_source is KeyboardButtonRingDevice);
+                FilterTextInputKeys(source is KeyboardButtonRingDevice);
 #elif UNITY_ANDROID
-                FilterTextInputKeys(_source is AndroidKeyboardButtonRingDevice);
+                FilterTextInputKeys(source is AndroidKeyboardButtonRingDevice);
 #elif UNITY_IOS
-                FilterTextInputKeys(_source is IOSKeyboardButtonRingDevice);
+                FilterTextInputKeys(source is IOSKeyboardButtonRingDevice);
 #endif
             }
 
@@ -74,31 +73,48 @@ namespace MajdataPlay.IO
             /// <param name="buttonClicks">The eight button click counts of the frame.</param>
             public static void MergeControllerClicks(Span<int> buttonClicks)
             {
-                if (_awaitNeutral || _source is not AndroidUsbButtonRingDevice controller)
+                if (_awaitNeutral || Source is not AndroidUsbButtonRingDevice controller)
                 {
                     return;
                 }
                 controller.MergeClicks(buttonClicks);
             }
 
-            /// <summary>Reads the published ring and its fallback.</summary>
-            static void Bind()
+            /// <summary>
+            /// Reads the published ring and its fallback after <see cref="GameDeviceManager"/> replaced them at runtime,
+            /// such as when the Android USB controller session is switched on or off. The ring read before the change
+            /// is compared with the ring read after it, so a held key of a different ring waits for its release.
+            /// </summary>
+            static void Rebind()
             {
-                _generation = GameDeviceManager.Generation;
+                var previous = Source;
                 _device = GameDeviceManager.ButtonRing;
                 _fallback = GameDeviceManager.FallbackButtonRing;
-                _source = SelectSource();
+                _usingFallback = ShouldUseFallback();
+                HandOver(previous);
             }
 
-            /// <summary>Selects the ring of this frame: the published ring unless it is disconnected and a fallback exists.</summary>
-            /// <returns>The ring to read, or null without one.</returns>
-            static IButtonRingDevice? SelectSource()
+            /// <summary>
+            /// Starts a handover when the ring of this frame differs from <paramref name="previous"/>: the old ring's
+            /// frame is forgotten and the new ring must report every button released before it counts.
+            /// </summary>
+            /// <param name="previous">The ring read before the current selection.</param>
+            static void HandOver(IButtonRingDevice? previous)
             {
-                if (_fallback is null || (_device is not null && _device.IsConnected))
+                var source = Source;
+                if (ReferenceEquals(previous, source))
                 {
-                    return _device;
+                    return;
                 }
-                return _fallback;
+                _awaitNeutral = previous is not null && source is not null;
+                ReleaseFrame();
+            }
+
+            /// <summary>Returns whether the fallback ring replaces the published ring, which is disconnected.</summary>
+            /// <returns>True when a fallback exists and the published ring is missing or disconnected.</returns>
+            static bool ShouldUseFallback()
+            {
+                return _fallback is not null && (_device is null || !_device.IsConnected);
             }
 
             /// <summary>Releases every button of the frame snapshot.</summary>
@@ -236,7 +252,7 @@ namespace MajdataPlay.IO
                 if (!index.InRange(0, 11))
                     return false;
 
-                return _source?.IsButtonCurrentlyOn(index) ?? false;
+                return Source?.IsButtonCurrentlyOn(index) ?? false;
             }
             /// <summary>
             /// Retrieves the real‑time state of the button at the given index

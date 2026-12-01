@@ -19,6 +19,14 @@ namespace MajdataPlay.IO.AndroidController
         /// <returns>The session, or zero while the phone owns the output.</returns>
         long DisplaySession();
 
+        /// <summary>Returns the external display that waits for Unity's permission to take the output.</summary>
+        /// <returns>The candidate identifier, or zero while no display waits.</returns>
+        long DisplayPending();
+
+        /// <summary>Allows Java to route Unity's output to a waiting external display; stale identifiers are ignored.</summary>
+        /// <param name="candidate">The identifier returned by <see cref="DisplayPending"/>.</param>
+        void AuthorizeExternalDisplay(long candidate);
+
         /// <summary>Returns the epoch of the last surface change Java queued to Unity.</summary>
         /// <returns>The route epoch, or zero before the first change.</returns>
         long DisplayEpoch();

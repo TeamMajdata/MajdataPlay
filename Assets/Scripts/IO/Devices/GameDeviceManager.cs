@@ -23,8 +23,11 @@ namespace MajdataPlay.IO
         /// such as the configured mobile ring; null while no controller session is active.
         /// </summary>
         public static IButtonRingDevice? FallbackButtonRing { get; private set; }
-        /// <summary>Gets a number that changes whenever a published capability is replaced, so consumers rebind.</summary>
-        public static int Generation { get; private set; }
+        /// <summary>
+        /// Raised on the main thread after a published capability was replaced at runtime, such as when the Android USB
+        /// controller session is switched on or off, so that initialized consumers read the published devices again.
+        /// </summary>
+        internal static event Action? DevicesRepublished;
 
         /// <summary>The ring published before the controller session replaced it.</summary>
         static IButtonRingDevice? _ringBeforeController;
@@ -174,15 +177,43 @@ namespace MajdataPlay.IO
             else
             {
                 SetAndroidUsbController(null);
+                ReconcileUsbAttachAliasOnce();
             }
 #endif
         }
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+        /// <summary>Whether the USB attach alias was reconciled with the OFF setting in this process.</summary>
+        static bool _attachAliasReconciled;
+
+        /// <summary>
+        /// Disables the USB attach alias once per process while the feature is off, in case an earlier run left it
+        /// enabled (for example after the settings file was reset). Java only checks and updates the alias component
+        /// state; no session, receiver or worker starts.
+        /// </summary>
+        static void ReconcileUsbAttachAliasOnce()
+        {
+            if (_attachAliasReconciled)
+            {
+                return;
+            }
+            _attachAliasReconciled = true;
+            try
+            {
+                AndroidUsbBridgeTransport.DisableAttachAliasIfEnabled();
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogWarning(nameof(GameDeviceManager), "Reconciling the USB attach alias failed: " + e.Message);
+            }
+        }
+#endif
+
         /// <summary>
         /// Installs or removes the Android USB controller session. Installing registers the session once for ticking,
         /// publishes its ring, touch panel and LED views, and keeps the previously published ring as the fallback while
-        /// the controller ring is unavailable. Removing stops the session and restores the previous capabilities.
-        /// A request matching the current state changes nothing.
+        /// the controller ring is unavailable. Removing stops the session and restores the previous capabilities. Both
+        /// raise <see cref="DevicesRepublished"/>; a request matching the current state changes nothing.
         /// </summary>
         /// <param name="transport">The Java session to install, or null to remove the active one.</param>
         /// <returns>The active session after the call, or null.</returns>
@@ -200,8 +231,8 @@ namespace MajdataPlay.IO
                 TouchPanel = controller.TouchPanel;
                 LedDevice = controller.LedDevice;
                 Register(controller);
-                Generation++;
                 SetCabinetLedEnabled(true);
+                DevicesRepublished?.Invoke();
                 MajDebug.LogInfo(nameof(GameDeviceManager), "Android USB controller enabled");
             }
             else if (transport is null && AndroidUsbController is not null)
@@ -216,8 +247,8 @@ namespace MajdataPlay.IO
                 _ringBeforeController = null;
                 _touchPanelBeforeController = null;
                 _ledBeforeController = null;
-                Generation++;
                 SetCabinetLedEnabled(false);
+                DevicesRepublished?.Invoke();
                 controller.Dispose();
                 MajDebug.LogInfo(nameof(GameDeviceManager), "Android USB controller disabled");
             }

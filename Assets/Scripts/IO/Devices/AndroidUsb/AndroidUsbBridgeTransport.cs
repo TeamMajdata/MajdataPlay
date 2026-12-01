@@ -29,15 +29,21 @@ namespace MajdataPlay.IO
         }
 
         /// <inheritdoc/>
+        public void ReportDecodedInput(long buttons, long touch)
+        {
+            Bridge.ReportDecodedInput(buttons, touch);
+        }
+
+        /// <inheritdoc/>
         public bool SubmitHidOutput(sbyte[] report)
         {
             return Bridge.SubmitHidOutput(report);
         }
 
         /// <inheritdoc/>
-        public void SubmitLights(int[] rgb)
+        public bool SubmitLights(int[] rgb)
         {
-            Bridge.SubmitLights(rgb);
+            return Bridge.SubmitLights(rgb);
         }
 
         /// <inheritdoc/>
@@ -62,6 +68,15 @@ namespace MajdataPlay.IO
         public void SetTextInputFocused(bool focused)
         {
             Bridge.SetTextInputFocused(focused);
+        }
+
+        /// <summary>
+        /// Disables the USB attach alias when an earlier run left it enabled. Only the alias component state is read and,
+        /// when needed, written; no controller session starts.
+        /// </summary>
+        public static void DisableAttachAliasIfEnabled()
+        {
+            Bridge.DisableAttachAliasIfEnabled();
         }
     }
 }

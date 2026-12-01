@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using MajdataPlay.i18n;
@@ -12,7 +13,8 @@ namespace MajdataPlay.Tests.Game.IO
 {
     /// <summary>
     /// Verifies the Android controller runtime pieces of the external display and phone dashboard: the OFF invariants,
-    /// renderer availability, the override handshake of <see cref="ExternalDisplaySession"/>, the dashboard scene names,
+    /// renderer availability, the per-route override handshake of <see cref="ExternalDisplaySession"/>, the dashboard
+    /// statistics gate and scene names,
     /// and the completeness of the dashboard text catalog in every bundled language.
     /// </summary>
     public class AndroidControllerRuntimeTests
@@ -57,7 +59,8 @@ namespace MajdataPlay.Tests.Game.IO
         public void DisplaySession_BlockedOutputNeverAcquiresOverride()
         {
             var calls = new List<string>();
-            var session = new ExternalDisplaySession(new FakeBridge(calls), new FakeHost(calls), () => 0f);
+            var bridge = new FakeBridge(calls) { Pending = 42 };
+            var session = new ExternalDisplaySession(bridge, new FakeHost(calls), () => 0f, Available);
             session.Configure(true, 90, 60, ExternalDisplayAvailability.VulkanUnavailable);
             session.OnPreUpdate();
             Assert.That(calls, Is.EqualTo(new[] { "display True 90 60 1" }));
@@ -66,63 +69,222 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
-        /// Checks the handshake: the override is acquired before Java may bind, stays held while output is requested even
-        /// after the phone buffer settled, and is released with the validated phone size once output is switched off.
+        /// Checks that handheld scaling keeps working with external output switched on while no monitor is connected: the
+        /// override is never acquired and only the configuration reaches Java.
         /// </summary>
         [Test]
-        public void DisplaySession_OverrideBeforeBindAndReleasedAfterPhoneSettles()
+        public void DisplaySession_OutputOnWithoutMonitorKeepsPhoneScaling()
         {
             var calls = new List<string>();
             var now = 0f;
-            var session = new ExternalDisplaySession(new FakeBridge(calls), new FakeHost(calls), () => now);
+            var session = new ExternalDisplaySession(new FakeBridge(calls), new FakeHost(calls), () => now, Available);
             session.Configure(true, 270, 120, ExternalDisplayAvailability.Available);
-            Assert.That(calls, Is.EqualTo(new[] { "override True", "display True 270 120 0" }), "override first, then Java");
+            for (; now < 3f; now += .1f)
+            {
+                session.OnPreUpdate();
+            }
+            Assert.That(calls, Is.EqualTo(new[] { "display True 270 120 0" }));
+            Assert.That(session.OutputRequested, Is.True);
+            Assert.That(session.HoldsDisplay, Is.False, "phone scaling is not suspended without a waiting display");
+            Assert.That(session.ExternalActive, Is.False);
+        }
 
+        /// <summary>
+        /// Checks the hotplug handshake: the availability is checked again and the override acquired before Java is
+        /// authorized to bind; after the unplug the override is released only once Java detached and the phone buffer was
+        /// validated, with the validated phone size.
+        /// </summary>
+        [Test]
+        public void DisplaySession_HotplugAcquiresOverrideBeforeBindAndReleasesAfterPhoneValidation()
+        {
+            var calls = new List<string>();
+            var now = 0f;
+            var bridge = new FakeBridge(calls);
+            var host = new FakeHost(calls);
+            var checks = 0;
+            var session = new ExternalDisplaySession(bridge, host, () => now, () =>
+            {
+                checks++;
+                return ExternalDisplayAvailability.Available;
+            });
             var restored = 0;
             session.PhoneRestored += () => restored++;
-            for (; now < 2f; now += .1f)
-            {
-                session.OnPreUpdate();
-            }
-            Assert.That(restored, Is.EqualTo(1), "the phone buffer settled");
-            Assert.That(calls, Has.No.Member("override False 1080 2400"), "the override stays held while output is requested");
+            session.Configure(true, 90, 60, ExternalDisplayAvailability.Available);
+            Advance(session, ref now, .5f);
+
+            bridge.Pending = 42;
+            Advance(session, ref now, .1f);
+            Assert.That(checks, Is.EqualTo(1), "the renderer is checked again before binding");
+            Assert.That(calls, Is.EqualTo(new[] { "display True 90 60 0", "override True", "authorize 42" }),
+                "the override is acquired before Java may bind");
             Assert.That(session.HoldsDisplay, Is.True);
 
-            session.Configure(false, 270, 120, ExternalDisplayAvailability.Available);
-            Assert.That(calls[calls.Count - 2], Is.EqualTo("override False 1080 2400"), "released with the validated phone size");
-            Assert.That(calls[calls.Count - 1], Is.EqualTo("display False 270 120 0"));
+            bridge.Pending = 0;
+            bridge.Session = 7;
+            bridge.Epoch = 1;
+            host.RenderingWidth = 1080;
+            host.RenderingHeight = 1920;
+            Advance(session, ref now, 2f);
+            Assert.That(session.ExternalActive, Is.True);
+
+            bridge.Session = 0;
+            bridge.Epoch = 2;
+            Advance(session, ref now, .3f);
+            Assert.That(calls, Has.No.Member("override False 1080 2400"), "the former external buffer is not the phone size");
+            host.RenderingWidth = PhoneWidth;
+            host.RenderingHeight = PhoneHeight;
+            Advance(session, ref now, 2f);
+            Assert.That(calls[calls.Count - 1], Is.EqualTo("override False 1080 2400"), "released with the validated phone size");
+            Assert.That(restored, Is.EqualTo(1));
             Assert.That(session.HoldsDisplay, Is.False);
+            Assert.That(session.ExternalActive, Is.False);
 
             var count = calls.Count;
-            session.OnPreUpdate();
-            Assert.That(calls.Count, Is.EqualTo(count), "an idle session makes no Java call");
+            Advance(session, ref now, 1f);
+            Assert.That(calls.Count, Is.EqualTo(count), "the phone keeps its scaling with output still on");
         }
 
-        /// <summary>Checks that stopping before the phone settled keeps following ownership until it did.</summary>
+        /// <summary>
+        /// Checks that the override stays held while an authorized display has not been bound yet, even though the phone
+        /// buffer is valid, and is released once Java drops the display without binding it.
+        /// </summary>
         [Test]
-        public void DisplaySession_StopDrainsUntilPhoneSettles()
+        public void DisplaySession_ReleaseWaitsForAuthorizedDisplay()
         {
             var calls = new List<string>();
             var now = 0f;
-            var session = new ExternalDisplaySession(new FakeBridge(calls), new FakeHost(calls), () => now);
+            var bridge = new FakeBridge(calls) { Pending = 42 };
+            var session = new ExternalDisplaySession(bridge, new FakeHost(calls), () => now, Available);
             session.Configure(true, 90, 60, ExternalDisplayAvailability.Available);
-            session.Stop();
-            Assert.That(session.HoldsDisplay, Is.True, "the phone buffer is not validated yet");
-            for (; now < 2f && session.HoldsDisplay; now += .1f)
-            {
-                session.OnPreUpdate();
-            }
+            Advance(session, ref now, 2f);
+            Assert.That(calls, Has.Member("authorize 42"));
+            Assert.That(calls, Has.No.Member("override False 1080 2400"), "Java may still bind the authorized display");
+            Assert.That(session.HoldsDisplay, Is.True);
+
+            bridge.Pending = 0;
+            Advance(session, ref now, .2f);
+            Assert.That(calls[calls.Count - 1], Is.EqualTo("override False 1080 2400"));
             Assert.That(session.HoldsDisplay, Is.False);
-            Assert.That(calls, Has.Member("override False 1080 2400"));
         }
 
-        /// <summary>Checks that the dashboard receives the practice scene as <c>Practice</c> and every other scene by name.</summary>
+        /// <summary>
+        /// Checks that switching output off while an external display owns the output releases nothing before Java
+        /// detached, and releases after the phone buffer was validated.
+        /// </summary>
+        [Test]
+        public void DisplaySession_OutputOffWaitsForJavaDetach()
+        {
+            var calls = new List<string>();
+            var now = 0f;
+            var bridge = new FakeBridge(calls) { Pending = 42 };
+            var host = new FakeHost(calls);
+            var session = new ExternalDisplaySession(bridge, host, () => now, Available);
+            session.Configure(true, 90, 60, ExternalDisplayAvailability.Available);
+            Advance(session, ref now, .1f);
+            bridge.Pending = 0;
+            bridge.Session = 7;
+            bridge.Epoch = 1;
+            host.RenderingWidth = 1080;
+            host.RenderingHeight = 1920;
+            Advance(session, ref now, 1f);
+
+            session.Stop();
+            Advance(session, ref now, 2f);
+            Assert.That(calls, Has.No.Member("override False 1080 2400"), "Java has not detached yet");
+            Assert.That(session.HoldsDisplay, Is.True);
+
+            bridge.Session = 0;
+            bridge.Epoch = 2;
+            host.RenderingWidth = PhoneWidth;
+            host.RenderingHeight = PhoneHeight;
+            Advance(session, ref now, 2f);
+            Assert.That(calls, Has.Member("override False 1080 2400"));
+            Assert.That(session.HoldsDisplay, Is.False);
+            Assert.That(calls, Has.Member("display False 90 60 0"));
+        }
+
+        /// <summary>Checks that a renderer blocked at hotplug, such as Unity's own secondary window, is never authorized.</summary>
+        [Test]
+        public void DisplaySession_BlockedAtHotplugIsNotAuthorized()
+        {
+            var calls = new List<string>();
+            var now = 0f;
+            var bridge = new FakeBridge(calls);
+            var session = new ExternalDisplaySession(bridge, new FakeHost(calls), () => now,
+                () => ExternalDisplayAvailability.SecondaryDisplayActive);
+            session.Configure(true, 90, 60, ExternalDisplayAvailability.Available);
+            bridge.Pending = 42;
+            Advance(session, ref now, 1f);
+            Assert.That(calls, Is.EqualTo(new[] { "display True 90 60 0", "display True 90 60 3" }));
+            Assert.That(session.HoldsDisplay, Is.False);
+        }
+
+        /// <summary>
+        /// Checks that the dashboard resolves the practice scene from the real Unity scene name <c>Practice</c>, which the
+        /// stock scene lookup cannot map, and labels it <c>Practice</c>.
+        /// </summary>
         [Test]
         public void Stats_SceneNames()
         {
-            Assert.That(DashboardStatsBridge.SceneName(MajScenes.Parctice), Is.EqualTo("Practice"));
+            var practice = DashboardStatsBridge.ResolveScene("Practice", MajScenes.Title);
+            Assert.That(practice, Is.EqualTo(MajScenes.Parctice));
+            Assert.That(DashboardStatsBridge.SceneName(practice), Is.EqualTo("Practice"));
+            Assert.That(DashboardStatsBridge.ResolveScene("Title", MajScenes.Game), Is.EqualTo(MajScenes.Title));
+            Assert.That(DashboardStatsBridge.ResolveScene("Unknown", MajScenes.Game), Is.EqualTo(MajScenes.Game));
             Assert.That(DashboardStatsBridge.SceneName(MajScenes.Title), Is.EqualTo("Title"));
             Assert.That(DashboardStatsBridge.SceneName(MajScenes.TotalResult), Is.EqualTo("TotalResult"));
+        }
+
+        /// <summary>
+        /// Checks that USB-only mode creates no dashboard statistics, so no result is captured and no artwork is read back
+        /// or encoded, and that switching external output off stops a running capture.
+        /// </summary>
+        [Test]
+        public void Stats_OnlyWhileExternalOutputIsOn()
+        {
+            var calls = new List<string>();
+            var created = 0;
+            Func<DashboardStatsBridge> create = () =>
+            {
+                created++;
+                return new DashboardStatsBridge(new FakeBridge(calls), () => 0f);
+            };
+            Assert.That(AndroidControllerRuntime.SyncStats(null, false, create), Is.Null);
+            Assert.That(created, Is.EqualTo(0), "USB-only mode never subscribes to results");
+
+            var stats = AndroidControllerRuntime.SyncStats(null, true, create)!;
+            try
+            {
+                Assert.That(stats.IsCapturing, Is.True);
+                Assert.That(AndroidControllerRuntime.SyncStats(stats, true, create), Is.SameAs(stats));
+                Assert.That(created, Is.EqualTo(1));
+            }
+            finally
+            {
+                Assert.That(AndroidControllerRuntime.SyncStats(stats, false, create), Is.Null);
+            }
+            Assert.That(stats.IsCapturing, Is.False, "switching output off unsubscribes from results");
+            Assert.That(calls, Is.Empty);
+        }
+
+        /// <summary>Resolves an available renderer.</summary>
+        /// <returns><see cref="ExternalDisplayAvailability.Available"/>.</returns>
+        private static int Available()
+        {
+            return ExternalDisplayAvailability.Available;
+        }
+
+        /// <summary>Polls a display session every 100 ms for the given time.</summary>
+        /// <param name="session">The session.</param>
+        /// <param name="now">The clock read by the session; advanced in place.</param>
+        /// <param name="seconds">The time to advance.</param>
+        private static void Advance(ExternalDisplaySession session, ref float now, float seconds)
+        {
+            var end = now + seconds;
+            for (; now < end; now += .1f)
+            {
+                session.OnPreUpdate();
+            }
         }
 
         /// <summary>Checks that the catalog sent to Java holds every key Java looks up.</summary>
@@ -170,7 +332,7 @@ namespace MajdataPlay.Tests.Game.IO
             }
         }
 
-        /// <summary>Records the Java display calls.</summary>
+        /// <summary>Records the Java display calls and reports a scripted display route.</summary>
         private sealed class FakeBridge : IAndroidDashboardBridge
         {
             /// <summary>The shared call log.</summary>
@@ -183,6 +345,13 @@ namespace MajdataPlay.Tests.Game.IO
                 _calls = calls;
             }
 
+            /// <summary>Gets or sets the waiting external display reported to Unity, or zero.</summary>
+            public long Pending { get; set; }
+            /// <summary>Gets or sets the external display session that owns the output, or zero.</summary>
+            public long Session { get; set; }
+            /// <summary>Gets or sets the route epoch.</summary>
+            public long Epoch { get; set; }
+
             /// <inheritdoc/>
             public void SetExternalDisplay(bool output, int rotationDegrees, int frameRate, int availability)
             {
@@ -192,13 +361,25 @@ namespace MajdataPlay.Tests.Game.IO
             /// <inheritdoc/>
             public long DisplaySession()
             {
-                return 0;
+                return Session;
+            }
+
+            /// <inheritdoc/>
+            public long DisplayPending()
+            {
+                return Pending;
+            }
+
+            /// <inheritdoc/>
+            public void AuthorizeExternalDisplay(long candidate)
+            {
+                _calls.Add($"authorize {candidate}");
             }
 
             /// <inheritdoc/>
             public long DisplayEpoch()
             {
-                return 0;
+                return Epoch;
             }
 
             /// <inheritdoc/>
@@ -215,11 +396,13 @@ namespace MajdataPlay.Tests.Game.IO
             /// <inheritdoc/>
             public void SetStats(string statsJson)
             {
+                _calls.Add("stats");
             }
 
             /// <inheritdoc/>
             public bool SetArtwork(int kind, byte[] png)
             {
+                _calls.Add("artwork " + kind);
                 return true;
             }
 
@@ -240,7 +423,7 @@ namespace MajdataPlay.Tests.Game.IO
             }
         }
 
-        /// <summary>A phone that already shows its native 1080x2400 buffer and records override changes.</summary>
+        /// <summary>A phone with a 1080x2400 display whose rendering buffer the test sets, recording override changes.</summary>
         private sealed class FakeHost : IExternalDisplayHost
         {
             /// <summary>The shared call log.</summary>
@@ -257,10 +440,10 @@ namespace MajdataPlay.Tests.Game.IO
             public int ScreenWidth => PhoneWidth;
             /// <inheritdoc/>
             public int ScreenHeight => PhoneHeight;
-            /// <inheritdoc/>
-            public int RenderingWidth => PhoneWidth;
-            /// <inheritdoc/>
-            public int RenderingHeight => PhoneHeight;
+            /// <summary>Gets or sets the rendering width of the main display; the phone width by default.</summary>
+            public int RenderingWidth { get; set; } = PhoneWidth;
+            /// <summary>Gets or sets the rendering height of the main display; the phone height by default.</summary>
+            public int RenderingHeight { get; set; } = PhoneHeight;
 
             /// <inheritdoc/>
             public void SetResolution(int width, int height)
