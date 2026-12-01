@@ -1,0 +1,349 @@
+package net.majdata.majdataplay.androidcontroller;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Checks the detach handshake that keeps retired external surfaces alive until Unity stops using them. */
+public final class SurfaceRetirementTest {
+    private static int checks;
+    private static void check(boolean ok, String message) { checks++; if (!ok) throw new AssertionError(message + " (#" + checks + ")"); }
+
+    /** A substitute for {@code displaySurface(null)} that counts calls and returns a scripted answer. */
+    private static final class Player {
+        boolean accepts = true;
+        int detaches;
+        boolean detach() { detaches++; return accepts; }
+    }
+
+    /**
+     * A substitute Unity player with Unity's two queues on its {@code UnityMain} thread: the {@code Looper} message queue
+     * that {@code displayChanged} posts {@code J0} to, and the separate {@code m_MainThreadJobs} queue that
+     * {@code invokeOnMainThread} feeds. A frame drains the job queue without dequeuing any {@code Looper} message.
+     */
+    private static final class EnginePlayer implements PlayerFence.Player {
+        final ArrayDeque<Runnable> looper = new ArrayDeque<>();
+        final ArrayDeque<Runnable> mainJobs = new ArrayDeque<>();
+        /** False for a main thread that runs no {@code Looper}. */
+        boolean hasLooper = true;
+        /** True while a job runs on this player's {@code UnityMain} thread. */
+        private boolean onMainThread;
+        /** Queues a job as {@code invokeOnMainThread} does when called from the UI thread. */
+        @Override public void scheduleOnPlayerMain(Runnable job) { mainJobs.add(job); }
+        /** Posts to the tail of this player's {@code Looper}, like {@code new Handler(Looper.myLooper()).post}. */
+        @Override public boolean postOnOwningMainLooper(Runnable job) {
+            if (!onMainThread || !hasLooper) return false;
+            looper.add(job);
+            return true;
+        }
+        /** Posts a surface change ({@code J0}) to this player's {@code Looper}, as {@code displayChanged} does. */
+        void displayChanged(Runnable change) { looper.add(change); }
+        /** Pumps one frame: drains {@code m_MainThreadJobs} on the main thread, like {@code executeMainThreadJobs}. */
+        void frame() { while (!mainJobs.isEmpty()) runOnMain(mainJobs.poll()); }
+        /** Dequeues and runs the head {@code Looper} message; returns false when the queue is empty. */
+        boolean loopOnce() {
+            if (looper.isEmpty()) return false;
+            runOnMain(looper.poll());
+            return true;
+        }
+        private void runOnMain(Runnable job) {
+            onMainThread = true;
+            try { job.run(); } finally { onMainThread = false; }
+        }
+    }
+
+    /** A substitute Android UI thread: posted jobs run when it drains its queue. */
+    private static final class UiThread {
+        final ArrayDeque<Runnable> jobs = new ArrayDeque<>();
+        void post(Runnable job) { jobs.add(job); }
+        void drain() { while (!jobs.isEmpty()) jobs.poll().run(); }
+    }
+
+    /** One Activity: its player and its tracker, wired like {@code ExternalDisplayController} and {@code confirmDisplayRoute}. */
+    private static final class ActivityStub {
+        final EnginePlayer player = new EnginePlayer();
+        final SurfaceRetirement retirement;
+        /** False once the Activity is finishing or destroyed; its fence then never confirms. */
+        boolean alive = true;
+        int confirmed;
+
+        ActivityStub(String name, UiThread ui, List<String> log, List<Throwable> errors) {
+            retirement = new SurfaceRetirement(() -> {
+                // displayChanged(0, null) posts the detach (J0) to this player's Looper and returns true.
+                player.displayChanged(() -> log.add(name + " detach ran"));
+                return true;
+            }, epoch -> PlayerFence.confirm(player, ui::post, () -> alive, () -> {
+                confirmed++;
+                log.add(name + " confirmed");
+                acknowledge(epoch);
+            }), errors::add);
+        }
+
+        private void acknowledge(long epoch) { retirement.acknowledge(epoch); }
+    }
+
+    public static void main(String[] args) {
+        List<String> released = new ArrayList<>();
+        List<Throwable> errors = new ArrayList<>();
+        Player player = new Player();
+        SurfaceRetirement r = new SurfaceRetirement(player::detach, epoch -> {}, errors::add);
+        long start = r.epoch();
+        check(r.pending() == 0 && r.tick(0, true) == -1, "starts empty and idle");
+
+        // Unplug: bind (epoch +1), detach (epoch +2), retire the old monitor.
+        long bindEpoch = r.routeChanged(0);
+        check(r.requestDetach(1000) && player.detaches == 1, "the detach is queued");
+        long detachEpoch = r.epoch();
+        check(detachEpoch == bindEpoch + 1 && bindEpoch > start, "epochs increase per accepted surface change");
+        r.retire(() -> released.add("monitor"));
+        check(r.acknowledge(bindEpoch) == 0 && released.isEmpty(), "an older acknowledgement keeps the surface");
+        check(r.acknowledge(detachEpoch) == 1 && released.equals(List.of("monitor")), "the detach acknowledgement releases it");
+        check(r.acknowledge(detachEpoch) == 0 && released.size() == 1, "a repeated acknowledgement releases nothing twice");
+
+        // Running player without an acknowledgement: no blind release; the detach is issued again instead.
+        released.clear(); player.detaches = 0;
+        r.requestDetach(10_000); long first = r.epoch();
+        r.retire(() -> released.add("unacknowledged"));
+        check(r.tick(10_000 + SurfaceRetirement.ACK_TIMEOUT_MS - 1, true) == 1 && player.detaches == 1,
+                "nothing happens before the acknowledgement timeout");
+        r.tick(10_000 + SurfaceRetirement.ACK_TIMEOUT_MS, true);
+        check(player.detaches == 2 && r.epoch() > first && released.isEmpty() && r.pending() == 1,
+                "after the timeout the detach is issued again and the surface stays alive");
+        for (long t = 20_000; t < 120_000; t += 1000) r.tick(t, true);
+        check(released.isEmpty() && r.pending() == 1, "a running player never loses an unacknowledged surface to a timer");
+        long beforePausedTicks = player.detaches;
+        r.tick(200_000, false);
+        check(player.detaches == beforePausedTicks && released.isEmpty(), "no detach is re-issued while the phone does not own the output");
+        check(r.acknowledge(r.epoch()) == 1 && released.equals(List.of("unacknowledged")), "a late acknowledgement releases it");
+        check(r.tick(300_000, true) == -1, "idle again");
+
+        // displaySurface(null) == false: no epoch, no release; a bounded retry until Unity accepts the detach.
+        released.clear(); player.detaches = 0; player.accepts = false;
+        long refusedFrom = r.epoch();
+        check(!r.requestDetach(400_000) && r.detachPending() && r.epoch() == refusedFrom, "a refused detach publishes no epoch");
+        r.retire(() -> released.add("refused"));
+        check(r.acknowledge(Long.MAX_VALUE - 1) == 0 && released.isEmpty(), "no acknowledgement can release an unqueued detach");
+        check(r.tick(400_500, true) == SurfaceRetirement.DETACH_RETRY_MS && player.detaches == 2, "the detach is retried");
+        r.tick(400_600, false);
+        check(released.isEmpty(), "pausing does not release a surface Unity still holds");
+        player.accepts = true;
+        r.tick(401_000, true);
+        long accepted = r.epoch();
+        check(!r.detachPending() && accepted > refusedFrom && released.isEmpty(), "the accepted retry publishes the detach epoch");
+        check(r.acknowledge(accepted) == 1 && released.equals(List.of("refused")), "only its acknowledgement releases the surface");
+
+        // The refusal retry is bounded; afterwards the surface waits for a replacement or shutdown.
+        released.clear(); player.detaches = 0; player.accepts = false;
+        r.requestDetach(500_000); r.retire(() -> released.add("never detached"));
+        long t = 500_000;
+        while (r.tick(t, true) == SurfaceRetirement.DETACH_RETRY_MS) t += SurfaceRetirement.DETACH_RETRY_MS;
+        check(player.detaches == SurfaceRetirement.DETACH_ATTEMPTS && released.isEmpty(), "bounded detach attempts");
+        check(r.tick(t + 60_000, true) == -1 && player.detaches == SurfaceRetirement.DETACH_ATTEMPTS, "no attempts after the bound");
+        // A replacement surface accepted by Unity supersedes the refused detach; its acknowledgement releases.
+        r.replacementRequested();
+        long replacement = r.routeChanged(t + 61_000);
+        check(!r.detachPending() && r.pending() == 1, "binding the replacement does not release by itself");
+        check(r.acknowledge(replacement) == 1 && released.equals(List.of("never detached")), "the replacement acknowledgement releases");
+
+        // Direct -> texture fallback inside one monitor: the layer waits while the replacement binds.
+        released.clear(); player.accepts = true;
+        r.requestDetach(600_000); r.retire(() -> released.add("direct layer"));
+        long replacementBind = r.routeChanged(600_001);
+        check(r.acknowledge(replacementBind) == 1 && released.equals(List.of("direct layer")),
+                "acknowledging a later replacement bind also confirms the earlier detach");
+
+        // Review case B3: an accepted detach followed by a pause, without an engine acknowledgement. Unity may defer
+        // its pause or return after a timeout, so neither the pause nor any time spent paused releases the surface.
+        released.clear();
+        r.requestDetach(700_000); r.retire(() -> released.add("queued"));
+        player.accepts = false; r.requestDetach(700_001); r.retire(() -> released.add("unqueued"));
+        for (long paused = 700_002; paused < 800_000; paused += 500) r.tick(paused, false);
+        check(released.isEmpty() && r.pending() == 2, "accepted detach + pause without an acknowledgement: releases == 0");
+
+        // Engine shutdown (after super.onDestroy) drains everything, including unqueued surfaces.
+        check(r.releaseAll() == 2 && released.equals(List.of("queued", "unqueued")) && r.pending() == 0 && !r.detachPending(),
+                "post-shutdown drain releases all");
+
+        // Review sequence: two due entries, the first throws; the second still runs once and nothing escapes.
+        released.clear(); errors.clear(); player.accepts = true;
+        r.requestDetach(800_000);
+        r.retire(() -> { throw new RuntimeException("first release failed"); });
+        r.retire(() -> released.add("second"));
+        int count = -1;
+        try { count = r.acknowledge(r.epoch()); }
+        catch (Throwable escaped) { check(false, "a release exception escaped: " + escaped); }
+        check(count == 2 && released.equals(List.of("second")) && r.pending() == 0, "the second callback runs once");
+        check(errors.size() == 1 && "first release failed".equals(errors.get(0).getMessage()), "the failure is reported");
+        r.retire(() -> released.add("after"));
+        check(r.releaseAll() == 1 && released.equals(List.of("second", "after")), "the tracker keeps working");
+
+        // A throwing detach is reported and treated as refused.
+        errors.clear();
+        SurfaceRetirement broken = new SurfaceRetirement(() -> { throw new IllegalStateException("player gone"); }, epoch -> {}, errors::add);
+        check(!broken.requestDetach(0) && broken.detachPending() && errors.size() == 1, "a throwing detach counts as refused");
+
+        // A release callback may retire again without corrupting the pending list.
+        released.clear();
+        SurfaceRetirement nested = new SurfaceRetirement(() -> true, epoch -> {}, errors::add);
+        nested.requestDetach(0);
+        nested.retire(() -> { released.add("outer"); nested.retire(() -> released.add("inner")); });
+        check(nested.acknowledge(nested.epoch()) == 1 && nested.pending() == 1, "re-entrant retire is kept");
+        nested.requestDetach(1);
+        check(nested.acknowledge(nested.epoch()) == 1 && released.equals(List.of("outer", "inner")), "and released later");
+
+        // A recreated Activity gets a new tracker that inherits no epoch and never reuses one.
+        SurfaceRetirement recreated = new SurfaceRetirement(() -> true, epoch -> {}, errors::add);
+        check(recreated.epoch() == SurfaceRetirement.NONE, "a new tracker starts without an epoch");
+        check(recreated.routeChanged(0) > nested.epoch(), "epochs are process-wide");
+
+        // Review case B3: a replacement controller with no route change is asked to acknowledge epochs while the
+        // replaced Activity's controller still holds a retired surface its own player may render into.
+        released.clear(); errors.clear();
+        SurfaceRetirement old = new SurfaceRetirement(() -> true, epoch -> {}, errors::add);
+        old.routeChanged(0);
+        check(old.requestDetach(1), "the old player queued the detach");
+        long oldEpoch = old.epoch();
+        old.retire(() -> released.add("old monitor"));
+        SurfaceRetirement successor = new SurfaceRetirement(() -> true, epoch -> {}, errors::add);
+        // The successor's own epoch, the old controller's epoch, or any later epoch confirms nothing on the
+        // successor, and the old tracker is never handed them.
+        check(successor.epoch() == SurfaceRetirement.NONE && successor.epoch() != oldEpoch,
+                "the successor does not inherit the old controller's epoch");
+        check(successor.acknowledge(successor.epoch()) == 0 && successor.acknowledge(oldEpoch) == 0
+                && successor.acknowledge(Long.MAX_VALUE - 1) == 0, "the successor confirms nothing it did not publish");
+        check(released.isEmpty() && old.pending() == 1, "old controller releases == 0 after the successor's acknowledgement");
+        // An epoch published by another tracker never confirms the old tracker either, even when it is newer.
+        long newer = successor.routeChanged(2);
+        check(newer > oldEpoch && old.acknowledge(newer) == 0 && released.isEmpty(), "a foreign newer epoch releases nothing");
+        for (long t2 = 3; t2 < 60_000; t2 += 500) old.tick(t2, false);
+        check(released.isEmpty(), "no timer releases the old surface either");
+        // Only the old Activity's own finishDestroy, after its super.onDestroy(), releases it.
+        check(old.releaseAll() == 1 && released.equals(List.of("old monitor")) && old.pending() == 0,
+                "the old controller's finishDestroy releases it once (releases == 1)");
+        check(successor.acknowledge(newer) == 0 && successor.pending() == 0, "the successor acknowledges its own epoch");
+
+        playerBoundFence(errors);
+        System.out.println("SurfaceRetirement: " + checks + " checks passed");
+    }
+
+    /**
+     * Review case B3, rounds 4 and 5: the detach acknowledgement is bound to the player that queued the detach and is
+     * ordered behind that detach ({@code J0}) on the player's {@code UnityMain} {@code Looper}. A still-running old player
+     * can never confirm the replacement's epoch, and frames that drain {@code m_MainThreadJobs} while {@code J0} is still
+     * queued on the {@code Looper} confirm nothing.
+     */
+    private static void playerBoundFence(List<Throwable> errors) {
+        UiThread ui = new UiThread();
+        List<String> log = new ArrayList<>();
+        List<String> released = new ArrayList<>();
+        ActivityStub old = new ActivityStub("old", ui, log, errors);
+        ActivityStub replacement = new ActivityStub("replacement", ui, log, errors);
+
+        // An accepted bind is confirmed by the binding Activity's own player only, after its Looper ran the bind.
+        replacement.player.displayChanged(() -> log.add("replacement bind ran"));
+        replacement.retirement.routeChanged(0);
+        check(replacement.player.mainJobs.size() == 1 && old.player.mainJobs.isEmpty(), "a bind queues its fence on its own player");
+        replacement.player.frame(); ui.drain();
+        check(replacement.confirmed == 0 && replacement.player.looper.size() == 2, "the marker waits behind the bind");
+        while (replacement.player.loopOnce()) ui.drain();
+        check(replacement.confirmed == 1 && old.confirmed == 0
+                        && log.equals(List.of("replacement bind ran", "replacement confirmed")),
+                "the bind is confirmed by the replacement's player after its Looper ran it");
+
+        // Unplug: the accepted detach posts J0 to the owning player's Looper and queues the fence job on that player only.
+        log.clear();
+        check(replacement.retirement.requestDetach(1), "the replacement's detach is queued");
+        replacement.retirement.retire(() -> released.add("replacement monitor"));
+        check(replacement.player.looper.size() == 1 && replacement.player.mainJobs.size() == 1
+                        && old.player.looper.isEmpty() && old.player.mainJobs.isEmpty(),
+                "accepted detach: J0 and the fence job are queued on the owning player only");
+
+        // The old player keeps running arbitrary frames: it holds no job of the replacement and confirms nothing.
+        for (int frame = 0; frame < 300; frame++) { old.player.frame(); while (old.player.loopOnce()) ui.drain(); ui.drain(); }
+        check(released.isEmpty() && replacement.retirement.pending() == 1 && replacement.confirmed == 1,
+                "a foreign player running 300 frames confirms nothing (releases == 0)");
+
+        // The replacement's player has pumped no frame since: J0 is still queued, so nothing may be released.
+        for (long t = 2; t < 2 + SurfaceRetirement.ACK_TIMEOUT_MS; t += 100) replacement.retirement.tick(t, false);
+        ui.drain();
+        check(released.isEmpty() && log.isEmpty(), "with J0 still queued on the owning player, releases == 0");
+
+        // Round 5: ten frame dispatches drain m_MainThreadJobs, with UI turns in between, before the Looper dequeues J0.
+        // The fence job only appends its marker to the Looper tail, behind J0.
+        for (int frame = 0; frame < 10; frame++) { replacement.player.frame(); ui.drain(); }
+        check(released.isEmpty() && log.isEmpty() && replacement.player.mainJobs.isEmpty()
+                        && replacement.player.looper.size() == 2,
+                "frames that drain m_MainThreadJobs before J0 runs confirm nothing (releases == 0)");
+        for (int frame = 0; frame < 300; frame++) { old.player.frame(); ui.drain(); }
+        check(released.isEmpty(), "300 more old-player frames confirm nothing (releases == 0)");
+
+        // The Looper runs J0 (the native detach); the marker behind it has not run yet.
+        check(replacement.player.loopOnce(), "the Looper dequeues J0");
+        ui.drain();
+        check(log.equals(List.of("replacement detach ran")) && released.isEmpty(), "J0 ran; the marker is still queued");
+        // The Looper dequeues the marker, which returns to the UI thread.
+        check(replacement.player.loopOnce() && released.isEmpty(), "the marker only posts to the UI thread");
+        ui.drain();
+        check(released.equals(List.of("replacement monitor")) && replacement.retirement.pending() == 0
+                        && log.equals(List.of("replacement detach ran", "replacement confirmed")),
+                "after the Looper ran J0 and then the marker, releases == 1");
+
+        // The old Activity queued its detach and then began finishing before its marker ran. Its Looper still runs the
+        // detach and the marker, but the fence confirms nothing; only its finishDestroy() releases the surface.
+        released.clear();
+        check(old.retirement.requestDetach(10), "the old player queued its detach");
+        old.retirement.retire(() -> released.add("old monitor"));
+        old.player.frame(); ui.drain();
+        old.alive = false;
+        while (old.player.loopOnce()) ui.drain();
+        for (int frame = 0; frame < 10; frame++) { old.player.frame(); ui.drain(); }
+        check(released.isEmpty() && old.confirmed == 0, "a finishing Activity's fence never confirms (releases == 0)");
+        check(old.retirement.releaseAll() == 1 && released.equals(List.of("old monitor")),
+                "finishDestroy() releases the old surface once (releases == 1)");
+
+        // A replacement destroyed after its marker posted to the UI thread, before the UI thread ran it.
+        released.clear();
+        check(replacement.retirement.requestDetach(20), "another detach is queued");
+        replacement.retirement.retire(() -> released.add("during destroy"));
+        replacement.player.frame();
+        // J0 runs, then the marker posts the confirmation to the UI thread.
+        while (replacement.player.loopOnce()) {
+            continue;
+        }
+        check(ui.jobs.size() == 1 && released.isEmpty(), "the confirmation waits on the UI thread");
+        replacement.alive = false;
+        ui.drain();
+        check(released.isEmpty() && replacement.retirement.pending() == 1,
+                "a destroyed Activity's fence never confirms (releases == 0)");
+        check(replacement.retirement.releaseAll() == 1 && released.equals(List.of("during destroy")),
+                "finishDestroy() releases it instead (releases == 1)");
+
+        // A fence job that finds no UnityMain Looper cannot order a marker behind J0 and confirms nothing.
+        released.clear();
+        ActivityStub noLooper = new ActivityStub("no looper", ui, log, errors);
+        noLooper.player.hasLooper = false;
+        check(noLooper.retirement.requestDetach(30), "a detach is queued");
+        noLooper.retirement.retire(() -> released.add("no looper"));
+        for (int frame = 0; frame < 10; frame++) {
+            noLooper.player.frame();
+            while (noLooper.player.loopOnce()) ui.drain();
+            ui.drain();
+        }
+        check(released.isEmpty() && noLooper.confirmed == 0, "without a UnityMain Looper, releases == 0");
+        check(noLooper.retirement.releaseAll() == 1 && released.equals(List.of("no looper")), "finishDestroy() releases it");
+
+        // A fence started by a finishing Activity queues nothing at all.
+        ActivityStub finishing = new ActivityStub("finishing", ui, log, errors);
+        finishing.alive = false;
+        check(finishing.retirement.requestDetach(40) && finishing.player.mainJobs.isEmpty(),
+                "a finishing Activity starts no fence");
+
+        // A confirmation that fails to start is reported; the surface stays until a later confirmation or shutdown.
+        errors.clear(); released.clear();
+        SurfaceRetirement failing = new SurfaceRetirement(() -> true,
+                epoch -> { throw new IllegalStateException("no player"); }, errors::add);
+        check(failing.requestDetach(0) && errors.size() == 1, "a failing confirmation start is reported, not thrown");
+        failing.retire(() -> released.add("unconfirmed"));
+        check(released.isEmpty() && failing.releaseAll() == 1, "and releases nothing by itself");
+    }
+}

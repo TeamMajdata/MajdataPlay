@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone dashboard container. Inflated with the AndroidControllerDashboard theme; the board is added in code. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clickable="true"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/android_controller_dashboard_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:paddingStart="?attr/dashboardPagePadding"
+        android:paddingTop="?attr/dashboardTilePadding"
+        android:paddingEnd="?attr/dashboardPagePadding"
+        android:paddingBottom="?attr/dashboardTileGap">
+
+        <TextView
+            android:id="@+id/android_controller_dashboard_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:fontFamily="?attr/dashboardFontFamily"
+            android:includeFontPadding="false"
+            android:textColor="?attr/dashboardPanel"
+            android:textSize="?attr/dashboardHeadlineSize" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/android_controller_dashboard_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="?attr/dashboardBodyFontFamily"
+        android:paddingStart="?attr/dashboardPagePadding"
+        android:paddingEnd="?attr/dashboardPagePadding"
+        android:paddingBottom="?attr/dashboardTileGap"
+        android:textColor="?attr/dashboardMuted"
+        android:textSize="?attr/dashboardHintTextSize" />
+
+    <FrameLayout
+        android:id="@+id/android_controller_dashboard_board"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <LinearLayout
+        android:id="@+id/android_controller_dashboard_toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/dashboardToolbar"
+        android:gravity="center_vertical"
+        android:paddingStart="?attr/dashboardPagePadding"
+        android:paddingTop="?attr/dashboardTileGap"
+        android:paddingEnd="?attr/dashboardPagePadding"
+        android:paddingBottom="?attr/dashboardTileGap" />
+</LinearLayout>

@@ -1,0 +1,134 @@
+package net.majdata.majdataplay.androidcontroller;
+import android.hardware.usb.*;
+import java.io.IOException;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+public final class UsbTransportTest {
+    private static int checks;
+    private static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);checks++;}
+    /** The API level under test: 26 for the timed request path, 25 for the untimed path. */
+    private static int api;
+    private static UsbIo.Hid hid(UsbDeviceConnection conn,boolean withOut,UsbIo.Bytes bytes,UsbIo.Failure failure)throws Exception{
+        return hid(conn,withOut,false,bytes,failure);
+    }
+    private static UsbIo.Hid hid(UsbDeviceConnection conn,boolean withOut,boolean prepend,UsbIo.Bytes bytes,UsbIo.Failure failure)throws Exception{
+        UsbInterface intf=withOut?new UsbInterface(7,3,new UsbEndpoint(128,3),new UsbEndpoint(0,3)):new UsbInterface(7,3,new UsbEndpoint(128,3));
+        UsbIo.Hid hid=new UsbIo.Hid(new UsbManager(conn),new UsbIo.Port(new UsbDevice(intf),intf,"IO4"),prepend,bytes,failure);
+        check(conn.inputQueued.await(1,TimeUnit.SECONDS),"HID input reader did not queue");return hid;
+    }
+    private static void writeFails(UsbIo.Hid h){try{h.writeCeiling(0x123456);throw new AssertionError("output failure not reported");}catch(IOException expected){checks++;}}
+    public static void main(String[] args)throws Exception {
+        api=args.length>0?Integer.parseInt(args[0]):26;
+        android.os.Build.VERSION.SDK_INT=api;
+        ceilingTests();
+        daoReportTests();
+        System.out.println("PASS: "+checks+" real HID transport checks (API "+api+")");
+    }
+    /** Returns whether received bytes start with the delivered report, as each API path reports them. */
+    private static boolean received(byte[] actual,byte[] expected){
+        if(actual==null)return false;
+        // API 26+ reports the transferred length; API 25 reports the full request buffer.
+        if(api>=26)return Arrays.equals(actual,expected);
+        return actual.length>=expected.length&&Arrays.equals(Arrays.copyOf(actual,expected.length),expected);
+    }
+    /** Dao reports: numbered reports pass through, unnumbered ones get a leading zero report-ID slot. */
+    private static void daoReportTests()throws Exception{
+        List<String> errors=Collections.synchronizedList(new ArrayList<>());
+        UsbDeviceConnection numbered=new UsbDeviceConnection();
+        LinkedBlockingQueue<byte[]> reports=new LinkedBlockingQueue<>();
+        UsbIo.Hid n=hid(numbered,true,false,(bytes,length)->reports.add(Arrays.copyOf(bytes,length)),errors::add);
+        byte[] press={1,1,0,0,0,0,1,0},release={1,0,0,0,0,0,0,0};
+        numbered.deliverInput(press);
+        byte[] first=reports.poll(1,TimeUnit.SECONDS);
+        check(received(first,press),"numbered Dao report keeps its report ID at byte 0");
+        check(numbered.inputQueued.getCount()==0,"input request requeued");
+        waitQueued(numbered);numbered.deliverInput(release);
+        check(received(reports.poll(1,TimeUnit.SECONDS),release),"every report is delivered, including a quick release");
+        byte[] output=new byte[26];output[0]=1;output[1]=(byte)200;output[25]=(byte)128;
+        n.write(output,true);
+        check(Arrays.equals(numbered.lastReport,output),"numbered output keeps its report ID on interrupt OUT");
+        n.close();
+        check(api>=26?numbered.untimedWaits.get()==0:numbered.timedWaits.get()==0,"API "+api+" uses only its own request wait");
+
+        UsbDeviceConnection unnumbered=new UsbDeviceConnection();
+        LinkedBlockingQueue<byte[]> plain=new LinkedBlockingQueue<>();
+        UsbIo.Hid u=hid(unnumbered,false,true,(bytes,length)->plain.add(Arrays.copyOf(bytes,length)),errors::add);
+        byte[] payload={9,8,7,6,5,4,3};
+        unnumbered.deliverInput(payload);
+        byte[] normalized=plain.poll(1,TimeUnit.SECONDS);
+        byte[] expected={0,9,8,7,6,5,4,3};
+        check(normalized!=null&&normalized[0]==0&&received(Arrays.copyOfRange(normalized,1,normalized.length),payload),
+                "unnumbered Dao report gets the HidSharp report-ID slot");
+        check(api<26||Arrays.equals(normalized,expected),"unnumbered normalized length");
+        byte[] plainOutput=new byte[26];plainOutput[1]=42;plainOutput[25]=7;
+        u.write(plainOutput,false);
+        check(unnumbered.setReports.get()==1&&unnumbered.reportValue==0x200,"unnumbered SET_REPORT uses report ID 0");
+        check(Arrays.equals(unnumbered.lastReport,Arrays.copyOfRange(plainOutput,1,26)),"unnumbered output is sent without its ID slot");
+        // Cancellation: closing unblocks the reader on both request paths without a UI-thread join.
+        long started=System.nanoTime();u.close();
+        check(System.nanoTime()-started<TimeUnit.SECONDS.toNanos(2),"close unblocks the reader promptly");
+        try{u.write(plainOutput,false);throw new AssertionError("closed handle wrote");}catch(IOException expectedClosed){checks++;}
+        check(errors.isEmpty(),"Dao transport reported no reader failure: "+errors);
+    }
+    /** Waits until the reader requeued its input request. */
+    private static void waitQueued(UsbDeviceConnection conn)throws InterruptedException{
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(1);
+        while(System.nanoTime()<deadline){UsbRequest r=conn.input;if(r!=null&&r.queuedForTest())return;Thread.sleep(1);}
+        throw new AssertionError("input request was not requeued");
+    }
+    private static void ceilingTests()throws Exception{
+        UsbDeviceConnection out=new UsbDeviceConnection();List<String> errors=Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch input=new CountDownLatch(1);AtomicReference<byte[]> inputBytes=new AtomicReference<>();
+        UsbIo.Hid h=hid(out,true,(bytes,n)->{inputBytes.set(bytes);input.countDown();},errors::add);
+        h.writeCeiling(0x12d0e0);
+        check(out.outputWrites.get()==1&&out.setReports.get()==0,"interrupt OUT must be preferred to control");
+        check(Arrays.equals(out.lastReport,Io4Output.ceiling(0x12d0e0)),"interrupt report packing");
+        check(out.claims.equals(Arrays.asList(7)),"ceiling output claimed another USB handle/interface");
+        out.deliverInput(new byte[]{1,2,3});check(input.await(1,TimeUnit.SECONDS),"input lost after output completion");
+        check(received(inputBytes.get(),new byte[]{1,2,3})&&errors.isEmpty(),"output completion was dispatched as button input");
+        h.writeCeiling(0);check(out.outputWrites.get()==2,"second output failed");h.close();h.close();
+        writeFails(h);check(out.closes.get()==1&&out.outputWrites.get()==2,"closed HID sent report or double closed fd");
+
+        UsbDeviceConnection control=new UsbDeviceConnection();UsbIo.Hid c=hid(control,false,(bytes,n)->{},errors::add);
+        c.writeCeiling(0x123456);
+        check(control.setReports.get()==1&&control.outputWrites.get()==0,"missing OUT did not use SET_REPORT");
+        check(control.reportType==0x21&&control.reportRequest==9&&control.reportValue==0x210&&control.reportIndex==7,"SET_REPORT setup incorrect");
+        check(control.reportTimeout>0&&control.reportTimeout<=500&&Arrays.equals(control.lastReport,Io4Output.ceiling(0x123456)),"SET_REPORT bound or payload incorrect");c.close();
+
+        UsbDeviceConnection shortReport=new UsbDeviceConnection();shortReport.shortOutput=true;
+        UsbIo.Hid sh=hid(shortReport,true,(bytes,n)->{},errors::add);
+        if(api>=26){writeFails(sh);writeFails(sh);check(shortReport.outputWrites.get()==1&&shortReport.closes.get()==0,"short report should disable only output");}
+        // API 25 reports no transferred length, so a short interrupt write cannot be detected there.
+        sh.close();
+
+        UsbDeviceConnection stall=new UsbDeviceConnection();stall.blockOutput=true;
+        CountDownLatch stillInput=new CountDownLatch(1);UsbIo.Hid st=hid(stall,true,(bytes,n)->stillInput.countDown(),errors::add);
+        long before=System.nanoTime();writeFails(st);
+        check(System.nanoTime()-before<TimeUnit.SECONDS.toNanos(2),"output timeout is not bounded");
+        stall.deliverInput(new byte[]{1});check(stillInput.await(1,TimeUnit.SECONDS),"output timeout canceled button input");
+        writeFails(st);check(stall.outputWrites.get()==1&&stall.closes.get()==0&&errors.isEmpty(),"timed-out output reused request or closed input");st.close();
+
+        UsbDeviceConnection closing=new UsbDeviceConnection();closing.blockOutput=true;
+        UsbIo.Hid ch=hid(closing,true,(bytes,n)->{},errors::add);AtomicReference<Throwable> failure=new AtomicReference<>();
+        Thread writer=new Thread(()->{try{ch.writeCeiling(0xff0000);}catch(Throwable e){failure.set(e);}});writer.start();
+        check(closing.outputQueued.await(1,TimeUnit.SECONDS),"close test output did not queue");
+        Thread close=new Thread(ch::close);close.start();writer.join(1500);close.join(1500);
+        check(!writer.isAlive()&&!close.isAlive()&&failure.get() instanceof IOException,"HID close did not cancel pending output");
+        check(closing.closes.get()==1&&closing.outputWrites.get()==1,"pending output cleanup count");
+
+        UsbDeviceConnection controlClosing=new UsbDeviceConnection();controlClosing.writing=new CountDownLatch(1);controlClosing.proceed=new CountDownLatch(1);
+        UsbIo.Hid cc=hid(controlClosing,false,(bytes,n)->{},errors::add);AtomicReference<Throwable> controlFailure=new AtomicReference<>();
+        Thread controlWriter=new Thread(()->{try{cc.writeCeiling(0xabc123);}catch(Throwable e){controlFailure.set(e);}});controlWriter.start();
+        check(controlClosing.writing.await(1,TimeUnit.SECONDS),"control write did not start");
+        Thread controlCloser=new Thread(cc::close);controlCloser.start();
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(1);
+        while(controlCloser.getState()!=Thread.State.BLOCKED&&System.nanoTime()<deadline)Thread.yield();
+        check(controlCloser.getState()==Thread.State.BLOCKED&&controlClosing.closes.get()==0,"closed fd during SET_REPORT");
+        controlClosing.proceed.countDown();controlWriter.join(1500);controlCloser.join(1500);
+        check(!controlWriter.isAlive()&&!controlCloser.isAlive()&&controlClosing.closes.get()==1,"control close deadlock or leak");
+        check(controlFailure.get()==null||controlFailure.get() instanceof IOException,"unexpected control close failure");
+        check(errors.isEmpty(),"ceiling errors leaked into input failure callback");
+    }
+}

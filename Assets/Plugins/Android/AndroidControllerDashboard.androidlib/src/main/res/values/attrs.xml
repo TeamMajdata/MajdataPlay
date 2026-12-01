@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Theme attributes of the Android USB controller dashboard. DashboardTheme resolves each one once at inflation. -->
+<resources>
+    <declare-styleable name="AndroidControllerDashboard">
+        <!-- Page and pattern background. -->
+        <attr name="dashboardPaper" format="color" />
+        <!-- Background pattern shapes. -->
+        <attr name="dashboardPattern" format="color" />
+        <!-- Primary text. -->
+        <attr name="dashboardInk" format="color" />
+        <!-- Secondary text and hints. -->
+        <attr name="dashboardMuted" format="color" />
+        <!-- Accent strokes, selection and links. -->
+        <attr name="dashboardAccent" format="color" />
+        <!-- Text on dark panels and pressed buttons. -->
+        <attr name="dashboardHighlight" format="color" />
+        <!-- Dark panels and primary actions. -->
+        <attr name="dashboardPanel" format="color" />
+        <!-- Tile titles. -->
+        <attr name="dashboardTileTitle" format="color" />
+        <!-- Invalid drop targets. -->
+        <attr name="dashboardError" format="color" />
+        <!-- Metric chips and progress tracks. -->
+        <attr name="dashboardChip" format="color" />
+        <!-- Fast timing and DX values. -->
+        <attr name="dashboardFast" format="color" />
+        <!-- Late timing and the progress marker. -->
+        <attr name="dashboardLate" format="color" />
+        <!-- Connected status. -->
+        <attr name="dashboardReady" format="color" />
+        <!-- Tile fill. -->
+        <attr name="dashboardCardFill" format="color" />
+        <!-- Tile outline. -->
+        <attr name="dashboardCardStroke" format="color" />
+        <!-- Tile inner stitch. -->
+        <attr name="dashboardCardStitch" format="color" />
+        <!-- Editor grid dots. -->
+        <attr name="dashboardGridDot" format="color" />
+        <!-- Bottom toolbar. -->
+        <attr name="dashboardToolbar" format="color" />
+        <!-- Alternating judgment rows. -->
+        <attr name="dashboardRowStripe" format="color" />
+        <!-- Secondary actions. -->
+        <attr name="dashboardActionFill" format="color" />
+        <!-- Touch feedback. -->
+        <attr name="dashboardRipple" format="color" />
+        <!-- Valid drop target fill. -->
+        <attr name="dashboardDropValid" format="color" />
+        <!-- Invalid drop target fill. -->
+        <attr name="dashboardDropInvalid" format="color" />
+        <!-- Artwork backdrop. -->
+        <attr name="dashboardArtworkRing" format="color" />
+        <!-- Released touch sensors. -->
+        <attr name="dashboardSensorIdle" format="color" />
+        <!-- Pressed touch sensors. -->
+        <attr name="dashboardSensorPressed" format="color" />
+        <!-- Touch sensor outlines. -->
+        <attr name="dashboardSensorStroke" format="color" />
+        <!-- Labels of pressed touch sensors. -->
+        <attr name="dashboardSensorTextPressed" format="color" />
+        <!-- Labels of pressed ring buttons. -->
+        <attr name="dashboardButtonTextPressed" format="color" />
+        <!-- Critical judgments. -->
+        <attr name="dashboardCritical" format="color" />
+        <!-- Perfect judgments. -->
+        <attr name="dashboardPerfect" format="color" />
+        <!-- Great judgments. -->
+        <attr name="dashboardGreat" format="color" />
+        <!-- Good judgments. -->
+        <attr name="dashboardGood" format="color" />
+        <!-- Miss judgments. -->
+        <attr name="dashboardMiss" format="color" />
+        <!-- Phone status banner. -->
+        <attr name="dashboardBanner" format="color" />
+        <!-- Phone status banner text. -->
+        <attr name="dashboardBannerText" format="color" />
+        <!-- Tile corner radius. -->
+        <attr name="dashboardCardRadius" format="dimension" />
+        <!-- Dark panel corner radius. -->
+        <attr name="dashboardPanelRadius" format="dimension" />
+        <!-- Metric chip corner radius. -->
+        <attr name="dashboardChipRadius" format="dimension" />
+        <!-- Action button corner radius. -->
+        <attr name="dashboardActionRadius" format="dimension" />
+        <!-- Gap between grid cells. -->
+        <attr name="dashboardTileGap" format="dimension" />
+        <!-- Tile content inset. -->
+        <attr name="dashboardTilePadding" format="dimension" />
+        <!-- Tile title band. -->
+        <attr name="dashboardTileTitleHeight" format="dimension" />
+        <!-- Minimum touch target. -->
+        <attr name="dashboardTouchTarget" format="dimension" />
+        <!-- Small spacing between elements. -->
+        <attr name="dashboardSpacing" format="dimension" />
+        <!-- Page edge padding. -->
+        <attr name="dashboardPagePadding" format="dimension" />
+        <!-- Hairline strokes. -->
+        <attr name="dashboardStroke" format="dimension" />
+        <!-- Selection strokes. -->
+        <attr name="dashboardSelectedStroke" format="dimension" />
+        <!-- Stitch dash length. -->
+        <attr name="dashboardStitchDash" format="dimension" />
+        <!-- Stitch inset inside tiles. -->
+        <attr name="dashboardStitchInset" format="dimension" />
+        <!-- Single-line widget footer. -->
+        <attr name="dashboardFooterHeight" format="dimension" />
+        <!-- Smallest square tile side that keeps the compact board layout. -->
+        <attr name="dashboardMinimumTileSide" format="dimension" />
+        <!-- Dashboard headline. -->
+        <attr name="dashboardHeadlineSize" format="dimension" />
+        <!-- Action labels. -->
+        <attr name="dashboardActionTextSize" format="dimension" />
+        <!-- Hints and captions. -->
+        <attr name="dashboardHintTextSize" format="dimension" />
+        <!-- Tile titles. -->
+        <attr name="dashboardTileTitleSize" format="dimension" />
+        <!-- Labels inside widgets. -->
+        <attr name="dashboardLabelTextSize" format="dimension" />
+        <!-- Values inside widgets. -->
+        <attr name="dashboardValueTextSize" format="dimension" />
+        <!-- Largest widget values. -->
+        <attr name="dashboardHeroTextSize" format="dimension" />
+        <!-- Typeface family of headlines, values and labels. -->
+        <attr name="dashboardFontFamily" format="string" />
+        <!-- Typeface family of body text. -->
+        <attr name="dashboardBodyFontFamily" format="string" />
+        <!-- Artwork shown while no song is playing. -->
+        <attr name="dashboardIdleArtwork" format="reference" />
+    </declare-styleable>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The title band of a dashboard tile. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="?attr/dashboardTileTitleHeight"
+    android:ellipsize="end"
+    android:fontFamily="?attr/dashboardFontFamily"
+    android:gravity="center_vertical"
+    android:includeFontPadding="false"
+    android:singleLine="true"
+    android:textColor="?attr/dashboardTileTitle"
+    android:textSize="?attr/dashboardTileTitleSize" />

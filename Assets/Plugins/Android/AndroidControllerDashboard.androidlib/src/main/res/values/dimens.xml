@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Default dimensions and text sizes of the Android USB controller dashboard. -->
+<resources>
+    <dimen name="android_controller_dashboard_card_radius">22dp</dimen>
+    <dimen name="android_controller_dashboard_panel_radius">24dp</dimen>
+    <dimen name="android_controller_dashboard_chip_radius">17dp</dimen>
+    <dimen name="android_controller_dashboard_action_radius">28dp</dimen>
+    <dimen name="android_controller_dashboard_tile_gap">10dp</dimen>
+    <dimen name="android_controller_dashboard_tile_padding">14dp</dimen>
+    <dimen name="android_controller_dashboard_tile_title_height">38dp</dimen>
+    <dimen name="android_controller_dashboard_touch_target">48dp</dimen>
+    <dimen name="android_controller_dashboard_spacing">8dp</dimen>
+    <dimen name="android_controller_dashboard_page_padding">16dp</dimen>
+    <dimen name="android_controller_dashboard_stroke">1dp</dimen>
+    <dimen name="android_controller_dashboard_selected_stroke">2dp</dimen>
+    <dimen name="android_controller_dashboard_stitch_dash">5dp</dimen>
+    <dimen name="android_controller_dashboard_stitch_inset">7dp</dimen>
+    <dimen name="android_controller_dashboard_footer_height">22dp</dimen>
+    <dimen name="android_controller_dashboard_minimum_tile_side">74dp</dimen>
+    <dimen name="android_controller_dashboard_headline_size">26sp</dimen>
+    <dimen name="android_controller_dashboard_action_text_size">15sp</dimen>
+    <dimen name="android_controller_dashboard_hint_text_size">12sp</dimen>
+    <dimen name="android_controller_dashboard_tile_title_size">13sp</dimen>
+    <dimen name="android_controller_dashboard_label_text_size">13sp</dimen>
+    <dimen name="android_controller_dashboard_value_text_size">32sp</dimen>
+    <dimen name="android_controller_dashboard_hero_text_size">48sp</dimen>
+</resources>

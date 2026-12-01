@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Default palette of the Android USB controller dashboard. -->
+<resources>
+    <color name="android_controller_dashboard_paper">#ffffffff</color>
+    <color name="android_controller_dashboard_pattern">#fff4f6fa</color>
+    <color name="android_controller_dashboard_ink">#ff5c4f49</color>
+    <color name="android_controller_dashboard_muted">#ff58626c</color>
+    <color name="android_controller_dashboard_accent">#ff466f97</color>
+    <color name="android_controller_dashboard_highlight">#ffe1cea3</color>
+    <color name="android_controller_dashboard_panel">#ff4e5663</color>
+    <color name="android_controller_dashboard_tile_title">#ff5e7380</color>
+    <color name="android_controller_dashboard_error">#ffb53d49</color>
+    <color name="android_controller_dashboard_chip">#ffe7ecec</color>
+    <color name="android_controller_dashboard_fast">#ff5383a5</color>
+    <color name="android_controller_dashboard_late">#ffd95691</color>
+    <color name="android_controller_dashboard_ready">#ff257965</color>
+    <color name="android_controller_dashboard_card_fill">#fffffaf0</color>
+    <color name="android_controller_dashboard_card_stroke">#ffe4dccb</color>
+    <color name="android_controller_dashboard_card_stitch">#ffe9d8b6</color>
+    <color name="android_controller_dashboard_grid_dot">#ffd1dbe4</color>
+    <color name="android_controller_dashboard_toolbar">#fafffaf0</color>
+    <color name="android_controller_dashboard_row_stripe">#fff1eee7</color>
+    <color name="android_controller_dashboard_action_fill">#ffe8ecec</color>
+    <color name="android_controller_dashboard_ripple">#22669edb</color>
+    <color name="android_controller_dashboard_drop_valid">#30466f97</color>
+    <color name="android_controller_dashboard_drop_invalid">#30b53d49</color>
+    <color name="android_controller_dashboard_artwork_ring">#ffffffff</color>
+    <color name="android_controller_dashboard_sensor_idle">#ffe7e8e4</color>
+    <color name="android_controller_dashboard_sensor_pressed">#ff5383a5</color>
+    <color name="android_controller_dashboard_sensor_stroke">#fffffaf0</color>
+    <color name="android_controller_dashboard_sensor_text_pressed">#ffffffff</color>
+    <color name="android_controller_dashboard_button_text_pressed">#ff342c28</color>
+    <color name="android_controller_dashboard_critical">#ffb45309</color>
+    <color name="android_controller_dashboard_perfect">#ff8b6900</color>
+    <color name="android_controller_dashboard_great">#ffa93680</color>
+    <color name="android_controller_dashboard_good">#ff427c1b</color>
+    <color name="android_controller_dashboard_miss">#ff55545b</color>
+    <color name="android_controller_dashboard_banner">#f04e5663</color>
+    <color name="android_controller_dashboard_banner_text">#ffffffff</color>
+</resources>

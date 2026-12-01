@@ -1,0 +1,106 @@
+package net.majdata.majdataplay.androidcontroller;
+
+/** USB/UI producers and Unity consumer share one atomic snapshot. No Android dependencies. */
+final class InputSnapshot {
+    static final long TOUCH_MASK = (1L << 34) - 1;
+    /** A stream without a report for longer than this is treated as released. */
+    private static final long STALE_MS = 500;
+    /** Held masks per source, and button edges queued per source until the next {@link #read}. */
+    private int keyboard, hid, pressedKeys, pressedHid;
+    private long touch, pressedTouch, touchAt = -1, hidAt = -1;
+    private boolean enabled, foreground = true, panel, awaitNeutral = true, keyboardConnected;
+    private boolean waitingTouch, waitingHid;
+    /**
+     * Set when a stream expired while it was held. Its reports count as released until it reports neutral
+     * once, so a stuck stream that resumes cannot press a menu; other streams are not affected.
+     */
+    private boolean touchGated, hidGated;
+
+    synchronized void enabled(boolean value) { enabled = value; resetGate(); }
+    synchronized void foreground(boolean value) { foreground = value; resetGate(); }
+    synchronized void panel(boolean value) { panel = value; resetGate(); }
+    synchronized void awaitStreams(boolean touch, boolean hid) { waitingTouch = touch; waitingHid = hid; resetGate(); }
+    private void resetGate() { pressedKeys = pressedHid = 0; pressedTouch = 0; awaitNeutral = true; }
+    private boolean active() { return enabled && foreground && !panel; }
+    private void changed(int oldButtons, long oldTouch, boolean fromHid) {
+        int buttons = keyboard | hid;
+        if (!active()) { resetGate(); return; }
+        if (awaitNeutral) {
+            if (!waitingTouch && !waitingHid && buttons == 0 && touch == 0) awaitNeutral = false;
+            return;
+        }
+        if (fromHid) pressedHid |= buttons & ~oldButtons;
+        else pressedKeys |= buttons & ~oldButtons;
+        long risingTouch = touch & ~oldTouch;
+        // The game has one center zone: moving a finger from C1 to C2 is not another click.
+        if ((oldTouch & (3L << 16)) != 0) risingTouch &= ~(3L << 16);
+        pressedTouch |= risingTouch;
+    }
+    synchronized void keyboard(int mask, boolean connected) {
+        int before = keyboard | hid;
+        keyboard = mask & 511; keyboardConnected = connected;
+        changed(before, touch, false);
+    }
+    /**
+     * Applies the keyboard mask left after a Unity text field took focus, and drops keyboard presses that
+     * the game has not polled yet. Touch and IO4 edges stay queued.
+     */
+    synchronized void keyboardMuted(int mask, boolean connected) {
+        keyboard = mask & 511; keyboardConnected = connected; pressedKeys = 0;
+    }
+    synchronized void hid(int mask, long now) {
+        int before = keyboard | hid;
+        int value = mask & 511;
+        if (hidGated) { if (value == 0) hidGated = false; else value = 0; }
+        hid = value; hidAt = now; waitingHid = false; changed(before, touch, true);
+    }
+    synchronized void touch(long mask, long now) {
+        long before = touch;
+        long value = mask & TOUCH_MASK;
+        if (touchGated) { if (value == 0) touchGated = false; else value = 0; }
+        touch = value; touchAt = now; waitingTouch = false; changed(keyboard | hid, before, false);
+    }
+    synchronized void disconnect() {
+        touch = 0; hid = 0; keyboard = 0; touchAt = hidAt = -1; waitingTouch = waitingHid = false;
+        touchGated = hidGated = false; resetGate();
+    }
+    private static boolean stale(long at, long now) { return at >= 0 && now - at > STALE_MS; }
+    /**
+     * Drops the held state of a stream that stopped reporting. Only that stream is released and gated; the
+     * other streams keep their held state, and every press already queued for the game stays queued.
+     */
+    private void expire(long now) {
+        if (stale(touchAt, now)) {
+            if (touch != 0) touchGated = true;
+            touch = 0; touchAt = -1;
+        }
+        if (stale(hidAt, now)) {
+            if (hid != 0) hidGated = true;
+            hid = 0; hidAt = -1;
+        }
+    }
+    /** held-or-pulse buttons, held-or-pulse raw touch, button edges, touch edges, connection flags. */
+    synchronized long[] read(long now) {
+        expire(now);
+        if (awaitNeutral && active() && !waitingTouch && !waitingHid && (keyboard | hid) == 0 && touch == 0) awaitNeutral = false;
+        boolean send = active() && !awaitNeutral;
+        long status = (touchAt >= 0 ? 1 : 0) | (hidAt >= 0 || keyboardConnected ? 2 : 0);
+        long[] result = {send ? (keyboard | hid | pressedKeys | pressedHid) : 0,
+            send ? touch | pressedTouch : 0, send ? pressedKeys | pressedHid : 0, send ? pressedTouch : 0, status};
+        pressedKeys = pressedHid = 0; pressedTouch = 0;
+        return result;
+    }
+    /**
+     * Observes held buttons, held raw touch, the neutral-gate flag and connection flags for UI.
+     * Strictly read-only: it never expires streams or consumes edges queued for {@link #read}.
+     */
+    synchronized long[] diagnostic(long now) {
+        boolean touchStale = stale(touchAt, now), hidStale = stale(hidAt, now);
+        long liveTouch = touchStale ? 0 : touch;
+        int liveHid = hidStale ? 0 : hid;
+        // A stale held stream is gated at the next read; report that without applying it.
+        boolean gated = awaitNeutral || touchGated || hidGated || (touchStale && touch != 0) || (hidStale && hid != 0);
+        return new long[]{keyboard | liveHid, liveTouch, gated ? 1 : 0,
+                (touchAt >= 0 && !touchStale ? 1 : 0) | ((hidAt >= 0 && !hidStale) || keyboardConnected ? 2 : 0)};
+    }
+}

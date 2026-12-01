@@ -1,0 +1,872 @@
+package net.majdata.majdataplay.androidcontroller;
+
+import android.hardware.usb.UsbConstants;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbDeviceConnection;
+import android.hardware.usb.UsbEndpoint;
+import android.hardware.usb.UsbInterface;
+import android.hardware.usb.UsbManager;
+import android.hardware.usb.UsbRequest;
+import android.os.Build;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** USB host transports: device descriptor snapshots, CDC-ACM serial ports and HID interrupt channels. */
+final class UsbIo {
+    /** The first API level with {@code UsbRequest.queue(ByteBuffer)} and {@code requestWait(long)}. */
+    static final int TIMED_REQUEST_API = 26;
+    /** The standard GET_DESCRIPTOR request. */
+    private static final int GET_DESCRIPTOR = 6;
+    /** The HID class descriptor type. */
+    private static final int HID_DESCRIPTOR = 0x21;
+    /** The HID report descriptor type. */
+    private static final int REPORT_DESCRIPTOR = 0x22;
+
+    private UsbIo() {
+    }
+
+    /** Receives bytes from a reader thread. */
+    interface Bytes {
+        /**
+         * Accepts received bytes.
+         *
+         * @param data The buffer; only the first {@code length} bytes are valid.
+         * @param length The number of received bytes.
+         */
+        void accept(byte[] data, int length);
+    }
+
+    /** Receives a reader failure. */
+    interface Failure {
+        /**
+         * Accepts a failure.
+         *
+         * @param message A diagnostic message for the log.
+         */
+        void accept(String message);
+    }
+
+    /** One interface of an attached device. */
+    static final class Port {
+        /** The device. */
+        final UsbDevice device;
+        /** The interface number. */
+        final int controlId;
+        /** Whether the interface is HID. */
+        final boolean hid;
+        /** A diagnostic name. */
+        final String name;
+
+        /**
+         * Creates a port from an interface number.
+         *
+         * @param device The device.
+         * @param controlId The interface number.
+         * @param hid Whether the interface is HID.
+         * @param name A diagnostic name.
+         */
+        Port(UsbDevice device, int controlId, boolean hid, String name) {
+            this.device = device;
+            this.controlId = controlId;
+            this.hid = hid;
+            this.name = name;
+        }
+
+        /**
+         * Creates a port from an interface.
+         *
+         * @param device The device.
+         * @param descriptor The interface.
+         * @param name A diagnostic name.
+         */
+        Port(UsbDevice device, UsbInterface descriptor, String name) {
+            this(device, descriptor.getId(), descriptor.getInterfaceClass() == InterfaceDescriptor.CLASS_HID, name);
+        }
+    }
+
+    /**
+     * Snapshots one attached device without opening it, for prefiltering. Interface names come from Android's cached
+     * descriptors; device strings and HID report layouts are absent.
+     *
+     * @param device The device.
+     * @return The snapshot, marked as not permitted.
+     */
+    static UsbDeviceDescriptor shallow(UsbDevice device) {
+        List<InterfaceDescriptor> interfaces = new ArrayList<>();
+        for (int n = 0; n < device.getInterfaceCount(); n++) {
+            UsbInterface descriptor = device.getInterface(n);
+            List<EndpointDescriptor> endpoints = new ArrayList<>();
+            for (int e = 0; e < descriptor.getEndpointCount(); e++) {
+                UsbEndpoint endpoint = descriptor.getEndpoint(e);
+                endpoints.add(new EndpointDescriptor(endpoint.getAddress(), endpoint.getType(),
+                        endpoint.getDirection() == UsbConstants.USB_DIR_IN, endpoint.getMaxPacketSize()));
+            }
+            interfaces.add(new InterfaceDescriptor(descriptor.getId(), descriptor.getAlternateSetting(),
+                    descriptor.getInterfaceClass(), descriptor.getInterfaceSubclass(), descriptor.getName(), -1, null,
+                    endpoints));
+        }
+        return new UsbDeviceDescriptor(device.getDeviceName(), device.getVendorId(), device.getProductId(), null, null,
+                false, interfaces);
+    }
+
+    /**
+     * Snapshots one attached device. Strings and HID report descriptors are read only with the USB permission; the
+     * device is opened briefly for that and closed again.
+     *
+     * @param manager Android's USB manager.
+     * @param device The device.
+     * @return The snapshot.
+     */
+    static UsbDeviceDescriptor describe(UsbManager manager, UsbDevice device) {
+        boolean permitted = manager.hasPermission(device);
+        UsbDeviceConnection connection = permitted ? manager.openDevice(device) : null;
+        try {
+            Map<Integer, String> names = new HashMap<>();
+            Map<Integer, Integer> unions = new HashMap<>();
+            Map<Integer, Integer> reportLengths = new HashMap<>();
+            if (connection != null) {
+                parseRawDescriptors(connection, names, unions, reportLengths);
+            }
+            List<InterfaceDescriptor> interfaces = new ArrayList<>();
+            for (int n = 0; n < device.getInterfaceCount(); n++) {
+                UsbInterface descriptor = device.getInterface(n);
+                String name = names.get(descriptor.getId());
+                if (name == null || name.isEmpty()) {
+                    name = descriptor.getName();
+                }
+                HidReportInfo reports = null;
+                if (connection != null && descriptor.getInterfaceClass() == InterfaceDescriptor.CLASS_HID
+                        && descriptor.getAlternateSetting() == 0) {
+                    reports = readReports(connection, descriptor.getId(), reportLengths.get(descriptor.getId()));
+                }
+                List<EndpointDescriptor> endpoints = new ArrayList<>();
+                for (int e = 0; e < descriptor.getEndpointCount(); e++) {
+                    UsbEndpoint endpoint = descriptor.getEndpoint(e);
+                    endpoints.add(new EndpointDescriptor(endpoint.getAddress(), endpoint.getType(),
+                            endpoint.getDirection() == UsbConstants.USB_DIR_IN, endpoint.getMaxPacketSize()));
+                }
+                Integer union = unions.get(descriptor.getId());
+                interfaces.add(new InterfaceDescriptor(descriptor.getId(), descriptor.getAlternateSetting(),
+                        descriptor.getInterfaceClass(), descriptor.getInterfaceSubclass(), name,
+                        union == null ? -1 : union, reports, endpoints));
+            }
+            return new UsbDeviceDescriptor(device.getDeviceName(), device.getVendorId(), device.getProductId(),
+                    permitted ? safe(device::getManufacturerName) : null, permitted ? safe(device::getProductName) : null,
+                    permitted, interfaces);
+        }
+        finally {
+            if (connection != null) {
+                connection.close();
+            }
+        }
+    }
+
+    /** Reads an optional device string. */
+    private interface StringSource {
+        /**
+         * Reads the string.
+         *
+         * @return The string, or null.
+         */
+        String get();
+    }
+
+    /**
+     * Reads a device string that newer Android versions protect.
+     *
+     * @param source The string accessor.
+     * @return The string, or null when unavailable.
+     */
+    private static String safe(StringSource source) {
+        try {
+            return source.get();
+        }
+        catch (SecurityException denied) {
+            return null;
+        }
+    }
+
+    /**
+     * Walks the raw configuration descriptors for interface strings, CDC union functional descriptors and HID report
+     * descriptor lengths.
+     *
+     * @param connection The open device.
+     * @param names Receives interface strings by interface number.
+     * @param unions Receives the CDC data interface by control interface number.
+     * @param reportLengths Receives the HID report descriptor length by interface number.
+     */
+    private static void parseRawDescriptors(UsbDeviceConnection connection, Map<Integer, String> names,
+                                            Map<Integer, Integer> unions, Map<Integer, Integer> reportLengths) {
+        byte[] raw = connection.getRawDescriptors();
+        if (raw == null) {
+            return;
+        }
+        byte[] languages = new byte[255];
+        int count = connection.controlTransfer(0x80, GET_DESCRIPTOR, 0x300, 0, languages, languages.length, 300);
+        int language = count >= 4 ? Protocol.u16(languages, 2) : 0x0409;
+        int current = -1;
+        for (int position = 0; position + 2 <= raw.length; ) {
+            int length = Protocol.u(raw[position]);
+            int type = Protocol.u(raw[position + 1]);
+            if (length < 2 || position + length > raw.length) {
+                break;
+            }
+            if (type == 4 && length >= 9) {
+                current = Protocol.u(raw[position + 2]);
+                int index = Protocol.u(raw[position + 8]);
+                String name = readString(connection, index, language);
+                if (name != null && !names.containsKey(current)) {
+                    names.put(current, name);
+                }
+            }
+            else if (type == 0x24 && length >= 5 && Protocol.u(raw[position + 2]) == 6
+                    && Protocol.u(raw[position + 3]) == current) {
+                unions.put(current, Protocol.u(raw[position + 4]));
+            }
+            else if (type == HID_DESCRIPTOR && length >= 9 && Protocol.u(raw[position + 6]) == REPORT_DESCRIPTOR) {
+                reportLengths.put(current, Protocol.u16(raw, position + 7));
+            }
+            position += length;
+        }
+    }
+
+    /**
+     * Reads a UTF-16LE string descriptor.
+     *
+     * @param connection The open device.
+     * @param index The string index; zero means none.
+     * @param language The language ID.
+     * @return The string, or null.
+     */
+    private static String readString(UsbDeviceConnection connection, int index, int language) {
+        if (index <= 0) {
+            return null;
+        }
+        byte[] buffer = new byte[255];
+        int count = connection.controlTransfer(0x80, GET_DESCRIPTOR, 0x300 | index, language, buffer, buffer.length, 300);
+        if (count < 2) {
+            return null;
+        }
+        int end = Math.min(count, Protocol.u(buffer[0]));
+        if (end < 2) {
+            return null;
+        }
+        return new String(buffer, 2, (end - 2) & ~1, StandardCharsets.UTF_16LE);
+    }
+
+    /**
+     * Reads and parses an interface's HID report descriptor.
+     *
+     * @param connection The open device.
+     * @param interfaceId The interface number.
+     * @param length The descriptor length from the HID class descriptor, or null.
+     * @return The report layout, or null when unavailable.
+     */
+    private static HidReportInfo readReports(UsbDeviceConnection connection, int interfaceId, Integer length) {
+        int size = length == null || length <= 0 ? 1024 : Math.min(length, 4096);
+        byte[] buffer = new byte[size];
+        int count = connection.controlTransfer(0x81, GET_DESCRIPTOR, REPORT_DESCRIPTOR << 8, interfaceId, buffer,
+                buffer.length, 500);
+        if (count <= 0) {
+            return null;
+        }
+        return HidReportInfo.parse(Arrays.copyOf(buffer, count));
+    }
+
+    /**
+     * Finds an interface with alternate setting zero.
+     *
+     * @param device The device.
+     * @param id The interface number.
+     * @return The interface.
+     * @throws IOException The interface does not exist.
+     */
+    private static UsbInterface byId(UsbDevice device, int id) throws IOException {
+        for (int n = 0; n < device.getInterfaceCount(); n++) {
+            UsbInterface candidate = device.getInterface(n);
+            if (candidate.getId() == id && candidate.getAlternateSetting() == 0) {
+                return candidate;
+            }
+        }
+        throw new IOException("USB interface " + id + " not found");
+    }
+
+    /** A CDC-ACM serial port with its own device handle. */
+    static final class Cdc implements AutoCloseable {
+        /** The device handle. */
+        private final UsbDeviceConnection conn;
+        /** The control and data interfaces. */
+        private UsbInterface control, data;
+        /** The bulk endpoints. */
+        private UsbEndpoint in, out;
+        /** Whether the port is open. */
+        private volatile boolean open = true;
+        /** The reader thread. */
+        private Thread reader;
+
+        /**
+         * Opens a CDC-ACM port at 8N1 with DTR and RTS set.
+         *
+         * @param manager Android's USB manager.
+         * @param port The control interface.
+         * @param baud The baud rate.
+         * @throws IOException The port could not be opened; nothing stays open.
+         */
+        Cdc(UsbManager manager, Port port, int baud) throws IOException {
+            if (port.hid) {
+                throw new IOException("Not a serial interface");
+            }
+            if (!manager.hasPermission(port.device)) {
+                throw new IOException("USB permission missing");
+            }
+            conn = manager.openDevice(port.device);
+            if (conn == null) {
+                throw new IOException("USB device could not be opened");
+            }
+            try {
+                control = byId(port.device, port.controlId);
+                int dataId = -1;
+                byte[] raw = conn.getRawDescriptors();
+                int current = -1;
+                if (raw != null) {
+                    for (int p = 0; p + 2 <= raw.length; ) {
+                        int len = Protocol.u(raw[p]);
+                        int type = Protocol.u(raw[p + 1]);
+                        if (len < 2 || p + len > raw.length) {
+                            break;
+                        }
+                        if (type == 4 && len >= 9) {
+                            current = Protocol.u(raw[p + 2]);
+                        }
+                        if (type == 0x24 && len >= 5 && Protocol.u(raw[p + 2]) == 6 && current == control.getId()
+                                && Protocol.u(raw[p + 3]) == control.getId()) {
+                            dataId = Protocol.u(raw[p + 4]);
+                        }
+                        p += len;
+                    }
+                }
+                if (dataId < 0) {
+                    dataId = control.getId() + 1;
+                }
+                data = byId(port.device, dataId);
+                if (data.getInterfaceClass() != InterfaceDescriptor.CLASS_CDC_DATA) {
+                    throw new IOException("Not a CDC data interface");
+                }
+                if (!conn.claimInterface(control, true) || !conn.claimInterface(data, true)) {
+                    throw new IOException("CDC interface busy");
+                }
+                for (int n = 0; n < data.getEndpointCount(); n++) {
+                    UsbEndpoint endpoint = data.getEndpoint(n);
+                    if (endpoint.getType() != UsbConstants.USB_ENDPOINT_XFER_BULK) {
+                        continue;
+                    }
+                    if (endpoint.getDirection() == UsbConstants.USB_DIR_IN) {
+                        in = endpoint;
+                    }
+                    else {
+                        out = endpoint;
+                    }
+                }
+                if (in == null || out == null) {
+                    throw new IOException("CDC bulk endpoints missing");
+                }
+                byte[] coding = {(byte) baud, (byte) (baud >> 8), (byte) (baud >> 16), (byte) (baud >> 24), 0, 0, 8};
+                if (conn.controlTransfer(0x21, 0x20, 0, control.getId(), coding, coding.length, 1000) != 7) {
+                    throw new IOException("CDC line coding failed");
+                }
+                if (conn.controlTransfer(0x21, 0x22, 3, control.getId(), null, 0, 1000) < 0) {
+                    throw new IOException("CDC DTR/RTS failed");
+                }
+            }
+            catch (Exception error) {
+                close();
+                throw error instanceof IOException ? (IOException) error : new IOException(error);
+            }
+        }
+
+        /**
+         * Starts the reader thread.
+         *
+         * @param callback Receives incoming bytes.
+         * @param failure Receives a reader failure while the port is open.
+         */
+        void start(Bytes callback, Failure failure) {
+            reader = new Thread(() -> {
+                byte[] buffer = new byte[1024];
+                try {
+                    while (open) {
+                        int count = conn.bulkTransfer(in, buffer, buffer.length, 200);
+                        if (count > 0) {
+                            callback.accept(buffer, count);
+                        }
+                    }
+                }
+                catch (Exception error) {
+                    if (open) {
+                        failure.accept(error.toString());
+                    }
+                }
+            }, "AndroidController-CDC-" + control.getId());
+            reader.start();
+        }
+
+        /**
+         * Writes bytes in packets of at most 32 bytes.
+         *
+         * @param bytes The bytes.
+         * @throws IOException The port is closed or a transfer failed.
+         */
+        synchronized void write(byte[] bytes) throws IOException {
+            if (!open) {
+                throw new IOException("CDC port is closed");
+            }
+            for (int offset = 0; offset < bytes.length; ) {
+                int count = Math.min(32, bytes.length - offset);
+                int sent = conn.bulkTransfer(out, bytes, offset, count, 1000);
+                if (sent <= 0) {
+                    throw new IOException("CDC write failed at " + offset + "/" + bytes.length);
+                }
+                offset += sent;
+            }
+        }
+
+        @Override
+        public void close() {
+            open = false;
+            try {
+                if (control != null) {
+                    conn.controlTransfer(0x21, 0x22, 0, control.getId(), null, 0, 100);
+                }
+            }
+            catch (Exception ignored) {
+                // The device may already be gone.
+            }
+            try {
+                if (data != null) {
+                    conn.releaseInterface(data);
+                }
+                if (control != null) {
+                    conn.releaseInterface(control);
+                }
+            }
+            catch (Exception ignored) {
+                // The device may already be gone.
+            }
+            conn.close();
+            if (reader != null && Thread.currentThread() != reader) {
+                try {
+                    reader.join(500);
+                }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+    }
+
+    /**
+     * A HID interface with an interrupt IN reader and output through interrupt OUT or SET_REPORT. One reader thread
+     * drains every completion of this handle, so an output completion never steals an input report. On API 26 and
+     * later the reader waits with a timeout; on API 25 it uses the untimed request API and is unblocked by
+     * cancellation and closing the handle.
+     */
+    static final class Hid implements AutoCloseable {
+        /** The device handle. */
+        private final UsbDeviceConnection conn;
+        /** The claimed interface. */
+        private UsbInterface intf;
+        /** The input request. */
+        private final UsbRequest request = new UsbRequest();
+        /** The interrupt output request. */
+        private final UsbRequest outputRequest = new UsbRequest();
+        /** Whether output uses the interrupt OUT endpoint. */
+        private boolean interruptOutput;
+        /** Serializes request submission against closing. */
+        private final Object submissionLock = new Object();
+        /** Whether the handle is open. */
+        private volatile boolean open = true;
+        /** The reader thread. */
+        private Thread reader;
+        /** Whether {@link #close()} ran. */
+        private final AtomicBoolean closed = new AtomicBoolean();
+        /** Whether output is disabled on this handle after a failure. */
+        private volatile boolean outputFailed;
+        /** The output in flight, or null. */
+        private volatile Output pendingOutput;
+        /** Whether received reports get a leading zero report-ID slot. */
+        private final boolean prependReportId;
+
+        /** One interrupt output transfer. */
+        private static final class Output {
+            /** The transfer buffer. */
+            final ByteBuffer buffer;
+            /** The wire length. */
+            final int length;
+            /** Completes with the number of transferred bytes. */
+            final CompletableFuture<Integer> completion = new CompletableFuture<>();
+
+            /**
+             * Creates an output transfer.
+             *
+             * @param report The wire bytes.
+             */
+            Output(byte[] report) {
+                length = report.length;
+                buffer = ByteBuffer.allocateDirect(Math.max(1, report.length));
+                buffer.put(report).flip();
+            }
+        }
+
+        /**
+         * Opens a HID interface and starts its reader. Reports are delivered as received.
+         *
+         * @param manager Android's USB manager.
+         * @param port The HID interface.
+         * @param listener Receives input reports on the reader thread.
+         * @param failure Receives a reader failure while the handle is open.
+         * @throws IOException The interface could not be opened; nothing stays open.
+         */
+        Hid(UsbManager manager, Port port, Bytes listener, Failure failure) throws IOException {
+            this(manager, port, false, listener, failure);
+        }
+
+        /**
+         * Opens a HID interface and starts its reader.
+         *
+         * @param manager Android's USB manager.
+         * @param port The HID interface.
+         * @param prependReportId Whether the device sends unnumbered reports, which get a leading zero report-ID
+         *                        slot as HidSharp delivers them.
+         * @param listener Receives input reports on the reader thread.
+         * @param failure Receives a reader failure while the handle is open.
+         * @throws IOException The interface could not be opened; nothing stays open.
+         */
+        Hid(UsbManager manager, Port port, boolean prependReportId, Bytes listener, Failure failure) throws IOException {
+            this.prependReportId = prependReportId;
+            if (!manager.hasPermission(port.device)) {
+                throw new IOException("USB permission missing");
+            }
+            conn = manager.openDevice(port.device);
+            if (conn == null) {
+                throw new IOException("USB device could not be opened");
+            }
+            try {
+                intf = byId(port.device, port.controlId);
+                if (!port.hid || !conn.claimInterface(intf, true)) {
+                    throw new IOException("HID interface busy");
+                }
+                UsbEndpoint inEndpoint = null;
+                UsbEndpoint outEndpoint = null;
+                for (int n = 0; n < intf.getEndpointCount(); n++) {
+                    UsbEndpoint endpoint = intf.getEndpoint(n);
+                    if (endpoint.getType() != EndpointDescriptor.TYPE_INTERRUPT) {
+                        continue;
+                    }
+                    if (endpoint.getDirection() == UsbConstants.USB_DIR_IN) {
+                        inEndpoint = endpoint;
+                    }
+                    else {
+                        outEndpoint = endpoint;
+                    }
+                }
+                if (inEndpoint == null || !request.initialize(conn, inEndpoint)) {
+                    throw new IOException("HID interrupt IN endpoint missing");
+                }
+                // A missing OUT endpoint uses the standard HID SET_REPORT path. Failure to initialize an existing
+                // endpoint does not guess another transport.
+                if (outEndpoint != null) {
+                    interruptOutput = outputRequest.initialize(conn, outEndpoint);
+                    outputFailed = !interruptOutput;
+                }
+                final int capacity = Math.max(64, inEndpoint.getMaxPacketSize());
+                reader = new Thread(() -> read(capacity, listener, failure), "AndroidController-HID");
+                reader.start();
+            }
+            catch (Exception error) {
+                close();
+                throw error instanceof IOException ? (IOException) error : new IOException(error);
+            }
+        }
+
+        /**
+         * Returns whether the timed request API is available.
+         *
+         * @return True on API 26 and later.
+         */
+        static boolean timedRequests() {
+            return Build.VERSION.SDK_INT >= TIMED_REQUEST_API;
+        }
+
+        /**
+         * The reader loop. Reader thread.
+         *
+         * @param capacity The input buffer size.
+         * @param listener Receives input reports.
+         * @param failure Receives a failure while open.
+         */
+        private void read(int capacity, Bytes listener, Failure failure) {
+            boolean timed = timedRequests();
+            ByteBuffer buffer = ByteBuffer.allocateDirect(capacity);
+            boolean queued = false;
+            try {
+                while (open) {
+                    if (!queued) {
+                        synchronized (submissionLock) {
+                            if (!open) {
+                                break;
+                            }
+                            buffer.clear();
+                            boolean accepted = timed ? request.queue(buffer) : queueUntimed(request, buffer, capacity);
+                            if (!accepted) {
+                                throw new IOException("HID input queue failed");
+                            }
+                            queued = true;
+                        }
+                    }
+                    UsbRequest done;
+                    if (timed) {
+                        try {
+                            done = conn.requestWait(1000);
+                        }
+                        catch (TimeoutException timeout) {
+                            continue;
+                        }
+                    }
+                    else {
+                        done = waitUntimed(conn);
+                    }
+                    if (!open) {
+                        break;
+                    }
+                    if (done == null) {
+                        throw new IOException("HID connection closed");
+                    }
+                    if (done == outputRequest) {
+                        Output output = pendingOutput;
+                        if (output != null) {
+                            // API 25 does not report the transferred length; a completed request sent the report.
+                            output.completion.complete(timed ? output.buffer.position() : output.length);
+                        }
+                        continue;
+                    }
+                    if (done != request) {
+                        throw new IOException("HID connection ended");
+                    }
+                    queued = false;
+                    int count = timed ? buffer.position() : capacity;
+                    if (count <= 0) {
+                        continue;
+                    }
+                    int offset = prependReportId ? 1 : 0;
+                    byte[] bytes = new byte[count + offset];
+                    buffer.position(0);
+                    buffer.get(bytes, offset, count);
+                    listener.accept(bytes, bytes.length);
+                }
+            }
+            catch (Exception error) {
+                outputFailed = true;
+                Output output = pendingOutput;
+                if (output != null) {
+                    output.completion.completeExceptionally(error);
+                }
+                if (open) {
+                    failure.accept(error.toString());
+                }
+            }
+        }
+
+        /**
+         * Queues a request with the API 25 call. The buffer position is not updated by Android.
+         *
+         * @param target The request.
+         * @param buffer The buffer.
+         * @param length The transfer length.
+         * @return True when queued.
+         */
+        @SuppressWarnings("deprecation")
+        private static boolean queueUntimed(UsbRequest target, ByteBuffer buffer, int length) {
+            return target.queue(buffer, length);
+        }
+
+        /**
+         * Waits for a completion with the API 25 call, which blocks until a completion or until the handle closes.
+         *
+         * @param connection The device handle.
+         * @return The completed request, or null after the handle closed.
+         */
+        private static UsbRequest waitUntimed(UsbDeviceConnection connection) {
+            return connection.requestWait();
+        }
+
+        /**
+         * Writes the IO4 ceiling light report. Blocking and bounded: call from a worker, never the UI or input thread.
+         *
+         * @param rgb The color as {@code 0xRRGGBB}.
+         * @throws IOException Output is unavailable, failed or timed out; input keeps running.
+         */
+        synchronized void writeCeiling(int rgb) throws IOException {
+            write(Io4Output.ceiling(rgb), true);
+        }
+
+        /**
+         * Writes one output report. Blocking and bounded: call from a worker, never the UI or input thread. An output
+         * error disables further writes on this handle without closing input.
+         *
+         * @param report The report, starting with its report ID; zero for an unnumbered report.
+         * @param numbered Whether the device uses report IDs; an unnumbered report is sent without its ID slot.
+         * @throws IOException Output is unavailable, failed or timed out.
+         */
+        synchronized void write(byte[] report, boolean numbered) throws IOException {
+            if (Thread.currentThread() == reader) {
+                throw new IOException("HID output cannot run on its input reader");
+            }
+            if (!open || closed.get()) {
+                throw new IOException("HID handle is closed");
+            }
+            if (outputFailed) {
+                throw new IOException("HID output unavailable");
+            }
+            if (report == null || report.length == 0) {
+                throw new IOException("Empty HID output report");
+            }
+            int reportId = numbered ? Protocol.u(report[0]) : 0;
+            byte[] wire = numbered ? report : Arrays.copyOfRange(report, 1, report.length);
+            if (!interruptOutput) {
+                int sent;
+                synchronized (submissionLock) {
+                    if (!open || closed.get()) {
+                        throw new IOException("HID handle is closed");
+                    }
+                    try {
+                        sent = conn.controlTransfer(0x21, 0x09, 0x0200 | reportId, intf.getId(), wire, wire.length, 300);
+                    }
+                    catch (RuntimeException error) {
+                        outputFailed = true;
+                        throw new IOException("HID SET_REPORT failed", error);
+                    }
+                }
+                if (sent != wire.length) {
+                    outputFailed = true;
+                    throw new IOException("HID SET_REPORT incomplete");
+                }
+                if (!open) {
+                    throw new IOException("HID output canceled");
+                }
+                return;
+            }
+            Output output = new Output(wire);
+            try {
+                synchronized (submissionLock) {
+                    if (!open || closed.get()) {
+                        throw new IOException("HID handle is closed");
+                    }
+                    pendingOutput = output;
+                    boolean accepted = timedRequests()
+                            ? outputRequest.queue(output.buffer)
+                            : queueUntimed(outputRequest, output.buffer, output.length);
+                    if (!accepted) {
+                        throw new IOException("HID output queue failed");
+                    }
+                }
+                if (output.completion.get(500, TimeUnit.MILLISECONDS) != wire.length) {
+                    throw new IOException("HID output report incomplete");
+                }
+                if (!open) {
+                    throw new IOException("HID output canceled");
+                }
+                pendingOutput = null;
+            }
+            catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                disableOutput();
+                throw new IOException("HID output interrupted", interrupted);
+            }
+            catch (ExecutionException | TimeoutException error) {
+                disableOutput();
+                throw new IOException("HID output did not complete", error);
+            }
+            catch (IOException | RuntimeException error) {
+                disableOutput();
+                throw error instanceof IOException ? (IOException) error : new IOException(error);
+            }
+        }
+
+        /** Disables output after a failure without reusing the canceled request. */
+        private void disableOutput() {
+            outputFailed = true;
+            // Never reuse a canceled request: a late completion can still reach requestWait. Its buffer stays
+            // strongly referenced until this handle is closed.
+            try {
+                outputRequest.cancel();
+            }
+            catch (Exception ignored) {
+                // Already completed or closed.
+            }
+        }
+
+        @Override
+        public void close() {
+            if (!closed.compareAndSet(false, true)) {
+                return;
+            }
+            synchronized (submissionLock) {
+                open = false;
+                Output output = pendingOutput;
+                if (output != null) {
+                    output.completion.completeExceptionally(new IOException("HID handle closed"));
+                }
+                try {
+                    outputRequest.cancel();
+                }
+                catch (Exception ignored) {
+                    // Not queued.
+                }
+            }
+            try {
+                request.cancel();
+            }
+            catch (Exception ignored) {
+                // Not queued.
+            }
+            // A control transfer may already be running. Do not close its descriptor underneath it.
+            synchronized (this) {
+                conn.close();
+            }
+            // Never joined on the UI thread: closing unblocks the API 25 untimed wait.
+            if (reader != null && Thread.currentThread() != reader) {
+                try {
+                    reader.join(500);
+                }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            try {
+                request.close();
+            }
+            catch (Exception ignored) {
+                // Already closed.
+            }
+            try {
+                outputRequest.close();
+            }
+            catch (Exception ignored) {
+                // Already closed.
+            }
+            pendingOutput = null;
+        }
+    }
+}

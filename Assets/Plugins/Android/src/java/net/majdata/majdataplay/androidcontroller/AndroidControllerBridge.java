@@ -1,0 +1,357 @@
+package net.majdata.majdataplay.androidcontroller;
+
+import android.app.Activity;
+import android.graphics.Point;
+import android.os.Handler;
+import android.os.Looper;
+
+import net.majdata.majdataplay.MajdataPlayActivity;
+
+/**
+ * The static façade Unity calls through the generated Java wrappers. Every method is safe to call while the feature
+ * is off: it then returns a neutral value and acquires no USB, display or dashboard resource. Settings, dashboard text
+ * and layout are kept for the process so that a recreated Activity's session replays them.
+ */
+public final class AndroidControllerBridge {
+    /** The number of values returned by {@link #pollInput()}. */
+    public static final int INPUT_FRAME_LENGTH = 5;
+    /** The artwork slot of the song cover. */
+    public static final int ARTWORK_COVER = 0;
+    /** The artwork slot of the density graph. */
+    public static final int ARTWORK_GRAPH = 1;
+    /** External output may bind on this device. */
+    public static final int DISPLAY_AVAILABLE = 0;
+    /** External output is unavailable with Vulkan on this device. */
+    public static final int DISPLAY_VULKAN_UNAVAILABLE = 1;
+    /** External output is unavailable with the active graphics backend. */
+    public static final int DISPLAY_BACKEND_UNAVAILABLE = 2;
+
+    /** The UI thread handler. */
+    private static final Handler main = new Handler(Looper.getMainLooper());
+    /** Whether Unity enabled the feature in this process. */
+    private static volatile boolean enabled;
+    /** Whether external display output is enabled. */
+    private static volatile boolean externalOutput;
+    /** The external display rotation in degrees: 90 or 270. */
+    private static volatile int externalRotation = 90;
+    /** The game frame rate applied to the external window while it owns the output. */
+    private static volatile int externalFrameRate = 60;
+    /** The renderer availability of external output, one of the {@code DISPLAY_*} constants. */
+    private static volatile int displayAvailability = DISPLAY_AVAILABLE;
+    /** The latest dashboard text catalog. */
+    private static volatile DashboardTextCatalog text = DashboardTextCatalog.EMPTY;
+    /** The latest saved dashboard layout document, or null. */
+    private static volatile String dashboardLayout;
+    /** Whether a Unity text field has focus. */
+    private static volatile boolean textInputFocused;
+
+    private AndroidControllerBridge() {
+    }
+
+    /**
+     * Switches the Android USB controller feature on or off. On starts the session of the current Activity, registers
+     * the USB receiver and enables the USB attach shortcut; off stops everything and restores the stock Activity.
+     *
+     * @param value Whether the feature is enabled.
+     */
+    public static void setEnabled(boolean value) {
+        enabled = value;
+        main.post(() -> {
+            AndroidControllerActivityDelegate.apply(enabled);
+            Activity activity = MajdataPlayActivity.getCurrentActivity();
+            if (activity != null) {
+                UsbAttachAlias.apply(activity, enabled);
+            }
+        });
+    }
+
+    /**
+     * Returns whether the feature is enabled.
+     *
+     * @return True after {@link #setEnabled(boolean)} switched it on.
+     */
+    public static boolean isEnabled() {
+        return enabled;
+    }
+
+    /**
+     * Configures external display output.
+     *
+     * @param output Whether the game may render to an attached external display.
+     * @param rotationDegrees The external rotation: 90 or 270; other values select 90.
+     * @param frameRate The game frame rate requested for the external window.
+     * @param availability The renderer availability, one of the {@code DISPLAY_*} constants.
+     */
+    public static void setExternalDisplay(boolean output, int rotationDegrees, int frameRate, int availability) {
+        externalOutput = output;
+        externalRotation = rotationDegrees == 270 ? 270 : 90;
+        externalFrameRate = frameRate;
+        displayAvailability = availability;
+        main.post(() -> {
+            AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+            if (session != null) {
+                configureDisplay(session);
+            }
+        });
+    }
+
+    /**
+     * Reads and consumes one controller input frame.
+     *
+     * @return {@link #INPUT_FRAME_LENGTH} values: held-or-pulsed buttons, held-or-pulsed physical touch, button rising
+     *         edges, touch rising edges, and status flags; all zero while the feature is off.
+     */
+    public static long[] pollInput() {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        if (session == null) {
+            return new long[INPUT_FRAME_LENGTH];
+        }
+        return session.usb.poll();
+    }
+
+    /**
+     * Reads and consumes the raw HID input reports received since the previous call, for profiles whose protocol is
+     * decoded in Unity.
+     *
+     * @return A batch: byte 0 holds flags (bit 0 set when reports were dropped and input must resynchronize), followed
+     *         by records of one length byte and that many report bytes, each starting with its report ID (zero for an
+     *         unnumbered report); an empty array without reports.
+     */
+    public static byte[] pollHidReports() {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        if (session == null) {
+            return new byte[0];
+        }
+        return session.usb.pollHidReports();
+    }
+
+    /**
+     * Sends one encoded HID output report to the bound controller, for profiles whose protocol is encoded in Unity.
+     *
+     * @param report The full output report, starting with its report ID (zero for an unnumbered report).
+     * @return True when the report was queued for the bound controller.
+     */
+    public static boolean submitHidOutput(byte[] report) {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        return session != null && session.usb.submitHidOutput(report);
+    }
+
+    /**
+     * Submits one lighting frame for profiles whose lighting protocol runs in Java.
+     *
+     * @param rgb The packed {@code 0xRRGGBB} colors: eight ring LEDs followed by the cabinet light.
+     */
+    public static void submitLights(int[] rgb) {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        if (session != null) {
+            session.usb.lights(rgb);
+        }
+    }
+
+    /**
+     * Returns the controller status code.
+     *
+     * @return The status of the bound or awaited controller; 0 while the feature is off.
+     */
+    public static int controllerStatus() {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        return session == null ? ControllerStatus.WAITING_FOR_CONTROLLER : session.usb.status();
+    }
+
+    /**
+     * Returns the identifier of the bound controller profile.
+     *
+     * @return The profile identifier, such as {@code oniimai} or {@code maimoller}, or an empty string.
+     */
+    public static String controllerProfile() {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        return session == null ? "" : session.usb.profileId();
+    }
+
+    /**
+     * Tells the session whether a Unity text field has focus, so controller keyboard keys keep reaching it.
+     *
+     * @param focused Whether a text field has focus.
+     */
+    public static void setTextInputFocused(boolean focused) {
+        textInputFocused = focused;
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        if (session != null) {
+            session.usb.textInputFocused(focused);
+        }
+    }
+
+    /**
+     * Returns the phone's real display size, oriented like the Activity window, so that Unity never mistakes a stale
+     * external buffer for the phone's size.
+     *
+     * @return The width and height in pixels, or zeros while the feature is off.
+     */
+    public static int[] phoneDisplaySize() {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        if (session == null) {
+            return new int[2];
+        }
+        Point size = new Point();
+        session.activity.getWindowManager().getDefaultDisplay().getRealSize(size);
+        return new int[]{size.x, size.y};
+    }
+
+    /**
+     * Returns the external display session that owns Unity's output.
+     *
+     * @return The session, or zero while the phone owns the output.
+     */
+    public static long displaySession() {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        return session == null ? 0 : session.display.renderSession();
+    }
+
+    /**
+     * Returns the epoch of the last surface change the current session queued to Unity. A changed epoch tells Unity
+     * that the output moved, even when a whole external session started and ended between two of its polls.
+     *
+     * @return The route epoch, or zero before the first change.
+     */
+    public static long displayEpoch() {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        return session == null ? SurfaceRetirement.NONE : session.display.routeEpoch();
+    }
+
+    /**
+     * Reports the settled external render size; Java validates the session again on its UI thread.
+     *
+     * @param displaySession The external display session the size belongs to.
+     * @param width The render width in pixels.
+     * @param height The render height in pixels.
+     */
+    public static void reportRenderSize(long displaySession, int width, int height) {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        if (session != null) {
+            session.display.renderSize(displaySession, width, height);
+        }
+    }
+
+    /**
+     * Returns the external display status code.
+     *
+     * @return One of the display codes of the controller status list, or 0 while the feature is off.
+     */
+    public static int displayStatus() {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        return session == null ? ControllerStatus.WAITING_FOR_CONTROLLER : session.display.status();
+    }
+
+    /**
+     * Shows the latest game statistics on the dashboard.
+     *
+     * @param statsJson The statistics document.
+     */
+    public static void setStats(String statsJson) {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        if (session != null) {
+            session.display.stats(statsJson);
+        }
+    }
+
+    /**
+     * Shows one dashboard artwork slot.
+     *
+     * @param kind The slot: {@link #ARTWORK_COVER} or {@link #ARTWORK_GRAPH}.
+     * @param png The encoded PNG, or an empty array to clear the slot.
+     * @return True when a live session took the artwork; false without one, so Unity keeps it for a retry.
+     */
+    public static boolean setArtwork(int kind, byte[] png) {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        if (session == null) {
+            return false;
+        }
+        session.display.artwork(kind, png);
+        return true;
+    }
+
+    /**
+     * Replaces the localized dashboard and status text. Java shows no hardcoded user-visible text.
+     *
+     * @param languageTag The BCP 47 language tag used for number and date formatting.
+     * @param catalogJson A JSON object mapping localization keys to resolved strings.
+     */
+    public static void setDashboardText(String languageTag, String catalogJson) {
+        text = DashboardTextCatalog.parse(languageTag, catalogJson);
+        main.post(() -> {
+            AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+            if (session != null) {
+                session.display.text(text);
+            }
+        });
+    }
+
+    /**
+     * Loads the saved dashboard layout document that Unity persists.
+     *
+     * @param layoutJson The versioned layout and draft document, or null for the default layout.
+     */
+    public static void setDashboardLayout(String layoutJson) {
+        dashboardLayout = layoutJson;
+        main.post(() -> {
+            AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+            if (session != null) {
+                session.display.layout(dashboardLayout);
+            }
+        });
+    }
+
+    /**
+     * Takes the dashboard layout document changed by the user since the previous call, for Unity to persist.
+     *
+     * @return The changed versioned layout and draft document, or null when nothing changed.
+     */
+    public static String takeDashboardLayoutChange() {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        if (session == null) {
+            return null;
+        }
+        String changed = session.display.takeLayoutChange();
+        if (changed != null) {
+            dashboardLayout = changed;
+        }
+        return changed;
+    }
+
+    /**
+     * Returns whether the feature is enabled, for sessions and receivers.
+     *
+     * @return The master switch.
+     */
+    static boolean enabled() {
+        return enabled;
+    }
+
+    /**
+     * Replays the process-wide settings, text and layout into a new session. UI thread.
+     *
+     * @param session The new session.
+     */
+    static void replay(AndroidControllerActivityDelegate session) {
+        session.usb.textInputFocused(textInputFocused);
+        session.display.text(text);
+        session.display.layout(dashboardLayout);
+        configureDisplay(session);
+    }
+
+    /**
+     * Applies the external display settings to a session. UI thread.
+     *
+     * @param session The session.
+     */
+    private static void configureDisplay(AndroidControllerActivityDelegate session) {
+        int blocked = 0;
+        if (displayAvailability == DISPLAY_VULKAN_UNAVAILABLE) {
+            blocked = ControllerStatus.DISPLAY_VULKAN_UNAVAILABLE;
+        }
+        else if (displayAvailability == DISPLAY_BACKEND_UNAVAILABLE) {
+            blocked = ControllerStatus.DISPLAY_BACKEND_UNAVAILABLE;
+        }
+        session.display.configure(externalOutput, externalRotation, externalFrameRate, blocked);
+    }
+}
