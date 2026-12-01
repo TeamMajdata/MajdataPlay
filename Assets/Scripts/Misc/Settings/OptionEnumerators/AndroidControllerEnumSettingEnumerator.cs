@@ -1,5 +1,5 @@
 #nullable enable
-using MajdataPlay.IO;
+using MajdataPlay.IO.AndroidController;
 using UnityEngine.Scripting;
 
 namespace MajdataPlay.Settings.OptionEnumerators
@@ -42,7 +42,7 @@ namespace MajdataPlay.Settings.OptionEnumerators
             {
                 return false;
             }
-            GameDeviceManager.ApplyAndroidUsbControllerSetting();
+            AndroidControllerRuntime.ApplySettings();
             return true;
         }
     }

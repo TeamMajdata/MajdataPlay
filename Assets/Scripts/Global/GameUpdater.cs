@@ -1,5 +1,6 @@
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.IO;
+using MajdataPlay.IO.AndroidController;
 using MajdataPlay.UnsafeKit;
 using MajdataPlay.Utils;
 using System;
@@ -76,6 +77,10 @@ namespace MajdataPlay
         {
             // Time Update
             MajTimeline.OnPreUpdate();
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // Observe external display ownership before input and layout read it; a null check while the feature is off.
+            AndroidControllerRuntime.OnPreUpdate();
+#endif
             InputManager.OnPreUpdate();
             _dummyTouchPanelRenderer.OnPreUpdate();
             try
@@ -145,6 +150,10 @@ namespace MajdataPlay
                 }
                 CabinetLed.OnLateUpdate();
                 _dummyLedRenderer.OnLateUpdate();
+#if UNITY_ANDROID && !UNITY_EDITOR
+                // Feed the phone dashboard after the game updated; a null check while the feature is off.
+                AndroidControllerRuntime.OnLateUpdate();
+#endif
             }
             catch (Exception e)
             {

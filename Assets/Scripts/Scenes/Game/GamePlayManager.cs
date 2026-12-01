@@ -178,6 +178,48 @@ namespace MajdataPlay.Scenes.Game
         private ChartSetting _chartSetting;
         private ISongDetail _songDetail;
 
+        /// <summary>
+        /// Raised on the main thread right after the final result is recorded, while the scene's textures still exist.
+        /// Nothing is built for it while no external dashboard subscribes.
+        /// </summary>
+        internal static event Action<GamePlayManager, ObjectCounter, GameResult>? ResultRecorded;
+
+        /// <summary>Gets the song details and playback position for an external dashboard.</summary>
+        internal GameDashboardSnapshot DashboardSnapshot
+        {
+            get
+            {
+                Sprite? cover = null;
+                if (_chartInfoDisplayer != null && _chartInfoDisplayer.coverImg != null && _chartInfoDisplayer.coverImg.sprite != null)
+                {
+                    cover = _chartInfoDisplayer.coverImg.sprite;
+                }
+                Texture? graph = null;
+                if (_chartVisualDisplayer != null && _chartVisualDisplayer.TryGetComponent<RawImage>(out var image) && image.texture != null)
+                {
+                    graph = image.texture;
+                }
+                return new GameDashboardSnapshot(
+                    _songDetail?.Title ?? string.Empty,
+                    ReadLabel(_chartInfoDisplayer != null ? _chartInfoDisplayer.artist : null),
+                    ReadLabel(_chartInfoDisplayer != null ? _chartInfoDisplayer.designer : null),
+                    ReadLabel(_chartInfoDisplayer != null ? _chartInfoDisplayer.level : null),
+                    _levelCircleDisplayer != null ? _levelCircleDisplayer.color : Color.magenta,
+                    cover,
+                    graph,
+                    _thisFrameSec,
+                    AudioLength);
+            }
+        }
+
+        /// <summary>Reads a label safely while the scene may be tearing down.</summary>
+        /// <param name="label">The label to read; may be null or destroyed.</param>
+        /// <returns>The label text, or an empty string.</returns>
+        private static string ReadLabel(TextMeshProUGUI? label)
+        {
+            return label != null ? label.text ?? string.Empty : string.Empty;
+        }
+
         private float _trackVolume = 1f;
 
         private GameplayScreenRotationAngleOption _screenRotationAngle = GameplayScreenRotationAngleOption.Zero;
@@ -1469,6 +1511,7 @@ namespace MajdataPlay.Scenes.Game
             print("GameResult: " + accStats.Achievement_A);
             var result = _objectCounter.GetPlayRecord(_songDetail, _listConfig.SelectedDiff);
             _gameInfo.RecordResult(result);
+            ResultRecorded?.Invoke(this, _objectCounter, result);
 
             if (!playEffect)
             {

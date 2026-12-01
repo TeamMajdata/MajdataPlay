@@ -14,6 +14,7 @@ using Cysharp.Threading.Tasks;
 using MajdataPlay.Collections;
 using MajdataPlay.i18n;
 using MajdataPlay.IO;
+using MajdataPlay.IO.AndroidController;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Rendering;
 using MajdataPlay.Scenes.Test;
@@ -252,6 +253,10 @@ namespace MajdataPlay
             IODetector.Init();
             InputManager.Init(Majdata<DummyTouchPanelRenderer>.Instance!.InstanceID2SensorIndexMappingTable);
             OutputManager.Init();
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // After the language and the input devices: the Android USB controller feature stays dormant while off.
+            AndroidControllerRuntime.Initialize();
+#endif
             Recorder.Init();
 
             IsInited = true;
@@ -374,7 +379,11 @@ namespace MajdataPlay
         {
             Application.targetFrameRate = fps;
 #if ANDROID_RUNTIME
-            AndroidRuntime.SetFrameRate(fps);
+            // While an external display owns the output, its window takes the rate and the phone request stays as it was.
+            if (!AndroidControllerRuntime.RoutesFrameRate(fps))
+            {
+                AndroidRuntime.SetFrameRate(fps);
+            }
 #endif
         }
 
