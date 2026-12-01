@@ -35,7 +35,29 @@ namespace MajdataPlay
         public string Title { get; init; } = string.Empty;
         public string Artist { get; init; } = string.Empty;
         public string Description { get; init; } = string.Empty;
-        public ReadOnlySpan<string> Designers { get => _simaiMetadata.Designers; }
+        /// <summary>Gets the designer of each chart, using the file-wide designer when a chart has none.</summary>
+        public ReadOnlySpan<string> Designers
+        {
+            get
+            {
+                var metadata = _simaiMetadata;
+                if (_resolvedDesigners is null || _resolvedDesignerHash != metadata.Hash)
+                {
+                    var source = metadata.Designers;
+                    var fallback = metadata.FinalDesigner;
+                    var resolved = new string[source.Length];
+                    for (var index = 0; index < resolved.Length; index++)
+                    {
+                        resolved[index] = string.IsNullOrEmpty(source[index]) ? fallback : source[index];
+                    }
+
+                    _resolvedDesigners = resolved;
+                    _resolvedDesignerHash = metadata.Hash;
+                }
+
+                return _resolvedDesigners;
+            }
+        }
         public ReadOnlySpan<string> Levels { get => _simaiMetadata.Levels; }
         /// <summary>Gets the normalized inote SHA-256 hashes computed during metadata scanning.</summary>
         public ReadOnlySpan<string?> LevelHashes => _levelHashes;
@@ -75,6 +97,10 @@ namespace MajdataPlay
         private readonly string _previewAudioTrackCacheKey;
         private SimaiFile? _maidata = null;
         private SimaiMetadata _simaiMetadata;
+        /// <summary>Resolves per-level designers with the file-wide designer as their fallback.</summary>
+        private string[]? _resolvedDesigners;
+        /// <summary>Identifies the metadata hash that produced <see cref="_resolvedDesigners"/>.</summary>
+        private string? _resolvedDesignerHash;
         /// <summary>Stores one normalized inote hash per level without parsing note timings during scanning.</summary>
         private readonly string?[] _levelHashes;
 
@@ -541,6 +567,7 @@ namespace MajdataPlay
                 {
                     _maidata = await SimaiParser.ParseAsync(metadata);
                     _simaiMetadata = metadata;
+                    _resolvedDesigners = null;
                     return _maidata;
                 }
             }
