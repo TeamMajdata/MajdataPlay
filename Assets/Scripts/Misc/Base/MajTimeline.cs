@@ -1,4 +1,5 @@
-﻿using MajdataPlay.Timer;
+using MajdataPlay.IO;
+using MajdataPlay.Timer;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -16,6 +17,10 @@ namespace MajdataPlay
                 return _frameCount;
             }
         }
+        /// <summary>
+        /// The <see cref="InputClock"/> timestamp of the moment the current frame sampled its time provider.
+        /// </summary>
+        public static long FrameTicks { get; private set; }
         /// <summary>
         /// The time in seconds since the start of the game.
         /// </summary>
@@ -109,6 +114,7 @@ namespace MajdataPlay
         internal static void OnPreUpdate()
         {
             _currentTimer.OnPreUpdate();
+            FrameTicks = InputClock.Now;
             var current = UnscaledTime;
             var deltaTime = current - _lastUpdateTime;
             UnscaledDeltaTime = (float)deltaTime.TotalSeconds;

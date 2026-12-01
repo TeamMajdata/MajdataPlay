@@ -1404,7 +1404,13 @@ namespace MajdataPlay.Scenes.Game
                                 _thisFrameSec = fallbackTime;
                             }
 
-                            _musicTimeMap.Update(InputClock.Now, _thisFrameSec, MajTimeline.FrameCount);
+                            // The chart time describes the moment MajTimeline sampled its provider, which is earlier
+                            // than the input snapshot of this frame. Anchor at the snapshot and advance the chart time
+                            // by the elapsed part, so both ends of the mapping describe the same instant.
+                            var anchorTicks = InputClock.Now;
+                            var anchorMusicNow = _thisFrameSec +
+                                (float)(InputClock.SecondsBetween(MajTimeline.FrameTicks, anchorTicks) * _gameClock.Rate);
+                            _musicTimeMap.Update(anchorTicks, anchorMusicNow, MajTimeline.FrameCount);
                             var audioDifference = hasHeardPosition && _gameClock.IsInitialized
                                 ? (float)(heardOutputSeconds - _thisFrameSec)
                                 : (float)_audioSample.CurrentSec - (_thisFrameSec * playbackSpeed);
