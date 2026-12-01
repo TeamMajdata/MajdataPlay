@@ -20,13 +20,12 @@ public final class AndroidControllerActivityDelegate {
     /** The log tag of the session lifecycle. */
     private static final String TAG = "AndroidController";
     /**
-     * Detached sessions whose retired external surfaces still wait. A session stopped while its Activity keeps running
-     * leaves once its player acknowledged the detach; a session of a destroyed Activity leaves after that Activity's
-     * {@code super.onDestroy()} shut its engine down. Changed on the UI thread; Unity reads their display state.
+     * The live session and the detached sessions whose retired external surfaces still wait. A session stopped while
+     * its Activity keeps running leaves once its player acknowledged the detach; a session of a destroyed Activity
+     * leaves after that Activity's {@code super.onDestroy()} shut its engine down. Changed on the UI thread; Unity
+     * reads their display state.
      */
-    private static final RetiringSessions<AndroidControllerActivityDelegate> shuttingDown = new RetiringSessions<>();
-    /** The live session, or null while the feature is off or no Activity exists. */
-    private static volatile AndroidControllerActivityDelegate current;
+    private static final ControllerSessions<AndroidControllerActivityDelegate> sessions = new ControllerSessions<>();
 
     /** The owning Activity. */
     final MajdataPlayActivity activity;
@@ -86,7 +85,7 @@ public final class AndroidControllerActivityDelegate {
      * @return The new session.
      */
     static AndroidControllerActivityDelegate attach(MajdataPlayActivity activity) {
-        AndroidControllerActivityDelegate previous = current;
+        AndroidControllerActivityDelegate previous = sessions.live();
         if (previous != null && previous.activity != activity) {
             previous.activity.setAndroidController(null);
             previous.detach();
@@ -95,7 +94,7 @@ public final class AndroidControllerActivityDelegate {
             return previous;
         }
         AndroidControllerActivityDelegate session = new AndroidControllerActivityDelegate(activity);
-        current = session;
+        sessions.publish(session);
         Log.i(TAG, "Android USB controller session started");
         return session;
     }
@@ -112,7 +111,7 @@ public final class AndroidControllerActivityDelegate {
             return;
         }
         MajdataPlayActivity activity = (MajdataPlayActivity) foreground;
-        AndroidControllerActivityDelegate session = current;
+        AndroidControllerActivityDelegate session = sessions.live();
         if (enabled) {
             if (session != null && session.activity == activity) {
                 return;
@@ -136,7 +135,7 @@ public final class AndroidControllerActivityDelegate {
      * @return The session, or null while the feature is off.
      */
     static AndroidControllerActivityDelegate current() {
-        return current;
+        return sessions.live();
     }
 
     /**
@@ -146,9 +145,7 @@ public final class AndroidControllerActivityDelegate {
      * @return The render session, or zero while the phone owns the output.
      */
     static long displaySession() {
-        AndroidControllerActivityDelegate live = current;
-        long session = live == null ? RenderSession.NONE : live.display.renderSession();
-        return shuttingDown.displaySession(session, retiring -> retiring.display.renderSession());
+        return sessions.displaySession(session -> session.display.renderSession());
     }
 
     /**
@@ -158,9 +155,7 @@ public final class AndroidControllerActivityDelegate {
      * @return The route epoch, or zero before the first change.
      */
     static long displayEpoch() {
-        AndroidControllerActivityDelegate live = current;
-        long epoch = live == null ? SurfaceRetirement.NONE : live.display.routeEpoch();
-        return shuttingDown.displayEpoch(epoch, retiring -> retiring.display.routeEpoch());
+        return sessions.displayEpoch(session -> session.display.routeEpoch());
     }
 
     /** Resumes a session created while its Activity was already resumed. */
@@ -264,22 +259,21 @@ public final class AndroidControllerActivityDelegate {
         }
         // Also ends a live stop still waiting for its acknowledgement: the engine shuts down instead.
         display.destroy();
-        shuttingDown.add(this, activity);
+        sessions.retire(this, activity);
     }
 
     /**
      * Stops input, USB, lighting and the external route when the user switches the feature off while the Activity keeps
      * running. The owning player's acknowledgement of the detach then releases the retired external surfaces and
-     * removes this session from {@link #shuttingDown}; a session that never held a surface leaves at once. UI thread.
+     * removes this session from {@link #sessions}; a session that never held a surface leaves at once. UI thread.
      */
     void stop() {
         if (detached) {
             return;
         }
         stopSession();
-        shuttingDown.add(this, activity);
         // A newer session of this Activity that claims the player's route must not lose it to this one's detach.
-        display.stop(this::routeFree, () -> shuttingDown.remove(this));
+        display.stop(this::routeFree, () -> sessions.remove(this));
     }
 
     /**
@@ -288,16 +282,17 @@ public final class AndroidControllerActivityDelegate {
      * @return False while a newer session of the same Activity requested or holds an external surface.
      */
     private boolean routeFree() {
-        AndroidControllerActivityDelegate live = current;
+        AndroidControllerActivityDelegate live = sessions.live();
         return live == null || RouteLifecycle.routeFree(activity, live.activity, live.display.routeClaimed());
     }
 
-    /** Unpublishes the session and stops input, USB and lighting. UI thread. */
+    /**
+     * Moves the session from live to retiring and stops input, USB and lighting. The move comes first, in one step, so
+     * Unity keeps reading the display state of a refused detach while the USB host tears down. UI thread.
+     */
     private void stopSession() {
         detached = true;
-        if (current == this) {
-            current = null;
-        }
+        sessions.retire(this, activity);
         back.reset();
         // Clears this session's posted work first; the display schedules its retirement afterwards.
         main.removeCallbacksAndMessages(null);
@@ -311,7 +306,7 @@ public final class AndroidControllerActivityDelegate {
      * @param owner The Activity whose {@code super.onDestroy()} finished.
      */
     public static void finishDestroy(Activity owner) {
-        for (AndroidControllerActivityDelegate session : shuttingDown.finish(owner)) {
+        for (AndroidControllerActivityDelegate session : sessions.finish(owner)) {
             session.display.finishDestroy();
         }
     }

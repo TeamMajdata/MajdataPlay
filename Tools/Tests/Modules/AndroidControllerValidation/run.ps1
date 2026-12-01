@@ -21,7 +21,7 @@ $sources = @(
     'ControllerProfileRegistry',
     # External display and dashboard logic.
     'DisplayGeometry', 'OutputMode', 'SurfaceRetirement', 'PlayerFence', 'RouteLifecycle', 'RetiringSessions',
-    'DisplayHandshake', 'RenderSession', 'DashboardArtwork', 'TextAutoSize', 'UsbAttachAlias', 'DashboardBackKey', 'DashboardLayout',
+    'ControllerSessions', 'DisplayHandshake', 'RenderSession', 'DashboardArtwork', 'TextAutoSize', 'UsbAttachAlias', 'DashboardBackKey', 'DashboardLayout',
     'WidgetFields', 'DashboardTextCatalog', 'FlatJson', 'DashboardLayoutStore'
 ) | ForEach-Object { "$src/$_.java" }
 $sources += "$app/SurfaceHolderTracker.java"
@@ -34,7 +34,8 @@ $tests = @(
     'ProtocolTest', 'KeyboardStateTest', 'InputSnapshotTest', 'LedTest', 'LedOutputTest', 'Io4OutputTest',
     'CeilingOutputTest', 'LightingHeartbeatTest', 'MaimollerOutputTest', 'UsbRecoveryTest',
     'ControllerProfileRegistryTest', 'HidReportQueueTest',
-    'DisplayGeometryTest', 'OutputModeTest', 'SurfaceRetirementTest', 'RouteLifecycleTest', 'DisplayHandshakeTest',
+    'DisplayGeometryTest', 'OutputModeTest', 'SurfaceRetirementTest', 'RouteLifecycleTest', 'ControllerSessionsTest',
+    'DisplayHandshakeTest',
     'RenderSessionTest', 'DashboardArtworkTest', 'TextAutoSizeTest', 'UsbAttachAliasTest', 'DashboardBackKeyTest',
     'DashboardLayoutTest', 'WidgetFieldsTest', 'DashboardTextCatalogTest', 'DashboardLayoutStoreTest', 'DashboardThemeResourceTest'
 ) | ForEach-Object { "net.majdata.majdataplay.androidcontroller.$_" }
