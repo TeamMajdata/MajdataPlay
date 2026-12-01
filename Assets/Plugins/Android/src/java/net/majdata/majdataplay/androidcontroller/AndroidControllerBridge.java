@@ -44,6 +44,8 @@ public final class AndroidControllerBridge {
     private static volatile DashboardTextCatalog text = DashboardTextCatalog.EMPTY;
     /** The latest saved dashboard layout document, or null. */
     private static volatile String dashboardLayout;
+    /** The latest dashboard artwork, replayed into the session of a recreated Activity. */
+    private static final DashboardArtwork artwork = new DashboardArtwork();
     /** Whether a Unity text field has focus. */
     private static volatile boolean textInputFocused;
 
@@ -63,6 +65,19 @@ public final class AndroidControllerBridge {
             Activity activity = MajdataPlayActivity.getCurrentActivity();
             if (activity != null) {
                 UsbAttachAlias.apply(activity, enabled);
+            }
+        });
+    }
+
+    /**
+     * Disables the USB attach alias when a previous run left it enabled, for a cold start with the feature off. It only
+     * reads and, when needed, writes the alias component state: no session, receiver or worker is started.
+     */
+    public static void disableAttachAliasIfEnabled() {
+        main.post(() -> {
+            Activity activity = MajdataPlayActivity.getCurrentActivity();
+            if (activity != null && !enabled) {
+                UsbAttachAlias.apply(activity, false);
             }
         });
     }
@@ -116,9 +131,12 @@ public final class AndroidControllerBridge {
      * Reads and consumes the raw HID input reports received since the previous call, for profiles whose protocol is
      * decoded in Unity.
      *
-     * @return A batch: byte 0 holds flags (bit 0 set when reports were dropped and input must resynchronize), followed
-     *         by records of one length byte and that many report bytes, each starting with its report ID (zero for an
-     *         unnumbered report); an empty array without reports.
+     * @return A batch of a {@link HidReportQueue#HEADER_LENGTH}-byte header followed by records. Byte 0 holds the
+     *         {@code HidReportQueue.FLAG_*} flags; bytes 1 to 4 hold the big-endian connection generation, which is zero
+     *         while no controller is bound and changes on every new connection, including a reconnect of the same
+     *         profile. Each record is one length byte and that many report bytes, starting with the report ID (zero for
+     *         an unnumbered report). Unity releases every held control when the generation changes or a reset flag is
+     *         set; an empty array is returned while the feature is off.
      */
     public static byte[] pollHidReports() {
         AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
@@ -126,6 +144,20 @@ public final class AndroidControllerBridge {
             return new byte[0];
         }
         return session.usb.pollHidReports();
+    }
+
+    /**
+     * Publishes the controller state that Unity decoded from the raw HID reports, so the dashboard diagnostics show it
+     * like the input of profiles decoded in Java. Unity calls it only when the state changes.
+     *
+     * @param buttons The held buttons: bits 0 to 7 are A1 to A8 and bit 8 is P1.
+     * @param touch The held physical touch sensors: bits 0 to 33, with C1 at bit 16 and C2 at bit 17.
+     */
+    public static void reportDecodedInput(long buttons, long touch) {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        if (session != null) {
+            session.usb.decodedInput(buttons, touch);
+        }
     }
 
     /**
@@ -140,15 +172,16 @@ public final class AndroidControllerBridge {
     }
 
     /**
-     * Submits one lighting frame for profiles whose lighting protocol runs in Java.
+     * Submits one lighting frame for profiles whose lighting protocol runs in Java. Java keeps showing an accepted frame
+     * only for a limited time, so Unity resubmits its current frame periodically while the session runs.
      *
      * @param rgb The packed {@code 0xRRGGBB} colors: eight ring LEDs followed by the cabinet light.
+     * @return True when an open lighting channel of the bound controller accepted the frame; false without one, so
+     *         Unity keeps the frame pending and retries.
      */
-    public static void submitLights(int[] rgb) {
+    public static boolean submitLights(int[] rgb) {
         AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
-        if (session != null) {
-            session.usb.lights(rgb);
-        }
+        return session != null && session.usb.lights(rgb);
     }
 
     /**
@@ -221,6 +254,31 @@ public final class AndroidControllerBridge {
     }
 
     /**
+     * Returns the external display that waits for Unity's permission to take the output. Java detects a presentation
+     * display (at hotplug or when the session starts) while external output is configured on, but binds it only after
+     * Unity suspended phone scaling and called {@link #authorizeExternalDisplay(long)} with this identifier.
+     *
+     * @return The candidate identifier, or zero while no display waits.
+     */
+    public static long displayPending() {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        return session == null ? 0 : session.display.pendingCandidate();
+    }
+
+    /**
+     * Allows Java to route Unity's output to a waiting external display. A stale identifier (the display was removed,
+     * replaced or output was switched off meanwhile) is ignored.
+     *
+     * @param candidate The identifier returned by {@link #displayPending()}.
+     */
+    public static void authorizeExternalDisplay(long candidate) {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        if (session != null) {
+            session.display.authorize(candidate);
+        }
+    }
+
+    /**
      * Returns the epoch of the last surface change the current session queued to Unity. A changed epoch tells Unity
      * that the output moved, even when a whole external session started and ended between two of its polls.
      *
@@ -268,18 +326,22 @@ public final class AndroidControllerBridge {
     }
 
     /**
-     * Shows one dashboard artwork slot.
+     * Shows one dashboard artwork slot. The artwork is kept for the process like the dashboard text and layout, so the
+     * session of a recreated Activity shows it again even when the current session ends before it was displayed.
      *
      * @param kind The slot: {@link #ARTWORK_COVER} or {@link #ARTWORK_GRAPH}.
      * @param png The encoded PNG, or an empty array to clear the slot.
-     * @return True when a live session took the artwork; false without one, so Unity keeps it for a retry.
+     * @return True when the artwork was kept for the current and every later session; false while the feature is off
+     *         or for an unknown slot, so Unity keeps it for a retry.
      */
     public static boolean setArtwork(int kind, byte[] png) {
-        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
-        if (session == null) {
+        if (!enabled || !artwork.retain(kind, png)) {
             return false;
         }
-        session.display.artwork(kind, png);
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        if (session != null) {
+            session.display.artwork(kind, png);
+        }
         return true;
     }
 
@@ -341,7 +403,7 @@ public final class AndroidControllerBridge {
     }
 
     /**
-     * Replays the process-wide settings, text and layout into a new session. UI thread.
+     * Replays the process-wide settings, text, layout and artwork into a new session. UI thread.
      *
      * @param session The new session.
      */
@@ -349,6 +411,7 @@ public final class AndroidControllerBridge {
         session.usb.textInputFocused(textInputFocused);
         session.display.text(text);
         session.display.layout(dashboardLayout);
+        artwork.replay(session.display::artwork);
         configureDisplay(session);
     }
 

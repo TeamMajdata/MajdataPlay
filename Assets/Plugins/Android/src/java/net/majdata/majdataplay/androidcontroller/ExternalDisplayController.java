@@ -30,6 +30,7 @@ import android.widget.TextView;
 
 import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 
 import net.majdata.majdataplay.SurfaceRefreshRate;
 import net.majdata.majdataplay.androidcontroller.dashboard.R;
@@ -40,6 +41,11 @@ import net.majdata.majdataplay.androidcontroller.dashboard.R;
  * portrait 1080×1920 surface to the owning player, through a direct {@link SurfaceControl} child layer where available
  * or a {@link TextureView} otherwise. A former surface stays valid until the owning player acknowledges the route
  * change through its {@link PlayerFence}, or until the owning Activity's engine shut down.
+ *
+ * <p>A detected presentation display is only offered to Unity ({@link #pendingCandidate()}); the window opens after
+ * Unity suspended phone scaling and authorized it ({@link #authorize(long)}), see {@link DisplayHandshake}. A live stop
+ * ({@link #stop}) keeps processing the owning player's acknowledgements until the retired surfaces are released, while
+ * {@link #destroy()} leaves them to {@link #finishDestroy()} after the engine shut down, see {@link RouteLifecycle}.
  */
 final class ExternalDisplayController implements DisplayManager.DisplayListener, DashboardView.Source {
     /** The log tag. */
@@ -75,6 +81,10 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private final SurfaceRetirement retirement;
     /** Retries refused detaches and polls for outstanding acknowledgements. */
     private final Runnable retirementTick = this::tickRetirement;
+    /** Separates a live stop from the engine shutdown. */
+    private final RouteLifecycle lifecycle;
+    /** Offers presentation displays to Unity and holds its authorization. */
+    private final DisplayHandshake handshake = new DisplayHandshake();
     /** The resolved dashboard theme, or null before the dashboard was first shown. */
     private DashboardTheme theme;
     /** The current text catalog. */
@@ -103,8 +113,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private boolean output;
     /** The external rotation in degrees: 90 or 270. */
     private int rotation = 90;
-    /** The game frame rate requested for the external window: 60 or 120. */
-    private int frameRate = 60;
+    /** The game frame rate requested for the external window, see {@link OutputMode#frameRate(int)}. */
+    private int frameRate = OutputMode.DEFAULT_RATE;
     /** The renderer status that blocks binding, or 0. */
     private int blocked;
     /** The last route failure shown on the phone, or 0. */
@@ -113,14 +123,14 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private boolean phoneRequested;
     /** Whether the owning Activity is resumed. */
     private boolean resumed;
-    /** Whether {@link #destroy()} ran. */
-    private boolean destroyed;
     /** Whether Unity recorded a surface override that {@link #restore()} must clear. */
     private boolean overrideRequested;
     /** True while Unity accepted the current external surface and may render into it. */
     private boolean bound;
-    /** The display that did not apply 120 Hz, or -1. */
-    private int rejectedHighRateDisplay = -1;
+    /** The display that did not apply {@link #rejectedRate}, or -1. */
+    private int rejectedRateDisplay = -1;
+    /** The requested refresh rate that {@link #rejectedRateDisplay} did not apply, or 0. */
+    private int rejectedRate;
 
     /**
      * Creates the controller and starts following presentation displays. UI thread.
@@ -137,6 +147,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         this.input = input;
         retirement = new SurfaceRetirement(() -> route.displaySurface(null), this::confirmRoute,
             error -> Log.e(TAG, "External surface retirement failed", error));
+        lifecycle = new RouteLifecycle(retirement);
         displays = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
         displays.registerDisplayListener(this, main);
     }
@@ -160,7 +171,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         frameRate = requested;
         blocked = blockedStatus;
         if (rateChanged) {
-            rejectedHighRateDisplay = -1;
+            rejectedRateDisplay = -1;
+            rejectedRate = 0;
             if (monitor != null) {
                 monitor.applyMode(true);
             }
@@ -254,6 +266,30 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     }
 
     /**
+     * Returns the presentation display that waits for Unity before it takes the output. Any thread.
+     *
+     * @return The candidate identifier, which is unrelated to {@link #renderSession()}; it stays visible from the offer
+     *         until the window published its render session or closed, and is zero otherwise.
+     */
+    long pendingCandidate() {
+        return handshake.pending();
+    }
+
+    /**
+     * Lets a waiting presentation display take Unity's output, after Unity suspended phone scaling. A stale candidate
+     * is ignored. Any thread; the window opens on the UI thread.
+     *
+     * @param candidate The identifier read from {@link #pendingCandidate()}.
+     */
+    void authorize(long candidate) {
+        main.post(() -> {
+            if (lifecycle.live() && handshake.authorize(candidate)) {
+                reconcile();
+            }
+        });
+    }
+
+    /**
      * Returns the display status code. Any thread.
      *
      * @return A display code of {@link ControllerStatus}, or 0 while external output is off.
@@ -275,7 +311,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         }
         main.post(() -> {
             // Ignore a report queued before a detach, a route switch or an Activity recreation.
-            if (destroyed || !active || session != renderSession || monitor == null) {
+            if (!lifecycle.live() || !active || session != renderSession || monitor == null) {
                 return;
             }
             monitor.renderSize(width, height);
@@ -300,7 +336,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      */
     void artwork(int kind, byte[] png) {
         main.post(() -> {
-            if (destroyed) {
+            if (!lifecycle.live()) {
                 return;
             }
             Bitmap image = null;
@@ -366,8 +402,9 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      */
     private void confirmRoute(long epoch) {
         route.confirmRoute(() -> {
-            // After destroy() the surfaces wait for finishDestroy(), once the engine has shut down.
-            if (!destroyed) {
+            // After destroy() the surfaces wait for finishDestroy(), once the engine has shut down. A live stop still
+            // releases them here.
+            if (lifecycle.retiring()) {
                 routeApplied(epoch);
             }
         });
@@ -379,13 +416,11 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      * @param epoch The acknowledged route epoch.
      */
     private void routeApplied(long epoch) {
-        int released = retirement.acknowledge(epoch);
+        int released = lifecycle.acknowledge(epoch, SystemClock.uptimeMillis());
         if (released > 0) {
             Log.i(TAG, "Unity confirmed detach (epoch " + epoch + "); released " + released + " surface(s)");
         }
-        if (!destroyed) {
-            scheduleRetirement();
-        }
+        scheduleRetirement();
     }
 
     /**
@@ -393,8 +428,12 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      * {@code super.onDestroy()}. UI thread.
      */
     void finishDestroy() {
+        if (lifecycle.retiring()) {
+            // A stopped route whose Activity was destroyed before it drained.
+            displays.unregisterDisplayListener(this);
+        }
         main.removeCallbacks(retirementTick);
-        int released = retirement.releaseAll();
+        int released = lifecycle.finishDestroy();
         if (released > 0) {
             Log.i(TAG, "Released " + released + " retired external surface(s) after engine shutdown");
         }
@@ -405,10 +444,38 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      * until {@link #finishDestroy()} runs after {@code super.onDestroy()}. UI thread.
      */
     void destroy() {
-        destroyed = true;
-        displays.unregisterDisplayListener(this);
-        closeMonitor();
+        boolean wasLive = lifecycle.live();
+        lifecycle.destroy();
+        if (wasLive) {
+            shutDownRoute();
+        }
         main.removeCallbacks(retirementTick);
+    }
+
+    /**
+     * Stops the display route while the Activity and its player keep running, when the user switches the feature off.
+     * The external window closes now; the owning player's acknowledgement then releases its surface, refused detaches
+     * are retried, and {@code onDrained} runs once nothing waits any more. UI thread.
+     *
+     * @param routeFree Returns whether this controller may still issue detaches; false while a newer session of the same
+     *                  Activity owns the player's route.
+     * @param onDrained Runs once when no retired surface and no detach waits any more, possibly before this returns.
+     */
+    void stop(BooleanSupplier routeFree, Runnable onDrained) {
+        if (!lifecycle.live()) {
+            return;
+        }
+        lifecycle.stop(routeFree, onDrained);
+        shutDownRoute();
+        scheduleRetirement();
+        lifecycle.settle(SystemClock.uptimeMillis());
+    }
+
+    /** Stops following displays, withdraws Unity's candidate, closes the window and removes the phone UI. */
+    private void shutDownRoute() {
+        displays.unregisterDisplayListener(this);
+        handshake.clear();
+        closeMonitor();
         removeDashboard();
         removeBanner();
         SurfaceRefreshRate.endReacquire(activity);
@@ -431,12 +498,13 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
 
     /** Opens, keeps or closes the external window for the current settings and displays. UI thread. */
     private void reconcile() {
-        if (destroyed) {
+        if (!lifecycle.live()) {
             return;
         }
         Display display = presentationDisplay();
         boolean wanted = output && resumed && blocked == 0 && !phoneRequested && display != null;
         if (!wanted) {
+            handshake.clear();
             closeMonitor();
             updateStatus(display);
             return;
@@ -448,6 +516,13 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             return;
         }
         closeMonitor();
+        if (!handshake.take(display.getDisplayId())) {
+            // Unity suspends phone scaling before it authorizes this display; authorize() reconciles again.
+            long candidate = handshake.offer(display.getDisplayId());
+            Log.i(TAG, "Presentation display=" + display.getDisplayId() + " offered as candidate " + candidate);
+            updateStatus(display);
+            return;
+        }
         try {
             monitor = new Monitor(display);
             monitor.setOnDismissListener(dialog -> {
@@ -475,7 +550,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      * @param display The presentation display, or null.
      */
     private void updateStatus(Display display) {
-        if (!output || destroyed) {
+        if (!output || !lifecycle.live()) {
             status = 0;
         }
         else if (active) {
@@ -499,7 +574,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     /** Shows the status banner while a renderer block or a route failure keeps the game on the phone. */
     private void refreshBanner() {
         int current = status;
-        boolean visible = !destroyed && resumed && !active && presentationDisplay() != null
+        boolean visible = lifecycle.live() && resumed && !active && presentationDisplay() != null
             && (current == ControllerStatus.DISPLAY_BUSY || current == ControllerStatus.DISPLAY_ROUTE_FAILED
             || current == ControllerStatus.DISPLAY_VULKAN_UNAVAILABLE || current == ControllerStatus.DISPLAY_BACKEND_UNAVAILABLE);
         if (!visible) {
@@ -554,6 +629,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         bound = true;
         renderSession = NEXT_SESSION.incrementAndGet();
         active = true;
+        // The render session now tells Unity about the route; publish it before the candidate disappears.
+        handshake.bound();
         showDashboard();
         updateStatus(presentationDisplay());
         return true;
@@ -575,9 +652,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             Log.i(TAG, queued ? "Unity surface restore queued" : "Unity refused the surface restore; retrying");
             // The phone's SurfaceView may be replaced on return; follow it so its frame-rate request is kept.
             SurfaceRefreshRate.reacquire(activity);
-            if (!destroyed) {
-                scheduleRetirement();
-            }
+            scheduleRetirement();
         }
         active = false;
         renderSession = 0;
@@ -589,6 +664,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private void closeMonitor() {
         Monitor old = monitor;
         monitor = null;
+        // A bind still in progress is abandoned, so Unity stops waiting for it.
+        handshake.closed();
         // Detach Unity's producer before releasing either consumer route.
         boolean referenced = restore();
         if (old == null) {
@@ -612,26 +689,31 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      */
     private void retire(Runnable release) {
         retirement.retire(release);
-        if (!destroyed) {
-            scheduleRetirement();
-        }
+        scheduleRetirement();
     }
 
-    /** Runs the retirement timer while a refused detach is retried or an acknowledgement is outstanding. */
+    /**
+     * Runs the retirement timer while a refused detach is retried or an acknowledgement is outstanding; never after
+     * {@link #destroy()}.
+     */
     private void scheduleRetirement() {
         main.removeCallbacks(retirementTick);
-        long delay = retirement.nextDelay(SystemClock.uptimeMillis());
+        long delay = lifecycle.nextDelay(SystemClock.uptimeMillis());
         if (delay >= 0) {
             main.postDelayed(retirementTick, delay);
         }
     }
 
-    /** Retries a refused detach while the phone owns Unity's output and the player runs. */
+    /**
+     * Retries a refused detach while the phone owns Unity's output and the player runs. Once the Activity is finishing
+     * or being recreated its engine shuts down, so its surfaces wait for {@link #finishDestroy()} instead.
+     */
     private void tickRetirement() {
-        if (destroyed) {
+        if (!lifecycle.retiring() || activity.isFinishing() || activity.isDestroyed()
+            || activity.isChangingConfigurations()) {
             return;
         }
-        long delay = retirement.tick(SystemClock.uptimeMillis(), resumed && !bound && !overrideRequested);
+        long delay = lifecycle.tick(SystemClock.uptimeMillis(), resumed && !bound && !overrideRequested);
         if (delay >= 0) {
             main.postDelayed(retirementTick, delay);
         }
@@ -669,8 +751,9 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
 
     @Override
     public void onDisplayRemoved(int displayId) {
-        if (rejectedHighRateDisplay == displayId) {
-            rejectedHighRateDisplay = -1;
+        if (rejectedRateDisplay == displayId) {
+            rejectedRateDisplay = -1;
+            rejectedRate = 0;
         }
         phoneRequested = false;
         reconcile();
@@ -860,18 +943,37 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         }
 
         /**
-         * Finds the display mode for a refresh rate.
+         * Returns the modes this window's display supports.
          *
-         * @param rate The refresh rate.
-         * @return The mode, or null.
+         * @return The supported modes.
          */
-        private OutputMode.Mode findMode(int rate) {
+        private OutputMode.Mode[] supportedModes() {
             Display.Mode[] supported = getDisplay().getSupportedModes();
             OutputMode.Mode[] modes = new OutputMode.Mode[supported.length];
             for (int i = 0; i < supported.length; i++) {
                 modes[i] = mode(supported[i]);
             }
-            return OutputMode.choose(mode(getDisplay().getMode()), modes, rate);
+            return modes;
+        }
+
+        /**
+         * Finds the display mode for a refresh rate, or the closest rate the display supplies.
+         *
+         * @param rate The refresh rate.
+         * @return The mode, or null.
+         */
+        private OutputMode.Mode findMode(int rate) {
+            return OutputMode.select(mode(getDisplay().getMode()), supportedModes(), rate);
+        }
+
+        /**
+         * Finds the display mode of another rate after the display did not apply a refresh rate.
+         *
+         * @param rate The refresh rate that was not applied.
+         * @return The mode, or null.
+         */
+        private OutputMode.Mode findFallbackMode(int rate) {
+            return OutputMode.fallback(mode(getDisplay().getMode()), supportedModes(), rate);
         }
 
         /**
@@ -891,7 +993,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         }
 
         /**
-         * Requests the display mode of the game frame rate, falling back to 60 Hz when 120 Hz is not applied.
+         * Requests the display mode of the game frame rate. When the display cannot supply that rate, or did not apply
+         * it, the closest rate it supplies is requested instead, preferring a lower one.
          *
          * @param force Whether to request again when the frame rate did not change.
          */
@@ -905,28 +1008,28 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
                 main.removeCallbacks(modeCheck);
             }
             int displayId = getDisplay().getDisplayId();
-            int effective = requested == 120 && rejectedHighRateDisplay == displayId ? 60 : requested;
-            OutputMode.Mode chosen = findMode(effective);
-            if (chosen == null && requested == 120) {
-                rejectedHighRateDisplay = displayId;
-                chosen = findMode(60);
-            }
+            boolean rejected = rejectedRateDisplay == displayId && rejectedRate == requested;
+            OutputMode.Mode chosen = rejected ? findFallbackMode(requested) : findMode(requested);
             if (chosen == null) {
                 Log.w(TAG, "No external mode supports " + requested + " Hz");
             }
             else {
                 setMode(chosen);
             }
+            OutputMode.Mode asked = chosen;
             modeCheck = () -> {
-                if (monitor != this || destroyed || !resumed) {
+                if (monitor != this || !lifecycle.live() || !resumed) {
                     return;
                 }
                 float actual = getDisplay().getRefreshRate();
-                if (!OutputMode.matches(actual, requested)) {
-                    Log.i(TAG, "External mode not applied: requested=" + requested + " actual=" + actual);
-                    if (requested == 120 && rejectedHighRateDisplay != getDisplay().getDisplayId()) {
-                        rejectedHighRateDisplay = getDisplay().getDisplayId();
-                        OutputMode.Mode fallback = findMode(60);
+                if (asked != null && !OutputMode.matches(actual, Math.round(asked.rate))) {
+                    Log.i(TAG, "External mode not applied: requested=" + asked.rate + " actual=" + actual);
+                    int id = getDisplay().getDisplayId();
+                    boolean exact = OutputMode.matches(asked.rate, requested);
+                    if (exact && !(rejectedRateDisplay == id && rejectedRate == requested)) {
+                        rejectedRateDisplay = id;
+                        rejectedRate = requested;
+                        OutputMode.Mode fallback = findFallbackMode(requested);
                         if (fallback != null) {
                             setMode(fallback);
                         }
@@ -1045,7 +1148,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
 
         @Override
         public void surfaceCreated(SurfaceHolder holder) {
-            if (monitor != this || !resumed || destroyed || !direct) {
+            if (monitor != this || !resumed || !lifecycle.live() || !direct) {
                 return;
             }
             try {
@@ -1080,14 +1183,14 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
          * @param error The failure of the direct route.
          */
         private void fallbackToTexture(Throwable error) {
-            if (fallbackPending || monitor != this || destroyed) {
+            if (fallbackPending || monitor != this || !lifecycle.live()) {
                 return;
             }
             fallbackPending = true;
             Log.w(TAG, "Direct surface unavailable; using TextureView", error);
             // Replace after the current SurfaceHolder or layout callback returns.
             main.post(() -> {
-                if (monitor != this || destroyed) {
+                if (monitor != this || !lifecycle.live()) {
                     return;
                 }
                 try {
@@ -1126,7 +1229,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
 
         @Override
         public void surfaceRedrawNeeded(SurfaceHolder holder) {
-            if (monitor != this || destroyed || !holder.getSurface().isValid()) {
+            if (monitor != this || !lifecycle.live() || !holder.getSurface().isValid()) {
                 return;
             }
             // A black buffer completes window relayout without a per-frame UI copy.
@@ -1162,7 +1265,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
          * @param buffer The texture buffer.
          */
         private void attachTexture(SurfaceTexture buffer) {
-            if (monitor != this || !resumed || destroyed) {
+            if (monitor != this || !resumed || !lifecycle.live()) {
                 return;
             }
             // TextureView resets its default to landscape bounds on resize.
@@ -1192,7 +1295,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
          */
         private void attachUnity() {
             main.removeCallbacks(bindRetry);
-            if (monitor != this || destroyed || !resumed || bound || (direct && fallbackPending)
+            if (monitor != this || !lifecycle.live() || !resumed || bound || (direct && fallbackPending)
                 || unitySurface == null || !unitySurface.isValid()) {
                 return;
             }

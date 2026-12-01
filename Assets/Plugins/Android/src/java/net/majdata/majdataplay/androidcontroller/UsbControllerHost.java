@@ -35,6 +35,8 @@ import java.util.concurrent.Executors;
 final class UsbControllerHost implements DashboardInputSource, InputManager.InputDeviceListener {
     /** The log tag. */
     private static final String TAG = "AndroidControllerUsb";
+    /** The permission reply extra that carries the request token of {@link UsbRecovery.PermissionRequests}. */
+    private static final String EXTRA_PERMISSION_TOKEN = "net.majdata.majdataplay.androidcontroller.PERMISSION_TOKEN";
 
     /** The owning Activity. */
     private final Activity activity;
@@ -86,6 +88,8 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
     private boolean connecting;
     /** The scheduled input retry, or null. UI thread. */
     private Runnable pendingRetry;
+    /** The latest raw HID output report from Unity, replayed to a reconnected controller; or null. */
+    private volatile byte[] lastHidOutput;
 
     /** Receives USB attach, detach and permission broadcasts while the feature is enabled. */
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -101,12 +105,8 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
                 refresh();
             }
             else if (permissionAction.equals(action)) {
-                permissions.replied(name);
-                if (device != null && !usb.hasPermission(device)) {
-                    denied.add(name);
-                    status = ControllerStatus.PERMISSION_DENIED;
-                }
-                refresh();
+                permissionReplied(device, intent.getIntExtra(EXTRA_PERMISSION_TOKEN,
+                        UsbRecovery.PermissionRequests.NO_REQUEST));
             }
         }
     };
@@ -137,6 +137,26 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
     }
 
     /**
+     * Handles a USB permission reply. Only the reply to the outstanding request counts: a reply of an earlier request
+     * or attachment changes nothing, even when it names no device. UI thread.
+     *
+     * @param device The device the reply names, or null.
+     * @param token The request token the reply carries.
+     */
+    private void permissionReplied(UsbDevice device, int token) {
+        String answered = permissions.replied(device == null ? null : device.getDeviceName(), token);
+        if (answered == null) {
+            return;
+        }
+        UsbDevice target = device != null ? device : attached.get(answered);
+        if (target != null && !usb.hasPermission(target)) {
+            denied.add(answered);
+            status = ControllerStatus.PERMISSION_DENIED;
+        }
+        refresh();
+    }
+
+    /**
      * Applies the Activity's resumed state: enumerates on resume and releases held input on pause. UI thread.
      *
      * @param value Whether the Activity is resumed.
@@ -147,6 +167,7 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
         }
         resumed = value;
         state.foreground(value);
+        hidReports.foreground(value);
         ControllerConnection current = connection;
         if (current != null) {
             current.foreground(value);
@@ -174,6 +195,7 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
             clearKeys();
         }
         state.foreground(value);
+        hidReports.foreground(value);
     }
 
     /**
@@ -238,22 +260,25 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
             connect(selected);
             return;
         }
-        UsbDeviceDescriptor needsPermission = selected != null ? selected.device : null;
-        if (needsPermission == null) {
-            for (UsbDeviceDescriptor descriptor : descriptors) {
-                if (!descriptor.permitted && registry.match(descriptor).kind != ControllerMatch.UNSUPPORTED) {
-                    needsPermission = descriptor;
-                    break;
-                }
+        List<String> needsPermission = new ArrayList<>();
+        if (selected != null) {
+            needsPermission.add(selected.device.deviceName);
+        }
+        for (UsbDeviceDescriptor descriptor : descriptors) {
+            if (!descriptor.permitted && !needsPermission.contains(descriptor.deviceName)
+                    && registry.match(descriptor).kind != ControllerMatch.UNSUPPORTED) {
+                needsPermission.add(descriptor.deviceName);
             }
         }
-        if (needsPermission != null) {
-            if (denied.contains(needsPermission.deviceName)) {
-                status = ControllerStatus.PERMISSION_DENIED;
-                return;
-            }
-            requestPermission(devices.get(needsPermission.deviceName));
+        // A device the user denied is skipped, so another supported device can still be asked.
+        String ask = UsbRecovery.permissionCandidate(needsPermission, denied);
+        if (ask != null) {
+            requestPermission(devices.get(ask));
             status = ControllerStatus.PERMISSION_REQUIRED;
+            return;
+        }
+        if (!needsPermission.isEmpty()) {
+            status = ControllerStatus.PERMISSION_DENIED;
             return;
         }
         status = registry.unmatchedStatus(descriptors);
@@ -268,14 +293,16 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
         if (device == null || !permissions.mayAsk(device.getDeviceName())) {
             return;
         }
-        permissions.asked(device.getDeviceName());
+        int token = permissions.asked(device.getDeviceName());
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= 31) {
             // UsbManager adds the device and grant extras to the reply.
             flags |= PendingIntent.FLAG_MUTABLE;
         }
-        Intent reply = new Intent(permissionAction).setPackage(activity.getPackageName());
-        usb.requestPermission(device, PendingIntent.getBroadcast(activity, device.getDeviceId(), reply, flags));
+        // The token binds the reply to this request of this attachment.
+        Intent reply = new Intent(permissionAction).setPackage(activity.getPackageName())
+                .putExtra(EXTRA_PERMISSION_TOKEN, token);
+        usb.requestPermission(device, PendingIntent.getBroadcast(activity, token, reply, flags));
     }
 
     /**
@@ -295,7 +322,8 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
         int gen = generation.begin();
         clearKeys();
         state.disconnect();
-        hidReports.restart();
+        // Unity sees a new connection generation and releases what the previous connection held.
+        hidReports.connect();
         state.awaitStreams(selected.has(ControllerBinding.ROLE_TOUCH), selected.has(ControllerBinding.ROLE_IO4));
         status = ControllerStatus.CONNECTING;
         io.execute(() -> {
@@ -320,6 +348,11 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
                 }
                 connection = opened;
                 status = ControllerStatus.CONNECTED;
+                byte[] lights = lastHidOutput;
+                if (lights != null) {
+                    // A reconnected controller shows the lights Unity sent last, even when they did not change.
+                    opened.hidOutput(lights);
+                }
                 Log.i(TAG, "Controller connected: " + selected.profileId);
                 main.post(() -> {
                     inputRetry.reset();
@@ -330,6 +363,7 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
                 activeInputs.closeFailed(handles);
                 if (generation.current(gen)) {
                     state.disconnect();
+                    hidReports.disconnect();
                     status = ControllerStatus.INPUT_ERROR;
                     Log.w(TAG, "Controller open failed: " + error);
                     main.post(() -> scheduleRetry(gen));
@@ -390,7 +424,7 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
             return;
         }
         state.disconnect();
-        hidReports.restart();
+        hidReports.disconnect();
         status = ControllerStatus.RETRYING;
         Log.w(TAG, "Controller input failed: " + message);
         if (!destroyed) {
@@ -466,7 +500,7 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
         cancelRetry();
         generation.begin();
         state.disconnect();
-        hidReports.restart();
+        hidReports.disconnect();
         clearKeys();
         binding = null;
         connection = null;
@@ -581,26 +615,40 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
     }
 
     /**
-     * Sends one raw HID output report.
+     * Sends one raw HID output report. The latest report is also kept for a reconnect of the controller.
      *
      * @param report The report, starting with its report ID.
-     * @return True when queued for the bound controller.
+     * @return True when queued for the bound controller; false while none is connected, so Unity retries.
      */
     boolean submitHidOutput(byte[] report) {
+        if (report != null && report.length > 0) {
+            lastHidOutput = report;
+        }
         ControllerConnection current = connection;
         return current != null && current.hidOutput(report);
+    }
+
+    /**
+     * Publishes the controller state Unity decoded from the raw HID reports, for the dashboard diagnostics only.
+     *
+     * @param buttons The held buttons: bits 0 to 7 are A1 to A8 and bit 8 is P1.
+     * @param touch The held physical touch sensors, bits 0 to 33.
+     */
+    void decodedInput(long buttons, long touch) {
+        if (!destroyed) {
+            state.decoded(buttons, touch);
+        }
     }
 
     /**
      * Submits one lighting frame.
      *
      * @param rgb Eight ring colors followed by the cabinet light.
+     * @return True when an open lighting channel of the bound controller accepted the frame.
      */
-    void lights(int[] rgb) {
+    boolean lights(int[] rgb) {
         ControllerConnection current = connection;
-        if (current != null) {
-            current.lights(rgb);
-        }
+        return current != null && current.lights(rgb);
     }
 
     /**
@@ -650,7 +698,7 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
         destroyed = true;
         generation.begin();
         state.disconnect();
-        hidReports.restart();
+        hidReports.disconnect();
         cancelRetry();
         try {
             activity.unregisterReceiver(receiver);

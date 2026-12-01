@@ -17,6 +17,8 @@ final class LedOutput {
     private volatile boolean running,destroyed,foreground=true;
     /** Whether the latest LED attempt failed; input keeps running meanwhile. */
     private volatile boolean failed;
+    /** Whether the LED board answered the handshake and the frame pump runs. */
+    private volatile boolean ready;
     private volatile long sent,events;
     private volatile int seen,nativeStatus;
     private volatile int brightness=100,rotation;
@@ -36,6 +38,14 @@ final class LedOutput {
         latestFrame=frame.clone();frameAt=SystemClock.uptimeMillis();
     }
     boolean running(){return running;}
+    /**
+     * Returns whether the LED board is open and its frame pump runs, so a submitted frame reaches it.
+     *
+     * @return False while connecting, retrying or stopped.
+     */
+    boolean ready() {
+        return ready;
+    }
     /** Returns whether the LED board failed and a reconnect is pending. */
     boolean failed(){return failed;}
     /** Returns the number of complete frames the board acknowledged in this session. */
@@ -65,6 +75,7 @@ final class LedOutput {
                 if(gen!=generation.get()||destroyed){closeCurrent();return;}
                 last=null;lastRing=false;blank=false;lastPing=0;
                 pump=io.scheduleWithFixedDelay(()->poll(gen),0,33,TimeUnit.MILLISECONDS);
+                ready = true;
         }catch(Exception e){fail(gen,e);}
     }
     private void poll(int gen){
@@ -99,6 +110,7 @@ final class LedOutput {
         closeCurrent(true);
     }
     private void closeCurrent(boolean clear){
+        ready = false;
         if(pump!=null){pump.cancel(false);pump=null;}
         if(retry!=null){retry.cancel(false);retry=null;}
         if(clear)try{blackout();}catch(Exception ignored){}
@@ -114,9 +126,9 @@ final class LedOutput {
         retry=io.schedule(()->open(gen),seconds,TimeUnit.SECONDS);
     }
     void stop(){
-        if(destroyed)return;generation.incrementAndGet();running=false;failed=false;io.execute(this::closeCurrent);
+        if(destroyed)return;generation.incrementAndGet();running=false;failed=false;ready=false;io.execute(this::closeCurrent);
     }
     void destroy(){
-        if(destroyed)return;destroyed=true;generation.incrementAndGet();running=false;io.execute(this::closeCurrent);io.shutdown();
+        if(destroyed)return;destroyed=true;generation.incrementAndGet();running=false;ready=false;io.execute(this::closeCurrent);io.shutdown();
     }
 }

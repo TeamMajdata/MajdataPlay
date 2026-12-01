@@ -7,6 +7,7 @@ import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.os.Build;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.text.StaticLayout;
@@ -122,8 +123,20 @@ final class DashboardWidget extends FrameLayout {
             sensorBoard.compact(true);
             body.addView(sensorBoard, new LinearLayout.LayoutParams(-1, 0, 1));
             sensorFooter = (TextView) DashboardUi.inflate(theme, R.layout.android_controller_dashboard_sensor_footer, body);
-            sensorFooter.setAutoSizeTextTypeUniformWithConfiguration(
-                Math.round(theme.hintTextSize * .75f), Math.round(theme.hintTextSize), 1, TypedValue.COMPLEX_UNIT_PX);
+            TextView footerText = sensorFooter;
+            // Auto-sizing exists from API 26; API 25 keeps the themed hint size.
+            TextAutoSize.apply(Build.VERSION.SDK_INT, new TextAutoSize.Target() {
+                @Override
+                public void autoSize(int minPx, int maxPx, int stepPx) {
+                    footerText.setAutoSizeTextTypeUniformWithConfiguration(minPx, maxPx, stepPx,
+                        TypedValue.COMPLEX_UNIT_PX);
+                }
+
+                @Override
+                public void fixedSize(float px) {
+                    footerText.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
+                }
+            }, theme.hintTextSize);
             LinearLayout.LayoutParams footer = new LinearLayout.LayoutParams(-1, theme.footerHeight);
             footer.topMargin = theme.spacing;
             body.addView(sensorFooter, footer);

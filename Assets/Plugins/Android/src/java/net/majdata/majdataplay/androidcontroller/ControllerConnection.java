@@ -26,11 +26,14 @@ abstract class ControllerConnection {
     }
 
     /**
-     * Submits one lighting frame for protocols implemented in Java.
+     * Submits one lighting frame for protocols implemented in Java. An accepted frame is shown for a limited time, so
+     * Unity resubmits its current frame periodically.
      *
      * @param rgb Eight ring colors followed by the cabinet light, packed as {@code 0xRRGGBB}.
+     * @return True when an open lighting channel accepted the frame; false without one or while it connects.
      */
-    void lights(int[] rgb) {
+    boolean lights(int[] rgb) {
+        return false;
     }
 
     /**

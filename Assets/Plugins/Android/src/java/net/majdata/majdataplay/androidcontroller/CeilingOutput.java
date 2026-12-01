@@ -32,6 +32,16 @@ final class CeilingOutput {
     void foreground(boolean value) { foreground = value; }
     /** Returns the output state: 0 waiting for IO4, 1 idle, 2 following game lighting, 3 output failed. */
     int state() { return state; }
+
+    /**
+     * Returns whether the IO4 handle is open and its last ceiling write succeeded, so a submitted frame reaches it.
+     *
+     * @return True while idle or following game lighting.
+     */
+    boolean ready() {
+        int current = state;
+        return current == 1 || current == 2;
+    }
     private void poll() {
         if (destroyed) return;
         UsbIo.Hid port = transport.get();

@@ -29,7 +29,15 @@ public final class UsbDeviceConnection {
         }
         return length;
     }
-    public int bulkTransfer(UsbEndpoint endpoint,byte[] data,int length,int timeout){return -1;}
+    /** Scripted CDC reads: each entry is a result; a negative entry below -1000 sleeps for the timeout and returns -1 like an Android read timeout. An empty script fails at once. */
+    public final LinkedBlockingQueue<Integer> reads=new LinkedBlockingQueue<>();
+    public final AtomicInteger readCalls=new AtomicInteger();
+    public int bulkTransfer(UsbEndpoint endpoint,byte[] data,int length,int timeout){
+        readCalls.incrementAndGet();Integer next=reads.poll();int result=next==null?-1:next;
+        if(result<-1000){try{Thread.sleep(timeout);}catch(InterruptedException e){Thread.currentThread().interrupt();}return -1;}
+        for(int i=0;i<result;i++)data[i]=(byte)(i+1);
+        return result;
+    }
     public int bulkTransfer(UsbEndpoint endpoint,byte[] data,int offset,int length,int timeout){
         writes.incrementAndGet();blockWrite();
         if(closes.get()!=0)throw new IllegalStateException("write raced closed fd");return length;
@@ -45,10 +53,10 @@ public final class UsbDeviceConnection {
         try{UsbRequest done=completed.poll(timeout,TimeUnit.MILLISECONDS);if(done==null)throw new TimeoutException();if(done==CLOSED)return null;done.queued=false;done.buffer.position(done.transferred);return done;}
         catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}
     }
-    /** API 25 call: blocks until a completion or until the handle closes; positions are not updated. */
+    /** API 25 call: blocks until a completion or until the handle closes; like Android's legacy dequeue it sets the buffer position to the transferred length. */
     public UsbRequest requestWait(){
         untimedWaits.incrementAndGet();
-        try{UsbRequest done=completed.take();if(done==CLOSED)return null;done.queued=false;return done;}
+        try{UsbRequest done=completed.take();if(done==CLOSED)return null;done.queued=false;done.buffer.position(done.transferred);return done;}
         catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}
     }
     public void deliverInput(byte[] bytes){UsbRequest r=input;if(r==null||!r.queued)throw new IllegalStateException("input not queued");r.buffer.clear();r.buffer.put(bytes);r.transferred=bytes.length;completed.offer(r);}

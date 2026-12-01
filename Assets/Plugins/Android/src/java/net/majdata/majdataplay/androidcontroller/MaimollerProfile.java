@@ -2,8 +2,10 @@ package net.majdata.majdataplay.androidcontroller;
 
 import java.io.IOException;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -145,8 +147,19 @@ final class MaimollerProfile extends ControllerProfile {
         return new Connection(hid, numbered, reportId, payload);
     }
 
-    /** The open HID handle of one Maimoller controller. */
-    private static final class Connection extends ControllerConnection {
+    /**
+     * The open HID handle of one Maimoller controller. The latest LED output report is kept until it was written: a
+     * failed write is retried with the newest report on the output channel's own backoff, without touching input, and
+     * closing writes a report that is still pending (such as Unity's final blackout) before the handle closes.
+     */
+    static final class Connection extends ControllerConnection {
+        /** The first delay before an output write is retried, in milliseconds. */
+        static final long FIRST_OUTPUT_RETRY_MS = 250;
+        /** The longest delay between output write retries, in milliseconds. */
+        static final long MAX_OUTPUT_RETRY_MS = 4000;
+        /** How long closing waits for a pending report to be written, in milliseconds. */
+        static final long CLOSE_FLUSH_MS = 1000;
+
         /** The HID handle. */
         private final UsbIo.Hid hid;
         /** Whether the device uses report IDs. */
@@ -155,10 +168,16 @@ final class MaimollerProfile extends ControllerProfile {
         private final int outputReportId;
         /** The declared payload size of the LED output report in bytes. */
         private final int outputPayload;
-        /** The latest output report waiting for the writer; superseded frames are dropped. */
+        /** The latest output report not written yet; a newer frame replaces it. */
         private final AtomicReference<byte[]> pendingOutput = new AtomicReference<>();
-        /** Writes output reports off the Unity and UI threads. */
-        private final ExecutorService writer = Executors.newSingleThreadExecutor();
+        /** Writes output reports off the Unity and UI threads; delayed retries are dropped when it shuts down. */
+        private final ScheduledThreadPoolExecutor writer = new ScheduledThreadPoolExecutor(1);
+        /** The delay of the next output retry. Writer thread. */
+        private long retryDelay = FIRST_OUTPUT_RETRY_MS;
+        /** The {@link System#nanoTime()} before which no write is retried after a failure, or zero. */
+        private volatile long retryAt;
+        /** Whether a write is scheduled and has not started yet. */
+        private final AtomicBoolean flushScheduled = new AtomicBoolean();
         /** Whether the last output write failed. */
         private volatile boolean outputFailed;
         /** Whether an output report was delivered. */
@@ -177,6 +196,7 @@ final class MaimollerProfile extends ControllerProfile {
             this.numbered = numbered;
             this.outputReportId = outputReportId;
             this.outputPayload = outputPayload;
+            writer.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         }
 
         @Override
@@ -194,26 +214,73 @@ final class MaimollerProfile extends ControllerProfile {
             if (outputReportId < 0 || report == null || report.length == 0 || writer.isShutdown()) {
                 return false;
             }
-            if (pendingOutput.getAndSet(sizeOutput(report, outputReportId, outputPayload)) == null) {
-                writer.execute(this::flushOutput);
-            }
+            pendingOutput.set(sizeOutput(report, outputReportId, outputPayload));
+            // After a failure a newer frame waits for the backoff instead of retrying at the frame rate.
+            long wait = retryAt == 0 ? 0 : TimeUnit.NANOSECONDS.toMillis(retryAt - System.nanoTime());
+            scheduleFlush(Math.max(0, wait));
             return true;
         }
 
-        /** Writes the latest pending output report. Writer thread. */
-        private void flushOutput() {
-            byte[] report = pendingOutput.getAndSet(null);
-            if (report == null) {
+        /**
+         * Schedules a write of the pending report unless one is already scheduled or running.
+         *
+         * @param delay The delay in milliseconds.
+         */
+        private void scheduleFlush(long delay) {
+            if (!flushScheduled.compareAndSet(false, true)) {
                 return;
             }
             try {
+                writer.schedule(this::flushOutput, delay, TimeUnit.MILLISECONDS);
+            }
+            catch (RejectedExecutionException closed) {
+                flushScheduled.set(false);
+            }
+        }
+
+        /** Writes the latest pending report and keeps it for a retry when the write fails. Writer thread. */
+        private void flushOutput() {
+            flushScheduled.set(false);
+            byte[] report = pendingOutput.get();
+            if (report == null) {
+                return;
+            }
+            if (write(report)) {
+                // A newer report submitted during the write stays pending and is written next.
+                pendingOutput.compareAndSet(report, null);
+                retryDelay = FIRST_OUTPUT_RETRY_MS;
+                retryAt = 0;
+                if (pendingOutput.get() != null) {
+                    scheduleFlush(0);
+                }
+                return;
+            }
+            long delay = retryDelay;
+            retryDelay = Math.min(MAX_OUTPUT_RETRY_MS, retryDelay * 2);
+            retryAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delay);
+            scheduleFlush(delay);
+        }
+
+        /**
+         * Writes one report, re-arming the handle's output channel after an earlier failure. Writer thread.
+         *
+         * @param report The sized report.
+         * @return True when the report was written.
+         */
+        private boolean write(byte[] report) {
+            try {
+                if (outputFailed && !hid.resetOutput()) {
+                    return false;
+                }
                 hid.write(report, numbered);
                 outputFailed = false;
                 outputDelivered = true;
+                return true;
             }
             catch (IOException | RuntimeException error) {
                 // A failed LED write leaves input running.
                 outputFailed = true;
+                return false;
             }
         }
 
@@ -229,7 +296,30 @@ final class MaimollerProfile extends ControllerProfile {
 
         @Override
         void close() {
-            writer.shutdownNow();
+            if (!writer.isShutdown()) {
+                // A pending report, such as Unity's final blackout, is written before the handle closes.
+                try {
+                    writer.execute(() -> {
+                        byte[] report = pendingOutput.getAndSet(null);
+                        if (report != null) {
+                            write(report);
+                        }
+                    });
+                }
+                catch (RejectedExecutionException alreadyClosed) {
+                    // Closed concurrently.
+                }
+                writer.shutdown();
+                try {
+                    if (!writer.awaitTermination(CLOSE_FLUSH_MS, TimeUnit.MILLISECONDS)) {
+                        writer.shutdownNow();
+                    }
+                }
+                catch (InterruptedException interrupted) {
+                    writer.shutdownNow();
+                    Thread.currentThread().interrupt();
+                }
+            }
             hid.close();
         }
     }

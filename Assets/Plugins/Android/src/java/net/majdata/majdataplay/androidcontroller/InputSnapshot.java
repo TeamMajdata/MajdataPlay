@@ -15,9 +15,36 @@ final class InputSnapshot {
      * once, so a stuck stream that resumes cannot press a menu; other streams are not affected.
      */
     private boolean touchGated, hidGated;
+    /** The buttons Unity decoded from raw HID reports; diagnostics only, never delivered by {@link #read}. */
+    private int decodedButtons;
+    /** The physical touch Unity decoded from raw HID reports; diagnostics only, never delivered by {@link #read}. */
+    private long decodedTouch;
+    /** Whether Unity reported decoded input for the current connection. */
+    private boolean decodedLive;
+
+    /**
+     * Records the controller state Unity decoded from raw HID reports, so the dashboard diagnostics show it. It never
+     * creates edges for {@link #read}: Unity already consumed that input itself.
+     *
+     * @param buttons The held buttons: bits 0 to 7 are A1 to A8 and bit 8 is P1.
+     * @param touch The held physical touch sensors, bits 0 to 33.
+     */
+    synchronized void decoded(long buttons, long touch) {
+        decodedButtons = (int) (buttons & 511);
+        decodedTouch = touch & TOUCH_MASK;
+        decodedLive = true;
+    }
 
     synchronized void enabled(boolean value) { enabled = value; resetGate(); }
-    synchronized void foreground(boolean value) { foreground = value; resetGate(); }
+    synchronized void foreground(boolean value) {
+        foreground = value;
+        resetGate();
+        if (!value) {
+            // Unity releases decoded input in the background too; show it released until Unity reports again.
+            decodedButtons = 0;
+            decodedTouch = 0;
+        }
+    }
     synchronized void panel(boolean value) { panel = value; resetGate(); }
     synchronized void awaitStreams(boolean touch, boolean hid) { waitingTouch = touch; waitingHid = hid; resetGate(); }
     private void resetGate() { pressedKeys = pressedHid = 0; pressedTouch = 0; awaitNeutral = true; }
@@ -63,6 +90,9 @@ final class InputSnapshot {
     synchronized void disconnect() {
         touch = 0; hid = 0; keyboard = 0; touchAt = hidAt = -1; waitingTouch = waitingHid = false;
         touchGated = hidGated = false; resetGate();
+        decodedButtons = 0;
+        decodedTouch = 0;
+        decodedLive = false;
     }
     private static boolean stale(long at, long now) { return at >= 0 && now - at > STALE_MS; }
     /**
@@ -96,8 +126,9 @@ final class InputSnapshot {
         return result;
     }
     /**
-     * Observes held buttons, held raw touch, the neutral-gate flag and connection flags for UI.
-     * Strictly read-only: it never expires streams or consumes edges queued for {@link #read}.
+     * Observes held buttons, held raw touch, the neutral-gate flag and connection flags for UI, including the input
+     * Unity decoded from raw HID reports. Strictly read-only: it never expires streams or consumes edges queued for
+     * {@link #read}.
      */
     synchronized long[] diagnostic(long now) {
         boolean touchStale = stale(touchAt, now), hidStale = stale(hidAt, now);
@@ -105,7 +136,11 @@ final class InputSnapshot {
         int liveHid = hidStale ? 0 : hid;
         // A stale held stream is gated at the next read; report that without applying it.
         boolean gated = awaitNeutral || touchGated || hidGated || (touchStale && touch != 0) || (hidStale && hid != 0);
-        return new long[]{keyboard | liveHid, liveTouch, gated ? 1 : 0,
-                (touchAt >= 0 && !touchStale ? 1 : 0) | ((hidAt >= 0 && !hidStale) || keyboardConnected ? 2 : 0)};
+        long flags = (touchAt >= 0 && !touchStale ? 1 : 0) | ((hidAt >= 0 && !hidStale) || keyboardConnected ? 2 : 0);
+        if (decodedLive) {
+            // A decoded stream reports only changes, so its held state never goes stale.
+            flags |= 3;
+        }
+        return new long[]{keyboard | liveHid | decodedButtons, liveTouch | decodedTouch, gated ? 1 : 0, flags};
     }
 }

@@ -21,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** USB host transports: device descriptor snapshots, CDC-ACM serial ports and HID interrupt channels. */
@@ -303,6 +304,45 @@ final class UsbIo {
         throw new IOException("USB interface " + id + " not found");
     }
 
+    /** The timeout of one CDC bulk read, in milliseconds. */
+    static final int READ_TIMEOUT_MS = 200;
+
+    /**
+     * Tells a persistent CDC read error from an idle stream. Android's {@code bulkTransfer} returns a negative value
+     * both when a read times out and when it fails, so a negative result counts as an error only when it returned
+     * well before the timeout; zero bytes and timeouts are idle reads. A bounded run of consecutive errors ends the
+     * reader, so its failure enters the retry path instead of spinning forever.
+     */
+    static final class ReadErrors {
+        /** The number of consecutive errors that ends the reader. */
+        static final int MAX_CONSECUTIVE = 5;
+
+        /** The number of consecutive errors so far. */
+        private int consecutive;
+
+        /** Forgets earlier errors after bytes were received. */
+        void reset() {
+            consecutive = 0;
+        }
+
+        /**
+         * Records one read that returned no bytes.
+         *
+         * @param count The {@code bulkTransfer} result: zero or negative.
+         * @param elapsedNanos How long the read took.
+         * @return True when {@link #MAX_CONSECUTIVE} errors occurred in a row.
+         */
+        boolean failed(int count, long elapsedNanos) {
+            boolean timedOut = elapsedNanos >= TimeUnit.MILLISECONDS.toNanos(READ_TIMEOUT_MS) / 2;
+            if (count >= 0 || timedOut) {
+                consecutive = 0;
+                return false;
+            }
+            consecutive++;
+            return consecutive >= MAX_CONSECUTIVE;
+        }
+    }
+
     /** A CDC-ACM serial port with its own device handle. */
     static final class Cdc implements AutoCloseable {
         /** The device handle. */
@@ -405,11 +445,17 @@ final class UsbIo {
         void start(Bytes callback, Failure failure) {
             reader = new Thread(() -> {
                 byte[] buffer = new byte[1024];
+                ReadErrors errors = new ReadErrors();
                 try {
                     while (open) {
-                        int count = conn.bulkTransfer(in, buffer, buffer.length, 200);
+                        long started = System.nanoTime();
+                        int count = conn.bulkTransfer(in, buffer, buffer.length, READ_TIMEOUT_MS);
                         if (count > 0) {
+                            errors.reset();
                             callback.accept(buffer, count);
+                        }
+                        else if (open && errors.failed(count, System.nanoTime() - started)) {
+                            throw new IOException("CDC read failed " + ReadErrors.MAX_CONSECUTIVE + " times in a row");
                         }
                     }
                 }
@@ -489,10 +535,21 @@ final class UsbIo {
         private UsbInterface intf;
         /** The input request. */
         private final UsbRequest request = new UsbRequest();
-        /** The interrupt output request. */
-        private final UsbRequest outputRequest = new UsbRequest();
+        /** The interrupt output request; replaced by {@link #resetOutput()} after a failure. */
+        private volatile UsbRequest outputRequest = new UsbRequest();
+        /**
+         * Output requests replaced after a failure. A canceled request is never reused, but it may still complete
+         * late; it stays referenced, so its buffer stays valid, until the handle is closed.
+         */
+        private final List<UsbRequest> retiredOutputs = new CopyOnWriteArrayList<>();
+        /** The interrupt OUT endpoint, or null when output uses SET_REPORT. */
+        private UsbEndpoint outputEndpoint;
         /** Whether output uses the interrupt OUT endpoint. */
         private boolean interruptOutput;
+        /** Whether output can never work on this handle, because its OUT endpoint could not be initialized. */
+        private boolean outputUnavailable;
+        /** Whether the reader thread ended; output then cannot be completed on this handle. */
+        private volatile boolean readerEnded;
         /** Serializes request submission against closing. */
         private final Object submissionLock = new Object();
         /** Whether the handle is open. */
@@ -587,8 +644,10 @@ final class UsbIo {
                 // A missing OUT endpoint uses the standard HID SET_REPORT path. Failure to initialize an existing
                 // endpoint does not guess another transport.
                 if (outEndpoint != null) {
+                    outputEndpoint = outEndpoint;
                     interruptOutput = outputRequest.initialize(conn, outEndpoint);
-                    outputFailed = !interruptOutput;
+                    outputUnavailable = !interruptOutput;
+                    outputFailed = outputUnavailable;
                 }
                 final int capacity = Math.max(64, inEndpoint.getMaxPacketSize());
                 reader = new Thread(() -> read(capacity, listener, failure), "AndroidController-HID");
@@ -656,16 +715,22 @@ final class UsbIo {
                     if (done == outputRequest) {
                         Output output = pendingOutput;
                         if (output != null) {
-                            // API 25 does not report the transferred length; a completed request sent the report.
-                            output.completion.complete(timed ? output.buffer.position() : output.length);
+                            // Both request APIs leave the transferred length in the buffer position.
+                            output.completion.complete(output.buffer.position());
                         }
+                        continue;
+                    }
+                    if (retiredOutputs.contains(done)) {
+                        // A late completion of an output request replaced after a failure.
                         continue;
                     }
                     if (done != request) {
                         throw new IOException("HID connection ended");
                     }
                     queued = false;
-                    int count = timed ? buffer.position() : capacity;
+                    // Both request APIs leave the transferred length in the buffer position, so a short report never
+                    // publishes stale bytes from an earlier, longer one.
+                    int count = buffer.position();
                     if (count <= 0) {
                         continue;
                     }
@@ -677,6 +742,7 @@ final class UsbIo {
                 }
             }
             catch (Exception error) {
+                readerEnded = true;
                 outputFailed = true;
                 Output output = pendingOutput;
                 if (output != null) {
@@ -686,10 +752,12 @@ final class UsbIo {
                     failure.accept(error.toString());
                 }
             }
+            readerEnded = true;
         }
 
         /**
-         * Queues a request with the API 25 call. The buffer position is not updated by Android.
+         * Queues a request with the API 25 call. Android reads {@code length} bytes from the start of the buffer and,
+         * when the request completes, sets the buffer position to the number of bytes actually transferred.
          *
          * @param target The request.
          * @param buffer The buffer.
@@ -804,6 +872,36 @@ final class UsbIo {
             }
         }
 
+        /**
+         * Re-arms output after a failure, so a caller can retry on its own backoff without reopening input. An
+         * interrupt OUT channel gets a fresh request; the failed one is retired, never reused. Blocking: call from the
+         * output worker.
+         *
+         * @return True when output may be written again; false when the handle is closed, its reader ended or its OUT
+         *         endpoint can never be used.
+         */
+        synchronized boolean resetOutput() {
+            synchronized (submissionLock) {
+                if (!open || closed.get() || readerEnded || outputUnavailable) {
+                    return false;
+                }
+                if (!outputFailed) {
+                    return true;
+                }
+                if (interruptOutput) {
+                    UsbRequest fresh = new UsbRequest();
+                    if (!fresh.initialize(conn, outputEndpoint)) {
+                        return false;
+                    }
+                    pendingOutput = null;
+                    retiredOutputs.add(outputRequest);
+                    outputRequest = fresh;
+                }
+                outputFailed = false;
+                return true;
+            }
+        }
+
         /** Disables output after a failure without reusing the canceled request. */
         private void disableOutput() {
             outputFailed = true;
@@ -866,6 +964,16 @@ final class UsbIo {
             catch (Exception ignored) {
                 // Already closed.
             }
+            for (UsbRequest retired : retiredOutputs) {
+                try {
+                    retired.cancel();
+                    retired.close();
+                }
+                catch (Exception ignored) {
+                    // Already closed.
+                }
+            }
+            retiredOutputs.clear();
             pendingOutput = null;
         }
     }

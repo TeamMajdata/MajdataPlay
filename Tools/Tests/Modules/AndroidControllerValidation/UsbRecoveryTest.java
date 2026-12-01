@@ -1,5 +1,6 @@
 package net.majdata.majdataplay.androidcontroller;
 
+import java.util.List;
 import java.util.Set;
 
 /** Checks USB detach filtering, permission bookkeeping, and the generation-scoped input retry. */
@@ -21,23 +22,42 @@ public final class UsbRecoveryTest {
         UsbRecovery.PermissionRequests permissions = new UsbRecovery.PermissionRequests();
         String controller = "/dev/bus/usb/001/004", other = "/dev/bus/usb/001/007";
         check(permissions.mayAsk(controller), "a new attachment may be asked");
-        permissions.asked(controller);
+        int token = permissions.asked(controller);
+        check(token != UsbRecovery.PermissionRequests.NO_REQUEST, "a request carries a token");
         check(permissions.pending() && !permissions.mayAsk(other), "one request at a time");
         permissions.detached(other, Set.of(controller));
         check(permissions.pending(), "an unrelated detach keeps the pending request");
-        permissions.replied(controller);
+        // Replies bound to another attachment or request change nothing, even when they name no device.
+        check(permissions.replied(null, UsbRecovery.PermissionRequests.NO_REQUEST) == null && permissions.pending(),
+                "a reply without a device or token does not clear the pending request");
+        check(permissions.replied(null, token + 1) == null && permissions.pending(), "a reply with another token is stale");
+        check(permissions.replied(other, token) == null && permissions.pending(), "a reply naming another device is stale");
+        check(controller.equals(permissions.replied(controller, token)), "the reply to the outstanding request ends it");
         check(!permissions.pending() && !permissions.mayAsk(controller), "a denied device is not asked again during its attachment");
+        check(permissions.replied(controller, token) == null, "a duplicate reply is ignored");
         check(permissions.mayAsk(other), "another device may still be asked");
         permissions.detached(null, Set.of(controller));
         check(!permissions.mayAsk(controller), "an unnamed detach keeps the entries of attached devices");
         permissions.detached(null, Set.of());
         check(permissions.mayAsk(controller), "a reattached device is asked again");
-        permissions.asked(controller);
+        int earlier = permissions.asked(controller);
         permissions.detached(controller, Set.of());
         check(!permissions.pending() && permissions.mayAsk(controller), "detaching the asked device clears its request");
+        int reattached = permissions.asked(controller);
+        check(reattached != earlier, "each request of a new attachment gets a new token");
+        check(permissions.replied(controller, earlier) == null && permissions.pending(),
+                "a late reply for the previous attachment does not answer the new request");
+        check(controller.equals(permissions.replied(null, reattached)) && !permissions.pending(),
+                "a reply with the current token answers even without a device");
         permissions.asked(other);
         permissions.reset();
         check(!permissions.pending() && permissions.mayAsk(other), "re-enabling forgets every request");
+
+        // A denied candidate is skipped, so a second supported device can still be asked.
+        List<String> needing = List.of(controller, other);
+        check(other.equals(UsbRecovery.permissionCandidate(needing, Set.of(controller))), "the denied device is skipped");
+        check(controller.equals(UsbRecovery.permissionCandidate(needing, Set.of())), "the preferred device is asked first");
+        check(UsbRecovery.permissionCandidate(needing, Set.of(controller, other)) == null, "every candidate was denied");
 
 
         // Input retry backoff: 1, 2, 4, 8, 16, 30, 30 s; reset after a successful connection.

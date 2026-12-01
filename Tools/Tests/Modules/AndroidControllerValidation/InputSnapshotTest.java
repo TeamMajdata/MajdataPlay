@@ -18,6 +18,25 @@ public final class InputSnapshotTest {
         s = armed(); s.keyboard(1, true); s.hid(1, 1); s.read(1); s.keyboard(0, false);
         eq(1, s.read(2)[0]); eq(0, s.read(2)[2]); // one source cannot release the other
         s.hid(0, 3); eq(0, s.read(3)[0]);
+        // Input Unity decoded from raw HID reports (Maimoller) reaches the diagnostics only, never the game edges.
+        s = armed();
+        s.decoded(1 | 256, (1L << 16) | (1L << 33));
+        long[] decoded = s.diagnostic(1000);
+        eq(1 | 256, decoded[0]);
+        eq((1L << 16) | (1L << 33), decoded[1]);
+        eq(3, decoded[3]);
+        eq(1 | 256, s.diagnostic(5000)[0]); // a decoded stream reports changes only, so it never goes stale
+        long[] game = s.read(5001);
+        eq(0, game[0]);
+        eq(0, game[1]);
+        eq(0, game[2]);
+        eq(0, game[3]);
+        s.disconnect();
+        eq(0, s.diagnostic(5002)[0]);
+        eq(0, s.diagnostic(5002)[3]);
+        s.decoded(2, 0);
+        s.foreground(false);
+        eq(0, s.diagnostic(5003)[0]);
         s = armed(); s.touch(1L << 33, 1); eq(1L << 33, s.read(1)[1]);
         eq(1L<<33,s.diagnostic(2)[1]); eq(1,s.diagnostic(2)[3]);
         eq(1L << 33, s.read(501)[1]); eq(0, s.read(502)[1]); eq(0, s.read(503)[4]); // stale sensor release

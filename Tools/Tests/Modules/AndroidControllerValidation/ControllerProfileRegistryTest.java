@@ -115,6 +115,33 @@ public final class ControllerProfileRegistryTest {
         // Android's cached interface names may already identify it without permission.
         check(registry.match(oniimai("/dev/bus/usb/001/004", false, true)).kind == ControllerMatch.MATCH,
                 "cached interface names identify the controller before device strings");
+        // Android may cache only some interface names before the permission: such a candidate awaits the permission
+        // instead of being rejected, and is verified with the complete descriptors afterwards.
+        List<InterfaceDescriptor> partial = oniimaiInterfaces(false);
+        partial.set(0, oniimaiInterfaces(true).get(0));
+        UsbDeviceDescriptor partiallyNamed = new UsbDeviceDescriptor("/dev/p", 3235, 33, null, null, false, partial);
+        check(registry.match(partiallyNamed).kind == ControllerMatch.AWAITING_PERMISSION,
+                "only the IO4 name before the permission awaits the permission");
+        List<InterfaceDescriptor> noTouchName = oniimaiInterfaces(true);
+        noTouchName.set(3, cdc(3, null, 4));
+        check(registry.match(new UsbDeviceDescriptor("/dev/p", 3235, 33, null, null, false, noTouchName)).kind
+                == ControllerMatch.AWAITING_PERMISSION, "a missing touch name before the permission awaits the permission");
+        check(registry.unmatchedStatus(Collections.singletonList(partiallyNamed)) == ControllerStatus.PERMISSION_REQUIRED,
+                "a partially named candidate asks for the permission");
+        check(registry.match(oniimai("/dev/p", true, true)).kind == ControllerMatch.MATCH,
+                "after the permission the complete composite descriptors match");
+        check(registry.match(new UsbDeviceDescriptor("/dev/p", 3235, 33, "SEGA", "onii-mai controller", true, noTouchName)).kind
+                == ControllerMatch.UNSUPPORTED, "after the permission a missing touch interface is rejected");
+        List<InterfaceDescriptor> noKeyboard = oniimaiInterfaces(true);
+        noKeyboard.set(1, hid(1, "Other HID", null, in(EndpointDescriptor.TYPE_INTERRUPT)));
+        check(registry.match(new UsbDeviceDescriptor("/dev/p", 3235, 33, "SEGA", "onii-mai controller", true, noKeyboard)).kind
+                == ControllerMatch.UNSUPPORTED, "after the permission IF1 must be the controller keyboard");
+        List<InterfaceDescriptor> noIo4 = oniimaiInterfaces(true);
+        noIo4.set(0, hid(0, "onii-mai NFC 2", null, in(EndpointDescriptor.TYPE_INTERRUPT)));
+        check(registry.match(new UsbDeviceDescriptor("/dev/p", 3235, 33, "SEGA", "onii-mai controller", true, noIo4)).kind
+                == ControllerMatch.UNSUPPORTED, "after the permission IF0 must be the SEGA IO4 board");
+        check(registry.match(new UsbDeviceDescriptor("/dev/p", 3235, 33, "SEGA", "onii-mai controller", false, noIo4)).kind
+                == ControllerMatch.AWAITING_PERMISSION, "an unverifiable layout before the permission still awaits it");
 
         // A genuine unrelated IO4 board shares the IO4 identity but has no onii-mai evidence.
         UsbDeviceDescriptor io4Only = new UsbDeviceDescriptor("/dev/io4", 0x0CA3, 0x0021, "SEGA", "I/O CONTROL BD", true,

@@ -24,14 +24,15 @@ public final class UsbTransportTest {
         android.os.Build.VERSION.SDK_INT=api;
         ceilingTests();
         daoReportTests();
+        shortReadTests();
+        cdcReadTests();
         System.out.println("PASS: "+checks+" real HID transport checks (API "+api+")");
     }
     /** Returns whether received bytes start with the delivered report, as each API path reports them. */
     private static boolean received(byte[] actual,byte[] expected){
         if(actual==null)return false;
-        // API 26+ reports the transferred length; API 25 reports the full request buffer.
-        if(api>=26)return Arrays.equals(actual,expected);
-        return actual.length>=expected.length&&Arrays.equals(Arrays.copyOf(actual,expected.length),expected);
+        // Both request APIs report the transferred length through the buffer position.
+        return Arrays.equals(actual,expected);
     }
     /** Dao reports: numbered reports pass through, unnumbered ones get a leading zero report-ID slot. */
     private static void daoReportTests()throws Exception{
@@ -61,7 +62,7 @@ public final class UsbTransportTest {
         byte[] expected={0,9,8,7,6,5,4,3};
         check(normalized!=null&&normalized[0]==0&&received(Arrays.copyOfRange(normalized,1,normalized.length),payload),
                 "unnumbered Dao report gets the HidSharp report-ID slot");
-        check(api<26||Arrays.equals(normalized,expected),"unnumbered normalized length");
+        check(Arrays.equals(normalized,expected),"unnumbered normalized length");
         byte[] plainOutput=new byte[26];plainOutput[1]=42;plainOutput[25]=7;
         u.write(plainOutput,false);
         check(unnumbered.setReports.get()==1&&unnumbered.reportValue==0x200,"unnumbered SET_REPORT uses report ID 0");
@@ -71,6 +72,46 @@ public final class UsbTransportTest {
         check(System.nanoTime()-started<TimeUnit.SECONDS.toNanos(2),"close unblocks the reader promptly");
         try{u.write(plainOutput,false);throw new AssertionError("closed handle wrote");}catch(IOException expectedClosed){checks++;}
         check(errors.isEmpty(),"Dao transport reported no reader failure: "+errors);
+    }
+    /** A short IN transfer after a longer one publishes only the transferred bytes, never stale buffer contents. */
+    private static void shortReadTests()throws Exception{
+        List<String> errors=Collections.synchronizedList(new ArrayList<>());
+        UsbDeviceConnection conn=new UsbDeviceConnection();
+        LinkedBlockingQueue<byte[]> reports=new LinkedBlockingQueue<>();
+        UsbIo.Hid h=hid(conn,true,false,(bytes,length)->reports.add(Arrays.copyOf(bytes,length)),errors::add);
+        byte[] longReport={1,9,9,9,9,9,9,9,9,9,9,9};
+        byte[] shortReport={1,2,3};
+        conn.deliverInput(longReport);
+        check(received(reports.poll(1,TimeUnit.SECONDS),longReport),"long report delivered whole");
+        waitQueued(conn);
+        conn.deliverInput(shortReport);
+        byte[] actual=reports.poll(1,TimeUnit.SECONDS);
+        check(actual!=null&&actual.length==shortReport.length&&Arrays.equals(actual,shortReport),
+                "API "+api+" short read publishes only the transferred bytes");
+        h.close();
+        check(errors.isEmpty(),"short reads reported no reader failure: "+errors);
+    }
+    /** The CDC reader treats timeouts as idle and ends after a bounded run of consecutive fast read errors. */
+    private static void cdcReadTests()throws Exception{
+        UsbInterface control=new UsbInterface(3,2);
+        UsbInterface data=new UsbInterface(4,InterfaceDescriptor.CLASS_CDC_DATA,new UsbEndpoint(128,2),new UsbEndpoint(0,2));
+        UsbDeviceConnection conn=new UsbDeviceConnection();
+        // Three read timeouts, four errors and a report: neither run reaches the bound.
+        for(int i=0;i<3;i++)conn.reads.add(-2000);
+        for(int i=0;i<4;i++)conn.reads.add(-1);
+        conn.reads.add(3);
+        UsbIo.Cdc cdc=new UsbIo.Cdc(new UsbManager(conn),new UsbIo.Port(new UsbDevice(control,data),3,false,"touch"),9600);
+        LinkedBlockingQueue<Integer> lengths=new LinkedBlockingQueue<>();
+        LinkedBlockingQueue<String> failures=new LinkedBlockingQueue<>();
+        cdc.start((bytes,length)->lengths.add(length),failures::add);
+        // After the script, every read fails at once: the reader gives up after the bound.
+        String failure=failures.poll(3,TimeUnit.SECONDS);
+        check(failure!=null,"persistent CDC read errors reach the retry path");
+        check(lengths.size()==1&&lengths.peek()==3,"timeouts and a shorter error run kept the reader alive");
+        int expected=3+4+1+UsbIo.ReadErrors.MAX_CONSECUTIVE;
+        check(conn.readCalls.get()==expected,"the reader stopped after "+UsbIo.ReadErrors.MAX_CONSECUTIVE+" consecutive errors: "+conn.readCalls.get());
+        cdc.close();
+        check(failures.isEmpty(),"one failure per reader");
     }
     /** Waits until the reader requeued its input request. */
     private static void waitQueued(UsbDeviceConnection conn)throws InterruptedException{
@@ -99,9 +140,15 @@ public final class UsbTransportTest {
 
         UsbDeviceConnection shortReport=new UsbDeviceConnection();shortReport.shortOutput=true;
         UsbIo.Hid sh=hid(shortReport,true,(bytes,n)->{},errors::add);
-        if(api>=26){writeFails(sh);writeFails(sh);check(shortReport.outputWrites.get()==1&&shortReport.closes.get()==0,"short report should disable only output");}
-        // API 25 reports no transferred length, so a short interrupt write cannot be detected there.
+        // Both request APIs report the transferred length, so a short interrupt write is a failure on API 25 too.
+        writeFails(sh);writeFails(sh);check(shortReport.outputWrites.get()==1&&shortReport.closes.get()==0,"short report should disable only output");
+        // The output channel recovers on its own with a fresh request; input keeps running throughout.
+        shortReport.shortOutput=false;
+        check(sh.resetOutput(),"failed output can be re-armed while the handle is open");
+        sh.writeCeiling(0x00ff00);
+        check(shortReport.outputWrites.get()==2&&Arrays.equals(shortReport.lastReport,Io4Output.ceiling(0x00ff00)),"re-armed output delivers the retried report");
         sh.close();
+        check(!sh.resetOutput(),"a closed handle cannot re-arm output");
 
         UsbDeviceConnection stall=new UsbDeviceConnection();stall.blockOutput=true;
         CountDownLatch stillInput=new CountDownLatch(1);UsbIo.Hid st=hid(stall,true,(bytes,n)->stillInput.countDown(),errors::add);

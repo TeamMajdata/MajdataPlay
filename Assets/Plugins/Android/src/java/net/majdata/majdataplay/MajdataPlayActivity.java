@@ -55,7 +55,17 @@ public class MajdataPlayActivity extends UnityPlayerActivity
     @Override
     public boolean dispatchKeyEvent(KeyEvent event)
     {
-        if (androidController != null && androidController.dispatchKeyEvent(event))
+        if (androidController == null)
+        {
+            // The Android USB controller feature is off: the stock key path.
+            if (onDispatchKeyEventCallbackProxy != null)
+            {
+                onDispatchKeyEventCallbackProxy.OnDispatchKeyEvent(event.getAction(), event.getKeyCode());
+            }
+
+            return super.dispatchKeyEvent(event);
+        }
+        if (androidController.dispatchKeyEvent(event))
         {
             return true;
         }

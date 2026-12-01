@@ -64,16 +64,29 @@ final class OniimaiProfile extends ControllerProfile {
         if (!candidate(descriptor)) {
             return ControllerMatch.NONE;
         }
+        ControllerMatch verified = verify(descriptor);
+        if (verified.kind != ControllerMatch.UNSUPPORTED || descriptor.permitted) {
+            return verified;
+        }
+        // Before the permission Android may know only some of the strings, or none: a candidate that cannot be verified
+        // yet awaits the permission, and is verified with its complete descriptors afterwards.
+        return ControllerMatch.PERMISSION;
+    }
+
+    /**
+     * Verifies a candidate with the strings and interfaces its descriptor holds.
+     *
+     * @param descriptor The candidate device.
+     * @return A match, an ambiguity, or {@link ControllerMatch#NONE} when the descriptor does not prove an onii-mai
+     *         controller, which may only mean that strings are still missing before the permission.
+     */
+    private static ControllerMatch verify(UsbDeviceDescriptor descriptor) {
         InterfaceDescriptor touch = null;
         InterfaceDescriptor io4 = null;
         InterfaceDescriptor led = null;
         InterfaceDescriptor keyboard = null;
         boolean evidence = named(descriptor.product);
-        boolean anyName = descriptor.product != null;
         for (InterfaceDescriptor candidate : descriptor.interfaces) {
-            if (candidate.name != null) {
-                anyName = true;
-            }
             if (named(candidate.name)) {
                 evidence = true;
             }
@@ -106,10 +119,6 @@ final class OniimaiProfile extends ControllerProfile {
                 keyboard = candidate;
             }
         }
-        if (!anyName) {
-            // Strings of a numerically matching device are unreadable until the permission is granted.
-            return descriptor.permitted ? ControllerMatch.NONE : ControllerMatch.PERMISSION;
-        }
         // A bare SEGA IO4 identity is shared by unrelated boards: require onii-mai evidence and its touch stream.
         if (!evidence || touch == null) {
             return ControllerMatch.NONE;
@@ -118,6 +127,9 @@ final class OniimaiProfile extends ControllerProfile {
             return ControllerMatch.NONE;
         }
         if (io4 != null && io4.endpoint(EndpointDescriptor.TYPE_INTERRUPT, true) == null) {
+            return ControllerMatch.NONE;
+        }
+        if (descriptor.vendorId == VENDOR_ID && descriptor.productId == PRODUCT_ID && !composite(descriptor)) {
             return ControllerMatch.NONE;
         }
         ControllerBinding binding = new ControllerBinding(ID, descriptor).with(ControllerBinding.ROLE_TOUCH, touch);
@@ -131,6 +143,20 @@ final class OniimaiProfile extends ControllerProfile {
             binding.with(ControllerBinding.ROLE_LED, led);
         }
         return ControllerMatch.of(binding);
+    }
+
+    /**
+     * Returns whether an IO4-mode device has the onii-mai composite layout: IF0 is the SEGA IO4 board and IF1 the
+     * controller keyboard.
+     *
+     * @param descriptor The device.
+     * @return True when both interfaces are present once and have those roles.
+     */
+    private static boolean composite(UsbDeviceDescriptor descriptor) {
+        java.util.List<InterfaceDescriptor> first = descriptor.byId(0);
+        java.util.List<InterfaceDescriptor> second = descriptor.byId(1);
+        return first.size() == 1 && role(first.get(0)) == ControllerBinding.ROLE_IO4
+                && second.size() == 1 && role(second.get(0)) == ControllerBinding.ROLE_KEYBOARD;
     }
 
     /**
@@ -317,15 +343,19 @@ final class OniimaiProfile extends ControllerProfile {
         }
 
         @Override
-        void lights(int[] rgb) {
+        boolean lights(int[] rgb) {
+            boolean accepted = false;
             LedOutput output = leds;
             if (output != null) {
                 output.submit(rgb);
+                accepted = output.ready();
             }
             CeilingOutput light = ceiling;
             if (light != null) {
                 light.submit(rgb);
+                accepted |= light.ready();
             }
+            return accepted;
         }
 
         @Override

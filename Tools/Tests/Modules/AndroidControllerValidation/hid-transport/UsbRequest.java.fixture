@@ -4,7 +4,7 @@ public final class UsbRequest {
     UsbDeviceConnection connection;UsbEndpoint endpoint;ByteBuffer buffer;
     volatile boolean queued,untimed;volatile int transferred;
     public boolean initialize(UsbDeviceConnection connection,UsbEndpoint endpoint){this.connection=connection;this.endpoint=endpoint;return true;}
-    /** API 25 call: Android neither reads nor updates the buffer position. */
+    /** API 25 call: Android transfers from the buffer start and sets the position to the transferred length on completion. */
     public boolean queue(ByteBuffer buffer,int length){
         ByteBuffer view=buffer.duplicate();view.position(0);view.limit(Math.min(length,buffer.capacity()));
         boolean accepted=queueInternal(buffer,view);untimed=true;return accepted;

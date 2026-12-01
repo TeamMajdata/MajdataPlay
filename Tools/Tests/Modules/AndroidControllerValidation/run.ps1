@@ -20,7 +20,8 @@ $sources = @(
     'ControllerSink', 'ControllerConnection', 'UsbTransports', 'OniimaiProfile', 'MaimollerProfile',
     'ControllerProfileRegistry',
     # External display and dashboard logic.
-    'DisplayGeometry', 'OutputMode', 'SurfaceRetirement', 'PlayerFence', 'DashboardBackKey', 'DashboardLayout',
+    'DisplayGeometry', 'OutputMode', 'SurfaceRetirement', 'PlayerFence', 'RouteLifecycle', 'RetiringSessions',
+    'DisplayHandshake', 'DashboardArtwork', 'TextAutoSize', 'UsbAttachAlias', 'DashboardBackKey', 'DashboardLayout',
     'WidgetFields', 'DashboardTextCatalog', 'FlatJson', 'DashboardLayoutStore'
 ) | ForEach-Object { "$src/$_.java" }
 $sources += "$app/SurfaceHolderTracker.java"
@@ -31,8 +32,10 @@ if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
 
 $tests = @(
     'ProtocolTest', 'KeyboardStateTest', 'InputSnapshotTest', 'LedTest', 'LedOutputTest', 'Io4OutputTest',
-    'CeilingOutputTest', 'UsbRecoveryTest', 'ControllerProfileRegistryTest', 'HidReportQueueTest',
-    'DisplayGeometryTest', 'OutputModeTest', 'SurfaceRetirementTest', 'DashboardBackKeyTest', 'DashboardLayoutTest',
+    'CeilingOutputTest', 'LightingHeartbeatTest', 'MaimollerOutputTest', 'UsbRecoveryTest',
+    'ControllerProfileRegistryTest', 'HidReportQueueTest',
+    'DisplayGeometryTest', 'OutputModeTest', 'SurfaceRetirementTest', 'RouteLifecycleTest', 'DisplayHandshakeTest',
+    'DashboardArtworkTest', 'TextAutoSizeTest', 'UsbAttachAliasTest', 'DashboardBackKeyTest', 'DashboardLayoutTest',
     'WidgetFieldsTest', 'DashboardTextCatalogTest', 'DashboardLayoutStoreTest', 'DashboardThemeResourceTest'
 ) | ForEach-Object { "net.majdata.majdataplay.androidcontroller.$_" }
 # Activity-level helpers outside the controller package.

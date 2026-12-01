@@ -36,7 +36,7 @@ public final class KeyboardStateTest {
         k.clear();check(k.mask()==0,"clear");
         check(k.route(3,33,true,4,true,false)&&k.mask()==0,"a repeat after focus loss is swallowed without rearming");
         check(k.mapped(155)&&!k.mapped(66)&&!k.mapped(-1),"mapping lookup");
-        // Review probe, as OniimaiController routes it: mapped key-down, then text focus before Unity polls.
+        // Review probe, as UsbControllerHost routes it: mapped key-down, then text focus before Unity polls.
         k=new KeyboardState();InputSnapshot s=new InputSnapshot();s.enabled(true);s.read(0);
         check(k.route(3,51,true,0,true,false),"mapped key-down is a cabinet press");s.keyboard(k.mask(),true);
         k.muteHeld();s.keyboardMuted(k.mask(),true);

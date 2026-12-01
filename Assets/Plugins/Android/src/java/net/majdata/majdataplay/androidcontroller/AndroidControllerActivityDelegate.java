@@ -7,8 +7,6 @@ import android.util.Log;
 import android.view.KeyEvent;
 import android.view.Surface;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Consumer;
 
 import net.majdata.majdataplay.MajdataPlayActivity;
@@ -22,10 +20,11 @@ public final class AndroidControllerActivityDelegate {
     /** The log tag of the session lifecycle. */
     private static final String TAG = "AndroidController";
     /**
-     * Sessions detached from an Activity whose {@code super.onDestroy()} has not finished: their retired external
-     * surfaces stay valid until that Activity's engine has shut down. UI thread only.
+     * Detached sessions whose retired external surfaces still wait. A session stopped while its Activity keeps running
+     * leaves once its player acknowledged the detach; a session of a destroyed Activity leaves after that Activity's
+     * {@code super.onDestroy()} shut its engine down. UI thread only.
      */
-    private static final List<AndroidControllerActivityDelegate> shuttingDown = new ArrayList<>();
+    private static final RetiringSessions<AndroidControllerActivityDelegate> shuttingDown = new RetiringSessions<>();
     /** The live session, or null while the feature is off or no Activity exists. */
     private static volatile AndroidControllerActivityDelegate current;
 
@@ -41,7 +40,7 @@ public final class AndroidControllerActivityDelegate {
     private final DashboardBackKey back = new DashboardBackKey();
     /** Whether the owning Activity is resumed. */
     private boolean resumed;
-    /** Whether {@link #detach()} ran. */
+    /** Whether {@link #detach()} or {@link #stop()} ran. */
     private boolean detached;
 
     /**
@@ -126,7 +125,7 @@ public final class AndroidControllerActivityDelegate {
         }
         if (session != null) {
             session.activity.setAndroidController(null);
-            session.detach();
+            session.stop();
             Log.i(TAG, "Android USB controller session stopped");
         }
     }
@@ -231,23 +230,44 @@ public final class AndroidControllerActivityDelegate {
     }
 
     /**
-     * Stops input, USB, lighting and the external route while the engine still runs. Retired external surfaces are
-     * released by {@link #finishDestroy(Activity)} once {@code super.onDestroy()} shut the engine down, or earlier by
-     * the owning player's route acknowledgement. UI thread.
+     * Stops input, USB, lighting and the external route because the owning Activity is being destroyed or replaced,
+     * while its engine still runs. Retired external surfaces are released by {@link #finishDestroy(Activity)} once
+     * {@code super.onDestroy()} shut the engine down. UI thread.
      */
     public void detach() {
+        if (!detached) {
+            stopSession();
+        }
+        // Also ends a live stop still waiting for its acknowledgement: the engine shuts down instead.
+        display.destroy();
+        shuttingDown.add(this, activity);
+    }
+
+    /**
+     * Stops input, USB, lighting and the external route when the user switches the feature off while the Activity keeps
+     * running. The owning player's acknowledgement of the detach then releases the retired external surfaces and
+     * removes this session from {@link #shuttingDown}; a session that never held a surface leaves at once. UI thread.
+     */
+    void stop() {
         if (detached) {
             return;
         }
+        stopSession();
+        shuttingDown.add(this, activity);
+        // A newer session of this Activity owns the player's route; this one must not detach it meanwhile.
+        display.stop(() -> current == null || current.activity != activity, () -> shuttingDown.remove(this));
+    }
+
+    /** Unpublishes the session and stops input, USB and lighting. UI thread. */
+    private void stopSession() {
         detached = true;
         if (current == this) {
             current = null;
         }
         back.reset();
+        // Clears this session's posted work first; the display schedules its retirement afterwards.
         main.removeCallbacksAndMessages(null);
         usb.destroy();
-        display.destroy();
-        shuttingDown.add(this);
     }
 
     /**
@@ -257,12 +277,7 @@ public final class AndroidControllerActivityDelegate {
      * @param owner The Activity whose {@code super.onDestroy()} finished.
      */
     public static void finishDestroy(Activity owner) {
-        for (int i = shuttingDown.size() - 1; i >= 0; i--) {
-            AndroidControllerActivityDelegate session = shuttingDown.get(i);
-            if (session.activity != owner) {
-                continue;
-            }
-            shuttingDown.remove(i);
+        for (AndroidControllerActivityDelegate session : shuttingDown.finish(owner)) {
             session.display.finishDestroy();
         }
     }

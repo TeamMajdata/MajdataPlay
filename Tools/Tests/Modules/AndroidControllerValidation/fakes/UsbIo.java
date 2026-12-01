@@ -20,10 +20,18 @@ public final class UsbIo {
             if (fail || closed) throw new IOException("output unavailable");
             this.rgb=rgb; writes++;
         }
+        /** Every write attempt, including failed ones. */
+        public final java.util.concurrent.atomic.AtomicInteger attempts=new java.util.concurrent.atomic.AtomicInteger();
+        /** The last written report. */
+        public volatile byte[] last;
+        /** The number of output re-arm requests. */
+        public volatile int resets;
         public void write(byte[] report,boolean numbered) throws IOException {
+            attempts.incrementAndGet();
             if (fail || closed) throw new IOException("output unavailable");
-            writes++;
+            last=report.clone(); writes++;
         }
+        public boolean resetOutput(){resets++;return !closed;}
         public void close(){closed=true;}
     }
     public static final class Cdc {

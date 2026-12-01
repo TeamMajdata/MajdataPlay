@@ -3,6 +3,7 @@ package net.majdata.majdataplay.androidcontroller;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /** USB recovery decisions of the controller, kept free of Android dependencies for tests. */
@@ -53,17 +54,56 @@ final class UsbRecovery {
      * for a new attachment or for the feature to be enabled again. Detaching an unrelated device keeps every entry.
      */
     static final class PermissionRequests {
+        /** The token of a reply that belongs to no request. */
+        static final int NO_REQUEST = 0;
+
         private final Set<String> asked = new HashSet<>();
         private String pending;
+        /** The token of the outstanding request, or {@link #NO_REQUEST}. */
+        private int pendingToken = NO_REQUEST;
+        /** The last token handed out; never reused, so a reply to an earlier attachment is recognized as stale. */
+        private int lastToken;
 
         /** Returns whether the permission of {@code device} may be requested now. */
         synchronized boolean mayAsk(String device) { return pending == null && !asked.contains(device); }
 
-        /** Records a request for {@code device}; its reply is outstanding until {@link #replied}. */
-        synchronized void asked(String device) { asked.add(device); pending = device; }
+        /**
+         * Records a request for {@code device}; its reply is outstanding until {@link #replied}.
+         *
+         * @param device The device the permission is requested for.
+         * @return The token the reply must carry; never {@link #NO_REQUEST}.
+         */
+        synchronized int asked(String device) {
+            asked.add(device);
+            pending = device;
+            lastToken++;
+            if (lastToken == NO_REQUEST) {
+                lastToken++;
+            }
+            pendingToken = lastToken;
+            return pendingToken;
+        }
 
-        /** Records the reply for {@code device}; a denied device is not asked again during this attachment. */
-        synchronized void replied(String device) { if (device == null || device.equals(pending)) pending = null; }
+        /**
+         * Records a permission reply. Only the reply to the outstanding request ends it: a reply carrying another
+         * token belongs to an earlier attachment or request and changes nothing, even when it names no device. A
+         * denied device is not asked again during this attachment.
+         *
+         * @param device The device the reply names, or null when it names none.
+         * @param token The token the reply carries, or {@link #NO_REQUEST} when it carries none.
+         * @return The device the reply answered, or null when it is stale.
+         */
+        synchronized String replied(String device, int token) {
+            if (pending == null || token != pendingToken) {
+                return null;
+            }
+            if (device != null && !device.equals(pending)) {
+                return null;
+            }
+            String answered = pending;
+            clearPending();
+            return answered;
+        }
 
         /** Returns whether a request is outstanding. */
         synchronized boolean pending() { return pending != null; }
@@ -75,15 +115,45 @@ final class UsbRecovery {
         synchronized void detached(String detached, Collection<String> attached) {
             if (detached != null) {
                 asked.remove(detached);
-                if (detached.equals(pending)) pending = null;
+                if (detached.equals(pending)) {
+                    clearPending();
+                }
                 return;
             }
             asked.retainAll(attached);
-            if (pending != null && !attached.contains(pending)) pending = null;
+            if (pending != null && !attached.contains(pending)) {
+                clearPending();
+            }
         }
 
         /** Forgets everything, when the feature is enabled again. */
-        synchronized void reset() { asked.clear(); pending = null; }
+        synchronized void reset() {
+            asked.clear();
+            clearPending();
+        }
+
+        /** Ends the outstanding request without a reply; its late reply is then stale. */
+        private void clearPending() {
+            pending = null;
+            pendingToken = NO_REQUEST;
+        }
+    }
+
+    /**
+     * Chooses the device whose USB permission to request among the supported candidates that lack it. A device the
+     * user denied during its attachment is skipped, so another supported device can still be asked.
+     *
+     * @param candidates The device names that need the permission, in preference order.
+     * @param denied The device names the user denied during their attachment.
+     * @return The first candidate that was not denied, or null when there is none.
+     */
+    static String permissionCandidate(List<String> candidates, Collection<String> denied) {
+        for (String candidate : candidates) {
+            if (!denied.contains(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     /**

@@ -1,0 +1,166 @@
+package net.majdata.majdataplay.androidcontroller;
+
+import java.util.function.BooleanSupplier;
+
+/**
+ * Separates a live stop of the external route from the engine shutdown of its Activity. No Android dependencies.
+ *
+ * <p>While <em>live</em>, the display owner may open external routes. A <em>stopped</em> owner, after the user switched
+ * the feature off while the Activity keeps running, opens no route but still drives its {@link SurfaceRetirement}: the
+ * owning player's {@link PlayerFence} acknowledgements release the retired surfaces, refused detaches are retried, and
+ * once nothing waits any more the owner reports itself drained exactly once. A <em>destroyed</em> owner, whose Activity
+ * is being destroyed, ignores acknowledgements and retries; its surfaces wait for {@link #finishDestroy()} after the
+ * engine shut down.
+ *
+ * <p>UI thread only.
+ */
+final class RouteLifecycle {
+    /**
+     * The delay before a stopped owner checks again whether it may issue detaches, while a newer session of the same
+     * Activity owns the player's route, in milliseconds.
+     */
+    static final long BLOCKED_RECHECK_MS = SurfaceRetirement.ACK_TIMEOUT_MS;
+
+    /** The surfaces of this owner that wait for release. */
+    private final SurfaceRetirement retirement;
+    /** Whether the route was stopped while the Activity keeps running. */
+    private boolean stopped;
+    /** Whether the Activity's engine is shutting down. */
+    private boolean destroyed;
+    /** Runs once when a stopped owner drained, or null. */
+    private Runnable onDrained;
+    /** Returns whether a stopped owner may still issue detaches on its player. */
+    private BooleanSupplier routeFree = () -> true;
+
+    /**
+     * Creates a live lifecycle.
+     *
+     * @param retirement The surfaces of this owner that wait for release.
+     */
+    RouteLifecycle(SurfaceRetirement retirement) {
+        this.retirement = retirement;
+    }
+
+    /**
+     * Returns whether the owner may open external routes.
+     *
+     * @return True until {@link #stop} or {@link #destroy()}.
+     */
+    boolean live() {
+        return !stopped && !destroyed;
+    }
+
+    /**
+     * Returns whether acknowledgements and detach retries are still processed.
+     *
+     * @return True until {@link #destroy()}.
+     */
+    boolean retiring() {
+        return !destroyed;
+    }
+
+    /**
+     * Stops opening routes while the Activity keeps running. The caller closes its route afterwards and then calls
+     * {@link #settle(long)}, so a route that never held a surface drains at once.
+     *
+     * @param routeFree Returns whether this owner may still issue detaches; false while a newer session of the same
+     *                  Activity owns the player's route, whose detach would move that session's output.
+     * @param onDrained Runs once when nothing waits for release any more.
+     */
+    void stop(BooleanSupplier routeFree, Runnable onDrained) {
+        if (!live()) {
+            return;
+        }
+        stopped = true;
+        this.routeFree = routeFree;
+        this.onDrained = onDrained;
+    }
+
+    /** Marks the engine shutdown: acknowledgements and retries are ignored until {@link #finishDestroy()}. */
+    void destroy() {
+        destroyed = true;
+        onDrained = null;
+    }
+
+    /**
+     * Releases the surfaces the owning player confirmed it no longer renders into.
+     *
+     * @param epoch The acknowledged route epoch.
+     * @param now The current uptime in milliseconds.
+     * @return The number of released surfaces; zero after {@link #destroy()}.
+     */
+    int acknowledge(long epoch, long now) {
+        if (destroyed) {
+            return 0;
+        }
+        int released = retirement.acknowledge(epoch);
+        settle(now);
+        return released;
+    }
+
+    /**
+     * Retries a refused detach, or issues an unacknowledged detach again.
+     *
+     * @param now The current uptime in milliseconds.
+     * @param reissue Whether the phone owns Unity's output and the player runs.
+     * @return The delay before the next tick in milliseconds, or -1 when nothing waits for one.
+     */
+    long tick(long now, boolean reissue) {
+        if (destroyed || settle(now)) {
+            return -1;
+        }
+        if (stopped && !routeFree.getAsBoolean()) {
+            return BLOCKED_RECHECK_MS;
+        }
+        long delay = retirement.tick(now, reissue);
+        return settle(now) ? -1 : delay;
+    }
+
+    /**
+     * Returns when {@link #tick(long, boolean)} should run next.
+     *
+     * @param now The current uptime in milliseconds.
+     * @return The delay in milliseconds, or -1 when nothing waits for a tick.
+     */
+    long nextDelay(long now) {
+        return destroyed ? -1 : retirement.nextDelay(now);
+    }
+
+    /**
+     * Returns whether nothing waits for release: no retired surface and no detach that is still retried.
+     *
+     * @param now The current uptime in milliseconds.
+     * @return True when drained.
+     */
+    boolean drained(long now) {
+        return retirement.pending() == 0 && retirement.nextDelay(now) < 0;
+    }
+
+    /**
+     * Reports a stopped owner as drained once nothing waits any more.
+     *
+     * @param now The current uptime in milliseconds.
+     * @return True when the owner is stopped and drained.
+     */
+    boolean settle(long now) {
+        if (!stopped || destroyed || !drained(now)) {
+            return false;
+        }
+        Runnable drainedCallback = onDrained;
+        onDrained = null;
+        if (drainedCallback != null) {
+            drainedCallback.run();
+        }
+        return true;
+    }
+
+    /**
+     * Releases every retired surface after the owning Activity's engine shut down.
+     *
+     * @return The number of released surfaces.
+     */
+    int finishDestroy() {
+        destroy();
+        return retirement.releaseAll();
+    }
+}
