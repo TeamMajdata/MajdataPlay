@@ -178,7 +178,11 @@ namespace MajdataPlay.IO
         /// <summary>Gets the interface string trimmed and lowercased invariantly, or an empty string while it is unknown.</summary>
         internal string NormalizedName => Normalize(Name);
 
-        /// <summary>Returns the first endpoint of a transfer type and direction.</summary>
+        /// <summary>
+        /// Returns the first endpoint of a transfer type and direction. A plan passes the address of the endpoint it
+        /// selected to Java, which claims exactly that endpoint.
+        /// </summary>
+
         /// <param name="type">The transfer type, such as <see cref="AndroidUsbEndpointDescriptor.TypeInterrupt"/>.</param>
         /// <param name="isIn">True for an IN endpoint.</param>
         /// <returns>The endpoint, or null.</returns>
@@ -486,6 +490,12 @@ namespace MajdataPlay.IO
         internal int OutputRetryFirstMs { get; set; }
         /// <summary>Gets or sets the longest output retry delay of <see cref="AndroidUsbOutputPolicy.LatestFrame"/>, in milliseconds.</summary>
         internal int OutputRetryMaxMs { get; set; }
+        /// <summary>
+        /// Gets or sets how long a <see cref="AndroidUsbOutputPolicy.LatestFrame"/> frame stays shown after the game's
+        /// last renewal, in milliseconds, before Java darkens it with the first pause step without Unity running; zero
+        /// when frames never expire.
+        /// </summary>
+        internal int FrameLifetimeMs { get; set; }
         /// <summary>Gets or sets the CDC baud rate, or zero.</summary>
         internal int BaudRate { get; set; }
         /// <summary>Gets or sets the CDC data bits.</summary>
@@ -653,6 +663,7 @@ namespace MajdataPlay.IO
             AndroidUsbJson.WriteProperty(builder, "outputPolicy", (int)channel.OutputPolicy);
             AndroidUsbJson.WriteProperty(builder, "retryFirstMs", channel.OutputRetryFirstMs);
             AndroidUsbJson.WriteProperty(builder, "retryMaxMs", channel.OutputRetryMaxMs);
+            AndroidUsbJson.WriteProperty(builder, "frameLifetimeMs", channel.FrameLifetimeMs);
             AndroidUsbJson.WriteProperty(builder, "baud", channel.BaudRate);
             AndroidUsbJson.WriteProperty(builder, "dataBits", channel.DataBits);
             AndroidUsbJson.WriteProperty(builder, "stopBits", channel.StopBits);

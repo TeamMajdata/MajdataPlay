@@ -83,6 +83,8 @@ namespace MajdataPlay.Tests.Game.IO
             internal int Status { get; set; }
             /// <summary>Gets or sets the touch deadline.</summary>
             internal long TouchUntil { get; set; }
+            /// <summary>Gets or sets the button deadline.</summary>
+            internal long ButtonsUntil { get; set; }
         }
 
         /// <summary>The source of attachment tokens.</summary>
@@ -101,6 +103,10 @@ namespace MajdataPlay.Tests.Game.IO
         private readonly Dictionary<long, string> _snapshots = new();
         /// <summary>The next record sequence.</summary>
         private long _sequence;
+        /// <summary>The newest LED incarnation, also one whose open failed.</summary>
+        private long _ledNewest;
+        /// <summary>The LED incarnation before <see cref="_ledNewest"/>.</summary>
+        private long _ledPrevious;
 
         /// <summary>Gets the session switch calls.</summary>
         internal List<(bool Enabled, string? Rules)> EnableCalls { get; } = new();
@@ -140,6 +146,14 @@ namespace MajdataPlay.Tests.Game.IO
         internal long LedHandle { get; private set; }
         /// <summary>Gets the number of LED reopen requests.</summary>
         internal int Reopens { get; private set; }
+        /// <summary>Gets or sets the number of LED reopen requests that fail before one succeeds.</summary>
+        internal int FailReopens { get; set; }
+        /// <summary>Gets the LED reopen requests Java rejected because they named a retired handle.</summary>
+        internal int StaleReopens { get; private set; }
+        /// <summary>Gets the worker times of the LED reopen requests, when <see cref="ReopenClock"/> is set.</summary>
+        internal List<long> ReopenTimes { get; } = new();
+        /// <summary>Gets or sets the clock recorded with each LED reopen request.</summary>
+        internal Func<long>? ReopenClock { get; set; }
         /// <summary>Gets the latest diagnostics publication.</summary>
         internal Published? LastDiagnostics => Diagnostics.Count == 0 ? null : Diagnostics[Diagnostics.Count - 1];
 
@@ -205,9 +219,34 @@ namespace MajdataPlay.Tests.Game.IO
             if (slot == OniimaiAndroidUsbBinding.LedSlot)
             {
                 LedHandle = handle;
+                NewLedIncarnation(handle);
                 _io.Add(AndroidUsbRecordKind.Opened, slot, handle, ++_sequence, Cutoff, Array.Empty<byte>());
             }
             return handle;
+        }
+
+        /// <summary>Fails the first open of an optional channel, as Java reports it: a failure record without an opened one.</summary>
+        /// <param name="slot">The slot.</param>
+        /// <returns>The incarnation of the failed open.</returns>
+        internal long FailOpen(int slot)
+        {
+            var handle = ++_nextHandle;
+            Record(AndroidUsbRecordKind.Failed, slot, handle, Array.Empty<byte>());
+            if (slot == OniimaiAndroidUsbBinding.LedSlot)
+            {
+                LedHandle = 0;
+                NewLedIncarnation(handle);
+                _io.Add(AndroidUsbRecordKind.Failed, slot, handle, ++_sequence, Cutoff, Array.Empty<byte>());
+            }
+            return handle;
+        }
+
+        /// <summary>Records a new LED incarnation; only it and the one before it stay addressable, like Java's.</summary>
+        /// <param name="handle">The incarnation.</param>
+        private void NewLedIncarnation(long handle)
+        {
+            _ledPrevious = _ledNewest;
+            _ledNewest = handle;
         }
 
         /// <summary>Queues a HID report.</summary>
@@ -270,6 +309,7 @@ namespace MajdataPlay.Tests.Game.IO
         internal void ResumeLed()
         {
             LedHandle = ++_nextHandle;
+            NewLedIncarnation(LedHandle);
             _io.Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.LedSlot, LedHandle, ++_sequence, Cutoff, Array.Empty<byte>());
         }
 
@@ -354,9 +394,35 @@ namespace MajdataPlay.Tests.Game.IO
             }
             if (kind == (int)AndroidUsbSubmitKind.Open)
             {
+                if (handle != _ledNewest && (LedHandle != 0 || handle != _ledPrevious))
+                {
+                    StaleReopens++;
+                    return false;
+                }
                 Reopens++;
-                LedHandle = ++_nextHandle;
+                if (ReopenClock is not null)
+                {
+                    ReopenTimes.Add(ReopenClock());
+                }
+                if (LedHandle != 0)
+                {
+                    _io.Add(AndroidUsbRecordKind.Closed, OniimaiAndroidUsbBinding.LedSlot, LedHandle, ++_sequence, Cutoff, Array.Empty<byte>());
+                    LedHandle = 0;
+                }
+                var opened = ++_nextHandle;
+                NewLedIncarnation(opened);
+                if (FailReopens > 0)
+                {
+                    FailReopens--;
+                    _io.Add(AndroidUsbRecordKind.Failed, OniimaiAndroidUsbBinding.LedSlot, opened, ++_sequence, Cutoff, Array.Empty<byte>());
+                    return false;
+                }
+                LedHandle = opened;
                 _io.Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.LedSlot, LedHandle, ++_sequence, Cutoff, Array.Empty<byte>());
+                return true;
+            }
+            if (kind == (int)AndroidUsbSubmitKind.Renew)
+            {
                 return true;
             }
             if (handle != LedHandle || LedHandle == 0)
@@ -411,6 +477,7 @@ namespace MajdataPlay.Tests.Game.IO
                 Flags = flags,
                 Status = status,
                 TouchUntil = touchUntilMs,
+                ButtonsUntil = buttonsUntilMs,
             });
         }
 

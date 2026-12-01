@@ -11,7 +11,9 @@ namespace MajdataPlay.IO
     /// expiring source that does not report for more than <see cref="StaleMs"/> is released at the batch cutoff; when it
     /// was held, its reports count as released until it reports neutral once, so a stuck stream that resumes cannot
     /// press a menu. After a reset that awaits neutral, input stays released until every required source reported and
-    /// every source is released. A gap in a source's records releases it unless a report follows in the same batch.
+    /// every source is released. A gap in a source's records makes its held state unknown: the first observation after
+    /// it seeds the held state without counting any edge, also when it arrives batches later, and until then the
+    /// source is released at every batch end.
     /// </summary>
     internal sealed class AndroidUsbInputSources
     {
@@ -28,7 +30,7 @@ namespace MajdataPlay.IO
         private readonly bool[] _gated;
         /// <summary>Whether each source reported since the latest reset.</summary>
         private readonly bool[] _reported;
-        /// <summary>Whether each source lost records and has not reported since.</summary>
+        /// <summary>Whether each source lost records and its next observation seeds its held state without edges.</summary>
         private readonly bool[] _resync;
         /// <summary>Whether each source expires.</summary>
         private readonly bool[] _expires;
@@ -124,8 +126,11 @@ namespace MajdataPlay.IO
             _buttons[source] = buttons;
             _reportedAt[source] = captureMs;
             _reported[source] = true;
+            // The first observation after lost records may show a control pressed during the gap or long before it:
+            // it seeds the held state, never a click.
+            var seed = _resync[source];
             _resync[source] = false;
-            Changed(input);
+            Changed(input, !seed);
         }
 
         /// <summary>Releases one source, for example when its channel closed or failed.</summary>
@@ -145,7 +150,10 @@ namespace MajdataPlay.IO
             }
         }
 
-        /// <summary>Records that a source lost records; it is released at the batch end unless it reports first.</summary>
+        /// <summary>
+        /// Records that a source lost records: its next observation seeds the held state without edges, and until then
+        /// it is released at every batch end.
+        /// </summary>
         /// <param name="source">The source index.</param>
         internal void MarkGap(int source)
         {
@@ -163,8 +171,8 @@ namespace MajdataPlay.IO
                 var held = _touch[i] != 0 || _buttons[i] != 0;
                 if (_resync[i])
                 {
-                    // Nothing decoded after the lost records, so the held state of this source is unknown.
-                    _resync[i] = false;
+                    // Nothing decoded after the lost records, so the held state of this source is unknown; the seed
+                    // stays armed until an observation arrives, however many batches later.
                     _touch[i] = 0;
                     _buttons[i] = 0;
                     changed |= held;
@@ -185,6 +193,14 @@ namespace MajdataPlay.IO
             }
             TryArm();
             input.EndObservations();
+        }
+
+        /// <summary>Returns the last millisecond at which a source's held state is valid.</summary>
+        /// <param name="source">The source index.</param>
+        /// <returns>The capture time of its latest report plus <see cref="StaleMs"/>, inclusive; -1 for a source that does not expire or has not reported.</returns>
+        internal long ValidUntil(int source)
+        {
+            return _expires[source] && _reportedAt[source] >= 0 ? _reportedAt[source] + StaleMs : -1;
         }
 
         /// <summary>Returns whether a source reported within <see cref="StaleMs"/> of a time.</summary>
@@ -259,9 +275,17 @@ namespace MajdataPlay.IO
             return _expires[source] && _reportedAt[source] >= 0 && nowMs - _reportedAt[source] > StaleMs;
         }
 
-        /// <summary>Observes the merged held state, or arms input after a reset that awaits neutral.</summary>
+        /// <summary>Observes the merged held state with edges, or arms input after a reset that awaits neutral.</summary>
         /// <param name="input">The game input.</param>
         private void Changed(AndroidControllerInputState input)
+        {
+            Changed(input, true);
+        }
+
+        /// <summary>Observes the merged held state, or arms input after a reset that awaits neutral.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="countEdges">Whether rising edges count as clicks; false seeds the held state.</param>
+        private void Changed(AndroidControllerInputState input, bool countEdges)
         {
             if (_awaitNeutral)
             {
@@ -284,7 +308,8 @@ namespace MajdataPlay.IO
             {
                 _buttonStates[i] = (buttons & (1 << i)) != 0;
             }
-            input.Observe(_touchStates, _buttonStates);
+            input.Observe(_touchStates, _buttonStates, countEdges);
+
         }
 
         /// <summary>Arms input once every required source reported and every source is released.</summary>

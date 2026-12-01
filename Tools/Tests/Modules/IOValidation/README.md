@@ -84,6 +84,18 @@ renewal), live installation in `GameDeviceManager`, and the JSON documents both 
 exchange. `Assets/Tests/EditMode/Game/IO/AndroidUsbControllerTests.cs` holds the
 corresponding NUnit EditMode tests with `FakeJavaUsbTransport.cs`.
 
+The recovery checks (`AndroidUsbRecoveryChecks.cs`) cover the session handoff and failure
+paths: a binding Java kept for an earlier managed consumer opened again instead of leaving
+the new device without a driver, the first onii-mai binding awaiting neutral through a bare
+`RESET` while Dao keeps its behavior, lost records seeding the held state without a click
+(also across an empty batch), the authoritative key state after a key overflow, a failed
+first open of the LED port retried on its backoff with `IsLedConnected` false while only
+the ceiling HID is open, ring and ceiling lighting expiring by the game's renewal time, an
+output worker that stops in under 10 ms while it blocks in Java and then detaches, exact
+dashboard capture deadlines, and center clicks saturating at 255.
+`Assets/Tests/EditMode/Game/IO/AndroidUsbRecoveryTests.cs` holds the NUnit EditMode tests.
+
+
 Expected result: `IO_VALIDATION_PASSED` with an assertion count. Physical device
 discovery, native USB/HID/serial driver cancellation, mobile keyboard/gamepad
 readers, screen-to-sensor geometry, and Unity lifecycle still require integration

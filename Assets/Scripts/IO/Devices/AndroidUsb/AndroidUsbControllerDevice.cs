@@ -19,8 +19,11 @@ namespace MajdataPlay.IO
     /// <see cref="LedDevice"/>, share that single poll and every latched edge is consumed exactly once. Latest-frame
     /// lighting is submitted from the main thread; acknowledged lighting runs on an enabled-only background worker.
     /// While the feature is off no device, registry, worker or JNI call exists. Session start, input, selection,
-    /// lighting and diagnostics each retry on their own backoff, so a failing lighting channel never stops input. All
-    /// members run on the Unity main thread.
+    /// lighting and diagnostics each retry on their own backoff, so a failing lighting channel never stops input. A
+    /// batch whose binding has no driver of this device, such as a binding Java kept while the session was handed to a
+    /// new device instance, is never left stranded: the bound attachment is opened again, and Java replaces the binding
+    /// and announces every handle for the new driver. All members run on the Unity main thread; none waits for the
+    /// output worker's thread.
     /// </summary>
     internal sealed class AndroidUsbControllerDevice : IGameDevice, IDisposable
     {
@@ -38,6 +41,8 @@ namespace MajdataPlay.IO
         internal const long DiagnosticsValidityMs = 1000;
         /// <summary>The interval at which unchanged dashboard diagnostics are published again, in milliseconds.</summary>
         internal const long DiagnosticsRefreshMs = 500;
+        /// <summary>How long before a published capture deadline lapses a newer one is published, in milliseconds.</summary>
+        internal const long DiagnosticsDeadlineMarginMs = 250;
         /// <summary>The diagnostics flag of a live touch source.</summary>
         internal const int DiagnosticsTouchFlag = 1;
         /// <summary>The diagnostics flag of a live button source.</summary>
@@ -98,6 +103,8 @@ namespace MajdataPlay.IO
         private AndroidUsbControllerBinding? _pendingBinding;
         /// <summary>The plan of <see cref="_pendingBinding"/>.</summary>
         private AndroidUsbOpenPlan? _pendingPlan;
+        /// <summary>The binding generation Java reported when the pending plan was sent; the plan binds only a later one.</summary>
+        private long _pendingAfter;
         /// <summary>The binding generation of <see cref="_driver"/>, or zero.</summary>
         private long _bindingGeneration;
         /// <summary>The catalogue revision last selected from.</summary>
@@ -126,6 +133,10 @@ namespace MajdataPlay.IO
         private int _publishedFlags;
         /// <summary>The status of the last published diagnostics.</summary>
         private int _publishedStatus;
+        /// <summary>The touch deadline of the last published diagnostics.</summary>
+        private long _publishedTouchUntil;
+        /// <summary>The button deadline of the last published diagnostics.</summary>
+        private long _publishedButtonsUntil;
         /// <summary>The Java time from which unchanged diagnostics are published again.</summary>
         private long _diagnosticsRefreshAt;
         /// <summary>Whether the Java session runs.</summary>
@@ -167,7 +178,10 @@ namespace MajdataPlay.IO
         public bool IsTouchConnected { get; private set; }
         /// <summary>Gets whether the controller reports a live button stream.</summary>
         public bool IsButtonConnected { get; private set; }
-        /// <summary>Gets whether a lighting channel of the controller is open and has not failed.</summary>
+        /// <summary>
+        /// Gets whether the controller's lighting is connected: the session of its acknowledged lighting channel is
+        /// ready when the plan has one, otherwise an open latest-frame output has not failed.
+        /// </summary>
         public bool IsLedConnected { get; private set; }
         /// <summary>Gets whether any input or lighting channel of the controller is connected.</summary>
         public bool IsConnected => IsTouchConnected || IsButtonConnected || IsLedConnected;
@@ -370,15 +384,21 @@ namespace MajdataPlay.IO
                 var attachment = selection.Device?.Attachment ?? 0;
                 if (selection.Action == AndroidUsbSelectionAction.Open && selection.Binding is not null)
                 {
-                    if (header.BindingGeneration == 0 || header.Attachment != attachment)
+                    var bound = header.BindingGeneration != 0 && header.Attachment == attachment;
+                    // A binding without a driver of this device, which no pending plan of this device will bind, is
+                    // opened again, so this device never waits for records Java announced before it existed.
+                    var stranded = bound && _driver is null && !AwaitsBinding(header);
+                    if (!bound || stranded)
                     {
                         var plan = selection.Binding.CreateOpenPlan();
                         if (_transport.SelectUsb(revision, attachment, (int)selection.Action, plan.ToJson()))
                         {
                             _pendingBinding = selection.Binding;
                             _pendingPlan = plan;
-                            MajDebug.LogInfo(nameof(AndroidUsbControllerDevice),
-                                $"Opening {selection.Binding.ProfileId} at {selection.Device!.DevicePath}");
+                            _pendingAfter = header.BindingGeneration;
+                            MajDebug.LogInfo(nameof(AndroidUsbControllerDevice), stranded
+                                ? $"Reopening {selection.Binding.ProfileId} bound as {header.BindingGeneration} without a driver"
+                                : $"Opening {selection.Binding.ProfileId} at {selection.Device!.DevicePath}");
                         }
                     }
                 }
@@ -397,7 +417,9 @@ namespace MajdataPlay.IO
 
         /// <summary>
         /// Follows the binding generation of a batch: the generation Java opened for the pending plan creates a new
-        /// driver; any other generation, including none, leaves no driver. Input is released either way.
+        /// driver; any other generation, including none, leaves no driver. Input is released either way, and the
+        /// previous output worker is cancelled without waiting for its thread. A generation without a pending plan
+        /// selects again at once, which opens the bound attachment again for this device.
         /// </summary>
         /// <param name="header">The batch header.</param>
         private void Bind(in AndroidUsbBatchHeader header)
@@ -410,8 +432,17 @@ namespace MajdataPlay.IO
             _input.Release();
             _bindingGeneration = header.BindingGeneration;
             var pending = _pendingBinding;
-            if (header.BindingGeneration == 0 || pending is null || pending.Device.Attachment != header.Attachment)
+            if (header.BindingGeneration == 0 || header.BindingGeneration == _pendingAfter)
             {
+                // No binding, or the stranded generation the pending plan replaces: Java's next generation binds it.
+                return;
+            }
+            if (pending is null || pending.Device.Attachment != header.Attachment)
+            {
+                // No plan of this device belongs to the generation: select again instead of waiting for a driver.
+                _selectedRevision = 0;
+                MajDebug.LogWarning(nameof(AndroidUsbControllerDevice),
+                    $"Binding {header.BindingGeneration} has no driver; selecting again");
                 return;
             }
             _driver = pending.CreateDriver();
@@ -424,9 +455,23 @@ namespace MajdataPlay.IO
             MajDebug.LogInfo(nameof(AndroidUsbControllerDevice), $"Bound {_driver.ProfileId} as binding {_bindingGeneration}");
         }
 
+        /// <summary>Returns whether a batch's binding is the one Java opened for this device's pending plan.</summary>
+        /// <param name="header">The batch header.</param>
+        /// <returns>
+        /// True when the pending plan's attachment is bound under a generation this device has not bound yet and that
+        /// the plan does not replace.
+        /// </returns>
+        private bool AwaitsBinding(in AndroidUsbBatchHeader header)
+        {
+            return _pendingBinding is not null && _pendingBinding.Device.Attachment == header.Attachment
+                && header.BindingGeneration != _bindingGeneration && header.BindingGeneration != _pendingAfter;
+        }
+
+
         /// <summary>
         /// Follows the lifecycle and output records of a batch: the handle of each slot, the health of latest-frame
-        /// outputs, and the opening of an acknowledged channel, which starts its output worker.
+        /// outputs, and the opening of an acknowledged channel, which starts its output worker. An acknowledged channel
+        /// whose first open failed starts its worker as well, which reopens it on the session's backoff.
         /// </summary>
         /// <param name="batch">The batch.</param>
         /// <param name="header">The batch header.</param>
@@ -444,13 +489,18 @@ namespace MajdataPlay.IO
                     case AndroidUsbRecordKind.Opened:
                         _slotHandles[record.Slot] = record.Handle;
                         _slotOutputFailed[record.Slot] = false;
-                        StartWorker(record.Slot, record.Handle);
+                        StartWorker(record.Slot, record.Handle, true);
                         break;
                     case AndroidUsbRecordKind.Closed:
                     case AndroidUsbRecordKind.Failed:
                         if (_slotHandles[record.Slot] == record.Handle)
                         {
                             _slotHandles[record.Slot] = 0;
+                        }
+                        if (record.Kind == AndroidUsbRecordKind.Failed)
+                        {
+                            // A first open that failed has no opened record: its worker owns the retries.
+                            StartWorker(record.Slot, record.Handle, false);
                         }
                         break;
                     case AndroidUsbRecordKind.OutputCompleted:
@@ -471,10 +521,11 @@ namespace MajdataPlay.IO
             }
         }
 
-        /// <summary>Starts the output worker of an acknowledged channel once, when Java opened it.</summary>
+        /// <summary>Starts the output worker of an acknowledged channel once, when Java opened it or failed to.</summary>
         /// <param name="slot">The channel slot.</param>
-        /// <param name="handle">The handle Java opened.</param>
-        private void StartWorker(int slot, long handle)
+        /// <param name="handle">The handle incarnation Java reported.</param>
+        /// <param name="opened">Whether Java opened the handle; false for a failed open, which the worker retries.</param>
+        private void StartWorker(int slot, long handle, bool opened)
         {
             var channel = _plan?.FindChannel(slot);
             if (_worker is not null || channel is null || channel.OutputPolicy != AndroidUsbOutputPolicy.Acknowledged
@@ -484,8 +535,12 @@ namespace MajdataPlay.IO
             }
             try
             {
-                _worker = new AndroidUsbAcknowledgedWorker(_transport, _bindingGeneration, slot, handle, outputs,
+                _worker = new AndroidUsbAcknowledgedWorker(_transport, _bindingGeneration, slot, handle, opened, outputs,
                     _workerClockMs, _threadedOutput);
+                if (!opened)
+                {
+                    MajDebug.LogWarning(nameof(AndroidUsbControllerDevice), $"Slot {slot} failed to open; retrying on its backoff");
+                }
             }
             catch (Exception e)
             {
@@ -493,7 +548,7 @@ namespace MajdataPlay.IO
             }
         }
 
-        /// <summary>Stops the output worker, if any.</summary>
+        /// <summary>Cancels the output worker, if any, without waiting for its thread.</summary>
         private void StopWorker()
         {
             var worker = _worker;
@@ -501,18 +556,24 @@ namespace MajdataPlay.IO
             worker?.Dispose();
         }
 
-        /// <summary>Returns whether a lighting channel of the binding is open and has not failed.</summary>
-        /// <returns>The acknowledged worker's readiness, or the health of an open latest-frame output.</returns>
+        /// <summary>Returns whether the lighting of the binding is connected.</summary>
+        /// <returns>
+        /// The readiness of the acknowledged lighting session when the plan has an acknowledged output channel, also
+        /// while that channel never opened; otherwise the health of an open latest-frame output.
+        /// </returns>
         private bool LightsConnected()
         {
-            if (_worker is not null)
-            {
-                return _worker.IsReady;
-            }
             var plan = _plan;
             if (plan is null)
             {
                 return false;
+            }
+            foreach (var channel in plan.Channels)
+            {
+                if (channel.OutputPolicy == AndroidUsbOutputPolicy.Acknowledged)
+                {
+                    return _worker is not null && _worker.IsReady;
+                }
             }
             foreach (var channel in plan.Channels)
             {
@@ -584,7 +645,10 @@ namespace MajdataPlay.IO
         /// <summary>
         /// Publishes the normalized diagnostics only while Java reports a live external dashboard token: a full
         /// snapshot for a new token or binding, then every change of the held state, gate, connection, status or lamp
-        /// health, and again before the previous snapshot's validity ends.
+        /// health, and again before the previous snapshot's validity ends. An expiring source is published with its
+        /// exact deadline, its capture time plus <see cref="AndroidUsbInputSources.StaleMs"/> inclusive, renewed when a
+        /// newer capture moves it and the published one is about to lapse; a source that does not expire is valid for
+        /// <see cref="DiagnosticsValidityMs"/>.
         /// </summary>
         /// <param name="header">The batch header.</param>
         /// <param name="now">The current time in seconds.</param>
@@ -607,24 +671,29 @@ namespace MajdataPlay.IO
                 | (diagnostics.IsGated ? DiagnosticsGatedFlag : 0)
                 | (IsLedConnected ? DiagnosticsLightsFlag : 0);
             var binding = _driver is null ? 0 : _bindingGeneration;
+            var touchUntil = diagnostics.TouchUntilMs >= 0 ? diagnostics.TouchUntilMs : cutoff + DiagnosticsValidityMs;
+            var buttonsUntil = diagnostics.ButtonsUntilMs >= 0 ? diagnostics.ButtonsUntilMs : cutoff + DiagnosticsValidityMs;
             var unchanged = token == _publishedToken && binding == _publishedBinding && diagnostics.Touch == _publishedTouch
                 && diagnostics.Buttons == _publishedButtons && flags == _publishedFlags && Status == _publishedStatus
-                && cutoff < _diagnosticsRefreshAt;
+                && cutoff < _diagnosticsRefreshAt
+                && !DeadlineDue(diagnostics.TouchUntilMs, _publishedTouchUntil, cutoff)
+                && !DeadlineDue(diagnostics.ButtonsUntilMs, _publishedButtonsUntil, cutoff);
             if (unchanged)
             {
                 return;
             }
             try
             {
-                var until = cutoff + DiagnosticsValidityMs;
                 _transport.PublishDiagnostics(token, header.BindingGeneration, diagnostics.Touch, diagnostics.Buttons, flags,
-                    Status, until, until);
+                    Status, touchUntil, buttonsUntil);
                 _publishedToken = token;
                 _publishedBinding = binding;
                 _publishedTouch = diagnostics.Touch;
                 _publishedButtons = diagnostics.Buttons;
                 _publishedFlags = flags;
                 _publishedStatus = Status;
+                _publishedTouchUntil = touchUntil;
+                _publishedButtonsUntil = buttonsUntil;
                 _diagnosticsRefreshAt = cutoff + DiagnosticsRefreshMs;
                 Succeed(_diagnosticsRetry, "Diagnostics");
             }
@@ -632,6 +701,16 @@ namespace MajdataPlay.IO
             {
                 Fail(_diagnosticsRetry, "Diagnostics", now, e);
             }
+        }
+
+        /// <summary>Returns whether a moved capture deadline must be published because the published one is about to lapse.</summary>
+        /// <param name="deadline">The source's current capture deadline, or -1 when it does not expire.</param>
+        /// <param name="published">The deadline published last.</param>
+        /// <param name="cutoff">The batch cutoff.</param>
+        /// <returns>True when an expiring deadline moved and the published one lapses within <see cref="DiagnosticsDeadlineMarginMs"/>.</returns>
+        private static bool DeadlineDue(long deadline, long published, long cutoff)
+        {
+            return deadline >= 0 && deadline != published && published - cutoff <= DiagnosticsDeadlineMarginMs;
         }
 
         /// <summary>Refines Java's transport status with the driver's neutral gate and the lamp health.</summary>
@@ -722,6 +801,8 @@ namespace MajdataPlay.IO
             private float _now;
             /// <summary>The time before which no payload is submitted after a rejection.</summary>
             private float _rejectedUntil;
+            /// <summary>The reusable payload of a renewal.</summary>
+            private readonly sbyte[] _renewal = new sbyte[sizeof(long)];
             /// <summary>The next operation number.</summary>
             private long _operation;
 
@@ -770,6 +851,19 @@ namespace MajdataPlay.IO
                 }
                 return accepted;
             }
+
+            /// <inheritdoc />
+            public bool Renew(int slot, long handle, long renewedAtMs)
+            {
+                if (handle == 0)
+                {
+                    return false;
+                }
+                BinaryPrimitives.WriteInt64LittleEndian(MemoryMarshal.Cast<sbyte, byte>(_renewal.AsSpan()), renewedAtMs);
+                return _owner._transport.SubmitUsb(_owner._bindingGeneration, handle, ++_operation,
+                    (int)AndroidUsbSubmitKind.Renew, _renewal);
+            }
+
         }
     }
 }

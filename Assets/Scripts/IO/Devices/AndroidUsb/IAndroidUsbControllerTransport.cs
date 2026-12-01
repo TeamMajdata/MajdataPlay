@@ -8,7 +8,13 @@ namespace MajdataPlay.IO
         Write = 1,
         /// <summary>Opens a new handle of an optional output channel; its opened record announces the handle.</summary>
         Open = 2,
+        /// <summary>
+        /// Renews the latest frame of a channel whose frames expire, without writing it; the payload is the game's 64-bit
+        /// little-endian renewal time in Java's monotonic milliseconds.
+        /// </summary>
+        Renew = 3,
     }
+
 
     /// <summary>
     /// The generic Java USB byte transport of <c>AndroidControllerBridge</c>, as seen by

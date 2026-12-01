@@ -195,12 +195,22 @@ internal sealed class RecordingSink : IAndroidUsbOutputSink
     /// <summary>Gets or sets whether payloads are accepted.</summary>
     internal bool Accept { get; set; } = true;
 
+    /// <summary>Gets the renewal times passed to <see cref="Renew"/>.</summary>
+    internal List<long> Renewals { get; } = new();
+
     /// <inheritdoc />
     public bool Submit(int slot, long handle, ReadOnlySpan<byte> payload)
     {
         Slots.Add(slot);
         Handles.Add(handle);
         Payloads.Add(payload.ToArray());
+        return Accept;
+    }
+
+    /// <inheritdoc />
+    public bool Renew(int slot, long handle, long renewedAtMs)
+    {
+        Renewals.Add(renewedAtMs);
         return Accept;
     }
 }

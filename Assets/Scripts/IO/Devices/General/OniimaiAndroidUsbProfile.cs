@@ -1,5 +1,7 @@
 #nullable enable
 using System;
+using System.Buffers.Binary;
+
 using System.Collections.Generic;
 using MajdataPlay.IO;
 using MajdataPlay.IO.AndroidController;
@@ -356,6 +358,8 @@ namespace MajdataPlay.IO
                     OutputPolicy = AndroidUsbOutputPolicy.LatestFrame,
                     OutputRetryFirstMs = (int)OniimaiCeilingOutput.RetryDelayMs,
                     OutputRetryMaxMs = (int)OniimaiCeilingOutput.RetryDelayMs,
+                    // Java darkens the ceiling one second after the game's last renewal, also while Unity stalls.
+                    FrameLifetimeMs = (int)OniimaiCeilingOutput.FreshnessMs,
                     PauseSteps = blackout,
                     CloseSteps = blackout,
                 });
@@ -412,10 +416,16 @@ namespace MajdataPlay.IO
     /// <summary>
     /// The driver of one onii-mai binding generation. Touch frames and IO4 reports are separate sources that expire
     /// independently after more than <see cref="AndroidUsbInputSources.StaleMs"/>; a malformed IO4 report is a channel
-    /// failure. Owned keyboard keys form a third source that never expires. After a reset that awaits neutral, input
-    /// arms once the touch stream and, when bound, the IO4 board reported with everything released. The ceiling light
-    /// follows the desired lighting; the ring lighting is delivered by the acknowledged LED session that
-    /// <see cref="CreateAcknowledgedSession"/> creates for the managed output worker.
+    /// failure. Owned keyboard keys form a third source that never expires; after lost key events the authoritative
+    /// key state replaces it. Every new binding awaits neutral, and a bare reset, such as the one Java sends for a first
+    /// attachment, never cancels a pending neutral gate: input arms once the touch stream and, when bound, the IO4 board
+    /// reported with everything released.
+
+    /// The published center click count saturates at <see cref="MaxCenterClicks"/>, like the controller's own counter.
+    /// The ceiling light follows the desired lighting and renews Java's one-second frame lifetime with the game's
+    /// renewal time; the ring lighting is delivered by the acknowledged LED session that
+    /// <see cref="CreateAcknowledgedSession"/> creates for the managed output worker, which expires a frame by the
+    /// game's renewal time, never by the time the worker happened to copy it.
     /// </summary>
     internal sealed class OniimaiAndroidUsbDriver : IAndroidUsbDriver, IOniimaiCeilingTransport, IAndroidUsbAcknowledgedOutputs
     {
@@ -423,6 +433,8 @@ namespace MajdataPlay.IO
         internal const bool CabinetLightEnabled = false;
         /// <summary>The ring and ceiling brightness in percent.</summary>
         internal const int Brightness = 100;
+        /// <summary>The largest center click count published per frame, the saturation of the controller's byte counter.</summary>
+        internal const int MaxCenterClicks = 255;
 
         /// <summary>The touch source.</summary>
         private const int TouchSource = 0;
@@ -461,6 +473,8 @@ namespace MajdataPlay.IO
         private long _cutoffMs;
         /// <summary>The number of lighting renewals; guarded by <see cref="_lightingLock"/>.</summary>
         private long _lightingVersion;
+        /// <summary>The Java time of the latest lighting renewal; guarded by <see cref="_lightingLock"/>.</summary>
+        private long _lightingRenewedAt;
 
         /// <summary>Creates a released driver awaiting the first reports of its required sources.</summary>
         /// <param name="hasIo4">Whether an IO4 board is bound.</param>
@@ -491,7 +505,9 @@ namespace MajdataPlay.IO
         {
             _touchParser.Reset();
             _keys = 0;
-            _sources.Reset(input, awaitNeutral);
+            // Java sends a bare reset for a first attachment: it never cancels the neutral gate a new binding starts
+            // with, so a control held at connection cannot press before every required stream reported neutral.
+            _sources.Reset(input, awaitNeutral || _sources.IsAwaitingNeutral);
         }
 
         /// <inheritdoc />
@@ -506,6 +522,11 @@ namespace MajdataPlay.IO
             if (record.Kind == AndroidUsbRecordKind.KeyEvent)
             {
                 ConsumeKey(input, record);
+                return;
+            }
+            if (record.Kind == AndroidUsbRecordKind.KeyState)
+            {
+                ConsumeKeyState(input, record);
                 return;
             }
             switch (record.Slot)
@@ -527,6 +548,7 @@ namespace MajdataPlay.IO
         {
             _cutoffMs = cutoffMs;
             _sources.End(input, cutoffMs);
+            input.LimitCenterClicks(MaxCenterClicks);
         }
 
         /// <inheritdoc />
@@ -559,6 +581,7 @@ namespace MajdataPlay.IO
                 }
                 _lighting[OniimaiProtocol.RingLampCount] = cabinetBrightness * 0x010101;
                 _lightingVersion++;
+                _lightingRenewedAt = nowMs;
             }
             LightingRenewedMs = nowMs;
             _ceiling.SubmitFrame(_lighting, nowMs);
@@ -582,9 +605,10 @@ namespace MajdataPlay.IO
         /// <summary>Copies the desired lighting when it was renewed since a version; safe from the LED worker thread.</summary>
         /// <param name="frame">Receives eight packed ring colors, then the cabinet light.</param>
         /// <param name="version">The version the caller holds; updated when a newer frame is copied.</param>
+        /// <param name="renewedAtMs">Receives the game's renewal time of the copied frame in Java's monotonic milliseconds.</param>
         /// <returns>True when a renewed frame was copied.</returns>
         /// <exception cref="ArgumentException"><paramref name="frame"/> is shorter than nine entries.</exception>
-        internal bool TryCopyRenewedLighting(Span<int> frame, ref long version)
+        internal bool TryCopyRenewedLighting(Span<int> frame, ref long version, out long renewedAtMs)
         {
             if (frame.Length < _lighting.Length)
             {
@@ -592,6 +616,7 @@ namespace MajdataPlay.IO
             }
             lock (_lightingLock)
             {
+                renewedAtMs = _lightingRenewedAt;
                 if (_lightingVersion == version)
                 {
                     return false;
@@ -622,6 +647,11 @@ namespace MajdataPlay.IO
             try
             {
                 _ceiling.Update(_io4Handle, nowMs, this);
+                if (_ceiling.TryTakeRenewal(out var renewedAtMs))
+                {
+                    // Java darkens the shown ceiling color by this renewal time unless Unity renews it again.
+                    sink.Renew(OniimaiAndroidUsbBinding.Io4Slot, _io4Handle, renewedAtMs);
+                }
             }
             finally
             {
@@ -632,9 +662,11 @@ namespace MajdataPlay.IO
         /// <inheritdoc />
         public AndroidUsbDriverDiagnostics GetDiagnostics(long nowMs)
         {
+            // Each expiring source is valid exactly until its capture time plus the stale limit; owned keys never expire.
             return new AndroidUsbDriverDiagnostics(_sources.PeekTouch(nowMs), _sources.PeekButtons(nowMs),
                 _sources.PeekGated(nowMs), _touchHandle != 0 && _sources.IsLive(TouchSource, nowMs),
-                _hasKeyboard || (_io4Handle != 0 && _sources.IsLive(Io4Source, nowMs)));
+                _hasKeyboard || (_io4Handle != 0 && _sources.IsLive(Io4Source, nowMs)),
+                _sources.ValidUntil(TouchSource), _hasKeyboard ? -1 : _sources.ValidUntil(Io4Source));
         }
 
         /// <summary>Forwards one ceiling report to the sink of the flush in progress.</summary>
@@ -717,6 +749,23 @@ namespace MajdataPlay.IO
             }
             var bit = 1 << payload[0];
             _keys = payload[1] != 0 ? _keys | bit : _keys & ~bit;
+            _sources.Report(input, KeySource, 0, _keys, record.CaptureMs);
+        }
+
+        /// <summary>
+        /// Consumes the authoritative held keys Java sends after key events were lost: they replace the owned key state,
+        /// so a key whose release was lost is released.
+        /// </summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="record">The record: the 32-bit little-endian mask by managed button slot.</param>
+        private void ConsumeKeyState(AndroidControllerInputState input, in AndroidUsbBatchRecord record)
+        {
+            var payload = record.Payload;
+            if (!_hasKeyboard || payload.Length < sizeof(int))
+            {
+                return;
+            }
+            _keys = BinaryPrimitives.ReadInt32LittleEndian(payload) & ((1 << AndroidControllerFrame.ButtonStateCount) - 1);
             _sources.Report(input, KeySource, 0, _keys, record.CaptureMs);
         }
 
@@ -807,13 +856,18 @@ namespace MajdataPlay.IO
         /// <inheritdoc />
         public void Update(long nowMs)
         {
-            if (_driver.TryCopyRenewedLighting(_frame, ref _version))
+            // The frame keeps the game's renewal time, so a frame the worker copies late is as old as it really is.
+            var version = _version;
+            if (_driver.TryCopyRenewedLighting(_frame, ref version, out var renewedAtMs)
+                && _channel.TryToWorkerTime(renewedAtMs, out var renewedAt))
             {
-                _session.SubmitFrame(_frame, nowMs);
+                _version = version;
+                _session.SubmitFrame(_frame, Math.Min(renewedAt, nowMs));
             }
             _session.Update(nowMs);
             Publish();
         }
+
 
         /// <inheritdoc />
         public void Received(long handle, ReadOnlySpan<byte> bytes, long nowMs)

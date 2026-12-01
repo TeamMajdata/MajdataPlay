@@ -1,0 +1,452 @@
+#nullable enable
+using System;
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Threading;
+using MajdataPlay.IO;
+using MajdataPlay.IO.AndroidController;
+using UnityEngine;
+
+internal static partial class Program
+{
+    /// <summary>
+    /// Checks the session handoff and recovery paths of the Android USB controller: a binding Java kept for an earlier
+    /// managed consumer is opened again instead of stranding the new device, the first binding of an onii-mai controller
+    /// awaits neutral through a bare reset while Dao keeps its behavior, lost records seed the held state without a
+    /// click, a key overflow releases a key whose release was lost, a failed first open of the LED port is retried and
+    /// only the ring session reports the lights connected, the ring and ceiling expire by the game's renewal time, the
+    /// output worker stops without blocking, the dashboard deadlines are exact, and center clicks saturate at 255.
+    /// </summary>
+    static void VerifyAndroidUsbRecovery()
+    {
+        AndroidUsbStrandedBindingReopens();
+        AndroidUsbOniimaiFirstBindAwaitsNeutral();
+        AndroidUsbGapSeedsWithoutClick();
+        AndroidUsbKeyStateReleasesLostKey();
+        AndroidUsbFailedLedOpenRetries();
+        AndroidUsbLightingExpiresByRenewal();
+        AndroidUsbWorkerStopsWithoutBlocking();
+        AndroidUsbDiagnosticsDeadlines();
+        AndroidUsbCenterClicksSaturate();
+    }
+
+    /// <summary>A binding with no driver of this device is opened again; it never stays stranded.</summary>
+    static void AndroidUsbStrandedBindingReopens()
+    {
+        var java = new FakeJavaUsb();
+        var hid = UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(true), UsbFixtures.In(3), UsbFixtures.Out(3));
+        var attachment = java.Attach(UsbFixtures.Maimoller("/dev/m", true, 0, hid));
+        using (var first = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false))
+        {
+            first.OnPreUpdate();
+            java.Bind(attachment, 0);
+            first.OnPreUpdate();
+            Check(first.Driver is not null && first.BindingGeneration == java.Binding, "the first device binds its driver");
+        }
+
+        // Java kept its binding (a live switch whose off and on raced, or a new managed instance) for a new device.
+        var kept = java.Binding;
+        using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+        var selections = java.Selections.Count;
+        device.OnPreUpdate();
+        Check(device.Driver is null && java.Selections.Count == selections + 1
+            && java.Selections[java.Selections.Count - 1].Action == (int)AndroidUsbSelectionAction.Open
+            && java.Selections[java.Selections.Count - 1].Attachment == attachment,
+            "a device without a driver for the bound generation opens the bound attachment again");
+        var handle = java.Bind(attachment, 0);
+        device.OnPreUpdate();
+        Check(device.Driver?.ProfileId == "maimoller" && device.BindingGeneration == java.Binding && java.Binding != kept,
+            "Java's new generation binds the new device's driver");
+        java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0x01));
+        device.OnPreUpdate();
+        Check(device.ButtonRing.ButtonClicks[0] == 1, "the rebound controller delivers input");
+
+        // A generation that no pending plan of this device opened selects again at once instead of waiting.
+        selections = java.Selections.Count;
+        java.Bind(attachment, 0);
+        device.OnPreUpdate();
+        Check(device.Driver is null, "an unexpected generation leaves no driver of an older plan");
+        device.OnPreUpdate();
+        Check(java.Selections.Count == selections + 1
+            && java.Selections[java.Selections.Count - 1].Action == (int)AndroidUsbSelectionAction.Open,
+            "the device selects again for the unexpected generation");
+        java.Bind(attachment, 0);
+        device.OnPreUpdate();
+        Check(device.Driver is not null && device.BindingGeneration == java.Binding, "and binds again");
+
+        // A recreated Java session continues the catalogue revisions: a new revision is selected from again.
+        java.Unbind();
+        device.OnPreUpdate();
+        selections = java.Selections.Count;
+        java.Publish(FakeJavaUsb.WithAttachment(UsbFixtures.Maimoller("/dev/m", true, 0, hid), attachment + 10));
+        device.OnPreUpdate();
+        Check(java.Selections.Count == selections + 1 && java.Selections[java.Selections.Count - 1].Attachment == attachment + 10,
+            "the first revision of a recreated session is selected from");
+    }
+
+    /// <summary>The first onii-mai binding awaits neutral through a bare reset; Dao keeps its bare-reset behavior.</summary>
+    static void AndroidUsbOniimaiFirstBindAwaitsNeutral()
+    {
+        var c1 = 1L << AndroidControllerFrame.RawC1Index;
+        var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+        rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
+            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 10, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 10, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(c1)),
+            DriverRig.Binding, 10);
+        Check(!rig.Input.TouchStates[AndroidControllerFrame.RawC1Index] && rig.Input.TouchClicks[AndroidControllerFrame.RawC1Index] == 0,
+            "a first bind with a bare RESET suppresses C1 held before IO4 reported");
+        rig.Touch(1, 0, 20);
+        rig.Touch(1, c1, 30);
+        Check(rig.Input.TouchClicks[AndroidControllerFrame.RawC1Index] == 0 && rig.Driver.GetDiagnostics(30).IsGated,
+            "a neutral touch stream alone does not arm input while IO4 has not reported");
+        rig.Apply(DriverRig.Open(), w => w
+            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 40, OniimaiFixtures.Io4Report(0, false))
+            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 5, 40, OniimaiFixtures.TouchFrame(0)),
+            DriverRig.Binding, 40);
+        Check(!rig.Driver.GetDiagnostics(40).IsGated, "both required streams neutral arm input");
+        rig.Touch(1, c1, 50);
+        Check(rig.Input.TouchClicks[AndroidControllerFrame.RawC1Index] == 1, "after arming C1 clicks once");
+
+        // Maimoller keeps accepting the first report after a bare reset.
+        var dao = new DriverRig(new MaimollerAndroidUsbDriver(1, 26));
+        dao.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
+            .Add(AndroidUsbRecordKind.Opened, MaimollerAndroidUsbBinding.HidSlot, 1, 1, 10, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.HidReport, MaimollerAndroidUsbBinding.HidSlot, 1, 2, 10, UsbFixtures.DaoReport(1, 0, 0x01)),
+            DriverRig.Binding, 10);
+        Check(dao.Input.ButtonStates[0] && dao.Input.ButtonClicks[0] == 1, "Dao's bare reset behavior is unchanged");
+    }
+
+    /// <summary>Lost records seed the held state from the first retained observation without a click.</summary>
+    static void AndroidUsbGapSeedsWithoutClick()
+    {
+        var c1Index = AndroidControllerFrame.RawC1Index;
+        var c1 = 1L << c1Index;
+        var rig = DriverRig.ArmedOniimai();
+        rig.Touch(1, 0, 10);
+        rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.RecordsDropped), w => w
+            .Add(AndroidUsbRecordKind.Gap, OniimaiAndroidUsbBinding.TouchSlot, 1, 20, 11, new byte[] { 9, 0, 0, 0 })
+            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 21, 12, OniimaiFixtures.TouchFrame(c1)),
+            DriverRig.Binding, 12);
+        Check(rig.Input.TouchStates[c1Index] && rig.Input.TouchClicks[c1Index] == 0,
+            "neutral, gap, retained held C1: held without a click");
+        rig.Touch(1, 0, 13);
+        rig.Touch(1, c1, 14);
+        Check(rig.Input.TouchClicks[c1Index] == 1, "edges count again after the seed");
+
+        rig = DriverRig.ArmedOniimai();
+        rig.Touch(1, 0, 10);
+        rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.RecordsDropped), w => w
+            .Add(AndroidUsbRecordKind.Gap, OniimaiAndroidUsbBinding.TouchSlot, 1, 20, 11, new byte[] { 9, 0, 0, 0 }),
+            DriverRig.Binding, 11);
+        rig.Apply(DriverRig.Open(), DriverRig.Binding, 12);
+        rig.Touch(1, c1, 13);
+        Check(rig.Input.TouchStates[c1Index] && rig.Input.TouchClicks[c1Index] == 0,
+            "neutral, gap, empty batch, held C1: the seed survives the empty batch, no click");
+
+        rig = DriverRig.ArmedOniimai();
+        rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.RecordsDropped), w => w
+            .Add(AndroidUsbRecordKind.Gap, OniimaiAndroidUsbBinding.Io4Slot, 2, 20, 11, new byte[] { 3, 0, 0, 0 })
+            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 21, 12, OniimaiFixtures.Io4Report(1, false)),
+            DriverRig.Binding, 12);
+        Check(rig.Input.ButtonStates[0] && rig.Input.ButtonClicks[0] == 0, "an IO4 gap seeds a held button without a click");
+    }
+
+    /// <summary>The authoritative key state after a key overflow releases a key whose release was lost.</summary>
+    static void AndroidUsbKeyStateReleasesLostKey()
+    {
+        var keyboard = new DriverRig(new OniimaiAndroidUsbDriver(false, true));
+        keyboard.Apply(DriverRig.Open(), w => w
+            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 0, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 1, OniimaiFixtures.TouchFrame(0))
+            .Add(AndroidUsbRecordKind.KeyEvent, 255, 0, 2, 2, new byte[] { 2, 1 }));
+        Check(keyboard.Input.ButtonStates[2], "a key is held");
+        var mask = new byte[4];
+        BinaryPrimitives.WriteInt32LittleEndian(mask, 1 << 5);
+        keyboard.Apply(DriverRig.Open(AndroidUsbBatchFlags.RecordsDropped), w => w
+            .Add(AndroidUsbRecordKind.KeyState, 255, 0, 3, 3, mask));
+        Check(!keyboard.Input.ButtonStates[2] && keyboard.Input.ButtonStates[5],
+            "the key state after an overflow releases the key whose key-up was dropped");
+        keyboard.Apply(DriverRig.Open(), DriverRig.Binding, 2000);
+        Check(!keyboard.Input.ButtonStates[2] && keyboard.Input.ButtonStates[5], "two seconds later it is still released");
+    }
+
+    /// <summary>A failed first open of the LED port is retried on the backoff; only the ring session lights the lamps.</summary>
+    static void AndroidUsbFailedLedOpenRetries()
+    {
+        var java = new FakeJavaUsb();
+        var workerMs = 0L;
+        using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => workerMs, false);
+        var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
+        device.OnPreUpdate();
+        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
+        var failed = java.FailOpen(OniimaiAndroidUsbBinding.LedSlot);
+        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        java.FailReopens = 1;
+        java.ReopenClock = () => workerMs;
+        device.OnPreUpdate();
+        var worker = device.AcknowledgedWorker;
+        Check(worker is not null, "a failed first open of the LED port still starts its worker");
+
+        var colors = new Color[8];
+        colors[0] = new Color(1, 0, 0);
+        device.LedDevice.WriteLeds(colors, 0);
+        device.OnPreUpdate();
+        device.OnPreUpdate();
+        Check(java.Writes(io4).Count > 0 && !device.IsLedConnected,
+            "with only the ceiling HID open, the lights are not connected");
+
+        for (var i = 0; i < 4000 && !worker!.IsReady; i++)
+        {
+            workerMs += 5;
+            worker.Pump(0);
+        }
+        Check(worker!.IsReady && java.ReopenTimes.Count == 2, "the LED port opens on the second retry");
+        Check(java.ReopenTimes[1] - java.ReopenTimes[0] >= 1000, "the retry waits for the one-second backoff");
+        Check(java.StaleReopens == 0 && java.Submits.Exists(s => s.Kind == (int)AndroidUsbSubmitKind.Open && s.Handle == failed),
+            "the first retry names the failed incarnation, the next one the newest");
+        device.OnPreUpdate();
+        Check(device.IsLedConnected, "the ready ring session reports the lights connected");
+    }
+
+    /// <summary>The ring expires by the game's renewal time; the ceiling renews Java's frame lifetime.</summary>
+    static void AndroidUsbLightingExpiresByRenewal()
+    {
+        var java = new FakeJavaUsb();
+        var clock = 0f;
+        // The worker clock is Java's, so frame ages read directly.
+        using var device = new AndroidUsbControllerDevice(java, () => clock, () => false, null, () => java.Cutoff, false);
+        var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
+        device.OnPreUpdate();
+        var plan = AndroidUsbJson.Parse(java.Selections[0].Json);
+        var io4Plan = AndroidUsbJson.Array(plan, "channels")[1];
+        Check(AndroidUsbJson.Int32(io4Plan, "frameLifetimeMs") == 1000, "the ceiling channel asks Java for a one-second lifetime");
+        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
+        var led = java.Open(OniimaiAndroidUsbBinding.LedSlot);
+        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        device.OnPreUpdate();
+        var worker = device.AcknowledgedWorker!;
+        for (var i = 0; i < 40; i++)
+        {
+            java.Cutoff += 5;
+            worker.Pump(0);
+        }
+        Check(worker.IsReady, "the LED board is ready and shows a dark frame");
+
+        // The game renews red once, then Unity stalls; the worker first runs about three seconds later.
+        var colors = new Color[8];
+        colors[0] = new Color(1, 0, 0);
+        var ceilingWrites = java.Writes(io4).Count;
+        device.LedDevice.WriteLeds(colors, 0);
+        var renewedAt = java.Cutoff;
+        device.OnPreUpdate();
+        var renewals = java.Submits.FindAll(s => s.Kind == (int)AndroidUsbSubmitKind.Renew && s.Handle == io4);
+        Check(java.Writes(io4).Count == ceilingWrites + 1 && renewals.Count == 1
+            && BinaryPrimitives.ReadInt64LittleEndian(renewals[0].Payload) == renewedAt,
+            "the ceiling writes the color and renews Java's lifetime with the game's renewal time");
+        var before = java.Commands(led).FindAll(c => c == OniimaiProtocol.LedSetColorCommand).Count;
+        java.Cutoff = renewedAt + (4000 - 1016);
+        for (var i = 0; i < 20; i++)
+        {
+            java.Cutoff += 5;
+            worker.Pump(0);
+        }
+        Check(java.Commands(led).FindAll(c => c == OniimaiProtocol.LedSetColorCommand).Count == before,
+            "a frame renewed at 1016 ms that the worker sees at 4000 ms is shown dark, never red");
+
+        // A fresh renewal lights the ring at once.
+        colors[0] = new Color(0, 1, 0);
+        device.LedDevice.WriteLeds(colors, 0);
+        device.OnPreUpdate();
+        for (var i = 0; i < 20; i++)
+        {
+            java.Cutoff += 5;
+            worker.Pump(0);
+        }
+        Check(java.Commands(led).FindAll(c => c == OniimaiProtocol.LedSetColorCommand).Count > before,
+            "a fresh renewal is rendered");
+
+        // A steady color is renewed in Java without writing it again.
+        var writes = java.Writes(io4).Count;
+        clock += AndroidUsbControllerDevice.LightingRenewalInterval + .01f;
+        device.OnPreUpdate();
+        device.OnPreUpdate();
+        Check(java.Writes(io4).Count == writes
+            && java.Submits.FindAll(s => s.Kind == (int)AndroidUsbSubmitKind.Renew && s.Handle == io4).Count >= 3,
+            "a steady ceiling color is renewed without another write");
+    }
+
+    /// <summary>Stopping the output worker never blocks, even while it waits in Java; the thread exits and detaches.</summary>
+    static void AndroidUsbWorkerStopsWithoutBlocking()
+    {
+        foreach (var opened in new[] { true, false })
+        {
+            var java = new BlockingUsb();
+            var worker = new AndroidUsbAcknowledgedWorker(java, 5, OniimaiAndroidUsbBinding.LedSlot, 21, opened,
+                new OniimaiAndroidUsbDriver(true, false), null, true);
+            var place = opened ? "waitUsbIo" : "a synchronous reopen";
+            Check(java.Blocked.Wait(2000), "the worker blocks in " + place);
+            var watch = Stopwatch.StartNew();
+            worker.Dispose();
+            var elapsed = watch.Elapsed.TotalMilliseconds;
+            Check(elapsed < 10, $"stopping returns at once while the worker blocks in {place}: {elapsed:0.###} ms");
+            var calls = java.Calls;
+            java.Release.Set();
+            Check(java.Detached.Wait(2000) && SpinWait.SpinUntil(() => worker.IsExited, 2000),
+                "the worker thread leaves and detaches from the JVM");
+            Check(java.Calls == calls, "no Java call follows the stop");
+        }
+    }
+
+    /// <summary>Each source is published with its capture time plus 500 ms, inclusive.</summary>
+    static void AndroidUsbDiagnosticsDeadlines()
+    {
+        var java = new FakeJavaUsb();
+        using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+        var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
+        device.OnPreUpdate();
+        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
+        java.Open(OniimaiAndroidUsbBinding.LedSlot);
+        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        device.OnPreUpdate();
+        java.Cutoff = 1500;
+        java.Dashboard = 7;
+        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(1L << 3));
+        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(1, false));
+        device.OnPreUpdate();
+        var published = java.LastDiagnostics!;
+        Check(published.TouchUntil == 2000 && published.ButtonsUntil == 2000,
+            "a touch captured at 1500 ms is valid through 2000 ms, not 2500 ms");
+        var count = java.Diagnostics.Count;
+        device.OnPreUpdate();
+        Check(java.Diagnostics.Count == count, "an unchanged deadline is not published again");
+        java.Cutoff = 1800;
+        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(1L << 3));
+        device.OnPreUpdate();
+        Check(java.Diagnostics.Count == count + 1 && java.LastDiagnostics!.TouchUntil == 2300
+            && java.LastDiagnostics.ButtonsUntil == 2000,
+            "a newer capture moves the touch deadline before the published one lapses; IO4 keeps its own");
+    }
+
+    /// <summary>The published center click count saturates at 255.</summary>
+    static void AndroidUsbCenterClicksSaturate()
+    {
+        foreach (var (taps, expected) in new[] { (2, 2), (255, 255), (256, 255), (300, 255) })
+        {
+            var rig = DriverRig.ArmedOniimai();
+            rig.Apply(DriverRig.Open(), w =>
+            {
+                for (var i = 0; i < taps; i++)
+                {
+                    var c = i % 2 == 0 ? AndroidControllerFrame.RawC1Index : AndroidControllerFrame.RawC2Index;
+                    w.Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 2 * i + 10, 5,
+                        OniimaiFixtures.TouchFrame(1L << c));
+                    w.Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 2 * i + 11, 5,
+                        OniimaiFixtures.TouchFrame(0));
+                }
+            }, DriverRig.Binding, 5);
+            Check(rig.Input.TouchClicks[AndroidControllerFrame.RawC1Index] == expected,
+                $"{taps} center taps publish {expected} clicks");
+        }
+    }
+
+    /// <summary>A Java transport whose wait or reopen blocks until released, recording every call after a stop.</summary>
+    sealed class BlockingUsb : IAndroidUsbControllerTransport
+    {
+        /// <summary>The number of Java calls.</summary>
+        private int _calls;
+
+        /// <summary>Gets the event set once the worker blocks in Java.</summary>
+        internal ManualResetEventSlim Blocked { get; } = new();
+        /// <summary>Gets the event that ends the blocking call.</summary>
+        internal ManualResetEventSlim Release { get; } = new();
+        /// <summary>Gets the event set when the worker detached.</summary>
+        internal ManualResetEventSlim Detached { get; } = new();
+        /// <summary>Gets the number of Java calls.</summary>
+        internal int Calls => Volatile.Read(ref _calls);
+
+        /// <inheritdoc/>
+        public void SetEnabled(bool enabled, string? candidateRulesJson)
+        {
+        }
+
+        /// <inheritdoc/>
+        public sbyte[]? PollUsb()
+        {
+            return null;
+        }
+
+        /// <inheritdoc/>
+        public string? UsbDescriptors(long revision)
+        {
+            return null;
+        }
+
+        /// <inheritdoc/>
+        public bool SelectUsb(long revision, long attachment, int action, string planJson)
+        {
+            return false;
+        }
+
+        /// <inheritdoc/>
+        public bool SubmitUsb(long binding, long handle, long operation, int kind, sbyte[] payload)
+        {
+            Interlocked.Increment(ref _calls);
+            if (kind == (int)AndroidUsbSubmitKind.Open)
+            {
+                Block();
+            }
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public sbyte[]? WaitUsbIo(long binding, long handle, int timeoutMs)
+        {
+            Interlocked.Increment(ref _calls);
+            Block();
+            return Array.Empty<sbyte>();
+        }
+
+        /// <inheritdoc/>
+        public bool FailUsbChannel(long binding, long handle)
+        {
+            Interlocked.Increment(ref _calls);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public void PublishDiagnostics(long dashboard, long binding, long touch34, int buttons12, int flags, int status,
+                                       long touchUntilMs, long buttonsUntilMs)
+        {
+        }
+
+        /// <inheritdoc/>
+        public void SetTextInputFocused(bool focused)
+        {
+        }
+
+        /// <inheritdoc/>
+        public void AttachWorkerThread()
+        {
+        }
+
+        /// <inheritdoc/>
+        public void DetachWorkerThread()
+        {
+            Detached.Set();
+        }
+
+        /// <summary>Blocks like a slow Java call until the test releases it.</summary>
+        private void Block()
+        {
+            Blocked.Set();
+            Release.Wait(5000);
+        }
+    }
+}

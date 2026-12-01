@@ -716,9 +716,11 @@ namespace MajdataPlay.IO
     /// <summary>
     /// The IO4 ceiling light output: every <see cref="FrameIntervalMs"/> it writes the mixed ring color of the latest
     /// desired frame, scaled by the brightness, but only when it changed. A frame not renewed for
-    /// <see cref="FreshnessMs"/>, the background and disabled output write black. A failed write keeps input running,
-    /// is reported as <see cref="StateFailed"/> and is retried after <see cref="RetryDelayMs"/>; a new IO4 handle
-    /// receives the current color again. Not thread-safe; one owner calls every member.
+    /// <see cref="FreshnessMs"/>, the background and disabled output write black. Each renewal of a followed frame is
+    /// offered once through <see cref="TryTakeRenewal"/>, so the transport can darken the ceiling by the game's renewal
+    /// time on its own while the owner stalls. A failed write keeps input running, is reported as
+    /// <see cref="StateFailed"/> and is retried after <see cref="RetryDelayMs"/>; a new IO4 handle receives the current
+    /// color again. Not thread-safe; one owner calls every member.
     /// </summary>
     internal sealed class OniimaiCeilingOutput
     {
@@ -753,6 +755,8 @@ namespace MajdataPlay.IO
         private long _frameAt;
         /// <summary>Whether a desired frame was submitted.</summary>
         private bool _hasFrame;
+        /// <summary>The renewal time last offered through <see cref="TryTakeRenewal"/>.</summary>
+        private long _offeredAt = long.MinValue;
         /// <summary>Whether the ceiling light is enabled.</summary>
         private bool _enabled = true;
         /// <summary>Whether the app is in the foreground.</summary>
@@ -858,7 +862,22 @@ namespace MajdataPlay.IO
             State = following ? StateFollowing : StateIdle;
         }
 
+        /// <summary>Takes the renewal time of the followed frame once per renewal.</summary>
+        /// <param name="renewedAtMs">Receives the time the frame was last renewed.</param>
+        /// <returns>True when the ceiling follows a frame renewed since the previous call.</returns>
+        internal bool TryTakeRenewal(out long renewedAtMs)
+        {
+            renewedAtMs = _frameAt;
+            if (State != StateFollowing || _frameAt == _offeredAt)
+            {
+                return false;
+            }
+            _offeredAt = _frameAt;
+            return true;
+        }
+
         /// <summary>Writes black once and stops; the IO4 handle stays owned by its input channel.</summary>
+
         /// <param name="handle">The incarnation of the open IO4 handle, or zero when none is open.</param>
         /// <param name="transport">Writes the report.</param>
         /// <exception cref="ArgumentNullException"><paramref name="transport"/> is null.</exception>

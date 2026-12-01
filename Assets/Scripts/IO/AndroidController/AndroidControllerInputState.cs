@@ -138,6 +138,20 @@ namespace MajdataPlay.IO.AndroidController
         /// <exception cref="ArgumentException">A span is too short.</exception>
         public void Observe(ReadOnlySpan<bool> touch, ReadOnlySpan<bool> buttons)
         {
+            Observe(touch, buttons, true);
+        }
+
+        /// <summary>
+        /// Applies one decoded input report in arrival order, see <see cref="Observe(ReadOnlySpan{bool}, ReadOnlySpan{bool})"/>.
+        /// Without counted edges the report only seeds the held state, as after lost reports, where a control that is
+        /// held now may have been pressed long before: it is held and was on during the frame, but never clicked.
+        /// </summary>
+        /// <param name="touch">The physical touch states, at least <see cref="AndroidControllerFrame.RawTouchCount"/> entries.</param>
+        /// <param name="buttons">The button states, at least <see cref="AndroidControllerFrame.ButtonStateCount"/> entries.</param>
+        /// <param name="countEdges">Whether rising edges count as clicks.</param>
+        /// <exception cref="ArgumentException">A span is too short.</exception>
+        public void Observe(ReadOnlySpan<bool> touch, ReadOnlySpan<bool> buttons, bool countEdges)
+        {
             if (touch.Length < AndroidControllerFrame.RawTouchCount || buttons.Length < AndroidControllerFrame.ButtonStateCount)
             {
                 throw new ArgumentException("An observation must hold every touch sensor and button.");
@@ -146,13 +160,13 @@ namespace MajdataPlay.IO.AndroidController
             var c1 = AndroidControllerFrame.RawC1Index;
             var c2 = AndroidControllerFrame.RawC2Index;
             var previousC = _touchStates[c1] || _touchStates[c2];
-            if (!previousC && (touch[c1] || touch[c2]))
+            if (countEdges && !previousC && (touch[c1] || touch[c2]))
             {
                 _touchClicks[c1]++;
             }
             for (var i = 0; i < AndroidControllerFrame.RawTouchCount; i++)
             {
-                if (i != c1 && i != c2 && touch[i] && !_touchStates[i])
+                if (countEdges && i != c1 && i != c2 && touch[i] && !_touchStates[i])
                 {
                     _touchClicks[i]++;
                 }
@@ -160,13 +174,22 @@ namespace MajdataPlay.IO.AndroidController
             }
             for (var i = 0; i < AndroidControllerFrame.ButtonStateCount; i++)
             {
-                if (i < AndroidControllerFrame.ButtonClickCount && buttons[i] && !_buttonStates[i])
+                if (countEdges && i < AndroidControllerFrame.ButtonClickCount && buttons[i] && !_buttonStates[i])
                 {
                     _buttonClicks[i]++;
                 }
                 ObserveControl(_buttonStates, _buttonHadOn, _buttonHadOff, i, buttons[i]);
             }
         }
+
+        /// <summary>Saturates the center (C) click count of the frame, as a controller's byte-sized press counter does.</summary>
+        /// <param name="max">The largest count published.</param>
+        public void LimitCenterClicks(int max)
+        {
+            var c1 = AndroidControllerFrame.RawC1Index;
+            _touchClicks[c1] = Math.Min(_touchClicks[c1], max);
+        }
+
 
         /// <summary>
         /// Finishes a frame built from input reports. Without any report the held state continues unchanged.

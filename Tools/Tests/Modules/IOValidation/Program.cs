@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -38,6 +39,7 @@ internal static partial class Program
         VerifyAndroidUsbSnapshotInterop();
         VerifyOniimaiProtocol();
         VerifyAndroidUsbProfiles();
+        VerifyAndroidUsbRecovery();
         VerifyAudioSampleRingBuffer();
         Console.WriteLine($"IO_VALIDATION_PASSED ({_assertions} assertions)");
     }

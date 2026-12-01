@@ -14,24 +14,50 @@ namespace MajdataPlay.IO
         /// <param name="payload">The payload, such as a descriptor-sized HID output report with its report-ID slot.</param>
         /// <returns>True when Java accepted the payload for that handle; write completion is reported separately.</returns>
         bool Submit(int slot, long handle, ReadOnlySpan<byte> payload);
+
+        /// <summary>
+        /// Renews the shown latest frame of a channel whose frames expire, without writing it, so Java keeps it lit
+        /// until the channel's frame lifetime after the game's renewal and darkens it on its own when Unity stalls.
+        /// </summary>
+        /// <param name="slot">The managed channel slot.</param>
+        /// <param name="handle">The handle incarnation the frame was written to.</param>
+        /// <param name="renewedAtMs">The game's renewal time in Java's monotonic milliseconds, such as a batch cutoff.</param>
+        /// <returns>True when Java renewed the frame.</returns>
+        bool Renew(int slot, long handle, long renewedAtMs);
     }
 
     /// <summary>A side-effect-free view of a driver's input for the dashboard diagnostics.</summary>
     internal readonly struct AndroidUsbDriverDiagnostics
     {
-        /// <summary>Creates a view.</summary>
+        /// <summary>Creates a view whose held state stays valid until the publisher's own deadline.</summary>
         /// <param name="touch">The held physical touch sensors, bits 0 to 33.</param>
         /// <param name="buttons">The held buttons by managed slot, bits 0 to 11.</param>
         /// <param name="gated">Whether input waits for a neutral report or a stale source is gated.</param>
         /// <param name="touchLive">Whether a touch source is live.</param>
         /// <param name="buttonsLive">Whether a button source is live.</param>
         internal AndroidUsbDriverDiagnostics(long touch, int buttons, bool gated, bool touchLive, bool buttonsLive)
+            : this(touch, buttons, gated, touchLive, buttonsLive, -1, -1)
+        {
+        }
+
+        /// <summary>Creates a view.</summary>
+        /// <param name="touch">The held physical touch sensors, bits 0 to 33.</param>
+        /// <param name="buttons">The held buttons by managed slot, bits 0 to 11.</param>
+        /// <param name="gated">Whether input waits for a neutral report or a stale source is gated.</param>
+        /// <param name="touchLive">Whether a touch source is live.</param>
+        /// <param name="buttonsLive">Whether a button source is live.</param>
+        /// <param name="touchUntilMs">The last Java millisecond at which the touch state is valid: its source's capture time plus <see cref="AndroidUsbInputSources.StaleMs"/>, or -1 when it does not expire.</param>
+        /// <param name="buttonsUntilMs">The last Java millisecond at which the button state is valid, or -1 when it does not expire.</param>
+        internal AndroidUsbDriverDiagnostics(long touch, int buttons, bool gated, bool touchLive, bool buttonsLive,
+                                             long touchUntilMs, long buttonsUntilMs)
         {
             Touch = touch;
             Buttons = buttons;
             IsGated = gated;
             IsTouchLive = touchLive;
             IsButtonsLive = buttonsLive;
+            TouchUntilMs = touchUntilMs;
+            ButtonsUntilMs = buttonsUntilMs;
         }
 
         /// <summary>Gets the held physical touch sensors, bits 0 to 33.</summary>
@@ -44,6 +70,10 @@ namespace MajdataPlay.IO
         internal bool IsTouchLive { get; }
         /// <summary>Gets whether a button source is live.</summary>
         internal bool IsButtonsLive { get; }
+        /// <summary>Gets the last Java millisecond at which the touch state is valid, or -1 when it does not expire.</summary>
+        internal long TouchUntilMs { get; }
+        /// <summary>Gets the last Java millisecond at which the button state is valid, or -1 when it does not expire.</summary>
+        internal long ButtonsUntilMs { get; }
     }
 
     /// <summary>
@@ -61,10 +91,15 @@ namespace MajdataPlay.IO
         /// <summary>Gets whether the button input of the controller is live.</summary>
         bool IsButtonConnected { get; }
 
-        /// <summary>Releases every control and source.</summary>
+        /// <summary>
+        /// Releases every control and source. A driver whose controller may hold controls at connection, such as one
+        /// with several required streams, keeps the neutral gate its binding starts with through a bare reset, such as
+        /// the one Java sends for a first attachment.
+        /// </summary>
         /// <param name="input">The game input.</param>
         /// <param name="awaitNeutral">Whether input stays released until every required source reported a neutral state.</param>
         void Reset(AndroidControllerInputState input, bool awaitNeutral);
+
 
         /// <summary>Starts one batch.</summary>
         /// <param name="input">The game input.</param>
@@ -124,6 +159,15 @@ namespace MajdataPlay.IO
         /// <summary>Retires a handle without terminal steps; its later records are ignored.</summary>
         /// <param name="handle">The handle.</param>
         void Close(long handle);
+
+        /// <summary>
+        /// Converts a time in Java's monotonic milliseconds, such as the batch cutoff at which the game renewed its
+        /// lighting, to the worker's clock, using the cutoff of the latest <c>waitUsbIo</c> batch.
+        /// </summary>
+        /// <param name="transportMs">The Java time.</param>
+        /// <param name="workerMs">Receives the same instant on the worker's clock.</param>
+        /// <returns>False before the first batch, while the relation of both clocks is unknown.</returns>
+        bool TryToWorkerTime(long transportMs, out long workerMs);
     }
 
     /// <summary>
@@ -212,6 +256,8 @@ namespace MajdataPlay.IO
                 return false;
             }
             var flags = header.Flags;
+            // A driver may keep its pending neutral gate through a bare reset, see IAndroidUsbDriver.Reset.
+
             var awaitNeutral = (flags & AndroidUsbBatchFlags.AwaitNeutral) != 0;
             if ((flags & AndroidUsbBatchFlags.InputOpen) == 0)
             {

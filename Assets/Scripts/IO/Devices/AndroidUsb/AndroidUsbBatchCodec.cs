@@ -23,7 +23,13 @@ namespace MajdataPlay.IO
         Failed = 7,
         /// <summary>An output operation completed: the 64-bit operation, the 32-bit status (0 for success), then any returned bytes.</summary>
         OutputCompleted = 8,
+        /// <summary>
+        /// The authoritative held owned keys after key events were lost: the 32-bit little-endian mask by managed button
+        /// slot. It replaces every key event queued before it.
+        /// </summary>
+        KeyState = 9,
     }
+
 
     /// <summary>The batch flags.</summary>
     [Flags]
