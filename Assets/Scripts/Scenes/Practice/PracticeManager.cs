@@ -129,7 +129,7 @@ namespace MajdataPlay.Scenes.Practice
             ref readonly var btnA4State = ref InputManager.GetButtonState(ButtonZone.A4);
             ref readonly var btnA5State = ref InputManager.GetButtonState(ButtonZone.A5);
 
-            if (btnA4State.ClickCompletedThisFrame)
+            if (btnA4State.ClickCompletedThisFrame && _startTime < _endTime)
             {
                 _isExited = true;
                 _gameInfo.TimeRange = new Range<double>(_startTime, _endTime);
@@ -169,12 +169,12 @@ namespace MajdataPlay.Scenes.Practice
             }
             else if (b5State.PressedThisFrame)
             {
-                _startTime = Mathf.Clamp(_startTime + 0.2f, 0, _totalTime);
+                _startTime = Mathf.Clamp(_startTime + 0.2f, 0, _endTime);
                 _audioTrack.CurrentSec = _startTime;
             }
             else if (b4State.PressedThisFrame)
             {
-                _endTime = Mathf.Clamp(_endTime - 0.2f, 0, _totalTime);
+                _endTime = Mathf.Clamp(_endTime - 0.2f, _startTime, _totalTime);
                 _audioTrack.CurrentSec = _endTime;
             }
             else if (e4State.PressedThisFrame)

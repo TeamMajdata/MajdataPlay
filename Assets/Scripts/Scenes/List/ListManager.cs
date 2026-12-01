@@ -492,7 +492,7 @@ namespace MajdataPlay.Scenes.List
             RecommendImpressions.Commit(_collectionListManager.SelectedCollection, _coverListManager.SelectedSong, recommendRefresh);
             var oldinfo = Majdata<GameInfo>.Instance;
             var info = new GameInfo(GameMode.Practice, charts, levels, 114514);
-            if (oldinfo is not null && oldinfo.TimeRange is not null)
+            if (oldinfo is not null && ReferenceEquals(oldinfo.Current, info.Current))
             {
                 info.TimeRange = oldinfo.TimeRange;
             }

@@ -230,6 +230,30 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.PracticeScene
             Assert.That(MajEnv.SystemSettings.Mod.PlaybackSpeed, Is.EqualTo(1f));
         }
 
+        /// <summary>Checks both inward nudges and that an empty interval leaves the editor responsive.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator RangeSensors_CannotCrossAndEmptySelectionAllowsBack()
+        {
+            yield return StartScene(new Range<double>(11.9, 12));
+            yield return Touch(SensorArea.B4);
+            Assert.That(EndTime, Is.EqualTo(StartTime));
+            yield return Touch(SensorArea.B5);
+            Assert.That(StartTime, Is.EqualTo(11.9f));
+
+            InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A4);
+            yield return null;
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_isExited"), Is.False);
+            yield return Touch(SensorArea.A3);
+            Assert.That(EndTime, Is.GreaterThan(StartTime));
+
+            ExpectSceneSwitch();
+            LogAssert.Expect(LogType.Exception, new Regex("OperationCanceledException"));
+            InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A5);
+            yield return null;
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_isExited"), Is.True);
+        }
+
         /// <summary>Checks that the start button stores the range and speed and starts the game.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

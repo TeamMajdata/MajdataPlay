@@ -1621,11 +1621,14 @@ namespace MajdataPlay.Scenes.Game
                 return;
             }
 
-            var startTime = Math.Max(ThisFrameSec - 5f, 0f);
-            var endTime = Math.Min(ThisFrameSec + 10f, (float)_audioSample!.Length.TotalSeconds);
+            if (_audioSample is null)
+            {
+                return;
+            }
+
             var info = new GameInfo(GameMode.Practice, _gameInfo.Charts, _gameInfo.Levels, 114514)
             {
-                TimeRange = new Range<double>(startTime, endTime),
+                TimeRange = GetFastPracticeRange(ThisFrameSec, PlaybackSpeed, _audioSample.Length.TotalSeconds),
             };
             Majdata<GameInfo>.Instance = info;
 
@@ -1633,6 +1636,17 @@ namespace MajdataPlay.Scenes.Game
             _cts.Cancel();
             StopPlayback();
             ExitToScene("Practice", 0).Forget();
+        }
+
+        /// <summary>Gets the practice window around the current position in the original audio track.</summary>
+        /// <param name="gameTime">Elapsed seconds on the speed-adjusted gameplay clock.</param>
+        /// <param name="playbackSpeed">The ratio of source seconds to gameplay seconds.</param>
+        /// <param name="trackLength">The duration of the original audio in seconds.</param>
+        /// <returns>The source-time interval from five seconds before to ten seconds after the position, bounded by the track.</returns>
+        internal static Range<double> GetFastPracticeRange(double gameTime, double playbackSpeed, double trackLength)
+        {
+            var position = Math.Min(Math.Max(gameTime * playbackSpeed, 0d), trackLength);
+            return new Range<double>(Math.Max(position - 5d, 0d), Math.Min(position + 10d, trackLength));
         }
 
         private async UniTaskVoid ReturnTo(string sceneName = "List")

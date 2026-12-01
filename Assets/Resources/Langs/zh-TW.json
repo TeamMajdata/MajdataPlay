@@ -461,6 +461,7 @@
     "MAJTEXT_LIST_EMPTY_COLLECTION": "此分類為空，或沒有符合篩選條件的譜面",
     "MAJTEXT_LIST_INPUT_HINT": "按Select（或觸摸副螢幕）搜尋和排序歌曲，長按刷新歌單。觸摸歌曲封面隨機選曲。長按4號鍵開啟練習模式。按Alt+Enter切換全螢幕模式。長按5號鍵登出。按Alt+F4退出遊戲。",
     "MAJTEXT_LIST_NO_PLAY_RECORD": "暫無遊玩記錄",
+    "MAJTEXT_LIST_RANK_UNAVAILABLE": "排行榜暫時無法使用",
     "MAJTEXT_LOADING_CHART": "正在吃您的BK...",
     "MAJTEXT_LOADING_SCORE_STORAGE": "正在讀取數據庫",
     "MAJTEXT_LOADING_SKIN": "正在載入皮膚",

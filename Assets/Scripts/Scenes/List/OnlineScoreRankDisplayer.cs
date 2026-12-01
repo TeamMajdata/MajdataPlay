@@ -51,6 +51,8 @@ namespace MajdataPlay.Scenes.List
 
         RankerDisplayer[] _rankerDisplayers = Array.Empty<RankerDisplayer>();
         TextMeshProUGUI _emptyMessageDisplayer = null!;
+        /// <summary>The message shown by the ranking panel when no rows can be displayed.</summary>
+        private string _emptyMessageKey = EMPTY_MESSAGE_LOCALIZATION_KEY;
 
         float _loadTimer = 0f;
         float _loadDelayTimer = 0f;
@@ -68,6 +70,8 @@ namespace MajdataPlay.Scenes.List
 
         const float LOAD_DEBOUNCE_INTERVAL_SEC = 0.4f;
         const float DISPLAYER_ANIM_DURATION_SEC = 0.3f;
+        /// <summary>The message shown when the leaderboard request fails.</summary>
+        private const string UNAVAILABLE_MESSAGE_LOCALIZATION_KEY = "MAJTEXT_LIST_RANK_UNAVAILABLE";
         const string EMPTY_MESSAGE_LOCALIZATION_KEY = "MAJTEXT_LIST_NO_PLAY_RECORD";
 
         void Awake()
@@ -108,7 +112,7 @@ namespace MajdataPlay.Scenes.List
         }
         void UpdateEmptyMessage()
         {
-            _emptyMessageDisplayer.text = EMPTY_MESSAGE_LOCALIZATION_KEY.i18n();
+            _emptyMessageDisplayer.text = _emptyMessageKey.i18n();
         }
 
         void LateUpdate()
@@ -132,6 +136,7 @@ namespace MajdataPlay.Scenes.List
             {
                 if (_cancellationToken.IsCancellationRequested)
                 {
+                    SetEmpty();
                     _currentSongDetail = null;
                     _loadTimer = 0f;
                     return;
@@ -148,18 +153,24 @@ namespace MajdataPlay.Scenes.List
             }
             try
             {
-                if (_onlineScoreFetchTask.IsCompletedSuccessfully)
-                {
-                    if(_onlineScoreFetchTask.Result is not MajNetSongScoreInfo scoreInfo)
-                    {
-                        return;
-                    }
-                    DisplayRanker(scoreInfo.Scores[(int)_currentLevel]);
-                }
-                else
+                if (_onlineScoreFetchTask.IsFaulted)
                 {
                     MajDebug.LogException(_onlineScoreFetchTask.Exception);
                 }
+                if (!_onlineScoreFetchTask.IsCompletedSuccessfully || _onlineScoreFetchTask.Result is not MajNetSongScoreInfo scoreInfo)
+                {
+                    SetEmpty(UNAVAILABLE_MESSAGE_LOCALIZATION_KEY);
+                    return;
+                }
+
+                var level = (int)_currentLevel;
+                var scores = scoreInfo.Scores;
+                if (scores is null || (uint)level >= (uint)scores.Length || scores[level] is null)
+                {
+                    SetEmpty();
+                    return;
+                }
+                DisplayRanker(scores[level]);
             }
             finally
             {
@@ -186,27 +197,16 @@ namespace MajdataPlay.Scenes.List
                 selfUsername = apiRuntimeInfo.Username;
                 _rankDisplayer.text = "--";
             }
-            foreach(var scoreInfo in scores.OrderByDescending(x => x.Acc))
+            foreach (var scoreInfo in scores.OrderByDescending(x => x.Acc))
             {
-                try
+                var playerInfo = scoreInfo.Player;
+                if (!string.IsNullOrEmpty(selfUsername) && playerInfo.Username == selfUsername)
                 {
-                    var playerInfo = scoreInfo.Player;
-                    if (rankerIndex >= _rankerDisplayers.Length)
-                    {
-                        if (string.IsNullOrEmpty(selfUsername))
-                        {
-                            break;
-                        }
-                        else
-                        {
-                            if (playerInfo.Username == selfUsername)
-                            {
-                                _rankDisplayer.text = $"#{rankerIndex + 1}";
-                                break;
-                            }
-                        }
-                        continue;
-                    }
+                    _rankDisplayer.text = $"#{rankerIndex + 1}";
+                    selfUsername = string.Empty;
+                }
+                if (rankerIndex < _rankerDisplayers.Length)
+                {
                     var displayer = _rankerDisplayers[rankerIndex];
                     displayer.Object.SetActive(true);
                     displayer.UsernameDisplayer.text = playerInfo.DisplayName;
@@ -214,10 +214,11 @@ namespace MajdataPlay.Scenes.List
                     var combostate = CombostateToStr(scoreInfo.ComboState);
                     displayer.AccurateDisplayer.text = $"{combostate}<pos=30%>{(int)scoreInfo.Acc}.<size=70%>{(int)((scoreInfo.Acc - MathF.Truncate(scoreInfo.Acc)) * 10000):D4}%";
                 }
-                finally
+                else if (string.IsNullOrEmpty(selfUsername))
                 {
-                    rankerIndex++;
+                    break;
                 }
+                rankerIndex++;
             }
         }
 
@@ -252,8 +253,12 @@ namespace MajdataPlay.Scenes.List
             _loadingIndicator.SetActive(true);
             _emptyIndicator.SetActive(false);
         }
-        void SetEmpty()
+        /// <summary>Finishes loading and shows the supplied localized status in the empty panel.</summary>
+        /// <param name="messageKey">The localization key for an empty or unavailable ranking.</param>
+        private void SetEmpty(string messageKey = EMPTY_MESSAGE_LOCALIZATION_KEY)
         {
+            _emptyMessageKey = messageKey;
+            UpdateEmptyMessage();
             _emptyIndicator.SetActive(true);
             _loadingIndicator.SetActive(false);
         }
