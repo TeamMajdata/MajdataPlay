@@ -48,7 +48,7 @@ namespace MajdataPlay.IO
         /// <exception cref="ArgumentException">The number of states does not match the buffer.</exception>
         public void Publish(ReadOnlySpan<bool> states)
         {
-            Publish(states, InputClock.Now);
+            PublishCore(states, ReadOnlySpan<long>.Empty, InputClock.Now);
         }
 
         /// <summary>Publishes a device snapshot and dates every transition with the given timestamp.</summary>
@@ -56,6 +56,25 @@ namespace MajdataPlay.IO
         /// <param name="timestampTicks">The <see cref="InputClock"/> timestamp of the snapshot.</param>
         /// <exception cref="ArgumentException">The number of states does not match the buffer.</exception>
         public void Publish(ReadOnlySpan<bool> states, long timestampTicks)
+        {
+            PublishCore(states, ReadOnlySpan<long>.Empty, timestampTicks);
+        }
+
+        /// <summary>
+        /// Publishes a device snapshot that dates each transition separately, for sources that know when every channel
+        /// changed rather than only when the snapshot was taken.
+        /// </summary>
+        /// <param name="states">The channel states.</param>
+        /// <param name="transitionTicks">
+        /// The <see cref="InputClock"/> timestamp of the change of each channel, or zero to use the current time.
+        /// </param>
+        /// <exception cref="ArgumentException">The number of states does not match the buffer.</exception>
+        public void Publish(ReadOnlySpan<bool> states, ReadOnlySpan<long> transitionTicks)
+        {
+            PublishCore(states, transitionTicks, InputClock.Now);
+        }
+
+        private void PublishCore(ReadOnlySpan<bool> states, ReadOnlySpan<long> transitionTicks, long fallbackTicks)
         {
             if (states.Length != _current.Length)
             {
@@ -68,17 +87,22 @@ namespace MajdataPlay.IO
                     var state = states[i];
                     if (state != _current[i])
                     {
+                        var ticks = i < transitionTicks.Length ? transitionTicks[i] : 0;
+                        if (ticks == 0)
+                        {
+                            ticks = fallbackTicks;
+                        }
                         if (state)
                         {
                             if (!_hasPendingOnTick[i])
                             {
-                                _pendingOnTicks[i] = timestampTicks;
+                                _pendingOnTicks[i] = ticks;
                                 _hasPendingOnTick[i] = true;
                             }
                         }
                         else if (!_hasPendingOffTick[i])
                         {
-                            _pendingOffTicks[i] = timestampTicks;
+                            _pendingOffTicks[i] = ticks;
                             _hasPendingOffTick[i] = true;
                         }
                         _current[i] = state;

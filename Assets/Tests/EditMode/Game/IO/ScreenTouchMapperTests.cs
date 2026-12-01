@@ -272,6 +272,29 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(sensorState.ButtonClickedCount[0], Is.EqualTo(0));
         }
 
+        /// <summary>Checks that the earliest press of several pointers on one sensor reaches the frame snapshot.</summary>
+        [Test]
+        public void PointerState_KeepsTheEarliestPressTimePerSensor()
+        {
+            var state = new PointerInputState();
+            state.BeginFrame();
+            state.AddPointer(1, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 5000);
+            state.AddPointer(2, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 4000);
+            state.EndFrame();
+
+            var press = new long[35];
+            var release = new long[35];
+            state.ReadTouchPanelEdgeTicks(press, release);
+            Assert.That(press[WrittenSensor], Is.EqualTo(4000));
+
+            state.BeginFrame();
+            state.AddPointer(1, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 5000);
+            state.AddPointer(2, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 4000);
+            state.EndFrame();
+            state.ReadTouchPanelEdgeTicks(press, release);
+            Assert.That(press[WrittenSensor], Is.Zero, "held pointers do not date the press again");
+        }
+
         /// <summary>Converts a world position on the touch plane to a screen position of the test camera.</summary>
         /// <param name="x">The world x coordinate.</param>
         /// <param name="y">The world y coordinate.</param>

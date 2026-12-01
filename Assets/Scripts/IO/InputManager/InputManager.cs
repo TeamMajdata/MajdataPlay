@@ -362,6 +362,9 @@ namespace MajdataPlay.IO
                 Array.Fill(_sensorClickedCountInThisFrame, 0);
 #endif
                 InputSystem.Update();
+                // Touch events are dated on the Time.realtimeSinceStartup timeline; pair the two clocks before the
+                // devices sample so a touch can be converted into an input timestamp.
+                InputClock.Calibrate(Time.realtimeSinceStartupAsDouble);
                 ScreenTouchMapper.OnPreUpdate();
                 GameDeviceManager.OnPreUpdate();
                 ButtonRing.OnPreUpdate();

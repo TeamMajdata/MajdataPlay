@@ -38,8 +38,13 @@ namespace MajdataPlay.IO
                     var touch = touches[i];
                     if (!touch.valid) continue;
                     var radius = touch.radius.magnitude;
+                    // startTime shares the Time.realtimeSinceStartup timeline, which InputManager pairs with the input
+                    // clock once per frame; an unknown or stale time falls back to the sample time.
+                    var pressTicks = InputClock.TryFromRuntime(touch.startTime, 0, InputClock.Now, out var ticks)
+                        ? ticks
+                        : 0;
                     _state.AddPointer(touch.touchId, touch.screenPosition,
-                        radius / platformRadiusAdjust, touch.ended, camera);
+                        radius / platformRadiusAdjust, touch.ended, camera, pressTicks);
                     if (radius > _maxTouchRadius)
                     {
                         MajDebug.LogInfo($"Touch radius: {radius}");

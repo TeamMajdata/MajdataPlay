@@ -197,6 +197,22 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.Throws<ArgumentException>(() => buffer.CopyToEdgeTicks(new long[2], new long[1]));
         }
 
+        /// <summary>Checks that a per-channel time is used for its own transition and the current time for the others.</summary>
+        [Test]
+        public void Publish_UsesPerChannelTransitionTimes()
+        {
+            var buffer = new InputStateBuffer(2);
+            var before = InputClock.Now;
+            buffer.Publish(new[] { true, true }, new long[] { 4242, 0 });
+            var after = InputClock.Now;
+
+            buffer.OnPreUpdate();
+            var (press, _) = ReadTicks(buffer, 2);
+
+            Assert.That(press[0], Is.EqualTo(4242));
+            Assert.That(press[1], Is.InRange(before, after), "a channel without a time uses the current time");
+        }
+
         /// <summary>Copies a snapshot out of a buffer.</summary>
         /// <param name="buffer">The buffer to read.</param>
         /// <param name="length">The destination length.</param>
