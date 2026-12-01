@@ -173,6 +173,10 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             {
                 _arrays.Add(StaticArraySnapshot.Capture(typeof(InputManager), name));
             }
+            foreach (var name in new[] { "_btnClickTicksInThisFrame", "_sensorClickTicksInThisFrame" })
+            {
+                _arrays.Add(StaticArraySnapshot.Capture(typeof(InputManager), name));
+            }
         }
 
         /// <summary>Saves the value of a static field so it can be restored.</summary>

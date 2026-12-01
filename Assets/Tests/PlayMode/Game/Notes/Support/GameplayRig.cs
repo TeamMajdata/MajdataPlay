@@ -346,6 +346,21 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         public void Step(float sec)
         {
             Controller.ThisFrameSec = sec;
+            RunFrame();
+        }
+
+        /// <summary>Runs one gameplay frame with an explicit input-clock timestamp, as a real frame would have.</summary>
+        /// <param name="sec">The chart time of the frame in seconds.</param>
+        /// <param name="frameTicks">The <see cref="InputClock"/> timestamp of the frame.</param>
+        public void Step(float sec, long frameTicks)
+        {
+            Controller.SetFrameTime(sec, frameTicks);
+            RunFrame();
+        }
+
+        /// <summary>Runs the frame messages in the order used by the gameplay manager.</summary>
+        private void RunFrame()
+        {
             NoteAudio.OnPreUpdate();
             NoteManager.OnPreUpdate();
             PoolManager.OnPreUpdate();
@@ -361,8 +376,21 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <param name="current">The state in the current frame.</param>
         public void SetButton(ButtonZone zone, SwitchStatus previous, SwitchStatus current)
         {
+            SetButton(zone, previous, current, 0);
+        }
+
+        /// <summary>
+        /// Writes the raw button state and the press timestamp that the next frame reads from the input manager.
+        /// </summary>
+        /// <param name="zone">The button.</param>
+        /// <param name="previous">The state in the previous frame.</param>
+        /// <param name="current">The state in the current frame.</param>
+        /// <param name="clickTicks">The <see cref="InputClock"/> timestamp of the press, or zero when unknown.</param>
+        public void SetButton(ButtonZone zone, SwitchStatus previous, SwitchStatus current, long clickTicks)
+        {
             PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_btnStatusInPreviousFrame")[(int)zone] = previous;
             PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_btnStatusInThisFrame")[(int)zone] = current;
+            PrivateMember.GetStaticField<long[]>(typeof(InputManager), "_btnClickTicksInThisFrame")[(int)zone] = clickTicks;
         }
 
         /// <summary>Writes the raw sensor state that the next frame reads from the input manager.</summary>
@@ -371,8 +399,21 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <param name="current">The state in the current frame.</param>
         public void SetSensor(SensorArea area, SwitchStatus previous, SwitchStatus current)
         {
+            SetSensor(area, previous, current, 0);
+        }
+
+        /// <summary>
+        /// Writes the raw sensor state and the press timestamp that the next frame reads from the input manager.
+        /// </summary>
+        /// <param name="area">The sensor.</param>
+        /// <param name="previous">The state in the previous frame.</param>
+        /// <param name="current">The state in the current frame.</param>
+        /// <param name="clickTicks">The <see cref="InputClock"/> timestamp of the press, or zero when unknown.</param>
+        public void SetSensor(SensorArea area, SwitchStatus previous, SwitchStatus current, long clickTicks)
+        {
             PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInPreviousFrame")[(int)area] = previous;
             PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInThisFrame")[(int)area] = current;
+            PrivateMember.GetStaticField<long[]>(typeof(InputManager), "_sensorClickTicksInThisFrame")[(int)area] = clickTicks;
         }
 
         /// <summary>Releases every button and sensor in the raw input state.</summary>
