@@ -159,6 +159,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         private volatile UsbOutputWorker worker;
         /** Whether an acknowledged channel was closed for a pause and reopens on resume. */
         private boolean suspended;
+        /** Whether the handle being opened was announced with its opened record. */
+        private boolean announced;
 
         /**
          * Creates a channel.
@@ -173,29 +175,33 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         }
 
         /**
-         * Opens a new handle: the lifecycle record comes first, so no record of the new handle precedes it; then the
-         * transport, its reader, the startup bytes and the output worker.
+         * Opens a new handle. The output worker exists and the opened record is queued before any reader starts, so
+         * no record of the handle precedes its opened record and the first submission after it is accepted. A handle
+         * whose transport never opened is not announced at all.
          *
-         * @throws IOException The transport could not be opened; a failure record follows.
+         * @throws IOException The transport could not be opened; an announced handle is followed by a failure record.
          */
         synchronized void open() throws IOException {
             long h = NEXT_HANDLE.incrementAndGet();
             handle = h;
+            announced = false;
             binding.handles.put(h, this);
-            record(UsbBatch.KIND_OPENED, h);
             try {
                 openTransport(h);
             }
             catch (IOException | RuntimeException error) {
                 handle = 0;
                 closeTransport();
-                record(UsbBatch.KIND_FAILED, h);
+                if (announced) {
+                    record(UsbBatch.KIND_FAILED, h);
+                }
                 throw error instanceof IOException ? (IOException) error : new IOException(error);
             }
         }
 
         /**
-         * Opens the transport of the plan's kind.
+         * Opens the transport of the plan's kind, creates its output worker, announces the handle, then starts the
+         * reader and writes the startup bytes.
          *
          * @param h The handle incarnation.
          * @throws IOException The transport could not be opened.
@@ -205,6 +211,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
             UsbDevice device = binding.device;
             String name = binding.plan.profile + "#" + c.slot;
             UsbOutputWorker.Writer writer;
+            Runnable startReader = () -> {
+            };
             switch (c.kind) {
                 case UsbOpenPlan.KIND_CDC_ACM: {
                     UsbIo.Cdc port = new UsbIo.Cdc(usb, new UsbIo.Port(device, c.interfaceId, false, name),
@@ -212,11 +220,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                             new UsbIo.LineSettings(c.baud, c.dataBits, c.stopBits, c.parity, c.dtr, c.rts));
                     transport = port;
                     cdc = port;
-                    // The reader runs before the startup bytes, so their first reply is never missed.
-                    port.start((data, length) -> received(h, data, length), message -> failed(h, message));
-                    if (c.startup.length > 0) {
-                        port.write(c.startup);
-                    }
+                    startReader = () -> port.start((data, length) -> received(h, data, length),
+                            message -> failed(h, message));
                     writer = writer(payload -> {
                         port.write(payload);
                         return null;
@@ -224,6 +229,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                     break;
                 }
                 case UsbOpenPlan.KIND_HID: {
+                    // The HID reader starts with the handle, so the handle is announced first.
+                    announce(h);
                     UsbIo.Hid hid = new UsbIo.Hid(usb, new UsbIo.Port(device, c.interfaceId, true, name), !c.hidNumbered,
                             (data, length) -> queue.hidReport(binding.generation, c.slot, h, SystemClock.uptimeMillis(),
                                     data, length), message -> failed(h, message));
@@ -239,7 +246,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                     UsbIo.Raw raw = new UsbIo.Raw(usb, new UsbIo.Port(device, c.interfaceId, false, name), c.alternate,
                             c.in, c.out);
                     transport = raw;
-                    raw.start((data, length) -> received(h, data, length), message -> failed(h, message));
+                    startReader = () -> raw.start((data, length) -> received(h, data, length),
+                            message -> failed(h, message));
                     writer = writer(payload -> {
                         raw.write(payload);
                         return null;
@@ -258,6 +266,24 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                         ? UsbOutputWorker.LATEST_FRAME : UsbOutputWorker.ACKNOWLEDGED;
                 worker = new UsbOutputWorker("AndroidController-Out-" + c.slot, policy, writer, listener(h), replies,
                         c.retryFirstMs, c.retryMaxMs, c.pauseSteps, c.closeSteps);
+            }
+            announce(h);
+            // The reader runs before the startup bytes, so their first reply is never missed.
+            startReader.run();
+            if (cdc != null && c.startup.length > 0) {
+                cdc.write(c.startup);
+            }
+        }
+
+        /**
+         * Queues the opened record of the handle being opened once.
+         *
+         * @param h The handle incarnation.
+         */
+        private void announce(long h) {
+            if (!announced) {
+                announced = true;
+                record(UsbBatch.KIND_OPENED, h);
             }
         }
 

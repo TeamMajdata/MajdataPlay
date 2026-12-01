@@ -203,9 +203,11 @@ namespace MajdataPlay.IO
                         break;
                     case AndroidUsbRecordKind.Gap:
                     case AndroidUsbRecordKind.Failed:
+                        _channel.Revoke(record.Handle);
                         _session.Failed(record.Handle, now);
                         break;
                     case AndroidUsbRecordKind.Closed:
+                        _channel.Revoke(record.Handle);
                         _session.Closed(record.Handle, now);
                         break;
                     case AndroidUsbRecordKind.Opened:
@@ -272,6 +274,16 @@ namespace MajdataPlay.IO
                 _newest = handle;
                 _announced = handle;
                 return true;
+            }
+
+            /// <summary>Forgets an announced handle that closed or failed before the session claimed it.</summary>
+            /// <param name="handle">The handle.</param>
+            internal void Revoke(long handle)
+            {
+                if (_announced == handle)
+                {
+                    _announced = 0;
+                }
             }
 
             /// <summary>Takes records left over from an open.</summary>
