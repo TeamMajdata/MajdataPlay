@@ -63,6 +63,29 @@ namespace MajdataPlay.Timer
         /// <summary>Gets the phase error between the heard audio position and the game time in seconds.</summary>
         internal double PhaseError => _phaseError;
 
+        /// <summary>Gets a value indicating whether the clock has locked to the audio position and settled.</summary>
+        internal bool IsConverged => _initialized && !_catchingUp && Math.Abs(_filteredError) <= LockThresholdSeconds;
+
+        /// <summary>
+        /// Moves the clock and the audio reference it compares against by the same amount, so a seek of the played stream
+        /// keeps the current phase instead of making the clock settle again.
+        /// </summary>
+        /// <param name="deltaSeconds">The position change caused by the seek.</param>
+        internal void Rebase(double deltaSeconds)
+        {
+            if (!_initialized || deltaSeconds == 0)
+            {
+                return;
+            }
+
+            _gameTime += deltaSeconds;
+            _lastHeard += deltaSeconds;
+            // The regression window measured the old position, so start a new one instead of mixing both.
+            _sampleCount = 0;
+            _sampleHead = 0;
+            _sampleElapsed = 0;
+        }
+
         /// <summary>Gets the number of regression samples currently retained.</summary>
         internal int SampleCount => _sampleCount;
 

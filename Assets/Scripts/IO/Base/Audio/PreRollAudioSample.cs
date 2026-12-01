@@ -82,6 +82,9 @@ namespace MajdataPlay.IO
         /// <inheritdoc/>
         public override TimeSpan Length => _length;
 
+        /// <summary>Gets the length of the prepended silence in seconds.</summary>
+        internal double PreRollSeconds => _preRollSeconds;
+
         /// <inheritdoc/>
         public override bool IsLoop
         {

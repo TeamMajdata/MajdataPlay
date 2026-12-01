@@ -193,6 +193,8 @@ namespace MajdataPlay.Scenes.Game
 
         private AudioSampleWrap? _audioSample = null;
         private bool _hasPreRollMusic;
+        private float _preRollSeconds;
+        private float _preRollSkippedSeconds;
 
         private BGManager _bgManager;
         private NoteLoader _noteLoader;
@@ -213,6 +215,10 @@ namespace MajdataPlay.Scenes.Game
         private const float DIAGNOSTIC_SMOOTHING_SEC = 0.5f;
         /// <summary>Holds the minimum interval between diagnostic text refreshes.</summary>
         private const float DIAGNOSTIC_TEXT_INTERVAL_SEC = 0.25f;
+
+        /// <summary>Holds how long the pre-roll may wait for the clock to settle before the music starts.</summary>
+        private const float PRE_ROLL_CONVERGENCE_BUDGET_SEC = 5f;
+
         private readonly AudioLockedGameClock _gameClock = new();
         private MusicTimeMap _musicTimeMap = new();
         private float _displayedAudioDifference;
@@ -937,12 +943,14 @@ namespace MajdataPlay.Scenes.Game
             // Bake the lead-in into the music stream so it starts before chart zero and the clock can lock to it from the
             // first frame. Practice mode seeks into the track and keeps the frame-driven start.
             var preRollSample = !IsPracticeMode && MathF.Abs(PlaybackSpeed - 1f) < 1e-3f
-                ? AudioManager.TryCreatePreRollMusic(_audioSample!, extraTime)
+                ? AudioManager.TryCreatePreRollMusic(_audioSample!, extraTime + PRE_ROLL_CONVERGENCE_BUDGET_SEC)
                 : null;
             _hasPreRollMusic = preRollSample is not null;
+            _preRollSkippedSeconds = 0f;
             if (_hasPreRollMusic)
             {
                 _audioSample = preRollSample;
+                _preRollSeconds = (float)((PreRollAudioSample)preRollSample!).PreRollSeconds;
                 _audioSample!.SetVolume(_trackVolume);
             }
 
@@ -1007,11 +1015,11 @@ namespace MajdataPlay.Scenes.Game
             await MajInstances.SceneSwitcher.FadeOutAsync(); //wait the animation
 
             _audioStartTime = _hasPreRollMusic
-                ? (float)(_timer.ElapsedSecondsAsFloat + extraTime)
+                ? (float)(_timer.ElapsedSecondsAsFloat + _preRollSeconds)
                 : (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
             _gameClock.Clear();
             _musicTimeMap.Clear();
-            _thisFrameSec = -extraTime;
+            _thisFrameSec = _hasPreRollMusic ? -_preRollSeconds : -extraTime;
             _thisFixedUpdateSec = _thisFrameSec;
 
             State = GamePlayStatus.Running;
@@ -1020,7 +1028,7 @@ namespace MajdataPlay.Scenes.Game
             if (_hasPreRollMusic)
             {
                 // The virtual stream starts now with its silent pre-roll and reaches the chart start when the wait ends.
-                _audioSample.CurrentSec = -extraTime;
+                _audioSample.CurrentSec = -_preRollSeconds;
                 _audioSample.Play();
             }
             if (!IsPracticeMode)
@@ -1028,24 +1036,55 @@ namespace MajdataPlay.Scenes.Game
                 var userSettingBGDim = _userSettings.Game.BackgroundDim;
                 var dimDiff = 1 - userSettingBGDim;
                 var bgFadeStartTiming = MathF.Min(firstClockTiming, -BG_FADE_IN_LENGTH_SEC);
-                while (_timer.ElapsedSecondsAsFloat - _audioStartTime < 0)
+                if (_hasPreRollMusic)
                 {
-                    var timeDiff = _timer.ElapsedSecondsAsFloat - _audioStartTime;
-                    if (timeDiff > bgFadeStartTiming)
+                    // The stream runs from its silent pre-roll and the clock locks on it. Once the clock has settled, the
+                    // unused silence is skipped so the music still starts after the normal lead-in.
+                    var skippedConvergenceWait = false;
+                    while (_thisFrameSec < 0f)
                     {
-                        var fadeProgress = ((timeDiff - bgFadeStartTiming) / BG_FADE_IN_LENGTH_SEC).Clamp(0f, 1f);
-                        var dim = fadeProgress * dimDiff;
-                        _bgManager.SetBrightness(dim);
+                        if (!skippedConvergenceWait && _gameClock.IsConverged && _thisFrameSec < -extraTime)
+                        {
+                            var targetSec = -extraTime;
+                            var deltaSec = targetSec - _thisFrameSec;
+                            _audioSample.CurrentSec = targetSec;
+                            _gameClock.Rebase(deltaSec);
+                            _audioStartTime -= deltaSec;
+                            _preRollSkippedSeconds = deltaSec;
+                            skippedConvergenceWait = true;
+                        }
+
+                        if (_thisFrameSec > bgFadeStartTiming)
+                        {
+                            var fadeProgress = ((_thisFrameSec - bgFadeStartTiming) / BG_FADE_IN_LENGTH_SEC).Clamp(0f, 1f);
+                            _bgManager.SetBrightness(fadeProgress * dimDiff);
+                        }
+                        await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
+                        token.ThrowIfCancellationRequested();
                     }
-                    await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
-                    token.ThrowIfCancellationRequested();
+                }
+                else
+                {
+                    while (_timer.ElapsedSecondsAsFloat - _audioStartTime < 0)
+                    {
+                        var timeDiff = _timer.ElapsedSecondsAsFloat - _audioStartTime;
+                        if (timeDiff > bgFadeStartTiming)
+                        {
+                            var fadeProgress = ((timeDiff - bgFadeStartTiming) / BG_FADE_IN_LENGTH_SEC).Clamp(0f, 1f);
+                            var dim = fadeProgress * dimDiff;
+                            _bgManager.SetBrightness(dim);
+                        }
+                        await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
+                        token.ThrowIfCancellationRequested();
+                    }
                 }
             }
             UniTask.Void(async () =>
             {
                 MajDebug.LogDebug($"Waiting for the video to be ready to play\nVideo seek: {_videoOffsetSec}s\nVideo wait time: {_videoWaitTimeSec}s");
                 var videoStartTime = startSec + (_videoWaitTimeSec * PlaybackSpeed);
-                while (_timer.ElapsedSecondsAsFloat < _videoWaitTimeSec)
+                var videoWaitTimeSec = MathF.Max(0f, _videoWaitTimeSec - _preRollSkippedSeconds);
+                while (_timer.ElapsedSecondsAsFloat < videoWaitTimeSec)
                 {
                     token.ThrowIfCancellationRequested();
                     await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
