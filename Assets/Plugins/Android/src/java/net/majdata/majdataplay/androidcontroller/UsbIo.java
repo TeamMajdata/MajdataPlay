@@ -118,9 +118,36 @@ final class UsbIo {
         }
     }
 
+    /** The exact alternate setting, endpoints and input report size an open plan validated for a HID channel. */
+    static final class HidSelection {
+        /** The alternate setting. */
+        final int alternate;
+        /** The interrupt IN endpoint address. */
+        final int in;
+        /** The interrupt OUT endpoint address, or -1 when output uses SET_REPORT. */
+        final int out;
+        /** The longest input report including the report-ID slot, or zero when unknown. */
+        final int inputLength;
+
+        /**
+         * Creates a selection.
+         *
+         * @param alternate The alternate setting.
+         * @param in The interrupt IN endpoint address.
+         * @param out The interrupt OUT endpoint address, or -1.
+         * @param inputLength The longest input report including the report-ID slot, or zero.
+         */
+        HidSelection(int alternate, int in, int out, int inputLength) {
+            this.alternate = alternate;
+            this.in = in;
+            this.out = out;
+            this.inputLength = inputLength;
+        }
+    }
+
     /**
-     * Snapshots one attached device without opening it, for prefiltering. Interface names come from Android's cached
-     * descriptors; device strings and HID report layouts are absent.
+     * Snapshots one attached device without opening it, for prefiltering. Interface names and the product string come
+     * from Android's cached descriptors when Android exposes them; the manufacturer and HID report layouts are absent.
      *
      * @param device The device.
      * @return The snapshot, marked as not permitted.
@@ -139,13 +166,15 @@ final class UsbIo {
                     descriptor.getInterfaceClass(), descriptor.getInterfaceSubclass(), descriptor.getInterfaceProtocol(),
                     descriptor.getName(), -1, null, endpoints));
         }
-        return new UsbDeviceDescriptor(device.getDeviceName(), device.getVendorId(), device.getProductId(), null, null,
-                false, interfaces);
+        // Android may protect the product string before the permission; a protected string stays unknown.
+        return new UsbDeviceDescriptor(device.getDeviceName(), device.getVendorId(), device.getProductId(), null,
+                safe(device::getProductName), false, interfaces);
     }
 
     /**
      * Snapshots one attached device. Strings and HID report descriptors are read only with the USB permission; the
-     * device is opened briefly for that and closed again.
+     * device is opened briefly for that and closed again. A permitted device that cannot be opened, or whose raw or
+     * HID report descriptors cannot be read, yields a snapshot marked incomplete, which the caller probes again.
      *
      * @param manager Android's USB manager.
      * @param device The device.
@@ -154,12 +183,13 @@ final class UsbIo {
     static UsbDeviceDescriptor describe(UsbManager manager, UsbDevice device) {
         boolean permitted = manager.hasPermission(device);
         UsbDeviceConnection connection = permitted ? manager.openDevice(device) : null;
+        boolean complete = !permitted || connection != null;
         try {
             Map<Integer, String> names = new HashMap<>();
             Map<Integer, Integer> unions = new HashMap<>();
             Map<Integer, Integer> reportLengths = new HashMap<>();
-            if (connection != null) {
-                parseRawDescriptors(connection, names, unions, reportLengths);
+            if (connection != null && !parseRawDescriptors(connection, names, unions, reportLengths)) {
+                complete = false;
             }
             List<InterfaceDescriptor> interfaces = new ArrayList<>();
             for (int n = 0; n < device.getInterfaceCount(); n++) {
@@ -172,6 +202,9 @@ final class UsbIo {
                 if (connection != null && descriptor.getInterfaceClass() == InterfaceDescriptor.CLASS_HID
                         && descriptor.getAlternateSetting() == 0) {
                     reports = readReports(connection, descriptor.getId(), reportLengths.get(descriptor.getId()));
+                    if (reports == null) {
+                        complete = false;
+                    }
                 }
                 List<EndpointDescriptor> endpoints = new ArrayList<>();
                 for (int e = 0; e < descriptor.getEndpointCount(); e++) {
@@ -185,8 +218,8 @@ final class UsbIo {
                         descriptor.getInterfaceProtocol(), name, union == null ? -1 : union, reports, endpoints));
             }
             return new UsbDeviceDescriptor(device.getDeviceName(), device.getVendorId(), device.getProductId(),
-                    permitted ? safe(device::getManufacturerName) : null, permitted ? safe(device::getProductName) : null,
-                    permitted, interfaces);
+                    permitted ? safe(device::getManufacturerName) : null, safe(device::getProductName), permitted,
+                    interfaces, complete);
         }
         finally {
             if (connection != null) {
@@ -228,12 +261,13 @@ final class UsbIo {
      * @param names Receives interface strings by interface number.
      * @param unions Receives the CDC data interface by control interface number.
      * @param reportLengths Receives the HID report descriptor length by interface number.
+     * @return False when the raw descriptors could not be read.
      */
-    private static void parseRawDescriptors(UsbDeviceConnection connection, Map<Integer, String> names,
-                                            Map<Integer, Integer> unions, Map<Integer, Integer> reportLengths) {
+    private static boolean parseRawDescriptors(UsbDeviceConnection connection, Map<Integer, String> names,
+                                               Map<Integer, Integer> unions, Map<Integer, Integer> reportLengths) {
         byte[] raw = connection.getRawDescriptors();
         if (raw == null) {
-            return;
+            return false;
         }
         byte[] languages = new byte[255];
         int count = connection.controlTransfer(0x80, GET_DESCRIPTOR, 0x300, 0, languages, languages.length, 300);
@@ -262,6 +296,7 @@ final class UsbIo {
             }
             position += length;
         }
+        return true;
     }
 
     /**
@@ -687,6 +722,10 @@ final class UsbIo {
         private volatile Output pendingOutput;
         /** Whether received reports get a leading zero report-ID slot. */
         private final boolean prependReportId;
+        /** The claimed interrupt IN endpoint. */
+        private UsbEndpoint inEndpoint;
+        /** The size of each input transfer in bytes. */
+        private int readCapacity;
 
         /** One interrupt output transfer. */
         private static final class Output {
@@ -734,6 +773,23 @@ final class UsbIo {
          * @throws IOException The interface could not be opened; nothing stays open.
          */
         Hid(UsbManager manager, Port port, boolean prependReportId, Bytes listener, Failure failure) throws IOException {
+            this(manager, port, null, prependReportId);
+            start(listener, failure);
+        }
+
+        /**
+         * Opens and claims the HID interface of a plan, without starting its reader: the caller announces the handle
+         * first and then calls {@link #start(Bytes, Failure)}.
+         *
+         * @param manager Android's USB manager.
+         * @param port The HID interface.
+         * @param selection The plan's exact alternate setting, endpoints and report size.
+         * @param prependReportId Whether the device sends unnumbered reports, which get a leading zero report-ID
+         *                        slot as HidSharp delivers them.
+         * @throws IOException The interface, its alternate setting or a planned endpoint could not be opened; nothing
+         *                     stays open.
+         */
+        Hid(UsbManager manager, Port port, HidSelection selection, boolean prependReportId) throws IOException {
             this.prependReportId = prependReportId;
             if (!manager.hasPermission(port.device)) {
                 throw new IOException("USB permission missing");
@@ -743,26 +799,42 @@ final class UsbIo {
                 throw new IOException("USB device could not be opened");
             }
             try {
-                intf = byId(port.device, port.controlId);
+                int alternate = selection == null ? 0 : selection.alternate;
+                intf = byId(port.device, port.controlId, alternate);
                 if (!port.hid || !conn.claimInterface(intf, true)) {
                     throw new IOException("HID interface busy");
                 }
-                UsbEndpoint inEndpoint = null;
+                if (alternate != 0 && !conn.setInterface(intf)) {
+                    throw new IOException("HID alternate setting failed");
+                }
                 UsbEndpoint outEndpoint = null;
                 for (int n = 0; n < intf.getEndpointCount(); n++) {
                     UsbEndpoint endpoint = intf.getEndpoint(n);
                     if (endpoint.getType() != EndpointDescriptor.TYPE_INTERRUPT) {
                         continue;
                     }
-                    if (endpoint.getDirection() == UsbConstants.USB_DIR_IN) {
+                    boolean in = endpoint.getDirection() == UsbConstants.USB_DIR_IN;
+                    if (selection == null) {
+                        // Without a plan, the last interrupt endpoint of each direction is used.
+                        if (in) {
+                            inEndpoint = endpoint;
+                        }
+                        else {
+                            outEndpoint = endpoint;
+                        }
+                    }
+                    else if (in && endpoint.getAddress() == selection.in) {
                         inEndpoint = endpoint;
                     }
-                    else {
+                    else if (!in && endpoint.getAddress() == selection.out) {
                         outEndpoint = endpoint;
                     }
                 }
                 if (inEndpoint == null || !request.initialize(conn, inEndpoint)) {
                     throw new IOException("HID interrupt IN endpoint missing");
+                }
+                if (selection != null && selection.out >= 0 && outEndpoint == null) {
+                    throw new IOException("HID interrupt OUT endpoint " + selection.out + " missing");
                 }
                 // A missing OUT endpoint uses the standard HID SET_REPORT path. Failure to initialize an existing
                 // endpoint does not guess another transport.
@@ -772,14 +844,75 @@ final class UsbIo {
                     outputUnavailable = !interruptOutput;
                     outputFailed = outputUnavailable;
                 }
-                final int capacity = Math.max(64, inEndpoint.getMaxPacketSize());
-                reader = new Thread(() -> read(capacity, listener, failure), "AndroidController-HID");
-                reader.start();
+                int wireLength = selection == null ? 0 : selection.inputLength - (prependReportId ? 1 : 0);
+                readCapacity = readCapacity(wireLength, inEndpoint.getMaxPacketSize());
             }
             catch (Exception error) {
                 close();
                 throw error instanceof IOException ? (IOException) error : new IOException(error);
             }
+        }
+
+        /**
+         * Starts the input reader once. Reports are delivered as received.
+         *
+         * @param listener Receives input reports on the reader thread.
+         * @param failure Receives a reader failure while the handle is open.
+         * @throws IOException The handle is already closed or its reader runs.
+         */
+        void start(Bytes listener, Failure failure) throws IOException {
+            synchronized (submissionLock) {
+                if (!open || closed.get() || reader != null) {
+                    throw new IOException("HID handle is closed or already reading");
+                }
+                final int capacity = readCapacity;
+                reader = new Thread(() -> read(capacity, listener, failure), "AndroidController-HID");
+                reader.start();
+            }
+        }
+
+        /**
+         * Returns the size of each input transfer: the planned report rounded up to whole packets, so a report that
+         * spans several packets arrives in one transfer and a report of exactly one packet completes it, or 64 bytes
+         * and at least one packet without a planned size.
+         *
+         * @param wireLength The longest input report on the wire, or zero when unknown.
+         * @param maxPacket The endpoint's maximum packet size.
+         * @return The transfer size in bytes.
+         */
+        static int readCapacity(int wireLength, int maxPacket) {
+            int packet = Math.max(1, maxPacket);
+            if (wireLength <= 0) {
+                return Math.max(64, packet);
+            }
+            return (wireLength + packet - 1) / packet * packet;
+        }
+
+        /**
+         * Returns the address of the claimed interrupt IN endpoint.
+         *
+         * @return The address.
+         */
+        int inAddress() {
+            return inEndpoint.getAddress();
+        }
+
+        /**
+         * Returns the address of the interrupt OUT endpoint.
+         *
+         * @return The address, or -1 when output uses SET_REPORT.
+         */
+        int outAddress() {
+            return outputEndpoint == null ? -1 : outputEndpoint.getAddress();
+        }
+
+        /**
+         * Returns the size of each input transfer.
+         *
+         * @return The size in bytes.
+         */
+        int readCapacity() {
+            return readCapacity;
         }
 
         /**

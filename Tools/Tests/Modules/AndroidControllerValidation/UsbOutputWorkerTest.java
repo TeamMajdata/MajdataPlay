@@ -12,8 +12,9 @@ import java.util.function.BooleanSupplier;
 /**
  * Checks the generic output worker that replaced the Maimoller, ceiling and LED output classes: latest-frame
  * coalescing, the failure backoff with a newer frame, prearmed terminal blackout after a lit write, prompt blackout of
- * a pending frame during a backoff, no redundant blackout on a never-lit idle handle, pause and resume, and acknowledged
- * commands with terminal steps confirmed by their exact replies.
+ * a pending frame during a backoff, no redundant blackout on a never-lit idle handle, pause and resume with the newest
+ * desired frame, frame expiry without renewal, and acknowledged commands with terminal steps confirmed by their exact
+ * replies, never by the late reply of a gameplay command.
  */
 public final class UsbOutputWorkerTest {
     private static int checks;
@@ -129,8 +130,192 @@ public final class UsbOutputWorkerTest {
         latestFrame();
         terminalBlackout();
         pauseAndResume();
+        pauseKeepsNewestFrame();
+        frameLifetime();
         acknowledged();
+        staleGameplayAck();
         System.out.println("PASS: " + checks + " USB output worker checks");
+    }
+
+    /** Returns the index of the first write equal to a frame, or -1. */
+    private static int firstWrite(Device device, byte[] frame) {
+        synchronized (device.writes) {
+            for (int i = 0; i < device.writes.size(); i++) {
+                if (Arrays.equals(device.writes.get(i), frame)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    /** Returns the index of the last write equal to a frame, or -1. */
+    private static int lastWrite(Device device, byte[] frame) {
+        synchronized (device.writes) {
+            for (int i = device.writes.size() - 1; i >= 0; i--) {
+                if (Arrays.equals(device.writes.get(i), frame)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static void pauseKeepsNewestFrame() throws Exception {
+        // Review case: the game queues dark behind an in-flight lit write, then the Activity pauses and resumes. The
+        // physical writes must never show lit again after dark.
+        Device device = new Device();
+        Results results = new Results();
+        UsbOutputWorker worker = latest(device, results, 250, 4000);
+        device.gate = new CountDownLatch(1);
+        check(worker.submit(1, frame(70)), "a lit frame is accepted");
+        await(() -> device.attempts == 1, "the lit write is in flight");
+        check(worker.submit(2, frame(0)), "the game's dark frame is accepted behind it");
+        Thread pauser = new Thread(() -> worker.terminate(false, 3000));
+        pauser.start();
+        Thread.sleep(30);
+        CountDownLatch gate = device.gate;
+        device.gate = null;
+        gate.countDown();
+        pauser.join(3000);
+        check(worker.suspended(), "the pause suspended output");
+        worker.resume();
+        await(() -> device.writes.size() >= 3, "the resume wrote the newest desired frame");
+        Thread.sleep(50);
+        int dark = firstWrite(device, frame(0));
+        check(dark >= 0 && lastWrite(device, frame(70)) < dark, "lit is never written after dark: " + device.writes.size());
+        check(Arrays.equals(device.last(), frame(0)), "resuming keeps the explicit dark frame the game asked for");
+        worker.stop();
+
+        // A newer lit frame pending at the pause is the one a resume shows, never the older lit frame.
+        Device newer = new Device();
+        UsbOutputWorker latestFrame = latest(newer, new Results(), 250, 4000);
+        newer.gate = new CountDownLatch(1);
+        latestFrame.submit(1, frame(72));
+        await(() -> newer.attempts == 1, "the first lit write is in flight");
+        latestFrame.submit(2, frame(73));
+        Thread pausing = new Thread(() -> latestFrame.terminate(false, 3000));
+        pausing.start();
+        Thread.sleep(30);
+        CountDownLatch release = newer.gate;
+        newer.gate = null;
+        release.countDown();
+        pausing.join(3000);
+        latestFrame.resume();
+        await(() -> Arrays.equals(newer.last(), frame(73)), "resuming shows the newest frame the game asked for");
+        check(lastWrite(newer, frame(72)) < firstWrite(newer, frame(0)), "the older lit frame never returns");
+        latestFrame.stop();
+    }
+
+    private static void frameLifetime() throws Exception {
+        // A frame the game stops renewing, because Unity stalled, is darkened by the worker one second after the
+        // game's last renewal, without any Unity call.
+        Device device = new Device();
+        Results results = new Results();
+        UsbOutputWorker worker = new UsbOutputWorker("ceiling", UsbOutputWorker.LATEST_FRAME, device, results, null,
+                2000, 2000, blackout(), blackout(), 1000);
+        long started = System.nanoTime();
+        check(worker.submit(1, frame(80)), "a lit frame is accepted");
+        await(() -> device.writes.size() == 1, "the lit frame is written");
+        Thread.sleep(600);
+        check(device.writes.size() == 1 && worker.lit(), "a frame within its lifetime stays lit");
+        await(() -> Arrays.equals(device.last(), frame(0)), "a stalled frame is darkened");
+        long elapsed = (System.nanoTime() - started) / 1_000_000L;
+        check(elapsed >= 950 && elapsed < 2500, "the frame expired one second after its renewal: " + elapsed + " ms");
+        check(!worker.lit() && !worker.suspended(), "an expiry darkens without suspending output");
+
+        // A renewal after the expiry shows the desired frame again; renewals keep it lit.
+        check(worker.renew(0), "a renewal is accepted");
+        await(() -> Arrays.equals(device.last(), frame(80)), "a renewal after the expiry shows the frame again");
+        int writes = device.writes.size();
+        for (int i = 0; i < 5; i++) {
+            Thread.sleep(300);
+            check(worker.renew(0), "renewal " + i);
+        }
+        check(device.writes.size() == writes, "renewed frames are neither darkened nor written again");
+
+        // A renewal stamped long ago does not extend the frame: renewed at 1016 ms and seen at 4000 ms, it is dark.
+        check(worker.renew(4000 - 1016), "a late renewal is accepted");
+        long renewed = System.nanoTime();
+        await(() -> Arrays.equals(device.last(), frame(0)), "a frame renewed three seconds ago is darkened");
+        check((System.nanoTime() - renewed) / 1_000_000L < 1300, "it expires one second after the last fresh renewal");
+        worker.stop();
+
+        // A channel without a lifetime never expires and rejects renewals.
+        Device steady = new Device();
+        UsbOutputWorker plain = latest(steady, new Results(), 250, 4000);
+        plain.submit(1, frame(81));
+        Thread.sleep(200);
+        check(!plain.renew(0) && steady.writes.size() == 1, "frames without a lifetime never expire");
+        plain.stop();
+    }
+
+    private static void staleGameplayAck() throws Exception {
+        // Review case: a 0x31 gameplay command is in flight when the blackout starts, and its delayed ACK is identical
+        // to the reply of blackout step 0. The board never answers the blackout itself.
+        byte[] ack = {(byte) 0xE0, 1, 2, 0x31};
+        List<UsbOpenPlan.Step> steps = Collections.singletonList(new UsbOpenPlan.Step(new byte[]{0x31, 0}, ack, 300));
+        Device device = new Device();
+        Results results = new Results();
+        UsbChannelIo replies = new UsbChannelIo(2);
+        UsbOutputWorker worker = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, device, results, replies, 0,
+                0, steps, steps);
+        check(worker.submit(1, new byte[]{0x31, 5}), "the gameplay command is accepted");
+        await(() -> device.writes.size() == 1, "the gameplay command is written");
+        Thread late = new Thread(() -> {
+            try {
+                Thread.sleep(60);
+            }
+            catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            replies.data(1, 0, ack, 0, ack.length);
+        });
+        late.start();
+        check(worker.terminate(true, 3000), "the terminal action ends");
+        late.join();
+        check(device.writes.size() == 2 && device.writes.get(1)[0] == 0x31, "blackout step 0 is written");
+        check(!results.confirmed, "the gameplay command's late ACK never confirms the blackout");
+
+        // The same race with a board that answers the step: the fenced ACK is consumed and the step's own reply
+        // confirms it.
+        Device answering = new Device();
+        Results answered = new Results();
+        UsbChannelIo channel = new UsbChannelIo(2);
+        UsbOutputWorker confirming = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, answering, answered,
+                channel, 0, 0, steps, steps);
+        confirming.submit(1, new byte[]{0x31, 6});
+        await(() -> answering.writes.size() == 1, "the second gameplay command is written");
+        answering.replies = channel;
+        answering.reply = ack;
+        Thread delayed = new Thread(() -> {
+            try {
+                Thread.sleep(60);
+            }
+            catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            channel.data(1, 0, ack, 0, ack.length);
+        });
+        delayed.start();
+        check(confirming.terminate(true, 3000) && answered.confirmed, "the step's own reply confirms the blackout");
+        delayed.join();
+
+        // A command whose reply never arrives leaves ownership ambiguous: the step is unconfirmed even when a
+        // matching reply follows it.
+        Device ambiguous = new Device();
+        Results unsure = new Results();
+        UsbChannelIo quiet = new UsbChannelIo(2);
+        UsbOutputWorker silent = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, ambiguous, unsure, quiet, 0,
+                0, steps, steps);
+        silent.submit(1, new byte[]{0x31, 7});
+        await(() -> ambiguous.writes.size() == 1, "the unanswered command is written");
+        ambiguous.replies = quiet;
+        ambiguous.reply = ack;
+        long started = System.nanoTime();
+        check(silent.terminate(true, 3000), "the terminal action ends");
+        check(!unsure.confirmed && ambiguous.writes.size() == 2, "an unfenced reply leaves the blackout unconfirmed");
+        check(System.nanoTime() - started >= 250_000_000L, "the fence waited for the command's reply window");
     }
 
     private static void latestFrame() throws Exception {
@@ -271,6 +456,9 @@ public final class UsbOutputWorkerTest {
                 new UsbOpenPlan.Step(new byte[]{0x3C}, ack, 500));
         UsbOutputWorker worker = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, device, results, replies, 0,
                 0, steps, steps);
+        // The board acknowledges every write at once.
+        device.replies = replies;
+        device.reply = ack;
         // Commands are written in order and every write result is reported; nothing is coalesced.
         for (int i = 0; i < 5; i++) {
             check(worker.submit(i, new byte[]{(byte) i}), "command " + i + " is accepted");
@@ -281,9 +469,8 @@ public final class UsbOutputWorkerTest {
             check(results.has(i, UsbBatch.STATUS_OK), "command " + i + " is reported");
         }
         // Terminal steps wait for their exact replies, which may arrive at once.
-        device.replies = replies;
-        device.reply = ack;
         check(worker.terminate(true, 3000) && results.confirmed, "acknowledged terminal steps are confirmed");
+
         check(device.writes.size() == 7, "both steps were written");
 
         // A missing reply ends the terminal action unconfirmed at its deadline.

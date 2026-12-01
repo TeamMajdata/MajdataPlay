@@ -4,8 +4,10 @@ import java.util.List;
 
 /**
  * Checks that every raw HID report reaches Unity in order with its binding generation, the bounded overflow with its
- * gap, the release flags of a new binding, a reattachment, a lost binding and the background, and the owned key
- * events with their text-focus muting.
+ * gap, reports longer than 255 bytes, the release flags of a new binding, a reattachment, a lost binding and the
+ * background, and the owned key events with their text-focus muting and the authoritative key state after a key
+ * overflow.
+
  */
 public final class HidReportQueueTest {
     private static int checks;
@@ -47,14 +49,19 @@ public final class HidReportQueueTest {
                 && batch.records.get(0).sequence < batch.records.get(1).sequence, "records keep handle, time and order");
         check(drain(queue).records.isEmpty(), "a batch is delivered once");
 
-        // Partial lengths and oversize reports.
+        // Partial lengths, reports longer than 255 bytes, and empty reports.
+        byte[] large = new byte[300];
+        for (int i = 0; i < large.length; i++) {
+            large[i] = (byte) (i * 7 + 1);
+        }
         queue.hidReport(5, 0, 7, 12, new byte[]{1, 2, 3, 4}, 2);
-        queue.hidReport(5, 0, 7, 12, new byte[300], 300);
+        queue.hidReport(5, 0, 7, 12, large, large.length);
         queue.hidReport(5, 0, 7, 12, new byte[]{9}, 0);
         List<UsbBatchTestSupport.Record> records = drain(queue).records;
-        check(records.size() == 2 && records.get(0).payload.length == 2
-                && records.get(1).payload.length == HidReportQueue.MAX_REPORT_LENGTH,
-                "only valid bytes are kept, oversize reports are truncated and empty ones ignored");
+        check(records.size() == 2 && records.get(0).payload.length == 2, "only valid bytes are kept, empty ones ignored");
+        check(records.get(1).payload.length == 300 && java.util.Arrays.equals(records.get(1).payload, large),
+                "a 300-byte report round-trips whole; its length is never cut to one byte");
+        check(HidReportQueue.MAX_REPORT_LENGTH >= 0xFFFF, "the report length is not limited to 255 bytes");
 
         // Overflow: drop the queued reports, keep the newest and emit one gap before it.
         for (int i = 0; i < 5; i++) {
@@ -148,6 +155,51 @@ public final class HidReportQueueTest {
         records = drain(queue).records;
         check(records.size() == 1 && records.get(0).payload[0] == 4 && records.get(0).payload[1] == 0,
                 "muting a delivered press releases it");
+
+        // Key overflow: the queued events are replaced by the authoritative held mask, so a dropped key-up never
+        // leaves a key held.
+        queue.key(2, true, 80);
+        drain(queue);
+        queue.key(5, true, 81);
+        for (int i = 0; i < UsbBatchQueue.KEY_CAPACITY - 2; i++) {
+            queue.key(6, i % 2 == 0, 82);
+        }
+        queue.key(2, false, 83);
+        queue.key(7, true, 84);
+        batch = drain(queue);
+        check((batch.flags & UsbBatch.FLAG_RECORDS_DROPPED) != 0, "a key overflow flags the drop");
+        UsbBatchTestSupport.Record state = null;
+        int events = 0;
+        for (UsbBatchTestSupport.Record record : batch.records) {
+            check(record.kind != UsbBatch.KIND_GAP, "a key overflow emits no gap the driver would ignore");
+            if (record.kind == UsbBatch.KIND_KEY_STATE) {
+                state = record;
+            }
+            else {
+                events++;
+            }
+        }
+        check(state != null && state.slot == UsbBatchQueue.KEY_SLOT && state.payload.length == 4,
+                "a key overflow emits one key state record");
+        check(UsbBatch.getInt(state.payload, 0) == ((1 << 5) | (1 << 7)),
+                "the key state holds 5 and 7 and has released 2, whose key-up was among the replaced events");
+        check(events == 0 && batch.records.size() == 1, "the key state replaces every event queued before it");
+        queue.unbind();
+        queue.bind(9, 12);
+        queue.key(3, true, 90);
+        for (int i = 0; i < UsbBatchQueue.KEY_CAPACITY; i++) {
+            queue.key(4, i % 2 == 0, 91);
+        }
+        batch = drain(queue);
+        state = null;
+        for (UsbBatchTestSupport.Record record : batch.records) {
+            if (record.kind == UsbBatch.KIND_KEY_STATE) {
+                state = record;
+            }
+        }
+        check(state != null && UsbBatch.getInt(state.payload, 0) == (1 << 3),
+                "a reset forgets the keys of the previous binding; the mask holds only the new ones");
+
 
         try {
             new HidReportQueue(0);

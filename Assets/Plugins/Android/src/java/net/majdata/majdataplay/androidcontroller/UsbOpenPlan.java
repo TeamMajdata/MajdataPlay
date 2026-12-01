@@ -115,6 +115,11 @@ final class UsbOpenPlan {
         final int retryFirstMs;
         /** The longest output retry delay of a latest-frame channel, in milliseconds. */
         final int retryMaxMs;
+        /**
+         * How long a latest frame stays shown without the game renewing it, in milliseconds, after which Java darkens
+         * it with the first pause step; zero when frames never expire.
+         */
+        final int frameLifetimeMs;
         /** The CDC baud rate, or zero. */
         final int baud;
         /** The CDC data bits. */
@@ -162,6 +167,7 @@ final class UsbOpenPlan {
             outputPolicy = UsbJson.int32(value, "outputPolicy", OUTPUT_NONE);
             retryFirstMs = UsbJson.int32(value, "retryFirstMs", 0);
             retryMaxMs = UsbJson.int32(value, "retryMaxMs", 0);
+            frameLifetimeMs = UsbJson.int32(value, "frameLifetimeMs", 0);
             baud = UsbJson.int32(value, "baud", 0);
             dataBits = UsbJson.int32(value, "dataBits", 8);
             stopBits = UsbJson.int32(value, "stopBits", 1);
@@ -188,6 +194,10 @@ final class UsbOpenPlan {
             if (kind == KIND_CDC_ACM && baud <= 0) {
                 throw new IllegalArgumentException("A CDC channel needs a baud rate");
             }
+            if (frameLifetimeMs < 0) {
+                throw new IllegalArgumentException("A frame lifetime cannot be negative");
+            }
+
         }
 
         /**

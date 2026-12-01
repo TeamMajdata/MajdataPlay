@@ -7,13 +7,17 @@ import java.util.ArrayDeque;
  * {@code waitUsbIo()} call between Unity frames: raw reply chunks, write results, and the opening, closing and failure
  * of the channel's handles. Records keep the handle incarnation they belong to, so late replies of a retired handle
  * are recognizable. While a prearmed terminal step waits for its exact reply, the reply bytes are also collected for
- * it. Readers, the output worker and the UI thread produce; the managed worker consumes. No Android dependency.
+ * it. The replies of the latest managed command are collected as well, so a terminal action first fences them: a
+ * delayed reply of a gameplay command can never confirm a terminal step. Readers, the output worker and the UI thread
+ * produce; the managed worker consumes. No Android dependency.
  */
 final class UsbChannelIo implements UsbOutputWorker.Replies {
     /** The most queued records; later data is counted as a gap. */
     static final int CAPACITY = 1024;
     /** The most reply bytes a terminal step collects. */
     static final int REPLY_CAPACITY = 4096;
+    /** How long the line stays quiet after a reply before the reply of a fenced command counts as complete, in ms. */
+    static final long FENCE_QUIET_MS = 20;
 
     /** The channel slot. */
     private final int slot;
@@ -25,6 +29,14 @@ final class UsbChannelIo implements UsbOutputWorker.Replies {
     private int collectedLength;
     /** Whether a terminal step collects replies. */
     private boolean collecting;
+    /** The bytes received since the latest managed command was written. */
+    private final byte[] fenced = new byte[REPLY_CAPACITY];
+    /** The number of bytes in {@link #fenced}. */
+    private int fencedLength;
+    /** The time the latest managed command was written, in nanoseconds, or zero while none is outstanding. */
+    private long writtenAt;
+    /** The time the latest byte after that write arrived, in nanoseconds. */
+    private long repliedAt;
     /** The next sequence number. */
     private long nextOrder = 1;
     /** The bytes or records lost since the last take, or zero. */
@@ -60,6 +72,12 @@ final class UsbChannelIo implements UsbOutputWorker.Replies {
             int kept = Math.min(length, collected.length - collectedLength);
             System.arraycopy(data, offset, collected, collectedLength, kept);
             collectedLength += kept;
+        }
+        else if (writtenAt != 0) {
+            int kept = Math.min(length, fenced.length - fencedLength);
+            System.arraycopy(data, offset, fenced, fencedLength, kept);
+            fencedLength += kept;
+            repliedAt = System.nanoTime();
         }
         byte[] payload = new byte[length];
         System.arraycopy(data, offset, payload, 0, length);
@@ -159,10 +177,47 @@ final class UsbChannelIo implements UsbOutputWorker.Replies {
     }
 
     @Override
+    public synchronized void written() {
+        writtenAt = System.nanoTime();
+        fencedLength = 0;
+    }
+
+    @Override
+    public synchronized boolean fence(byte[] expected, long windowMs) throws InterruptedException {
+        if (writtenAt == 0) {
+            return true;
+        }
+        long end = writtenAt + Math.max(0, windowMs) * 1_000_000L;
+        long quiet = FENCE_QUIET_MS * 1_000_000L;
+        try {
+            while (true) {
+                if (expected != null && contains(fenced, fencedLength, expected)) {
+                    // The command's own reply, identical to the step's, arrived: later ones belong to the step.
+                    return true;
+                }
+                long now = System.nanoTime();
+                if (fencedLength > 0 && now - repliedAt >= quiet) {
+                    return true;
+                }
+                if (closed || now - end >= 0) {
+                    // Without any reply the command may still answer during the step: ownership is ambiguous.
+                    return fencedLength > 0;
+                }
+                long until = fencedLength > 0 ? Math.min(end, repliedAt + quiet) : end;
+                wait(Math.max(1, (until - now) / 1_000_000L));
+            }
+        }
+        finally {
+            writtenAt = 0;
+            fencedLength = 0;
+        }
+    }
+
+    @Override
     public synchronized boolean await(byte[] expected, long deadlineMs) throws InterruptedException {
         long deadline = System.nanoTime() + Math.max(0, deadlineMs) * 1_000_000L;
         try {
-            while (!contains(expected)) {
+            while (!contains(collected, collectedLength, expected)) {
                 long left = (deadline - System.nanoTime()) / 1_000_000L;
                 if (left <= 0 || closed) {
                     return false;
@@ -177,17 +232,20 @@ final class UsbChannelIo implements UsbOutputWorker.Replies {
     }
 
     /**
-     * Returns whether the collected replies contain a byte sequence.
+     * Returns whether collected bytes contain a byte sequence.
      *
+     * @param buffer The collected bytes.
+     * @param length The number of collected bytes.
      * @param expected The sequence.
      * @return True when found.
      */
-    private boolean contains(byte[] expected) {
-        for (int start = 0; start + expected.length <= collectedLength; start++) {
+    private static boolean contains(byte[] buffer, int length, byte[] expected) {
+        for (int start = 0; start + expected.length <= length; start++) {
             boolean match = true;
             for (int i = 0; i < expected.length && match; i++) {
-                match = collected[start + i] == expected[i];
+                match = buffer[start + i] == expected[i];
             }
+
             if (match) {
                 return true;
             }

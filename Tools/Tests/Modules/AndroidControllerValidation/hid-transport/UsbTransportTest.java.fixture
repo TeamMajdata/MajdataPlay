@@ -29,8 +29,68 @@ public final class UsbTransportTest {
         shortReadTests();
         cdcReadTests();
         cdcSettingsTests();
+        selectionTests();
+        describeTests();
         System.out.println("PASS: "+checks+" real HID transport checks (API "+api+")");
     }
+    /** The plan's exact HID selection: alternate setting, endpoints and report size; nothing reads before start(). */
+    private static void selectionTests()throws Exception{
+        List<String> errors=Collections.synchronizedList(new ArrayList<>());
+        // Two interrupt endpoints per direction: the plan's first pair is claimed, never the last one found.
+        UsbDeviceConnection conn=new UsbDeviceConnection();
+        UsbInterface intf=new UsbInterface(7,3,new UsbEndpoint(128,3,0x81),new UsbEndpoint(0,3,0x02),new UsbEndpoint(128,3,0x83),new UsbEndpoint(0,3,0x04));
+        UsbIo.Hid h=new UsbIo.Hid(new UsbManager(conn),new UsbIo.Port(new UsbDevice(intf),intf,"plan"),new UsbIo.HidSelection(0,0x81,0x02,300),false);
+        check(h.inAddress()==0x81&&h.outAddress()==0x02,"the planned endpoints are used, not the last matching ones");
+        check(h.readCapacity()==304,"a 300-byte report is read in whole 16-byte packets: "+h.readCapacity());
+        check(conn.inputQueued.getCount()==1,"the reader does not start before the handle is announced");
+        LinkedBlockingQueue<byte[]> reports=new LinkedBlockingQueue<>();
+        h.start((bytes,length)->reports.add(Arrays.copyOf(bytes,length)),errors::add);
+        check(conn.inputQueued.await(1,TimeUnit.SECONDS),"start() queues the first read");
+        byte[] large=new byte[300];for(int i=0;i<large.length;i++)large[i]=(byte)(i+3);
+        conn.deliverInput(large);
+        check(Arrays.equals(reports.poll(1,TimeUnit.SECONDS),large),"a 300-byte report arrives whole");
+        try{h.start((bytes,length)->{},errors::add);throw new AssertionError("a second start was accepted");}catch(IOException expected){checks++;}
+        h.close();
+        // A planned alternate setting is selected after the claim.
+        UsbDeviceConnection alt=new UsbDeviceConnection();
+        UsbInterface zero=new UsbInterface(7,3,new UsbEndpoint(128,3,0x81)),one=new UsbInterface(7,1,3,new UsbEndpoint(128,3,0x85));
+        UsbIo.Hid a=new UsbIo.Hid(new UsbManager(alt),new UsbIo.Port(new UsbDevice(zero,one),7,true,"alt"),new UsbIo.HidSelection(1,0x85,-1,0),false);
+        check(a.inAddress()==0x85&&alt.alternates.equals(Arrays.asList(1))&&a.outAddress()==-1,"the planned alternate setting and its endpoint are used");
+        a.close();
+        // A planned endpoint that is missing, and a failed claim, throw before anything reads and close the handle.
+        UsbDeviceConnection missing=new UsbDeviceConnection();
+        try{new UsbIo.Hid(new UsbManager(missing),new UsbIo.Port(new UsbDevice(intf),intf,"missing"),new UsbIo.HidSelection(0,0x89,-1,0),false);throw new AssertionError("a missing planned endpoint was accepted");}
+        catch(IOException expected){checks++;}
+        check(missing.closes.get()==1&&missing.inputQueued.getCount()==1,"a missing endpoint leaves nothing open or reading");
+        UsbDeviceConnection busy=new UsbDeviceConnection();busy.failClaim=7;
+        try{new UsbIo.Hid(new UsbManager(busy),new UsbIo.Port(new UsbDevice(intf),intf,"busy"),new UsbIo.HidSelection(0,0x81,0x02,64),false);throw new AssertionError("a failed claim was accepted");}
+        catch(IOException expected){checks++;}
+        check(busy.closes.get()==1&&busy.inputQueued.getCount()==1,"a failed claim starts no reader, so the host never announces it");
+        check(UsbIo.Hid.readCapacity(0,16)==64&&UsbIo.Hid.readCapacity(64,64)==64&&UsbIo.Hid.readCapacity(7,64)==64
+                &&UsbIo.Hid.readCapacity(100,64)==128&&UsbIo.Hid.readCapacity(8,8)==8,"reads are sized from the report length");
+        check(errors.isEmpty(),"selection reported no reader failure: "+errors);
+    }
+    /** Descriptor probes: a device that cannot be opened is incomplete; the shallow snapshot carries the product. */
+    private static void describeTests(){
+        UsbInterface intf=new UsbInterface(0,3,new UsbEndpoint(128,3,0x81));
+        UsbDevice device=new UsbDevice(intf);
+        UsbDeviceDescriptor transient_=UsbIo.describe(new UsbManager(null),device);
+        check(transient_.permitted&&!transient_.complete&&transient_.interfaces.get(0).hidReports==null,
+                "openDevice() returning null after the grant yields an incomplete probe");
+        UsbDeviceConnection readable=new UsbDeviceConnection();readable.raw=new byte[0];
+        readable.reportDescriptor=new byte[]{(byte)0x85,1,0x75,8,(byte)0x95,7,(byte)0x81,2,(byte)0x95,25,(byte)0x91,2};
+        UsbDeviceDescriptor full=UsbIo.describe(new UsbManager(readable),device);
+        check(full.complete&&full.interfaces.get(0).hidReports!=null&&readable.closes.get()==1,
+                "a readable device yields a complete probe and is closed again");
+        UsbDeviceConnection rawless=new UsbDeviceConnection();
+        check(!UsbIo.describe(new UsbManager(rawless),device).complete,"unreadable raw descriptors are incomplete");
+        UsbDeviceConnection reportless=new UsbDeviceConnection();reportless.raw=new byte[0];
+        check(!UsbIo.describe(new UsbManager(reportless),device).complete,"an unreadable HID report descriptor is incomplete");
+        UsbDeviceDescriptor shallow=UsbIo.shallow(device);
+        check(!shallow.permitted&&"Test device".equals(shallow.product)&&shallow.manufacturer==null,
+                "the shallow snapshot carries the product string for name-prefix discovery");
+    }
+
     /** Returns whether received bytes start with the delivered report, as each API path reports them. */
     private static boolean received(byte[] actual,byte[] expected){
         if(actual==null)return false;

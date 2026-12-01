@@ -15,9 +15,13 @@ import java.util.List;
  * worker matches the replies.</li>
  * </ul>
  * The terminal steps are prearmed when the channel opens. {@link #terminate} rejects newer payloads, cancels a
- * delayed retry, waits for the write in flight and then writes the steps, each confirmed by its exact expected reply
- * when it has one, before the caller releases the handle. A handle that never received a lit payload is left alone. No
- * Android dependency.
+ * delayed retry, waits for the write in flight, fences the replies of the last acknowledged command, and then writes
+ * the steps, each confirmed by its exact expected reply when it has one, before the caller releases the handle. A step
+ * whose reply could still be the late reply of an earlier command is reported unconfirmed. A handle that never
+ * received a lit payload is left alone. A pause keeps the newest accepted latest frame, also an explicit dark one, and
+ * {@link #resume()} shows that frame, never an older one. A latest-frame channel with a frame lifetime darkens its
+ * lamps with the first pause step once the game stopped renewing the frame, without Unity running. No Android
+ * dependency.
  */
 final class UsbOutputWorker {
     /** The output policy of independent frames. */
@@ -50,6 +54,22 @@ final class UsbOutputWorker {
     interface Replies {
         /** Starts collecting replies for a step; earlier bytes are forgotten. */
         void begin();
+
+        /** Records that a managed command was written; its replies are collected until the next fence. */
+        void written();
+
+        /**
+         * Waits until the replies of the last managed command arrived, so none of them can confirm a terminal step,
+         * and forgets them.
+         *
+         * @param expected The reply of the first terminal step; when the command's own reply equals it, its arrival
+         *                 ends the wait at once.
+         * @param windowMs The longest time a reply may take after its command was written, in milliseconds.
+         * @return True when no command was outstanding or its reply arrived; false when no reply arrived, so a late
+         *         one could still be mistaken for the step's.
+         * @throws InterruptedException The wait was interrupted.
+         */
+        boolean fence(byte[] expected, long windowMs) throws InterruptedException;
 
         /**
          * Waits until the collected replies contain an expected byte sequence.
@@ -117,6 +137,8 @@ final class UsbOutputWorker {
     private final List<UsbOpenPlan.Step> pauseSteps;
     /** The steps of a close. */
     private final List<UsbOpenPlan.Step> closeSteps;
+    /** How long a latest frame stays shown without renewal, in milliseconds; zero when frames never expire. */
+    private final long frameLifetimeMs;
     /** The waiting acknowledged commands. */
     private final ArrayDeque<Command> commands = new ArrayDeque<>();
     /** The worker thread. */
@@ -128,6 +150,12 @@ final class UsbOutputWorker {
     private long pendingOperation;
     /** The latest payload written successfully, or null. */
     private byte[] lastWritten;
+    /** The newest latest-frame payload the game asked for, kept across a pause and an expiry, or null. */
+    private byte[] desired;
+    /** The monotonic time at which the shown latest frame expires, or zero. */
+    private long expiresAt;
+    /** Whether the shown latest frame expired and was darkened until the next renewal. */
+    private boolean expired;
     /** The time before which a failed latest payload is not retried, or zero. */
     private long retryAt;
     /** The current retry delay. */
@@ -136,7 +164,7 @@ final class UsbOutputWorker {
     private boolean lit;
     /** Whether output is suspended after a pause until {@link #resume()}. */
     private boolean suspended;
-    /** Whether the pause darkened a lit latest payload that {@link #resume()} shows again. */
+    /** Whether {@link #resume()} shows the newest desired latest frame again. */
     private boolean restore;
     /** Whether a terminal action was requested and runs next. */
     private boolean terminalRequested;
@@ -166,7 +194,29 @@ final class UsbOutputWorker {
      */
     UsbOutputWorker(String name, int policy, Writer writer, Listener listener, Replies replies, long retryFirstMs,
                     long retryMaxMs, List<UsbOpenPlan.Step> pauseSteps, List<UsbOpenPlan.Step> closeSteps) {
+        this(name, policy, writer, listener, replies, retryFirstMs, retryMaxMs, pauseSteps, closeSteps, 0);
+    }
+
+    /**
+     * Creates and starts a worker.
+     *
+     * @param name The thread name.
+     * @param policy {@link #LATEST_FRAME} or {@link #ACKNOWLEDGED}.
+     * @param writer The device writer.
+     * @param listener The write result receiver.
+     * @param replies The reply matcher of acknowledged terminal steps, or null.
+     * @param retryFirstMs The first retry delay of a latest-frame channel.
+     * @param retryMaxMs The longest retry delay of a latest-frame channel.
+     * @param pauseSteps The steps of a pause.
+     * @param closeSteps The steps of a close.
+     * @param frameLifetimeMs How long a latest frame stays shown without renewal, in milliseconds; zero when frames
+     *                        never expire. An expired frame is darkened with the first pause step.
+     */
+    UsbOutputWorker(String name, int policy, Writer writer, Listener listener, Replies replies, long retryFirstMs,
+                    long retryMaxMs, List<UsbOpenPlan.Step> pauseSteps, List<UsbOpenPlan.Step> closeSteps,
+                    long frameLifetimeMs) {
         this.policy = policy;
+        this.frameLifetimeMs = policy == LATEST_FRAME && !pauseSteps.isEmpty() ? Math.max(0, frameLifetimeMs) : 0;
         this.writer = writer;
         this.listener = listener;
         this.replies = replies;
@@ -205,6 +255,36 @@ final class UsbOutputWorker {
         }
         pending = payload;
         pendingOperation = operation;
+        desired = payload;
+        expired = false;
+        if (frameLifetimeMs > 0) {
+            expiresAt = now() + frameLifetimeMs;
+        }
+        notifyAll();
+        return true;
+    }
+
+    /**
+     * Renews the shown latest frame without writing it: the frame stays shown until its lifetime after the game's
+     * renewal. A frame that expired meanwhile is shown again. Never blocks.
+     *
+     * @param ageMs How long ago the game renewed the frame, in milliseconds.
+     * @return False when the channel's frames do not expire or the worker stopped.
+     */
+    synchronized boolean renew(long ageMs) {
+        if (stopped || frameLifetimeMs <= 0) {
+            return false;
+        }
+        long at = now() - Math.max(0, ageMs) + frameLifetimeMs;
+        if (at <= expiresAt) {
+            return true;
+        }
+        expiresAt = at;
+        if (expired && !suspended && !terminalRequested && pending == null && desired != null && now() < at) {
+            expired = false;
+            pending = desired;
+            pendingOperation = 0;
+        }
         notifyAll();
         return true;
     }
@@ -257,20 +337,27 @@ final class UsbOutputWorker {
     }
 
     /**
-     * Ends a pause: output is accepted again, and the last lit latest payload is written again so the lamps show what
-     * they showed before the pause.
+     * Ends a pause: output is accepted again, and the newest latest frame the game asked for, also an explicit dark
+     * one queued behind a lit write, is written so the lamps show what the game wants. An expired frame stays dark
+     * until it is renewed.
      */
     synchronized void resume() {
         if (stopped || !suspended) {
             return;
         }
         suspended = false;
-        if (restore && pending == null) {
-            pending = lastWritten;
-            pendingOperation = 0;
-            notifyAll();
+        boolean stale = frameLifetimeMs > 0 && now() >= expiresAt;
+        if (restore && pending == null && desired != null) {
+            if (stale) {
+                expired = true;
+            }
+            else {
+                pending = desired;
+                pendingOperation = 0;
+            }
         }
         restore = false;
+        notifyAll();
     }
 
     /** Stops the worker without terminal steps, such as after the device was lost. */
@@ -313,10 +400,11 @@ final class UsbOutputWorker {
             List<UsbOpenPlan.Step> steps = null;
             boolean closes = false;
             synchronized (this) {
-                while (!stopped && !terminalRequested && !due()) {
+                while (!stopped && !terminalRequested && !due() && !expiryDue()) {
                     try {
-                        if (pending != null && retryAt != 0) {
-                            wait(Math.max(1, retryAt - now()));
+                        long wake = nextWake();
+                        if (wake != 0) {
+                            wait(Math.max(1, wake - now()));
                         }
                         else {
                             wait();
@@ -334,6 +422,12 @@ final class UsbOutputWorker {
                 if (terminalRequested) {
                     steps = terminalSteps;
                     closes = terminalCloses;
+                }
+                else if (!due()) {
+                    // The game stopped renewing the shown frame: darken it like a pause, without suspending output.
+                    expired = true;
+                    payload = pauseSteps.get(0).payload;
+                    operation = 0;
                 }
                 else if (policy == ACKNOWLEDGED) {
                     Command command = commands.pollFirst();
@@ -377,6 +471,32 @@ final class UsbOutputWorker {
     }
 
     /**
+     * Returns whether the shown latest frame expired and must be darkened. Caller holds the lock.
+     *
+     * @return True when its lifetime passed without renewal while it is lit and nothing newer waits.
+     */
+    private boolean expiryDue() {
+        return frameLifetimeMs > 0 && lit && !expired && !suspended && pending == null && expiresAt != 0
+                && now() >= expiresAt;
+    }
+
+    /**
+     * Returns the next time the worker must wake without a notification. Caller holds the lock.
+     *
+     * @return The earlier of a delayed retry and the expiry of the shown frame, or zero when none is due.
+     */
+    private long nextWake() {
+        long wake = 0;
+        if (pending != null && retryAt != 0) {
+            wake = retryAt;
+        }
+        if (frameLifetimeMs > 0 && lit && !expired && !suspended && pending == null && expiresAt != 0) {
+            wake = wake == 0 ? expiresAt : Math.min(wake, expiresAt);
+        }
+        return wake;
+    }
+
+    /**
      * Writes one payload and reports the result; a failed latest payload is retried on the backoff unless a newer
      * one replaced it.
      *
@@ -395,6 +515,10 @@ final class UsbOutputWorker {
             }
             return;
         }
+        if (policy == ACKNOWLEDGED && replies != null) {
+            // Marked before the write, so even a reply that arrives while the write returns is fenced.
+            replies.written();
+        }
         try {
             byte[] returned = writer.write(payload);
             synchronized (this) {
@@ -409,6 +533,7 @@ final class UsbOutputWorker {
                 else {
                     lit = true;
                 }
+
                 listener.completed(operation, UsbBatch.STATUS_OK, returned);
             }
         }
@@ -457,6 +582,8 @@ final class UsbOutputWorker {
             needsRearm = failed;
         }
         boolean confirmed = true;
+        boolean owned = true;
+        boolean fenced = false;
         String detail = needed ? "terminal steps confirmed" : "no lit output to darken";
         if (needed) {
             if (needsRearm) {
@@ -466,6 +593,12 @@ final class UsbOutputWorker {
                 UsbOpenPlan.Step step = steps.get(i);
                 try {
                     if (step.reply != null && replies != null) {
+                        if (!fenced) {
+                            // Takes reply ownership from the managed commands: a late reply of the command in
+                            // flight is consumed here, never by a terminal step.
+                            fenced = true;
+                            owned = replies.fence(step.reply, step.deadlineMs);
+                        }
                         replies.begin();
                     }
                     writer.write(step.payload);
@@ -484,6 +617,10 @@ final class UsbOutputWorker {
                     detail = "terminal step " + i + " was interrupted";
                 }
             }
+            if (confirmed && !owned) {
+                confirmed = false;
+                detail = "the reply of the command in flight never arrived, so a terminal reply may be its late reply";
+            }
         }
         synchronized (this) {
             if (needed && confirmed) {
@@ -496,8 +633,11 @@ final class UsbOutputWorker {
             }
             else {
                 suspended = true;
-                restore = needed && policy == LATEST_FRAME && lastWritten != null && !isTerminalPayload(lastWritten);
+                // The newest frame the game asked for returns on resume, also an explicit dark frame that was
+                // dropped with the pending payload behind a lit write; an unchanged dark handle stays as it is.
+                restore = policy == LATEST_FRAME && desired != null && (needed || !Arrays.equals(desired, lastWritten));
             }
+
             listener.terminal(confirmed, detail);
             notifyAll();
         }

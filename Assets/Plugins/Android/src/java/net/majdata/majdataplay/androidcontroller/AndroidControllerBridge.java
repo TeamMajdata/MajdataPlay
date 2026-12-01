@@ -51,6 +51,8 @@ public final class AndroidControllerBridge {
     private static volatile boolean textInputFocused;
     /** The candidate rules Unity installed, replayed into every later host. */
     private static volatile UsbCandidateRules candidateRules = UsbCandidateRules.NONE;
+    /** Orders the master switch transitions queued for the UI thread. */
+    private static final SwitchTransitions transitions = new SwitchTransitions();
 
     private AndroidControllerBridge() {
     }
@@ -59,7 +61,10 @@ public final class AndroidControllerBridge {
      * Switches the Android USB controller feature on or off. On installs the candidate rules first, then starts the
      * session of the current Activity, registers the USB receiver and enables the USB attach shortcut; off stops
      * everything, runs the prearmed terminal steps of every open output, and restores the stock Activity. The rules
-     * are kept for the process, so a replacement Activity's host enumerates with them too.
+     * are kept for the process, so a replacement Activity's host enumerates with them too. Every call queues its own
+     * transition with the value it was called with, and the UI thread applies them in call order: an off and an on
+     * queued before the UI thread ran stop the old session and start a new one, whose host binds and announces its
+     * handles again for the new managed consumer.
      *
      * @param value Whether the feature is enabled.
      * @param candidateRulesJson The candidate rules of every registered controller profile, or null to keep the
@@ -77,13 +82,21 @@ public final class AndroidControllerBridge {
             }
         }
         enabled = value;
-        main.post(() -> {
-            AndroidControllerActivityDelegate.apply(enabled);
-            Activity activity = MajdataPlayActivity.getCurrentActivity();
-            if (activity != null) {
-                UsbAttachAlias.apply(activity, enabled);
+        SwitchTransitions.Transition transition = transitions.queue(value);
+        main.post(() -> transitions.apply(transition, new SwitchTransitions.Target() {
+            @Override
+            public void session(boolean on) {
+                AndroidControllerActivityDelegate.apply(on);
             }
-        });
+
+            @Override
+            public void attachAlias(boolean on) {
+                Activity activity = MajdataPlayActivity.getCurrentActivity();
+                if (activity != null) {
+                    UsbAttachAlias.apply(activity, on);
+                }
+            }
+        }));
     }
 
     /**
@@ -161,7 +174,8 @@ public final class AndroidControllerBridge {
     /**
      * Applies Unity's selection for a catalogue revision: wait, unsupported, ambiguous, request the permission of an
      * attachment, or open it with a plan. Java rechecks the revision, attachment, permission and endpoint ownership
-     * before it opens anything.
+     * before it opens anything. Opening the attachment that is already bound replaces its binding with a new
+     * generation, so a managed consumer without a driver for the bound generation receives every opened record again.
      *
      * @param revision The revision Unity selected from.
      * @param attachment The attachment token of the selected device, or zero.
@@ -180,10 +194,12 @@ public final class AndroidControllerBridge {
      * {@link #waitUsbIo(long, long, int)}. Never blocks on a device.
      *
      * @param binding The binding generation the payload was encoded for.
-     * @param handle The current handle of the channel; for kind 2 any handle of the channel.
+     * @param handle The current handle of the channel; for kind 2 its newest handle, or the one before it while the
+     *               channel is closed.
      * @param operation An operation number reported with the result.
-     * @param kind 1 writes the payload; 2 opens a new handle of an optional output channel.
-     * @param payload The payload of kind 1.
+     * @param kind 1 writes the payload; 2 opens a new handle of an optional output channel; 3 renews the latest frame
+     *             of a channel whose frames expire, the payload holding the game's 64-bit little-endian renewal uptime.
+     * @param payload The payload of kind 1 or 3.
      * @return True when accepted.
      */
     public static boolean submitUsb(long binding, long handle, long operation, int kind, byte[] payload) {

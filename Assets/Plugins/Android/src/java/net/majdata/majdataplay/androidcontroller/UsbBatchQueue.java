@@ -50,6 +50,8 @@ final class UsbBatchQueue {
     private long previousAttachment;
     /** The binding generation, or zero. */
     private long binding;
+    /** The owned keys held as Unity will see them after the queued key records, by managed button slot. */
+    private int keyMask;
     /** The transport status code. */
     private int status;
 
@@ -206,7 +208,8 @@ final class UsbBatchQueue {
     }
 
     /**
-     * Queues an owned key change.
+     * Queues an owned key change. When the key queue is full, its events are replaced by one key state record that
+     * holds the authoritative held keys, so a lost key-up never leaves a key held.
      *
      * @param buttonSlot The managed button slot.
      * @param down Whether the key was pressed.
@@ -216,9 +219,16 @@ final class UsbBatchQueue {
         if (binding == 0 || !inputOpen) {
             return;
         }
+        int bit = 1 << buttonSlot;
+        keyMask = down ? keyMask | bit : keyMask & ~bit;
         if (keys.size() >= KEY_CAPACITY) {
+            // A dropped key-up must never leave a key held: the queued events are replaced by the authoritative
+            // mask, which already includes this change.
             keys.clear();
-            gap(KEY_SLOT, 0, nextOrder++, KEY_CAPACITY);
+            keys.addLast(new UsbRecord(nextOrder++, UsbBatch.KIND_KEY_STATE, KEY_SLOT, 0, captureMs,
+                    UsbBatch.count(keyMask & 0xFFFFFFFFL)));
+            flags |= UsbBatch.FLAG_RECORDS_DROPPED;
+            return;
         }
         keys.addLast(new UsbRecord(nextOrder++, UsbBatch.KIND_KEY_EVENT, KEY_SLOT, 0, captureMs,
                 new byte[]{(byte) buttonSlot, (byte) (down ? 1 : 0)}));
@@ -234,12 +244,13 @@ final class UsbBatchQueue {
     synchronized void keyMuted(int buttonSlot, long captureMs) {
         UsbRecord last = null;
         for (UsbRecord record : keys) {
-            if (record.payload[0] == (byte) buttonSlot) {
+            if (record.kind == UsbBatch.KIND_KEY_EVENT && record.payload[0] == (byte) buttonSlot) {
                 last = record;
             }
         }
         if (last != null && last.payload[1] == 1) {
             keys.removeLastOccurrence(last);
+            keyMask &= ~(1 << buttonSlot);
             return;
         }
         key(buttonSlot, false, captureMs);
@@ -384,6 +395,9 @@ final class UsbBatchQueue {
         hid.clear();
         cdc.clear();
         keys.clear();
+        // Every reset releases the owned keys in Unity as well.
+        keyMask = 0;
+
         for (int slot = 0; slot < gapOrders.length; slot++) {
             gapOrders[slot] = 0;
             gapCounts[slot] = 0;

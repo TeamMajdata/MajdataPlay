@@ -8,8 +8,9 @@ import java.util.List;
 
 /**
  * Checks the controller-agnostic discovery and plan execution inputs: the candidate rules Unity installs, attachment
- * tokens, the descriptor snapshot JSON Unity parses, and the open plan Java parses and rechecks against the current
- * descriptor before anything is opened.
+ * tokens, process-wide catalogue revisions across a recreated Activity, the descriptor snapshot JSON Unity parses,
+ * incomplete descriptor probes that are retried, the open plan Java parses and rechecks against the current descriptor
+ * before anything is opened, the handle incarnations that guard reopening, and the ordered master switch transitions.
  */
 public final class UsbDiscoveryPlanTest {
     private static int checks;
@@ -63,7 +64,130 @@ public final class UsbDiscoveryPlanTest {
         rules();
         catalogue();
         plan();
+        probes();
+        channelState();
+        switchTransitions();
         System.out.println("PASS: " + checks + " USB discovery and plan checks");
+    }
+
+    /** The interfaces of a Maimoller HID controller; the report layout is known only after a complete probe. */
+    private static UsbDeviceDescriptor maimoller(String path, boolean complete) {
+        HidReportInfo dao = complete ? HidReportInfo.parse(new byte[]{(byte) 0x85, 1, 0x75, 8, (byte) 0x95, 7,
+            (byte) 0x81, 2, (byte) 0x95, 25, (byte) 0x91, 2}) : null;
+        List<InterfaceDescriptor> interfaces = Collections.singletonList(named(0, 3, 0, null, -1, dao,
+                new EndpointDescriptor(0x81, 3, true, 64), new EndpointDescriptor(0x01, 3, false, 64)));
+        return new UsbDeviceDescriptor(path, 0x0E8F, 0x1224, null, null, true, interfaces, complete);
+    }
+
+    private static void probes() {
+        // A permitted Maimoller whose openDevice() returned null right after the grant: the incomplete probe is
+        // published, then probed again on the bounded backoff until the report layout is read.
+        UsbDescriptorProbes probes = new UsbDescriptorProbes();
+        long attachment = 7;
+        check(probes.cached(attachment, 0) == null, "the first sighting is probed");
+        long delay = probes.record(attachment, maimoller("/dev/m", false), 0);
+        check(delay == UsbDescriptorProbes.FIRST_RETRY_MS, "an incomplete probe is retried after the first delay");
+        UsbDeviceDescriptor published = probes.cached(attachment, delay - 1);
+        check(published != null && !published.complete && published.interfaces.get(0).hidReports == null,
+                "the incomplete probe is published until its retry is due");
+        check(probes.cached(attachment, delay) == null, "the retry is due after the delay");
+        long second = probes.record(attachment, maimoller("/dev/m", false), delay);
+        check(second == 2 * delay, "the backoff doubles");
+        long third = probes.record(attachment, maimoller("/dev/m", true), delay + second);
+        check(third == 0, "a complete probe settles the attachment");
+        UsbDeviceDescriptor full = probes.cached(attachment, Long.MAX_VALUE / 2);
+        check(full != null && full.complete && full.interfaces.get(0).hidReports != null, "the complete probe is kept");
+        String json = UsbCatalogue.write(1, Collections.singletonList(full), Collections.singletonMap("/dev/m", 7L),
+                Collections.<String>emptySet(), 0);
+        Object hid = UsbJson.member(UsbJson.array(UsbJson.array(UsbJson.parse(json), "devices").get(0), "interfaces")
+                .get(0), "hid");
+        check(hid != null && UsbJson.int32(UsbJson.array(hid, "output").get(0), "size", 0) == 25,
+                "the later snapshot carries the HID layout the Maimoller profile matches");
+        check(probes.attempts(attachment) == 3, "three probes ran");
+
+        // The backoff is bounded, and an attachment that never completes keeps its last probe.
+        UsbDescriptorProbes bounded = new UsbDescriptorProbes();
+        long now = 0;
+        long longest = 0;
+        for (int i = 0; i < UsbDescriptorProbes.MAX_ATTEMPTS; i++) {
+            long next = bounded.record(9, maimoller("/dev/n", false), now);
+            longest = Math.max(longest, next);
+            now += Math.max(1, next);
+        }
+        check(longest <= UsbDescriptorProbes.MAX_RETRY_MS && bounded.cached(9, Long.MAX_VALUE / 2) != null
+                && bounded.attempts(9) == UsbDescriptorProbes.MAX_ATTEMPTS, "probing stops after a bounded number");
+        bounded.retain(Collections.<Long>emptySet());
+        check(bounded.cached(9, 0) == null, "a detached attachment forgets its probes");
+
+        // Shallow discovery: the product string alone, without interface names, makes a candidate.
+        UsbCandidateRules rules = UsbCandidateRules.parse(RULES);
+        List<InterfaceDescriptor> unnamed = Collections.singletonList(named(0, 2, 2, null, -1, null));
+        check(rules.candidate(new UsbDeviceDescriptor("/dev/s", 0x1234, 0x5678, null, "onii-mai controller", false,
+                unnamed)), "a shallow product-name prefix is a candidate when interface names are absent");
+        check(!rules.candidate(new UsbDeviceDescriptor("/dev/s", 0x1234, 0x5678, null, null, false, unnamed)),
+                "without the product string the same device is not a candidate");
+    }
+
+    private static void channelState() {
+        UsbChannelState state = new UsbChannelState();
+        check(state.opening(11) == 0 && state.open() == 11 && state.addresses(11), "the first incarnation opens");
+        check(state.closed(11) && state.open() == 0, "a failed first open closes it");
+        check(state.mayReopen(11), "the newest incarnation may reopen a closed channel");
+        check(state.opening(12) == 0 && state.addresses(11) && state.addresses(12), "the handoff token stays addressable");
+        check(state.opening(13) == 11 && !state.addresses(11), "an older incarnation is retired and pruned");
+        check(!state.mayReopen(11), "a retired handle never reopens the channel");
+        check(!state.mayReopen(12), "the previous handle never closes an open newer transport");
+        check(state.mayReopen(13), "the open handle may ask for a replacement");
+        check(state.closed(13) && state.mayReopen(12), "while closed, the handoff token may reopen it");
+        check(!state.closed(12), "a stale close changes nothing");
+
+        // A pause while the handle is already closed blocks every background reopen until the resume.
+        state.suspend();
+        check(!state.mayReopen(13) && !state.mayReopen(12) && state.suspended(), "a paused closed channel never reopens");
+        check(state.resume() && state.mayReopen(13), "the resume allows reopening again");
+        check(!state.resume(), "a second resume changes nothing");
+    }
+
+    private static void switchTransitions() {
+        // An off and an on queued before the UI thread runs: both apply in order with their own values, so the old
+        // session stops and a new one starts; the attach shortcut follows only the newest transition.
+        SwitchTransitions transitions = new SwitchTransitions();
+        List<String> applied = new ArrayList<>();
+        int[] session = {1};
+        int[] next = {2};
+        SwitchTransitions.Target target = new SwitchTransitions.Target() {
+            @Override
+            public void session(boolean on) {
+                applied.add(on ? "on" : "off");
+                if (!on) {
+                    session[0] = 0;
+                }
+                else if (session[0] == 0) {
+                    session[0] = next[0]++;
+                }
+            }
+
+            @Override
+            public void attachAlias(boolean on) {
+                applied.add(on ? "alias-on" : "alias-off");
+            }
+        };
+        SwitchTransitions.Transition off = transitions.queue(false);
+        SwitchTransitions.Transition on = transitions.queue(true);
+        check(!transitions.newest(off) && transitions.newest(on), "the newest transition is known");
+        transitions.apply(off, target);
+        transitions.apply(on, target);
+        check(applied.equals(Arrays.asList("off", "on", "alias-on")),
+                "an off and an on queued together stop and restart the session: " + applied);
+        check(session[0] == 2, "the on transition starts a new session instead of keeping the old binding");
+
+        applied.clear();
+        SwitchTransitions.Transition first = transitions.queue(true);
+        SwitchTransitions.Transition last = transitions.queue(false);
+        transitions.apply(first, target);
+        transitions.apply(last, target);
+        check(applied.equals(Arrays.asList("on", "off", "alias-off")) && session[0] == 0,
+                "an on and an off queued together end switched off: " + applied);
     }
 
     private static void json() {
@@ -132,7 +256,15 @@ public final class UsbDiscoveryPlanTest {
         String json = catalogue.snapshot(revision);
         check(json != null && catalogue.snapshot(revision - 1) == null, "only the latest revision is served");
         long next = catalogue.publish(Collections.<UsbDeviceDescriptor>emptyList(), new HashSet<>(), null);
-        check(catalogue.snapshot(revision) == null && next == revision + 1, "a superseded revision returns null");
+        check(catalogue.snapshot(revision) == null && next > revision, "a superseded revision returns null");
+
+        // A recreated Activity's host never restarts at revision 1, which Unity may have selected from already.
+        UsbCatalogue recreated = new UsbCatalogue();
+        check(recreated.revision() == 0, "a new catalogue has published nothing");
+        long continued = recreated.publish(Collections.<UsbDeviceDescriptor>emptyList(), new HashSet<>(), null);
+        check(continued > next && continued != 1, "revisions continue across catalogues: " + continued);
+        check(recreated.snapshot(continued) != null && recreated.snapshot(next) == null,
+                "the replacement serves only its own revision");
         Object root = UsbJson.parse(json);
         check(UsbJson.integer(root, "pendingPermission", 0) == catalogue.attachment("/dev/bus/usb/001/004"),
                 "the outstanding permission request is named by its attachment");
@@ -187,6 +319,12 @@ public final class UsbDiscoveryPlanTest {
         check(io4.terminalPayload(new byte[]{16, 65, (byte) 252, 0}) && !io4.terminalPayload(new byte[]{1}),
                 "terminal payloads are recognized");
         check(plan.keyboardInterface == -1 && plan.keyCodes.length == 0, "IO4 mode installs no key route");
+        check(io4.frameLifetimeMs == 0 && UsbOpenPlan.parse(planJson(0x83, "null").replace("\"retryMaxMs\":2000,",
+                "\"retryMaxMs\":2000,\"frameLifetimeMs\":1000,")).channel(1).frameLifetimeMs == 1000,
+                "the frame lifetime of a latest-frame channel parses");
+        check(io4.alternate == 0 && io4.in == 129 && io4.out == 1 && io4.hidInputLength == 64,
+                "the HID channel names its exact alternate, endpoints and report size");
+
         check(plan.validate(oniimai("/dev/a", true, "x")) == null, "the plan matches the current descriptor");
 
         UsbOpenPlan keyed = UsbOpenPlan.parse(planJson(0x83,

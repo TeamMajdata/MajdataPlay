@@ -35,6 +35,11 @@ final class UsbBatch {
     static final int KIND_FAILED = 7;
     /** An output operation completed: the 64-bit operation, the 32-bit status, then any returned bytes. */
     static final int KIND_OUTPUT_COMPLETED = 8;
+    /**
+     * The authoritative held owned keys after key events were lost: the 32-bit little-endian mask by managed button
+     * slot. It replaces every key event queued before it.
+     */
+    static final int KIND_KEY_STATE = 9;
 
     /** At least one channel lost records. */
     static final int FLAG_RECORDS_DROPPED = 1;

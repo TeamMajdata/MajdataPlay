@@ -14,8 +14,12 @@ import java.util.List;
 final class HidReportQueue {
     /** The default number of buffered reports. */
     static final int DEFAULT_CAPACITY = 512;
-    /** The longest report kept; longer reports are truncated, which the decoders accept. */
-    static final int MAX_REPORT_LENGTH = 255;
+    /**
+     * The longest report kept, the largest length a 16-bit transfer reports. Records carry a 32-bit payload length, so
+     * a report longer than 255 bytes keeps every byte.
+     */
+    static final int MAX_REPORT_LENGTH = 0xFFFF;
+
 
     /** The buffered reports, oldest first. */
     private final ArrayDeque<UsbRecord> reports = new ArrayDeque<>();

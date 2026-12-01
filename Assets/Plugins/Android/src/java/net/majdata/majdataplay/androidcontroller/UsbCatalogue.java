@@ -11,15 +11,18 @@ import java.util.concurrent.atomic.AtomicLong;
  * The descriptor catalogue Unity selects a controller from. Every attached device receives a process-unique
  * attachment token that a reattached device never shares, and each enumeration publishes an immutable JSON snapshot
  * under a new revision; {@code usbDescriptors(revision)} returns it while it is the latest and null once superseded.
- * No Android dependency.
+ * Revisions are process-wide and only grow, so the catalogue of a recreated Activity's host never repeats a revision
+ * Unity already selected from. No Android dependency.
  */
 final class UsbCatalogue {
     /** The source of attachment tokens; process-wide, so a replacement host never reuses one. */
     private static final AtomicLong NEXT_ATTACHMENT = new AtomicLong();
+    /** The source of catalogue revisions; process-wide, so a replacement host never restarts at revision 1. */
+    private static final AtomicLong NEXT_REVISION = new AtomicLong();
 
     /** The attachment token by device path, for the devices of the latest enumeration. */
     private final Map<String, Long> attachments = new HashMap<>();
-    /** The latest revision. */
+    /** The latest revision of this catalogue, or zero before its first publication. */
     private long revision;
     /** The snapshot of {@link #revision}, or null before the first publication. */
     private String snapshot;
@@ -69,7 +72,7 @@ final class UsbCatalogue {
     }
 
     /**
-     * Publishes a snapshot under a new revision.
+     * Publishes a snapshot under a new process-wide revision.
      *
      * @param devices The candidate devices.
      * @param denied The device paths the user denied during their attachment.
@@ -77,7 +80,7 @@ final class UsbCatalogue {
      * @return The new revision.
      */
     synchronized long publish(List<UsbDeviceDescriptor> devices, Collection<String> denied, String pendingPermission) {
-        revision++;
+        revision = NEXT_REVISION.incrementAndGet();
         Long pending = pendingPermission == null ? null : attachments.get(pendingPermission);
         snapshot = write(revision, devices, attachments, denied, pending == null ? 0 : pending);
         return revision;

@@ -23,9 +23,14 @@ final class UsbDeviceDescriptor {
     final boolean permitted;
     /** The interfaces of the active configuration. */
     final List<InterfaceDescriptor> interfaces;
+    /**
+     * Whether everything the permission makes readable was read. False for a permitted probe whose device could not
+     * be opened or whose HID report descriptors could not be read; such a probe is repeated.
+     */
+    final boolean complete;
 
     /**
-     * Creates a descriptor.
+     * Creates a complete descriptor.
      *
      * @param deviceName The device path.
      * @param vendorId The USB vendor ID.
@@ -37,6 +42,23 @@ final class UsbDeviceDescriptor {
      */
     UsbDeviceDescriptor(String deviceName, int vendorId, int productId, String manufacturer, String product,
                         boolean permitted, List<InterfaceDescriptor> interfaces) {
+        this(deviceName, vendorId, productId, manufacturer, product, permitted, interfaces, true);
+    }
+
+    /**
+     * Creates a descriptor.
+     *
+     * @param deviceName The device path.
+     * @param vendorId The USB vendor ID.
+     * @param productId The USB product ID.
+     * @param manufacturer The manufacturer string, or null.
+     * @param product The product string, or null.
+     * @param permitted Whether the USB permission is granted.
+     * @param interfaces The interfaces of the active configuration.
+     * @param complete Whether everything the permission makes readable was read.
+     */
+    UsbDeviceDescriptor(String deviceName, int vendorId, int productId, String manufacturer, String product,
+                        boolean permitted, List<InterfaceDescriptor> interfaces, boolean complete) {
         this.deviceName = deviceName;
         this.vendorId = vendorId;
         this.productId = productId;
@@ -44,6 +66,7 @@ final class UsbDeviceDescriptor {
         this.product = product;
         this.permitted = permitted;
         this.interfaces = Collections.unmodifiableList(new ArrayList<>(interfaces));
+        this.complete = complete;
     }
 
     /**

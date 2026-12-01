@@ -55,6 +55,15 @@ public final class DashboardDiagnosticsTest {
         frame = source.diagnostic(700);
         check(frame[0] == 0 && frame[1] == 0 && frame[3] == 0, "buttons expire at theirs");
 
+        // Unity publishes each source's capture time plus 500 ms: a touch captured at 1500 ms is shown through
+        // 2000 ms inclusive and expired from 2001 ms.
+        check(diagnostics.publish(token, 4, 1, 1, flags, ControllerStatus.CONNECTED, 1500 + 500, 1500 + 500),
+                "a snapshot with capture deadlines is accepted");
+        check(source.diagnostic(2000)[1] == 1 && (source.diagnostic(2000)[3] & 1) != 0,
+                "a touch captured at 1500 ms is valid at 2000 ms");
+        check(source.diagnostic(2001)[1] == 0 && (source.diagnostic(2001)[3] & 1) == 0, "and expired at 2001 ms");
+
+
         // The gate flag and a refined status.
         diagnostics.publish(token, 4, 0, 0, DashboardDiagnostics.FLAG_GATED, ControllerStatus.RELEASE_INPUTS, 900, 900);
         check(source.diagnostic(800)[2] == 1 && source.status() == ControllerStatus.RELEASE_INPUTS,

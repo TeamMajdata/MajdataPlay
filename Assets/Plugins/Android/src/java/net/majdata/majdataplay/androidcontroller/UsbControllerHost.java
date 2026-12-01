@@ -57,8 +57,16 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     static final int SUBMIT_WRITE = 1;
     /** The submission kind that opens a new handle of an optional output channel. */
     static final int SUBMIT_OPEN = 2;
+    /** The submission kind that renews the latest frame of a channel whose frames expire. */
+    static final int SUBMIT_RENEW = 3;
     /** The longest wait for terminal steps beyond their own deadlines, in milliseconds. */
     private static final long TERMINAL_MARGIN_MS = 1000;
+    /** The longest wait of a new binding for the handles a retired host still releases, in milliseconds. */
+    private static final long RELEASE_WAIT_MS = 5000;
+    /** Guards {@link #releasing} and every host's {@link #ownReleases}. */
+    private static final Object RELEASES = new Object();
+    /** The number of bindings of any host whose handles are still being released. */
+    private static int releasing;
 
     /** The source of binding generations; process-wide, so a replacement host never reuses one. */
     private static final AtomicLong NEXT_BINDING = new AtomicLong();
@@ -92,7 +100,9 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     /** Devices whose permission the user denied during their attachment. */
     private final Set<String> denied = Collections.synchronizedSet(new HashSet<>());
     /** The full descriptors read with the permission, by attachment token; I/O thread. */
-    private final Map<Long, UsbDeviceDescriptor> described = new HashMap<>();
+    private final UsbDescriptorProbes probes = new UsbDescriptorProbes();
+    /** Enumerates again when an incomplete descriptor probe is due. UI thread. */
+    private final Runnable probeRefresh = this::probeAgain;
     /** Serializes binding changes across the UI, I/O, reader and Unity threads. */
     private final Object bindingLock = new Object();
     /** The attached devices by path, from the latest enumeration. */
@@ -107,6 +117,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     private volatile boolean destroyed;
     /** Whether a Unity text field has focus. */
     private volatile boolean textFocused;
+    /** The number of this host's bindings still being released; guarded by {@link #RELEASES}. */
+    private int ownReleases;
     /** The scheduled input retry, or null. UI thread. */
     private Runnable pendingRetry;
 
@@ -122,7 +134,11 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         final UsbDevice device;
         /** The channels by slot. */
         final Map<Integer, Channel> channels = new ConcurrentHashMap<>();
-        /** Every handle the binding ever opened, for the managed worker's lookups. */
+        /**
+         * The newest incarnation of each channel and the one before it, for the managed worker's lookups; retired
+         * incarnations are removed, so their requests find no channel.
+         */
+
         final Map<Long, Channel> handles = new ConcurrentHashMap<>();
 
         /**
@@ -149,7 +165,9 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         final UsbOpenPlan.Channel plan;
         /** The I/O records of an acknowledged channel, or null. */
         final UsbChannelIo replies;
-        /** The current handle incarnation, or zero while closed. */
+        /** The handle incarnations and pause state; guarded by the channel lock. */
+        private final UsbChannelState state = new UsbChannelState();
+        /** The open handle incarnation, or zero while closed; mirrors {@link #state} for lock-free reads. */
         volatile long handle;
         /** The open transport, or null. */
         private AutoCloseable transport;
@@ -157,8 +175,6 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         private UsbIo.Cdc cdc;
         /** The output worker, or null. */
         private volatile UsbOutputWorker worker;
-        /** Whether an acknowledged channel was closed for a pause and reopens on resume. */
-        private boolean suspended;
         /** Whether the handle being opened was announced with its opened record. */
         private boolean announced;
 
@@ -177,22 +193,30 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         /**
          * Opens a new handle. The output worker exists and the opened record is queued before any reader starts, so
          * no record of the handle precedes its opened record and the first submission after it is accepted. A handle
-         * whose transport never opened is not announced at all.
+         * whose transport never opened is never announced; for an optional channel its failure record still names
+         * the new incarnation, so the channel's managed owner retries it even when its first open failed. Only the
+         * new incarnation and the one before it stay addressable.
          *
-         * @throws IOException The transport could not be opened; an announced handle is followed by a failure record.
+         * @throws IOException The transport could not be opened; an announced handle, and every handle of an optional
+         *                     channel, is followed by a failure record.
          */
         synchronized void open() throws IOException {
             long h = NEXT_HANDLE.incrementAndGet();
+            long retired = state.opening(h);
             handle = h;
             announced = false;
             binding.handles.put(h, this);
+            if (retired != 0) {
+                binding.handles.remove(retired);
+            }
             try {
                 openTransport(h);
             }
             catch (IOException | RuntimeException error) {
+                state.closed(h);
                 handle = 0;
                 closeTransport();
-                if (announced) {
+                if (announced || !plan.requiredInput) {
                     record(UsbBatch.KIND_FAILED, h);
                 }
                 throw error instanceof IOException ? (IOException) error : new IOException(error);
@@ -229,12 +253,20 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                     break;
                 }
                 case UsbOpenPlan.KIND_HID: {
-                    // The HID reader starts with the handle, so the handle is announced first.
-                    announce(h);
-                    UsbIo.Hid hid = new UsbIo.Hid(usb, new UsbIo.Port(device, c.interfaceId, true, name), !c.hidNumbered,
-                            (data, length) -> queue.hidReport(binding.generation, c.slot, h, SystemClock.uptimeMillis(),
-                                    data, length), message -> failed(h, message));
+                    // Claims the plan's exact alternate setting and endpoints; the reader starts only after the
+                    // handle was announced, so a failed claim is never announced.
+                    UsbIo.Hid hid = new UsbIo.Hid(usb, new UsbIo.Port(device, c.interfaceId, true, name),
+                            new UsbIo.HidSelection(c.alternate, c.in, c.out, c.hidInputLength), !c.hidNumbered);
                     transport = hid;
+                    startReader = () -> {
+                        try {
+                            hid.start((data, length) -> queue.hidReport(binding.generation, c.slot, h,
+                                    SystemClock.uptimeMillis(), data, length), message -> failed(h, message));
+                        }
+                        catch (IOException closed) {
+                            failed(h, closed.getMessage());
+                        }
+                    };
                     writer = writer(payload -> {
                         hid.write(payload, c.hidNumbered);
                         return null;
@@ -265,7 +297,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                 int policy = c.outputPolicy == UsbOpenPlan.OUTPUT_LATEST_FRAME
                         ? UsbOutputWorker.LATEST_FRAME : UsbOutputWorker.ACKNOWLEDGED;
                 worker = new UsbOutputWorker("AndroidController-Out-" + c.slot, policy, writer, listener(h), replies,
-                        c.retryFirstMs, c.retryMaxMs, c.pauseSteps, c.closeSteps);
+                        c.retryFirstMs, c.retryMaxMs, c.pauseSteps, c.closeSteps, c.frameLifetimeMs);
             }
             announce(h);
             // The reader runs before the startup bytes, so their first reply is never missed.
@@ -361,27 +393,49 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         }
 
         /**
+         * Renews the shown latest frame of the current handle without writing it.
+         *
+         * @param h The handle the renewal was made for.
+         * @param payload The game's 64-bit little-endian renewal uptime.
+         * @return True when the output worker renewed its frame.
+         */
+        boolean renew(long h, byte[] payload) {
+            UsbOutputWorker output = worker;
+            if (h == 0 || h != handle || output == null || payload == null || payload.length < 8) {
+                return false;
+            }
+            return output.renew(SystemClock.uptimeMillis() - UsbBatch.getLong(payload, 0));
+        }
+
+        /**
          * Runs the pause steps. An acknowledged channel then closes its handle until {@link #resume()}; the handle of
-         * a latest-frame channel stays open for its input, with output suspended.
+         * a latest-frame channel stays open for its input, with output suspended. An optional channel whose handle is
+         * already closed is paused as well, so no pending retry reopens it in the background.
          */
         synchronized void pause() {
-            if (worker == null || handle == 0) {
+            if (handle == 0) {
+                if (!plan.requiredInput) {
+                    state.suspend();
+                }
+                return;
+            }
+            if (worker == null) {
                 return;
             }
             worker.terminate(false, deadline(plan.pauseSteps));
             if (replies != null) {
                 long h = handle;
                 handle = 0;
+                state.closed(h);
                 closeTransport();
-                suspended = true;
+                state.suspend();
                 record(UsbBatch.KIND_CLOSED, h);
             }
         }
 
-        /** Ends a pause: reopens a suspended acknowledged channel, or resumes latest-frame output. */
+        /** Ends a pause: reopens a paused channel whose handle was closed, or resumes latest-frame output. */
         synchronized void resume() {
-            if (suspended) {
-                suspended = false;
+            if (state.resume() && handle == 0) {
                 try {
                     open();
                 }
@@ -396,17 +450,21 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         }
 
         /**
-         * Reopens an optional output channel for the managed worker, closing its previous handle without steps.
+         * Reopens an optional output channel for the managed worker, closing its previous handle without steps. Only
+         * the newest incarnation, or the one before it while the channel is closed, may ask: a request of a retired
+         * handle never closes a newer transport, and a paused channel never reopens before its resume.
          *
+         * @param requested The handle the request names.
          * @return True when a new handle opened; its opened record precedes anything else of the handle.
          */
-        synchronized boolean reopen() {
-            if (suspended || plan.requiredInput) {
+        synchronized boolean reopen(long requested) {
+            if (plan.requiredInput || !state.mayReopen(requested)) {
                 return false;
             }
             long previous = handle;
             if (previous != 0) {
                 handle = 0;
+                state.closed(previous);
                 closeTransport();
                 record(UsbBatch.KIND_CLOSED, previous);
             }
@@ -445,6 +503,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                 }
             }
             handle = 0;
+            state.closed(current);
             closeTransport();
             record(kind, current);
             return true;
@@ -691,7 +750,9 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
 
     /**
      * Enumerates the attached candidates off the UI thread and publishes a new catalogue revision. Full descriptors
-     * are read only for permitted candidates, once per attachment.
+     * are read only for permitted candidates and kept for the attachment once complete; an incomplete read, such as a
+     * device that could not be opened right after the permission was granted, is published and read again on a
+     * bounded backoff. The open plan is rechecked against a fresh descriptor before anything opens.
      */
     void refresh() {
         if (destroyed) {
@@ -709,7 +770,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                     devices.put(device.getDeviceName(), device);
                 }
                 catalogue.retain(devices.keySet());
-                described.keySet().retainAll(attachmentsOf(devices.keySet()));
+                probes.retain(attachmentsOf(devices.keySet()));
+                long retryIn = 0;
                 for (UsbDevice device : devices.values()) {
                     UsbDeviceDescriptor shallow = UsbIo.shallow(device);
                     // Devices no rule accepts are never opened.
@@ -721,12 +783,25 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                         candidates.add(shallow);
                         continue;
                     }
-                    UsbDeviceDescriptor full = described.get(attachment);
+                    long now = SystemClock.uptimeMillis();
+                    UsbDeviceDescriptor full = probes.cached(attachment, now);
                     if (full == null) {
                         full = UsbIo.describe(usb, device);
-                        described.put(attachment, full);
+                        long delay = probes.record(attachment, full, now);
+                        if (delay > 0) {
+                            retryIn = retryIn == 0 ? delay : Math.min(retryIn, delay);
+                        }
                     }
                     candidates.add(full);
+                }
+                if (retryIn > 0) {
+                    long delay = retryIn;
+                    main.post(() -> {
+                        main.removeCallbacks(probeRefresh);
+                        if (!destroyed) {
+                            main.postDelayed(probeRefresh, delay);
+                        }
+                    });
                 }
             }
             catch (RuntimeException error) {
@@ -742,8 +817,16 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         });
     }
 
+    /** Enumerates again for a descriptor probe that is due, while the feature runs. UI thread. */
+    private void probeAgain() {
+        if (!destroyed && AndroidControllerBridge.enabled()) {
+            refresh();
+        }
+    }
+
     /**
      * Returns the attachment tokens of attached paths.
+
      *
      * @param paths The paths.
      * @return The tokens.
@@ -813,7 +896,16 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      * @param status The status of a selection without a binding.
      */
     private void applySelection(long revision, long attachment, int action, UsbOpenPlan plan, int status) {
-        if (destroyed || !resumed || revision != catalogue.revision() || binding != null) {
+        if (destroyed || !resumed || revision != catalogue.revision()) {
+            return;
+        }
+        Binding current = binding;
+        if (current != null) {
+            // Opening the bound attachment again comes from a managed consumer without a driver for its generation,
+            // such as a new device instance: a new generation replays every opened record for it.
+            if (action == ACTION_OPEN && current.plan.attachment == attachment) {
+                rebind(current, plan);
+            }
             return;
         }
         String path = catalogue.path(attachment);
@@ -882,13 +974,45 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     }
 
     /**
+     * Replaces the binding of an attachment with a new generation for a new plan: the old channels close with their
+     * close steps, then the plan opens again. UI thread.
+     *
+     * @param current The current binding.
+     * @param plan The new plan.
+     */
+    private void rebind(Binding current, UsbOpenPlan plan) {
+        synchronized (bindingLock) {
+            if (binding != current) {
+                return;
+            }
+            binding = null;
+            queue.unbind();
+        }
+        keyboard = null;
+        Log.i(TAG, "Rebinding " + plan.profile + " for a new managed consumer");
+        release(current);
+        String path = catalogue.path(plan.attachment);
+        UsbDevice device = path == null ? null : attached.get(path);
+        if (device == null || !usb.hasPermission(device) || denied.contains(path)) {
+            refresh();
+            return;
+        }
+        connect(plan, path, device);
+    }
+
+    /**
      * Rechecks a plan against the device's current descriptor and opens its channels in order. A required input
      * channel that fails rolls back the channels opened so far; an optional output channel that fails only records
-     * its failure. I/O thread.
+     * its failure. Waits first, bounded, until no host of the process still releases the handles of an earlier
+     * binding, such as the host of a replaced Activity or of a session switched off and on again. I/O thread.
      *
      * @param next The binding.
      */
     private void open(Binding next) {
+        if (binding != next || destroyed) {
+            return;
+        }
+        awaitReleases();
         if (binding != next || destroyed) {
             return;
         }
@@ -965,9 +1089,64 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         }
         keyboard = null;
         Log.w(TAG, "Controller input failed: " + message);
-        background(() -> closeAll(failed));
+        release(failed);
         if (!destroyed) {
             main.post(this::scheduleRetry);
+        }
+    }
+
+    /**
+     * Closes every channel of a binding off the calling thread with the close steps. Until they are closed, a new
+     * binding of another host waits before it opens; this host's own bindings open after them on its I/O thread
+     * anyway. Any thread.
+     *
+     * @param closing The binding.
+     */
+    private void release(Binding closing) {
+        synchronized (RELEASES) {
+            releasing++;
+            ownReleases++;
+        }
+        Runnable close = () -> {
+            try {
+                closeAll(closing);
+            }
+            finally {
+                synchronized (RELEASES) {
+                    releasing--;
+                    ownReleases--;
+                    RELEASES.notifyAll();
+                }
+            }
+        };
+        try {
+            io.execute(close);
+        }
+        catch (RejectedExecutionException stopped) {
+            // The executor stopped after a destroy; the handles still close, on a thread of their own.
+            new Thread(close, "AndroidController-Release").start();
+        }
+    }
+
+    /** Waits, bounded, until no binding of another host is still being released. I/O thread. */
+    private void awaitReleases() {
+        long deadline = SystemClock.uptimeMillis() + RELEASE_WAIT_MS;
+        synchronized (RELEASES) {
+            while (releasing - ownReleases > 0) {
+
+                long left = deadline - SystemClock.uptimeMillis();
+                if (left <= 0) {
+                    Log.w(TAG, "Opening while an earlier binding still releases its handles");
+                    return;
+                }
+                try {
+                    RELEASES.wait(left);
+                }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
         }
     }
 
@@ -1064,7 +1243,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                 }
             }
             keyboard = null;
-            background(() -> closeAll(current));
+            release(current);
         }
         refresh();
     }
@@ -1168,13 +1347,14 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     }
 
     /**
-     * Submits a payload or opens a new handle of a channel. Never blocks on a device write.
+     * Submits a payload, renews a latest frame, or opens a new handle of a channel. Never blocks on a device write.
      *
      * @param generation The binding generation Unity encoded for.
-     * @param handle A handle of the channel; for {@link #SUBMIT_WRITE} the current one.
+     * @param handle A handle of the channel; for {@link #SUBMIT_WRITE} and {@link #SUBMIT_RENEW} the current one, for
+     *               {@link #SUBMIT_OPEN} the newest one, or the one before it while the channel is closed.
      * @param operation The operation, reported with the write result.
-     * @param kind {@link #SUBMIT_WRITE} or {@link #SUBMIT_OPEN}.
-     * @param payload The payload.
+     * @param kind {@link #SUBMIT_WRITE}, {@link #SUBMIT_OPEN} or {@link #SUBMIT_RENEW}.
+     * @param payload The payload; for {@link #SUBMIT_RENEW} the game's 64-bit little-endian renewal uptime.
      * @return True when accepted.
      */
     boolean submit(long generation, long handle, long operation, int kind, byte[] payload) {
@@ -1186,10 +1366,16 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         if (channel == null) {
             return false;
         }
-        if (kind == SUBMIT_OPEN) {
-            return channel.reopen();
+        switch (kind) {
+            case SUBMIT_OPEN:
+                return channel.reopen(handle);
+            case SUBMIT_RENEW:
+                return channel.renew(handle, payload);
+            case SUBMIT_WRITE:
+                return channel.submit(handle, operation, payload);
+            default:
+                return false;
         }
-        return kind == SUBMIT_WRITE && channel.submit(handle, operation, payload);
     }
 
     /**
@@ -1272,6 +1458,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         }
         keyboard = null;
         cancelRetry();
+        main.removeCallbacks(probeRefresh);
         try {
             activity.unregisterReceiver(receiver);
         }
@@ -1280,8 +1467,9 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         }
         inputManager.unregisterInputDeviceListener(this);
         if (current != null) {
-            background(() -> closeAll(current));
+            release(current);
         }
         io.shutdown();
+
     }
 }
