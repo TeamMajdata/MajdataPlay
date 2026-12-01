@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using MajdataPlay.Databases;
 using MajdataPlay.Game.Notes;
 using MajdataPlay.IO;
@@ -390,7 +391,16 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         {
             PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_btnStatusInPreviousFrame")[(int)zone] = previous;
             PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_btnStatusInThisFrame")[(int)zone] = current;
+#if UNITY_ANDROID || UNITY_IOS
+            var clicks = PrivateMember.GetStaticField<List<long>[]>(typeof(InputManager), "_buttonClicksInThisFrame")[(int)zone];
+            clicks.Clear();
+            if (previous == SwitchStatus.Off && current == SwitchStatus.On)
+            {
+                clicks.Add(clickTicks);
+            }
+#else
             PrivateMember.GetStaticField<long[]>(typeof(InputManager), "_btnClickTicksInThisFrame")[(int)zone] = clickTicks;
+#endif
         }
 
         /// <summary>Writes the raw sensor state that the next frame reads from the input manager.</summary>
@@ -413,7 +423,16 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         {
             PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInPreviousFrame")[(int)area] = previous;
             PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInThisFrame")[(int)area] = current;
+#if UNITY_ANDROID || UNITY_IOS
+            var clicks = PrivateMember.GetStaticField<List<long>[]>(typeof(InputManager), "_sensorClicksInThisFrame")[(int)area];
+            clicks.Clear();
+            if (previous == SwitchStatus.Off && current == SwitchStatus.On)
+            {
+                clicks.Add(clickTicks);
+            }
+#else
             PrivateMember.GetStaticField<long[]>(typeof(InputManager), "_sensorClickTicksInThisFrame")[(int)area] = clickTicks;
+#endif
         }
 
         /// <summary>Releases every button and sensor in the raw input state.</summary>
@@ -423,6 +442,18 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             Array.Clear(PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_btnStatusInThisFrame"), 0, 12);
             Array.Clear(PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInPreviousFrame"), 0, 33);
             Array.Clear(PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInThisFrame"), 0, 33);
+#if UNITY_ANDROID || UNITY_IOS
+            foreach (var name in new[] { "_buttonClicksInThisFrame", "_sensorClicksInThisFrame" })
+            {
+                foreach (var clicks in PrivateMember.GetStaticField<List<long>[]>(typeof(InputManager), name))
+                {
+                    clicks.Clear();
+                }
+            }
+#else
+            Array.Clear(PrivateMember.GetStaticField<long[]>(typeof(InputManager), "_btnClickTicksInThisFrame"), 0, 12);
+            Array.Clear(PrivateMember.GetStaticField<long[]>(typeof(InputManager), "_sensorClickTicksInThisFrame"), 0, 33);
+#endif
         }
 
         /// <summary>Sets every key and sensor flag of the note loader.</summary>

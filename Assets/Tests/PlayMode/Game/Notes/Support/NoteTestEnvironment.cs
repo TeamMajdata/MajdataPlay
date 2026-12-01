@@ -59,7 +59,9 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
 
             CaptureSingletons();
             CaptureStaticArrays();
+#if !(UNITY_ANDROID || UNITY_IOS)
             CaptureField(typeof(NoteManager), "_isUseButtonRingForTouch");
+#endif
             CaptureField(typeof(EachLineDrop), "_curvSprites");
             CaptureField(typeof(EachLineDrop), "_isCurvSpritesInited");
             CaptureField(typeof(SlideOK), "s_GlobalSortingOrder");
@@ -173,10 +175,22 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             {
                 _arrays.Add(StaticArraySnapshot.Capture(typeof(InputManager), name));
             }
+#if UNITY_ANDROID || UNITY_IOS
+            foreach (var name in new[] { "_buttonClicksInThisFrame", "_sensorClicksInThisFrame" })
+            {
+                _arrays.Add(StaticArraySnapshot.Capture(typeof(InputManager), name));
+                var buffers = PrivateMember.GetStaticField<List<long>[]>(typeof(InputManager), name);
+                for (var i = 0; i < buffers.Length; i++)
+                {
+                    buffers[i] = new List<long>();
+                }
+            }
+#else
             foreach (var name in new[] { "_btnClickTicksInThisFrame", "_sensorClickTicksInThisFrame" })
             {
                 _arrays.Add(StaticArraySnapshot.Capture(typeof(InputManager), name));
             }
+#endif
         }
 
         /// <summary>Saves the value of a static field so it can be restored.</summary>

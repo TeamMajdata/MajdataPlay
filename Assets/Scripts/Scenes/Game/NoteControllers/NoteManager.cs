@@ -60,9 +60,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         readonly bool[] _isBtnClickedInThisFrame = new bool[8];
         readonly bool[] _isSensorClickedInThisFrame = new bool[33];
 
-        readonly long[] _btnClickTicksInThisFrame = new long[8];
-        readonly long[] _sensorClickTicksInThisFrame = new long[33];
-
         INoteTimeProvider? _noteTimeProvider;
 
 #if UNITY_ANDROID || UNITY_IOS
@@ -75,6 +72,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         static int _defaultButtonStatusUsage = 0;
         static int _defaultSensorStatusUsage = 0;
 #else
+        readonly long[] _btnClickTicksInThisFrame = new long[8];
+        readonly long[] _sensorClickTicksInThisFrame = new long[33];
         readonly bool[] _isBtnUsedInThisFrame = new bool[8];
         readonly bool[] _isSensorUsedInThisFrame = new bool[33];
         static bool _isUseButtonRingForTouch = false;
@@ -98,12 +97,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             Array.Fill(_sensorStatusInPreviousFrame, SwitchStatus.Off);
             Array.Fill(_isBtnClickedInThisFrame, false);
             Array.Fill(_isSensorClickedInThisFrame, false);
-            Array.Clear(_btnClickTicksInThisFrame, 0, _btnClickTicksInThisFrame.Length);
-            Array.Clear(_sensorClickTicksInThisFrame, 0, _sensorClickTicksInThisFrame.Length);
 #if UNITY_ANDROID || UNITY_IOS
             Array.Fill(_btnUsedCountInThisFrame, 0);
             Array.Fill(_sensorUsedCountInThisFrame, 0);
 #else
+            Array.Clear(_btnClickTicksInThisFrame, 0, _btnClickTicksInThisFrame.Length);
+            Array.Clear(_sensorClickTicksInThisFrame, 0, _sensorClickTicksInThisFrame.Length);
             Array.Fill(_isBtnUsedInThisFrame, false);
             Array.Fill(_isSensorUsedInThisFrame, false);
 #endif
@@ -283,12 +282,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             Array.Fill(_sensorStatusInNextFrame, SwitchStatus.Off);
             Array.Fill(_sensorStatusInThisFrame, SwitchStatus.Off);
             Array.Fill(_sensorStatusInPreviousFrame, SwitchStatus.Off);
-            Array.Clear(_btnClickTicksInThisFrame, 0, _btnClickTicksInThisFrame.Length);
-            Array.Clear(_sensorClickTicksInThisFrame, 0, _sensorClickTicksInThisFrame.Length);
 #if UNITY_ANDROID || UNITY_IOS
             Array.Fill(_btnUsedCountInThisFrame, 0);
             Array.Fill(_sensorUsedCountInThisFrame, 0);
 #else
+            Array.Clear(_btnClickTicksInThisFrame, 0, _btnClickTicksInThisFrame.Length);
+            Array.Clear(_sensorClickTicksInThisFrame, 0, _sensorClickTicksInThisFrame.Length);
             Array.Fill(_isBtnUsedInThisFrame, false);
             Array.Fill(_isSensorUsedInThisFrame, false);
 #endif
@@ -314,53 +313,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             get => _noteTimeProvider ??= Majdata<INoteController>.Instance;
         }
 
-        /// <summary>
-        /// Gets the chart time a button press happened at, or the frame time when the press cannot be dated.
-        /// </summary>
-        /// <param name="zone">The button of the note, or null when the note has none.</param>
-        /// <param name="fallbackSec">The chart time of the current frame.</param>
-        /// <returns>The chart time the press is judged at.</returns>
-        public float GetButtonClickMusicTime(ButtonZone? zone, float fallbackSec)
+        /// <summary>Maps the consumed click onto chart time when timestamp judging is enabled.</summary>
+        /// <param name="ticks">The timestamp of the consumed click, or zero when unknown.</param>
+        /// <param name="fallbackSec">The current frame's chart time.</param>
+        /// <returns>The mapped click time or the frame time.</returns>
+        float GetClickMusicTime(long ticks, float fallbackSec)
         {
-            if (zone is null || zone < ButtonZone.A1 || zone > ButtonZone.A8)
-            {
-                return fallbackSec;
-            }
-            if (!MajEnv.SystemSettings.Debug.InputTimestampJudge)
-            {
-                return fallbackSec;
-            }
-            var ticks = _btnClickTicksInThisFrame[(int)zone];
-            if (ticks == 0)
-            {
-                return fallbackSec;
-            }
-            var provider = NoteTimeProvider;
-            if (provider is null || !provider.TryGetMusicTimeAt(ticks, out var seconds))
-            {
-                return fallbackSec;
-            }
-            return seconds;
-        }
-
-        /// <summary>
-        /// Gets the chart time a sensor press happened at, or the frame time when the press cannot be dated.
-        /// </summary>
-        /// <param name="area">The sensor of the note, or null when the note has none.</param>
-        /// <param name="fallbackSec">The chart time of the current frame.</param>
-        /// <returns>The chart time the press is judged at.</returns>
-        public float GetSensorClickMusicTime(SensorArea? area, float fallbackSec)
-        {
-            if (area is null || area < SensorArea.A1 || area > SensorArea.E8)
-            {
-                return fallbackSec;
-            }
-            if (!MajEnv.SystemSettings.Debug.InputTimestampJudge)
-            {
-                return fallbackSec;
-            }
-            var ticks = _sensorClickTicksInThisFrame[(int)area];
-            if (ticks == 0)
+            if (ticks == 0 || !MajEnv.SystemSettings.Debug.InputTimestampJudge)
             {
                 return fallbackSec;
             }
@@ -380,31 +339,26 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             var previousSensorStatus = InputManager.SensorStatusInPreviousFrame;
             var currentSensorStatus = InputManager.SensorStatusInThisFrame;
 
-            var buttonClickTicks = InputManager.ButtonClickTicksInThisFrame;
-            var sensorClickTicks = InputManager.SensorClickTicksInThisFrame;
-
 #if UNITY_ANDROID || UNITY_IOS
-            var btnClickedCount = InputManager.ButtonClickedCountInThisFrame;
-            var sensorClickedCount = InputManager.SensorClickedCountInThisFrame;
             for (var i = 0; i < 8; i++)
             {
                 _btnStatusInPreviousFrame[i] = previousButtonStatus[i];
                 _btnStatusInThisFrame[i] = currentButtonStatus[i];
-                _btnClickTicksInThisFrame[i] = buttonClickTicks[i];
-
-                _isBtnClickedInThisFrame[i] = btnClickedCount[i] != 0;
-                _btnClickedCountInThisFrame[i] = btnClickedCount[i];
+                var clickCount = InputManager.GetButtonClicks(i).Count;
+                _isBtnClickedInThisFrame[i] = clickCount != 0;
+                _btnClickedCountInThisFrame[i] = clickCount;
             }
             for (var i = 0; i < 33; i++)
             {
                 _sensorStatusInPreviousFrame[i] = previousSensorStatus[i];
                 _sensorStatusInThisFrame[i] = currentSensorStatus[i];
-                _sensorClickTicksInThisFrame[i] = sensorClickTicks[i];
-
-                _isSensorClickedInThisFrame[i] = sensorClickedCount[i] != 0;
-                _sensorClickedCountInThisFrame[i] = sensorClickedCount[i];
+                var clickCount = InputManager.GetSensorClicks(i).Count;
+                _isSensorClickedInThisFrame[i] = clickCount != 0;
+                _sensorClickedCountInThisFrame[i] = clickCount;
             }
 #else
+            var buttonClickTicks = InputManager.ButtonClickTicksInThisFrame;
+            var sensorClickTicks = InputManager.SensorClickTicksInThisFrame;
             for (var i = 0; i < 8; i++)
             {
                 _btnStatusInPreviousFrame[i] = previousButtonStatus[i];
@@ -529,97 +483,129 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
 
             currentIndex++;
         }
+        /// <summary>Consumes one button click from the current frame.</summary>
+        /// <param name="zone">The requested button.</param>
+        /// <returns>Whether a click was consumed.</returns>
+        public bool TryUseButtonClickEvent(ButtonZone? zone) => TryConsumeButtonClick(zone, out _);
+
+        /// <summary>Consumes one button click and returns the chart time of that same click.</summary>
+        /// <param name="zone">The requested button.</param>
+        /// <param name="fallbackSec">The current frame's chart time.</param>
+        /// <param name="musicSec">The consumed click's chart time, or the frame time if unavailable.</param>
+        /// <returns>Whether a click was consumed.</returns>
+        public bool TryUseButtonClickEvent(ButtonZone? zone, float fallbackSec, out float musicSec)
+        {
+            var consumed = TryConsumeButtonClick(zone, out var ticks);
+            musicSec = consumed ? GetClickMusicTime(ticks, fallbackSec) : fallbackSec;
+            return consumed;
+        }
+
+        /// <summary>Consumes one button click and retrieves its input-clock timestamp.</summary>
+        /// <param name="zone">The requested button.</param>
+        /// <param name="ticks">The click timestamp, or zero when unavailable.</param>
+        /// <returns>Whether a click was consumed.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        bool TryConsumeButtonClick(ButtonZone? zone, out long ticks)
+        {
+            ticks = 0;
+            if (zone is null)
+            {
+                MajDebug.LogWarning(BUTTON_IS_NULL);
+                return false;
+            }
+            if (zone < ButtonZone.A1 || zone > ButtonZone.A8)
+            {
+                MajDebug.LogWarning(BUTTON_OUT_OF_RANGE);
+                return false;
+            }
+
+            var index = (int)zone;
 #if UNITY_ANDROID || UNITY_IOS
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool TryUseButtonClickEvent(ButtonZone? zone)
-        {
-            if (zone is null)
-            {
-                MajDebug.LogWarning(BUTTON_IS_NULL);
-                return default;
-            }
-            else if (zone < ButtonZone.A1 || zone > ButtonZone.A8)
-            {
-                MajDebug.LogWarning(BUTTON_OUT_OF_RANGE);
-                return default;
-            }
-            ref var btnUsedCount = ref _btnUsedCountInThisFrame[(int)zone];
-            var btnClickedCount = _btnClickedCountInThisFrame[(int)zone];
-
-            if (btnUsedCount >= btnClickedCount)
+            ref var usedCount = ref _btnUsedCountInThisFrame[index];
+            var clicks = InputManager.GetButtonClicks(index);
+            var clickCount = USERSETTING_IS_AUTOPLAY ? _btnClickedCountInThisFrame[index] : clicks.Count;
+            if (usedCount >= clickCount)
             {
                 return false;
             }
-            btnUsedCount++;
-            return true;
-        }
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool TryUseSensorClickEvent(SensorArea? area)
-        {
-            if (area is null)
+            if (!USERSETTING_IS_AUTOPLAY)
             {
-                MajDebug.LogWarning(SENSOR_IS_NULL);
-                return false;
+                ticks = clicks[usedCount];
             }
-            else if (area < SensorArea.A1 || area > SensorArea.E8)
-            {
-                MajDebug.LogWarning(SENSOR_OUT_OF_RANGE);
-                return false;
-            }
-            ref var sensorUsedCount = ref _sensorUsedCountInThisFrame[(int)area];
-            var sensorClickedCount = _sensorClickedCountInThisFrame[(int)area];
-
-            if (sensorUsedCount >= sensorClickedCount)
-            {
-                return false;
-            }
-            sensorUsedCount++;
-            return true;
-        }
+            usedCount++;
 #else
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool TryUseButtonClickEvent(ButtonZone? zone)
-        {
-            if (zone is null)
-            {
-                MajDebug.LogWarning(BUTTON_IS_NULL);
-                return default;
-            }
-            else if (zone < ButtonZone.A1 || zone > ButtonZone.A8)
-            {
-                MajDebug.LogWarning(BUTTON_OUT_OF_RANGE);
-                return default;
-            }
-            ref var isUsed = ref _isBtnUsedInThisFrame[(int)zone];
+            ref var isUsed = ref _isBtnUsedInThisFrame[index];
             if (isUsed)
             {
                 return false;
             }
             isUsed = true;
+            ticks = _btnClickTicksInThisFrame[index];
+#endif
             return true;
         }
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool TryUseSensorClickEvent(SensorArea? area)
+
+        /// <summary>Consumes one sensor click from the current frame.</summary>
+        /// <param name="area">The requested sensor.</param>
+        /// <returns>Whether a click was consumed.</returns>
+        public bool TryUseSensorClickEvent(SensorArea? area) => TryConsumeSensorClick(area, out _);
+
+        /// <summary>Consumes one sensor click and returns the chart time of that same click.</summary>
+        /// <param name="area">The requested sensor.</param>
+        /// <param name="fallbackSec">The current frame's chart time.</param>
+        /// <param name="musicSec">The consumed click's chart time, or the frame time if unavailable.</param>
+        /// <returns>Whether a click was consumed.</returns>
+        public bool TryUseSensorClickEvent(SensorArea? area, float fallbackSec, out float musicSec)
         {
+            var consumed = TryConsumeSensorClick(area, out var ticks);
+            musicSec = consumed ? GetClickMusicTime(ticks, fallbackSec) : fallbackSec;
+            return consumed;
+        }
+
+        /// <summary>Consumes one sensor click and retrieves its input-clock timestamp.</summary>
+        /// <param name="area">The requested sensor.</param>
+        /// <param name="ticks">The click timestamp, or zero when unavailable.</param>
+        /// <returns>Whether a click was consumed.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        bool TryConsumeSensorClick(SensorArea? area, out long ticks)
+        {
+            ticks = 0;
             if (area is null)
             {
                 MajDebug.LogWarning(SENSOR_IS_NULL);
                 return false;
             }
-            else if (area < SensorArea.A1 || area > SensorArea.E8)
+            if (area < SensorArea.A1 || area > SensorArea.E8)
             {
                 MajDebug.LogWarning(SENSOR_OUT_OF_RANGE);
                 return false;
             }
-            ref var isUsed = ref _isSensorUsedInThisFrame[(int)area];
+
+            var index = (int)area;
+#if UNITY_ANDROID || UNITY_IOS
+            ref var usedCount = ref _sensorUsedCountInThisFrame[index];
+            var clicks = InputManager.GetSensorClicks(index);
+            var clickCount = USERSETTING_IS_AUTOPLAY ? _sensorClickedCountInThisFrame[index] : clicks.Count;
+            if (usedCount >= clickCount)
+            {
+                return false;
+            }
+            if (!USERSETTING_IS_AUTOPLAY)
+            {
+                ticks = clicks[usedCount];
+            }
+            usedCount++;
+#else
+            ref var isUsed = ref _isSensorUsedInThisFrame[index];
             if (isUsed)
             {
                 return false;
             }
             isUsed = true;
+            ticks = _sensorClickTicksInThisFrame[index];
+#endif
             return true;
         }
-#endif
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool CheckSensorStatusInThisFrame(SensorArea? area, SwitchStatus targetState)

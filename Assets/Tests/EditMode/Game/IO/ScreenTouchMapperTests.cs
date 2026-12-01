@@ -286,13 +286,58 @@ namespace MajdataPlay.Tests.Game.IO
             var release = new long[35];
             state.ReadTouchPanelEdgeTicks(press, release);
             Assert.That(press[WrittenSensor], Is.EqualTo(4000));
+            var clicks = state.GetSensorClicks(WrittenSensor);
+            Assert.That(clicks.Count, Is.EqualTo(2));
+            Assert.That(clicks[0].PointerId, Is.EqualTo(2));
+            Assert.That(clicks[0].Ticks, Is.EqualTo(4000));
+            Assert.That(clicks[1].PointerId, Is.EqualTo(1));
+            Assert.That(clicks[1].Ticks, Is.EqualTo(5000));
 
             state.BeginFrame();
             state.AddPointer(1, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 5000);
             state.AddPointer(2, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 4000);
+            state.AddPointer(3, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 6000);
+            state.AddPointer(4, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 0);
             state.EndFrame();
             state.ReadTouchPanelEdgeTicks(press, release);
-            Assert.That(press[WrittenSensor], Is.Zero, "held pointers do not date the press again");
+            Assert.That(press[WrittenSensor], Is.Zero, "the aggregate sensor stayed on");
+            clicks = state.GetSensorClicks(WrittenSensor);
+            Assert.That(clicks.Count, Is.EqualTo(2), "only the two new contacts click");
+            Assert.That(clicks[0].Ticks, Is.EqualTo(6000));
+            Assert.That(clicks[1].Ticks, Is.Zero, "an undated click still has a consumable entry");
+        }
+
+        /// <summary>Verifies that center clicks retain the old count while deduplicating by contact identity.</summary>
+        [Test]
+        public void MergeCenterClicks_KeepsDistinctContactsWithinTheLargerHalfCount()
+        {
+            var screenC1 = new[] { new PointerInputState.Click(1, 100), new PointerInputState.Click(2, 300) };
+            var screenC2 = new[] { new PointerInputState.Click(1, 100), new PointerInputState.Click(3, 200) };
+            var noClicks = Array.Empty<PointerInputState.Click>();
+            var ticks = new List<long>();
+
+            InputManager.MergeCenterClicks(screenC1, screenC2, noClicks, noClicks, ticks);
+            Assert.That(ticks, Is.EqualTo(new long[] { 100, 200 }), "the contact shared by C1 and C2 clicks only once");
+
+            screenC1[1] = new PointerInputState.Click(2, 100);
+            InputManager.MergeCenterClicks(screenC1, screenC2, noClicks, noClicks, ticks);
+            Assert.That(ticks, Is.EqualTo(new long[] { 100, 100 }), "distinct contacts can have equal timestamps");
+        }
+
+        /// <summary>Verifies that center merging keeps undated clicks and uses device-local contact identities.</summary>
+        [Test]
+        public void MergeCenterClicks_KeepsUnknownTimesAndDifferentDevices()
+        {
+            var screenC1 = new[] { new PointerInputState.Click(1, 100), new PointerInputState.Click(2, 0) };
+            var mouseC2 = new[] { new PointerInputState.Click(1, 150) };
+            var noClicks = Array.Empty<PointerInputState.Click>();
+            var ticks = new List<long>();
+
+            InputManager.MergeCenterClicks(screenC1, noClicks, noClicks, mouseC2, ticks);
+            Assert.That(ticks, Is.EqualTo(new long[] { 100, 150 }), "screen and mouse contacts have independent identities");
+
+            InputManager.MergeCenterClicks(screenC1, noClicks, noClicks, noClicks, ticks);
+            Assert.That(ticks, Is.EqualTo(new long[] { 100, 0 }), "an undated event retains its place in the click count");
         }
 
         /// <summary>Converts a world position on the touch plane to a screen position of the test camera.</summary>

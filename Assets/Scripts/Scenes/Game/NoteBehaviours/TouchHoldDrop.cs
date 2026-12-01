@@ -491,31 +491,24 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 return;
             }
 
-#if UNITY_ANDROID || UNITY_IOS
-            if (NoteManager.IsSensorClickedInThisFrame(SensorPos) && NoteManager.TryUseSensorClickEvent(SensorPos))
-            {
-                Judge(NoteManager.GetSensorClickMusicTime(SensorPos, ThisFrameSec) - USERSETTING_TOUCHPANEL_OFFSET_SEC);
-            }
-            else
-            {
-                return;
-            }
-#else
+#if !(UNITY_ANDROID || UNITY_IOS)
             if (IsUseButtonRingForTouch &&
                 NoteManager.IsButtonClickedInThisFrame(_buttonPos) &&
-                NoteManager.TryUseButtonClickEvent(_buttonPos))
+                NoteManager.TryUseButtonClickEvent(_buttonPos, ThisFrameSec, out var buttonTime))
             {
-                Judge(NoteManager.GetButtonClickMusicTime(_buttonPos, ThisFrameSec));
+                Judge(buttonTime);
             }
-            else if (NoteManager.IsSensorClickedInThisFrame(SensorPos) && NoteManager.TryUseSensorClickEvent(SensorPos))
+            else
+#endif
+            if (NoteManager.IsSensorClickedInThisFrame(SensorPos) &&
+                NoteManager.TryUseSensorClickEvent(SensorPos, ThisFrameSec, out var sensorTime))
             {
-                Judge(NoteManager.GetSensorClickMusicTime(SensorPos, ThisFrameSec) - USERSETTING_TOUCHPANEL_OFFSET_SEC);
+                Judge(sensorTime - USERSETTING_TOUCHPANEL_OFFSET_SEC);
             }
             else
             {
                 return;
             }
-#endif
             if (IsJudged)
             {
                 var isMineForceEnd = false;

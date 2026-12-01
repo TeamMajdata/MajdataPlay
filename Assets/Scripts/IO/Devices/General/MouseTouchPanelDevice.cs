@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using MajdataPlay.Utils;
 using UnityEngine.InputSystem;
 using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     /// <summary>Maps the mouse to sensors and outer buttons when touchscreen input is absent.</summary>
@@ -26,7 +28,7 @@ namespace MajdataPlay.IO
                 if (mouse == null || Touch.activeTouches.Count > 0 ||
                     !ScreenTouchMapper.IsInitialized || camera == null || !mouse.leftButton.isPressed)
                     return;
-                _state.AddPointer(1, mouse.position.value, 0, false, camera);
+                _state.AddPointer(1, mouse.position.value, 0, false, camera, InputClock.Now);
 #else
                 IsConnected = false;
 #endif
@@ -37,6 +39,16 @@ namespace MajdataPlay.IO
                 _state.EndFrame();
             }
         }
+
+        /// <summary>Gets the individual mouse clicks for an outer button in the current frame.</summary>
+        /// <param name="index">The physical button index.</param>
+        /// <returns>The clicks ordered by timestamp.</returns>
+        public IReadOnlyList<PointerInputState.Click> GetButtonClicks(int index) => _state.GetButtonClicks(index);
+
+        /// <summary>Gets the individual mouse clicks for a sensor in the current frame.</summary>
+        /// <param name="index">The physical sensor index.</param>
+        /// <returns>The clicks ordered by timestamp.</returns>
+        public IReadOnlyList<PointerInputState.Click> GetSensorClicks(int index) => _state.GetSensorClicks(index);
 
         public void ReadButtons(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _state.ReadButtons(states, hadOn, hadOff);

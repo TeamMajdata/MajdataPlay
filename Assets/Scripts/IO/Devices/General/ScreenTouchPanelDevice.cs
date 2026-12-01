@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Utils;
 using UnityEngine.InputSystem;
 using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     /// <summary>Samples touchscreen contacts on the Unity main thread.</summary>
@@ -23,7 +25,7 @@ namespace MajdataPlay.IO
             {
                 IsConnected = Touchscreen.current != null;
                 var camera = SceneSwitcher.MainCamera;
-                if (!ScreenTouchMapper.IsInitialized)
+                if (!ScreenTouchMapper.IsInitialized || camera == null)
                 {
                     return;
                 }
@@ -38,11 +40,7 @@ namespace MajdataPlay.IO
                     var touch = touches[i];
                     if (!touch.valid) continue;
                     var radius = touch.radius.magnitude;
-                    // startTime shares the Time.realtimeSinceStartup timeline, which InputManager pairs with the input
-                    // clock once per frame; an unknown or stale time falls back to the sample time.
-                    var pressTicks = InputClock.TryFromRuntime(touch.startTime, 0, InputClock.Now, out var ticks)
-                        ? ticks
-                        : 0;
+                    var pressTicks = GetPressTicks(touch, InputClock.Now);
                     _state.AddPointer(touch.touchId, touch.screenPosition,
                         radius / platformRadiusAdjust, touch.ended, camera, pressTicks);
                     if (radius > _maxTouchRadius)
@@ -57,6 +55,35 @@ namespace MajdataPlay.IO
                 _state.EndFrame();
             }
         }
+
+        /// <summary>Dates a touch zone entry using the event that supplied the sampled position.</summary>
+        /// <param name="touch">The active touch record.</param>
+        /// <param name="sampleTicks">The latest input-clock time allowed for the record.</param>
+        /// <returns>The event's input-clock timestamp, or zero when the event cannot be dated.</returns>
+        internal static long GetPressTicks(Touch touch, long sampleTicks)
+        {
+            var eventTime = touch.phase switch
+            {
+                TouchPhase.Began => touch.startTime,
+                TouchPhase.Moved or TouchPhase.Ended => touch.time,
+                _ => double.NaN,
+            };
+            if (double.IsNaN(eventTime) || double.IsInfinity(eventTime))
+            {
+                return 0;
+            }
+            return InputClock.TryFromRuntime(eventTime, 0, sampleTicks, out var ticks) ? ticks : 0;
+        }
+
+        /// <summary>Gets the individual pointer clicks for an outer button in the current frame.</summary>
+        /// <param name="index">The physical button index.</param>
+        /// <returns>The clicks ordered by timestamp.</returns>
+        public IReadOnlyList<PointerInputState.Click> GetButtonClicks(int index) => _state.GetButtonClicks(index);
+
+        /// <summary>Gets the individual pointer clicks for a sensor in the current frame.</summary>
+        /// <param name="index">The physical sensor index.</param>
+        /// <returns>The clicks ordered by timestamp.</returns>
+        public IReadOnlyList<PointerInputState.Click> GetSensorClicks(int index) => _state.GetSensorClicks(index);
 
         public void ReadButtons(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _state.ReadButtons(states, hadOn, hadOff);

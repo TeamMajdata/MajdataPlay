@@ -270,31 +270,24 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 return;
             }
-#if UNITY_ANDROID || UNITY_IOS
-            if (NoteManager.IsSensorClickedInThisFrame(SensorPos) && NoteManager.TryUseSensorClickEvent(SensorPos))
+#if !(UNITY_ANDROID || UNITY_IOS)
+            if (IsUseButtonRingForTouch &&
+                NoteManager.IsButtonClickedInThisFrame(_buttonPos) &&
+                NoteManager.TryUseButtonClickEvent(_buttonPos, ThisFrameSec, out var buttonTime))
             {
-                Judge(NoteManager.GetSensorClickMusicTime(SensorPos, ThisFrameSec) - USERSETTING_TOUCHPANEL_OFFSET_SEC);
+                Judge(buttonTime);
             }
             else
-            {
-                return;
-            }
-#else
-            if (IsUseButtonRingForTouch && 
-                NoteManager.IsButtonClickedInThisFrame(_buttonPos) && 
-                NoteManager.TryUseButtonClickEvent(_buttonPos))
-            {
-                Judge(NoteManager.GetButtonClickMusicTime(_buttonPos, ThisFrameSec));
-            }
-            else if (NoteManager.IsSensorClickedInThisFrame(SensorPos) && NoteManager.TryUseSensorClickEvent(SensorPos))
-            {
-                Judge(NoteManager.GetSensorClickMusicTime(SensorPos, ThisFrameSec) - USERSETTING_TOUCHPANEL_OFFSET_SEC);
-            }
-            else
-            {
-                return;
-            }
 #endif
+            if (NoteManager.IsSensorClickedInThisFrame(SensorPos) &&
+                NoteManager.TryUseSensorClickEvent(SensorPos, ThisFrameSec, out var sensorTime))
+            {
+                Judge(sensorTime - USERSETTING_TOUCHPANEL_OFFSET_SEC);
+            }
+            else
+            {
+                return;
+            }
             if (IsJudged)
             {
                 if (IsMine)

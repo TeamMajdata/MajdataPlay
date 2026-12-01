@@ -27,6 +27,16 @@ namespace UnityEngine.InputSystem.Controls
 
 namespace UnityEngine.InputSystem
 {
+    public enum TouchPhase
+    {
+        None,
+        Began,
+        Moved,
+        Ended,
+        Canceled,
+        Stationary,
+    }
+
     public sealed class Touchscreen { public static Touchscreen? current { get; set; } }
 
     public sealed class Mouse
@@ -46,8 +56,11 @@ namespace UnityEngine.InputSystem.EnhancedTouch
         public int touchId { get; set; }
         public Vector2 radius { get; set; }
         public Vector2 screenPosition { get; set; }
+        public TouchPhase phase { get; set; }
         public double startTime { get; set; }
-        public bool ended { get; set; }
+        public double time { get; set; }
+        public bool began => phase == TouchPhase.Began;
+        public bool ended => phase == TouchPhase.Ended || phase == TouchPhase.Canceled;
     }
 }
 

@@ -116,16 +116,15 @@ namespace MajdataPlay.IO
             return GetSensorState(area).ClickCompletedThisFrame;
         }
 #if UNITY_ANDROID || UNITY_IOS
-        public static ReadOnlySpan<int> ButtonClickedCountInThisFrame
-        {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => _btnClickedCountInThisFrame;
-        }
-        public static ReadOnlySpan<int> SensorClickedCountInThisFrame
-        {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => _sensorClickedCountInThisFrame;
-        }
+        /// <summary>Gets the individual button click times for the current frame.</summary>
+        /// <param name="index">The logical button index from zero through seven.</param>
+        /// <returns>The click times in consumption order, with zero for undated clicks.</returns>
+        internal static IReadOnlyList<long> GetButtonClicks(int index) => _buttonClicksInThisFrame[index];
+
+        /// <summary>Gets the individual sensor click times for the current frame.</summary>
+        /// <param name="index">The logical sensor index, with one combined center zone.</param>
+        /// <returns>The click times in consumption order, with zero for undated clicks.</returns>
+        internal static IReadOnlyList<long> GetSensorClicks(int index) => _sensorClicksInThisFrame[index];
 #endif
         public static ReadOnlySpan<bool> TouchPanelRawData
         {
@@ -294,8 +293,8 @@ namespace MajdataPlay.IO
         readonly static long[] _sensorClickTicksInThisFrame = new long[33];
         readonly static InputControlState[] _sensorControlStates = new InputControlState[33];
 #if UNITY_ANDROID || UNITY_IOS
-        readonly static int[] _btnClickedCountInThisFrame = new int[8];
-        readonly static int[] _sensorClickedCountInThisFrame = new int[33];
+        readonly static List<long>[] _buttonClicksInThisFrame = CreateClickBuffers(8);
+        readonly static List<long>[] _sensorClicksInThisFrame = CreateClickBuffers(33);
 #endif
         static bool _isInited = false;
         static bool _isBtnDebounceEnabled = false;
@@ -358,8 +357,7 @@ namespace MajdataPlay.IO
             try
             {
 #if UNITY_ANDROID || UNITY_IOS
-                Array.Fill(_btnClickedCountInThisFrame, 0);
-                Array.Fill(_sensorClickedCountInThisFrame, 0);
+                ClearMobileClickBuffers();
 #endif
                 InputSystem.Update();
                 // Touch events are dated on the Time.realtimeSinceStartup timeline; pair the two clocks before the
@@ -390,9 +388,12 @@ namespace MajdataPlay.IO
                 {
                     var isClicked = _btnStatusInPreviousFrame[i] == SwitchStatus.Off &&
                                     (ButtonRing.IsOn(i) || ButtonRing.IsHadOn(i));
-                    if(isClicked)
+                    if (isClicked)
                     {
-                        _btnClickedCountInThisFrame[i]++;
+                        var clicks = _buttonClicksInThisFrame[i];
+                        var ticks = ButtonRing.GetPressTicks(i);
+                        var insertionIndex = clicks.BinarySearch(ticks, MobileClickTickComparer);
+                        clicks.Insert(insertionIndex < 0 ? ~insertionIndex : insertionIndex, ticks);
                     }
                 }
 #endif
@@ -428,6 +429,9 @@ namespace MajdataPlay.IO
         }
         internal static void ResetUIInputForSceneChange()
         {
+#if UNITY_ANDROID || UNITY_IOS
+            ClearMobileClickBuffers();
+#endif
             Array.Clear(_btnClickTicksInThisFrame, 0, _btnClickTicksInThisFrame.Length);
             Array.Clear(_sensorClickTicksInThisFrame, 0, _sensorClickTicksInThisFrame.Length);
             for (var i = 0; i < _buttonControlStates.Length; i++)

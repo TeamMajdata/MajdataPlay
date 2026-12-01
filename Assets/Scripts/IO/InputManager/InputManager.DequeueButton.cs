@@ -46,7 +46,7 @@ namespace MajdataPlay.IO
                 var state = (ButtonRing.IsOn(i) || ButtonRing.IsHadOn(i)) ? SwitchStatus.On : SwitchStatus.Off;
                 newStates[i] |= state;
                 var pressTicks = ButtonRing.GetPressTicks(i);
-                if (pressTicks != 0)
+                if (state == SwitchStatus.On && pressTicks != 0)
                 {
                     newTicks[i] = Earliest(newTicks[i], pressTicks);
                 }
