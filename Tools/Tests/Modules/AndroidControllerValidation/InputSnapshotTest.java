@@ -131,27 +131,6 @@ public final class InputSnapshotTest {
         s.touch(1L << 6, 4); s.hid(8, 4); f = s.read(5); eq(1L << 6, f[6]); eq(8, f[5]); eq(1L << 6, f[3]);
         f = s.read(6); eq(1L << 6, f[6]); eq(8, f[5]); eq(0, f[3]); eq(0, f[2]); // still held, no new edge
         s.panel(true); f = s.read(7); eq(0, f[5]); eq(0, f[6]); // the gate also clears the held words
-        eq(90, DisplayGeometry.angle(false)); eq(270, DisplayGeometry.angle(true));
-        // Check all corners and the centre. 4K must fill exactly like 1080p;
-        // changing direction must not crop or stretch a circle on a 16:9 monitor.
-        for (int[] output : new int[][]{{1920,1080},{3840,2160},{1280,720},{2560,1440}}) {
-            int w = output[0], h = output[1];
-            for (boolean reverse : new boolean[]{false,true}) {
-                float[] m = DisplayGeometry.textureMatrix(w,h,reverse);
-                int[][] src = {{0,0},{w,0},{w,h},{0,h},{w/2,h/2}};
-                int[][] dst = reverse ? new int[][]{{0,h},{0,0},{w,0},{w,h},{w/2,h/2}}
-                        : new int[][]{{w,0},{w,h},{0,h},{0,0},{w/2,h/2}};
-                for (int i=0;i<src.length;i++) {
-                    eq(dst[i][0], Math.round(m[0]*src[i][0]+m[1]*src[i][1]+m[2]));
-                    eq(dst[i][1], Math.round(m[3]*src[i][0]+m[4]*src[i][1]+m[5]));
-                }
-                float xScale = Math.abs(m[3])*w/DisplayGeometry.BUFFER_WIDTH;
-                float yScale = Math.abs(m[1])*h/DisplayGeometry.BUFFER_HEIGHT;
-                eq(Math.round(xScale*10000), Math.round(yScale*10000));
-            }
-        }
-        try { DisplayGeometry.textureMatrix(0,1080,false); throw new AssertionError("zero width accepted"); }
-        catch (IllegalArgumentException expected) { checks++; }
-        System.out.println("InputSnapshot/DisplayGeometry: " + checks + " checks passed");
+        System.out.println("InputSnapshot: " + checks + " checks passed");
     }
 }

@@ -5,6 +5,9 @@ public final class DisplayGeometryTest {
     private static void near(float a, float b) {
         checks++; if (Math.abs(a-b) > .002f) throw new AssertionError(a+" != "+b);
     }
+    private static void eq(long expected, long actual) {
+        checks++; if (expected != actual) throw new AssertionError("expected " + expected + ", got " + actual + " (#" + checks + ")");
+    }
     private static float[] map(float[] m, float x, float y) {
         return new float[]{m[0]*x+m[1]*y+m[2], m[3]*x+m[4]*y+m[5]};
     }
@@ -52,6 +55,28 @@ public final class DisplayGeometryTest {
             try { DisplayGeometry.surfaceMatrix(size[0],size[1],false); throw new AssertionError("invalid display"); }
             catch (IllegalArgumentException expected) { checks++; }
         }
+        // The rotation angles and the texture-matrix corner and aspect checks, moved from InputSnapshotTest.
+        eq(90, DisplayGeometry.angle(false)); eq(270, DisplayGeometry.angle(true));
+        // Check all corners and the centre. 4K must fill exactly like 1080p;
+        // changing direction must not crop or stretch a circle on a 16:9 monitor.
+        for (int[] output : new int[][]{{1920,1080},{3840,2160},{1280,720},{2560,1440}}) {
+            int w = output[0], h = output[1];
+            for (boolean reverse : new boolean[]{false,true}) {
+                float[] m = DisplayGeometry.textureMatrix(w,h,reverse);
+                int[][] src = {{0,0},{w,0},{w,h},{0,h},{w/2,h/2}};
+                int[][] dst = reverse ? new int[][]{{0,h},{0,0},{w,0},{w,h},{w/2,h/2}}
+                        : new int[][]{{w,0},{w,h},{0,h},{0,0},{w/2,h/2}};
+                for (int i=0;i<src.length;i++) {
+                    eq(dst[i][0], Math.round(m[0]*src[i][0]+m[1]*src[i][1]+m[2]));
+                    eq(dst[i][1], Math.round(m[3]*src[i][0]+m[4]*src[i][1]+m[5]));
+                }
+                float xScale = Math.abs(m[3])*w/DisplayGeometry.BUFFER_WIDTH;
+                float yScale = Math.abs(m[1])*h/DisplayGeometry.BUFFER_HEIGHT;
+                eq(Math.round(xScale*10000), Math.round(yScale*10000));
+            }
+        }
+        try { DisplayGeometry.textureMatrix(0,1080,false); throw new AssertionError("zero width accepted"); }
+        catch (IllegalArgumentException expected) { checks++; }
         System.out.println("PASS: "+checks+" direct/fallback display geometry checks");
     }
 }

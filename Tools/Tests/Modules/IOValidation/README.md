@@ -49,6 +49,26 @@ sensor halves, ended/missing pointer history, outer-ring/sensor transitions,
 sensor-only gestures, touchscreen priority over mouse, release/disconnect, and
 one main-thread sample per supplemental device per factory frame.
 
+The onii-mai protocol checks (`OniimaiProtocolChecks.cs`) link the pure C# codecs and
+lighting state machines of `Assets/Scripts/IO/Devices/Oniimai/` and port the Java
+`ProtocolTest`, `LedTest`, `LedOutputTest`, `Io4OutputTest`, `CeilingOutputTest` and
+`LightingHeartbeatTest`: all 34 touch sensors, every split point and concatenated or
+malformed touch streams, IO4 buttons and P1, the published Mai2LED vectors, escaped
+checksums, wrong-source and wrong-command replies, NAK, the 700 ms timeout, late ACKs,
+the `15070-04` identity, the 1/2/4/8 s retry and replay, the 33 ms cadence, the 2 s
+health query, the 1 s staleness, the cabinet default and the acknowledged blackout.
+The LED and ceiling workers run on a simulated millisecond clock.
+
+The Android USB profile checks (`AndroidUsbProfileChecks.cs`) link
+`Assets/Scripts/IO/Devices/AndroidUsb/` and the vendor profiles and port the Java
+`ControllerProfileRegistryTest`: assembly registration discovery and ordering, onii-mai
+and Maimoller recognition, deterministic selection (current device, ordinal path, denied
+attachments, one outstanding permission request), the candidate rules, descriptor and
+open-plan JSON, the version-1 binary batch golden vector, and both drivers' per-source
+input merging, expiry, gaps, stale handles, `RESET` versus `AWAIT_NEUTRAL`, center
+clicks and latest-frame output. `Assets/Tests/EditMode/Game/IO/OniimaiProtocolTests.cs`
+holds the same cases as NUnit EditMode tests.
+
 Expected result: `IO_VALIDATION_PASSED` with an assertion count. Physical device
 discovery, native USB/HID/serial driver cancellation, mobile keyboard/gamepad
 readers, screen-to-sensor geometry, and Unity lifecycle still require integration

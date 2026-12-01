@@ -42,6 +42,18 @@
     <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbButtonRingDevice.cs" Link="Production/AndroidUsbButtonRingDevice.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbTouchPanelDevice.cs" Link="Production/AndroidUsbTouchPanelDevice.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbLedDevice.cs" Link="Production/AndroidUsbLedDevice.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbJson.cs" Link="Production/AndroidUsbJson.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbDescriptorModels.cs" Link="Production/AndroidUsbDescriptorModels.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbProfileAttribute.cs" Link="Production/AndroidUsbProfileAttribute.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/IAndroidUsbControllerProfile.cs" Link="Production/IAndroidUsbControllerProfile.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbProfileRegistry.cs" Link="Production/AndroidUsbProfileRegistry.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbBatchCodec.cs" Link="Production/AndroidUsbBatchCodec.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/IAndroidUsbDriver.cs" Link="Production/IAndroidUsbDriver.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbInputSources.cs" Link="Production/AndroidUsbInputSources.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/Oniimai/OniimaiProtocol.cs" Link="Production/OniimaiProtocol.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/Oniimai/OniimaiLedSession.cs" Link="Production/OniimaiLedSession.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/Oniimai/OniimaiAndroidUsbProfile.cs" Link="Production/OniimaiAndroidUsbProfile.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/Dao/MaimollerAndroidUsbProfile.cs" Link="Production/MaimollerAndroidUsbProfile.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/AndroidController/AndroidControllerFrame.cs" Link="Production/AndroidControllerFrame.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/AndroidController/AndroidControllerInputState.cs" Link="Production/AndroidControllerInputState.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/AndroidController/AndroidControllerRetry.cs" Link="Production/AndroidControllerRetry.cs" />
