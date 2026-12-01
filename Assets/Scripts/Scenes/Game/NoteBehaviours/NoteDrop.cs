@@ -248,6 +248,31 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected abstract void LoadSkin();
         protected abstract void PlaySFX();
         protected abstract void PlayJudgeSFX(in NoteJudgeResult judgeResult);
+        /// <summary>
+        /// Gets whether this frame may judge input: either the frame itself is inside the judge window, or a press that
+        /// this frame observed happened inside it even though the frame is already past it.
+        /// </summary>
+        /// <param name="button">The button of the note, or null when the note has none.</param>
+        /// <param name="sensor">The sensor of the note.</param>
+        /// <returns>True when the frame or the press that this frame observed is inside the judge window.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        protected bool IsInputInWindow(ButtonZone? button, SensorArea sensor)
+        {
+            if (JudgableRange.InRange(ThisFrameSec))
+            {
+                return true;
+            }
+            if (NoteManager.IsButtonClickedInThisFrame(button))
+            {
+                return JudgableRange.InRange(NoteManager.GetButtonClickMusicTime(button, ThisFrameSec));
+            }
+            if (NoteManager.IsSensorClickedInThisFrame(sensor))
+            {
+                return JudgableRange.InRange(NoteManager.GetSensorClickMusicTime(sensor, ThisFrameSec) - USERSETTING_TOUCHPANEL_OFFSET_SEC);
+            }
+            return false;
+        }
+
         protected virtual void Judge(float currentSec)
         {
             if (IsJudged)

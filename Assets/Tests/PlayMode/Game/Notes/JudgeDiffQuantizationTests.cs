@@ -135,6 +135,86 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         }
 
         /// <summary>
+        /// Checks that a press inside the window is judged even when the frame that observes it is already past the
+        /// window: the press check now runs before the too-late check instead of being ended by it.
+        /// </summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LatePressInsideTheWindow_IsJudgedInsteadOfMissed()
+        {
+            var period = 1f / 60f;
+            var noteTime = BaseNoteTime;
+            var latchTime = noteTime + 0.150f + (period * 0.5f);
+            const float pressError = 0.145f;
+
+            var withoutTimestamp = PressAtFrame(noteTime, pressError, latchTime, false);
+            Assert.That(withoutTimestamp.State, Is.EqualTo(NoteStatus.End));
+            Assert.That(withoutTimestamp.Grade, Is.EqualTo(JudgeGrade.Miss),
+                "without a press time the frame is outside the window and the too-late check wins");
+
+            var withTimestamp = PressAtFrame(noteTime, pressError, latchTime, true);
+            Assert.That(withTimestamp.State, Is.EqualTo(NoteStatus.End));
+            Assert.That(withTimestamp.Grade, Is.EqualTo(JudgeGrade.LateGood));
+            Assert.That(withTimestamp.DiffMSec, Is.EqualTo(145f).Within(0.2f));
+
+            yield return null;
+        }
+
+        /// <summary>
+        /// Locks the chosen scope of the fix: the frame keeps its own gate, so a press outside the window that the frame
+        /// admits is still accepted. Only the order of the press check and the too-late check changed.
+        /// </summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator EarlyPressOutsideTheWindow_IsStillAcceptedByTheFrameGate()
+        {
+            var noteTime = BaseNoteTime;
+            var latchTime = noteTime - 0.145f;
+            const float pressError = -0.156f;
+
+            var result = PressAtFrame(noteTime, pressError, latchTime, true);
+            Assert.That(result.State, Is.EqualTo(NoteStatus.End));
+            Assert.That(result.DiffMSec, Is.EqualTo(-156f).Within(0.2f));
+            Assert.That(result.Grade, Is.EqualTo(JudgeGrade.FastGood));
+
+            yield return null;
+        }
+
+        /// <summary>
+        /// Spawns a tap, delivers one press at the given frame and reads the result the production judge code produced.
+        /// </summary>
+        /// <param name="noteTime">The judge time of the note in seconds.</param>
+        /// <param name="pressErrorSeconds">How long after the note the press happens, in seconds.</param>
+        /// <param name="latchTime">The chart time of the frame that observes the press, in seconds.</param>
+        /// <param name="withTimestamp">Whether the press carries the input-clock time it happened at.</param>
+        /// <returns>The reported judge difference, the grade and the note state after the frame.</returns>
+        private (float DiffMSec, JudgeGrade Grade, NoteStatus State) PressAtFrame(float noteTime, float pressErrorSeconds,
+            float latchTime, bool withTimestamp)
+        {
+            var previousTime = latchTime - (1f / 60f);
+            var baseTicks = InputClock.Now;
+            var latchTicks = baseTicks + (long)Math.Round((latchTime - previousTime) * InputClock.Frequency);
+
+            var tap = _rig.SpawnTap(GameplayRig.TapInfo(startPos: 1, timing: noteTime));
+            _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.Off);
+            _rig.Step(previousTime, baseTicks);
+
+            var pressTicks = withTimestamp
+                ? latchTicks - (long)Math.Round((latchTime - (noteTime + pressErrorSeconds)) * InputClock.Frequency)
+                : 0;
+            _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.On, pressTicks);
+            _rig.Step(latchTime, latchTicks);
+
+            var diffMSec = PrivateMember.GetField<float>(tap, "JudgeDiff");
+            var grade = PrivateMember.GetField<JudgeGrade>(tap, "JudgeResult");
+            var state = tap.State;
+
+            _rig.SetButton(ButtonZone.A1, SwitchStatus.On, SwitchStatus.Off);
+            _rig.NoteManager.ResetCounter();
+            return (diffMSec, grade, state);
+        }
+
+        /// <summary>
         /// Presses 0, 2 and 5 ms after the same note, all inside one frame, and checks that the three presses are judged
         /// identically: the pipeline has no sub-frame resolution to tell them apart.
         /// </summary>

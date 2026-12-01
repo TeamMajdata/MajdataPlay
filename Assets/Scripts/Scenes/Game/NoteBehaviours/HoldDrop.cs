@@ -246,8 +246,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         {
             using (UnityProfiler.Create("HoldDrop.OnPreUpdate"))
             {
-                TooLateCheck();
                 HeadCheck();
+                TooLateCheck();
                 MineHeadCheck();
                 MineBodyCheck();
                 BodyCheck();
@@ -408,7 +408,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 return;
             }
-            else if (!JudgableRange.InRange(ThisFrameSec) || !NoteManager.IsCurrentNoteJudgeable(QueueInfo))
+            else if (!IsInputInWindow(_buttonPos, SensorPos) || !NoteManager.IsCurrentNoteJudgeable(QueueInfo))
             {
                 return;
             }

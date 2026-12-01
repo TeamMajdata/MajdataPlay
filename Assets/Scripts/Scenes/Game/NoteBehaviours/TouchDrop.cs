@@ -266,7 +266,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 return;
             }
-            else if (!JudgableRange.InRange(ThisFrameSec) || !NoteManager.IsCurrentNoteJudgeable(QueueInfo))
+            else if (!IsInputInWindow(_buttonPos, SensorPos) || !NoteManager.IsCurrentNoteJudgeable(QueueInfo))
             {
                 return;
             }
@@ -377,8 +377,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         {
             using (UnityProfiler.Create("TouchDrop.OnPreUpdate"))
             {
-                TooLateCheck();
                 Check();
+                TooLateCheck();
                 MineCheck();
                 Autoplay();
             }
