@@ -37,6 +37,14 @@
     <Compile Include="../../../../Assets/Scripts/IO/Base/KeyCode.cs" Link="Production/KeyCode.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Enums/ButtonZone.cs" Link="Production/ButtonZone.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/GameDeviceManager.cs" Link="Production/GameDeviceManager.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/IAndroidUsbControllerTransport.cs" Link="Production/IAndroidUsbControllerTransport.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbControllerDevice.cs" Link="Production/AndroidUsbControllerDevice.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbButtonRingDevice.cs" Link="Production/AndroidUsbButtonRingDevice.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbTouchPanelDevice.cs" Link="Production/AndroidUsbTouchPanelDevice.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbLedDevice.cs" Link="Production/AndroidUsbLedDevice.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/AndroidController/AndroidControllerFrame.cs" Link="Production/AndroidControllerFrame.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/AndroidController/AndroidControllerInputState.cs" Link="Production/AndroidControllerInputState.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/AndroidController/AndroidControllerRetry.cs" Link="Production/AndroidControllerRetry.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/PipePacket.cs" Link="Production/PipePacket.cs" />
     <Compile Include="../../../../Assets/Plugins/MajdataPlay/Buffers/SpanBuffer.cs" Link="Production/SpanBuffer.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AudioSampleRingBuffer.cs" Link="Production/AudioSampleRingBuffer.cs" />

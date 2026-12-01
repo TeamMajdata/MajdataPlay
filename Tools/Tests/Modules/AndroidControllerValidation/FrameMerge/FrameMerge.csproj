@@ -14,6 +14,7 @@
     <Compile Include="FrameChecks.cs" />
     <Compile Include="StatsRetentionChecks.cs" />
     <Compile Include="../../../../../Assets/Scripts/IO/AndroidController/AndroidControllerFrame.cs" Link="Production/AndroidControllerFrame.cs" />
+    <Compile Include="../../../../../Assets/Scripts/IO/AndroidController/AndroidControllerInputState.cs" Link="Production/AndroidControllerInputState.cs" />
     <Compile Include="../../../../../Assets/Scripts/IO/AndroidController/DashboardStatsRetention.cs" Link="Production/DashboardStatsRetention.cs" />
   </ItemGroup>
 </Project>

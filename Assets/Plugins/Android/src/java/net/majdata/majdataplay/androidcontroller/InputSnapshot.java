@@ -79,14 +79,19 @@ final class InputSnapshot {
             hid = 0; hidAt = -1;
         }
     }
-    /** held-or-pulse buttons, held-or-pulse raw touch, button edges, touch edges, connection flags. */
+    /**
+     * held-or-pulse buttons, held-or-pulse raw touch, button edges, touch edges, connection flags, then the buttons
+     * and raw touch held right now. The held words never include a pulse, so a press released before this read is
+     * only visible through the first four words.
+     */
     synchronized long[] read(long now) {
         expire(now);
         if (awaitNeutral && active() && !waitingTouch && !waitingHid && (keyboard | hid) == 0 && touch == 0) awaitNeutral = false;
         boolean send = active() && !awaitNeutral;
         long status = (touchAt >= 0 ? 1 : 0) | (hidAt >= 0 || keyboardConnected ? 2 : 0);
         long[] result = {send ? (keyboard | hid | pressedKeys | pressedHid) : 0,
-            send ? touch | pressedTouch : 0, send ? pressedKeys | pressedHid : 0, send ? pressedTouch : 0, status};
+            send ? touch | pressedTouch : 0, send ? pressedKeys | pressedHid : 0, send ? pressedTouch : 0, status,
+            send ? keyboard | hid : 0, send ? touch : 0};
         pressedKeys = pressedHid = 0; pressedTouch = 0;
         return result;
     }

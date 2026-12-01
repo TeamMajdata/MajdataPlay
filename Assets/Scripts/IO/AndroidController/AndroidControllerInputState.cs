@@ -1,0 +1,261 @@
+#nullable enable
+using System;
+
+namespace MajdataPlay.IO.AndroidController
+{
+    /// <summary>
+    /// Holds one game frame of Android USB controller input: the exact held state, whether each control was observed
+    /// on or off since the previous frame, and the latched rising edges as click counts. A complete press and release
+    /// between two frames is reported as observed on and as a click, never as held. The class has no Unity or JNI
+    /// dependency so that regression tests can run it directly.
+    /// </summary>
+    internal sealed class AndroidControllerInputState
+    {
+        /// <summary>The held physical touch states, <see cref="AndroidControllerFrame.TransportSlotCount"/> entries.</summary>
+        private readonly bool[] _touchStates = new bool[AndroidControllerFrame.TransportSlotCount];
+        /// <summary>Whether each touch slot was on during the frame.</summary>
+        private readonly bool[] _touchHadOn = new bool[AndroidControllerFrame.TransportSlotCount];
+        /// <summary>Whether each touch slot was off during the frame.</summary>
+        private readonly bool[] _touchHadOff = new bool[AndroidControllerFrame.TransportSlotCount];
+        /// <summary>The physical touch click counts of the frame.</summary>
+        private readonly int[] _touchClicks = new int[AndroidControllerFrame.RawTouchCount];
+        /// <summary>The held button states, <see cref="AndroidControllerFrame.ButtonStateCount"/> entries.</summary>
+        private readonly bool[] _buttonStates = new bool[AndroidControllerFrame.ButtonStateCount];
+        /// <summary>Whether each button was on during the frame.</summary>
+        private readonly bool[] _buttonHadOn = new bool[AndroidControllerFrame.ButtonStateCount];
+        /// <summary>Whether each button was off during the frame.</summary>
+        private readonly bool[] _buttonHadOff = new bool[AndroidControllerFrame.ButtonStateCount];
+        /// <summary>The A1 to A8 click counts of the frame.</summary>
+        private readonly int[] _buttonClicks = new int[AndroidControllerFrame.ButtonClickCount];
+        /// <summary>Whether <see cref="Observe"/> ran since <see cref="BeginObservations"/>.</summary>
+        private bool _observed;
+
+        /// <summary>Creates a released state.</summary>
+        public AndroidControllerInputState()
+        {
+            Release();
+        }
+
+        /// <summary>Gets the held physical touch states, <see cref="AndroidControllerFrame.TransportSlotCount"/> entries.</summary>
+        public ReadOnlySpan<bool> TouchStates => _touchStates;
+        /// <summary>Gets whether each touch slot was on during the frame.</summary>
+        public ReadOnlySpan<bool> TouchHadOn => _touchHadOn;
+        /// <summary>Gets whether each touch slot was off during the frame.</summary>
+        public ReadOnlySpan<bool> TouchHadOff => _touchHadOff;
+        /// <summary>Gets the physical touch click counts of the frame, <see cref="AndroidControllerFrame.RawTouchCount"/> entries.</summary>
+        public ReadOnlySpan<int> TouchClicks => _touchClicks;
+        /// <summary>Gets the held button states, <see cref="AndroidControllerFrame.ButtonStateCount"/> entries.</summary>
+        public ReadOnlySpan<bool> ButtonStates => _buttonStates;
+        /// <summary>Gets whether each button was on during the frame.</summary>
+        public ReadOnlySpan<bool> ButtonHadOn => _buttonHadOn;
+        /// <summary>Gets whether each button was off during the frame.</summary>
+        public ReadOnlySpan<bool> ButtonHadOff => _buttonHadOff;
+        /// <summary>Gets the A1 to A8 click counts of the frame, <see cref="AndroidControllerFrame.ButtonClickCount"/> entries.</summary>
+        public ReadOnlySpan<int> ButtonClicks => _buttonClicks;
+
+        /// <summary>Releases every control: nothing is held or clicked and every control was off during the frame.</summary>
+        public void Release()
+        {
+            Array.Clear(_touchStates, 0, _touchStates.Length);
+            Array.Clear(_touchHadOn, 0, _touchHadOn.Length);
+            Array.Clear(_touchClicks, 0, _touchClicks.Length);
+            Array.Clear(_buttonStates, 0, _buttonStates.Length);
+            Array.Clear(_buttonHadOn, 0, _buttonHadOn.Length);
+            Array.Clear(_buttonClicks, 0, _buttonClicks.Length);
+            Array.Fill(_touchHadOff, true);
+            Array.Fill(_buttonHadOff, true);
+            _observed = false;
+        }
+
+        /// <summary>
+        /// Applies one Java input frame. The held words give the exact held state; the edge words, which Java already
+        /// folds for C1 and C2, give the clicks. A control was on during the frame when it is held or had an edge, and
+        /// off when it is released now or had an edge, because a rising edge follows a released moment.
+        /// </summary>
+        /// <param name="frame">The frame of <see cref="AndroidControllerFrame.FrameLength"/> values.</param>
+        /// <returns>True when the frame was applied; false when it is missing or has another length.</returns>
+        public bool ApplyFrame(long[]? frame)
+        {
+            if (frame is null || frame.Length != AndroidControllerFrame.FrameLength)
+            {
+                return false;
+            }
+            var heldTouch = frame[AndroidControllerFrame.HeldTouchIndex];
+            var touchEdges = frame[AndroidControllerFrame.TouchEdgesIndex];
+            for (var i = 0; i < AndroidControllerFrame.RawTouchCount; i++)
+            {
+                var held = (heldTouch & (1L << i)) != 0;
+                var edge = (touchEdges & (1L << i)) != 0;
+                ApplyControl(_touchStates, _touchHadOn, _touchHadOff, i, held, edge);
+                _touchClicks[i] = edge ? 1 : 0;
+            }
+            ClearUnusedTouchSlot();
+
+            var heldButtons = frame[AndroidControllerFrame.HeldButtonsIndex];
+            var buttonEdges = frame[AndroidControllerFrame.ButtonEdgesIndex];
+            for (var i = 0; i < AndroidControllerFrame.ButtonStateCount; i++)
+            {
+                var bit = ButtonBit(i);
+                var held = bit >= 0 && (heldButtons & (1L << bit)) != 0;
+                var edge = bit >= 0 && (buttonEdges & (1L << bit)) != 0;
+                ApplyControl(_buttonStates, _buttonHadOn, _buttonHadOff, i, held, edge);
+                if (i < AndroidControllerFrame.ButtonClickCount)
+                {
+                    _buttonClicks[i] = edge ? 1 : 0;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>Starts a frame built from individual input reports, see <see cref="Observe"/>.</summary>
+        public void BeginObservations()
+        {
+            Array.Clear(_touchClicks, 0, _touchClicks.Length);
+            Array.Clear(_buttonClicks, 0, _buttonClicks.Length);
+            Array.Clear(_touchHadOn, 0, _touchHadOn.Length);
+            Array.Clear(_touchHadOff, 0, _touchHadOff.Length);
+            Array.Clear(_buttonHadOn, 0, _buttonHadOn.Length);
+            Array.Clear(_buttonHadOff, 0, _buttonHadOff.Length);
+            _observed = false;
+        }
+
+        /// <summary>
+        /// Applies one decoded input report in arrival order. Every rising edge counts as a click, except that pressing
+        /// C1 or C2 while the other one is held stays one press of C.
+        /// </summary>
+        /// <param name="touch">The physical touch states, at least <see cref="AndroidControllerFrame.RawTouchCount"/> entries.</param>
+        /// <param name="buttons">The button states, at least <see cref="AndroidControllerFrame.ButtonStateCount"/> entries.</param>
+        /// <exception cref="ArgumentException">A span is too short.</exception>
+        public void Observe(ReadOnlySpan<bool> touch, ReadOnlySpan<bool> buttons)
+        {
+            if (touch.Length < AndroidControllerFrame.RawTouchCount || buttons.Length < AndroidControllerFrame.ButtonStateCount)
+            {
+                throw new ArgumentException("An observation must hold every touch sensor and button.");
+            }
+            _observed = true;
+            var previousC = _touchStates[AndroidControllerFrame.RawC1Index] || _touchStates[AndroidControllerFrame.RawC2Index];
+            var rising = 0L;
+            for (var i = 0; i < AndroidControllerFrame.RawTouchCount; i++)
+            {
+                if (touch[i] && !_touchStates[i])
+                {
+                    rising |= 1L << i;
+                }
+            }
+            rising = AndroidControllerFrame.FoldCenterEdges(previousC, rising);
+            for (var i = 0; i < AndroidControllerFrame.RawTouchCount; i++)
+            {
+                ObserveControl(_touchStates, _touchHadOn, _touchHadOff, i, touch[i]);
+                if ((rising & (1L << i)) != 0)
+                {
+                    _touchClicks[i]++;
+                }
+            }
+            for (var i = 0; i < AndroidControllerFrame.ButtonStateCount; i++)
+            {
+                if (i < AndroidControllerFrame.ButtonClickCount && buttons[i] && !_buttonStates[i])
+                {
+                    _buttonClicks[i]++;
+                }
+                ObserveControl(_buttonStates, _buttonHadOn, _buttonHadOff, i, buttons[i]);
+            }
+        }
+
+        /// <summary>
+        /// Finishes a frame built from input reports. Without any report the held state continues unchanged.
+        /// </summary>
+        public void EndObservations()
+        {
+            if (!_observed)
+            {
+                for (var i = 0; i < _touchStates.Length; i++)
+                {
+                    _touchHadOn[i] = _touchStates[i];
+                    _touchHadOff[i] = !_touchStates[i];
+                }
+                for (var i = 0; i < _buttonStates.Length; i++)
+                {
+                    _buttonHadOn[i] = _buttonStates[i];
+                    _buttonHadOff[i] = !_buttonStates[i];
+                }
+            }
+            ClearUnusedTouchSlot();
+        }
+
+        /// <summary>Copies the touch snapshot of this frame.</summary>
+        /// <param name="states">Receives the held states, at least <see cref="AndroidControllerFrame.TransportSlotCount"/> entries.</param>
+        /// <param name="hadOn">Receives whether each slot was on during the frame.</param>
+        /// <param name="hadOff">Receives whether each slot was off during the frame.</param>
+        public void CopyTouch(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff)
+        {
+            _touchStates.AsSpan().CopyTo(states);
+            _touchHadOn.AsSpan().CopyTo(hadOn);
+            _touchHadOff.AsSpan().CopyTo(hadOff);
+        }
+
+        /// <summary>Copies the button snapshot of this frame.</summary>
+        /// <param name="states">Receives the held states, at least <see cref="AndroidControllerFrame.ButtonStateCount"/> entries.</param>
+        /// <param name="hadOn">Receives whether each button was on during the frame.</param>
+        /// <param name="hadOff">Receives whether each button was off during the frame.</param>
+        public void CopyButtons(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff)
+        {
+            _buttonStates.AsSpan().CopyTo(states);
+            _buttonHadOn.AsSpan().CopyTo(hadOn);
+            _buttonHadOff.AsSpan().CopyTo(hadOff);
+        }
+
+        /// <summary>Returns the Java button bit of a game button index.</summary>
+        /// <param name="index">The button index.</param>
+        /// <returns>The bit, or -1 for a button the controller does not report.</returns>
+        private static int ButtonBit(int index)
+        {
+            if (index < AndroidControllerFrame.RingButtonBits)
+            {
+                return index;
+            }
+            return index == AndroidControllerFrame.P1ButtonIndex ? AndroidControllerFrame.P1Bit : -1;
+        }
+
+        /// <summary>Applies the held state and edge of one control from a Java frame.</summary>
+        /// <param name="states">The held states.</param>
+        /// <param name="hadOn">The observed-on flags.</param>
+        /// <param name="hadOff">The observed-off flags.</param>
+        /// <param name="index">The control index.</param>
+        /// <param name="held">Whether the control is held now.</param>
+        /// <param name="edge">Whether the control was pressed since the previous frame.</param>
+        private static void ApplyControl(bool[] states, bool[] hadOn, bool[] hadOff, int index, bool held, bool edge)
+        {
+            states[index] = held;
+            hadOn[index] = held || edge;
+            hadOff[index] = !held || edge;
+        }
+
+        /// <summary>Applies one observed state of one control.</summary>
+        /// <param name="states">The held states.</param>
+        /// <param name="hadOn">The observed-on flags.</param>
+        /// <param name="hadOff">The observed-off flags.</param>
+        /// <param name="index">The control index.</param>
+        /// <param name="on">Whether the control is on in the observation.</param>
+        private static void ObserveControl(bool[] states, bool[] hadOn, bool[] hadOff, int index, bool on)
+        {
+            states[index] = on;
+            if (on)
+            {
+                hadOn[index] = true;
+            }
+            else
+            {
+                hadOff[index] = true;
+            }
+        }
+
+        /// <summary>Keeps the unused 35th touch slot released.</summary>
+        private void ClearUnusedTouchSlot()
+        {
+            var last = AndroidControllerFrame.TransportSlotCount - 1;
+            _touchStates[last] = false;
+            _touchHadOn[last] = false;
+            _touchHadOff[last] = true;
+        }
+    }
+}

@@ -98,6 +98,41 @@ final class MaimollerProfile extends ControllerProfile {
         return false;
     }
 
+    /**
+     * Returns the ID of the first output report that can carry a Dao LED frame.
+     *
+     * @param descriptor The interface.
+     * @return The report ID (zero when unnumbered), or -1 when no output report has {@link #MIN_OUTPUT_PAYLOAD} bytes.
+     */
+    static int outputReportId(InterfaceDescriptor descriptor) {
+        if (descriptor.hidReports == null) {
+            return -1;
+        }
+        int selected = -1;
+        for (Map.Entry<Integer, Integer> entry : descriptor.hidReports.outputSizes.entrySet()) {
+            if (entry.getValue() >= MIN_OUTPUT_PAYLOAD && (selected < 0 || entry.getKey() < selected)) {
+                selected = entry.getKey();
+            }
+        }
+        return selected;
+    }
+
+    /**
+     * Sizes an output report encoded by Unity to the descriptor, like the standalone HID path does: the report-ID slot
+     * receives the descriptor's output report ID, the payload is truncated or zero-padded to the declared size.
+     *
+     * @param report The encoded report; byte 0 is the report-ID slot.
+     * @param reportId The descriptor's output report ID, zero when unnumbered.
+     * @param payload The declared payload size in bytes.
+     * @return A new report of {@code payload + 1} bytes.
+     */
+    static byte[] sizeOutput(byte[] report, int reportId, int payload) {
+        byte[] sized = new byte[payload + 1];
+        sized[0] = (byte) reportId;
+        System.arraycopy(report, 1, sized, 1, Math.min(payload, report.length - 1));
+        return sized;
+    }
+
     @Override
     ControllerConnection open(ControllerBinding binding, UsbTransports transports, ControllerSink sink)
             throws IOException {
@@ -105,7 +140,9 @@ final class MaimollerProfile extends ControllerProfile {
         boolean numbered = hidInterface.hidReports.numbered;
         UsbIo.Hid hid = new UsbIo.Hid(transports.manager, transports.port(hidInterface, "dao"),
                 !numbered, sink::hidReport, sink::inputFailed);
-        return new Connection(hid, numbered, acceptsOutput(hidInterface));
+        int reportId = outputReportId(hidInterface);
+        int payload = reportId < 0 ? 0 : hidInterface.hidReports.outputSizes.get(reportId);
+        return new Connection(hid, numbered, reportId, payload);
     }
 
     /** The open HID handle of one Maimoller controller. */
@@ -114,8 +151,10 @@ final class MaimollerProfile extends ControllerProfile {
         private final UsbIo.Hid hid;
         /** Whether the device uses report IDs. */
         private final boolean numbered;
-        /** Whether the device accepts LED output reports. */
-        private final boolean output;
+        /** The output report ID used for LED frames, or -1 when the device accepts none. */
+        private final int outputReportId;
+        /** The declared payload size of the LED output report in bytes. */
+        private final int outputPayload;
         /** The latest output report waiting for the writer; superseded frames are dropped. */
         private final AtomicReference<byte[]> pendingOutput = new AtomicReference<>();
         /** Writes output reports off the Unity and UI threads. */
@@ -130,12 +169,14 @@ final class MaimollerProfile extends ControllerProfile {
          *
          * @param hid The open HID handle.
          * @param numbered Whether the device uses report IDs.
-         * @param output Whether the device accepts LED output reports.
+         * @param outputReportId The LED output report ID, or -1 when the device accepts no LED output.
+         * @param outputPayload The declared payload size of the LED output report in bytes.
          */
-        Connection(UsbIo.Hid hid, boolean numbered, boolean output) {
+        Connection(UsbIo.Hid hid, boolean numbered, int outputReportId, int outputPayload) {
             this.hid = hid;
             this.numbered = numbered;
-            this.output = output;
+            this.outputReportId = outputReportId;
+            this.outputPayload = outputPayload;
         }
 
         @Override
@@ -150,10 +191,10 @@ final class MaimollerProfile extends ControllerProfile {
 
         @Override
         boolean hidOutput(byte[] report) {
-            if (!output || report == null || report.length == 0 || writer.isShutdown()) {
+            if (outputReportId < 0 || report == null || report.length == 0 || writer.isShutdown()) {
                 return false;
             }
-            if (pendingOutput.getAndSet(report.clone()) == null) {
+            if (pendingOutput.getAndSet(sizeOutput(report, outputReportId, outputPayload)) == null) {
                 writer.execute(this::flushOutput);
             }
             return true;

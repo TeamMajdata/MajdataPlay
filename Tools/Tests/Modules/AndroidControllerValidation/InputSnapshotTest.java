@@ -85,6 +85,12 @@ public final class InputSnapshotTest {
             eq(1 << i, f[0]); eq(1 << i, f[2]);
             for (int n = 0; n < 120; n++) { s.keyboard(1 << i, true); eq(0, s.read(n)[2]); }
         }
+        // The last two words hold exactly the state held now: a press released before the read is only an edge.
+        s = armed(); s.touch(1L << 5, 0); s.touch(0, 1); s.hid(4, 1); s.hid(0, 2); f = s.read(3);
+        eq(7, f.length); eq(1L << 5, f[1]); eq(1L << 5, f[3]); eq(0, f[6]); eq(4, f[0]); eq(4, f[2]); eq(0, f[5]);
+        s.touch(1L << 6, 4); s.hid(8, 4); f = s.read(5); eq(1L << 6, f[6]); eq(8, f[5]); eq(1L << 6, f[3]);
+        f = s.read(6); eq(1L << 6, f[6]); eq(8, f[5]); eq(0, f[3]); eq(0, f[2]); // still held, no new edge
+        s.panel(true); f = s.read(7); eq(0, f[5]); eq(0, f[6]); // the gate also clears the held words
         eq(90, DisplayGeometry.angle(false)); eq(270, DisplayGeometry.angle(true));
         // Check all corners and the centre. 4K must fill exactly like 1080p;
         // changing direction must not crop or stretch a circle on a 16:9 monitor.

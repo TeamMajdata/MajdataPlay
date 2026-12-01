@@ -14,7 +14,7 @@ import net.majdata.majdataplay.MajdataPlayActivity;
  */
 public final class AndroidControllerBridge {
     /** The number of values returned by {@link #pollInput()}. */
-    public static final int INPUT_FRAME_LENGTH = 5;
+    public static final int INPUT_FRAME_LENGTH = 7;
     /** The artwork slot of the song cover. */
     public static final int ARTWORK_COVER = 0;
     /** The artwork slot of the density graph. */
@@ -25,6 +25,8 @@ public final class AndroidControllerBridge {
     public static final int DISPLAY_VULKAN_UNAVAILABLE = 1;
     /** External output is unavailable with the active graphics backend. */
     public static final int DISPLAY_BACKEND_UNAVAILABLE = 2;
+    /** Unity's own secondary display window is active, so the external display has an ambiguous owner. */
+    public static final int DISPLAY_SECONDARY_ACTIVE = 3;
 
     /** The UI thread handler. */
     private static final Handler main = new Handler(Looper.getMainLooper());
@@ -99,7 +101,8 @@ public final class AndroidControllerBridge {
      * Reads and consumes one controller input frame.
      *
      * @return {@link #INPUT_FRAME_LENGTH} values: held-or-pulsed buttons, held-or-pulsed physical touch, button rising
-     *         edges, touch rising edges, and status flags; all zero while the feature is off.
+     *         edges, touch rising edges, status flags, buttons held right now and physical touch held right now; all
+     *         zero while the feature is off. The last two values never include a press released before this call.
      */
     public static long[] pollInput() {
         AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
@@ -156,6 +159,16 @@ public final class AndroidControllerBridge {
     public static int controllerStatus() {
         AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
         return session == null ? ControllerStatus.WAITING_FOR_CONTROLLER : session.usb.status();
+    }
+
+    /**
+     * Returns whether the lighting channel of the bound controller is open and has not failed.
+     *
+     * @return True while lights can be delivered; false while the feature is off or no lighting channel is open.
+     */
+    public static boolean lightsConnected() {
+        AndroidControllerActivityDelegate session = AndroidControllerActivityDelegate.current();
+        return session != null && session.usb.lightsConnected();
     }
 
     /**
@@ -351,6 +364,9 @@ public final class AndroidControllerBridge {
         }
         else if (displayAvailability == DISPLAY_BACKEND_UNAVAILABLE) {
             blocked = ControllerStatus.DISPLAY_BACKEND_UNAVAILABLE;
+        }
+        else if (displayAvailability == DISPLAY_SECONDARY_ACTIVE) {
+            blocked = ControllerStatus.DISPLAY_BUSY;
         }
         session.display.configure(externalOutput, externalRotation, externalFrameRate, blocked);
     }

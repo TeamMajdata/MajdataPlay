@@ -25,6 +25,20 @@ namespace UnityEngine
     {
         public static float Clamp01(float value) => Math.Clamp(value, 0, 1);
     }
+    public struct Color32
+    {
+        public byte r, g, b, a;
+        public Color32(byte red, byte green, byte blue, byte alpha)
+        {
+            r = red; g = green; b = blue; a = alpha;
+        }
+        public static implicit operator Color32(Color c) => new(ToByte(c.r), ToByte(c.g), ToByte(c.b), ToByte(c.a));
+        static byte ToByte(float value) => (byte)MathF.Round(Math.Clamp(value, 0, 1) * 255);
+    }
+    public static class Time
+    {
+        public static float unscaledTime => 0;
+    }
 }
 
 namespace HidSharp
@@ -170,6 +184,10 @@ namespace MajdataPlay
 
 namespace MajdataPlay.IO
 {
+    internal static class InputManager
+    {
+        public static bool SuppressKeyboardGameButtons => false;
+    }
     public static class IODetector
     {
         public readonly struct HidConnInfo

@@ -7,10 +7,12 @@ namespace MajdataPlay.IO
 {
     internal static unsafe partial class InputManager
     {
-#if UNITY_STANDALONE
+#if UNITY_STANDALONE || UNITY_ANDROID
         static class TouchPanel
         {
             static ITouchPanelDevice? _device;
+            /// <summary>The <see cref="GameDeviceManager.Generation"/> that <see cref="_device"/> was read from.</summary>
+            static int _generation;
             readonly static bool[] _sensorStates = new bool[35];
             readonly static bool[] _isSensorHadOn = new bool[35];
             readonly static bool[] _isSensorHadOff = new bool[35];
@@ -20,11 +22,36 @@ namespace MajdataPlay.IO
             public static void Init()
             {
                 GameDeviceManager.Init();
+                _generation = GameDeviceManager.Generation;
                 _device = GameDeviceManager.TouchPanel;
             }
 
-            public static void OnPreUpdate() =>
+            public static void OnPreUpdate()
+            {
+                if (_generation != GameDeviceManager.Generation)
+                {
+                    // A panel was installed or removed at runtime; forget the old panel's frame.
+                    _generation = GameDeviceManager.Generation;
+                    _device = GameDeviceManager.TouchPanel;
+                    Array.Clear(_sensorStates, 0, _sensorStates.Length);
+                    Array.Clear(_isSensorHadOn, 0, _isSensorHadOn.Length);
+                    Array.Clear(_isSensorHadOff, 0, _isSensorHadOff.Length);
+                }
                 _device?.ReadTouchPanel(_sensorStates, _isSensorHadOn, _isSensorHadOff);
+            }
+
+            /// <summary>
+            /// Merges the Android USB controller's clicks of this frame into the logical sensor click counts, which hold
+            /// the pointer clicks, by maximum. Does nothing for other panels.
+            /// </summary>
+            /// <param name="sensorClicks">The 33 logical sensor click counts of the frame.</param>
+            public static void MergeControllerClicks(Span<int> sensorClicks)
+            {
+                if (_device is AndroidUsbTouchPanelDevice controller)
+                {
+                    controller.MergeClicks(sensorClicks);
+                }
+            }
 
             /// <summary>
             /// See also <seealso cref="IsHadOn(int)"/>

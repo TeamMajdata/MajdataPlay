@@ -564,7 +564,8 @@ final class UsbControllerHost implements DashboardInputSource, InputManager.Inpu
     /**
      * Reads and consumes one input frame for Unity.
      *
-     * @return Held-or-pulsed buttons, held-or-pulsed touch, button edges, touch edges and status flags.
+     * @return Held-or-pulsed buttons, held-or-pulsed touch, button edges, touch edges, status flags, held buttons and
+     *         held touch.
      */
     long[] poll() {
         return state.read(SystemClock.uptimeMillis());

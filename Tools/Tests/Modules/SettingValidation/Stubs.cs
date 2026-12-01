@@ -606,6 +606,9 @@ namespace MajdataPlay
         public static int SaveRequests;
         public static object LastSaveRequester;
         public static void ApplyRenderingSettings() => RenderingApplies++;
+        public static int FrameRateRequests;
+        // Mirrors the production writer: the FPS limit sets the engine target frame rate.
+        public static void SetFrameRate(int frameRate) { FrameRateRequests++; UnityEngine.Application.targetFrameRate = frameRate; }
         public static void RequestSave(object value) { SaveRequests++; LastSaveRequester = value; }
     }
     public static class Translations

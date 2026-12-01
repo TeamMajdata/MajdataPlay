@@ -22,135 +22,163 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>The native route epoch Java publishes when the external surface is detached again.</summary>
         private const long DetachEpoch = 2;
 
-        /// <summary>Checks that every physical touch bit merges its state and edge, and a held touch never repeats a tap.</summary>
+        /// <summary>Builds a Java input frame from its held and edge words.</summary>
+        /// <param name="heldButtons">The buttons held now.</param>
+        /// <param name="heldTouch">The physical touch held now.</param>
+        /// <param name="buttonEdges">The button rising edges.</param>
+        /// <param name="touchEdges">The touch rising edges.</param>
+        /// <param name="status">The status flags.</param>
+        /// <returns>A frame of <see cref="AndroidControllerFrame.FrameLength"/> values.</returns>
+        private static long[] JavaFrame(long heldButtons, long heldTouch, long buttonEdges, long touchEdges, long status = 3)
+        {
+            return new[]
+            {
+                heldButtons | buttonEdges, heldTouch | touchEdges, buttonEdges, touchEdges, status, heldButtons, heldTouch
+            };
+        }
+
+        /// <summary>Checks that every physical touch bit gives its exact held state and a single click per press.</summary>
         [Test]
-        public void Frame_TouchBits_MergeStateAndSingleEdge()
+        public void InputState_TouchBits_HeldStateAndSingleClick()
         {
             for (var i = 0; i < AndroidControllerFrame.RawTouchCount; i++)
             {
-                var touch = new bool[AndroidControllerFrame.RawTouchCount];
-                var buttons = new bool[AndroidControllerFrame.ButtonStateCount];
-                var touchClicks = new int[AndroidControllerFrame.RawTouchCount];
-                var buttonClicks = new int[AndroidControllerFrame.ButtonClickCount];
-                var other = (i + 1) % AndroidControllerFrame.RawTouchCount;
-                touch[other] = true;
-                AndroidControllerFrame.Merge(new long[] { 0, 1L << i, 0, 1L << i, 0 }, touch, buttons, touchClicks, buttonClicks);
-                Assert.That(touch[i], Is.True);
-                Assert.That(touch[other], Is.True, "merging ORs into existing states");
-                Assert.That(touchClicks[i], Is.EqualTo(1));
-                Array.Clear(touchClicks, 0, touchClicks.Length);
-                AndroidControllerFrame.Merge(new long[] { 0, 1L << i, 0, 0, 0 }, touch, buttons, touchClicks, buttonClicks);
-                Assert.That(touchClicks[i], Is.Zero, "a held physical touch does not repeat a tap");
+                var state = new AndroidControllerInputState();
+                Assert.That(state.ApplyFrame(JavaFrame(0, 1L << i, 0, 1L << i)), Is.True);
+                Assert.That(state.TouchStates[i], Is.True);
+                Assert.That(state.TouchHadOn[i], Is.True);
+                Assert.That(state.TouchClicks[i], Is.EqualTo(1));
+                Assert.That(state.TouchStates[(i + 1) % AndroidControllerFrame.RawTouchCount], Is.False);
+
+                state.ApplyFrame(JavaFrame(0, 1L << i, 0, 0));
+                Assert.That(state.TouchStates[i], Is.True, "still held");
+                Assert.That(state.TouchHadOff[i], Is.False, "no release while held");
+                Assert.That(state.TouchClicks[i], Is.Zero, "a held touch never repeats a tap");
             }
-        }
-
-        /// <summary>Checks that ring-button edges count at least once without inflating clicks already recorded.</summary>
-        [Test]
-        public void Frame_RingButtons_KeepLargerClickCount()
-        {
-            for (var i = 0; i < AndroidControllerFrame.ButtonClickCount; i++)
-            {
-                var touch = new bool[AndroidControllerFrame.RawTouchCount];
-                var buttons = new bool[AndroidControllerFrame.ButtonStateCount];
-                var touchClicks = new int[AndroidControllerFrame.RawTouchCount];
-                var buttonClicks = new int[AndroidControllerFrame.ButtonClickCount];
-                buttonClicks[i] = 2;
-                AndroidControllerFrame.Merge(new long[] { 1L << i, 0, 1L << i, 0, 0 }, touch, buttons, touchClicks, buttonClicks);
-                Assert.That(buttons[i], Is.True);
-                Assert.That(buttonClicks[i], Is.EqualTo(2));
-                Array.Clear(buttonClicks, 0, buttonClicks.Length);
-                AndroidControllerFrame.Merge(new long[] { 1L << i, 0, 0, 0, 0 }, touch, buttons, touchClicks, buttonClicks);
-                Assert.That(buttonClicks[i], Is.Zero, "a held button does not repeat a click");
-            }
-        }
-
-        /// <summary>Checks that P1 maps to the P1 button by default, or to A4 with its click when the A4 flag is set.</summary>
-        /// <param name="flags">The frame status flags.</param>
-        /// <param name="target">The expected button index.</param>
-        [TestCase(0L, 9)]
-        [TestCase(8L, 3)]
-        public void Frame_P1_MapsToSelectedButton(long flags, int target)
-        {
-            var buttons = new bool[AndroidControllerFrame.ButtonStateCount];
-            var buttonClicks = new int[AndroidControllerFrame.ButtonClickCount];
-            AndroidControllerFrame.Merge(new long[] { 256, 0, 256, 0, flags }, new bool[34], buttons, new int[34], buttonClicks);
-            Assert.That(buttons[target], Is.True);
-            Assert.That(buttons[target == 3 ? 9 : 3], Is.False);
-            Assert.That(buttonClicks[3], Is.EqualTo(target == 3 ? 1 : 0));
-        }
-
-        /// <summary>Checks that malformed frames are ignored.</summary>
-        [Test]
-        public void Frame_Malformed_IsIgnored()
-        {
-            var touch = new bool[AndroidControllerFrame.RawTouchCount];
-            AndroidControllerFrame.Merge(null, touch, new bool[12], new int[34], new int[8]);
-            AndroidControllerFrame.Merge(new long[4], touch, new bool[12], new int[34], new int[8]);
-            Assert.That(Array.IndexOf(touch, true), Is.LessThan(0));
         }
 
         /// <summary>
-        /// Checks the 34-to-33 click folding: C1 and C2 fold into C by maximum, later sensors shift down by one, and
-        /// physical index 33 lands on the last game sensor.
+        /// Checks that a press released before the frame was read is reported as observed on and off and as a click, but
+        /// never as held, so the game does not keep a released sensor or button pressed for a frame.
         /// </summary>
         [Test]
-        public void Frame_SensorClicks_FoldC1AndC2()
+        public void InputState_PressReleasedBetweenFrames_IsClickNotHeld()
         {
-            var screenClicks = new int[34];
-            screenClicks[17] = 1;
-            var controllerClicks = new int[34];
-            controllerClicks[16] = 1;
-            controllerClicks[18] = 1;
-            controllerClicks[33] = 1;
-            var target = new int[AndroidControllerFrame.LogicalSensorCount];
-            AndroidControllerFrame.AccumulateSensorClicks(screenClicks, new int[34], controllerClicks, target);
-            Assert.That(target[16], Is.EqualTo(1), "C1 and C2 together are one click on C");
-            Assert.That(target[17], Is.EqualTo(1), "physical 18 is game sensor 17");
-            Assert.That(target[32], Is.EqualTo(1), "physical 33 is the last game sensor");
+            var state = new AndroidControllerInputState();
+            state.ApplyFrame(JavaFrame(0, 0, 1L << 2, 1L << 5));
+            Assert.That(state.TouchStates[5], Is.False);
+            Assert.That(state.TouchHadOn[5], Is.True);
+            Assert.That(state.TouchHadOff[5], Is.True);
+            Assert.That(state.TouchClicks[5], Is.EqualTo(1));
+            Assert.That(state.ButtonStates[2], Is.False);
+            Assert.That(state.ButtonHadOn[2], Is.True);
+            Assert.That(state.ButtonHadOff[2], Is.True);
+            Assert.That(state.ButtonClicks[2], Is.EqualTo(1));
         }
 
-        /// <summary>Checks that clicks take max(phone + mouse, controller) per index and add to existing counts.</summary>
+        /// <summary>Checks that every ring button keeps its held state and that the P1 switch lands on button index 9.</summary>
         [Test]
-        public void Frame_Clicks_TakeMaxOfPointerAndController()
+        public void InputState_Buttons_RingAndP1()
         {
-            var target = new int[AndroidControllerFrame.ButtonClickCount];
-            target[1] = 1;
-            AndroidControllerFrame.AccumulateButtonClicks(new[] { 1, 1, 0, 0, 0, 0, 0, 0 }, new[] { 1, 0, 0, 0, 0, 0, 0, 0 },
-                new[] { 1, 1, 3, 0, 0, 0, 0, 0 }, target);
-            Assert.That(target[0], Is.EqualTo(2), "two pointer clicks and one controller edge are two clicks");
-            Assert.That(target[1], Is.EqualTo(2), "clicks add to those already recorded this frame");
-            Assert.That(target[2], Is.EqualTo(3));
+            for (var i = 0; i < AndroidControllerFrame.ButtonClickCount; i++)
+            {
+                var state = new AndroidControllerInputState();
+                state.ApplyFrame(JavaFrame(1L << i, 0, 1L << i, 0));
+                Assert.That(state.ButtonStates[i], Is.True);
+                Assert.That(state.ButtonClicks[i], Is.EqualTo(1));
+            }
+            var p1 = new AndroidControllerInputState();
+            p1.ApplyFrame(JavaFrame(1L << AndroidControllerFrame.P1Bit, 0, 1L << AndroidControllerFrame.P1Bit, 0));
+            Assert.That(p1.ButtonStates[AndroidControllerFrame.P1ButtonIndex], Is.True);
+            Assert.That(p1.ButtonStates[3], Is.False, "P1 never doubles as A4");
+            Assert.That(p1.ButtonClicks.ToArray(), Is.All.Zero, "P1 has no ring click slot");
         }
 
-        /// <summary>Checks that without controller input the sensor clicks equal the stock phone-plus-mouse sum.</summary>
+        /// <summary>Checks that a malformed frame is rejected, and that the unused 35th touch slot always stays released.</summary>
         [Test]
-        public void Frame_WithoutController_MatchesStockClicks()
+        public void InputState_MalformedFrameRejectedAndUnusedSlotReleased()
         {
-            var screenClicks = new int[34];
-            var mouseClicks = new int[34];
-            for (var i = 0; i < 34; i++)
+            var state = new AndroidControllerInputState();
+            Assert.That(state.ApplyFrame(null), Is.False);
+            Assert.That(state.ApplyFrame(new long[5]), Is.False, "the old five-value frame has no exact held state");
+            state.ApplyFrame(JavaFrame(0, -1L, 0, -1L));
+            Assert.That(state.TouchStates[AndroidControllerFrame.TransportSlotCount - 1], Is.False);
+            Assert.That(state.TouchHadOff[AndroidControllerFrame.TransportSlotCount - 1], Is.True);
+        }
+
+        /// <summary>
+        /// Checks the HID report path: a tap between two frames is one click with no held state, and sliding from C1 to
+        /// C2 while C stays held is not a second click of logical C.
+        /// </summary>
+        [Test]
+        public void InputState_Reports_TapBetweenFramesAndCenterSlide()
+        {
+            var state = new AndroidControllerInputState();
+            var touch = new bool[AndroidControllerFrame.RawTouchCount];
+            var buttons = new bool[AndroidControllerFrame.ButtonStateCount];
+            state.BeginObservations();
+            touch[4] = true;
+            state.Observe(touch, buttons);
+            touch[4] = false;
+            state.Observe(touch, buttons);
+            state.EndObservations();
+            Assert.That(state.TouchStates[4], Is.False);
+            Assert.That(state.TouchHadOn[4], Is.True);
+            Assert.That(state.TouchClicks[4], Is.EqualTo(1));
+
+            state.BeginObservations();
+            touch[AndroidControllerFrame.RawC1Index] = true;
+            state.Observe(touch, buttons);
+            touch[AndroidControllerFrame.RawC2Index] = true;
+            state.Observe(touch, buttons);
+            touch[AndroidControllerFrame.RawC1Index] = false;
+            state.Observe(touch, buttons);
+            state.EndObservations();
+            var logical = new int[AndroidControllerFrame.LogicalSensorCount];
+            AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
+            Assert.That(logical[AndroidControllerFrame.RawC1Index], Is.EqualTo(1), "C1 to C2 while C is held is one click");
+            Assert.That(state.TouchClicks[AndroidControllerFrame.RawC2Index], Is.Zero);
+
+            state.BeginObservations();
+            state.EndObservations();
+            Assert.That(state.TouchStates[AndroidControllerFrame.RawC2Index], Is.True, "no report keeps the held state");
+            Assert.That(state.TouchHadOff[AndroidControllerFrame.RawC2Index], Is.False);
+        }
+
+        /// <summary>
+        /// Checks the click arbitration: per game sensor and per button, the merged count is the larger of the pointer
+        /// count and the controller count, C folds C1 and C2, and an idle controller leaves the stock pointer counts.
+        /// </summary>
+        [Test]
+        public void Merge_Clicks_TakeMaxOfPointerAndController()
+        {
+            var controller = new int[AndroidControllerFrame.RawTouchCount];
+            controller[0] = 1;
+            controller[1] = 2;
+            controller[AndroidControllerFrame.RawC2Index] = 1;
+            controller[33] = 1;
+            var sensors = new int[AndroidControllerFrame.LogicalSensorCount];
+            sensors[0] = 1;
+            sensors[2] = 3;
+            AndroidControllerFrame.MergeSensorClicks(controller, sensors);
+            Assert.That(sensors[0], Is.EqualTo(1), "a touch seen by phone and controller counts once");
+            Assert.That(sensors[1], Is.EqualTo(2));
+            Assert.That(sensors[2], Is.EqualTo(3), "pointer-only clicks stay");
+            Assert.That(sensors[AndroidControllerFrame.RawC1Index], Is.EqualTo(1), "C2 folds into C");
+            Assert.That(sensors[32], Is.EqualTo(1), "E8 shifts down by one");
+
+            var pointerOnly = new int[AndroidControllerFrame.LogicalSensorCount];
+            for (var i = 0; i < pointerOnly.Length; i++)
             {
-                screenClicks[i] = i % 3;
-                mouseClicks[i] = i % 2;
+                pointerOnly[i] = i % 3;
             }
-            var actual = new int[33];
-            AndroidControllerFrame.AccumulateSensorClicks(screenClicks, mouseClicks, ReadOnlySpan<int>.Empty, actual);
-            var expected = new int[33];
-            for (var i = 0; i < 34; i++)
-            {
-                var clicked = screenClicks[i] + mouseClicks[i];
-                if (i == 16)
-                {
-                    clicked = Math.Max(clicked, screenClicks[17] + mouseClicks[17]);
-                    expected[16] += clicked;
-                    i++;
-                }
-                else
-                {
-                    expected[i < 16 ? i : i - 1] += clicked;
-                }
-            }
-            Assert.That(actual, Is.EqualTo(expected));
+            var expected = (int[])pointerOnly.Clone();
+            AndroidControllerFrame.MergeSensorClicks(new int[AndroidControllerFrame.RawTouchCount], pointerOnly);
+            Assert.That(pointerOnly, Is.EqualTo(expected));
+
+            var buttons = new[] { 1, 0, 2, 0, 0, 0, 0, 0 };
+            AndroidControllerFrame.MergeButtonClicks(new[] { 1, 1, 1, 0, 0, 0, 0, 0 }, buttons);
+            Assert.That(buttons, Is.EqualTo(new[] { 1, 1, 2, 0, 0, 0, 0, 0 }));
         }
 
         /// <summary>

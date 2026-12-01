@@ -38,7 +38,7 @@ namespace MajdataPlay.IO
 
             for (var i = 0; i < 34; i++)
             {
-#if UNITY_STANDALONE
+#if UNITY_STANDALONE || UNITY_ANDROID
                 var state = TouchPanel.IsOn(i) || TouchPanel.IsHadOn(i);
                 newStates[i] |= state ? SwitchStatus.On : SwitchStatus.Off;
 #endif

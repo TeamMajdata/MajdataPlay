@@ -33,7 +33,8 @@ namespace MajdataPlay.IO
         {
             get
             {
-#if UNITY_STANDALONE
+#if UNITY_STANDALONE || UNITY_ANDROID
+                // Android only publishes a touch panel while the USB controller session is active.
                 return TouchPanel.IsConnected;
 #else
                 return false;
@@ -46,11 +47,19 @@ namespace MajdataPlay.IO
             {
 #if UNITY_STANDALONE
                 return ButtonRing.IsConnected;
+#elif UNITY_ANDROID
+                // The ordinary mobile ring keeps reporting false; only the USB controller ring counts.
+                return ButtonRing.IsControllerConnected;
 #else
                 return false;
 #endif
             }
         }
+        /// <summary>
+        /// Gets whether the Android USB controller session is active. The phone UI then stays usable even while a
+        /// controller touch panel is connected, so unplugging it mid-scene never strands the player.
+        /// </summary>
+        public static bool IsAndroidUsbControllerEnabled => GameDeviceManager.AndroidUsbController is not null;
         public static ReadOnlySpan<SwitchStatus> ButtonStatusInThisFrame
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -320,7 +329,7 @@ namespace MajdataPlay.IO
 #if UNITY_STANDALONE || UNITY_ANDROID || UNITY_IOS
             ButtonRing.Init();
 #endif
-#if UNITY_STANDALONE
+#if UNITY_STANDALONE || UNITY_ANDROID
             TouchPanel.Init();
 #endif
             MajDebug.LogInfo("[InputManager]Initialization completed");
@@ -345,10 +354,14 @@ namespace MajdataPlay.IO
                 ScreenTouchMapper.OnPreUpdate();
                 GameDeviceManager.OnPreUpdate();
                 ButtonRing.OnPreUpdate();
-#if UNITY_STANDALONE
+#if UNITY_STANDALONE || UNITY_ANDROID
                 TouchPanel.OnPreUpdate();
 #endif
                 UpdatePointerInput();
+#if UNITY_ANDROID
+                // A sensor touched on the phone and on the controller in the same frame counts once.
+                TouchPanel.MergeControllerClicks(_sensorClickedCountInThisFrame);
+#endif
                 UpdateButtonState();
                 UpdateSensorState();
             }
@@ -363,7 +376,7 @@ namespace MajdataPlay.IO
                 _btnStatusInPreviousFrame[i] = _btnStatusInThisFrame[i];
                 _btnStatusInThisFrame[i] = btn.State;
 #if UNITY_ANDROID || UNITY_IOS
-                if(i < 8)
+                if(i < 8 && !ButtonRing.UsesControllerClicks)
                 {
                     var isClicked = _btnStatusInPreviousFrame[i] == SwitchStatus.Off &&
                                     (ButtonRing.IsOn(i) || ButtonRing.IsHadOn(i));
@@ -374,6 +387,10 @@ namespace MajdataPlay.IO
                 }
 #endif
             }
+#if UNITY_ANDROID
+            // The USB controller latches its own clicks; a simultaneous pointer press counts once.
+            ButtonRing.MergeControllerClicks(_btnClickedCountInThisFrame);
+#endif
             for (var i = 0; i < 33; i++)
             {
                 var sen = sensors[i];

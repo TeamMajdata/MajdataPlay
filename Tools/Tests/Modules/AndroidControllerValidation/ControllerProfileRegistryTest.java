@@ -13,6 +13,10 @@ import java.util.List;
 public final class ControllerProfileRegistryTest {
     private static int checks;
 
+    private static HidReportInfo tiny() {
+        return HidReportInfo.parse(new byte[]{0x75, 0x08, (byte) 0x95, 0x04, (byte) 0x81, 0x02});
+    }
+
     private static void check(boolean ok, String message) {
         checks++;
         if (!ok) {
@@ -187,6 +191,17 @@ public final class ControllerProfileRegistryTest {
         check(match.kind == ControllerMatch.MATCH && match.binding.profileId.equals(MaimollerProfile.ID)
                 && match.binding.role(ControllerBinding.ROLE_RAW_HID) == dao, "Maimoller matches its HID interface");
         check(MaimollerProfile.acceptsOutput(dao), "Maimoller accepts LED output reports");
+        check(MaimollerProfile.outputReportId(dao) == 1, "Maimoller LED frames use the descriptor's output report ID");
+        check(MaimollerProfile.outputReportId(hid(0, null, tiny(), in(EndpointDescriptor.TYPE_INTERRUPT))) == -1,
+                "a descriptor without a large output report accepts no LED frame");
+        byte[] unity = new byte[26];
+        unity[1] = 7; unity[25] = 9;
+        byte[] sized = MaimollerProfile.sizeOutput(unity, 1, 25);
+        check(sized.length == 26 && sized[0] == 1 && sized[1] == 7 && sized[25] == 9, "Unity LED frames take the numbered ID");
+        sized = MaimollerProfile.sizeOutput(unity, 0, 30);
+        check(sized.length == 31 && sized[0] == 0 && sized[25] == 9 && sized[30] == 0, "longer output reports are zero padded");
+        sized = MaimollerProfile.sizeOutput(unity, 0, 25);
+        check(sized.length == 26 && sized[25] == 9, "exact output reports keep the cabinet brightness");
         check(registry.match(maimoller("/dev/m", false, hid(0, null, null, in(EndpointDescriptor.TYPE_INTERRUPT)))).kind
                 == ControllerMatch.AWAITING_PERMISSION, "report descriptors need the permission");
         HidReportInfo tiny = HidReportInfo.parse(new byte[]{0x75, 0x08, (byte) 0x95, 0x04, (byte) 0x81, 0x02});

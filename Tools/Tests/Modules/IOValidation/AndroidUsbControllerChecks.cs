@@ -1,0 +1,192 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using MajdataPlay.IO;
+using MajdataPlay.IO.AndroidController;
+using UnityEngine;
+
+internal static partial class Program
+{
+    /// <summary>
+    /// Checks the Android USB controller session through the linked production sources: live installation in
+    /// <see cref="GameDeviceManager"/> beside an existing device, a single poll per frame, Maimoller reports decoded by
+    /// the shared Dao codec, Dao LED output, and exact restoration on removal.
+    /// </summary>
+    static void VerifyAndroidUsbController()
+    {
+        ResetDeviceFactory();
+        var ring = new FakeRing();
+        typeof(GameDeviceManager).GetProperty("ButtonRing")!.SetValue(null, ring);
+        var transport = new FakeAndroidUsbTransport { Profile = AndroidUsbControllerDevice.MaimollerProfileId };
+        try
+        {
+            var generation = GameDeviceManager.Generation;
+            var controller = GameDeviceManager.SetAndroidUsbController(transport)!;
+            Check(controller != null && GameDeviceManager.Generation != generation, "Android USB session installs and republishes");
+            Check(ReferenceEquals(GameDeviceManager.ButtonRing, controller!.ButtonRing)
+                && ReferenceEquals(GameDeviceManager.TouchPanel, controller.TouchPanel)
+                && ReferenceEquals(GameDeviceManager.LedDevice, controller.LedDevice), "Android USB session publishes three views");
+            Check(ReferenceEquals(GameDeviceManager.FallbackButtonRing, ring), "Android USB session keeps the previous ring as fallback");
+
+            var report = new byte[DaoProtocol.MinInputReportLength];
+            report[1] = 0x80;
+            report[6] = 0x01;
+            transport.Batches.Enqueue(Batch(report, new byte[DaoProtocol.MinInputReportLength]));
+            var colors = new Color[8];
+            colors[2] = new Color(1, 0, 0);
+            controller.LedDevice.WriteLeds(colors, 200);
+            GameDeviceManager.OnPreUpdate();
+            Check(transport.Polls == 1, "Android USB session is polled once for three views");
+            Check(controller.TouchPanel.SensorClicks[7] == 1 && !controller.TouchPanel.IsSensorCurrentlyOn(7),
+                "Maimoller tap inside one batch is one click without held state");
+            Check(controller.ButtonRing.ButtonClicks[0] == 1, "Maimoller ring press is one click");
+            var expected = new byte[DaoProtocol.MinOutputReportLength];
+            DaoProtocol.EncodeOutput(expected, 0, colors, 200, 1f);
+            Check(transport.Outputs.Count == 1 && SameBytes(transport.Outputs[0], expected), "Maimoller lights use the Dao encoder");
+
+            var sensorClicks = new int[AndroidControllerFrame.LogicalSensorCount];
+            sensorClicks[7] = 1;
+            controller.TouchPanel.MergeClicks(sensorClicks);
+            Check(sensorClicks[7] == 1, "Simultaneous phone and controller taps count once");
+
+            GameDeviceManager.SetAndroidUsbController(null);
+            Check(GameDeviceManager.AndroidUsbController == null && ReferenceEquals(GameDeviceManager.ButtonRing, ring)
+                && GameDeviceManager.TouchPanel == null && GameDeviceManager.LedDevice == null
+                && GameDeviceManager.FallbackButtonRing == null, "Android USB session removal restores the previous devices");
+            Check(transport.EnableCalls.Count == 2 && transport.EnableCalls[0] && !transport.EnableCalls[1],
+                "Android USB session starts and stops Java once");
+            GameDeviceManager.OnPreUpdate();
+            Check(transport.Polls == 1, "Removed Android USB session is not ticked");
+        }
+        finally
+        {
+            GameDeviceManager.SetAndroidUsbController(null);
+            ResetDeviceFactory();
+        }
+    }
+
+    /// <summary>Builds a Java HID report batch without flags.</summary>
+    /// <param name="reports">The reports in arrival order.</param>
+    /// <returns>The batch as the generated wrapper returns it.</returns>
+    static sbyte[] Batch(params byte[][] reports)
+    {
+        var bytes = new List<sbyte> { 0 };
+        foreach (var report in reports)
+        {
+            bytes.Add((sbyte)report.Length);
+            foreach (var value in report)
+            {
+                bytes.Add(unchecked((sbyte)value));
+            }
+        }
+        return bytes.ToArray();
+    }
+
+    /// <summary>Compares a wrapper byte array with bytes.</summary>
+    /// <param name="actual">The signed bytes.</param>
+    /// <param name="expected">The unsigned bytes.</param>
+    /// <returns>True when both hold the same values.</returns>
+    static bool SameBytes(sbyte[] actual, byte[] expected)
+    {
+        if (actual.Length != expected.Length)
+        {
+            return false;
+        }
+        for (var i = 0; i < actual.Length; i++)
+        {
+            if (unchecked((byte)actual[i]) != expected[i])
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>A ring that is never connected, standing in for the configured mobile ring.</summary>
+    sealed class FakeRing : IButtonRingDevice
+    {
+        /// <inheritdoc/>
+        public bool IsConnected
+        {
+            get
+            {
+                return false;
+            }
+        }
+        /// <inheritdoc/>
+        public void OnPreUpdate()
+        {
+        }
+        /// <inheritdoc/>
+        public void ReadButtons(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff)
+        {
+        }
+        /// <inheritdoc/>
+        public bool IsButtonCurrentlyOn(int index)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Replays scripted HID batches and records the calls of the device.</summary>
+    sealed class FakeAndroidUsbTransport : IAndroidUsbControllerTransport
+    {
+        /// <summary>Gets or sets the bound profile.</summary>
+        public string Profile { get; set; } = string.Empty;
+        /// <summary>Gets the batches returned by the next report reads.</summary>
+        public Queue<sbyte[]> Batches { get; } = new();
+        /// <summary>Gets the delivered output reports.</summary>
+        public List<sbyte[]> Outputs { get; } = new();
+        /// <summary>Gets the session switch calls.</summary>
+        public List<bool> EnableCalls { get; } = new();
+        /// <summary>Gets the number of input reads.</summary>
+        public int Polls { get; private set; }
+
+        /// <inheritdoc/>
+        public void SetEnabled(bool enabled)
+        {
+            EnableCalls.Add(enabled);
+        }
+        /// <inheritdoc/>
+        public long[]? PollInput()
+        {
+            Polls++;
+            return new long[AndroidControllerFrame.FrameLength];
+        }
+        /// <inheritdoc/>
+        public sbyte[]? PollHidReports()
+        {
+            Polls++;
+            return Batches.Count > 0 ? Batches.Dequeue() : Array.Empty<sbyte>();
+        }
+        /// <inheritdoc/>
+        public bool SubmitHidOutput(sbyte[] report)
+        {
+            Outputs.Add((sbyte[])report.Clone());
+            return true;
+        }
+        /// <inheritdoc/>
+        public void SubmitLights(int[] rgb)
+        {
+        }
+        /// <inheritdoc/>
+        public int ControllerStatus()
+        {
+            return AndroidUsbControllerDevice.StatusConnected;
+        }
+        /// <inheritdoc/>
+        public string ControllerProfile()
+        {
+            return Profile;
+        }
+        /// <inheritdoc/>
+        public bool LightsConnected()
+        {
+            return Outputs.Count > 0;
+        }
+        /// <inheritdoc/>
+        public void SetTextInputFocused(bool focused)
+        {
+        }
+    }
+}

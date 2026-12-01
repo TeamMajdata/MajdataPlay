@@ -32,6 +32,7 @@ internal static partial class Program
         VerifySharedDeviceFactory();
         VerifyPointerDevices();
         VerifySupplementalDeviceFactory();
+        VerifyAndroidUsbController();
         VerifyAudioSampleRingBuffer();
         Console.WriteLine($"IO_VALIDATION_PASSED ({_assertions} assertions)");
     }

@@ -10,7 +10,19 @@ namespace MajdataPlay.IO
         static class ButtonRing
         {
             static IButtonRingDevice? _device;
+            /// <summary>The ring used while <see cref="_device"/> is disconnected, or null without a fallback.</summary>
+            static IButtonRingDevice? _fallback;
+            /// <summary>The ring read in the current frame: <see cref="_device"/> or <see cref="_fallback"/>.</summary>
+            static IButtonRingDevice? _source;
+            /// <summary>The <see cref="GameDeviceManager.Generation"/> that the rings were read from.</summary>
+            static int _generation;
+            /// <summary>Whether the newly selected ring must report every button released before it counts.</summary>
+            static bool _awaitNeutral;
             public static bool IsConnected => _device?.IsConnected ?? false;
+            /// <summary>Gets whether the Android USB controller ring is the connected source of this frame.</summary>
+            public static bool IsControllerConnected => _source is AndroidUsbButtonRingDevice controller && controller.IsConnected;
+            /// <summary>Gets whether this frame's clicks come from the Android USB controller instead of state changes.</summary>
+            public static bool UsesControllerClicks => _source is AndroidUsbButtonRingDevice;
             static readonly bool[] _buttonStates = new bool[12];
             static readonly bool[] _isBtnHadOn = new bool[12];
             static readonly bool[] _isBtnHadOff = new bool[12];
@@ -21,20 +33,97 @@ namespace MajdataPlay.IO
             public static void Init()
             {
                 GameDeviceManager.Init();
-                _device = GameDeviceManager.ButtonRing;
+                Bind();
             }
 
             /// <summary>Reads the frame snapshot and suppresses keyboard game keys consumed by text input.</summary>
             public static void OnPreUpdate()
             {
-                _device?.ReadButtons(_buttonStates, _isBtnHadOn, _isBtnHadOff);
+                if (_generation != GameDeviceManager.Generation)
+                {
+                    // A ring was installed or removed at runtime; forget the old ring's frame.
+                    Bind();
+                    ReleaseFrame();
+                }
+                var source = SelectSource();
+                if (!ReferenceEquals(source, _source))
+                {
+                    // One active ring: a handover waits until the new ring reports every button released.
+                    _awaitNeutral = _source is not null && source is not null;
+                    _source = source;
+                    ReleaseFrame();
+                }
+                _source?.ReadButtons(_buttonStates, _isBtnHadOn, _isBtnHadOff);
+                if (_awaitNeutral)
+                {
+                    ApplyNeutralGate();
+                }
 #if UNITY_STANDALONE
-                FilterTextInputKeys(_device is KeyboardButtonRingDevice);
+                FilterTextInputKeys(_source is KeyboardButtonRingDevice);
 #elif UNITY_ANDROID
-                FilterTextInputKeys(_device is AndroidKeyboardButtonRingDevice);
+                FilterTextInputKeys(_source is AndroidKeyboardButtonRingDevice);
 #elif UNITY_IOS
-                FilterTextInputKeys(_device is IOSKeyboardButtonRingDevice);
+                FilterTextInputKeys(_source is IOSKeyboardButtonRingDevice);
 #endif
+            }
+
+            /// <summary>
+            /// Merges the Android USB controller's clicks of this frame into the button click counts, which hold the
+            /// pointer clicks, by maximum. Does nothing while another ring is the source or a handover is gated.
+            /// </summary>
+            /// <param name="buttonClicks">The eight button click counts of the frame.</param>
+            public static void MergeControllerClicks(Span<int> buttonClicks)
+            {
+                if (_awaitNeutral || _source is not AndroidUsbButtonRingDevice controller)
+                {
+                    return;
+                }
+                controller.MergeClicks(buttonClicks);
+            }
+
+            /// <summary>Reads the published ring and its fallback.</summary>
+            static void Bind()
+            {
+                _generation = GameDeviceManager.Generation;
+                _device = GameDeviceManager.ButtonRing;
+                _fallback = GameDeviceManager.FallbackButtonRing;
+                _source = SelectSource();
+            }
+
+            /// <summary>Selects the ring of this frame: the published ring unless it is disconnected and a fallback exists.</summary>
+            /// <returns>The ring to read, or null without one.</returns>
+            static IButtonRingDevice? SelectSource()
+            {
+                if (_fallback is null || (_device is not null && _device.IsConnected))
+                {
+                    return _device;
+                }
+                return _fallback;
+            }
+
+            /// <summary>Releases every button of the frame snapshot.</summary>
+            static void ReleaseFrame()
+            {
+                Array.Clear(_buttonStates, 0, _buttonStates.Length);
+                Array.Clear(_isBtnHadOn, 0, _isBtnHadOn.Length);
+                for (var i = 0; i < _isBtnHadOff.Length; i++)
+                {
+                    _isBtnHadOff[i] = true;
+                }
+            }
+
+            /// <summary>Keeps the frame released until the newly selected ring reports every button released once.</summary>
+            static void ApplyNeutralGate()
+            {
+                for (var i = 0; i < _buttonStates.Length; i++)
+                {
+                    if (_buttonStates[i] || _isBtnHadOn[i])
+                    {
+                        ReleaseFrame();
+                        return;
+                    }
+                }
+                _awaitNeutral = false;
             }
             /// <summary>Keeps keyboard game keys inactive until release after a text field consumes them.</summary>
             /// <param name="isKeyboard">Whether the current device supplies keyboard input.</param>
@@ -147,7 +236,7 @@ namespace MajdataPlay.IO
                 if (!index.InRange(0, 11))
                     return false;
 
-                return _device?.IsButtonCurrentlyOn(index) ?? false;
+                return _source?.IsButtonCurrentlyOn(index) ?? false;
             }
             /// <summary>
             /// Retrieves the real‑time state of the button at the given index

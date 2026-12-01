@@ -72,9 +72,19 @@ namespace MajdataPlay.IO
         }
 
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void OnLateUpdate()
         {
+#if UNITY_ANDROID
+            // Android lights only run with the USB controller session; skip timing, colors and output entirely.
+            if (!IsEnabled)
+            {
+                return;
+            }
+#endif
             var ledDevices = _ledRingDevices;
             var ledColors = _ledColors;
             var currentTime = MajTimeline.UnscaledTime;
@@ -93,8 +103,34 @@ namespace MajdataPlay.IO
             OutputManager.SetCabinetLightBrightness(_cabinetLight.Color.grayscale);
             DummyLedRenderer.SetLedRingColorData(ledColors);
         }
+#if UNITY_ANDROID
+        /// <summary>
+        /// Enables the cabinet lighting while an Android USB controller session is active. Disabling turns every light
+        /// black, so a later session starts dark until the game sets its lights.
+        /// </summary>
+        /// <param name="enabled">Whether a controller session is active.</param>
+        internal static void SetAndroidUsbControllerEnabled(bool enabled)
+        {
+            IsEnabled = enabled;
+            if (enabled)
+            {
+                _lastUpdateTime = MajTimeline.UnscaledTime;
+                return;
+            }
+            for (var i = 0; i < 8; i++)
+            {
+                _ledCommFuncs[i].SetColor(Color.black);
+                _ledRingDevices[i].UpdateFunction = _ledCommFuncs[i];
+            }
+            _ledCommFuncs[8].SetColor(Color.black);
+            _cabinetLight.UpdateFunction = _ledCommFuncs[8];
+        }
+#endif
         #region Cabinet light
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void SetCabinetLight(byte brightness)
         {
@@ -102,6 +138,9 @@ namespace MajdataPlay.IO
         }
 
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void SetCabinetLight(float brightness)
         {
@@ -114,6 +153,9 @@ namespace MajdataPlay.IO
             _cabinetLight.UpdateFunction = func;
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         public static void SetCabinetLightSineFunc(float brightness, long T_Ms, float phi = 0.5f)
         {
             if (!IsEnabled)
@@ -123,6 +165,9 @@ namespace MajdataPlay.IO
             SetCabinetLightSineFunc(brightness, TimeSpan.FromMilliseconds(T_Ms), phi);
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         public static void SetCabinetLightSineFunc(float brightness, TimeSpan T, float phi = 0.5f)
         {
             if (!IsEnabled)
@@ -136,6 +181,9 @@ namespace MajdataPlay.IO
         #endregion
         #region Led ring
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void SetAllLight(Color lightColor)
         {
@@ -151,6 +199,9 @@ namespace MajdataPlay.IO
             }
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void SetAllLightLinearTo(Color from, Color to, long durationMs)
         {
@@ -161,6 +212,9 @@ namespace MajdataPlay.IO
             SetAllLightLinearTo(from, to, TimeSpan.FromMilliseconds(durationMs));
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void SetAllLightLinearTo(Color from, Color to, TimeSpan duration)
         {
@@ -176,6 +230,9 @@ namespace MajdataPlay.IO
             }
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void SetAllLightSineFunc(Color color, long T_Ms, float phi = 0.5f)
         {
@@ -186,6 +243,9 @@ namespace MajdataPlay.IO
             SetAllLightSineFunc(color, TimeSpan.FromMilliseconds(T_Ms), phi);
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void SetAllLightSineFunc(Color color, TimeSpan T, float phi = 0.5f)
         {
@@ -201,6 +261,9 @@ namespace MajdataPlay.IO
             }
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void SetAllLightUpdateFunc(ReadOnlySpan<ILedUpdateFunction> funcs)
         {
@@ -218,6 +281,9 @@ namespace MajdataPlay.IO
             }
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         public static void SetButtonLight(Color lightColor, int button)
         {
             if (!IsEnabled)
@@ -229,6 +295,9 @@ namespace MajdataPlay.IO
             _ledRingDevices[button].UpdateFunction = func;
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         public static void SetButtonLightWithTimeout(Color lightColor, int button, long durationMs = 500)
         {
             if (!IsEnabled)
@@ -240,6 +309,9 @@ namespace MajdataPlay.IO
             _ledRingDevices[button].UpdateFunction = func;
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         public static void SetButtonLightWithTimeout(Color lightColor, int button, TimeSpan duration)
         {
             if (!IsEnabled)
@@ -251,6 +323,9 @@ namespace MajdataPlay.IO
             _ledRingDevices[button].UpdateFunction = func;
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         public static void LinearTo(int button, Color from, Color to, long durationMs)
         {
             if (!IsEnabled)
@@ -260,6 +335,9 @@ namespace MajdataPlay.IO
             LinearTo(button, from, to, TimeSpan.FromMilliseconds(durationMs));
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         public static void LinearTo(int button, Color from, Color to, TimeSpan duration)
         {
             if (!IsEnabled)
@@ -271,6 +349,9 @@ namespace MajdataPlay.IO
             _ledRingDevices[button].UpdateFunction = func;
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         public static void SetSineFunc(int button, Color color, long T_Ms, float phi = 0.5f)
         {
             if (!IsEnabled)
@@ -280,6 +361,9 @@ namespace MajdataPlay.IO
             SetSineFunc(button, color, TimeSpan.FromMilliseconds(T_Ms), phi);
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         public static void SetSineFunc(int button, Color color, TimeSpan T, float phi = 0.5f)
         {
             if (!IsEnabled)
@@ -291,6 +375,9 @@ namespace MajdataPlay.IO
             _ledRingDevices[button].UpdateFunction = func;
         }
         [Conditional("UNITY_STANDALONE")]
+#if UNITY_ANDROID && !UNITY_EDITOR
+        [Conditional("UNITY_ANDROID")]
+#endif
         public static void SetUpdateFunc(int button, ILedUpdateFunction func)
         {
             if (!IsEnabled)

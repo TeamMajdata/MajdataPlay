@@ -13,7 +13,7 @@ namespace MajdataPlay.IO
         
         public static void Init()
         {
-#if UNITY_STANDALONE
+#if UNITY_STANDALONE || UNITY_ANDROID
             lock (_ledStateLock)
             {
                 LedDevice.Init();
@@ -25,7 +25,7 @@ namespace MajdataPlay.IO
             lock (_ledStateLock)
             {
                 colors.CopyTo(_ledRingColors);
-#if UNITY_STANDALONE
+#if UNITY_STANDALONE || UNITY_ANDROID
                 LedDevice.WriteLeds(_ledRingColors, _cabinetLightBrightness);
 #endif
             }
@@ -35,7 +35,7 @@ namespace MajdataPlay.IO
             lock (_ledStateLock)
             {
                 _cabinetLightBrightness = (byte)Mathf.RoundToInt(Mathf.Clamp01(brightness) * 255f);
-#if UNITY_STANDALONE
+#if UNITY_STANDALONE || UNITY_ANDROID
                 LedDevice.WriteLeds(_ledRingColors, _cabinetLightBrightness);
 #endif
             }

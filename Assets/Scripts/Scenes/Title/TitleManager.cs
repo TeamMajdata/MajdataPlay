@@ -76,7 +76,8 @@ namespace MajdataPlay.Scenes.Title
             PlayTitleEntranceAnimation();
             InitAsync().Forget();
             CabinetLed.SetAllLight(Color.white);
-            if (InputManager.IsTouchPanelConnected)
+            // Keep the phone UI usable while the Android USB controller mode may be unplugged mid-scene.
+            if (InputManager.IsTouchPanelConnected && !InputManager.IsAndroidUsbControllerEnabled)
             {
                 Destroy(GameObject.Find("EventSystem"));
             }
