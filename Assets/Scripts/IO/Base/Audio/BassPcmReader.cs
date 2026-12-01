@@ -43,8 +43,9 @@ namespace MajdataPlay.IO
         /// <summary>Creates a reader over a pinned encoded track.</summary>
         /// <param name="address">The address of the pinned encoded bytes.</param>
         /// <param name="length">The length of the encoded bytes.</param>
+        /// <param name="frameCountHint">The known frame count, used when BASS cannot report the decoded length.</param>
         /// <returns>The reader, or null when the track cannot be decoded to 16-bit PCM.</returns>
-        internal static BassPcmReader? TryCreate(IntPtr address, long length)
+        internal static BassPcmReader? TryCreate(IntPtr address, long length, long frameCountHint = 0)
         {
             if (address == IntPtr.Zero || length <= 0)
             {
@@ -70,17 +71,29 @@ namespace MajdataPlay.IO
                     return null;
                 }
 
-                var lengthBytes = Bass.ChannelGetLength(decode, PositionFlags.Decode | PositionFlags.Bytes);
+                var lengthBytes = Bass.ChannelGetLength(decode);
                 if (lengthBytes <= 0)
                 {
+                    lengthBytes = Bass.ChannelGetLength(decode, PositionFlags.Bytes);
+                }
+                var frameBytes = info.Channels * sizeof(short);
+                if (lengthBytes <= 0 && frameCountHint > 0)
+                {
+                    // BASS cannot report the decoded length of some memory streams; the music length is known instead.
+                    MajDebug.LogInfo(nameof(BassPcmReader), "[PreRoll] Using the known music length for the decoded track");
+                    lengthBytes = frameCountHint * frameBytes;
+                }
+                if (lengthBytes <= 0)
+                {
+                    MajDebug.LogWarning(nameof(BassPcmReader), $"[PreRoll] Cannot measure the decoded music: {Bass.LastError}");
                     Bass.StreamFree(decode);
                     return null;
                 }
 
-                var frameBytes = info.Channels * sizeof(short);
                 var frameCount = lengthBytes / frameBytes;
                 if (frameCount <= 0)
                 {
+                    MajDebug.LogWarning(nameof(BassPcmReader), "[PreRoll] The decoded music has no frames");
                     Bass.StreamFree(decode);
                     return null;
                 }

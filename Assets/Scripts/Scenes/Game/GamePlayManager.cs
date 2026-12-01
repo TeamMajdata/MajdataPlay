@@ -194,7 +194,6 @@ namespace MajdataPlay.Scenes.Game
         private AudioSampleWrap? _audioSample = null;
         private bool _hasPreRollMusic;
         private float _preRollSeconds;
-        private float _preRollSkippedSeconds;
 
         private BGManager _bgManager;
         private NoteLoader _noteLoader;
@@ -216,8 +215,8 @@ namespace MajdataPlay.Scenes.Game
         /// <summary>Holds the minimum interval between diagnostic text refreshes.</summary>
         private const float DIAGNOSTIC_TEXT_INTERVAL_SEC = 0.25f;
 
-        /// <summary>Holds how long the pre-roll may wait for the clock to settle before the music starts.</summary>
-        private const float PRE_ROLL_CONVERGENCE_BUDGET_SEC = 5f;
+        /// <summary>Holds the extra silence added before the user's lead-in so the clock can settle before the chart starts.</summary>
+        private const float PRE_ROLL_MARGIN_SEC = 0.5f;
 
         private readonly AudioLockedGameClock _gameClock = new();
         private MusicTimeMap _musicTimeMap = new();
@@ -809,7 +808,8 @@ namespace MajdataPlay.Scenes.Game
             {
                 countnum = 4;
             }
-            _generateAnswerSFXTask = _noteAudioManager.GenerateAnswerSFX(_chart, _audioSample, PlaybackSpeed, 1f, IsPracticeMode, countnum);
+            var generateAnswerSchedule = _noteAudioManager.GenerateAnswerSchedule(_chart, _audioSample, PlaybackSpeed, 1f, IsPracticeMode, countnum);
+            _generateAnswerSFXTask = generateAnswerSchedule;
         }
 
         /// <summary>
@@ -943,16 +943,17 @@ namespace MajdataPlay.Scenes.Game
             // Bake the lead-in into the music stream so it starts before chart zero and the clock can lock to it from the
             // first frame. Practice mode seeks into the track and keeps the frame-driven start.
             var preRollSample = !IsPracticeMode && MathF.Abs(PlaybackSpeed - 1f) < 1e-3f
-                ? AudioManager.TryCreatePreRollMusic(_audioSample!, extraTime + PRE_ROLL_CONVERGENCE_BUDGET_SEC)
+                ? AudioManager.TryCreatePreRollMusic(_audioSample!, extraTime + PRE_ROLL_MARGIN_SEC)
                 : null;
             _hasPreRollMusic = preRollSample is not null;
-            _preRollSkippedSeconds = 0f;
             if (_hasPreRollMusic)
             {
                 _audioSample = preRollSample;
                 _preRollSeconds = (float)((PreRollAudioSample)preRollSample!).PreRollSeconds;
                 _audioSample!.SetVolume(_trackVolume);
             }
+            // The answer track needs the same pre-roll, so it is built only after the length is known.
+            _generateAnswerSFXTask = _noteAudioManager.BuildAnswerTrack(_hasPreRollMusic ? _preRollSeconds : 0f);
 
             await _noteManager.InitAsync();
             while (!_generateAnswerSFXTask.IsCompleted)
@@ -1019,7 +1020,7 @@ namespace MajdataPlay.Scenes.Game
                 : (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
             _gameClock.Clear();
             _musicTimeMap.Clear();
-            _thisFrameSec = _hasPreRollMusic ? -_preRollSeconds : -extraTime;
+            _thisFrameSec = -extraTime;
             _thisFixedUpdateSec = _thisFrameSec;
 
             State = GamePlayStatus.Running;
@@ -1027,9 +1028,12 @@ namespace MajdataPlay.Scenes.Game
             var startSec = _audioTrackStartAt * PlaybackSpeed;
             if (_hasPreRollMusic)
             {
-                // The virtual stream starts now with its silent pre-roll and reaches the chart start when the wait ends.
+                // Both streams start together at the beginning of the same pre-roll, so the answer track stays
+                // sample-aligned with the music and the clock locks while the lead-in plays.
                 _audioSample.CurrentSec = -_preRollSeconds;
                 _audioSample.Play();
+                _noteAudioManager.SeekAnswerTrack(-_preRollSeconds, 1f);
+                _noteAudioManager.PlayAnswerTrack();
             }
             if (!IsPracticeMode)
             {
@@ -1038,22 +1042,9 @@ namespace MajdataPlay.Scenes.Game
                 var bgFadeStartTiming = MathF.Min(firstClockTiming, -BG_FADE_IN_LENGTH_SEC);
                 if (_hasPreRollMusic)
                 {
-                    // The stream runs from its silent pre-roll and the clock locks on it. Once the clock has settled, the
-                    // unused silence is skipped so the music still starts after the normal lead-in.
-                    var skippedConvergenceWait = false;
+                    // Both streams already run from the same pre-roll and the clock settles during it.
                     while (_thisFrameSec < 0f)
                     {
-                        if (!skippedConvergenceWait && _gameClock.IsConverged && _thisFrameSec < -extraTime)
-                        {
-                            var targetSec = -extraTime;
-                            var deltaSec = targetSec - _thisFrameSec;
-                            _audioSample.CurrentSec = targetSec;
-                            _gameClock.Rebase(deltaSec);
-                            _audioStartTime -= deltaSec;
-                            _preRollSkippedSeconds = deltaSec;
-                            skippedConvergenceWait = true;
-                        }
-
                         if (_thisFrameSec > bgFadeStartTiming)
                         {
                             var fadeProgress = ((_thisFrameSec - bgFadeStartTiming) / BG_FADE_IN_LENGTH_SEC).Clamp(0f, 1f);
@@ -1083,7 +1074,7 @@ namespace MajdataPlay.Scenes.Game
             {
                 MajDebug.LogDebug($"Waiting for the video to be ready to play\nVideo seek: {_videoOffsetSec}s\nVideo wait time: {_videoWaitTimeSec}s");
                 var videoStartTime = startSec + (_videoWaitTimeSec * PlaybackSpeed);
-                var videoWaitTimeSec = MathF.Max(0f, _videoWaitTimeSec - _preRollSkippedSeconds);
+                var videoWaitTimeSec = _videoWaitTimeSec;
                 while (_timer.ElapsedSecondsAsFloat < videoWaitTimeSec)
                 {
                     token.ThrowIfCancellationRequested();
@@ -1101,9 +1092,10 @@ namespace MajdataPlay.Scenes.Game
                 _audioSample.Volume = 0;
                 _audioSample.CurrentSec = startSec;
                 _audioSample.Play();
+                _noteAudioManager.SeekAnswerTrack(startSec, PlaybackSpeed);
+                _noteAudioManager.PlayAnswerTrack();
             }
-            _noteAudioManager.SeekAnswerTrack(startSec, PlaybackSpeed);
-            _noteAudioManager.PlayAnswerTrack();
+            // The pre-roll path started the answer track together with the music at the beginning of the lead-in.
 
             _audioStartTime = _timer.ElapsedSecondsAsFloat - _audioTrackStartAt;
             if (!_hasPreRollMusic)
@@ -1455,12 +1447,24 @@ namespace MajdataPlay.Scenes.Game
                             {
                                 if (!_gameClock.IsInitialized)
                                 {
-                                    // Keep the wall-clock value so the clock never steps backwards. The first
-                                    // audible position can be behind it by the output latency; a short temporary
-                                    // rate removes that phase error continuously.
-                                    _gameClock.Reset(elapsedSeconds, fallbackTime, heardOutputSeconds, 2.0);
+                                    if (_hasPreRollMusic && Math.Abs(heardOutputSeconds - fallbackTime) < 0.5f)
+                                    {
+                                        // Nothing is playing yet, so the silent pre-roll can absorb the initial offset by
+                                        // running the rate a little faster instead of stepping the time.
+                                        _gameClock.Reset(elapsedSeconds, fallbackTime, heardOutputSeconds, 0);
+                                    }
+                                    else
+                                    {
+                                        // Keep the wall-clock value so the clock never steps backwards. The first
+                                        // audible position can be behind it by the output latency; a short temporary
+                                        // rate removes that phase error continuously.
+                                        _gameClock.Reset(elapsedSeconds, fallbackTime, heardOutputSeconds, 2.0);
+                                    }
                                 }
 
+                                // While the chart has not started, a stronger rate change removes any offset quickly; the
+                                // pre-roll is silent, so the faster rate is inaudible and the chart starts settled.
+                                _gameClock.SetPreRollAcquisition(_hasPreRollMusic && _thisFrameSec < 0f);
                                 _thisFrameSec = (float)_gameClock.Tick(elapsedSeconds, heardOutputSeconds, true);
                             }
                             else if (_gameClock.IsInitialized)

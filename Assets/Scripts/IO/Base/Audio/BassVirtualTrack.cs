@@ -14,9 +14,11 @@ namespace MajdataPlay.IO
         /// <param name="useMixer">Whether the sample must be mixed into the global mixer instead of playing on the device.</param>
         /// <param name="globalMixer">The global mixer; ignored when <paramref name="useMixer"/> is false.</param>
         /// <param name="tempo">Whether the sample needs the tempo stream the music sample uses.</param>
+        /// <param name="preRollFrames">The number of silent frames to prepend to the source.</param>
         /// <returns>The sample, or null when BASS cannot create the track.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
-        internal static AudioSampleWrap? TryCreate(IWavPcmSource source, bool useMixer, int globalMixer, bool tempo)
+        internal static AudioSampleWrap? TryCreate(IWavPcmSource source, bool useMixer, int globalMixer, bool tempo,
+            long preRollFrames = 0)
         {
             if (source is null)
             {
@@ -26,7 +28,7 @@ namespace MajdataPlay.IO
             AnswerTrackWav wav;
             try
             {
-                wav = new AnswerTrackWav(source);
+                wav = new AnswerTrackWav(source, preRollFrames);
             }
             catch (Exception e)
             {

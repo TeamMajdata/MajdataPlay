@@ -479,10 +479,15 @@ namespace MajdataPlay.IO
             }
             if (!TryGetEncodedData(sample, out var address, out var length))
             {
+                MajDebug.LogWarning($"[PreRoll] The track is not held in memory: {sample.GetType().Name}");
                 return null;
             }
 
-            var reader = BassPcmReader.TryCreate(address, length);
+            var format = sample.SourceFormat;
+            var frameCountHint = format.IsValid && format.SampleRate > 0
+                ? (long)Math.Round(sample.Length.TotalSeconds * format.SampleRate)
+                : 0;
+            var reader = BassPcmReader.TryCreate(address, length, frameCountHint);
             if (reader is null)
             {
                 return null;
@@ -695,7 +700,8 @@ namespace MajdataPlay.IO
                                                                      AudioTrackFormat format,
                                                                      double durationSec,
                                                                      float volume,
-                                                                     bool speedChange)
+                                                                     bool speedChange,
+                                                                     double preRollSeconds = 0)
         {
             if (events.Length == 0 || !format.IsValid || durationSec <= 0)
             {
@@ -729,7 +735,8 @@ namespace MajdataPlay.IO
                     new AnswerSoundPcm(minePcm, format.SampleRate, format.Channels),
                     events.Span.ToArray());
 
-                var track = CreateAnswerTrack(content, speedChange);
+                var preRollFrames = (long)Math.Round(Math.Max(0, preRollSeconds) * format.SampleRate);
+                var track = CreateAnswerTrack(content, speedChange, preRollFrames);
                 if (track is null)
                 {
                     MajDebug.LogWarning("[AnswerTrack] The active backend cannot play the answer track");
@@ -737,6 +744,11 @@ namespace MajdataPlay.IO
                 }
 
                 track.SetVolume(volume);
+                if (preRollFrames > 0)
+                {
+                    // Report the music time domain so callers can seek the track by music seconds.
+                    return new PreRollAudioSample(track, track, preRollSeconds, null, TimeSpan.FromSeconds(durationSec));
+                }
                 return track;
             }
             catch (Exception e)
@@ -746,15 +758,15 @@ namespace MajdataPlay.IO
             }
         }
 
-        AudioSampleWrap? CreateAnswerTrack(AnswerTrackContent content, bool speedChange)
+        AudioSampleWrap? CreateAnswerTrack(AnswerTrackContent content, bool speedChange, long preRollFrames)
         {
             switch (MajEnv.SystemSettings.Audio.Backend)
             {
                 case SoundBackendOption.Asio:
                 case SoundBackendOption.Wasapi:
-                    return BassAnswerTrack.TryCreate(content, useMixer: true, GetBassGlobalMixer(), speedChange);
+                    return BassAnswerTrack.TryCreate(content, useMixer: true, GetBassGlobalMixer(), speedChange, preRollFrames);
                 case SoundBackendOption.BassSimple:
-                    return BassAnswerTrack.TryCreate(content, useMixer: false, 0, speedChange);
+                    return BassAnswerTrack.TryCreate(content, useMixer: false, 0, speedChange, preRollFrames);
                 default:
                     return null;
             }

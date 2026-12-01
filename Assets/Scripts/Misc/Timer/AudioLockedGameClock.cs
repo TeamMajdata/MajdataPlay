@@ -34,6 +34,14 @@ namespace MajdataPlay.Timer
         private const double LockThresholdSeconds = 0.003;
         /// <summary>Sets the phase error the clock must stay below before the chart may start.</summary>
         private const double StartConvergenceSeconds = 0.003;
+        /// <summary>Sets the proportional gain used while the silent pre-roll is settling.</summary>
+        private const double PreRollGain = 2.0;
+        /// <summary>Limits the phase correction while the silent pre-roll is settling.</summary>
+        private const double PreRollTrimLimit = 0.1;
+        /// <summary>Limits how far the rate may deviate while the silent pre-roll is settling.</summary>
+        private const double PreRollMaxDeviation = 0.1;
+        /// <summary>Sets how fast the rate may change while the silent pre-roll is settling.</summary>
+        private const double PreRollSlewPerSecond = 0.5;
 
         readonly double[] _sampleWall = new double[MaxSamples];
         readonly double[] _sampleHeard = new double[MaxSamples];
@@ -52,6 +60,19 @@ namespace MajdataPlay.Timer
         double _catchUpRemaining;
         bool _catchingUp;
         bool _initialized;
+        bool _preRollAcquisition;
+
+        /// <summary>Enables the fast phase correction used while the silent pre-roll is settling.</summary>
+        /// <param name="enabled">Whether the clock may use the larger gain and rate limits.</param>
+        internal void SetPreRollAcquisition(bool enabled)
+        {
+            if (_preRollAcquisition && !enabled)
+            {
+                // Leaving the fast mode: keep the rate inside the normal band so the chart does not start far fast.
+                _rate = Clamp(_rate, 1 - MaxRateDeviation, 1 + MaxRateDeviation);
+            }
+            _preRollAcquisition = enabled;
+        }
 
         /// <summary>Gets a value indicating whether <see cref="Reset"/> has supplied a starting position.</summary>
         internal bool IsInitialized => _initialized;
@@ -220,12 +241,17 @@ namespace MajdataPlay.Timer
                 }
             }
 
-            var trimLimit = Math.Abs(_filteredError) > LockThresholdSeconds ? AcquireTrimLimit : LockedTrimLimit;
+            var trimLimit = _preRollAcquisition
+                ? PreRollTrimLimit
+                : Math.Abs(_filteredError) > LockThresholdSeconds ? AcquireTrimLimit : LockedTrimLimit;
+            var gain = _preRollAcquisition ? PreRollGain : 0.25;
             _integral += _filteredError * deltaTime * 0.05;
             _integral = Clamp(_integral, -trimLimit, trimLimit);
-            var trim = Clamp(0.25 * _filteredError + _integral, -trimLimit, trimLimit);
-            var target = Clamp(slope + trim, 1 - MaxRateDeviation, 1 + MaxRateDeviation);
-            _rate = MoveTowards(_rate, target, RateSlewPerSecond * deltaTime);
+            var trim = Clamp(gain * _filteredError + _integral, -trimLimit, trimLimit);
+            var maxDeviation = _preRollAcquisition ? PreRollMaxDeviation : MaxRateDeviation;
+            var slew = _preRollAcquisition ? PreRollSlewPerSecond : RateSlewPerSecond;
+            var target = Clamp(slope + trim, 1 - maxDeviation, 1 + maxDeviation);
+            _rate = MoveTowards(_rate, target, slew * deltaTime);
 
             return _gameTime;
         }

@@ -172,5 +172,31 @@ namespace MajdataPlay.Tests.Game.Misc.Timer
             Assert.That(clock.GameTime, Is.EqualTo(before + 2.0 + (1.0 / 60.0)).Within(1e-6));
             Assert.That(Math.Abs(clock.PhaseError - phase), Is.LessThan(2e-3));
         }
+
+        /// <summary>Checks that a backwards seek rebase also keeps the phase, so a rewind is not taken for a seek.</summary>
+        [Test]
+        public void Rebase_BackwardsKeepsThePhaseAndTheRate()
+        {
+            var clock = new AudioLockedGameClock();
+            clock.Reset(0, 0, 0);
+            for (var frame = 1; frame <= 120; frame++)
+            {
+                var wall = frame / 60.0;
+                clock.Tick(wall, wall, true);
+            }
+            var before = clock.GameTime;
+            var phase = clock.PhaseError;
+
+            clock.Rebase(-3.0);
+
+            Assert.That(clock.GameTime, Is.EqualTo(before - 3.0).Within(1e-9));
+            Assert.That(clock.IsConverged, Is.True);
+
+            var next = 121 / 60.0;
+            clock.Tick(next, next - 3.0, true);
+
+            Assert.That(clock.GameTime, Is.EqualTo(before - 3.0 + (1.0 / 60.0)).Within(1e-6));
+            Assert.That(Math.Abs(clock.PhaseError - phase), Is.LessThan(2e-3));
+        }
     }
 }

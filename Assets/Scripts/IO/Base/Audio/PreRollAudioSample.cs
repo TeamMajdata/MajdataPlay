@@ -27,10 +27,11 @@ namespace MajdataPlay.IO
         /// <param name="playback">The sample that plays the virtual WAV; its positions include the pre-roll.</param>
         /// <param name="preRollSeconds">The length of the prepended silence in seconds.</param>
         /// <param name="pcmLifetime">An optional object that owns the PCM reader and must outlive the played stream.</param>
+        /// <param name="lengthOverride">The length to report instead of the source's, for a track that was built with a pre-roll.</param>
         /// <exception cref="ArgumentNullException">A sample is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="preRollSeconds"/> is negative.</exception>
         internal PreRollAudioSample(AudioSampleWrap source, AudioSampleWrap playback, double preRollSeconds,
-            IDisposable? pcmLifetime = null)
+            IDisposable? pcmLifetime = null, TimeSpan? lengthOverride = null)
         {
             if (source is null)
             {
@@ -49,7 +50,7 @@ namespace MajdataPlay.IO
             _playback = playback;
             _pcmLifetime = pcmLifetime;
             _preRollSeconds = preRollSeconds;
-            _length = source.Length;
+            _length = lengthOverride ?? source.Length;
         }
 
         /// <inheritdoc/>

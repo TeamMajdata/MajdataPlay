@@ -12,9 +12,11 @@ namespace MajdataPlay.IO
         /// <param name="useMixer">Whether the sample must be mixed into the global mixer instead of playing on the device.</param>
         /// <param name="globalMixer">The global mixer; ignored when <paramref name="useMixer"/> is false.</param>
         /// <param name="tempo">Whether the track needs the tempo stream the music sample uses.</param>
+        /// <param name="preRollFrames">The number of silent frames to prepend to the track.</param>
         /// <returns>The sample, or null when BASS cannot create the track.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="content"/> is null.</exception>
-        internal static AudioSampleWrap? TryCreate(AnswerTrackContent content, bool useMixer, int globalMixer, bool tempo)
+        internal static AudioSampleWrap? TryCreate(AnswerTrackContent content, bool useMixer, int globalMixer, bool tempo,
+            long preRollFrames = 0)
         {
             if (content is null)
             {
@@ -32,7 +34,7 @@ namespace MajdataPlay.IO
                 return null;
             }
 
-            return BassVirtualTrack.TryCreate(renderer, useMixer, globalMixer, tempo);
+            return BassVirtualTrack.TryCreate(renderer, useMixer, globalMixer, tempo, preRollFrames);
         }
     }
 }
