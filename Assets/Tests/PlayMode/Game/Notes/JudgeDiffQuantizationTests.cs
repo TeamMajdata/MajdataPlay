@@ -134,6 +134,45 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
         }
 
+        /// <summary>Checks that an eligible tap uses the time of a press received after the chart sample.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator TimestampedPress_AfterChartSample_UsesItsOwnTime()
+        {
+            const float noteTime = 1f;
+            var tap = _rig.SpawnTap(GameplayRig.TapInfo(timing: noteTime));
+            var previousTicks = InputClock.Now;
+            var frameTicks = previousTicks + (long)Math.Round(0.016 * InputClock.Frequency);
+            var pressTicks = frameTicks + (long)Math.Round(0.004 * InputClock.Frequency);
+
+            _rig.Step(noteTime - 0.016f, previousTicks);
+            _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.On, pressTicks);
+            _rig.Step(noteTime, frameTicks, pressTicks);
+
+            Assert.That(tap.State, Is.EqualTo(NoteStatus.End));
+            Assert.That(PrivateMember.GetField<float>(tap, "JudgeDiff"), Is.EqualTo(4f).Within(0.1f));
+            yield return null;
+        }
+
+        /// <summary>Checks that an expired processing frame still misses even if the queued press preceded the deadline.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator TimestampedPress_AfterProcessingWindow_StillMisses()
+        {
+            var tap = _rig.SpawnTap(GameplayRig.TapInfo(timing: 1f));
+            var previousTicks = InputClock.Now;
+            var pressTicks = previousTicks + (long)Math.Round(0.006 * InputClock.Frequency);
+            var frameTicks = previousTicks + (long)Math.Round(0.016 * InputClock.Frequency);
+
+            _rig.Step(1.139f, previousTicks);
+            _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.On, pressTicks);
+            _rig.Step(1.155f, frameTicks);
+
+            Assert.That(tap.State, Is.EqualTo(NoteStatus.End));
+            Assert.That(PrivateMember.GetField<JudgeGrade>(tap, "JudgeResult"), Is.EqualTo(JudgeGrade.Miss));
+            yield return null;
+        }
+
         /// <summary>
         /// Presses 0, 2 and 5 ms after the same note, all inside one frame, and checks that the three presses are judged
         /// identically: the pipeline has no sub-frame resolution to tell them apart.

@@ -1,4 +1,5 @@
-﻿using MajdataPlay.Timer;
+using MajdataPlay.IO;
+using MajdataPlay.Timer;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -106,14 +107,21 @@ namespace MajdataPlay
 
             return new MajTimer(offset);
         }
-        internal static void OnPreUpdate()
+        /// <summary>Updates the frame time and pairs it with the input clock when the provider samples live time.</summary>
+        /// <returns>The midpoint of the provider sample in input ticks, or zero for Unity's cached frame time.</returns>
+        internal static long OnPreUpdate()
         {
-            _currentTimer.OnPreUpdate();
+            var provider = _currentTimer;
+            var before = InputClock.Now;
+            provider.OnPreUpdate();
+            var after = InputClock.Now;
             var current = UnscaledTime;
             var deltaTime = current - _lastUpdateTime;
             UnscaledDeltaTime = (float)deltaTime.TotalSeconds;
             _lastUpdateTime = current;
             _frameCount++;
+
+            return provider.Type == BuiltInTimeProvider.Unity ? 0 : before + (after - before) / 2;
         }
     }
 }

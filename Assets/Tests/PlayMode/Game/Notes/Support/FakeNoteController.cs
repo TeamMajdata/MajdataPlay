@@ -16,17 +16,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <summary>The chart time of the current frame in seconds.</summary>
         private float _thisFrameSec;
 
-        /// <summary>The chart time of the frame before the current one.</summary>
-        private float _previousFrameSec;
+        /// <summary>The production mapping from the input clock to the synthetic chart clock.</summary>
+        private MusicTimeMap _musicTimeMap;
 
-        /// <summary>The <see cref="InputClock"/> timestamp of the current frame.</summary>
-        private long _frameTicks;
-
-        /// <summary>The <see cref="InputClock"/> timestamp of the frame before the current one.</summary>
-        private long _previousFrameTicks;
-
-        /// <summary>Whether the current frame was given an input-clock timestamp.</summary>
-        private bool _hasFrameTicks;
+        /// <summary>The next frame number used for the synthetic chart anchor.</summary>
+        private ulong _frameId;
 
         /// <summary>Gets or sets the chart time of the current frame in seconds.</summary>
         public float ThisFrameSec
@@ -35,7 +29,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             set
             {
                 _thisFrameSec = value;
-                _hasFrameTicks = false;
+                _musicTimeMap.Clear();
             }
         }
 
@@ -72,13 +66,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <summary>Sets the chart time and the input-clock timestamp of the current frame.</summary>
         /// <param name="seconds">The chart time of the frame.</param>
         /// <param name="frameTicks">The <see cref="InputClock"/> timestamp of the frame.</param>
-        public void SetFrameTime(float seconds, long frameTicks)
+        /// <param name="inputCutoffTicks">The latest input tick the frame can receive, or zero to use the anchor.</param>
+        public void SetFrameTime(float seconds, long frameTicks, long inputCutoffTicks = 0)
         {
-            _previousFrameSec = _thisFrameSec;
-            _previousFrameTicks = _frameTicks;
             _thisFrameSec = seconds;
-            _frameTicks = frameTicks;
-            _hasFrameTicks = true;
+            _musicTimeMap.Update(frameTicks, seconds, ++_frameId, inputCutoffTicks == 0 ? frameTicks : inputCutoffTicks);
         }
 
         /// <summary>Maps an input timestamp onto the chart time of the current frame.</summary>
@@ -87,18 +79,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <returns>True when the timestamp belongs to the current frame and could be mapped.</returns>
         public bool TryGetMusicTimeAt(long inputTicks, out float seconds)
         {
-            seconds = _thisFrameSec;
-            if (!_hasFrameTicks || inputTicks == 0 || inputTicks > _frameTicks)
-            {
-                return false;
-            }
-
-            var wallSeconds = InputClock.SecondsBetween(_previousFrameTicks, _frameTicks);
-            var musicSeconds = _thisFrameSec - _previousFrameSec;
-            var rate = wallSeconds > 0 && musicSeconds > 0 ? musicSeconds / wallSeconds : 1;
-            var backSeconds = InputClock.SecondsBetween(inputTicks, _frameTicks);
-            seconds = (float)(_thisFrameSec - (backSeconds * rate));
-            return true;
+            return _musicTimeMap.TryMap(inputTicks, _frameId, out seconds);
         }
 
         /// <summary>Replaces the modifiers with ones that use the given autoplay mode and judge style.</summary>

@@ -74,16 +74,17 @@ namespace MajdataPlay
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void OnPreUpdate()
         {
-            // Time Update
-            MajTimeline.OnPreUpdate();
+            var timeProvider = MajTimeline.TimeProvider;
+            var frameInputTicks = MajTimeline.OnPreUpdate();
             InputManager.OnPreUpdate();
+            var inputCutoffTicks = InputClock.Now;
             _dummyTouchPanelRenderer.OnPreUpdate();
             try
             {
                 switch (SceneSwitcher.CurrentScene)
                 {
                     case MajScenes.Game:
-                        Majdata<GamePlayManager>.Instance?.OnPreUpdate();
+                        Majdata<GamePlayManager>.Instance?.OnPreUpdate(timeProvider, frameInputTicks, inputCutoffTicks);
                         break;
                 }
             }

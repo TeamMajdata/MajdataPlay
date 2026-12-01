@@ -214,6 +214,8 @@ namespace MajdataPlay.Scenes.Game
         private const float DIAGNOSTIC_TEXT_INTERVAL_SEC = 0.25f;
         private readonly AudioLockedGameClock _gameClock = new();
         private MusicTimeMap _musicTimeMap = new();
+        /// <summary>The provider used for the previous chart clock sample.</summary>
+        private ITimeProvider? _musicTimeProvider;
         private float _displayedAudioDifference;
         private float _displayedVideoDifference;
         private float _displayedLatency;
@@ -1111,11 +1113,21 @@ namespace MajdataPlay.Scenes.Game
         #endregion
 
         #region GameUpdate
-        internal void OnPreUpdate()
+        /// <summary>Advances the chart clock and updates the gameplay components for the current input frame.</summary>
+        /// <param name="timeProvider">The provider sampled before processing input.</param>
+        /// <param name="frameInputTicks">The input ticks paired with the timeline sample, or zero if unavailable.</param>
+        /// <param name="inputCutoffTicks">The input ticks recorded after collecting the current frame's input.</param>
+        internal void OnPreUpdate(ITimeProvider timeProvider, long frameInputTicks, long inputCutoffTicks)
         {
             using (UnityProfiler.Create("GamePlayManager.OnPreUpdate"))
             {
-                AudioTimeUpdate();
+                if (!ReferenceEquals(_musicTimeProvider, timeProvider))
+                {
+                    _musicTimeMap.Clear();
+                    _musicTimeProvider = timeProvider;
+                }
+
+                AudioTimeUpdate(frameInputTicks, inputCutoffTicks);
                 ComponentPreUpdate();
             }
         }
@@ -1349,7 +1361,10 @@ namespace MajdataPlay.Scenes.Game
                     break;
             }
         }
-        private void AudioTimeUpdate()
+        /// <summary>Advances the chart clock and records its relationship to the current input frame.</summary>
+        /// <param name="frameInputTicks">The input ticks paired with the elapsed timeline sample.</param>
+        /// <param name="inputCutoffTicks">The input ticks recorded after collecting input.</param>
+        private void AudioTimeUpdate(long frameInputTicks, long inputCutoffTicks)
         {
             using (UnityProfiler.Create("GamePlayManager.AudioTimeUpdate"))
             {
@@ -1374,8 +1389,17 @@ namespace MajdataPlay.Scenes.Game
                             var playbackSpeed = PlaybackSpeed;
                             var fallbackTime = (float)(elapsedSeconds - _audioStartTime + _devicePlaybackOffset);
                             var latency = AudioManager.GetOutputLatencySeconds();
+                            var heardSampleBefore = InputClock.Now;
                             var hasHeardPosition = _audioSample.TryGetHeardPosition(out var heardSourceSeconds) && _thisFrameSec >= 0f;
+                            var heardSampleAfter = InputClock.Now;
                             var heardOutputSeconds = hasHeardPosition ? heardSourceSeconds / playbackSpeed : 0;
+                            if (hasHeardPosition && frameInputTicks > 0)
+                            {
+                                // Output seconds advance at approximately wall-clock rate during playback.
+                                var heardSampleTicks = heardSampleBefore + (heardSampleAfter - heardSampleBefore) / 2;
+                                var sampleDelay = InputClock.SecondsBetween(frameInputTicks, heardSampleTicks);
+                                heardOutputSeconds = Math.Max(0, heardOutputSeconds - sampleDelay);
+                            }
 
                             if (hasHeardPosition && !_gameClock.IsInitialized && heardOutputSeconds < 0.1)
                             {
@@ -1404,7 +1428,7 @@ namespace MajdataPlay.Scenes.Game
                                 _thisFrameSec = fallbackTime;
                             }
 
-                            _musicTimeMap.Update(InputClock.Now, _thisFrameSec, MajTimeline.FrameCount);
+                            _musicTimeMap.Update(frameInputTicks, _thisFrameSec, MajTimeline.FrameCount, inputCutoffTicks);
                             var audioDifference = hasHeardPosition && _gameClock.IsInitialized
                                 ? (float)(heardOutputSeconds - _thisFrameSec)
                                 : (float)_audioSample.CurrentSec - (_thisFrameSec * playbackSpeed);

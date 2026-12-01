@@ -353,9 +353,10 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <summary>Runs one gameplay frame with an explicit input-clock timestamp, as a real frame would have.</summary>
         /// <param name="sec">The chart time of the frame in seconds.</param>
         /// <param name="frameTicks">The <see cref="InputClock"/> timestamp of the frame.</param>
-        public void Step(float sec, long frameTicks)
+        /// <param name="inputCutoffTicks">The last input tick the frame can receive, or zero to use the frame anchor.</param>
+        public void Step(float sec, long frameTicks, long inputCutoffTicks = 0)
         {
-            Controller.SetFrameTime(sec, frameTicks);
+            Controller.SetFrameTime(sec, frameTicks, inputCutoffTicks);
             RunFrame();
         }
 

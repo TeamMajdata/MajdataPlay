@@ -3,105 +3,115 @@ using MajdataPlay.IO;
 #nullable enable
 namespace MajdataPlay.Scenes.Game
 {
-    /// <summary>
-    /// Maps a press timestamp onto the chart time it happened at, using the anchors of two consecutive frames.
-    /// </summary>
-    /// <remarks>
-    /// The frame only knows the chart time at its own boundary. Between two boundaries the chart time advances at the
-    /// rate measured from the previous frame, so a press that happened before the current frame is placed backwards from
-    /// the current anchor. The result is clamped to the interval the previous frame covered, which keeps a seek, a pause
-    /// or a clock reset from producing a value outside the frame that observed the press.
-    /// </remarks>
+    /// <summary>Maps a delivered press against consecutive chart clock samples on the input clock.</summary>
     internal struct MusicTimeMap
     {
-        /// <summary>The largest chart time step between two anchors that still counts as normal playback, in seconds.</summary>
+        /// <summary>The largest chart time step that can be interpolated, in seconds.</summary>
         private const double MaxMusicStep = 0.5;
 
-        /// <summary>The smallest chart rate that still counts as normal playback, in chart seconds per real second.</summary>
+        /// <summary>The smallest valid chart rate in chart seconds per input-clock second.</summary>
         private const double MinRate = 0.1;
 
-        /// <summary>The largest chart rate that still counts as normal playback, in chart seconds per real second.</summary>
+        /// <summary>The largest valid chart rate in chart seconds per input-clock second.</summary>
         private const double MaxRate = 4;
 
-        private long _qpcNow;
-        private long _qpcPrev;
-        private float _musicNow;
-        private float _musicPrev;
-        private double _rate;
-        private ulong _frameId;
-        private bool _valid;
+        /// <summary>The earliest retained anchor, covering input delivered one frame after its original interval.</summary>
+        private (long Ticks, float Seconds) _oldest;
 
-        /// <summary>Records the anchor of a frame and measures the chart rate against the previous anchor.</summary>
-        /// <param name="qpcNow">The <see cref="InputClock"/> timestamp of the frame.</param>
-        /// <param name="musicNow">The chart time of the frame in seconds.</param>
-        /// <param name="frameId">The frame counter of the frame.</param>
-        internal void Update(long qpcNow, float musicNow, ulong frameId)
+        /// <summary>The previous frame's chart clock sample.</summary>
+        private (long Ticks, float Seconds) _previous;
+
+        /// <summary>The current frame's chart clock sample.</summary>
+        private (long Ticks, float Seconds) _current;
+
+        /// <summary>The input-clock time at which the current frame finished reading input.</summary>
+        private long _inputCutoffTicks;
+
+        /// <summary>The frame that can consume the current input snapshot.</summary>
+        private ulong _frameId;
+
+        /// <summary>Records a chart clock sample and the latest input time its frame could have read.</summary>
+        /// <param name="anchorTicks">The input-clock tick paired with the chart sample, or zero if unavailable.</param>
+        /// <param name="musicSeconds">The chart time of the sample.</param>
+        /// <param name="frameId">The frame number receiving the input.</param>
+        /// <param name="inputCutoffTicks">The latest input tick accepted for mapping this frame.</param>
+        internal void Update(long anchorTicks, float musicSeconds, ulong frameId, long inputCutoffTicks)
         {
-            if (_valid && frameId == _frameId + 1 && qpcNow > _qpcNow)
+            var hasValidAnchor = anchorTicks > 0 && inputCutoffTicks >= anchorTicks && float.IsFinite(musicSeconds);
+            var next = (hasValidAnchor ? anchorTicks : 0, musicSeconds);
+            if (hasValidAnchor && _current.Ticks > 0 && frameId == _frameId + 1 &&
+                anchorTicks > _current.Ticks && IsContinuous(_current, next))
             {
-                var wallSeconds = InputClock.SecondsBetween(_qpcNow, qpcNow);
-                var musicSeconds = musicNow - _musicNow;
-                if (wallSeconds > 0 && musicSeconds > 0 && musicSeconds <= MaxMusicStep)
-                {
-                    var rate = musicSeconds / wallSeconds;
-                    if (rate >= MinRate && rate <= MaxRate)
-                    {
-                        _qpcPrev = _qpcNow;
-                        _musicPrev = _musicNow;
-                        _rate = rate;
-                        _qpcNow = qpcNow;
-                        _musicNow = musicNow;
-                        _frameId = frameId;
-                        return;
-                    }
-                }
+                _oldest = _previous;
+                _previous = _current;
+            }
+            else
+            {
+                _oldest = default;
+                _previous = default;
             }
 
-            // A new chain, such as the first frame, a pause, a seek or a dropped run of frames: keep the anchor but make
-            // the previous boundary equal to it so that the clamp yields the frame time itself.
-            _qpcPrev = qpcNow;
-            _musicPrev = musicNow;
-            _rate = 1;
-            _qpcNow = qpcNow;
-            _musicNow = musicNow;
+            _current = next;
+            _inputCutoffTicks = inputCutoffTicks;
             _frameId = frameId;
-            _valid = true;
         }
 
-        /// <summary>Maps a press timestamp of the current frame onto the chart time it happened at.</summary>
-        /// <param name="pressTicks">The <see cref="InputClock"/> timestamp of the press, or zero when unknown.</param>
-        /// <param name="frameId">The frame counter of the frame that is judging the press.</param>
-        /// <param name="musicSec">Receives the chart time of the press.</param>
-        /// <returns>
-        /// True when the timestamp could be mapped; false when it is unknown, was recorded after the anchor or belongs to
-        /// an older frame, in which case <paramref name="musicSec"/> is the current frame time.
-        /// </returns>
+        /// <summary>Maps input from the current snapshot using the chart clock samples around its timestamp.</summary>
+        /// <param name="pressTicks">The input-clock tick of the press, or zero if unknown.</param>
+        /// <param name="frameId">The frame consuming the input.</param>
+        /// <param name="musicSec">Receives the mapped chart time or the current sample on failure.</param>
+        /// <returns>True when the time is covered by reliable anchors and belongs to the input snapshot.</returns>
         internal bool TryMap(long pressTicks, ulong frameId, out float musicSec)
         {
-            musicSec = _musicNow;
-            if (!_valid || frameId != _frameId || pressTicks == 0 || pressTicks > _qpcNow)
+            musicSec = _current.Seconds;
+            if (_previous.Ticks == 0 || frameId != _frameId || pressTicks <= 0 || pressTicks > _inputCutoffTicks)
             {
                 return false;
             }
 
-            var backSeconds = InputClock.SecondsBetween(pressTicks, _qpcNow);
-            var mapped = _musicNow - (backSeconds * _rate);
-            if (mapped < _musicPrev)
+            if (pressTicks >= _previous.Ticks)
             {
-                mapped = _musicPrev;
+                // Input sampling happens after the chart clock sample and can include events later than the anchor.
+                musicSec = MapInterval(_previous, _current, pressTicks);
+                return true;
             }
-            if (mapped > _musicNow)
+            if (_oldest.Ticks == 0 || pressTicks < _oldest.Ticks)
             {
-                mapped = _musicNow;
+                return false;
             }
-            musicSec = (float)mapped;
+
+            musicSec = MapInterval(_oldest, _previous, pressTicks);
             return true;
         }
 
-        /// <summary>Drops the anchors so that the next update starts a new chain.</summary>
+        /// <summary>Drops the anchors at a playback discontinuity or clock reset.</summary>
         internal void Clear()
         {
-            _valid = false;
+            _oldest = default;
+            _previous = default;
+            _current = default;
+        }
+
+        /// <summary>Checks whether the chart advanced at a plausible rate between adjacent samples.</summary>
+        /// <param name="from">The earlier chart clock sample.</param>
+        /// <param name="to">The later chart clock sample.</param>
+        /// <returns>True when the interval can be used for mapping.</returns>
+        private static bool IsContinuous((long Ticks, float Seconds) from, (long Ticks, float Seconds) to)
+        {
+            var musicStep = (double)to.Seconds - from.Seconds;
+            var rate = musicStep / InputClock.SecondsBetween(from.Ticks, to.Ticks);
+            return musicStep <= MaxMusicStep && rate >= MinRate && rate <= MaxRate;
+        }
+
+        /// <summary>Projects an input tick onto the line through two continuous chart clock samples.</summary>
+        /// <param name="from">The earlier chart clock sample.</param>
+        /// <param name="to">The later chart clock sample.</param>
+        /// <param name="ticks">The input-clock tick of the click.</param>
+        /// <returns>The estimated chart time of the click.</returns>
+        private static float MapInterval((long Ticks, float Seconds) from, (long Ticks, float Seconds) to, long ticks)
+        {
+            var fraction = (double)(ticks - from.Ticks) / (to.Ticks - from.Ticks);
+            return (float)(from.Seconds + ((double)to.Seconds - from.Seconds) * fraction);
         }
     }
 }

@@ -293,11 +293,11 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         {
             PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Running);
 
-            PrivateMember.Invoke(_manager, "AudioTimeUpdate");
+            PrivateMember.Invoke(_manager, "AudioTimeUpdate", 0L, 0L);
             Assert.That(_manager.ThisFrameSec, Is.EqualTo(0f), "No audio track");
 
             PrivateMember.SetField(_manager, "_audioSample", AudioSampleWrap.Empty);
-            PrivateMember.Invoke(_manager, "AudioTimeUpdate");
+            PrivateMember.Invoke(_manager, "AudioTimeUpdate", 0L, 0L);
             Assert.That(_manager.ThisFrameSec, Is.EqualTo(0f), "Playback has not started");
         }
 
