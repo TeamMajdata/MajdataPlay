@@ -122,6 +122,27 @@ namespace MajdataPlay.Tests.Game.Misc.Timer
             }
 
             Assert.That(clock.IsConverged, Is.True);
+            Assert.That(Math.Abs(clock.PhaseError), Is.LessThan(0.003), "the start gate needs the phase under three milliseconds");
+        }
+
+        /// <summary>Checks that the start gate waits until a phase error above the gate has been trimmed away.</summary>
+        [Test]
+        public void IsConverged_WaitsForAPhaseAboveTheGate()
+        {
+            var clock = new AudioLockedGameClock();
+            clock.Reset(0, 0, 0.004);
+            clock.Tick(1.0 / 60.0, 0.004 + (1.0 / 60.0), true);
+
+            Assert.That(clock.IsConverged, Is.False, "a four millisecond phase must not start the chart");
+
+            for (var frame = 2; frame <= 60 * 20; frame++)
+            {
+                var wall = frame / 60.0;
+                clock.Tick(wall, wall + 0.004, true);
+            }
+
+            Assert.That(clock.IsConverged, Is.True);
+            Assert.That(Math.Abs(clock.PhaseError), Is.LessThan(0.003));
         }
 
         /// <summary>Checks that a seek rebase keeps the phase and does not look like a seek to the clock.</summary>

@@ -32,6 +32,8 @@ namespace MajdataPlay.Timer
         private const double MaxCatchUpDeviation = 0.05;
         /// <summary>Sets the phase error below which the clock is considered locked.</summary>
         private const double LockThresholdSeconds = 0.003;
+        /// <summary>Sets the phase error the clock must stay below before the chart may start.</summary>
+        private const double StartConvergenceSeconds = 0.003;
 
         readonly double[] _sampleWall = new double[MaxSamples];
         readonly double[] _sampleHeard = new double[MaxSamples];
@@ -63,8 +65,15 @@ namespace MajdataPlay.Timer
         /// <summary>Gets the phase error between the heard audio position and the game time in seconds.</summary>
         internal double PhaseError => _phaseError;
 
-        /// <summary>Gets a value indicating whether the clock has locked to the audio position and settled.</summary>
-        internal bool IsConverged => _initialized && !_catchingUp && Math.Abs(_filteredError) <= LockThresholdSeconds;
+        /// <summary>
+        /// Gets a value indicating whether the clock has locked to the audio position and its error is below the start
+        /// gate: both the instantaneous and the filtered phase error must be under three milliseconds.
+        /// </summary>
+        internal bool IsConverged =>
+            _initialized &&
+            !_catchingUp &&
+            Math.Abs(_phaseError) < StartConvergenceSeconds &&
+            Math.Abs(_filteredError) < StartConvergenceSeconds;
 
         /// <summary>
         /// Moves the clock and the audio reference it compares against by the same amount, so a seek of the played stream
