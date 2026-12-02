@@ -160,6 +160,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         final Map<Long, Channel> handles = new ConcurrentHashMap<>();
         /** Whether the binding's teardown began; no channel of it opens from then on. */
         volatile boolean released;
+        /** Whether keys of an input device that cannot be told apart from another attachment were reported. */
+        boolean keyboardAmbiguityLogged;
         /** The ordered open under the device ownership, deferred while the host is paused. */
         final UsbBindingOpen opening;
 
@@ -1315,7 +1317,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
             return false;
         }
         InputDevice device = event.getDevice();
-        if (device == null || device.isVirtual() || !ownKeyboard(device, current)) {
+        if (device == null || !ownKeyboard(device, current)) {
+
             return false;
         }
         int action = event.getAction();
@@ -1351,16 +1354,31 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     }
 
     /**
-     * Returns whether an input device is the bound controller's keyboard.
+     * Returns whether an input device is the bound attachment's keyboard. An input device only names vendor and
+     * product IDs, so while another attached USB device shares the bound attachment's IDs, its keys are not routed:
+     * they could come from the unselected controller.
      *
      * @param device The input device.
      * @param current The binding.
-     * @return True when the vendor and product IDs match a keyboard.
+     * @return True when the input device is a keyboard with the IDs of the bound attachment, which is the only attached
+     *         USB device with those IDs.
      */
-    private static boolean ownKeyboard(InputDevice device, Binding current) {
-        return device.getVendorId() == current.device.getVendorId()
-                && device.getProductId() == current.device.getProductId()
-                && device.getKeyboardType() != InputDevice.KEYBOARD_TYPE_NONE;
+    private boolean ownKeyboard(InputDevice device, Binding current) {
+        Map<String, UsbDevice> devices = attached;
+        boolean keyboard = device.getKeyboardType() != InputDevice.KEYBOARD_TYPE_NONE;
+        if (UsbKeyboardOwnership.owns(device.getVendorId(), device.getProductId(), keyboard, device.isVirtual(),
+                current.path, devices, UsbDevice::getVendorId, UsbDevice::getProductId)) {
+            return true;
+        }
+        if (keyboard && !current.keyboardAmbiguityLogged && device.getVendorId() == current.device.getVendorId()
+                && device.getProductId() == current.device.getProductId()) {
+            current.keyboardAmbiguityLogged = true;
+            int others = UsbKeyboardOwnership.identical(current.path, devices, UsbDevice::getVendorId,
+                    UsbDevice::getProductId);
+            Log.w(TAG, "Ignoring keys of " + device.getName() + ": " + others
+                    + " other attached USB device(s) share the IDs of " + current.path);
+        }
+        return false;
     }
 
     /** Releases every held controller key. */

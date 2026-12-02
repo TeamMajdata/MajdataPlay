@@ -88,8 +88,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private final RouteLifecycle lifecycle;
     /** Confirms the phone surface after an accepted detach, before the render session reads zero. */
     private final PhoneSurfaceReturn<SurfaceHolder> phoneReturn;
-    /** Starts one more phone confirmation while one stays unanswered. */
-    private final Runnable phoneReturnRetry = this::retryPhoneReturn;
+    /** Starts one more phone confirmation while one stays unanswered, also after a live stop. */
+    private final PhoneReturnRetry phoneRetry;
     /** The {@code displaySurface(null)} calls of this controller, for diagnostics. */
     private int detachCalls;
     /** The drained callback of a live stop, deferred while the output still returns to the phone, or null. */
@@ -162,6 +162,17 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             error -> Log.e(TAG, "External surface retirement failed", error));
         lifecycle = new RouteLifecycle(retirement);
         phoneReturn = new PhoneSurfaceReturn<>(new PhoneSurfaces(), this::confirmPhone, new PhoneReturnLog());
+        phoneRetry = new PhoneReturnRetry(phoneReturn, new PhoneReturnRetry.Timer() {
+            @Override
+            public void schedule(Runnable task, long delayMs) {
+                main.postDelayed(task, delayMs);
+            }
+
+            @Override
+            public void cancel(Runnable task) {
+                main.removeCallbacks(task);
+            }
+        }, () -> lifecycle.retiring() && !activity.isFinishing() && !activity.isDestroyed());
         displays = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
         displays.registerDisplayListener(this, main);
     }
@@ -198,17 +209,16 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     }
 
     /**
-     * Follows the owning Activity's resumed state. UI thread.
+     * Follows the owning Activity's resumed state, also after a live stop while surfaces retire or the output returns
+     * to the phone. UI thread.
      *
      * @param value Whether the Activity is resumed.
      */
     void resume(boolean value) {
         resumed = value;
         reconcile();
-        if (value && phoneReturn.waiting()) {
-            // A fence started while the player was paused may only run now; a destroyed surface reports its return.
-            phoneReturn.retry();
-        }
+        // A fence started while the player was paused may only run now; a destroyed surface reports its return.
+        phoneRetry.resume(value);
     }
 
     /** Re-applies text and dimensions after a configuration change. UI thread. */
@@ -521,6 +531,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         });
         shutDownRoute();
         scheduleRetirement();
+        // Stopping the session cleared its posted work, including an unanswered phone confirmation's retry.
+        phoneRetry.rearm();
         lifecycle.settle(SystemClock.uptimeMillis());
     }
 
@@ -744,26 +756,12 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      * @param onConfirmed Runs on the UI thread after the owning player's Looper ran every queued message.
      */
     private void confirmPhone(Runnable onConfirmed) {
-        main.removeCallbacks(phoneReturnRetry);
-        main.postDelayed(phoneReturnRetry, SurfaceRetirement.ACK_TIMEOUT_MS);
+        phoneRetry.confirming();
         route.confirmRoute(() -> {
             if (lifecycle.retiring()) {
                 onConfirmed.run();
             }
         });
-    }
-
-    /** Starts one more phone confirmation while the last one stays unanswered and the player runs. UI thread. */
-    private void retryPhoneReturn() {
-        if (!phoneReturn.waiting() || !lifecycle.retiring() || activity.isFinishing() || activity.isDestroyed()) {
-            return;
-        }
-        if (!resumed) {
-            // The paused player runs no fence; resume(true) retries.
-            return;
-        }
-        Log.i(TAG, "Phone surface confirmation unanswered after " + SurfaceRetirement.ACK_TIMEOUT_MS + " ms; retrying");
-        phoneReturn.retry();
     }
 
     /**
@@ -773,7 +771,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      * @param generation The confirmed generation, for diagnostics.
      */
     private void phoneReturned(long generation) {
-        main.removeCallbacks(phoneReturnRetry);
+        phoneRetry.cancel();
         if (renderSession.phoneReady()) {
             Log.i(TAG, "Display session " + RenderSession.RETURNING + " -> 0: phone surface confirmed (generation "
                 + generation + ")");
@@ -783,7 +781,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
 
     /** Ends a phone return without confirming it, removing its callbacks and its retry. UI thread. */
     private void endPhoneReturn() {
-        main.removeCallbacks(phoneReturnRetry);
+        phoneRetry.cancel();
         phoneReturn.cancel();
     }
 

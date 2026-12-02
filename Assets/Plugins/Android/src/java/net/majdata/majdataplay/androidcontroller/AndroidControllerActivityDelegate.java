@@ -1,6 +1,8 @@
 package net.majdata.majdataplay.androidcontroller;
 
 import android.app.Activity;
+import android.app.Application;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -41,6 +43,8 @@ public final class AndroidControllerActivityDelegate {
     private boolean resumed;
     /** Whether {@link #detach()} or {@link #stop()} ran. */
     private boolean detached;
+    /** Forwards the owning Activity's resume and pause after {@link #stop()}, or null. */
+    private RetiredLifecycle retiredLifecycle;
 
     /**
      * Creates the session for an Activity. UI thread.
@@ -257,6 +261,7 @@ public final class AndroidControllerActivityDelegate {
         if (!detached) {
             stopSession();
         }
+        followRetiredActivity(false);
         // Also ends a live stop still waiting for its acknowledgement: the engine shuts down instead.
         display.destroy();
         sessions.retire(this, activity);
@@ -272,8 +277,39 @@ public final class AndroidControllerActivityDelegate {
             return;
         }
         stopSession();
+        // The Activity no longer forwards its callbacks to this session, but a refused detach and an unanswered phone
+        // confirmation only retry while the player runs, so the stopped session follows its resumed state itself.
+        followRetiredActivity(true);
         // A newer session of this Activity that claims the player's route must not lose it to this one's detach.
-        display.stop(this::routeFree, () -> sessions.remove(this));
+        display.stop(this::routeFree, () -> {
+            followRetiredActivity(false);
+            sessions.remove(this);
+        });
+    }
+
+    /**
+     * Starts or stops forwarding the owning Activity's resume and pause to the display of this stopped session.
+     * Repeated calls with the same value do nothing. UI thread.
+     *
+     * @param follow Whether the Activity's lifecycle is followed.
+     */
+    private void followRetiredActivity(boolean follow) {
+        if (follow == (retiredLifecycle != null)) {
+            return;
+        }
+        Application application = activity.getApplication();
+        if (follow) {
+            if (application == null) {
+                return;
+            }
+            retiredLifecycle = new RetiredLifecycle();
+            application.registerActivityLifecycleCallbacks(retiredLifecycle);
+            return;
+        }
+        if (application != null) {
+            application.unregisterActivityLifecycleCallbacks(retiredLifecycle);
+        }
+        retiredLifecycle = null;
     }
 
     /**
@@ -307,6 +343,7 @@ public final class AndroidControllerActivityDelegate {
      */
     public static void finishDestroy(Activity owner) {
         for (AndroidControllerActivityDelegate session : sessions.finish(owner)) {
+            session.followRetiredActivity(false);
             session.display.finishDestroy();
         }
     }
@@ -354,5 +391,57 @@ public final class AndroidControllerActivityDelegate {
      */
     boolean resumed() {
         return resumed;
+    }
+
+    /**
+     * Forwards the owning Activity's resume and pause to the display of a stopped session that still retires surfaces
+     * or returns its output to the phone. Other Activities are ignored.
+     */
+    private final class RetiredLifecycle implements Application.ActivityLifecycleCallbacks {
+        /** Whether the owning Activity reported its last resume and no pause since. */
+        private boolean ownerResumed;
+
+        @Override
+        public void onActivityResumed(Activity resumedActivity) {
+            if (resumedActivity != activity) {
+                return;
+            }
+            ownerResumed = true;
+            // Runs inside Activity.onResume(), before Unity resumes its player; the retry waits until it did.
+            main.post(() -> {
+                if (retiredLifecycle == this && ownerResumed) {
+                    display.resume(true);
+                }
+            });
+        }
+
+        @Override
+        public void onActivityPaused(Activity pausedActivity) {
+            if (pausedActivity != activity) {
+                return;
+            }
+            ownerResumed = false;
+            display.resume(false);
+        }
+
+        @Override
+        public void onActivityCreated(Activity created, Bundle savedInstanceState) {
+        }
+
+        @Override
+        public void onActivityStarted(Activity started) {
+        }
+
+        @Override
+        public void onActivityStopped(Activity stopped) {
+        }
+
+        @Override
+        public void onActivitySaveInstanceState(Activity saved, Bundle outState) {
+        }
+
+        @Override
+        public void onActivityDestroyed(Activity destroyed) {
+        }
     }
 }

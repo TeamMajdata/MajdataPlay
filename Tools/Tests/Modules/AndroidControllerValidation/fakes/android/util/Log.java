@@ -16,4 +16,16 @@ public final class Log {
         System.err.println("W/" + tag + ": " + message);
         return 0;
     }
+
+    /**
+     * Logs an informational message.
+     *
+     * @param tag The tag.
+     * @param message The message.
+     * @return Zero.
+     */
+    public static int i(String tag, String message) {
+        System.out.println("I/" + tag + ": " + message);
+        return 0;
+    }
 }
