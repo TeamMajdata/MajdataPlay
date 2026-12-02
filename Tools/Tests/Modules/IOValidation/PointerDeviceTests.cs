@@ -152,7 +152,7 @@ internal static partial class Program
         var afterCalibration = InputClock.Now;
         var touch = new ScreenTouchPanelDevice();
         Touchscreen.current = new Touchscreen();
-        ScreenTouchMapper.PositionReports[20] = 1UL << (12 + 5);
+        ScreenTouchMapper.PositionReports[20] = (1UL << 4) | (1UL << (12 + 5));
         ScreenTouchMapper.PositionReports[21] = 1UL << (12 + 6);
         ScreenTouchMapper.PositionReports[22] = 1UL << (12 + 7);
         ScreenTouchMapper.PositionReports[23] = 1UL << (12 + 8);
@@ -162,6 +162,12 @@ internal static partial class Program
         var clicks = touch.GetSensorClicks(5);
         Check(clicks.Count == 1 && IsDatedAt(clicks[0].Ticks, start),
             "A Began record uses its start time even when the record carries a newer event time");
+        Span<long> pressTicks = stackalloc long[35];
+        Span<long> releaseTicks = stackalloc long[35];
+        touch.ReadButtonEdgeTicks(pressTicks, releaseTicks);
+        Check(IsDatedAt(pressTicks[4], start), "Touchscreen button edges retain the actual press time");
+        touch.ReadTouchPanelEdgeTicks(pressTicks, releaseTicks);
+        Check(IsDatedAt(pressTicks[5], start), "Touchscreen sensor edges retain the actual press time");
 
         Touch.activeTouches = new[] { Contact(1, 21, TouchPhase.Moved, start, moved) };
         touch.OnPreUpdate();
@@ -216,9 +222,38 @@ internal static partial class Program
             "Mouse contributes both mapped capabilities when no touch is active");
         Check(device.ButtonClickedCount[7] == 1 && device.SensorClickedCount[33] == 1,
             "Mouse starts with one click per mapped zone");
+        var buttonClicks = device.GetButtonClicks(7);
+        var sensorClicks = device.GetSensorClicks(33);
+        Check(buttonClicks.Count == 1 && buttonClicks[0].Ticks == 0 && sensorClicks.Count == 1 && sensorClicks[0].Ticks == 0,
+            "Polled mouse clicks do not have an event timestamp");
+        Span<long> pressTicks = stackalloc long[35];
+        Span<long> releaseTicks = stackalloc long[35];
+        device.ReadButtonEdgeTicks(pressTicks, releaseTicks);
+        Check(pressTicks[7] == 0, "A polled mouse button press has no timestamp");
+        device.ReadTouchPanelEdgeTicks(pressTicks, releaseTicks);
+        Check(pressTicks[33] == 0, "A polled mouse sensor press has no timestamp");
+
         device.OnPreUpdate();
         Check(device.ButtonClickedCount[7] == 0 && device.SensorClickedCount[33] == 0,
             "Held mouse does not repeatedly count clicks");
+
+        mouse.position.value = new Vector2(10, 0);
+        device.OnPreUpdate();
+        mouse.position.value = new Vector2(11, 0);
+        device.OnPreUpdate();
+        Check(device.IsSensorCurrentlyOn(0) && device.SensorClickedCount[0] == 0,
+            "The matching button-to-sensor transition changes state without a new pointer click");
+        device.ReadTouchPanelEdgeTicks(pressTicks, releaseTicks);
+        Check(pressTicks[0] == 0, "The matching sensor transition does not expose a synthetic sampling timestamp");
+        mouse.position.value = new Vector2(10, 0);
+        device.OnPreUpdate();
+        Check(device.IsButtonCurrentlyOn(0) && device.ButtonClickedCount[0] == 0,
+            "The matching sensor-to-button transition changes state without a new pointer click");
+        device.ReadButtonEdgeTicks(pressTicks, releaseTicks);
+        Check(pressTicks[0] == 0, "The matching button transition does not expose a synthetic sampling timestamp");
+        mouse.position.value = new Vector2(2, 0);
+        device.OnPreUpdate();
+
         Touch.activeTouches = new[] { Contact(77, 1) };
         device.OnPreUpdate();
         Check(!device.IsButtonCurrentlyOn(7) && !device.IsSensorCurrentlyOn(33) && device.ButtonClickedCount[7] == 0,

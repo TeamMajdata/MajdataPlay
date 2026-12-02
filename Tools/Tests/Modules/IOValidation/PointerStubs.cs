@@ -45,6 +45,33 @@ namespace UnityEngine.InputSystem
         public Controls.ButtonControl leftButton { get; } = new();
         public Controls.Vector2Control position { get; } = new();
     }
+
+    /// <summary>Exposes the frame states read by the production gamepad sampler.</summary>
+    public sealed class Gamepad
+    {
+        /// <summary>Holds the controls indexed by the gamepad button enum.</summary>
+        private readonly Controls.ButtonControl[] _buttons = new Controls.ButtonControl[Enum.GetValues<LowLevel.GamepadButton>().Length];
+
+        /// <summary>Gets or sets the device returned by the Unity Input System stub.</summary>
+        public static Gamepad? current { get; set; }
+
+        /// <summary>Creates controls for each supported gamepad button.</summary>
+        public Gamepad()
+        {
+            for (var i = 0; i < _buttons.Length; i++)
+            {
+                _buttons[i] = new Controls.ButtonControl();
+            }
+        }
+
+        /// <summary>Gets the control for the requested button.</summary>
+        /// <param name="button">The button whose frame state is read.</param>
+        /// <exception cref="IndexOutOfRangeException"><paramref name="button"/> is not a supported button.</exception>
+        public Controls.ButtonControl this[LowLevel.GamepadButton button]
+        {
+            get => _buttons[(int)button];
+        }
+    }
 }
 
 namespace UnityEngine.InputSystem.EnhancedTouch

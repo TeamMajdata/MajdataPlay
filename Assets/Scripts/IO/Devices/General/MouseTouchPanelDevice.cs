@@ -28,7 +28,7 @@ namespace MajdataPlay.IO
                 if (mouse == null || Touch.activeTouches.Count > 0 ||
                     !ScreenTouchMapper.IsInitialized || camera == null || !mouse.leftButton.isPressed)
                     return;
-                _state.AddPointer(1, mouse.position.value, 0, false, camera, InputClock.Now);
+                _state.AddPointer(1, mouse.position.value, 0, false, camera, pressTicks: 0);
 #else
                 IsConnected = false;
 #endif
@@ -52,12 +52,21 @@ namespace MajdataPlay.IO
 
         public void ReadButtons(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _state.ReadButtons(states, hadOn, hadOff);
-        public void ReadButtonEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks) =>
+        /// <inheritdoc/>
+        public void ReadButtonEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks)
+        {
             _state.ReadButtonEdgeTicks(pressTicks, releaseTicks);
+            // A mapped state change without a pointer click can still receive a synthetic buffer timestamp.
+            pressTicks[..12].Clear();
+        }
         public void ReadTouchPanel(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _state.ReadTouchPanel(states, hadOn, hadOff);
-        public void ReadTouchPanelEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks) =>
+        /// <inheritdoc/>
+        public void ReadTouchPanelEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks)
+        {
             _state.ReadTouchPanelEdgeTicks(pressTicks, releaseTicks);
+            pressTicks[..35].Clear();
+        }
         public bool IsButtonCurrentlyOn(int index) => _state.IsButtonCurrentlyOn(index);
         public bool IsSensorCurrentlyOn(int index) => _state.IsSensorCurrentlyOn(index);
     }

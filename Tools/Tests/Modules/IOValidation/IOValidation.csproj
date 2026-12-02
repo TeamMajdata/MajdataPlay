@@ -5,7 +5,7 @@
     <LangVersion>preview</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <DefineConstants>UNITY_STANDALONE</DefineConstants>
+    <DefineConstants>UNITY_STANDALONE;MAJDATA_IO_VALIDATION</DefineConstants>
     <RestoreSources>$(MSBuildThisFileDirectory)</RestoreSources>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
@@ -31,6 +31,7 @@
     <Compile Include="../../../../Assets/Scripts/IO/Devices/Pipe/PipeButtonRingDevice.cs" Link="Production/PipeButtonRingDevice.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/Pipe/PipeLedDevice.cs" Link="Production/PipeLedDevice.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/General/KeyboardButtonRingDevice.cs" Link="Production/KeyboardButtonRingDevice.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/General/GamepadButtonRingDevice.cs" Link="Production/GamepadButtonRingDevice.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/General/ScreenTouchPanelDevice.cs" Link="Production/ScreenTouchPanelDevice.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/General/MouseTouchPanelDevice.cs" Link="Production/MouseTouchPanelDevice.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/General/PointerInputState.cs" Link="Production/PointerInputState.cs" />
