@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using LitMotion;
 using MajdataPlay.Net.Models;
 using MajdataPlay.Scenes.List;
@@ -315,6 +316,49 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             Assert.That(root.GetChild(0).Find("Rank").GetComponent<TextMeshProUGUI>().color, Is.EqualTo(Color.yellow));
             Assert.That(PrivateMember.GetField<TextMeshProUGUI>(displayer, "_rankDisplayer").text, Is.EqualTo("#4"));
             Assert.That(PrivateMember.GetField<GameObject>(displayer, "_loadingIndicator").activeSelf, Is.False);
+        }
+
+        /// <summary>Checks the personal rank for a player who is in the visible rows.</summary>
+        [Test]
+        public void Ranking_ShowsFirstPlaceInBothDisplays()
+        {
+            var displayer = CreateRankDisplayer(Canvas, 2);
+            var endpoint = CreateEndpoint();
+            endpoint.RuntimeConfig.IsLoggedIn = true;
+            endpoint.RuntimeConfig.Username = "me";
+            PrivateMember.SetField(displayer, "_currentSongDetail", CreateOnlineSong("ranker", endpoint));
+
+            var scores = new[] { Score("other", 98f), Score("me", 100f) };
+            PrivateMember.Invoke(displayer, "DisplayRanker", (object)scores);
+
+            var root = PrivateMember.GetField<GameObject>(displayer, "_rankerDisplayerListRoot").transform;
+            Assert.That(root.GetChild(0).Find("Username").GetComponent<TextMeshProUGUI>().text, Is.EqualTo("meNick"));
+            Assert.That(PrivateMember.GetField<TextMeshProUGUI>(displayer, "_rankDisplayer").text, Is.EqualTo("#1"));
+        }
+
+        /// <summary>Checks that a failed request or a missing difficulty finishes loading with the right message.</summary>
+        /// <param name="groups">The difficulty count, or a negative value for a missing response or array.</param>
+        /// <param name="expectedKey">The expected localization key.</param>
+        [TestCase(-2, "MAJTEXT_LIST_RANK_UNAVAILABLE")]
+        [TestCase(-1, "MAJTEXT_LIST_NO_PLAY_RECORD")]
+        [TestCase(3, "MAJTEXT_LIST_NO_PLAY_RECORD")]
+        [TestCase(7, "MAJTEXT_LIST_NO_PLAY_RECORD")]
+        public void Ranking_IncompleteResponseFinishesLoading(int groups, string expectedKey)
+        {
+            var displayer = CreateRankDisplayer(Canvas);
+            displayer.SetSongDetail(CreateOnlineSong("ranker"), ChartLevel.Master);
+            MajNetSongScoreInfo? response = groups == -2 ? null : new MajNetSongScoreInfo
+            {
+                Scores = groups < 0 ? null! : new MajNetSongScore[groups][],
+            };
+            PrivateMember.SetField(displayer, "_onlineScoreFetchTask", Task.FromResult(response));
+            PrivateMember.SetField(displayer, "_loadTimer", 1f);
+
+            PrivateMember.Invoke(displayer, "LateUpdate");
+
+            Assert.That(PrivateMember.GetField<GameObject>(displayer, "_loadingIndicator").activeSelf, Is.False);
+            Assert.That(PrivateMember.GetField<GameObject>(displayer, "_emptyIndicator").activeSelf, Is.True);
+            Assert.That(PrivateMember.GetField<TextMeshProUGUI>(displayer, "_emptyMessageDisplayer").text, Is.EqualTo(expectedKey));
         }
 
         /// <summary>Checks that an empty ranking shows the empty state.</summary>

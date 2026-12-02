@@ -67,7 +67,7 @@ namespace MajdataPlay.Tests.Game.Global
                 (MajScenes.Setting, "Model Fine-tuning", "Settings", "Idle", "Settings"),
                 (MajScenes.SortFind, "Yeah, What to Eat?", "Sort & Find", "Idle", "Sort & Find"),
                 (MajScenes.TotalResult, "Lying on the Cold Hard Ground", "Results", "Result", "Total Result"),
-                (MajScenes.Parctice, "Involuting", "Practice Mode", "Playing", "Practice"),
+                (MajScenes.Practice, "Involuting", "Practice Mode", "Playing", "Practice"),
                 (MajScenes.View, "Appreciating", "Chart View", "Idle", "View"),
                 (MajScenes.Init, "Idle", "Idle", "Idle", "Idle"),
                 (MajScenes.Test, "Idle", "Idle", "Idle", "Idle"),

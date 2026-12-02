@@ -461,6 +461,7 @@
     "MAJTEXT_LIST_EMPTY_COLLECTION": "该分类为空，或没有符合筛选条件的谱面",
     "MAJTEXT_LIST_INPUT_HINT": "长按Select/副屏刷新歌单，长按4键练习模式，Alt+Enter全屏，5键登出，Alt+F4退出",
     "MAJTEXT_LIST_NO_PLAY_RECORD": "暂无游玩记录",
+    "MAJTEXT_LIST_RANK_UNAVAILABLE": "排行榜暂时不可用",
     "MAJTEXT_LOADING_CHART": "正在吃绝赞",
     "MAJTEXT_LOADING_SCORE_STORAGE": "正在读取数据库",
     "MAJTEXT_LOADING_SKIN": "正在加载皮肤",

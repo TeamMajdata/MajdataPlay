@@ -222,7 +222,7 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
         [UnityTest]
         public IEnumerator UnitySceneChange_UpdatesScenesAndNotifies()
         {
-            var created = SceneManager.CreateScene("Title");
+            var created = SceneManager.CreateScene("Practice");
             (MajScenes NewScene, MajScenes OldScene)? received = null;
             EventHandler<(MajScenes NewScene, MajScenes OldScene)> handler = (_, args) => received = args;
             SceneSwitcher.OnSceneChanged += handler;
@@ -231,12 +231,12 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
             {
                 PrivateMember.Invoke(_switcher, "OnUnitySceneChanged", SceneManager.GetActiveScene(), created);
 
-                Assert.That(SceneSwitcher.CurrentScene, Is.EqualTo(MajScenes.Title));
+                Assert.That(SceneSwitcher.CurrentScene, Is.EqualTo(MajScenes.Practice));
                 Assert.That(SceneSwitcher.LastScene, Is.EqualTo(MajScenes.List));
-                Assert.That(received, Is.EqualTo((MajScenes.Title, MajScenes.List)));
+                Assert.That(received, Is.EqualTo((MajScenes.Practice, MajScenes.List)));
 
                 PrivateMember.Invoke(_switcher, "OnUnitySceneChanged", created, SceneManager.GetActiveScene());
-                Assert.That(SceneSwitcher.CurrentScene, Is.EqualTo(MajScenes.Title), "unknown scene names keep the current scene");
+                Assert.That(SceneSwitcher.CurrentScene, Is.EqualTo(MajScenes.Practice), "unknown scene names keep the current scene");
             }
             finally
             {

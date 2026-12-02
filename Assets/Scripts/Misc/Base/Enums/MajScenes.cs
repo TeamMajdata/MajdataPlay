@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
+#nullable enable
 namespace MajdataPlay
 {
     public enum MajScenes
@@ -18,7 +19,8 @@ namespace MajdataPlay
         Setting,
         SortFind,
         TotalResult,
-        Parctice,
+        /// <summary>The practice range selection scene.</summary>
+        Practice,
         View,
         Test,
         Empty,
