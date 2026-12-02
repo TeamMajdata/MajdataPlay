@@ -276,8 +276,8 @@ internal sealed class DriverRig
     /// <returns>The rig.</returns>
     internal static DriverRig ArmedOniimai()
     {
-        var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
-        rig.OpenChannels((OniimaiAndroidUsbBinding.TouchSlot, 1), (OniimaiAndroidUsbBinding.Io4Slot, 2));
+        var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+        rig.OpenChannels((GeneralAndroidUsbBinding.TouchSlot, 1), (GeneralAndroidUsbBinding.Io4Slot, 2));
         rig.Apply(Open(), w => w.Add(AndroidUsbRecordKind.StreamData, 0, 1, 1, 0, OniimaiFixtures.TouchFrame(0))
             .Add(AndroidUsbRecordKind.HidReport, 1, 2, 1, 0, OniimaiFixtures.Io4Report(0, false)), Binding, 0);
         return rig;
@@ -302,7 +302,7 @@ internal sealed class DriverRig
     /// <param name="captureMs">The capture time, also the cutoff.</param>
     internal void Touch(long handle, long sensors, long captureMs)
     {
-        Apply(Open(), w => w.Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, handle, _sequence++,
+        Apply(Open(), w => w.Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, handle, _sequence++,
             captureMs, OniimaiFixtures.TouchFrame(sensors)), Binding, captureMs);
     }
 

@@ -5,29 +5,29 @@ using MajdataPlay.IO;
 using MajdataPlay.IO.AndroidController;
 using UnityEngine;
 
-[assembly: AndroidUsbProfile(typeof(MaimollerAndroidUsbProfileFactory), MaimollerAndroidUsbProfile.Priority)]
+[assembly: AndroidUsbProfile(typeof(DaoAndroidUsbProfileFactory), DaoAndroidUsbProfile.Priority)]
 
 namespace MajdataPlay.IO
 {
-    /// <summary>Creates the <see cref="MaimollerAndroidUsbProfile"/>; named by its assembly registration.</summary>
+    /// <summary>Creates the <see cref="DaoAndroidUsbProfile"/>; named by its assembly registration.</summary>
 #if UNITY_5_3_OR_NEWER
     [UnityEngine.Scripting.Preserve]
 #endif
-    internal sealed class MaimollerAndroidUsbProfileFactory : IAndroidUsbControllerProfileFactory
+    internal sealed class DaoAndroidUsbProfileFactory : IAndroidUsbControllerProfileFactory
     {
         /// <summary>Creates the factory.</summary>
 #if UNITY_5_3_OR_NEWER
         [UnityEngine.Scripting.Preserve]
 #endif
-        public MaimollerAndroidUsbProfileFactory()
+        public DaoAndroidUsbProfileFactory()
         {
         }
 
         /// <summary>Creates the profile.</summary>
-        /// <returns>A new <see cref="MaimollerAndroidUsbProfile"/>.</returns>
+        /// <returns>A new <see cref="DaoAndroidUsbProfile"/>.</returns>
         public IAndroidUsbControllerProfile Create()
         {
-            return new MaimollerAndroidUsbProfile();
+            return new DaoAndroidUsbProfile();
         }
     }
 
@@ -38,10 +38,10 @@ namespace MajdataPlay.IO
     /// which holds a synthetic zero for unnumbered reports, and LED output uses the lowest output report ID that can
     /// carry a frame, sized to the descriptor.
     /// </summary>
-    internal sealed class MaimollerAndroidUsbProfile : IAndroidUsbControllerProfile
+    internal sealed class DaoAndroidUsbProfile : IAndroidUsbControllerProfile
     {
         /// <summary>The profile identifier.</summary>
-        internal const string ProfileId = "maimoller";
+        internal const string ProfileId = "dao";
         /// <summary>The matching priority: after onii-mai, like the former Java registry.</summary>
         internal const int Priority = 200;
         /// <summary>The default Dao vendor ID.</summary>
@@ -91,7 +91,7 @@ namespace MajdataPlay.IO
                 }
                 found = candidate;
             }
-            return found is null ? AndroidUsbProfileMatch.Unsupported : AndroidUsbProfileMatch.Of(new MaimollerAndroidUsbBinding(device, found));
+            return found is null ? AndroidUsbProfileMatch.Unsupported : AndroidUsbProfileMatch.Of(new DaoAndroidUsbBinding(device, found));
         }
 
         /// <summary>
@@ -165,7 +165,7 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>The verified HID interface of one Maimoller controller and its open plan.</summary>
-    internal sealed class MaimollerAndroidUsbBinding : AndroidUsbControllerBinding
+    internal sealed class DaoAndroidUsbBinding : AndroidUsbControllerBinding
     {
         /// <summary>The managed slot of the HID channel.</summary>
         internal const int HidSlot = 0;
@@ -179,11 +179,11 @@ namespace MajdataPlay.IO
         /// <summary>Creates a binding.</summary>
         /// <param name="device">The device.</param>
         /// <param name="hid">The compatible HID interface.</param>
-        internal MaimollerAndroidUsbBinding(AndroidUsbDeviceDescriptor device, AndroidUsbInterfaceDescriptor hid)
-            : base(MaimollerAndroidUsbProfile.ProfileId, device)
+        internal DaoAndroidUsbBinding(AndroidUsbDeviceDescriptor device, AndroidUsbInterfaceDescriptor hid)
+            : base(DaoAndroidUsbProfile.ProfileId, device)
         {
             Hid = hid;
-            HasOutput = MaimollerAndroidUsbProfile.TryFindOutputReport(hid, out var report);
+            HasOutput = DaoAndroidUsbProfile.TryFindOutputReport(hid, out var report);
             OutputReportId = HasOutput ? report.ReportId : -1;
             OutputReportLength = HasOutput ? report.PayloadSize + 1 : 0;
         }
@@ -234,10 +234,10 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>Creates the driver of one opened binding generation.</summary>
-        /// <returns>A new <see cref="MaimollerAndroidUsbDriver"/>.</returns>
+        /// <returns>A new <see cref="DaoAndroidUsbDriver"/>.</returns>
         internal override IAndroidUsbDriver CreateDriver()
         {
-            return new MaimollerAndroidUsbDriver(OutputReportId, OutputReportLength);
+            return new DaoAndroidUsbDriver(OutputReportId, OutputReportLength);
         }
     }
 
@@ -248,7 +248,7 @@ namespace MajdataPlay.IO
     /// everything released. The desired lighting is encoded once per change, and again for a new binding, so raw bytes
     /// of an earlier controller never reach this one.
     /// </summary>
-    internal sealed class MaimollerAndroidUsbDriver : IAndroidUsbDriver
+    internal sealed class DaoAndroidUsbDriver : IAndroidUsbDriver
     {
         /// <summary>The HID source.</summary>
         private const int HidSource = 0;
@@ -279,7 +279,7 @@ namespace MajdataPlay.IO
         /// <summary>Creates a released driver.</summary>
         /// <param name="outputReportId">The LED output report ID, zero when unnumbered, or -1 without output.</param>
         /// <param name="outputReportLength">The LED output report length including the report-ID slot.</param>
-        internal MaimollerAndroidUsbDriver(int outputReportId, int outputReportLength)
+        internal DaoAndroidUsbDriver(int outputReportId, int outputReportLength)
         {
             _outputReportId = outputReportId;
             _output = outputReportId < 0 ? Array.Empty<byte>() : new byte[outputReportLength];
@@ -287,7 +287,7 @@ namespace MajdataPlay.IO
         }
 
         /// <inheritdoc />
-        public string ProfileId => MaimollerAndroidUsbProfile.ProfileId;
+        public string ProfileId => DaoAndroidUsbProfile.ProfileId;
         /// <inheritdoc />
         public bool IsTouchConnected => _handle != 0;
         /// <inheritdoc />
@@ -310,7 +310,7 @@ namespace MajdataPlay.IO
         /// <inheritdoc />
         public void Consume(AndroidControllerInputState input, in AndroidUsbBatchRecord record)
         {
-            if (record.Slot != MaimollerAndroidUsbBinding.HidSlot)
+            if (record.Slot != DaoAndroidUsbBinding.HidSlot)
             {
                 return;
             }
@@ -401,7 +401,7 @@ namespace MajdataPlay.IO
                 return;
             }
             DaoProtocol.EncodeOutput(_encoded, 0, _colors, _cabinet, 1f);
-            MaimollerAndroidUsbProfile.SizeOutput(_encoded, _outputReportId, _output);
+            DaoAndroidUsbProfile.SizeOutput(_encoded, _outputReportId, _output);
             _outputPending = true;
         }
 
@@ -425,7 +425,7 @@ namespace MajdataPlay.IO
             {
                 return;
             }
-            if (sink.Submit(MaimollerAndroidUsbBinding.HidSlot, _handle, _output))
+            if (sink.Submit(DaoAndroidUsbBinding.HidSlot, _handle, _output))
             {
                 _outputPending = false;
             }

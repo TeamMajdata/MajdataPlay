@@ -40,13 +40,13 @@ internal static partial class Program
             GameDeviceManager.OnPreUpdate();
             Check(java.EnableCalls.Count == 1 && java.EnableCalls[0].Enabled, "the first update starts the Java session once");
             var rules = java.EnableCalls[0].Rules ?? string.Empty;
-            Check(rules.Contains("\"profile\":\"oniimai\"") && rules.Contains("\"profile\":\"maimoller\"")
+            Check(rules.Contains("\"profile\":\"general\"") && rules.Contains("\"profile\":\"dao\"")
                 && rules.Contains("\"vendorId\":3727"), "the candidate rules of every registered profile are installed");
             Check(java.Polls == 1, "Android USB session drains Java once per frame");
             Check(java.Selections.Count == 1 && java.Selections[0].Action == (int)AndroidUsbSelectionAction.Open
                 && java.Selections[0].Attachment == attachment, "the permitted Maimoller is opened");
             var plan = AndroidUsbJson.Parse(java.Selections[0].Json);
-            Check(AndroidUsbJson.String(plan, "profile") == "maimoller" && AndroidUsbJson.Integer(plan, "attachment") == attachment,
+            Check(AndroidUsbJson.String(plan, "profile") == "dao" && AndroidUsbJson.Integer(plan, "attachment") == attachment,
                 "the open plan names the profile and the attachment");
 
             var handle = java.Bind(attachment, 0);
@@ -59,7 +59,7 @@ internal static partial class Program
             controller.LedDevice.WriteLeds(colors, 200);
             GameDeviceManager.OnPreUpdate();
             Check(java.Polls == 2, "Android USB session is polled once for three views");
-            Check(controller.Driver?.ProfileId == "maimoller" && controller.BindingGeneration == java.Binding,
+            Check(controller.Driver?.ProfileId == "dao" && controller.BindingGeneration == java.Binding,
                 "the batch's binding generation binds the Maimoller driver");
             Check(controller.TouchPanel.SensorClicks[7] == 1 && !controller.TouchPanel.IsSensorCurrentlyOn(7),
                 "Maimoller tap inside one batch is one click without held state");
@@ -67,7 +67,7 @@ internal static partial class Program
             var encoded = new byte[DaoProtocol.MinOutputReportLength];
             DaoProtocol.EncodeOutput(encoded, 0, colors, 200, 1f);
             var expected = new byte[26];
-            MaimollerAndroidUsbProfile.SizeOutput(encoded, 1, expected);
+            DaoAndroidUsbProfile.SizeOutput(encoded, 1, expected);
             var writes = java.Writes(handle);
             Check(writes.Count == 1 && OniimaiFixtures.Same(writes[0], expected),
                 "Maimoller lights use the Dao encoder, sized to the descriptor's output report");
@@ -226,18 +226,18 @@ internal static partial class Program
         device.OnPreUpdate();
         var plan = AndroidUsbJson.Parse(java.Selections[0].Json);
         var channels = AndroidUsbJson.Array(plan, "channels");
-        Check(AndroidUsbJson.String(plan, "profile") == "oniimai" && channels.Count == 3, "onii-mai opens touch, IO4 and LED");
+        Check(AndroidUsbJson.String(plan, "profile") == "general" && channels.Count == 3, "onii-mai opens touch, IO4 and LED");
         Check(AndroidUsbJson.Int32(channels[2], "outputPolicy") == (int)AndroidUsbOutputPolicy.Acknowledged
             && AndroidUsbJson.Array(channels[2], "close").Count == 10, "the LED channel prearms the acknowledged blackout");
         Check(AndroidUsbJson.Property(plan, "keyboard") is null, "IO4 mode routes no key and leaves IF1 unclaimed");
 
-        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
-        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
-        var led = java.Open(OniimaiAndroidUsbBinding.LedSlot);
+        var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+        var led = java.Open(GeneralAndroidUsbBinding.LedSlot);
         java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
         java.Hid(1, io4, OniimaiFixtures.Io4Report(0, false));
         device.OnPreUpdate();
-        Check(device.Driver?.ProfileId == "oniimai" && device.AcknowledgedWorker is not null,
+        Check(device.Driver?.ProfileId == "general" && device.AcknowledgedWorker is not null,
             "the LED channel's opening starts the managed output worker");
         var frame = OniimaiFixtures.TouchFrame(1L << 3);
         java.Stream(0, touch, frame.AsSpan(0, 4).ToArray());
@@ -405,7 +405,7 @@ internal static partial class Program
         Check(AndroidUsbProfileRegistry.Shared.Match(device).Kind == AndroidUsbMatchKind.Unsupported,
             "a shared 3235:33 pair without the IF0 IO4 / IF1 keyboard composite layout is not onii-mai");
 
-        var oniimai = (OniimaiAndroidUsbBinding)AndroidUsbProfileRegistry.Shared.Match(UsbFixtures.Oniimai("/dev/o", true, true)).Binding!;
+        var oniimai = (GeneralAndroidUsbBinding)AndroidUsbProfileRegistry.Shared.Match(UsbFixtures.Oniimai("/dev/o", true, true)).Binding!;
         var plan = oniimai.CreateOpenPlan().ToJson();
         foreach (var member in new[] { "\"version\":1", "\"profile\":", "\"attachment\":", "\"channels\":", "\"slot\":",
             "\"kind\":", "\"interface\":", "\"alternate\":", "\"dataInterface\":", "\"in\":", "\"out\":", "\"requiredInput\":",
@@ -678,7 +678,7 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
     {
         var handle = ++_nextHandle;
         Record(AndroidUsbRecordKind.Opened, slot, handle, Array.Empty<byte>());
-        if (slot == OniimaiAndroidUsbBinding.LedSlot)
+        if (slot == GeneralAndroidUsbBinding.LedSlot)
         {
             LedHandle = handle;
             NewLedIncarnation(handle);
@@ -694,7 +694,7 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
     {
         var handle = ++_nextHandle;
         Record(AndroidUsbRecordKind.Failed, slot, handle, Array.Empty<byte>());
-        if (slot == OniimaiAndroidUsbBinding.LedSlot)
+        if (slot == GeneralAndroidUsbBinding.LedSlot)
         {
             LedHandle = 0;
             NewLedIncarnation(handle);
@@ -711,8 +711,8 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
     /// <param name="handle">The handle.</param>
     private void LedEvent(AndroidUsbRecordKind kind, long handle)
     {
-        _io.Add(kind, OniimaiAndroidUsbBinding.LedSlot, handle, ++_sequence, Cutoff, Array.Empty<byte>());
-        Record(kind, OniimaiAndroidUsbBinding.LedSlot, handle, Array.Empty<byte>());
+        _io.Add(kind, GeneralAndroidUsbBinding.LedSlot, handle, ++_sequence, Cutoff, Array.Empty<byte>());
+        Record(kind, GeneralAndroidUsbBinding.LedSlot, handle, Array.Empty<byte>());
     }
 
     /// <summary>Records a new LED incarnation; only it and the one before it stay addressable, like Java's.</summary>
@@ -921,7 +921,7 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
         {
             var reply = OniimaiFixtures.Ack(body[0], command, 1, 1,
                 command == 0xF0 ? Encoding.ASCII.GetBytes("15070-04xx") : Array.Empty<byte>());
-            _io.Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.LedSlot, handle, ++_sequence, Cutoff, reply);
+            _io.Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.LedSlot, handle, ++_sequence, Cutoff, reply);
         }
         return true;
     }

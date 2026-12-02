@@ -4,12 +4,12 @@ using System;
 namespace MajdataPlay.IO
 {
     /// <summary>
-    /// The acknowledged CDC connection of an onii-mai LED board, as seen by <see cref="OniimaiLedSession"/>. A handle
+    /// The acknowledged CDC connection of an onii-mai LED board, as seen by <see cref="GeneralLedSession"/>. A handle
     /// receives a new non-zero incarnation on every open, so replies and failures of a retired handle can be told apart.
     /// </summary>
-    internal interface IOniimaiLedTransport
+    internal interface IGeneralLedTransport
     {
-        /// <summary>Opens a new handle of the LED board at <see cref="OniimaiProtocol.LedBaudRate"/>, 8N1.</summary>
+        /// <summary>Opens a new handle of the LED board at <see cref="GeneralProtocol.LedBaudRate"/>, 8N1.</summary>
         /// <returns>The non-zero incarnation of the new handle, or zero when it could not be opened.</returns>
         long Open();
 
@@ -39,7 +39,7 @@ namespace MajdataPlay.IO
     /// <summary>
     /// Drives one onii-mai LED board without blocking: an explicit-time state machine that the I/O owner advances
     /// with <see cref="Update"/>, <see cref="Receive"/> and <see cref="ReadFailed"/>. Opening enables replies and
-    /// requires the <see cref="OniimaiProtocol.LedBoardIdentity"/> board information. While ready it renders the
+    /// requires the <see cref="GeneralProtocol.LedBoardIdentity"/> board information. While ready it renders the
     /// latest desired frame every <see cref="FrameIntervalMs"/>, writing only changed lamps, then the commit, and
     /// records the displayed frame only after every command was acknowledged; a frame not renewed for
     /// <see cref="FreshnessMs"/> is shown black, also when it expires while its commands are being acknowledged, such
@@ -60,7 +60,7 @@ namespace MajdataPlay.IO
     /// without touching USB. Stopping blacks out a healthy board before its handle closes. Not thread-safe; one owner
     /// calls every member.
     /// </summary>
-    internal sealed class OniimaiLedSession
+    internal sealed class GeneralLedSession
     {
         /// <summary>The cadence of frame renders while the board is ready, in milliseconds.</summary>
         internal const long FrameIntervalMs = 33;
@@ -76,34 +76,34 @@ namespace MajdataPlay.IO
         internal const int MaxBackoffShift = 3;
 
         /// <summary>The most commands of one batch: eight lamps, the commit, the cabinet light and the health query.</summary>
-        private const int MaxBatchCommands = OniimaiProtocol.RingLampCount + 3;
+        private const int MaxBatchCommands = GeneralProtocol.RingLampCount + 3;
 
         /// <summary>The LED board connection.</summary>
-        private readonly IOniimaiLedTransport _transport;
+        private readonly IGeneralLedTransport _transport;
         /// <summary>The LED board node address.</summary>
         private readonly int _node;
         /// <summary>The first LED index of the ring.</summary>
         private readonly int _ledBase;
         /// <summary>The reply parser of the current handle.</summary>
-        private readonly OniimaiLedReplyParser _parser = new();
+        private readonly GeneralLedReplyParser _parser = new();
         /// <summary>The latest desired game frame.</summary>
-        private readonly int[] _desired = new int[OniimaiProtocol.LightingFrameLength];
+        private readonly int[] _desired = new int[GeneralProtocol.LightingFrameLength];
         /// <summary>The frame of the batch in flight, recorded as displayed once the batch is acknowledged.</summary>
-        private readonly int[] _pending = new int[OniimaiProtocol.LightingFrameLength];
+        private readonly int[] _pending = new int[GeneralProtocol.LightingFrameLength];
         /// <summary>The physical frame the board displays, valid while <see cref="_hasLast"/>.</summary>
-        private readonly int[] _last = new int[OniimaiProtocol.LightingFrameLength];
+        private readonly int[] _last = new int[GeneralProtocol.LightingFrameLength];
         /// <summary>The scratch game frame of a render.</summary>
-        private readonly int[] _render = new int[OniimaiProtocol.LightingFrameLength];
+        private readonly int[] _render = new int[GeneralProtocol.LightingFrameLength];
         /// <summary>The scratch physical frame of a renewal, compared with the staged outputs.</summary>
-        private readonly int[] _renewal = new int[OniimaiProtocol.LightingFrameLength];
+        private readonly int[] _renewal = new int[GeneralProtocol.LightingFrameLength];
         /// <summary>The command bytes of the batch in flight.</summary>
         private readonly byte[] _commands = new byte[MaxBatchCommands];
         /// <summary>The payloads of the batch in flight, four bytes per command.</summary>
-        private readonly byte[] _payloads = new byte[MaxBatchCommands * OniimaiProtocol.LedColorPayloadLength];
+        private readonly byte[] _payloads = new byte[MaxBatchCommands * GeneralProtocol.LedColorPayloadLength];
         /// <summary>The payload lengths of the batch in flight.</summary>
         private readonly byte[] _payloadLengths = new byte[MaxBatchCommands];
         /// <summary>The reusable encoded command.</summary>
-        private readonly byte[] _packet = new byte[1 + (2 * (4 + OniimaiProtocol.LedColorPayloadLength + 1))];
+        private readonly byte[] _packet = new byte[1 + (2 * (4 + GeneralProtocol.LedColorPayloadLength + 1))];
         /// <summary>The reusable encoded acknowledgement of the command in flight: a six-byte header and its checksum.</summary>
         private readonly byte[] _reply = new byte[1 + (2 * (6 + 1))];
 
@@ -179,14 +179,14 @@ namespace MajdataPlay.IO
         /// <param name="ledBase">The first LED index of the ring, 0 to 24.</param>
         /// <exception cref="ArgumentNullException"><paramref name="transport"/> is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="node"/> or <paramref name="ledBase"/> is out of range.</exception>
-        internal OniimaiLedSession(IOniimaiLedTransport transport, int node = OniimaiProtocol.LedNode,
-                                   int ledBase = OniimaiProtocol.LedBase)
+        internal GeneralLedSession(IGeneralLedTransport transport, int node = GeneralProtocol.LedNode,
+                                   int ledBase = GeneralProtocol.LedBase)
         {
             if (node < 1 || node > 255)
             {
                 throw new ArgumentOutOfRangeException(nameof(node), node, "The LED node must be 1 to 255.");
             }
-            if (ledBase < 0 || ledBase + OniimaiProtocol.RingLampCount - 1 > OniimaiProtocol.LedMaxIndex)
+            if (ledBase < 0 || ledBase + GeneralProtocol.RingLampCount - 1 > GeneralProtocol.LedMaxIndex)
             {
                 throw new ArgumentOutOfRangeException(nameof(ledBase), ledBase, "The ring LED base must be 0 to 24.");
             }
@@ -282,7 +282,7 @@ namespace MajdataPlay.IO
         /// <param name="nowMs">The game's renewal time of the frame in the session's monotonic milliseconds.</param>
         internal void SubmitFrame(ReadOnlySpan<int> colors, long nowMs)
         {
-            if (colors.Length != OniimaiProtocol.LightingFrameLength)
+            if (colors.Length != GeneralProtocol.LightingFrameLength)
             {
                 return;
             }
@@ -364,7 +364,7 @@ namespace MajdataPlay.IO
                     Fail(nowMs, $"LED reply status {reply.Status} / report {reply.Report}");
                     return;
                 }
-                if (_batch == Batch.Identity && !OniimaiProtocol.IsLedBoardIdentity(_parser.Payload))
+                if (_batch == Batch.Identity && !GeneralProtocol.IsLedBoardIdentity(_parser.Payload))
                 {
                     Fail(nowMs, "Unsupported LED board reply");
                     return;
@@ -499,7 +499,7 @@ namespace MajdataPlay.IO
                 Fail(nowMs, "LED port could not be opened");
                 return;
             }
-            var length = OniimaiProtocol.EncodeLedCommand(_node, OniimaiProtocol.LedEnableRepliesCommand,
+            var length = GeneralProtocol.EncodeLedCommand(_node, GeneralProtocol.LedEnableRepliesCommand,
                 ReadOnlySpan<byte>.Empty, _packet);
             // Enabling replies is never acknowledged, so the managed worker settles it with the identity batch.
             if (!_transport.Write(_handle, _packet.AsSpan(0, length), ReadOnlySpan<byte>.Empty))
@@ -508,7 +508,7 @@ namespace MajdataPlay.IO
                 return;
             }
             BeginBatch(Batch.Identity, nowMs);
-            Add(OniimaiProtocol.LedBoardInfoCommand, ReadOnlySpan<byte>.Empty);
+            Add(GeneralProtocol.LedBoardInfoCommand, ReadOnlySpan<byte>.Empty);
             Send(nowMs);
         }
 
@@ -551,8 +551,8 @@ namespace MajdataPlay.IO
         /// <returns>True when the frame renews the staged outputs.</returns>
         private bool StagesSameOutputs(ReadOnlySpan<int> colors)
         {
-            OniimaiProtocol.MapRingFrame(colors, _brightness, _rotation, _reverse, _renewal);
-            var ring = OniimaiProtocol.RingLampCount;
+            GeneralProtocol.MapRingFrame(colors, _brightness, _rotation, _reverse, _renewal);
+            var ring = GeneralProtocol.RingLampCount;
             if (!_renewal.AsSpan(0, ring).SequenceEqual(_pending.AsSpan(0, ring)))
             {
                 return false;
@@ -569,7 +569,7 @@ namespace MajdataPlay.IO
             {
                 return false;
             }
-            OniimaiProtocol.MapRingFrame(_desired, _brightness, _rotation, _reverse, _renewal);
+            GeneralProtocol.MapRingFrame(_desired, _brightness, _rotation, _reverse, _renewal);
             return !IsDark(_renewal, _cabinet);
         }
 
@@ -598,14 +598,14 @@ namespace MajdataPlay.IO
         /// <returns>True when every ring lamp is black and the cabinet light is off or not driven.</returns>
         private static bool IsDark(ReadOnlySpan<int> physical, bool cabinet)
         {
-            for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+            for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
             {
                 if (physical[i] != 0)
                 {
                     return false;
                 }
             }
-            return !cabinet || physical[OniimaiProtocol.RingLampCount] == 0;
+            return !cabinet || physical[GeneralProtocol.RingLampCount] == 0;
         }
 
         /// <summary>
@@ -624,43 +624,43 @@ namespace MajdataPlay.IO
             {
                 Array.Clear(_render, 0, _render.Length);
             }
-            OniimaiProtocol.MapRingFrame(_render, _brightness, _rotation, _reverse, _pending);
+            GeneralProtocol.MapRingFrame(_render, _brightness, _rotation, _reverse, _pending);
             BeginBatch(Batch.Render, nowMs);
             _batchLit = lit;
             // The staged colors expire by their own renewal, whatever frame the game asks for later.
             _batchExpiresAt = _frameAt + FreshnessMs;
             _batchDark = IsDark(_pending, _cabinet);
-            Span<byte> payload = stackalloc byte[OniimaiProtocol.LedColorPayloadLength];
-            for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+            Span<byte> payload = stackalloc byte[GeneralProtocol.LedColorPayloadLength];
+            for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
             {
                 if (!_hasLast || _last[i] != _pending[i])
                 {
-                    OniimaiProtocol.EncodeLedColor(_ledBase + i, _pending[i], payload);
-                    Add(OniimaiProtocol.LedSetColorCommand, payload);
+                    GeneralProtocol.EncodeLedColor(_ledBase + i, _pending[i], payload);
+                    Add(GeneralProtocol.LedSetColorCommand, payload);
                     _batchChanged = true;
                 }
             }
             if (_batchChanged)
             {
-                Add(OniimaiProtocol.LedCommitCommand, ReadOnlySpan<byte>.Empty);
+                Add(GeneralProtocol.LedCommitCommand, ReadOnlySpan<byte>.Empty);
             }
-            var level = _pending[OniimaiProtocol.RingLampCount];
+            var level = _pending[GeneralProtocol.RingLampCount];
             _batchCabinet = _cabinet;
-            if (_cabinet && (!_hasLast || !_lastCabinet || _last[OniimaiProtocol.RingLampCount] != level))
+            if (_cabinet && (!_hasLast || !_lastCabinet || _last[GeneralProtocol.RingLampCount] != level))
             {
                 payload[0] = (byte)level;
                 payload[1] = (byte)level;
                 payload[2] = (byte)level;
-                Add(OniimaiProtocol.LedCabinetCommand, payload.Slice(0, OniimaiProtocol.LedCabinetPayloadLength));
+                Add(GeneralProtocol.LedCabinetCommand, payload.Slice(0, GeneralProtocol.LedCabinetPayloadLength));
             }
             else if (!_cabinet && _lastCabinet)
             {
                 payload.Clear();
-                Add(OniimaiProtocol.LedCabinetCommand, payload.Slice(0, OniimaiProtocol.LedCabinetPayloadLength));
+                Add(GeneralProtocol.LedCabinetCommand, payload.Slice(0, GeneralProtocol.LedCabinetPayloadLength));
             }
             if (!_probed || nowMs - _lastProbe >= HealthProbeIntervalMs)
             {
-                Add(OniimaiProtocol.LedBoardInfoCommand, ReadOnlySpan<byte>.Empty);
+                Add(GeneralProtocol.LedBoardInfoCommand, ReadOnlySpan<byte>.Empty);
                 _batchProbe = true;
             }
             Send(nowMs);
@@ -672,17 +672,17 @@ namespace MajdataPlay.IO
         private void BeginBlackout(Batch batch, long nowMs)
         {
             BeginBatch(batch, nowMs);
-            Span<byte> payload = stackalloc byte[OniimaiProtocol.LedColorPayloadLength];
-            for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+            Span<byte> payload = stackalloc byte[GeneralProtocol.LedColorPayloadLength];
+            for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
             {
-                OniimaiProtocol.EncodeLedColor(_ledBase + i, 0, payload);
-                Add(OniimaiProtocol.LedSetColorCommand, payload);
+                GeneralProtocol.EncodeLedColor(_ledBase + i, 0, payload);
+                Add(GeneralProtocol.LedSetColorCommand, payload);
             }
-            Add(OniimaiProtocol.LedCommitCommand, ReadOnlySpan<byte>.Empty);
+            Add(GeneralProtocol.LedCommitCommand, ReadOnlySpan<byte>.Empty);
             if (_lastCabinet)
             {
                 payload.Clear();
-                Add(OniimaiProtocol.LedCabinetCommand, payload.Slice(0, OniimaiProtocol.LedCabinetPayloadLength));
+                Add(GeneralProtocol.LedCabinetCommand, payload.Slice(0, GeneralProtocol.LedCabinetPayloadLength));
             }
             Send(nowMs);
         }
@@ -711,7 +711,7 @@ namespace MajdataPlay.IO
         {
             _commands[_batchLength] = (byte)command;
             _payloadLengths[_batchLength] = (byte)payload.Length;
-            payload.CopyTo(_payloads.AsSpan(_batchLength * OniimaiProtocol.LedColorPayloadLength));
+            payload.CopyTo(_payloads.AsSpan(_batchLength * GeneralProtocol.LedColorPayloadLength));
             _batchLength++;
         }
 
@@ -724,7 +724,7 @@ namespace MajdataPlay.IO
                 Complete(nowMs);
                 return;
             }
-            if (_batch == Batch.Render && _commands[_inFlight] != OniimaiProtocol.LedBoardInfoCommand
+            if (_batch == Batch.Render && _commands[_inFlight] != GeneralProtocol.LedBoardInfoCommand
                 && IsSuperseded(nowMs))
             {
                 // Lamps written so far may hold the replaced colors uncommitted, so every lamp is rendered again from
@@ -734,12 +734,12 @@ namespace MajdataPlay.IO
                 return;
             }
             var command = _commands[_inFlight];
-            var payload = _payloads.AsSpan(_inFlight * OniimaiProtocol.LedColorPayloadLength, _payloadLengths[_inFlight]);
-            var length = OniimaiProtocol.EncodeLedCommand(_node, command, payload, _packet);
+            var payload = _payloads.AsSpan(_inFlight * GeneralProtocol.LedColorPayloadLength, _payloadLengths[_inFlight]);
+            var length = GeneralProtocol.EncodeLedCommand(_node, command, payload, _packet);
             // The board information reply carries data, so only its settlement completes it.
-            var replyLength = command == OniimaiProtocol.LedBoardInfoCommand
+            var replyLength = command == GeneralProtocol.LedBoardInfoCommand
                 ? 0
-                : OniimaiProtocol.EncodeLedReply(_node, command, OniimaiProtocol.LedStatusOk, OniimaiProtocol.LedReportOk,
+                : GeneralProtocol.EncodeLedReply(_node, command, GeneralProtocol.LedStatusOk, GeneralProtocol.LedReportOk,
                     ReadOnlySpan<byte>.Empty, _reply);
             // The reply is expected before the write, so an immediate reply is matched.
             _deadline = nowMs + AckTimeoutMs;
@@ -859,12 +859,12 @@ namespace MajdataPlay.IO
         }
     }
 
-    /// <summary>The IO4 HID handle that carries the ceiling light report, as seen by <see cref="OniimaiCeilingOutput"/>.</summary>
-    internal interface IOniimaiCeilingTransport
+    /// <summary>The IO4 HID handle that carries the ceiling light report, as seen by <see cref="GeneralCeilingOutput"/>.</summary>
+    internal interface IGeneralCeilingTransport
     {
         /// <summary>Writes one ceiling light report.</summary>
         /// <param name="handle">The incarnation of the IO4 handle.</param>
-        /// <param name="report">The <see cref="OniimaiProtocol.CeilingReportLength"/>-byte report.</param>
+        /// <param name="report">The <see cref="GeneralProtocol.CeilingReportLength"/>-byte report.</param>
         /// <param name="renewedAtMs">
         /// The game's renewal time of the shown color in the caller's monotonic milliseconds, so the transport darkens
         /// a lit report one frame lifetime after the game renewed it, however late it was written; -1 for black, which
@@ -884,7 +884,7 @@ namespace MajdataPlay.IO
     /// <see cref="StateFailed"/> and is retried after <see cref="RetryDelayMs"/>; a new IO4 handle receives the current
     /// color again. Not thread-safe; one owner calls every member.
     /// </summary>
-    internal sealed class OniimaiCeilingOutput
+    internal sealed class GeneralCeilingOutput
     {
         /// <summary>The cadence of ceiling writes, in milliseconds.</summary>
         internal const long FrameIntervalMs = 33;
@@ -902,7 +902,7 @@ namespace MajdataPlay.IO
         internal const int StateFailed = 3;
 
         /// <summary>The reusable report.</summary>
-        private readonly byte[] _report = new byte[OniimaiProtocol.CeilingReportLength];
+        private readonly byte[] _report = new byte[GeneralProtocol.CeilingReportLength];
         /// <summary>The handle the last written color belongs to.</summary>
         private long _current;
         /// <summary>The last written color, or -1 to write again.</summary>
@@ -956,11 +956,11 @@ namespace MajdataPlay.IO
         /// <param name="nowMs">The current monotonic time in milliseconds.</param>
         internal void SubmitFrame(ReadOnlySpan<int> colors, long nowMs)
         {
-            if (colors.Length != OniimaiProtocol.LightingFrameLength)
+            if (colors.Length != GeneralProtocol.LightingFrameLength)
             {
                 return;
             }
-            _latest = OniimaiProtocol.CeilingColor(colors);
+            _latest = GeneralProtocol.CeilingColor(colors);
             _frameAt = nowMs;
             _hasFrame = true;
         }
@@ -970,7 +970,7 @@ namespace MajdataPlay.IO
         /// <param name="nowMs">The current monotonic time in milliseconds.</param>
         /// <param name="transport">Writes the report.</param>
         /// <exception cref="ArgumentNullException"><paramref name="transport"/> is null.</exception>
-        internal void Update(long handle, long nowMs, IOniimaiCeilingTransport transport)
+        internal void Update(long handle, long nowMs, IGeneralCeilingTransport transport)
         {
             if (transport is null)
             {
@@ -1005,11 +1005,11 @@ namespace MajdataPlay.IO
                     rgb = _latest;
                     following = true;
                 }
-                rgb = OniimaiProtocol.ScaleColor(rgb, _brightness);
+                rgb = GeneralProtocol.ScaleColor(rgb, _brightness);
             }
             if (_last != rgb)
             {
-                OniimaiProtocol.EncodeCeilingReport(rgb, _report);
+                GeneralProtocol.EncodeCeilingReport(rgb, _report);
                 // A lit report carries its frame's game renewal time, so it expires by the game's deadline.
                 if (!transport.Write(handle, _report, following ? _frameAt : -1))
                 {
@@ -1036,7 +1036,7 @@ namespace MajdataPlay.IO
         {
             renewedAtMs = _frameAt;
             if (State != StateFollowing || _frameAt == _offeredAt || !_enabled || !_foreground
-                || _last != OniimaiProtocol.ScaleColor(_latest, _brightness))
+                || _last != GeneralProtocol.ScaleColor(_latest, _brightness))
             {
                 return false;
             }
@@ -1049,7 +1049,7 @@ namespace MajdataPlay.IO
         /// <param name="handle">The incarnation of the open IO4 handle, or zero when none is open.</param>
         /// <param name="transport">Writes the report.</param>
         /// <exception cref="ArgumentNullException"><paramref name="transport"/> is null.</exception>
-        internal void Destroy(long handle, IOniimaiCeilingTransport transport)
+        internal void Destroy(long handle, IGeneralCeilingTransport transport)
         {
             if (transport is null)
             {
@@ -1064,7 +1064,7 @@ namespace MajdataPlay.IO
             {
                 return;
             }
-            OniimaiProtocol.EncodeCeilingReport(0, _report);
+            GeneralProtocol.EncodeCeilingReport(0, _report);
             transport.Write(handle, _report, -1);
 
         }

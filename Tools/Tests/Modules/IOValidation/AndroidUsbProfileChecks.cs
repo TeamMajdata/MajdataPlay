@@ -41,9 +41,9 @@ internal static partial class Program
     {
         var registry = AndroidUsbProfileRegistry.Shared;
         Check(ReferenceEquals(registry, AndroidUsbProfileRegistry.Shared), "the shared registry is created once");
-        Check(registry.Profiles.Count == 2 && registry.Profiles[0].Id == OniimaiAndroidUsbProfile.ProfileId
-            && registry.Profiles[1].Id == MaimollerAndroidUsbProfile.ProfileId, "vendor registrations are discovered in priority order");
-        Check(registry.FindProfile(OniimaiAndroidUsbProfile.ProfileId) is not null && registry.FindProfile("maipico") is null,
+        Check(registry.Profiles.Count == 2 && registry.Profiles[0].Id == GeneralAndroidUsbProfile.ProfileId
+            && registry.Profiles[1].Id == DaoAndroidUsbProfile.ProfileId, "vendor registrations are discovered in priority order");
+        Check(registry.FindProfile(GeneralAndroidUsbProfile.ProfileId) is not null && registry.FindProfile("maipico") is null,
             "maipico is not implemented");
         var ordered = new AndroidUsbProfileRegistry(new[]
         {
@@ -64,11 +64,11 @@ internal static partial class Program
         })), "an empty profile identifier is rejected");
         Check(AndroidUsbProfileRegistry.FromAssembly(typeof(AndroidUsbProfileRegistry).Assembly).Profiles.Count == 2,
             "a fresh registry discovers the same registrations");
-        var attribute = new AndroidUsbProfileAttribute(typeof(OniimaiAndroidUsbProfileFactory), 7);
-        Check(attribute.FactoryType == typeof(OniimaiAndroidUsbProfileFactory) && attribute.Priority == 7,
+        var attribute = new AndroidUsbProfileAttribute(typeof(GeneralAndroidUsbProfileFactory), 7);
+        Check(attribute.FactoryType == typeof(GeneralAndroidUsbProfileFactory) && attribute.Priority == 7,
             "the registration attribute keeps its factory and priority");
-        Check(new OniimaiAndroidUsbProfileFactory().Create().Id == OniimaiAndroidUsbProfile.ProfileId
-            && new MaimollerAndroidUsbProfileFactory().Create().Id == MaimollerAndroidUsbProfile.ProfileId,
+        Check(new GeneralAndroidUsbProfileFactory().Create().Id == GeneralAndroidUsbProfile.ProfileId
+            && new DaoAndroidUsbProfileFactory().Create().Id == DaoAndroidUsbProfile.ProfileId,
             "the factories construct their profiles directly");
     }
 
@@ -77,8 +77,8 @@ internal static partial class Program
     {
         var registry = AndroidUsbProfileRegistry.Shared;
         var match = registry.Match(UsbFixtures.Oniimai("/dev/bus/usb/001/004", true, true));
-        var binding = match.Binding as OniimaiAndroidUsbBinding;
-        Check(match.Kind == AndroidUsbMatchKind.Match && binding is not null && binding.ProfileId == OniimaiAndroidUsbProfile.ProfileId,
+        var binding = match.Binding as GeneralAndroidUsbBinding;
+        Check(match.Kind == AndroidUsbMatchKind.Match && binding is not null && binding.ProfileId == GeneralAndroidUsbProfile.ProfileId,
             "onii-mai matches");
         Check(binding!.Io4!.Id == 0, "IF0 is the IO4 button board");
         Check(binding.Keyboard is null, "IF1 keyboard stays unclaimed in IO4 mode");
@@ -88,7 +88,7 @@ internal static partial class Program
         var keyboardMode = UsbFixtures.OniimaiInterfaces(true);
         keyboardMode.RemoveAt(0);
         match = registry.Match(UsbFixtures.Device("/dev/k", 3235, 34, "SEGA", "onii-mai controller", true, keyboardMode));
-        binding = match.Binding as OniimaiAndroidUsbBinding;
+        binding = match.Binding as GeneralAndroidUsbBinding;
         Check(match.Kind == AndroidUsbMatchKind.Match && binding!.Keyboard is not null && binding.Io4 is null,
             "keyboard button mode without IO4");
 
@@ -191,23 +191,23 @@ internal static partial class Program
     /// <summary>Role detection keeps the former name rules.</summary>
     static void AndroidUsbOniimaiRoles()
     {
-        Check(OniimaiAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "  ONII-MAI io4 HID ", null)) == OniimaiAndroidUsbProfile.Role.Io4,
+        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "  ONII-MAI io4 HID ", null)) == GeneralAndroidUsbProfile.Role.Io4,
             "named IO4 HID");
-        Check(OniimaiAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "oniimai io4", null)) == OniimaiAndroidUsbProfile.Role.Io4,
+        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "oniimai io4", null)) == GeneralAndroidUsbProfile.Role.Io4,
             "alternate spelling");
-        Check(OniimaiAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "onii-mai command", 2)) == OniimaiAndroidUsbProfile.Role.None,
+        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "onii-mai command", 2)) == GeneralAndroidUsbProfile.Role.None,
             "command channel unused");
-        Check(OniimaiAndroidUsbProfile.RoleOf(UsbFixtures.Hid(2, "onii-mai NFC", null)) == OniimaiAndroidUsbProfile.Role.None,
+        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(2, "onii-mai NFC", null)) == GeneralAndroidUsbProfile.Role.None,
             "NFC interface unused");
-        Check(OniimaiAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "other io4", null)) == OniimaiAndroidUsbProfile.Role.None,
+        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "other io4", null)) == GeneralAndroidUsbProfile.Role.None,
             "other vendors' IO4 names");
-        Check(OniimaiAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "CDC-ACM IF1", 2)) == OniimaiAndroidUsbProfile.Role.None,
+        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "CDC-ACM IF1", 2)) == GeneralAndroidUsbProfile.Role.None,
             "generic CDC names");
         var alternate = new AndroidUsbInterfaceDescriptor(3, 1, 2, 2, 0, "onii-mai Touch", 4, null,
             Array.Empty<AndroidUsbEndpointDescriptor>());
-        Check(OniimaiAndroidUsbProfile.RoleOf(alternate) == OniimaiAndroidUsbProfile.Role.None, "alternate settings are ignored");
-        Check(!OniimaiAndroidUsbProfile.IsNamed("onii-mai") && OniimaiAndroidUsbProfile.IsNamed(" Onii-Mai Touch ")
-            && !OniimaiAndroidUsbProfile.IsNamed(null), "onii-mai names need the prefix and a word after it");
+        Check(GeneralAndroidUsbProfile.RoleOf(alternate) == GeneralAndroidUsbProfile.Role.None, "alternate settings are ignored");
+        Check(!GeneralAndroidUsbProfile.IsNamed("onii-mai") && GeneralAndroidUsbProfile.IsNamed(" Onii-Mai Touch ")
+            && !GeneralAndroidUsbProfile.IsNamed(null), "onii-mai names need the prefix and a word after it");
     }
 
     /// <summary>Maimoller matches one compatible HID interface; output report selection and sizing follow HidSharp.</summary>
@@ -223,32 +223,32 @@ internal static partial class Program
         Check(!unnumbered.IsNumbered && unnumbered.InputReports[0].ReportId == 0, "unnumbered Dao report layout");
         var dao = UsbFixtures.Hid(0, null, numbered, UsbFixtures.In(3), UsbFixtures.Out(3));
         var match = registry.Match(UsbFixtures.Maimoller("/dev/m", true, dao));
-        var binding = match.Binding as MaimollerAndroidUsbBinding;
+        var binding = match.Binding as DaoAndroidUsbBinding;
         Check(match.Kind == AndroidUsbMatchKind.Match && binding is not null && ReferenceEquals(binding.Hid, dao),
             "Maimoller matches its HID interface");
         Check(binding!.HasOutput && binding.OutputReportId == 1 && binding.OutputReportLength == 26,
             "Maimoller LED frames use the descriptor's output report ID");
         var tiny = new AndroidUsbHidReportLayout(false, new[] { new AndroidUsbHidReport(0, 4) }, Array.Empty<AndroidUsbHidReport>());
-        Check(!MaimollerAndroidUsbProfile.TryFindOutputReport(UsbFixtures.Hid(0, null, tiny, UsbFixtures.In(3)), out _),
+        Check(!DaoAndroidUsbProfile.TryFindOutputReport(UsbFixtures.Hid(0, null, tiny, UsbFixtures.In(3)), out _),
             "a descriptor without a large output report accepts no LED frame");
         var several = new AndroidUsbHidReportLayout(true, new[] { new AndroidUsbHidReport(1, 7) },
             new[] { new AndroidUsbHidReport(9, 30), new AndroidUsbHidReport(2, 10), new AndroidUsbHidReport(4, 25) });
-        Check(MaimollerAndroidUsbProfile.TryFindOutputReport(UsbFixtures.Hid(0, null, several, UsbFixtures.In(3)), out var report)
+        Check(DaoAndroidUsbProfile.TryFindOutputReport(UsbFixtures.Hid(0, null, several, UsbFixtures.In(3)), out var report)
             && report.ReportId == 4, "the lowest output report ID with 25 payload bytes is selected");
         var unity = new byte[26];
         unity[1] = 7;
         unity[25] = 9;
         var sized = new byte[26];
-        MaimollerAndroidUsbProfile.SizeOutput(unity, 1, sized);
+        DaoAndroidUsbProfile.SizeOutput(unity, 1, sized);
         Check(sized[0] == 1 && sized[1] == 7 && sized[25] == 9, "Unity LED frames take the numbered ID");
         sized = new byte[31];
-        MaimollerAndroidUsbProfile.SizeOutput(unity, 0, sized);
+        DaoAndroidUsbProfile.SizeOutput(unity, 0, sized);
         Check(sized[0] == 0 && sized[25] == 9 && sized[30] == 0, "longer output reports are zero padded");
         sized = new byte[26];
-        MaimollerAndroidUsbProfile.SizeOutput(unity, 0, sized);
+        DaoAndroidUsbProfile.SizeOutput(unity, 0, sized);
         Check(sized[25] == 9, "exact output reports keep the cabinet brightness");
         sized = new byte[11];
-        MaimollerAndroidUsbProfile.SizeOutput(unity, 2, sized);
+        DaoAndroidUsbProfile.SizeOutput(unity, 2, sized);
         Check(sized[0] == 2 && sized[1] == 7 && sized[10] == 0, "shorter output reports are truncated");
         Check(registry.Match(UsbFixtures.Maimoller("/dev/m", false, UsbFixtures.Hid(0, null, null, UsbFixtures.In(3)))).Kind
             == AndroidUsbMatchKind.AwaitingPermission, "report descriptors need the permission");
@@ -275,7 +275,7 @@ internal static partial class Program
         var both = new[] { first, other };
         var selection = registry.Select(both, 0, 0);
         Check(selection.Action == AndroidUsbSelectionAction.Open && ReferenceEquals(selection.Device, other)
-            && selection.Binding is MaimollerAndroidUsbBinding && selection.Status == AndroidUsbSelectionStatus.Connecting,
+            && selection.Binding is DaoAndroidUsbBinding && selection.Status == AndroidUsbSelectionStatus.Connecting,
             "deterministic choice by device path");
         Check(ReferenceEquals(registry.Select(new[] { other, first }, 0, 0).Device, other), "enumeration order does not matter");
         Check(ReferenceEquals(registry.Select(both, first.Attachment, 0).Device, first), "the current controller is kept");
@@ -312,9 +312,9 @@ internal static partial class Program
     {
         var json = AndroidUsbProfileRegistry.Shared.CandidateRulesJson;
         Check(json == "{\"version\":1,\"rules\":["
-            + "{\"profile\":\"oniimai\",\"vendorId\":3235,\"productId\":33,\"names\":[]},"
-            + "{\"profile\":\"oniimai\",\"vendorId\":-1,\"productId\":-1,\"names\":[\"onii-mai \",\"oniimai \"]},"
-            + "{\"profile\":\"maimoller\",\"vendorId\":3727,\"productId\":4644,\"names\":[]}]}", "candidate rules JSON");
+            + "{\"profile\":\"general\",\"vendorId\":3235,\"productId\":33,\"names\":[]},"
+            + "{\"profile\":\"general\",\"vendorId\":-1,\"productId\":-1,\"names\":[\"onii-mai \",\"oniimai \"]},"
+            + "{\"profile\":\"dao\",\"vendorId\":3727,\"productId\":4644,\"names\":[]}]}", "candidate rules JSON");
         var parsed = AndroidUsbJson.Parse(json);
         Check(AndroidUsbJson.Array(parsed, "rules").Count == 3, "candidate rules JSON parses");
         var named = UsbFixtures.Device("/dev/n", 1, 2, null, "  ONIIMAI Pad", false, new List<AndroidUsbInterfaceDescriptor>());
@@ -366,19 +366,19 @@ internal static partial class Program
     /// <summary>The onii-mai open plan, in IO4 mode and in keyboard mode.</summary>
     static void AndroidUsbOniimaiPlan()
     {
-        var binding = (OniimaiAndroidUsbBinding)AndroidUsbProfileRegistry.Shared.Match(
+        var binding = (GeneralAndroidUsbBinding)AndroidUsbProfileRegistry.Shared.Match(
             UsbFixtures.Oniimai("/dev/a", true, true, 5)).Binding!;
         var plan = binding.CreateOpenPlan();
-        Check(plan.ProfileId == "oniimai" && plan.Attachment == 5 && plan.Channels.Count == 3 && plan.KeyboardInterface == -1
+        Check(plan.ProfileId == "general" && plan.Attachment == 5 && plan.Channels.Count == 3 && plan.KeyboardInterface == -1
             && plan.KeyRoutes.Count == 0, "the IO4-mode plan has three channels and no key route");
-        var touch = plan.FindChannel(OniimaiAndroidUsbBinding.TouchSlot)!;
+        var touch = plan.FindChannel(GeneralAndroidUsbBinding.TouchSlot)!;
         Check(touch.Kind == AndroidUsbTransferKind.CdcAcm && touch.InterfaceId == 3 && touch.DataInterfaceId == 4
             && touch.InEndpoint == 0x81 && touch.OutEndpoint == 0x01 && touch.BaudRate == 9600 && touch.DataBits == 8
             && touch.StopBits == 1 && touch.Parity == 0 && touch.Dtr && touch.Rts && touch.IsRequiredInput
             && touch.OutputPolicy == AndroidUsbOutputPolicy.None, "touch CDC at 9600 8N1 with DTR and RTS");
         Check(Encoding.ASCII.GetString(touch.StartupBytes) == "{HALT}{RSET}{STAT}"
             && Encoding.ASCII.GetString(touch.ClosingBytes) == "{HALT}", "touch startup and closing bytes");
-        var io4 = plan.FindChannel(OniimaiAndroidUsbBinding.Io4Slot)!;
+        var io4 = plan.FindChannel(GeneralAndroidUsbBinding.Io4Slot)!;
         Check(io4.Kind == AndroidUsbTransferKind.Hid && io4.InterfaceId == 0 && io4.InEndpoint == 0x81 && io4.OutEndpoint == 0x01
             && io4.HidNumbered && io4.HidInputReportLength == 64 && io4.HidOutputReportId == 0x10
             && io4.HidOutputReportLength == 64 && io4.IsRequiredInput && io4.OutputPolicy == AndroidUsbOutputPolicy.LatestFrame
@@ -386,10 +386,10 @@ internal static partial class Program
         Check(io4.CloseSteps.Count == 1 && io4.CloseSteps[0].Payload.Length == 64 && io4.CloseSteps[0].Payload[0] == 0x10
             && io4.CloseSteps[0].Payload[1] == 0x41 && io4.CloseSteps[0].Payload[4] == 0 && io4.CloseSteps[0].ExpectedReply is null
             && io4.PauseSteps.Count == 1, "the ceiling blackout report is prearmed");
-        var led = plan.FindChannel(OniimaiAndroidUsbBinding.LedSlot)!;
+        var led = plan.FindChannel(GeneralAndroidUsbBinding.LedSlot)!;
         Check(led.Kind == AndroidUsbTransferKind.CdcAcm && led.InterfaceId == 5 && led.DataInterfaceId == 6 && led.BaudRate == 115200
             && !led.IsRequiredInput && led.OutputPolicy == AndroidUsbOutputPolicy.Acknowledged, "LED CDC at 115200 is optional output");
-        var expected = OniimaiProtocol.CreateTerminalBlackout(17, 0, true);
+        var expected = GeneralProtocol.CreateTerminalBlackout(17, 0, true);
         var steps = led.CloseSteps.Count == 10 && led.PauseSteps.Count == 10;
         for (var i = 0; steps && i < 10; i++)
         {
@@ -405,7 +405,7 @@ internal static partial class Program
 
         var root = AndroidUsbJson.Parse(plan.ToJson());
         var channels = AndroidUsbJson.Array(root, "channels");
-        Check(AndroidUsbJson.Integer(root, "version") == 1 && AndroidUsbJson.String(root, "profile") == "oniimai"
+        Check(AndroidUsbJson.Integer(root, "version") == 1 && AndroidUsbJson.String(root, "profile") == "general"
             && AndroidUsbJson.Integer(root, "attachment") == 5 && channels.Count == 3
             && AndroidUsbJson.Property(root, "keyboard") is null, "the plan JSON header");
         Check(AndroidUsbJson.Integer(channels[0], "baud") == 9600 && AndroidUsbJson.Array(channels[0], "startup").Count == 18
@@ -419,10 +419,10 @@ internal static partial class Program
 
         var keyboardMode = UsbFixtures.OniimaiInterfaces(true);
         keyboardMode.RemoveAt(0);
-        var keyboard = (OniimaiAndroidUsbBinding)AndroidUsbProfileRegistry.Shared.Match(
+        var keyboard = (GeneralAndroidUsbBinding)AndroidUsbProfileRegistry.Shared.Match(
             UsbFixtures.Device("/dev/k", 3235, 34, "SEGA", "onii-mai controller", true, keyboardMode)).Binding!;
         var keyPlan = keyboard.CreateOpenPlan();
-        Check(keyPlan.FindChannel(OniimaiAndroidUsbBinding.Io4Slot) is null && keyPlan.KeyboardInterface == 1
+        Check(keyPlan.FindChannel(GeneralAndroidUsbBinding.Io4Slot) is null && keyPlan.KeyboardInterface == 1
             && keyPlan.KeyRoutes.Count == 9 && keyPlan.KeyRoutes[0].KeyCode == 51 && keyPlan.KeyRoutes[0].ButtonSlot == 0
             && keyPlan.KeyRoutes[8].KeyCode == 155 && keyPlan.KeyRoutes[8].ButtonSlot == AndroidControllerFrame.P1ButtonIndex,
             "keyboard mode routes A1 to A8 and P1 without an IO4 channel");
@@ -487,8 +487,8 @@ internal static partial class Program
     /// <summary>onii-mai input: await neutral at open, quick taps, interleaved sources, center clicks and keyboard mode.</summary>
     static void AndroidUsbOniimaiDriverInput()
     {
-        var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
-        rig.OpenChannels((OniimaiAndroidUsbBinding.TouchSlot, 1), (OniimaiAndroidUsbBinding.Io4Slot, 2));
+        var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+        rig.OpenChannels((GeneralAndroidUsbBinding.TouchSlot, 1), (GeneralAndroidUsbBinding.Io4Slot, 2));
         rig.Touch(1, 1L << 0, 1);
         Check(!rig.Input.TouchStates[0] && rig.Input.TouchClicks[0] == 0, "a held first report at connection is suppressed");
         rig.Touch(1, 0, 2);
@@ -538,7 +538,7 @@ internal static partial class Program
         Check(!rig.Input.TouchStates[9] && rig.Driver.GetDiagnostics(22).IsGated, "closed gameplay ingress releases input");
         Check(!rig.Apply(DriverRig.Open(), 99), "a batch of another binding generation is not applied");
 
-        var keyboard = new DriverRig(new OniimaiAndroidUsbDriver(false, true));
+        var keyboard = new DriverRig(new GeneralAndroidUsbDriver(false, true));
         keyboard.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 1, 0, 0, Array.Empty<byte>())
             .Add(AndroidUsbRecordKind.StreamData, 0, 1, 1, 1, OniimaiFixtures.TouchFrame(0))
             .Add(AndroidUsbRecordKind.KeyEvent, 255, 0, 0, 2, new byte[] { 0, 1 })
@@ -631,7 +631,7 @@ internal static partial class Program
     static void AndroidUsbOniimaiDriverOutput()
     {
         var rig = DriverRig.ArmedOniimai();
-        var driver = (OniimaiAndroidUsbDriver)rig.Driver;
+        var driver = (GeneralAndroidUsbDriver)rig.Driver;
         var sink = new RecordingSink();
         var colors = new Color[8];
         for (var i = 0; i < 8; i++)
@@ -653,7 +653,7 @@ internal static partial class Program
         driver.FlushOutput(1200, sink);
         Check(sink.Payloads.Count == 2 && sink.Payloads[1][4] == 0 && sink.Payloads[1][8] == 0,
             "an unrenewed ceiling color goes dark after one second");
-        var none = new DriverRig(new OniimaiAndroidUsbDriver(false, true));
+        var none = new DriverRig(new GeneralAndroidUsbDriver(false, true));
         none.Driver.SetLighting(colors, 0, 0);
         none.Driver.FlushOutput(0, sink);
         Check(sink.Payloads.Count == 2, "keyboard mode has no ceiling output");
@@ -662,7 +662,7 @@ internal static partial class Program
     /// <summary>Maimoller input: bare generation, empty-batch hold, await neutral, undecodable reports and gaps.</summary>
     static void AndroidUsbMaimollerDriverInput()
     {
-        var rig = new DriverRig(new MaimollerAndroidUsbDriver(1, 26));
+        var rig = new DriverRig(new DaoAndroidUsbDriver(1, 26));
         var held = UsbFixtures.DaoReport(1, 0x01, 0x01);
         rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 3, 0, 0, Array.Empty<byte>())
             .Add(AndroidUsbRecordKind.HidReport, 0, 3, 1, 1, held));
@@ -721,8 +721,8 @@ internal static partial class Program
     /// <summary>Maimoller output: encoded once per change, sized to the descriptor and re-sent to a reopened handle.</summary>
     static void AndroidUsbMaimollerDriverOutput()
     {
-        var rig = new DriverRig(new MaimollerAndroidUsbDriver(1, 30));
-        var driver = (MaimollerAndroidUsbDriver)rig.Driver;
+        var rig = new DriverRig(new DaoAndroidUsbDriver(1, 30));
+        var driver = (DaoAndroidUsbDriver)rig.Driver;
         var sink = new RecordingSink();
         var colors = new Color[8];
         colors[2] = new Color(1, 0, 0);
@@ -734,7 +734,7 @@ internal static partial class Program
         var encoded = new byte[26];
         DaoProtocol.EncodeOutput(encoded, 0, colors, 200, 1f);
         var expected = new byte[30];
-        MaimollerAndroidUsbProfile.SizeOutput(encoded, 1, expected);
+        DaoAndroidUsbProfile.SizeOutput(encoded, 1, expected);
         Check(sink.Payloads.Count == 1 && sink.Slots[0] == 0 && sink.Handles[0] == 3 && OniimaiFixtures.Same(sink.Payloads[0], expected)
             && expected[0] == 1 && expected[7] == 255 && expected[25] == 200, "Maimoller lights use the Dao encoder and the descriptor size");
         driver.SetLighting(colors, 200, 2);
@@ -751,7 +751,7 @@ internal static partial class Program
         rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 8, 0, 5, Array.Empty<byte>()));
         driver.FlushOutput(5, sink);
         Check(sink.Payloads.Count == 4 && sink.Handles[3] == 8, "a reopened handle receives the current lights");
-        var inputOnly = new DriverRig(new MaimollerAndroidUsbDriver(-1, 0));
+        var inputOnly = new DriverRig(new DaoAndroidUsbDriver(-1, 0));
         inputOnly.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 3, 0, 0, Array.Empty<byte>()));
         inputOnly.Driver.SetLighting(colors, 1, 0);
         inputOnly.Driver.FlushOutput(0, sink);

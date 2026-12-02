@@ -49,7 +49,7 @@ sensor halves, ended/missing pointer history, outer-ring/sensor transitions,
 sensor-only gestures, touchscreen priority over mouse, release/disconnect, and
 one main-thread sample per supplemental device per factory frame.
 
-The onii-mai protocol checks (`OniimaiProtocolChecks.cs`) link the pure C# codecs and
+The onii-mai protocol checks (`GeneralProtocolChecks.cs`) link the pure C# codecs and
 lighting state machines of `Assets/Scripts/IO/Devices/General/` and port the Java
 `ProtocolTest`, `LedTest`, `LedOutputTest`, `Io4OutputTest`, `CeilingOutputTest` and
 `LightingHeartbeatTest`: all 34 touch sensors, every split point and concatenated or
@@ -66,7 +66,7 @@ and Maimoller recognition, deterministic selection (current device, ordinal path
 attachments, one outstanding permission request), the candidate rules, descriptor and
 open-plan JSON, the version-1 binary batch golden vector, and both drivers' per-source
 input merging, expiry, gaps, stale handles, `RESET` versus `AWAIT_NEUTRAL`, center
-clicks and latest-frame output. `Assets/Tests/EditMode/Game/IO/OniimaiProtocolTests.cs`
+clicks and latest-frame output. `Assets/Tests/EditMode/Game/IO/GeneralProtocolTests.cs`
 holds the same cases as NUnit EditMode tests.
 
 The Android USB controller checks (`AndroidUsbControllerChecks.cs`) drive the production

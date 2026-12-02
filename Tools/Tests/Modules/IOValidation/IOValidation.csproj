@@ -51,10 +51,10 @@
     <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/IAndroidUsbDriver.cs" Link="Production/IAndroidUsbDriver.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbInputSources.cs" Link="Production/AndroidUsbInputSources.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbAcknowledgedWorker.cs" Link="Production/AndroidUsbAcknowledgedWorker.cs" />
-    <Compile Include="../../../../Assets/Scripts/IO/Devices/General/OniimaiProtocol.cs" Link="Production/OniimaiProtocol.cs" />
-    <Compile Include="../../../../Assets/Scripts/IO/Devices/General/OniimaiLedSession.cs" Link="Production/OniimaiLedSession.cs" />
-    <Compile Include="../../../../Assets/Scripts/IO/Devices/General/OniimaiAndroidUsbProfile.cs" Link="Production/OniimaiAndroidUsbProfile.cs" />
-    <Compile Include="../../../../Assets/Scripts/IO/Devices/Dao/MaimollerAndroidUsbProfile.cs" Link="Production/MaimollerAndroidUsbProfile.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/General/GeneralProtocol.cs" Link="Production/GeneralProtocol.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/General/GeneralLedSession.cs" Link="Production/GeneralLedSession.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/General/GeneralAndroidUsbProfile.cs" Link="Production/GeneralAndroidUsbProfile.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/Dao/DaoAndroidUsbProfile.cs" Link="Production/DaoAndroidUsbProfile.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/AndroidController/AndroidControllerFrame.cs" Link="Production/AndroidControllerFrame.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/AndroidController/AndroidControllerInputState.cs" Link="Production/AndroidControllerInputState.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/AndroidController/AndroidControllerRetry.cs" Link="Production/AndroidControllerRetry.cs" />

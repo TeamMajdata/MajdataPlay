@@ -100,7 +100,7 @@ namespace MajdataPlay.Tests.Game.IO
             GameDeviceManager.OnPreUpdate();
             Assert.That(java.EnableCalls.Count, Is.EqualTo(1));
             Assert.That(java.EnableCalls[0].Enabled, Is.True);
-            Assert.That(java.EnableCalls[0].Rules, Does.Contain("\"profile\":\"oniimai\"").And.Contain("\"profile\":\"maimoller\""),
+            Assert.That(java.EnableCalls[0].Rules, Does.Contain("\"profile\":\"general\"").And.Contain("\"profile\":\"dao\""),
                 "the candidate rules are installed with the session");
             Assert.That(java.Polls, Is.EqualTo(1), "three views, one poll");
 
@@ -136,7 +136,7 @@ namespace MajdataPlay.Tests.Game.IO
             java.Hid(1, io4, OniimaiFixtures.Io4Report(1, true));
             device.OnPreUpdate();
 
-            Assert.That(device.Driver?.ProfileId, Is.EqualTo(OniimaiAndroidUsbProfile.ProfileId));
+            Assert.That(device.Driver?.ProfileId, Is.EqualTo(GeneralAndroidUsbProfile.ProfileId));
             Assert.That(device.TouchPanel.IsSensorCurrentlyOn(3), Is.True);
             Assert.That(device.TouchPanel.SensorClicks[3], Is.EqualTo(1));
             Assert.That(device.ButtonRing.IsButtonCurrentlyOn(0), Is.True);
@@ -188,7 +188,7 @@ namespace MajdataPlay.Tests.Game.IO
             var encoded = new byte[DaoProtocol.MinOutputReportLength];
             DaoProtocol.EncodeOutput(encoded, 0, colors, 128, 1f);
             var expected = new byte[26];
-            MaimollerAndroidUsbProfile.SizeOutput(encoded, 1, expected);
+            DaoAndroidUsbProfile.SizeOutput(encoded, 1, expected);
             var writes = java.Writes(handle);
             Assert.That(writes.Count, Is.EqualTo(1));
             Assert.That(writes[0], Is.EqualTo(expected), "Dao output with the descriptor's report ID");
@@ -341,7 +341,7 @@ namespace MajdataPlay.Tests.Game.IO
             colors[0] = new Color(1, 0, 0);
             device.LedDevice.WriteLeds(colors, 255);
             device.OnPreUpdate();
-            var driver = (OniimaiAndroidUsbDriver)device.Driver!;
+            var driver = (GeneralAndroidUsbDriver)device.Driver!;
             var first = driver.LightingRenewedMs;
             now += 0.2f;
             device.OnPreUpdate();
@@ -497,8 +497,8 @@ namespace MajdataPlay.Tests.Game.IO
 
             var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
             InputManager.OnPreUpdate();
-            var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
-            var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
+            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
             java.BeforePoll = () =>
             {
                 java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
@@ -701,8 +701,8 @@ namespace MajdataPlay.Tests.Game.IO
             var attachment = java.Attach(MaimollerDevice());
             device.OnPreUpdate();
             Assert.That(java.Selections[java.Selections.Count - 1].Action, Is.EqualTo((int)AndroidUsbSelectionAction.Open));
-            StringAssert.Contains("\"profile\":\"maimoller\"", java.Selections[java.Selections.Count - 1].Json);
-            return java.Bind(attachment, MaimollerAndroidUsbBinding.HidSlot);
+            StringAssert.Contains("\"profile\":\"dao\"", java.Selections[java.Selections.Count - 1].Json);
+            return java.Bind(attachment, DaoAndroidUsbBinding.HidSlot);
         }
 
         /// <summary>Attaches the recorded onii-mai, lets the device select it, binds the plan and arms its input.</summary>
@@ -713,10 +713,10 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
             device.OnPreUpdate();
-            StringAssert.Contains("\"profile\":\"oniimai\"", java.Selections[java.Selections.Count - 1].Json);
-            var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
-            var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
-            var led = java.Open(OniimaiAndroidUsbBinding.LedSlot);
+            StringAssert.Contains("\"profile\":\"general\"", java.Selections[java.Selections.Count - 1].Json);
+            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+            var led = java.Open(GeneralAndroidUsbBinding.LedSlot);
             java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
             java.Hid(1, io4, OniimaiFixtures.Io4Report(0, false));
             device.OnPreUpdate();

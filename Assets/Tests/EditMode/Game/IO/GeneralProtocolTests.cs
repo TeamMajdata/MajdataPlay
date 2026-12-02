@@ -11,12 +11,12 @@ namespace MajdataPlay.Tests.Game.IO
 {
     /// <summary>
     /// Verifies the pure C# onii-mai codecs, the LED and ceiling state machines, and the generic Android USB profile,
-    /// selection, plan, batch and driver contracts. The cases mirror Tools/Tests/Modules/IOValidation (OniimaiProtocolChecks
+    /// selection, plan, batch and driver contracts. The cases mirror Tools/Tests/Modules/IOValidation (GeneralProtocolChecks
     /// and AndroidUsbProfileChecks), which port the Java ProtocolTest, LedTest, LedOutputTest, Io4OutputTest,
     /// CeilingOutputTest, LightingHeartbeatTest and ControllerProfileRegistryTest; the lighting state machines run on a
     /// simulated millisecond clock, so no case sleeps.
     /// </summary>
-    public class OniimaiProtocolTests
+    public class GeneralProtocolTests
     {
         /// <summary>Asserts one condition.</summary>
         /// <param name="condition">The condition.</param>
@@ -30,9 +30,9 @@ namespace MajdataPlay.Tests.Game.IO
         [Test]
         public void OniimaiTouchEveryZone()
         {
-            for (var zone = 0; zone < OniimaiProtocol.TouchSensorCount; zone++)
+            for (var zone = 0; zone < GeneralProtocol.TouchSensorCount; zone++)
             {
-                var parser = new OniimaiTouchStreamParser();
+                var parser = new GeneralTouchStreamParser();
                 var frames = new List<long>();
                 foreach (var value in OniimaiFixtures.TouchFrame(1L << zone))
                 {
@@ -54,7 +54,7 @@ namespace MajdataPlay.Tests.Game.IO
             var packet = OniimaiFixtures.TouchFrame(mask);
             for (var split = 0; split <= packet.Length; split++)
             {
-                var parser = new OniimaiTouchStreamParser();
+                var parser = new GeneralTouchStreamParser();
                 var frames = OniimaiFixtures.ReadTouch(parser, packet.AsSpan(0, split));
                 frames.AddRange(OniimaiFixtures.ReadTouch(parser, packet.AsSpan(split)));
                 Check(frames.Count == 1 && frames[0] == mask, $"Touch frame split at {split}");
@@ -62,9 +62,9 @@ namespace MajdataPlay.Tests.Game.IO
             var stream = new List<byte>();
             stream.AddRange(OniimaiFixtures.TouchFrame(1));
             stream.AddRange(OniimaiFixtures.TouchFrame(0));
-            stream.AddRange(OniimaiFixtures.TouchFrame(OniimaiProtocol.TouchSensorMask));
-            var all = OniimaiFixtures.ReadTouch(new OniimaiTouchStreamParser(), stream.ToArray());
-            Check(all.Count == 3 && all[0] == 1 && all[1] == 0 && all[2] == OniimaiProtocol.TouchSensorMask,
+            stream.AddRange(OniimaiFixtures.TouchFrame(GeneralProtocol.TouchSensorMask));
+            var all = OniimaiFixtures.ReadTouch(new GeneralTouchStreamParser(), stream.ToArray());
+            Check(all.Count == 3 && all[0] == 1 && all[1] == 0 && all[2] == GeneralProtocol.TouchSensorMask,
                 "Concatenated touch frames decode in order");
         }
 
@@ -72,7 +72,7 @@ namespace MajdataPlay.Tests.Game.IO
         [Test]
         public void OniimaiTouchMalformed()
         {
-            var parser = new OniimaiTouchStreamParser();
+            var parser = new GeneralTouchStreamParser();
             var malformed = new byte[] { 40, 1, 2, 41, 40, 32, 0, 0, 0, 0, 0, 0, 41 };
             Check(OniimaiFixtures.ReadTouch(parser, malformed).Count == 0, "Malformed touch rejected");
             var tooLong = new byte[] { 40, 1, 0, 0, 0, 0, 0, 0, 0, 41 };
@@ -93,20 +93,20 @@ namespace MajdataPlay.Tests.Game.IO
         [Test]
         public void OniimaiLedVectors()
         {
-            Check(OniimaiFixtures.Hex(OniimaiProtocol.EncodeLedCommand(17, 0x31, new byte[] { 3, 255, 255, 255 }))
+            Check(OniimaiFixtures.Hex(GeneralProtocol.EncodeLedCommand(17, 0x31, new byte[] { 3, 255, 255, 255 }))
                 == "E01101053103FFFFFF48", "Published Mai2LED single LED vector");
-            Check(OniimaiFixtures.Hex(OniimaiProtocol.EncodeLedCommand(17, 0x39, new byte[] { 0xD0, 0xD0, 255 }))
+            Check(OniimaiFixtures.Hex(GeneralProtocol.EncodeLedCommand(17, 0x39, new byte[] { 0xD0, 0xD0, 255 }))
                 == "E011010439D0CFD0CFFFEE", "Published Mai2LED escape vector");
-            Check(OniimaiFixtures.Hex(OniimaiProtocol.EncodeLedCommand(17, 0x3C, Array.Empty<byte>())) == "E01101013C4F",
+            Check(OniimaiFixtures.Hex(GeneralProtocol.EncodeLedCommand(17, 0x3C, Array.Empty<byte>())) == "E01101013C4F",
                 "Published LED update vector");
-            Check(OniimaiFixtures.Same(OniimaiProtocol.EncodeLedReply(17, 0xF0, 1, 1, new byte[] { 0xD0, 0xE0 }),
+            Check(OniimaiFixtures.Same(GeneralProtocol.EncodeLedReply(17, 0xF0, 1, 1, new byte[] { 0xD0, 0xE0 }),
                 OniimaiFixtures.Ack(17, 0xF0, 1, 1, new byte[] { 0xD0, 0xE0 })), "Reply encoder matches the independent ACK builder");
-            Check(Throws<ArgumentOutOfRangeException>(() => OniimaiProtocol.EncodeLedCommand(0, 0x31, Array.Empty<byte>())),
+            Check(Throws<ArgumentOutOfRangeException>(() => GeneralProtocol.EncodeLedCommand(0, 0x31, Array.Empty<byte>())),
                 "Node 0 is rejected");
-            Check(Throws<ArgumentOutOfRangeException>(() => OniimaiProtocol.EncodeLedCommand(17, 0x31, new byte[255])),
+            Check(Throws<ArgumentOutOfRangeException>(() => GeneralProtocol.EncodeLedCommand(17, 0x31, new byte[255])),
                 "Payloads over 254 bytes are rejected");
-            var longest = OniimaiProtocol.EncodeLedCommand(255, 0xE0, Fill(254, 0xE0));
-            Check(longest.Length <= OniimaiProtocol.LedMaxEncodedLength, "The longest escaped command fits the bound");
+            var longest = GeneralProtocol.EncodeLedCommand(255, 0xE0, Fill(254, 0xE0));
+            Check(longest.Length <= GeneralProtocol.LedMaxEncodedLength, "The longest escaped command fits the bound");
         }
 
         /// <summary>Replies are validated across chunk boundaries: checksum, destination, escaping and payload.</summary>
@@ -114,7 +114,7 @@ namespace MajdataPlay.Tests.Game.IO
         public void OniimaiLedReplyParsing()
         {
             var ack = new byte[] { 0xE0, 1, 17, 3, 1, 0x3C, 1, 0x53 };
-            var parser = new OniimaiLedReplyParser();
+            var parser = new GeneralLedReplyParser();
             var replies = new List<int>();
             foreach (var value in ack)
             {
@@ -158,27 +158,27 @@ namespace MajdataPlay.Tests.Game.IO
         public void OniimaiIo4Buttons()
         {
             var io4 = OniimaiFixtures.Io4Report(0, false);
-            Check(OniimaiProtocol.TryDecodeIo4(io4, 0, out var buttons) && buttons == 0, "IO4 active-low idle");
+            Check(GeneralProtocol.TryDecodeIo4(io4, 0, out var buttons) && buttons == 0, "IO4 active-low idle");
             io4[29] &= unchecked((byte)~4);
-            Check(OniimaiProtocol.TryDecodeIo4(io4, 0, out buttons) && buttons == 1, "IO4 button 1");
-            Check(!OniimaiProtocol.TryDecodeIo4(new byte[16], 0, out buttons) && buttons == 0, "Unknown HID report not guessed");
+            Check(GeneralProtocol.TryDecodeIo4(io4, 0, out buttons) && buttons == 1, "IO4 button 1");
+            Check(!GeneralProtocol.TryDecodeIo4(new byte[16], 0, out buttons) && buttons == 0, "Unknown HID report not guessed");
             var wrongId = OniimaiFixtures.Io4Report(0, false);
             wrongId[0] = 2;
-            Check(!OniimaiProtocol.TryDecodeIo4(wrongId, 0, out _), "IO4 report ID 2 is rejected");
+            Check(!GeneralProtocol.TryDecodeIo4(wrongId, 0, out _), "IO4 report ID 2 is rejected");
             io4 = OniimaiFixtures.Io4Report(0, false);
-            Check(OniimaiProtocol.TryDecodeIo4(io4, 0, out buttons) && (buttons & 256) == 0, "IO4 P1 idle");
+            Check(GeneralProtocol.TryDecodeIo4(io4, 0, out buttons) && (buttons & 256) == 0, "IO4 P1 idle");
             io4[29] |= 2;
-            Check(OniimaiProtocol.TryDecodeIo4(io4, 0, out buttons) && buttons == 256, "IO4 P1 active high independent of button bank");
+            Check(GeneralProtocol.TryDecodeIo4(io4, 0, out buttons) && buttons == 256, "IO4 P1 active high independent of button bank");
             io4[29] &= unchecked((byte)~2);
-            Check(OniimaiProtocol.TryDecodeIo4(io4, 0, out buttons) && buttons == 0, "IO4 P1 release");
+            Check(GeneralProtocol.TryDecodeIo4(io4, 0, out buttons) && buttons == 0, "IO4 P1 release");
             io4[29] |= 64;
-            Check(OniimaiProtocol.TryDecodeIo4(io4, 0, out buttons) && (buttons & 256) == 0, "IO4 P2 is not P1");
+            Check(GeneralProtocol.TryDecodeIo4(io4, 0, out buttons) && (buttons & 256) == 0, "IO4 P2 is not P1");
             for (var i = 0; i < 8; i++)
             {
-                Check(OniimaiProtocol.TryDecodeIo4(OniimaiFixtures.Io4Report(1 << i, false), 0, out buttons) && buttons == 1 << i,
+                Check(GeneralProtocol.TryDecodeIo4(OniimaiFixtures.Io4Report(1 << i, false), 0, out buttons) && buttons == 1 << i,
                     $"IO4 ring button {i + 1}");
             }
-            Check(Throws<ArgumentOutOfRangeException>(() => OniimaiProtocol.TryDecodeIo4(io4, 2, out _)), "IO4 bank 2 is rejected");
+            Check(Throws<ArgumentOutOfRangeException>(() => GeneralProtocol.TryDecodeIo4(io4, 2, out _)), "IO4 bank 2 is rejected");
         }
 
         /// <summary>Game-to-physical lamp mapping, brightness rounding, the FET level and LED index validation.</summary>
@@ -187,13 +187,13 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var colors = new[] { 0xFF0000, 0x00FF00, 0x0000FF, 0x123456, 0xD0E001, 0xFFFFFF, 0, 0xABCDEF, 0x805030 };
             var frame = new int[9];
-            OniimaiProtocol.MapRingFrame(colors, 100, 0, false, frame);
+            GeneralProtocol.MapRingFrame(colors, 100, 0, false, frame);
             Check(OniimaiFixtures.Same(frame.AsSpan(0, 8), colors.AsSpan(0, 8)), "default button ordering");
             foreach (var reverse in new[] { false, true })
             {
                 for (var rotation = 0; rotation < 8; rotation++)
                 {
-                    OniimaiProtocol.MapRingFrame(colors, 100, rotation, reverse, frame);
+                    GeneralProtocol.MapRingFrame(colors, 100, rotation, reverse, frame);
                     for (var i = 0; i < 8; i++)
                     {
                         var lamp = (((rotation + (reverse ? -i : i)) % 8) + 8) % 8;
@@ -201,23 +201,23 @@ namespace MajdataPlay.Tests.Game.IO
                     }
                 }
             }
-            OniimaiProtocol.MapRingFrame(colors, 100, -9, false, frame);
+            GeneralProtocol.MapRingFrame(colors, 100, -9, false, frame);
             Check(frame[7] == colors[0], "negative rotations wrap");
-            Check(OniimaiProtocol.ScaleColor(0xFF8040, 50) == 0x804020, "rounded brightness");
-            Check(OniimaiProtocol.ScaleColor(0xFFFFFF, -1) == 0, "clamp dark");
-            Check(OniimaiProtocol.ScaleColor(0xABCDEF, 101) == 0xABCDEF, "clamp bright");
-            OniimaiProtocol.MapRingFrame(colors, 50, 0, false, frame);
+            Check(GeneralProtocol.ScaleColor(0xFF8040, 50) == 0x804020, "rounded brightness");
+            Check(GeneralProtocol.ScaleColor(0xFFFFFF, -1) == 0, "clamp dark");
+            Check(GeneralProtocol.ScaleColor(0xABCDEF, 101) == 0xABCDEF, "clamp bright");
+            GeneralProtocol.MapRingFrame(colors, 50, 0, false, frame);
             Check(frame[8] == 64, "ring luminance to FET");
             var payload = new byte[4];
             for (var i = 0; i < 32; i++)
             {
-                OniimaiProtocol.EncodeLedColor(i, 0xD0E0FF, payload);
+                GeneralProtocol.EncodeLedColor(i, 0xD0E0FF, payload);
                 Check(payload[0] == i && payload[1] == 0xD0 && payload[2] == 0xE0 && payload[3] == 0xFF, "valid indices");
             }
-            Check(Throws<ArgumentOutOfRangeException>(() => OniimaiProtocol.EncodeLedColor(32, 0, new byte[4])), "invalid LED range");
-            Check(OniimaiProtocol.IsLedBoardIdentity(Encoding.ASCII.GetBytes("15070-04xx"))
-                && !OniimaiProtocol.IsLedBoardIdentity(Encoding.ASCII.GetBytes("15070-0"))
-                && !OniimaiProtocol.IsLedBoardIdentity(Encoding.ASCII.GetBytes("15070-05")), "LED board identity");
+            Check(Throws<ArgumentOutOfRangeException>(() => GeneralProtocol.EncodeLedColor(32, 0, new byte[4])), "invalid LED range");
+            Check(GeneralProtocol.IsLedBoardIdentity(Encoding.ASCII.GetBytes("15070-04xx"))
+                && !GeneralProtocol.IsLedBoardIdentity(Encoding.ASCII.GetBytes("15070-0"))
+                && !GeneralProtocol.IsLedBoardIdentity(Encoding.ASCII.GetBytes("15070-05")), "LED board identity");
         }
 
         /// <summary>The IO4 ceiling report layout, following whowechina/mai_pico firmware/src/hid.c.</summary>
@@ -225,7 +225,7 @@ namespace MajdataPlay.Tests.Game.IO
         public void OniimaiCeilingReport()
         {
             var frame = new byte[64];
-            OniimaiProtocol.EncodeCeilingReport(0x12D0E0, frame);
+            GeneralProtocol.EncodeCeilingReport(0x12D0E0, frame);
             Check(OniimaiFixtures.Same(frame.AsSpan(0, 10), new byte[] { 0x10, 0x41, 0xFC, 0, 0x12, 0x12, 0xD0, 0xD0, 0xE0, 0xE0 }),
                 "published RGB report layout, both players, no CDC escaping");
             for (var i = 10; i < 64; i++)
@@ -233,24 +233,24 @@ namespace MajdataPlay.Tests.Game.IO
                 Check(frame[i] == 0, $"reserved byte {i}");
             }
             var argb = new byte[64];
-            OniimaiProtocol.EncodeCeilingReport(unchecked((int)0xFF12D0E0), argb);
+            GeneralProtocol.EncodeCeilingReport(unchecked((int)0xFF12D0E0), argb);
             Check(OniimaiFixtures.Same(frame, argb), "ARGB alpha ignored");
             var r = new byte[64];
             var g = new byte[64];
             var b = new byte[64];
             for (var value = 0; value < 256; value++)
             {
-                OniimaiProtocol.EncodeCeilingReport(value << 16, r);
-                OniimaiProtocol.EncodeCeilingReport(value << 8, g);
-                OniimaiProtocol.EncodeCeilingReport(value, b);
+                GeneralProtocol.EncodeCeilingReport(value << 16, r);
+                GeneralProtocol.EncodeCeilingReport(value << 8, g);
+                GeneralProtocol.EncodeCeilingReport(value, b);
                 Check(r[4] == value && r[5] == value && r[6] == 0 && r[8] == 0, $"red {value}");
                 Check(g[6] == value && g[7] == value && g[4] == 0 && g[8] == 0, $"green {value}");
                 Check(b[8] == value && b[9] == value && b[4] == 0 && b[6] == 0, $"blue {value}");
             }
             r[0] = 0;
-            OniimaiProtocol.EncodeCeilingReport(0, r);
+            GeneralProtocol.EncodeCeilingReport(0, r);
             Check(r[0] == 0x10 && r[4] == 0, "a reused buffer is rewritten completely");
-            Check(Throws<ArgumentException>(() => OniimaiProtocol.EncodeCeilingReport(0, new byte[63])), "ceiling reports are 64 bytes");
+            Check(Throws<ArgumentException>(() => GeneralProtocol.EncodeCeilingReport(0, new byte[63])), "ceiling reports are 64 bytes");
         }
 
         /// <summary>The ceiling color is the rounded mean of the ring lamps, independent of the cabinet light.</summary>
@@ -260,23 +260,23 @@ namespace MajdataPlay.Tests.Game.IO
             var frame = new int[9];
             Array.Fill(frame, 0xFF0000);
             frame[8] = 0xFFFFFF;
-            Check(OniimaiProtocol.CeilingColor(frame) == 0xFF0000, "cabinet white does not wash out speaker RGB");
+            Check(GeneralProtocol.CeilingColor(frame) == 0xFF0000, "cabinet white does not wash out speaker RGB");
             for (var i = 4; i < 8; i++)
             {
                 frame[i] = 0x0000FF;
             }
-            Check(OniimaiProtocol.CeilingColor(frame) == 0x800080, "equal red and blue lamps mix to purple");
+            Check(GeneralProtocol.CeilingColor(frame) == 0x800080, "equal red and blue lamps mix to purple");
             Array.Fill(frame, 0);
             frame[8] = 0xFFFFFF;
-            Check(OniimaiProtocol.CeilingColor(frame) == 0, "all button lamps off clears RGB independently of FET");
-            Check(Throws<ArgumentException>(() => OniimaiProtocol.CeilingColor(new int[8])), "ceiling mix needs nine colors");
+            Check(GeneralProtocol.CeilingColor(frame) == 0, "all button lamps off clears RGB independently of FET");
+            Check(Throws<ArgumentException>(() => GeneralProtocol.CeilingColor(new int[8])), "ceiling mix needs nine colors");
         }
 
         /// <summary>The fixed terminal blackout carries the exact acknowledgement of every step.</summary>
         [Test]
         public void OniimaiTerminalBlackout()
         {
-            var steps = OniimaiProtocol.CreateTerminalBlackout(17, 0, false);
+            var steps = GeneralProtocol.CreateTerminalBlackout(17, 0, false);
             Check(steps.Count == 9, "the ring blackout is eight lamps and the commit");
             for (var i = 0; i < 8; i++)
             {
@@ -284,7 +284,7 @@ namespace MajdataPlay.Tests.Game.IO
                 Check(body[3] == 0x31 && body[4] == i && body[5] == 0 && body[6] == 0 && body[7] == 0, $"blackout lamp {i}");
             }
             Check(OniimaiFixtures.Decode(steps[8].Packet)[3] == 0x3C, "blackout commit");
-            var parser = new OniimaiLedReplyParser();
+            var parser = new GeneralLedReplyParser();
             foreach (var step in steps)
             {
                 Check(OniimaiFixtures.Same(step.ExpectedReply, OniimaiFixtures.Ack(17, step.Command, 1, 1, Array.Empty<byte>())),
@@ -293,12 +293,12 @@ namespace MajdataPlay.Tests.Game.IO
                 Check(parser.TryRead(ref reply, out var parsed) && parsed.IsSuccess && parsed.Command == step.Command
                     && parsed.Source == 17, "the expected blackout ACK parses");
             }
-            var cabinet = OniimaiProtocol.CreateTerminalBlackout(17, 0, true);
+            var cabinet = GeneralProtocol.CreateTerminalBlackout(17, 0, true);
             var last = OniimaiFixtures.Decode(cabinet[9].Packet);
             Check(cabinet.Count == 10 && last[3] == 0x39 && last[4] == 0 && last[5] == 0 && last[6] == 0,
                 "an enabled cabinet light is switched off last");
-            Check(OniimaiAndroidUsbDriver.CabinetLightEnabled, "the shipped profile drives the cabinet light");
-            Check(Throws<ArgumentOutOfRangeException>(() => OniimaiProtocol.CreateTerminalBlackout(17, 25, false)),
+            Check(GeneralAndroidUsbDriver.CabinetLightEnabled, "the shipped profile drives the cabinet light");
+            Check(Throws<ArgumentOutOfRangeException>(() => GeneralProtocol.CreateTerminalBlackout(17, 25, false)),
                 "a ring base past 24 is rejected");
         }
 
@@ -433,7 +433,7 @@ namespace MajdataPlay.Tests.Game.IO
             Check(rig.RunUntil(() => !rig.Session.IsFailed && rig.Transport.Opens == reopened),
                 "foreground resumes pending retry automatically");
             Check(rig.Transport.Opens == before + 1, "one replacement session only");
-            Check(rig.RunUntil(() => rig.Rgb(1) == 0x800000 && rig.Rgb(0) == OniimaiProtocol.ScaleColor(0x112233, 50)),
+            Check(rig.RunUntil(() => rig.Rgb(1) == 0x800000 && rig.Rgb(0) == GeneralProtocol.ScaleColor(0x112233, 50)),
                 "recovery sends latest full game frame");
 
             rig.Transport.Silent = true;
@@ -501,7 +501,7 @@ namespace MajdataPlay.Tests.Game.IO
             var spaced = commits.Count > 5;
             for (var i = 1; i < commits.Count; i++)
             {
-                spaced &= commits[i] - commits[i - 1] >= OniimaiLedSession.FrameIntervalMs;
+                spaced &= commits[i] - commits[i - 1] >= GeneralLedSession.FrameIntervalMs;
             }
             Check(spaced, "renders follow the 33 ms cadence");
             Check(rig.Session.SentFrames - sentBefore == commits.Count, "each acknowledged commit counts one frame");
@@ -542,8 +542,8 @@ namespace MajdataPlay.Tests.Game.IO
             var interval = probes.Count >= 4;
             for (var i = 2; i < probes.Count; i++)
             {
-                interval &= probes[i] - probes[i - 1] >= OniimaiLedSession.HealthProbeIntervalMs
-                    && probes[i] - probes[i - 1] < OniimaiLedSession.HealthProbeIntervalMs + 40;
+                interval &= probes[i] - probes[i - 1] >= GeneralLedSession.HealthProbeIntervalMs
+                    && probes[i] - probes[i - 1] < GeneralLedSession.HealthProbeIntervalMs + 40;
             }
             Check(interval, "a healthy board is queried every 2 s");
 
@@ -555,8 +555,8 @@ namespace MajdataPlay.Tests.Game.IO
             var submitted = stale.Now;
             stale.Run(40);
             Check(stale.Rgb(0) == 0x204080, "a fresh frame is lit");
-            Check(stale.RunUntil(() => stale.Rgb(0) == 0) && stale.Now - submitted >= OniimaiLedSession.FreshnessMs
-                && stale.Now - submitted < OniimaiLedSession.FreshnessMs + 40, "an unrenewed frame goes dark after one second");
+            Check(stale.RunUntil(() => stale.Rgb(0) == 0) && stale.Now - submitted >= GeneralLedSession.FreshnessMs
+                && stale.Now - submitted < GeneralLedSession.FreshnessMs + 40, "an unrenewed frame goes dark after one second");
         }
 
         /// <summary>The ceiling worker lifecycle of the Java CeilingOutputTest, on a simulated clock.</summary>
@@ -583,7 +583,7 @@ namespace MajdataPlay.Tests.Game.IO
             Check(rig.RunUntil(() => rig.Transport.Rgb == 0), "stale game data clears speaker");
             rig.Transport.FailingHandle = rig.Handle;
             rig.Output.SubmitFrame(frame, rig.Now);
-            Check(rig.RunUntil(() => rig.Output.State == OniimaiCeilingOutput.StateFailed), "output failure is reported");
+            Check(rig.RunUntil(() => rig.Output.State == GeneralCeilingOutput.StateFailed), "output failure is reported");
             var failedAt = rig.Transport.Attempts;
             rig.Run(1990);
             Check(rig.Transport.Attempts == failedAt, "a failed ceiling write waits 2 s before retrying");
@@ -593,7 +593,7 @@ namespace MajdataPlay.Tests.Game.IO
             Check(rig.RunUntil(() => rig.Transport.Rgb == 0x204080 && rig.Transport.LastHandle == 2),
                 "new IO4 handle restores latest colour");
             rig.Handle = 0;
-            Check(rig.RunUntil(() => rig.Output.State == OniimaiCeilingOutput.StateWaiting), "no IO4 handle is reported as waiting");
+            Check(rig.RunUntil(() => rig.Output.State == GeneralCeilingOutput.StateWaiting), "no IO4 handle is reported as waiting");
             rig.Handle = 2;
             rig.Output.SubmitFrame(frame, rig.Now);
             rig.RunUntil(() => rig.Output.IsReady);
@@ -669,9 +669,9 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var registry = AndroidUsbProfileRegistry.Shared;
             Check(ReferenceEquals(registry, AndroidUsbProfileRegistry.Shared), "the shared registry is created once");
-            Check(registry.Profiles.Count == 2 && registry.Profiles[0].Id == OniimaiAndroidUsbProfile.ProfileId
-                && registry.Profiles[1].Id == MaimollerAndroidUsbProfile.ProfileId, "vendor registrations are discovered in priority order");
-            Check(registry.FindProfile(OniimaiAndroidUsbProfile.ProfileId) is not null && registry.FindProfile("maipico") is null,
+            Check(registry.Profiles.Count == 2 && registry.Profiles[0].Id == GeneralAndroidUsbProfile.ProfileId
+                && registry.Profiles[1].Id == DaoAndroidUsbProfile.ProfileId, "vendor registrations are discovered in priority order");
+            Check(registry.FindProfile(GeneralAndroidUsbProfile.ProfileId) is not null && registry.FindProfile("maipico") is null,
                 "maipico is not implemented");
             var ordered = new AndroidUsbProfileRegistry(new[]
             {
@@ -692,11 +692,11 @@ namespace MajdataPlay.Tests.Game.IO
             })), "an empty profile identifier is rejected");
             Check(AndroidUsbProfileRegistry.FromAssembly(typeof(AndroidUsbProfileRegistry).Assembly).Profiles.Count == 2,
                 "a fresh registry discovers the same registrations");
-            var attribute = new AndroidUsbProfileAttribute(typeof(OniimaiAndroidUsbProfileFactory), 7);
-            Check(attribute.FactoryType == typeof(OniimaiAndroidUsbProfileFactory) && attribute.Priority == 7,
+            var attribute = new AndroidUsbProfileAttribute(typeof(GeneralAndroidUsbProfileFactory), 7);
+            Check(attribute.FactoryType == typeof(GeneralAndroidUsbProfileFactory) && attribute.Priority == 7,
                 "the registration attribute keeps its factory and priority");
-            Check(new OniimaiAndroidUsbProfileFactory().Create().Id == OniimaiAndroidUsbProfile.ProfileId
-                && new MaimollerAndroidUsbProfileFactory().Create().Id == MaimollerAndroidUsbProfile.ProfileId,
+            Check(new GeneralAndroidUsbProfileFactory().Create().Id == GeneralAndroidUsbProfile.ProfileId
+                && new DaoAndroidUsbProfileFactory().Create().Id == DaoAndroidUsbProfile.ProfileId,
                 "the factories construct their profiles directly");
         }
 
@@ -706,8 +706,8 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var registry = AndroidUsbProfileRegistry.Shared;
             var match = registry.Match(UsbFixtures.Oniimai("/dev/bus/usb/001/004", true, true));
-            var binding = match.Binding as OniimaiAndroidUsbBinding;
-            Check(match.Kind == AndroidUsbMatchKind.Match && binding is not null && binding.ProfileId == OniimaiAndroidUsbProfile.ProfileId,
+            var binding = match.Binding as GeneralAndroidUsbBinding;
+            Check(match.Kind == AndroidUsbMatchKind.Match && binding is not null && binding.ProfileId == GeneralAndroidUsbProfile.ProfileId,
                 "onii-mai matches");
             Check(binding!.Io4!.Id == 0, "IF0 is the IO4 button board");
             Check(binding.Keyboard is null, "IF1 keyboard stays unclaimed in IO4 mode");
@@ -717,7 +717,7 @@ namespace MajdataPlay.Tests.Game.IO
             var keyboardMode = UsbFixtures.OniimaiInterfaces(true);
             keyboardMode.RemoveAt(0);
             match = registry.Match(UsbFixtures.Device("/dev/k", 3235, 34, "SEGA", "onii-mai controller", true, keyboardMode));
-            binding = match.Binding as OniimaiAndroidUsbBinding;
+            binding = match.Binding as GeneralAndroidUsbBinding;
             Check(match.Kind == AndroidUsbMatchKind.Match && binding!.Keyboard is not null && binding.Io4 is null,
                 "keyboard button mode without IO4");
 
@@ -823,23 +823,23 @@ namespace MajdataPlay.Tests.Game.IO
         [Test]
         public void AndroidUsbOniimaiRoles()
         {
-            Check(OniimaiAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "  ONII-MAI io4 HID ", null)) == OniimaiAndroidUsbProfile.Role.Io4,
+            Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "  ONII-MAI io4 HID ", null)) == GeneralAndroidUsbProfile.Role.Io4,
                 "named IO4 HID");
-            Check(OniimaiAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "oniimai io4", null)) == OniimaiAndroidUsbProfile.Role.Io4,
+            Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "oniimai io4", null)) == GeneralAndroidUsbProfile.Role.Io4,
                 "alternate spelling");
-            Check(OniimaiAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "onii-mai command", 2)) == OniimaiAndroidUsbProfile.Role.None,
+            Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "onii-mai command", 2)) == GeneralAndroidUsbProfile.Role.None,
                 "command channel unused");
-            Check(OniimaiAndroidUsbProfile.RoleOf(UsbFixtures.Hid(2, "onii-mai NFC", null)) == OniimaiAndroidUsbProfile.Role.None,
+            Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(2, "onii-mai NFC", null)) == GeneralAndroidUsbProfile.Role.None,
                 "NFC interface unused");
-            Check(OniimaiAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "other io4", null)) == OniimaiAndroidUsbProfile.Role.None,
+            Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "other io4", null)) == GeneralAndroidUsbProfile.Role.None,
                 "other vendors' IO4 names");
-            Check(OniimaiAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "CDC-ACM IF1", 2)) == OniimaiAndroidUsbProfile.Role.None,
+            Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "CDC-ACM IF1", 2)) == GeneralAndroidUsbProfile.Role.None,
                 "generic CDC names");
             var alternate = new AndroidUsbInterfaceDescriptor(3, 1, 2, 2, 0, "onii-mai Touch", 4, null,
                 Array.Empty<AndroidUsbEndpointDescriptor>());
-            Check(OniimaiAndroidUsbProfile.RoleOf(alternate) == OniimaiAndroidUsbProfile.Role.None, "alternate settings are ignored");
-            Check(!OniimaiAndroidUsbProfile.IsNamed("onii-mai") && OniimaiAndroidUsbProfile.IsNamed(" Onii-Mai Touch ")
-                && !OniimaiAndroidUsbProfile.IsNamed(null), "onii-mai names need the prefix and a word after it");
+            Check(GeneralAndroidUsbProfile.RoleOf(alternate) == GeneralAndroidUsbProfile.Role.None, "alternate settings are ignored");
+            Check(!GeneralAndroidUsbProfile.IsNamed("onii-mai") && GeneralAndroidUsbProfile.IsNamed(" Onii-Mai Touch ")
+                && !GeneralAndroidUsbProfile.IsNamed(null), "onii-mai names need the prefix and a word after it");
         }
 
         /// <summary>Maimoller matches one compatible HID interface; output report selection and sizing follow HidSharp.</summary>
@@ -856,32 +856,32 @@ namespace MajdataPlay.Tests.Game.IO
             Check(!unnumbered.IsNumbered && unnumbered.InputReports[0].ReportId == 0, "unnumbered Dao report layout");
             var dao = UsbFixtures.Hid(0, null, numbered, UsbFixtures.In(3), UsbFixtures.Out(3));
             var match = registry.Match(UsbFixtures.Maimoller("/dev/m", true, dao));
-            var binding = match.Binding as MaimollerAndroidUsbBinding;
+            var binding = match.Binding as DaoAndroidUsbBinding;
             Check(match.Kind == AndroidUsbMatchKind.Match && binding is not null && ReferenceEquals(binding.Hid, dao),
                 "Maimoller matches its HID interface");
             Check(binding!.HasOutput && binding.OutputReportId == 1 && binding.OutputReportLength == 26,
                 "Maimoller LED frames use the descriptor's output report ID");
             var tiny = new AndroidUsbHidReportLayout(false, new[] { new AndroidUsbHidReport(0, 4) }, Array.Empty<AndroidUsbHidReport>());
-            Check(!MaimollerAndroidUsbProfile.TryFindOutputReport(UsbFixtures.Hid(0, null, tiny, UsbFixtures.In(3)), out _),
+            Check(!DaoAndroidUsbProfile.TryFindOutputReport(UsbFixtures.Hid(0, null, tiny, UsbFixtures.In(3)), out _),
                 "a descriptor without a large output report accepts no LED frame");
             var several = new AndroidUsbHidReportLayout(true, new[] { new AndroidUsbHidReport(1, 7) },
                 new[] { new AndroidUsbHidReport(9, 30), new AndroidUsbHidReport(2, 10), new AndroidUsbHidReport(4, 25) });
-            Check(MaimollerAndroidUsbProfile.TryFindOutputReport(UsbFixtures.Hid(0, null, several, UsbFixtures.In(3)), out var report)
+            Check(DaoAndroidUsbProfile.TryFindOutputReport(UsbFixtures.Hid(0, null, several, UsbFixtures.In(3)), out var report)
                 && report.ReportId == 4, "the lowest output report ID with 25 payload bytes is selected");
             var unity = new byte[26];
             unity[1] = 7;
             unity[25] = 9;
             var sized = new byte[26];
-            MaimollerAndroidUsbProfile.SizeOutput(unity, 1, sized);
+            DaoAndroidUsbProfile.SizeOutput(unity, 1, sized);
             Check(sized[0] == 1 && sized[1] == 7 && sized[25] == 9, "Unity LED frames take the numbered ID");
             sized = new byte[31];
-            MaimollerAndroidUsbProfile.SizeOutput(unity, 0, sized);
+            DaoAndroidUsbProfile.SizeOutput(unity, 0, sized);
             Check(sized[0] == 0 && sized[25] == 9 && sized[30] == 0, "longer output reports are zero padded");
             sized = new byte[26];
-            MaimollerAndroidUsbProfile.SizeOutput(unity, 0, sized);
+            DaoAndroidUsbProfile.SizeOutput(unity, 0, sized);
             Check(sized[25] == 9, "exact output reports keep the cabinet brightness");
             sized = new byte[11];
-            MaimollerAndroidUsbProfile.SizeOutput(unity, 2, sized);
+            DaoAndroidUsbProfile.SizeOutput(unity, 2, sized);
             Check(sized[0] == 2 && sized[1] == 7 && sized[10] == 0, "shorter output reports are truncated");
             Check(registry.Match(UsbFixtures.Maimoller("/dev/m", false, UsbFixtures.Hid(0, null, null, UsbFixtures.In(3)))).Kind
                 == AndroidUsbMatchKind.AwaitingPermission, "report descriptors need the permission");
@@ -909,7 +909,7 @@ namespace MajdataPlay.Tests.Game.IO
             var both = new[] { first, other };
             var selection = registry.Select(both, 0, 0);
             Check(selection.Action == AndroidUsbSelectionAction.Open && ReferenceEquals(selection.Device, other)
-                && selection.Binding is MaimollerAndroidUsbBinding && selection.Status == AndroidUsbSelectionStatus.Connecting,
+                && selection.Binding is DaoAndroidUsbBinding && selection.Status == AndroidUsbSelectionStatus.Connecting,
                 "deterministic choice by device path");
             Check(ReferenceEquals(registry.Select(new[] { other, first }, 0, 0).Device, other), "enumeration order does not matter");
             Check(ReferenceEquals(registry.Select(both, first.Attachment, 0).Device, first), "the current controller is kept");
@@ -947,9 +947,9 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var json = AndroidUsbProfileRegistry.Shared.CandidateRulesJson;
             Check(json == "{\"version\":1,\"rules\":["
-                + "{\"profile\":\"oniimai\",\"vendorId\":3235,\"productId\":33,\"names\":[]},"
-                + "{\"profile\":\"oniimai\",\"vendorId\":-1,\"productId\":-1,\"names\":[\"onii-mai \",\"oniimai \"]},"
-                + "{\"profile\":\"maimoller\",\"vendorId\":3727,\"productId\":4644,\"names\":[]}]}", "candidate rules JSON");
+                + "{\"profile\":\"general\",\"vendorId\":3235,\"productId\":33,\"names\":[]},"
+                + "{\"profile\":\"general\",\"vendorId\":-1,\"productId\":-1,\"names\":[\"onii-mai \",\"oniimai \"]},"
+                + "{\"profile\":\"dao\",\"vendorId\":3727,\"productId\":4644,\"names\":[]}]}", "candidate rules JSON");
             var parsed = AndroidUsbJson.Parse(json);
             Check(AndroidUsbJson.Array(parsed, "rules").Count == 3, "candidate rules JSON parses");
             var named = UsbFixtures.Device("/dev/n", 1, 2, null, "  ONIIMAI Pad", false, new List<AndroidUsbInterfaceDescriptor>());
@@ -1003,19 +1003,19 @@ namespace MajdataPlay.Tests.Game.IO
         [Test]
         public void AndroidUsbOniimaiPlan()
         {
-            var binding = (OniimaiAndroidUsbBinding)AndroidUsbProfileRegistry.Shared.Match(
+            var binding = (GeneralAndroidUsbBinding)AndroidUsbProfileRegistry.Shared.Match(
                 UsbFixtures.Oniimai("/dev/a", true, true, 5)).Binding!;
             var plan = binding.CreateOpenPlan();
-            Check(plan.ProfileId == "oniimai" && plan.Attachment == 5 && plan.Channels.Count == 3 && plan.KeyboardInterface == -1
+            Check(plan.ProfileId == "general" && plan.Attachment == 5 && plan.Channels.Count == 3 && plan.KeyboardInterface == -1
                 && plan.KeyRoutes.Count == 0, "the IO4-mode plan has three channels and no key route");
-            var touch = plan.FindChannel(OniimaiAndroidUsbBinding.TouchSlot)!;
+            var touch = plan.FindChannel(GeneralAndroidUsbBinding.TouchSlot)!;
             Check(touch.Kind == AndroidUsbTransferKind.CdcAcm && touch.InterfaceId == 3 && touch.DataInterfaceId == 4
                 && touch.InEndpoint == 0x81 && touch.OutEndpoint == 0x01 && touch.BaudRate == 9600 && touch.DataBits == 8
                 && touch.StopBits == 1 && touch.Parity == 0 && touch.Dtr && touch.Rts && touch.IsRequiredInput
                 && touch.OutputPolicy == AndroidUsbOutputPolicy.None, "touch CDC at 9600 8N1 with DTR and RTS");
             Check(Encoding.ASCII.GetString(touch.StartupBytes) == "{HALT}{RSET}{STAT}"
                 && Encoding.ASCII.GetString(touch.ClosingBytes) == "{HALT}", "touch startup and closing bytes");
-            var io4 = plan.FindChannel(OniimaiAndroidUsbBinding.Io4Slot)!;
+            var io4 = plan.FindChannel(GeneralAndroidUsbBinding.Io4Slot)!;
             Check(io4.Kind == AndroidUsbTransferKind.Hid && io4.InterfaceId == 0 && io4.InEndpoint == 0x81 && io4.OutEndpoint == 0x01
                 && io4.HidNumbered && io4.HidInputReportLength == 64 && io4.HidOutputReportId == 0x10
                 && io4.HidOutputReportLength == 64 && io4.IsRequiredInput && io4.OutputPolicy == AndroidUsbOutputPolicy.LatestFrame
@@ -1023,10 +1023,10 @@ namespace MajdataPlay.Tests.Game.IO
             Check(io4.CloseSteps.Count == 1 && io4.CloseSteps[0].Payload.Length == 64 && io4.CloseSteps[0].Payload[0] == 0x10
                 && io4.CloseSteps[0].Payload[1] == 0x41 && io4.CloseSteps[0].Payload[4] == 0 && io4.CloseSteps[0].ExpectedReply is null
                 && io4.PauseSteps.Count == 1, "the ceiling blackout report is prearmed");
-            var led = plan.FindChannel(OniimaiAndroidUsbBinding.LedSlot)!;
+            var led = plan.FindChannel(GeneralAndroidUsbBinding.LedSlot)!;
             Check(led.Kind == AndroidUsbTransferKind.CdcAcm && led.InterfaceId == 5 && led.DataInterfaceId == 6 && led.BaudRate == 115200
                 && !led.IsRequiredInput && led.OutputPolicy == AndroidUsbOutputPolicy.Acknowledged, "LED CDC at 115200 is optional output");
-            var expected = OniimaiProtocol.CreateTerminalBlackout(17, 0, true);
+            var expected = GeneralProtocol.CreateTerminalBlackout(17, 0, true);
             var steps = led.CloseSteps.Count == 10 && led.PauseSteps.Count == 10;
             for (var i = 0; steps && i < 10; i++)
             {
@@ -1042,7 +1042,7 @@ namespace MajdataPlay.Tests.Game.IO
 
             var root = AndroidUsbJson.Parse(plan.ToJson());
             var channels = AndroidUsbJson.Array(root, "channels");
-            Check(AndroidUsbJson.Integer(root, "version") == 1 && AndroidUsbJson.String(root, "profile") == "oniimai"
+            Check(AndroidUsbJson.Integer(root, "version") == 1 && AndroidUsbJson.String(root, "profile") == "general"
                 && AndroidUsbJson.Integer(root, "attachment") == 5 && channels.Count == 3
                 && AndroidUsbJson.Property(root, "keyboard") is null, "the plan JSON header");
             Check(AndroidUsbJson.Integer(channels[0], "baud") == 9600 && AndroidUsbJson.Array(channels[0], "startup").Count == 18
@@ -1056,10 +1056,10 @@ namespace MajdataPlay.Tests.Game.IO
 
             var keyboardMode = UsbFixtures.OniimaiInterfaces(true);
             keyboardMode.RemoveAt(0);
-            var keyboard = (OniimaiAndroidUsbBinding)AndroidUsbProfileRegistry.Shared.Match(
+            var keyboard = (GeneralAndroidUsbBinding)AndroidUsbProfileRegistry.Shared.Match(
                 UsbFixtures.Device("/dev/k", 3235, 34, "SEGA", "onii-mai controller", true, keyboardMode)).Binding!;
             var keyPlan = keyboard.CreateOpenPlan();
-            Check(keyPlan.FindChannel(OniimaiAndroidUsbBinding.Io4Slot) is null && keyPlan.KeyboardInterface == 1
+            Check(keyPlan.FindChannel(GeneralAndroidUsbBinding.Io4Slot) is null && keyPlan.KeyboardInterface == 1
                 && keyPlan.KeyRoutes.Count == 9 && keyPlan.KeyRoutes[0].KeyCode == 51 && keyPlan.KeyRoutes[0].ButtonSlot == 0
                 && keyPlan.KeyRoutes[8].KeyCode == 155 && keyPlan.KeyRoutes[8].ButtonSlot == AndroidControllerFrame.P1ButtonIndex,
                 "keyboard mode routes A1 to A8 and P1 without an IO4 channel");
@@ -1127,8 +1127,8 @@ namespace MajdataPlay.Tests.Game.IO
         [Test]
         public void AndroidUsbOniimaiDriverInput()
         {
-            var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
-            rig.OpenChannels((OniimaiAndroidUsbBinding.TouchSlot, 1), (OniimaiAndroidUsbBinding.Io4Slot, 2));
+            var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+            rig.OpenChannels((GeneralAndroidUsbBinding.TouchSlot, 1), (GeneralAndroidUsbBinding.Io4Slot, 2));
             rig.Touch(1, 1L << 0, 1);
             Check(!rig.Input.TouchStates[0] && rig.Input.TouchClicks[0] == 0, "a held first report at connection is suppressed");
             rig.Touch(1, 0, 2);
@@ -1178,7 +1178,7 @@ namespace MajdataPlay.Tests.Game.IO
             Check(!rig.Input.TouchStates[9] && rig.Driver.GetDiagnostics(22).IsGated, "closed gameplay ingress releases input");
             Check(!rig.Apply(DriverRig.Open(), 99), "a batch of another binding generation is not applied");
 
-            var keyboard = new DriverRig(new OniimaiAndroidUsbDriver(false, true));
+            var keyboard = new DriverRig(new GeneralAndroidUsbDriver(false, true));
             keyboard.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 1, 0, 0, Array.Empty<byte>())
                 .Add(AndroidUsbRecordKind.StreamData, 0, 1, 1, 1, OniimaiFixtures.TouchFrame(0))
                 .Add(AndroidUsbRecordKind.KeyEvent, 255, 0, 0, 2, new byte[] { 0, 1 })
@@ -1274,7 +1274,7 @@ namespace MajdataPlay.Tests.Game.IO
         public void AndroidUsbOniimaiDriverOutput()
         {
             var rig = DriverRig.ArmedOniimai();
-            var driver = (OniimaiAndroidUsbDriver)rig.Driver;
+            var driver = (GeneralAndroidUsbDriver)rig.Driver;
             var sink = new RecordingSink();
             var colors = new Color[8];
             for (var i = 0; i < 8; i++)
@@ -1296,7 +1296,7 @@ namespace MajdataPlay.Tests.Game.IO
             driver.FlushOutput(1200, sink);
             Check(sink.Payloads.Count == 2 && sink.Payloads[1][4] == 0 && sink.Payloads[1][8] == 0,
                 "an unrenewed ceiling color goes dark after one second");
-            var none = new DriverRig(new OniimaiAndroidUsbDriver(false, true));
+            var none = new DriverRig(new GeneralAndroidUsbDriver(false, true));
             none.Driver.SetLighting(colors, 0, 0);
             none.Driver.FlushOutput(0, sink);
             Check(sink.Payloads.Count == 2, "keyboard mode has no ceiling output");
@@ -1306,7 +1306,7 @@ namespace MajdataPlay.Tests.Game.IO
         [Test]
         public void AndroidUsbMaimollerDriverInput()
         {
-            var rig = new DriverRig(new MaimollerAndroidUsbDriver(1, 26));
+            var rig = new DriverRig(new DaoAndroidUsbDriver(1, 26));
             var held = UsbFixtures.DaoReport(1, 0x01, 0x01);
             rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 3, 0, 0, Array.Empty<byte>())
                 .Add(AndroidUsbRecordKind.HidReport, 0, 3, 1, 1, held));
@@ -1366,8 +1366,8 @@ namespace MajdataPlay.Tests.Game.IO
         [Test]
         public void AndroidUsbMaimollerDriverOutput()
         {
-            var rig = new DriverRig(new MaimollerAndroidUsbDriver(1, 30));
-            var driver = (MaimollerAndroidUsbDriver)rig.Driver;
+            var rig = new DriverRig(new DaoAndroidUsbDriver(1, 30));
+            var driver = (DaoAndroidUsbDriver)rig.Driver;
             var sink = new RecordingSink();
             var colors = new Color[8];
             colors[2] = new Color(1, 0, 0);
@@ -1379,7 +1379,7 @@ namespace MajdataPlay.Tests.Game.IO
             var encoded = new byte[26];
             DaoProtocol.EncodeOutput(encoded, 0, colors, 200, 1f);
             var expected = new byte[30];
-            MaimollerAndroidUsbProfile.SizeOutput(encoded, 1, expected);
+            DaoAndroidUsbProfile.SizeOutput(encoded, 1, expected);
             Check(sink.Payloads.Count == 1 && sink.Slots[0] == 0 && sink.Handles[0] == 3 && OniimaiFixtures.Same(sink.Payloads[0], expected)
                 && expected[0] == 1 && expected[7] == 255 && expected[25] == 200, "Maimoller lights use the Dao encoder and the descriptor size");
             driver.SetLighting(colors, 200, 2);
@@ -1396,7 +1396,7 @@ namespace MajdataPlay.Tests.Game.IO
             rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 8, 0, 5, Array.Empty<byte>()));
             driver.FlushOutput(5, sink);
             Check(sink.Payloads.Count == 4 && sink.Handles[3] == 8, "a reopened handle receives the current lights");
-            var inputOnly = new DriverRig(new MaimollerAndroidUsbDriver(-1, 0));
+            var inputOnly = new DriverRig(new DaoAndroidUsbDriver(-1, 0));
             inputOnly.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 3, 0, 0, Array.Empty<byte>()));
             inputOnly.Driver.SetLighting(colors, 1, 0);
             inputOnly.Driver.FlushOutput(0, sink);
@@ -1429,7 +1429,7 @@ namespace MajdataPlay.Tests.Game.IO
         /// <param name="parser">The parser.</param>
         /// <param name="chunk">The bytes.</param>
         /// <returns>The frames in order.</returns>
-        internal static List<long> ReadTouch(OniimaiTouchStreamParser parser, ReadOnlySpan<byte> chunk)
+        internal static List<long> ReadTouch(GeneralTouchStreamParser parser, ReadOnlySpan<byte> chunk)
         {
             var frames = new List<long>();
             while (parser.TryRead(ref chunk, out var sensors))
@@ -1582,7 +1582,7 @@ namespace MajdataPlay.Tests.Game.IO
     }
 
     /// <summary>A fake LED board CDC handle that records decoded commands and queues the board's replies.</summary>
-    internal sealed class FakeLedTransport : IOniimaiLedTransport
+    internal sealed class FakeLedTransport : IGeneralLedTransport
     {
         /// <summary>The closed handles.</summary>
         private readonly HashSet<long> _closed = new();
@@ -1689,7 +1689,7 @@ namespace MajdataPlay.Tests.Game.IO
         }
     }
 
-    /// <summary>Runs an <see cref="OniimaiLedSession"/> on a simulated millisecond clock with an optional frame producer.</summary>
+    /// <summary>Runs an <see cref="GeneralLedSession"/> on a simulated millisecond clock with an optional frame producer.</summary>
     internal sealed class LedRig
     {
         /// <summary>The next producer submission time.</summary>
@@ -1700,13 +1700,13 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>Creates a rig at time zero.</summary>
         internal LedRig()
         {
-            Session = new OniimaiLedSession(Transport);
+            Session = new GeneralLedSession(Transport);
         }
 
         /// <summary>Gets the fake board.</summary>
         internal FakeLedTransport Transport { get; } = new();
         /// <summary>Gets the session.</summary>
-        internal OniimaiLedSession Session { get; }
+        internal GeneralLedSession Session { get; }
         /// <summary>Gets the simulated time.</summary>
         internal long Now { get; private set; }
         /// <summary>Gets or sets the frame the producer submits, or null to stop it.</summary>
@@ -1816,7 +1816,7 @@ namespace MajdataPlay.Tests.Game.IO
     }
 
     /// <summary>A fake IO4 handle that records the ceiling color.</summary>
-    internal sealed class FakeCeilingTransport : IOniimaiCeilingTransport
+    internal sealed class FakeCeilingTransport : IGeneralCeilingTransport
     {
         /// <summary>Gets the latest written color.</summary>
         internal int Rgb { get; private set; }
@@ -1847,7 +1847,7 @@ namespace MajdataPlay.Tests.Game.IO
         }
     }
 
-    /// <summary>Runs an <see cref="OniimaiCeilingOutput"/> on a simulated millisecond clock with an optional frame producer.</summary>
+    /// <summary>Runs an <see cref="GeneralCeilingOutput"/> on a simulated millisecond clock with an optional frame producer.</summary>
     internal sealed class CeilingRig
     {
         /// <summary>The next producer submission time.</summary>
@@ -1856,7 +1856,7 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>Gets the fake IO4 handle.</summary>
         internal FakeCeilingTransport Transport { get; } = new();
         /// <summary>Gets the ceiling output.</summary>
-        internal OniimaiCeilingOutput Output { get; } = new();
+        internal GeneralCeilingOutput Output { get; } = new();
         /// <summary>Gets or sets the IO4 handle incarnation, zero for none.</summary>
         internal long Handle { get; set; } = 1;
         /// <summary>Gets the simulated time.</summary>
@@ -2174,8 +2174,8 @@ namespace MajdataPlay.Tests.Game.IO
         /// <returns>The rig.</returns>
         internal static DriverRig ArmedOniimai()
         {
-            var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
-            rig.OpenChannels((OniimaiAndroidUsbBinding.TouchSlot, 1), (OniimaiAndroidUsbBinding.Io4Slot, 2));
+            var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+            rig.OpenChannels((GeneralAndroidUsbBinding.TouchSlot, 1), (GeneralAndroidUsbBinding.Io4Slot, 2));
             rig.Apply(Open(), w => w.Add(AndroidUsbRecordKind.StreamData, 0, 1, 1, 0, OniimaiFixtures.TouchFrame(0))
                 .Add(AndroidUsbRecordKind.HidReport, 1, 2, 1, 0, OniimaiFixtures.Io4Report(0, false)), Binding, 0);
             return rig;
@@ -2200,7 +2200,7 @@ namespace MajdataPlay.Tests.Game.IO
         /// <param name="captureMs">The capture time, also the cutoff.</param>
         internal void Touch(long handle, long sensors, long captureMs)
         {
-            Apply(Open(), w => w.Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, handle, _sequence++,
+            Apply(Open(), w => w.Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, handle, _sequence++,
                 captureMs, OniimaiFixtures.TouchFrame(sensors)), Binding, captureMs);
         }
 

@@ -7,29 +7,29 @@ using MajdataPlay.IO;
 using MajdataPlay.IO.AndroidController;
 using UnityEngine;
 
-[assembly: AndroidUsbProfile(typeof(OniimaiAndroidUsbProfileFactory), OniimaiAndroidUsbProfile.Priority)]
+[assembly: AndroidUsbProfile(typeof(GeneralAndroidUsbProfileFactory), GeneralAndroidUsbProfile.Priority)]
 
 namespace MajdataPlay.IO
 {
-    /// <summary>Creates the <see cref="OniimaiAndroidUsbProfile"/>; named by its assembly registration.</summary>
+    /// <summary>Creates the <see cref="GeneralAndroidUsbProfile"/>; named by its assembly registration.</summary>
 #if UNITY_5_3_OR_NEWER
     [UnityEngine.Scripting.Preserve]
 #endif
-    internal sealed class OniimaiAndroidUsbProfileFactory : IAndroidUsbControllerProfileFactory
+    internal sealed class GeneralAndroidUsbProfileFactory : IAndroidUsbControllerProfileFactory
     {
         /// <summary>Creates the factory.</summary>
 #if UNITY_5_3_OR_NEWER
         [UnityEngine.Scripting.Preserve]
 #endif
-        public OniimaiAndroidUsbProfileFactory()
+        public GeneralAndroidUsbProfileFactory()
         {
         }
 
         /// <summary>Creates the profile.</summary>
-        /// <returns>A new <see cref="OniimaiAndroidUsbProfile"/>.</returns>
+        /// <returns>A new <see cref="GeneralAndroidUsbProfile"/>.</returns>
         public IAndroidUsbControllerProfile Create()
         {
-            return new OniimaiAndroidUsbProfile();
+            return new GeneralAndroidUsbProfile();
         }
     }
 
@@ -40,10 +40,10 @@ namespace MajdataPlay.IO
     /// keyboard interface stays unclaimed and keeps working as an ordinary Android keyboard; named variants without
     /// IO4 route the controller keyboard to the buttons instead.
     /// </summary>
-    internal sealed class OniimaiAndroidUsbProfile : IAndroidUsbControllerProfile
+    internal sealed class GeneralAndroidUsbProfile : IAndroidUsbControllerProfile
     {
         /// <summary>The profile identifier.</summary>
-        internal const string ProfileId = "oniimai";
+        internal const string ProfileId = "general";
         /// <summary>The matching priority: before Maimoller, like the former Java registry.</summary>
         internal const int Priority = 100;
         /// <summary>The vendor ID of the observed IO4-mode controller, shared with SEGA IO4 boards.</summary>
@@ -254,7 +254,7 @@ namespace MajdataPlay.IO
             {
                 return AndroidUsbProfileMatch.Unsupported;
             }
-            return AndroidUsbProfileMatch.Of(new OniimaiAndroidUsbBinding(device, touch, touchData, io4,
+            return AndroidUsbProfileMatch.Of(new GeneralAndroidUsbBinding(device, touch, touchData, io4,
                 io4 is null ? keyboard : null, led, ledData));
         }
 
@@ -273,7 +273,7 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>The verified interfaces of one onii-mai controller and its open plan.</summary>
-    internal sealed class OniimaiAndroidUsbBinding : AndroidUsbControllerBinding
+    internal sealed class GeneralAndroidUsbBinding : AndroidUsbControllerBinding
     {
         /// <summary>The managed slot of the touch stream.</summary>
         internal const int TouchSlot = 0;
@@ -299,11 +299,11 @@ namespace MajdataPlay.IO
         /// <param name="keyboard">The keyboard interface routed to the buttons without IO4, or null.</param>
         /// <param name="led">The LED CDC control interface, or null.</param>
         /// <param name="ledData">The LED CDC data interface, or null.</param>
-        internal OniimaiAndroidUsbBinding(AndroidUsbDeviceDescriptor device, AndroidUsbInterfaceDescriptor touch,
+        internal GeneralAndroidUsbBinding(AndroidUsbDeviceDescriptor device, AndroidUsbInterfaceDescriptor touch,
                                           AndroidUsbInterfaceDescriptor touchData, AndroidUsbInterfaceDescriptor? io4,
                                           AndroidUsbInterfaceDescriptor? keyboard, AndroidUsbInterfaceDescriptor? led,
                                           AndroidUsbInterfaceDescriptor? ledData)
-            : base(OniimaiAndroidUsbProfile.ProfileId, device)
+            : base(GeneralAndroidUsbProfile.ProfileId, device)
         {
             Touch = touch;
             TouchData = touchData;
@@ -338,42 +338,42 @@ namespace MajdataPlay.IO
         {
             var channels = new List<AndroidUsbChannelPlan>(3)
             {
-                CreateCdc(TouchSlot, Touch, TouchData, OniimaiProtocol.TouchBaudRate, true),
+                CreateCdc(TouchSlot, Touch, TouchData, GeneralProtocol.TouchBaudRate, true),
             };
             var touch = channels[0];
-            touch.StartupBytes = OniimaiProtocol.TouchStartCommand.ToArray();
-            touch.ClosingBytes = OniimaiProtocol.TouchStopCommand.ToArray();
+            touch.StartupBytes = GeneralProtocol.TouchStartCommand.ToArray();
+            touch.ClosingBytes = GeneralProtocol.TouchStopCommand.ToArray();
             if (Io4 is not null)
             {
                 var out4 = Io4.FindEndpoint(AndroidUsbEndpointDescriptor.TypeInterrupt, false);
-                var dark = new byte[OniimaiProtocol.CeilingReportLength];
-                OniimaiProtocol.EncodeCeilingReport(0, dark);
+                var dark = new byte[GeneralProtocol.CeilingReportLength];
+                GeneralProtocol.EncodeCeilingReport(0, dark);
                 var blackout = new[] { new AndroidUsbTerminalStep(dark, null, TerminalWriteDeadlineMs) };
                 channels.Add(new AndroidUsbChannelPlan(Io4Slot, AndroidUsbTransferKind.Hid, Io4.Id)
                 {
                     InEndpoint = Io4.FindEndpoint(AndroidUsbEndpointDescriptor.TypeInterrupt, true)!.Address,
                     OutEndpoint = out4 is null ? -1 : out4.Address,
                     HidNumbered = true,
-                    HidInputReportLength = OniimaiProtocol.Io4ReportLength,
-                    HidOutputReportId = OniimaiProtocol.CeilingReportId,
-                    HidOutputReportLength = OniimaiProtocol.CeilingReportLength,
+                    HidInputReportLength = GeneralProtocol.Io4ReportLength,
+                    HidOutputReportId = GeneralProtocol.CeilingReportId,
+                    HidOutputReportLength = GeneralProtocol.CeilingReportLength,
                     OutputPolicy = AndroidUsbOutputPolicy.LatestFrame,
-                    OutputRetryFirstMs = (int)OniimaiCeilingOutput.RetryDelayMs,
-                    OutputRetryMaxMs = (int)OniimaiCeilingOutput.RetryDelayMs,
+                    OutputRetryFirstMs = (int)GeneralCeilingOutput.RetryDelayMs,
+                    OutputRetryMaxMs = (int)GeneralCeilingOutput.RetryDelayMs,
                     // Java darkens the ceiling one second after the game's last renewal, also while Unity stalls.
-                    FrameLifetimeMs = (int)OniimaiCeilingOutput.FreshnessMs,
+                    FrameLifetimeMs = (int)GeneralCeilingOutput.FreshnessMs,
                     PauseSteps = blackout,
                     CloseSteps = blackout,
                 });
             }
             if (Led is not null && LedData is not null)
             {
-                var led = CreateCdc(LedSlot, Led, LedData, OniimaiProtocol.LedBaudRate, false);
+                var led = CreateCdc(LedSlot, Led, LedData, GeneralProtocol.LedBaudRate, false);
                 var blackout = new List<AndroidUsbTerminalStep>();
-                foreach (var step in OniimaiProtocol.CreateTerminalBlackout(OniimaiProtocol.LedNode, OniimaiProtocol.LedBase,
-                             OniimaiAndroidUsbDriver.CabinetLightEnabled))
+                foreach (var step in GeneralProtocol.CreateTerminalBlackout(GeneralProtocol.LedNode, GeneralProtocol.LedBase,
+                             GeneralAndroidUsbDriver.CabinetLightEnabled))
                 {
-                    blackout.Add(new AndroidUsbTerminalStep(step.Packet, step.ExpectedReply, (int)OniimaiLedSession.AckTimeoutMs));
+                    blackout.Add(new AndroidUsbTerminalStep(step.Packet, step.ExpectedReply, (int)GeneralLedSession.AckTimeoutMs));
                 }
                 led.OutputPolicy = AndroidUsbOutputPolicy.Acknowledged;
                 led.PauseSteps = blackout;
@@ -389,10 +389,10 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>Creates the driver of one opened binding generation.</summary>
-        /// <returns>A new <see cref="OniimaiAndroidUsbDriver"/>.</returns>
+        /// <returns>A new <see cref="GeneralAndroidUsbDriver"/>.</returns>
         internal override IAndroidUsbDriver CreateDriver()
         {
-            return new OniimaiAndroidUsbDriver(Io4 is not null, Keyboard is not null);
+            return new GeneralAndroidUsbDriver(Io4 is not null, Keyboard is not null);
         }
 
         /// <summary>Creates a CDC ACM channel at 8N1 with DTR and RTS asserted.</summary>
@@ -431,7 +431,7 @@ namespace MajdataPlay.IO
     /// <see cref="CreateAcknowledgedSession"/> creates for the managed output worker, which expires a frame by the
     /// game's renewal time, never by the time the worker happened to copy it.
     /// </summary>
-    internal sealed class OniimaiAndroidUsbDriver : IAndroidUsbDriver, IOniimaiCeilingTransport, IAndroidUsbAcknowledgedOutputs
+    internal sealed class GeneralAndroidUsbDriver : IAndroidUsbDriver, IGeneralCeilingTransport, IAndroidUsbAcknowledgedOutputs
     {
         /// <summary>
         /// Whether the cabinet (FET) light is driven. The Deluxe cabinet wires it to the <c>15070-04</c> LED board,
@@ -453,11 +453,11 @@ namespace MajdataPlay.IO
         /// <summary>The held input of each source.</summary>
         private readonly AndroidUsbInputSources _sources = new(3, true);
         /// <summary>The touch stream framing.</summary>
-        private readonly OniimaiTouchStreamParser _touchParser = new();
+        private readonly GeneralTouchStreamParser _touchParser = new();
         /// <summary>The ceiling light output.</summary>
-        private readonly OniimaiCeilingOutput _ceiling = new();
+        private readonly GeneralCeilingOutput _ceiling = new();
         /// <summary>The desired lighting: eight packed ring colors, then the cabinet light; guarded by <see cref="_lightingLock"/>.</summary>
-        private readonly int[] _lighting = new int[OniimaiProtocol.LightingFrameLength];
+        private readonly int[] _lighting = new int[GeneralProtocol.LightingFrameLength];
         /// <summary>Guards the desired lighting, which the managed LED worker copies from its own thread.</summary>
         private readonly object _lightingLock = new();
         /// <summary>Whether an IO4 board is bound.</summary>
@@ -486,7 +486,7 @@ namespace MajdataPlay.IO
         /// <summary>Creates a released driver awaiting the first reports of its required sources.</summary>
         /// <param name="hasIo4">Whether an IO4 board is bound.</param>
         /// <param name="hasKeyboard">Whether the controller keyboard supplies the buttons.</param>
-        internal OniimaiAndroidUsbDriver(bool hasIo4, bool hasKeyboard)
+        internal GeneralAndroidUsbDriver(bool hasIo4, bool hasKeyboard)
         {
             _hasIo4 = hasIo4;
             _hasKeyboard = hasKeyboard;
@@ -498,7 +498,7 @@ namespace MajdataPlay.IO
         }
 
         /// <inheritdoc />
-        public string ProfileId => OniimaiAndroidUsbProfile.ProfileId;
+        public string ProfileId => GeneralAndroidUsbProfile.ProfileId;
         /// <inheritdoc />
         public bool IsTouchConnected => _touchHandle != 0 && _sources.IsLive(TouchSource, _cutoffMs);
         /// <inheritdoc />
@@ -506,7 +506,7 @@ namespace MajdataPlay.IO
         /// <summary>Gets the time the desired lighting was last renewed, in milliseconds.</summary>
         internal long LightingRenewedMs { get; private set; }
         /// <summary>Gets the ceiling light output.</summary>
-        internal OniimaiCeilingOutput Ceiling => _ceiling;
+        internal GeneralCeilingOutput Ceiling => _ceiling;
 
         /// <inheritdoc />
         public void Reset(AndroidControllerInputState input, bool awaitNeutral)
@@ -539,10 +539,10 @@ namespace MajdataPlay.IO
             }
             switch (record.Slot)
             {
-                case OniimaiAndroidUsbBinding.TouchSlot:
+                case GeneralAndroidUsbBinding.TouchSlot:
                     ConsumeTouch(input, record);
                     break;
-                case OniimaiAndroidUsbBinding.Io4Slot:
+                case GeneralAndroidUsbBinding.Io4Slot:
                     if (_hasIo4)
                     {
                         ConsumeIo4(input, record);
@@ -576,18 +576,18 @@ namespace MajdataPlay.IO
         /// <inheritdoc />
         public void SetLighting(ReadOnlySpan<Color> ringColors, byte cabinetBrightness, long nowMs)
         {
-            if (ringColors.Length < OniimaiProtocol.RingLampCount)
+            if (ringColors.Length < GeneralProtocol.RingLampCount)
             {
                 throw new ArgumentException("Eight ring colors are required.", nameof(ringColors));
             }
             lock (_lightingLock)
             {
-                for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+                for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
                 {
                     Color32 color = ringColors[i];
                     _lighting[i] = (color.r << 16) | (color.g << 8) | color.b;
                 }
-                _lighting[OniimaiProtocol.RingLampCount] = cabinetBrightness * 0x010101;
+                _lighting[GeneralProtocol.RingLampCount] = cabinetBrightness * 0x010101;
                 _lightingVersion++;
                 _lightingRenewedAt = nowMs;
             }
@@ -638,10 +638,10 @@ namespace MajdataPlay.IO
         /// <summary>Creates the acknowledged LED session of the LED board slot.</summary>
         /// <param name="slot">The managed channel slot.</param>
         /// <param name="channel">The command channel.</param>
-        /// <returns>The LED session for <see cref="OniimaiAndroidUsbBinding.LedSlot"/>, otherwise null.</returns>
+        /// <returns>The LED session for <see cref="GeneralAndroidUsbBinding.LedSlot"/>, otherwise null.</returns>
         public IAndroidUsbAcknowledgedSession? CreateAcknowledgedSession(int slot, IAndroidUsbCommandChannel channel)
         {
-            return slot == OniimaiAndroidUsbBinding.LedSlot ? new OniimaiAndroidUsbLedChannel(this, channel) : null;
+            return slot == GeneralAndroidUsbBinding.LedSlot ? new GeneralAndroidUsbLedChannel(this, channel) : null;
         }
 
         /// <inheritdoc />
@@ -658,7 +658,7 @@ namespace MajdataPlay.IO
                 if (_ceiling.TryTakeRenewal(out var renewedAtMs))
                 {
                     // Java darkens the shown ceiling color by this renewal time unless Unity renews it again.
-                    sink.Renew(OniimaiAndroidUsbBinding.Io4Slot, _io4Handle, renewedAtMs);
+                    sink.Renew(GeneralAndroidUsbBinding.Io4Slot, _io4Handle, renewedAtMs);
                 }
             }
             finally
@@ -685,15 +685,15 @@ namespace MajdataPlay.IO
         /// <param name="report">The report.</param>
         /// <param name="renewedAtMs">The game's renewal time in Java's monotonic milliseconds, or -1 for black.</param>
         /// <returns>True when Java accepted the report.</returns>
-        bool IOniimaiCeilingTransport.Write(long handle, ReadOnlySpan<byte> report, long renewedAtMs)
+        bool IGeneralCeilingTransport.Write(long handle, ReadOnlySpan<byte> report, long renewedAtMs)
         {
             if (_sink is null)
             {
                 return false;
             }
             return renewedAtMs >= 0
-                ? _sink.SubmitFrame(OniimaiAndroidUsbBinding.Io4Slot, handle, report, renewedAtMs)
-                : _sink.Submit(OniimaiAndroidUsbBinding.Io4Slot, handle, report);
+                ? _sink.SubmitFrame(GeneralAndroidUsbBinding.Io4Slot, handle, report, renewedAtMs)
+                : _sink.Submit(GeneralAndroidUsbBinding.Io4Slot, handle, report);
         }
 
         /// <summary>Consumes one record of the touch channel.</summary>
@@ -737,16 +737,16 @@ namespace MajdataPlay.IO
                     _sources.MarkGap(Io4Source);
                     break;
                 case AndroidUsbRecordKind.HidReport:
-                    if (!OniimaiProtocol.TryDecodeIo4(record.Payload, 0, out var mask))
+                    if (!GeneralProtocol.TryDecodeIo4(record.Payload, 0, out var mask))
                     {
                         // A malformed IO4 report is an input failure: release the buttons and recover the channel.
                         _sources.Release(input, Io4Source);
-                        _failedSlot = OniimaiAndroidUsbBinding.Io4Slot;
+                        _failedSlot = GeneralAndroidUsbBinding.Io4Slot;
                         _failedHandle = record.Handle;
                         return;
                     }
-                    var buttons = mask & ((1 << OniimaiProtocol.Io4RingButtonCount) - 1);
-                    if ((mask & (1 << OniimaiProtocol.Io4P1Bit)) != 0)
+                    var buttons = mask & ((1 << GeneralProtocol.Io4RingButtonCount) - 1);
+                    if ((mask & (1 << GeneralProtocol.Io4P1Bit)) != 0)
                     {
                         buttons |= 1 << AndroidControllerFrame.P1ButtonIndex;
                     }
@@ -822,21 +822,21 @@ namespace MajdataPlay.IO
 
     /// <summary>
     /// The acknowledged LED board session of one onii-mai binding on the managed output worker: it adapts
-    /// <see cref="OniimaiLedSession"/> to the command channel Java provides, renews the session's desired frame
+    /// <see cref="GeneralLedSession"/> to the command channel Java provides, renews the session's desired frame
     /// whenever the game renewed the driver's lighting, and publishes thread-safe readiness snapshots. Java blacks the
     /// board out with the prearmed terminal steps on pause, close, detach and destroy, so this session never needs a
     /// stop of its own.
     /// </summary>
-    internal sealed class OniimaiAndroidUsbLedChannel : IAndroidUsbAcknowledgedSession, IOniimaiLedTransport
+    internal sealed class GeneralAndroidUsbLedChannel : IAndroidUsbAcknowledgedSession, IGeneralLedTransport
     {
         /// <summary>The driver whose desired lighting is shown.</summary>
-        private readonly OniimaiAndroidUsbDriver _driver;
+        private readonly GeneralAndroidUsbDriver _driver;
         /// <summary>The command channel.</summary>
         private readonly IAndroidUsbCommandChannel _channel;
         /// <summary>The LED board state machine.</summary>
-        private readonly OniimaiLedSession _session;
+        private readonly GeneralLedSession _session;
         /// <summary>The reusable copy of the desired lighting.</summary>
-        private readonly int[] _frame = new int[OniimaiProtocol.LightingFrameLength];
+        private readonly int[] _frame = new int[GeneralProtocol.LightingFrameLength];
         /// <summary>The lighting version last submitted to the session.</summary>
         private long _version;
         /// <summary>The readiness snapshot.</summary>
@@ -848,12 +848,12 @@ namespace MajdataPlay.IO
         /// <param name="driver">The driver whose desired lighting is shown.</param>
         /// <param name="channel">The command channel.</param>
         /// <exception cref="ArgumentNullException">An argument is null.</exception>
-        internal OniimaiAndroidUsbLedChannel(OniimaiAndroidUsbDriver driver, IAndroidUsbCommandChannel channel)
+        internal GeneralAndroidUsbLedChannel(GeneralAndroidUsbDriver driver, IAndroidUsbCommandChannel channel)
         {
             _driver = driver ?? throw new ArgumentNullException(nameof(driver));
             _channel = channel ?? throw new ArgumentNullException(nameof(channel));
-            _session = new OniimaiLedSession(this);
-            _session.Configure(OniimaiAndroidUsbDriver.Brightness, 0, false, OniimaiAndroidUsbDriver.CabinetLightEnabled);
+            _session = new GeneralLedSession(this);
+            _session.Configure(GeneralAndroidUsbDriver.Brightness, 0, false, GeneralAndroidUsbDriver.CabinetLightEnabled);
         }
 
         /// <inheritdoc />
@@ -863,7 +863,7 @@ namespace MajdataPlay.IO
         /// <inheritdoc />
         public long NextDueMs => _session.NextDueMs;
         /// <summary>Gets the LED board state machine, for tests.</summary>
-        internal OniimaiLedSession Session => _session;
+        internal GeneralLedSession Session => _session;
 
         /// <inheritdoc />
         public void Start(long nowMs)
@@ -917,7 +917,7 @@ namespace MajdataPlay.IO
 
         /// <summary>Claims the announced handle or asks Java for a new one.</summary>
         /// <returns>The handle, or zero.</returns>
-        long IOniimaiLedTransport.Open()
+        long IGeneralLedTransport.Open()
         {
             return _channel.Open();
         }
@@ -927,7 +927,7 @@ namespace MajdataPlay.IO
         /// <param name="packet">The command.</param>
         /// <param name="expectedReply">The exact acknowledgement, or empty.</param>
         /// <returns>True when Java accepted it.</returns>
-        bool IOniimaiLedTransport.Write(long handle, ReadOnlySpan<byte> packet, ReadOnlySpan<byte> expectedReply)
+        bool IGeneralLedTransport.Write(long handle, ReadOnlySpan<byte> packet, ReadOnlySpan<byte> expectedReply)
         {
             return _channel.Write(handle, packet, expectedReply);
         }
@@ -935,14 +935,14 @@ namespace MajdataPlay.IO
 
         /// <summary>Retires a handle without terminal steps.</summary>
         /// <param name="handle">The handle.</param>
-        void IOniimaiLedTransport.Close(long handle)
+        void IGeneralLedTransport.Close(long handle)
         {
             _channel.Close(handle);
         }
 
         /// <summary>Declares every reply the LED session waited for on a handle received.</summary>
         /// <param name="handle">The handle.</param>
-        void IOniimaiLedTransport.Settled(long handle)
+        void IGeneralLedTransport.Settled(long handle)
         {
             _channel.Settle(handle);
         }

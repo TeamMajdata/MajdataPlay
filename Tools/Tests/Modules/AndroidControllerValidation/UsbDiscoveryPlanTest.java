@@ -16,11 +16,11 @@ import java.util.Set;
 public final class UsbDiscoveryPlanTest {
     private static int checks;
 
-    /** The rules the C# registry builds for the onii-mai and Maimoller profiles. */
+    /** The rules the C# registry builds for the General and Dao profiles. */
     static final String RULES = "{\"version\":1,\"rules\":["
-            + "{\"profile\":\"oniimai\",\"vendorId\":3235,\"productId\":33,\"names\":[]},"
-            + "{\"profile\":\"oniimai\",\"vendorId\":-1,\"productId\":-1,\"names\":[\"onii-mai \",\"oniimai \"]},"
-            + "{\"profile\":\"maimoller\",\"vendorId\":3727,\"productId\":4644,\"names\":[]}]}";
+            + "{\"profile\":\"general\",\"vendorId\":3235,\"productId\":33,\"names\":[]},"
+            + "{\"profile\":\"general\",\"vendorId\":-1,\"productId\":-1,\"names\":[\"onii-mai \",\"oniimai \"]},"
+            + "{\"profile\":\"dao\",\"vendorId\":3727,\"productId\":4644,\"names\":[]}]}";
 
     /** The snapshot the IOValidation suite parses with the C# model; keep both in sync. */
     static final String SNAPSHOT = "{\"revision\":4,\"pendingPermission\":0,\"devices\":[{\"attachment\":1,"
@@ -343,7 +343,7 @@ public final class UsbDiscoveryPlanTest {
 
     /** A plan in the form the C# open plan writes. */
     static String planJson(int touchIn, String keyboard) {
-        return "{\"version\":1,\"profile\":\"oniimai\",\"attachment\":1,\"channels\":["
+        return "{\"version\":1,\"profile\":\"general\",\"attachment\":1,\"channels\":["
                 + "{\"slot\":0,\"kind\":1,\"interface\":2,\"alternate\":0,\"dataInterface\":3,\"in\":" + touchIn
                 + ",\"out\":2,\"requiredInput\":true,\"outputPolicy\":0,\"retryFirstMs\":0,\"retryMaxMs\":0,"
                 + "\"baud\":9600,\"dataBits\":8,\"stopBits\":1,\"parity\":0,\"dtr\":true,\"rts\":true,"
@@ -360,7 +360,7 @@ public final class UsbDiscoveryPlanTest {
 
     private static void plan() {
         UsbOpenPlan plan = UsbOpenPlan.parse(planJson(0x83, "null"));
-        check("oniimai".equals(plan.profile) && plan.attachment == 1 && plan.channels.size() == 2, "the plan parses");
+        check("general".equals(plan.profile) && plan.attachment == 1 && plan.channels.size() == 2, "the plan parses");
         UsbOpenPlan.Channel touch = plan.channel(0);
         check(touch.kind == UsbOpenPlan.KIND_CDC_ACM && touch.baud == 9600 && touch.dataInterface == 3 && touch.dtr
                 && touch.rts && touch.requiredInput && touch.batchInput(), "the touch CDC channel");

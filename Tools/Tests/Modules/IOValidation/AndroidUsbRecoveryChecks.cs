@@ -67,26 +67,26 @@ internal static partial class Program
     static void AndroidUsbSilentHeldTouchNeverArms()
     {
         var c1 = 1L << AndroidControllerFrame.RawC1Index;
-        var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+        var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
         rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(c1))
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 10, OniimaiFixtures.Io4Report(0, false)),
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(c1))
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 4, 10, OniimaiFixtures.Io4Report(0, false)),
             DriverRig.Binding, 10);
         rig.Apply(DriverRig.Open(), DriverRig.Binding, 511);
         Check(rig.Driver.GetDiagnostics(511).IsGated, "the expiry released touch but input stays gated");
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 520, OniimaiFixtures.Io4Report(1, false)),
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 5, 520, OniimaiFixtures.Io4Report(1, false)),
             DriverRig.Binding, 520);
         Check(rig.Input.ButtonClicks[0] == 0 && !rig.Input.ButtonStates[0],
             "an IO4 press never clicks while touch never reported neutral");
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 6, 530, OniimaiFixtures.TouchFrame(0))
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 7, 530, OniimaiFixtures.Io4Report(0, false)),
+            .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 6, 530, OniimaiFixtures.TouchFrame(0))
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 7, 530, OniimaiFixtures.Io4Report(0, false)),
             DriverRig.Binding, 530);
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 8, 540, OniimaiFixtures.Io4Report(1, false)),
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 8, 540, OniimaiFixtures.Io4Report(1, false)),
             DriverRig.Binding, 540);
         Check(rig.Input.ButtonClicks[0] == 1, "after touch reported neutral the press clicks");
     }
@@ -98,26 +98,26 @@ internal static partial class Program
     /// </summary>
     static void AndroidUsbOfflineNeutralTouchNeverArms()
     {
-        var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+        var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
         rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(0)),
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(0)),
             DriverRig.Binding, 10);
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(0, false)),
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(0, false)),
             DriverRig.Binding, 2000);
         Check(rig.Driver.GetDiagnostics(2000).IsGated, "a neutral touch report from 10 ms never arms input at 2000 ms");
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
             DriverRig.Binding, 2010);
         Check(rig.Input.ButtonClicks[0] == 0 && !rig.Input.ButtonStates[0], "an IO4 press never clicks while touch is offline");
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 6, 2020, OniimaiFixtures.TouchFrame(0))
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 7, 2020, OniimaiFixtures.Io4Report(0, false)),
+            .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 6, 2020, OniimaiFixtures.TouchFrame(0))
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 7, 2020, OniimaiFixtures.Io4Report(0, false)),
             DriverRig.Binding, 2020);
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 8, 2030, OniimaiFixtures.Io4Report(1, false)),
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 8, 2030, OniimaiFixtures.Io4Report(1, false)),
             DriverRig.Binding, 2030);
         Check(rig.Input.ButtonClicks[0] == 1, "once touch reports neutral again the press clicks");
     }
@@ -153,10 +153,10 @@ internal static partial class Program
     /// <returns>The rig.</returns>
     static DriverRig ArmedKeyboard()
     {
-        var keyboard = new DriverRig(new OniimaiAndroidUsbDriver(false, true));
+        var keyboard = new DriverRig(new GeneralAndroidUsbDriver(false, true));
         keyboard.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 0, 0, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 1, OniimaiFixtures.TouchFrame(0))
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 0, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 1, OniimaiFixtures.TouchFrame(0))
             .Add(AndroidUsbRecordKind.KeyEvent, 255, 0, 2, 2, new byte[] { 2, 1 }));
         return keyboard;
     }
@@ -173,12 +173,12 @@ internal static partial class Program
         var attachment = java.Attach(new AndroidUsbDeviceDescriptor(1, "/dev/o", 3235, 33, "SEGA", "onii-mai controller",
             true, false, interfaces));
         device.OnPreUpdate();
-        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
-        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
-        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+        java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
         device.OnPreUpdate();
-        Check(device.Driver?.ProfileId == OniimaiAndroidUsbProfile.ProfileId, "the LED-less controller binds as onii-mai");
+        Check(device.Driver?.ProfileId == GeneralAndroidUsbProfile.ProfileId, "the LED-less controller binds as onii-mai");
         var colors = new Color[8];
         colors[0] = new Color(1, 0, 0);
         device.LedDevice.WriteLeds(colors, 0);
@@ -209,15 +209,15 @@ internal static partial class Program
         for (var i = 0; i < rig.Transport.Packets.Count; i++)
         {
             var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
-            if (body[3] == OniimaiProtocol.LedSetColorCommand)
+            if (body[3] == GeneralProtocol.LedSetColorCommand)
             {
                 var rgb = (body[5] << 16) | (body[6] << 8) | body[7];
                 pending[body[4]] = rgb;
                 redLamps += rgb != 0 ? 1 : 0;
             }
-            else if (body[3] == OniimaiProtocol.LedCommitCommand)
+            else if (body[3] == GeneralProtocol.LedCommitCommand)
             {
-                if (Array.Exists(pending, rgb => rgb != 0) && rig.Transport.Times[i] >= renewed + OniimaiLedSession.FreshnessMs)
+                if (Array.Exists(pending, rgb => rgb != 0) && rig.Transport.Times[i] >= renewed + GeneralLedSession.FreshnessMs)
                 {
                     staleCommit = rig.Transport.Times[i];
                 }
@@ -226,11 +226,11 @@ internal static partial class Program
         Check(redLamps > 0, "the red frame's lamp commands were written");
         Check(staleCommit == -1, $"the expired red frame is never committed: commit at {staleCommit} ms");
         var dark = true;
-        for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+        for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
         {
             dark &= rig.Rgb(i) == 0;
         }
-        Check(dark && rig.Last(OniimaiProtocol.LedCommitCommand) is not null, "the ring ends dark and committed");
+        Check(dark && rig.Last(GeneralProtocol.LedCommitCommand) is not null, "the ring ends dark and committed");
         Check(rig.Transport.SettledHandles.Count > 0, "acknowledged batches are declared settled");
     }
 
@@ -248,7 +248,7 @@ internal static partial class Program
         var renewed = rig.Now;
         Check(rig.RunUntil(() => rig.Session.IsReady, 3000), "the slow board handshakes");
         rig.Run(401 - rig.Now);
-        rig.Producer = new int[OniimaiProtocol.LightingFrameLength];
+        rig.Producer = new int[GeneralProtocol.LightingFrameLength];
         rig.Run(6000);
         var pending = new int[32];
         var redLamps = 0;
@@ -258,7 +258,7 @@ internal static partial class Program
         for (var i = 0; i < rig.Transport.Packets.Count; i++)
         {
             var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
-            if (body[3] == OniimaiProtocol.LedSetColorCommand)
+            if (body[3] == GeneralProtocol.LedSetColorCommand)
             {
                 var rgb = (body[5] << 16) | (body[6] << 8) | body[7];
                 if (rgb == 0 && redLamps > 0 && abortedAt < 0)
@@ -268,10 +268,10 @@ internal static partial class Program
                 pending[body[4]] = rgb;
                 redLamps += rgb != 0 ? 1 : 0;
             }
-            else if (body[3] == OniimaiProtocol.LedCommitCommand)
+            else if (body[3] == GeneralProtocol.LedCommitCommand)
             {
                 var lit = Array.Exists(pending, rgb => rgb != 0);
-                if (lit && rig.Transport.Times[i] >= renewed + OniimaiLedSession.FreshnessMs)
+                if (lit && rig.Transport.Times[i] >= renewed + GeneralLedSession.FreshnessMs)
                 {
                     staleCommit = rig.Transport.Times[i];
                 }
@@ -283,10 +283,10 @@ internal static partial class Program
         }
         Check(redLamps > 0, "the red batch was staged");
         Check(staleCommit == -1, $"black renewals never let the expired red batch commit: commit at {staleCommit} ms");
-        Check(abortedAt >= renewed + OniimaiLedSession.FreshnessMs && abortedAt < renewed + OniimaiLedSession.FreshnessMs + 400,
+        Check(abortedAt >= renewed + GeneralLedSession.FreshnessMs && abortedAt < renewed + GeneralLedSession.FreshnessMs + 400,
             $"the red batch is abandoned at its own deadline: black staged at {abortedAt} ms");
         Check(darkCommit > abortedAt, $"the replacing black batch is committed: at {darkCommit} ms");
-        for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+        for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
         {
             Check(rig.Rgb(i) == 0, $"lamp {i} ends dark");
         }
@@ -309,11 +309,11 @@ internal static partial class Program
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => java.Cutoff, false);
         var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
         device.OnPreUpdate();
-        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
-        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
-        var led = java.Open(OniimaiAndroidUsbBinding.LedSlot);
-        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+        var led = java.Open(GeneralAndroidUsbBinding.LedSlot);
+        java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
         device.OnPreUpdate();
         var worker = device.AcknowledgedWorker!;
         var colors = new Color[8];
@@ -348,13 +348,13 @@ internal static partial class Program
             lastWrite = submit.Operation;
             var body = OniimaiFixtures.Decode(submit.Payload);
             var command = body[3];
-            if (command == OniimaiProtocol.LedSetColorCommand || command == OniimaiProtocol.LedCommitCommand
-                || command == OniimaiProtocol.LedCabinetCommand)
+            if (command == GeneralProtocol.LedSetColorCommand || command == GeneralProtocol.LedCommitCommand
+                || command == GeneralProtocol.LedCabinetCommand)
             {
                 Check(submit.Kind == (int)AndroidUsbSubmitKind.Command
                     && OniimaiFixtures.Same(submit.ExpectedReply, OniimaiFixtures.Ack(body[0], command, 1, 1, Array.Empty<byte>())),
                     $"command 0x{command:X2} carries its exact ACK");
-                if (command == OniimaiProtocol.LedCabinetCommand)
+                if (command == GeneralProtocol.LedCabinetCommand)
                 {
                     cabinetCommands++;
                 }
@@ -385,11 +385,11 @@ internal static partial class Program
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => java.Cutoff, false);
         var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
         device.OnPreUpdate();
-        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
-        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
-        var led = java.Open(OniimaiAndroidUsbBinding.LedSlot);
-        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+        var led = java.Open(GeneralAndroidUsbBinding.LedSlot);
+        java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
         device.OnPreUpdate();
         var worker = device.AcknowledgedWorker!;
         for (var i = 0; i < 40; i++)
@@ -400,7 +400,7 @@ internal static partial class Program
         Check(worker.IsReady, "the LED board is ready");
 
         var from = java.Submits.Count;
-        device.LedDevice.WriteLeds(new Color[OniimaiProtocol.RingLampCount], 200);
+        device.LedDevice.WriteLeds(new Color[GeneralProtocol.RingLampCount], 200);
         var renewedAt = java.Cutoff;
         device.OnPreUpdate();
         for (var i = 0; i < 20; i++)
@@ -413,7 +413,7 @@ internal static partial class Program
             $"the cabinet level 200 is written once on all three FET outputs: {string.Join(",", lit)}");
 
         from = java.Submits.Count;
-        java.Cutoff = renewedAt + OniimaiLedSession.FreshnessMs + 100;
+        java.Cutoff = renewedAt + GeneralLedSession.FreshnessMs + 100;
         for (var i = 0; i < 20; i++)
         {
             java.Cutoff += 5;
@@ -435,18 +435,18 @@ internal static partial class Program
         var rig = new LedRig { Producer = frame };
         rig.Session.Configure(100, 0, false, true);
         rig.Start();
-        Check(rig.RunUntil(() => rig.Last(OniimaiProtocol.LedCabinetCommand)?[4] == 200 && rig.Rgb(0) == red),
+        Check(rig.RunUntil(() => rig.Last(GeneralProtocol.LedCabinetCommand)?[4] == 200 && rig.Rgb(0) == red),
             "the cabinet light shows the game's level");
-        var level = rig.Last(OniimaiProtocol.LedCabinetCommand)!;
+        var level = rig.Last(GeneralProtocol.LedCabinetCommand)!;
         Check(level[5] == 200 && level[6] == 200, "every FET output receives the level");
         rig.Session.SetForeground(false);
-        Check(rig.RunUntil(() => rig.Last(OniimaiProtocol.LedCabinetCommand)?[4] == 0 && rig.Rgb(0) == 0),
+        Check(rig.RunUntil(() => rig.Last(GeneralProtocol.LedCabinetCommand)?[4] == 0 && rig.Rgb(0) == 0),
             "a pause switches the cabinet light off with the ring");
         rig.Session.SetForeground(true);
-        Check(rig.RunUntil(() => rig.Last(OniimaiProtocol.LedCabinetCommand)?[4] == 200),
+        Check(rig.RunUntil(() => rig.Last(GeneralProtocol.LedCabinetCommand)?[4] == 200),
             "resuming restores the cabinet level");
         rig.Session.Stop(rig.Now);
-        Check(rig.RunUntil(() => rig.Last(OniimaiProtocol.LedCabinetCommand)?[4] == 0 && rig.Rgb(7) == 0),
+        Check(rig.RunUntil(() => rig.Last(GeneralProtocol.LedCabinetCommand)?[4] == 0 && rig.Rgb(7) == 0),
             "stopping switches the cabinet light off with the ring");
     }
 
@@ -468,7 +468,7 @@ internal static partial class Program
                 continue;
             }
             var body = OniimaiFixtures.Decode(submit.Payload);
-            if (body[3] != OniimaiProtocol.LedCabinetCommand)
+            if (body[3] != GeneralProtocol.LedCabinetCommand)
             {
                 continue;
             }
@@ -493,16 +493,16 @@ internal static partial class Program
         rig.Output.SubmitFrame(red, 0);
         rig.Run(700);
         rig.Handle = 1;
-        rig.Run(OniimaiCeilingOutput.FrameIntervalMs);
+        rig.Run(GeneralCeilingOutput.FrameIntervalMs);
         Check(rig.Transport.Writes == 1 && rig.Transport.Rgb != 0, "the aged lit report is written");
         Check(rig.Transport.RenewedAt[0] == 0, "it carries the frame's renewal time, not the write time");
-        rig.Run(OniimaiCeilingOutput.FreshnessMs);
+        rig.Run(GeneralCeilingOutput.FreshnessMs);
         Check(rig.Transport.Rgb == 0 && rig.Transport.RenewedAt[rig.Transport.RenewedAt.Count - 1] == -1,
             "black carries no renewal time");
 
-        var driverRig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+        var driverRig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
         driverRig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 1, 0, Array.Empty<byte>()),
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 1, 0, Array.Empty<byte>()),
             DriverRig.Binding, 10);
         var colors = new Color[8];
         colors[0] = new Color(1, 0, 0);
@@ -521,8 +521,8 @@ internal static partial class Program
     static void AndroidUsbCeilingRenewsOnlyWrittenColor()
     {
         var red = new[] { 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0 };
-        var black = new int[OniimaiProtocol.LightingFrameLength];
-        var output = new OniimaiCeilingOutput();
+        var black = new int[GeneralProtocol.LightingFrameLength];
+        var output = new GeneralCeilingOutput();
         var transport = new FakeCeilingTransport();
         output.SubmitFrame(red, 0);
         output.Update(1, 0, transport);
@@ -532,7 +532,7 @@ internal static partial class Program
         output.Update(1, 10, transport);
         Check(transport.Writes == 1, "black waits for the next write check");
         Check(!output.TryTakeRenewal(out _), "a black request never renews the red still shown");
-        output.Update(1, OniimaiCeilingOutput.FrameIntervalMs, transport);
+        output.Update(1, GeneralCeilingOutput.FrameIntervalMs, transport);
         Check(transport.Writes == 2 && transport.Rgb == 0 && transport.RenewedAt[1] == 10,
             "black is written with its own renewal time");
         Check(output.TryTakeRenewal(out var blackRenewal) && blackRenewal == 10, "then black's renewal is offered");
@@ -542,9 +542,9 @@ internal static partial class Program
         Check(!output.TryTakeRenewal(out _), "a red request never renews the black still shown");
 
         // The driver forwards no renewal for a color it has not submitted.
-        var driverRig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+        var driverRig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
         driverRig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 1, 0, Array.Empty<byte>()),
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 1, 0, Array.Empty<byte>()),
             DriverRig.Binding, 10);
         var colors = new Color[8];
         colors[0] = new Color(1, 0, 0);
@@ -556,7 +556,7 @@ internal static partial class Program
         driverRig.Driver.FlushOutput(1010, sink);
         Check(sink.Payloads.Count == 1 && !sink.Renewals.Contains(310),
             "a black request before the next write check emits no renewal of red: " + string.Join(",", sink.Renewals));
-        driverRig.Driver.FlushOutput(1000 + OniimaiCeilingOutput.FrameIntervalMs, sink);
+        driverRig.Driver.FlushOutput(1000 + GeneralCeilingOutput.FrameIntervalMs, sink);
         Check(sink.Payloads.Count == 2 && sink.FrameRenewals[1] == 310, "black is submitted with its own renewal time");
     }
 
@@ -576,12 +576,12 @@ internal static partial class Program
         for (var i = from; i < rig.Transport.Packets.Count; i++)
         {
             var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
-            if (body[3] == OniimaiProtocol.LedSetColorCommand)
+            if (body[3] == GeneralProtocol.LedSetColorCommand)
             {
                 lamps[body[4]] = (body[5] << 16) | (body[6] << 8) | body[7];
                 writes++;
             }
-            else if (body[3] == OniimaiProtocol.LedCommitCommand && darkCommitAt < 0
+            else if (body[3] == GeneralProtocol.LedCommitCommand && darkCommitAt < 0
                 && Array.TrueForAll(lamps, rgb => rgb == 0))
             {
                 darkCommitAt = rig.Transport.Times[i];
@@ -602,18 +602,18 @@ internal static partial class Program
         rig.Start();
         Check(rig.RunUntil(() => rig.Session.IsReady, 3000), "the slow board handshakes");
         Check(rig.RunUntil(() => rig.Session.SentFrames > 0, 10000) && rig.Rgb(7) == 0xFF0000, "the board shows red");
-        var black = new int[OniimaiProtocol.LightingFrameLength];
+        var black = new int[GeneralProtocol.LightingFrameLength];
         var from = rig.Transport.Packets.Count;
         rig.Producer = black;
         for (var step = 0; step < 200; step++)
         {
             // The disabled cabinet brightness changes with every frame; the board never shows it.
-            black[OniimaiProtocol.RingLampCount] = (step % 255 + 1) * 0x010101;
+            black[GeneralProtocol.RingLampCount] = (step % 255 + 1) * 0x010101;
             rig.Run(100);
         }
-        var lamps = new int[OniimaiProtocol.RingLampCount];
+        var lamps = new int[GeneralProtocol.RingLampCount];
         var writes = RingWrites(rig, from, lamps, out var darkCommit);
-        Check(writes == OniimaiProtocol.RingLampCount, $"each lamp is written black once: {writes} lamp writes");
+        Check(writes == GeneralProtocol.RingLampCount, $"each lamp is written black once: {writes} lamp writes");
         Check(Array.TrueForAll(lamps, rgb => rgb == 0), "lamps 0 to 7 are all written black");
         Check(darkCommit > 0, "the dark batch is committed");
     }
@@ -630,14 +630,14 @@ internal static partial class Program
         Check(rig.RunUntil(() => rig.Session.IsReady, 3000), "the slow board handshakes");
         for (var step = 0; step < 60; step++)
         {
-            red[OniimaiProtocol.RingLampCount] = (step % 255 + 1) * 0x010101;
+            red[GeneralProtocol.RingLampCount] = (step % 255 + 1) * 0x010101;
             rig.Run(100);
         }
-        var lamps = new int[OniimaiProtocol.RingLampCount];
+        var lamps = new int[GeneralProtocol.RingLampCount];
         var writes = RingWrites(rig, 0, lamps, out _);
         Check(rig.Session.SentFrames > 0 && Array.TrueForAll(lamps, rgb => rgb == 0xFF0000),
             $"the renewed red batch commits red: {rig.Session.SentFrames} frames, {writes} writes, lamps {string.Join(",", lamps)}");
-        Check(writes == OniimaiProtocol.RingLampCount, $"without restarting: {writes} lamp writes");
+        Check(writes == GeneralProtocol.RingLampCount, $"without restarting: {writes} lamp writes");
     }
 
     /// <summary>
@@ -654,11 +654,11 @@ internal static partial class Program
         Check(rig.RunUntil(() => rig.Session.SentFrames > 0, 10000), "the board shows red");
         rig.Producer = null;
         var from = rig.Transport.Packets.Count;
-        rig.Session.SubmitFrame(new int[OniimaiProtocol.LightingFrameLength], rig.Now);
+        rig.Session.SubmitFrame(new int[GeneralProtocol.LightingFrameLength], rig.Now);
         rig.Run(6000);
-        var lamps = new int[OniimaiProtocol.RingLampCount];
+        var lamps = new int[GeneralProtocol.RingLampCount];
         var writes = RingWrites(rig, from, lamps, out var darkCommit);
-        Check(writes == OniimaiProtocol.RingLampCount && darkCommit > 0,
+        Check(writes == GeneralProtocol.RingLampCount && darkCommit > 0,
             $"the dark batch finishes without a restart: {writes} lamp writes, commit at {darkCommit} ms");
 
         // A fresh green frame requested while a dark batch is staged replaces it at the dark batch's deadline.
@@ -669,7 +669,7 @@ internal static partial class Program
         lit.Producer = null;
         var litFrom = lit.Transport.Packets.Count;
         var darkAt = lit.Now;
-        lit.Session.SubmitFrame(new int[OniimaiProtocol.LightingFrameLength], darkAt);
+        lit.Session.SubmitFrame(new int[GeneralProtocol.LightingFrameLength], darkAt);
         lit.Run(400);
         var green = new[] { 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0 };
         lit.Producer = green;
@@ -678,16 +678,16 @@ internal static partial class Program
         for (var i = litFrom; i < lit.Transport.Packets.Count && greenAt < 0; i++)
         {
             var body = OniimaiFixtures.Decode(lit.Transport.Packets[i]);
-            if (body[3] == OniimaiProtocol.LedSetColorCommand && body[6] == 0xFF)
+            if (body[3] == GeneralProtocol.LedSetColorCommand && body[6] == 0xFF)
             {
                 greenAt = lit.Transport.Times[i];
             }
         }
         RingWrites(lit, litFrom, lamps, out var litDarkCommit);
         Check(litDarkCommit < 0, "the dark batch replaced by green never commits");
-        Check(greenAt >= darkAt + OniimaiLedSession.FreshnessMs && greenAt < darkAt + OniimaiLedSession.FreshnessMs + 400,
+        Check(greenAt >= darkAt + GeneralLedSession.FreshnessMs && greenAt < darkAt + GeneralLedSession.FreshnessMs + 400,
             $"green replaces it at the dark batch's deadline: green staged at {greenAt} ms");
-        for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+        for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
         {
             Check(lit.Rgb(i) == 0x00FF00, $"lamp {i} ends green");
         }
@@ -716,7 +716,7 @@ internal static partial class Program
         rig.Producer = null;
         rig.Run(8000);
         var greenAt = FirstLampWrite(rig, from, 0x00FF00);
-        var lamps = new int[OniimaiProtocol.RingLampCount];
+        var lamps = new int[GeneralProtocol.RingLampCount];
         var firstCommit = FirstCommit(rig, from, lamps);
         Check(greenAt >= blackAt + 1 && greenAt <= blackAt + rig.ReplyDelayMs + 1,
             $"green replaces the automatic blackout from {blackAt} ms at its next command boundary: {greenAt} ms");
@@ -724,7 +724,7 @@ internal static partial class Program
         Check(Array.TrueForAll(lamps, rgb => rgb == 0x00FF00), "and commits green, not the interrupted blackout");
         RingWrites(rig, from, lamps, out var darkCommit);
         Check(darkCommit > firstCommit, $"the ring is committed dark only after green expired: {darkCommit} ms");
-        for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+        for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
         {
             Check(rig.Rgb(i) == 0, $"lamp {i} ends dark");
         }
@@ -740,7 +740,7 @@ internal static partial class Program
         for (var i = from; i < rig.Transport.Packets.Count; i++)
         {
             var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
-            if (body[3] == OniimaiProtocol.LedSetColorCommand && ((body[5] << 16) | (body[6] << 8) | body[7]) == rgb)
+            if (body[3] == GeneralProtocol.LedSetColorCommand && ((body[5] << 16) | (body[6] << 8) | body[7]) == rgb)
             {
                 return rig.Transport.Times[i];
             }
@@ -759,11 +759,11 @@ internal static partial class Program
         for (var i = from; i < rig.Transport.Packets.Count; i++)
         {
             var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
-            if (body[3] == OniimaiProtocol.LedSetColorCommand)
+            if (body[3] == GeneralProtocol.LedSetColorCommand)
             {
                 lamps[body[4]] = (body[5] << 16) | (body[6] << 8) | body[7];
             }
-            else if (body[3] == OniimaiProtocol.LedCommitCommand)
+            else if (body[3] == GeneralProtocol.LedCommitCommand)
             {
                 return rig.Transport.Times[i];
             }
@@ -848,29 +848,29 @@ internal static partial class Program
     /// <returns>The number of clicks of the IO4 press.</returns>
     static int OutOfOrderClicks(long touchAt, bool nextBatch)
     {
-        var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+        var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
         rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
             DriverRig.Binding, 0);
         if (nextBatch)
         {
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 3, 2000, OniimaiFixtures.Io4Report(0, false)),
+                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 3, 2000, OniimaiFixtures.Io4Report(0, false)),
                 DriverRig.Binding, 2000);
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 4, touchAt, OniimaiFixtures.TouchFrame(0)),
+                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 4, touchAt, OniimaiFixtures.TouchFrame(0)),
                 DriverRig.Binding, 2000);
         }
         else
         {
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 3, 2000, OniimaiFixtures.Io4Report(0, false))
-                .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 4, touchAt, OniimaiFixtures.TouchFrame(0)),
+                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 3, 2000, OniimaiFixtures.Io4Report(0, false))
+                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 4, touchAt, OniimaiFixtures.TouchFrame(0)),
                 DriverRig.Binding, 2000);
         }
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
             DriverRig.Binding, 2010);
         return rig.Input.ButtonClicks[0];
     }
@@ -884,26 +884,26 @@ internal static partial class Program
     /// <returns>The number of clicks of the IO4 press at 2510 ms.</returns>
     static int ExpiredOutOfOrderClicks(long neutralAt, out int pressClicks)
     {
-        var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+        var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
         rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
             DriverRig.Binding, 0);
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, 1990, OniimaiFixtures.TouchFrame(0))
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 1990, OniimaiFixtures.Io4Report(0, false)),
+            .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 3, 1990, OniimaiFixtures.TouchFrame(0))
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 4, 1990, OniimaiFixtures.Io4Report(0, false)),
             DriverRig.Binding, 1990);
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 2000, OniimaiFixtures.Io4Report(1, false)),
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 5, 2000, OniimaiFixtures.Io4Report(1, false)),
             DriverRig.Binding, 2000);
         pressClicks = rig.Input.ButtonClicks[0];
         // No IO4 report for more than StaleMs: the held button expires and the source waits for a neutral report.
         rig.Apply(DriverRig.Open(), DriverRig.Binding, 2001 + AndroidUsbInputSources.StaleMs);
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 6, neutralAt, OniimaiFixtures.Io4Report(0, false)),
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 6, neutralAt, OniimaiFixtures.Io4Report(0, false)),
             DriverRig.Binding, 2505);
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 7, 2510, OniimaiFixtures.Io4Report(1, false)),
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 7, 2510, OniimaiFixtures.Io4Report(1, false)),
             DriverRig.Binding, 2510);
         return rig.Input.ButtonClicks[0];
     }
@@ -917,19 +917,19 @@ internal static partial class Program
     /// <returns>The number of clicks of the IO4 press at 2010 ms.</returns>
     static int SameSourceOutOfOrderClicks(long neutralAt, out long buttonsUntilMs)
     {
-        var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+        var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
         rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
             DriverRig.Binding, 0);
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, 1990, OniimaiFixtures.TouchFrame(0))
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(1, false))
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, neutralAt, OniimaiFixtures.Io4Report(0, false)),
+            .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 3, 1990, OniimaiFixtures.TouchFrame(0))
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(1, false))
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 5, neutralAt, OniimaiFixtures.Io4Report(0, false)),
             DriverRig.Binding, 2000);
         buttonsUntilMs = rig.Driver.GetDiagnostics(2000).ButtonsUntilMs;
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 6, 2010, OniimaiFixtures.Io4Report(1, false)),
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 6, 2010, OniimaiFixtures.Io4Report(1, false)),
             DriverRig.Binding, 2010);
         return rig.Input.ButtonClicks[0];
     }
@@ -939,17 +939,17 @@ internal static partial class Program
     /// <returns>The number of clicks of the IO4 press.</returns>
     static int InOrderClicks(long touchAt)
     {
-        var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+        var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
         rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
             DriverRig.Binding, 0);
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, touchAt, OniimaiFixtures.TouchFrame(0))
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(0, false)),
+            .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 3, touchAt, OniimaiFixtures.TouchFrame(0))
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(0, false)),
             DriverRig.Binding, 2000);
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
             DriverRig.Binding, 2010);
         return rig.Input.ButtonClicks[0];
     }
@@ -966,11 +966,11 @@ internal static partial class Program
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => workerMs, false);
         var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
         device.OnPreUpdate();
-        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
-        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
-        java.Open(OniimaiAndroidUsbBinding.LedSlot);
-        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+        java.Open(GeneralAndroidUsbBinding.LedSlot);
+        java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
         device.OnPreUpdate();
         var first = device.AcknowledgedWorker!;
         for (var i = 0; i < 100 && !first.IsReady; i++)
@@ -1001,8 +1001,8 @@ internal static partial class Program
             replacement!.Pump(0);
         }
         var commands = java.Commands(third);
-        Check(replacement!.IsReady && commands.Contains(OniimaiProtocol.LedSetColorCommand)
-            && commands.Contains(OniimaiProtocol.LedCommitCommand), "the replacement drives the ring on the third handle");
+        Check(replacement!.IsReady && commands.Contains(GeneralProtocol.LedSetColorCommand)
+            && commands.Contains(GeneralProtocol.LedCommitCommand), "the replacement drives the ring on the third handle");
         device.OnPreUpdate();
         Check(device.IsLedConnected && java.Settles > 0, "the lights reconnect; acknowledged batches are declared settled");
     }
@@ -1032,7 +1032,7 @@ internal static partial class Program
             "a device without a driver for the bound generation opens the bound attachment again");
         var handle = java.Bind(attachment, 0);
         device.OnPreUpdate();
-        Check(device.Driver?.ProfileId == "maimoller" && device.BindingGeneration == java.Binding && java.Binding != kept,
+        Check(device.Driver?.ProfileId == "dao" && device.BindingGeneration == java.Binding && java.Binding != kept,
             "Java's new generation binds the new device's driver");
         java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0x01));
         device.OnPreUpdate();
@@ -1065,11 +1065,11 @@ internal static partial class Program
     static void AndroidUsbOniimaiFirstBindAwaitsNeutral()
     {
         var c1 = 1L << AndroidControllerFrame.RawC1Index;
-        var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+        var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
         rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 10, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 10, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(c1)),
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 10, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 10, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(c1)),
             DriverRig.Binding, 10);
         Check(!rig.Input.TouchStates[AndroidControllerFrame.RawC1Index] && rig.Input.TouchClicks[AndroidControllerFrame.RawC1Index] == 0,
             "a first bind with a bare RESET suppresses C1 held before IO4 reported");
@@ -1078,18 +1078,18 @@ internal static partial class Program
         Check(rig.Input.TouchClicks[AndroidControllerFrame.RawC1Index] == 0 && rig.Driver.GetDiagnostics(30).IsGated,
             "a neutral touch stream alone does not arm input while IO4 has not reported");
         rig.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 40, OniimaiFixtures.Io4Report(0, false))
-            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 5, 40, OniimaiFixtures.TouchFrame(0)),
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 4, 40, OniimaiFixtures.Io4Report(0, false))
+            .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 5, 40, OniimaiFixtures.TouchFrame(0)),
             DriverRig.Binding, 40);
         Check(!rig.Driver.GetDiagnostics(40).IsGated, "both required streams neutral arm input");
         rig.Touch(1, c1, 50);
         Check(rig.Input.TouchClicks[AndroidControllerFrame.RawC1Index] == 1, "after arming C1 clicks once");
 
         // Maimoller keeps accepting the first report after a bare reset.
-        var dao = new DriverRig(new MaimollerAndroidUsbDriver(1, 26));
+        var dao = new DriverRig(new DaoAndroidUsbDriver(1, 26));
         dao.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-            .Add(AndroidUsbRecordKind.Opened, MaimollerAndroidUsbBinding.HidSlot, 1, 1, 10, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.HidReport, MaimollerAndroidUsbBinding.HidSlot, 1, 2, 10, UsbFixtures.DaoReport(1, 0, 0x01)),
+            .Add(AndroidUsbRecordKind.Opened, DaoAndroidUsbBinding.HidSlot, 1, 1, 10, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.HidReport, DaoAndroidUsbBinding.HidSlot, 1, 2, 10, UsbFixtures.DaoReport(1, 0, 0x01)),
             DriverRig.Binding, 10);
         Check(dao.Input.ButtonStates[0] && dao.Input.ButtonClicks[0] == 1, "Dao's bare reset behavior is unchanged");
     }
@@ -1102,8 +1102,8 @@ internal static partial class Program
         var rig = DriverRig.ArmedOniimai();
         rig.Touch(1, 0, 10);
         rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.RecordsDropped), w => w
-            .Add(AndroidUsbRecordKind.Gap, OniimaiAndroidUsbBinding.TouchSlot, 1, 20, 11, new byte[] { 9, 0, 0, 0 })
-            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 21, 12, OniimaiFixtures.TouchFrame(c1)),
+            .Add(AndroidUsbRecordKind.Gap, GeneralAndroidUsbBinding.TouchSlot, 1, 20, 11, new byte[] { 9, 0, 0, 0 })
+            .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 21, 12, OniimaiFixtures.TouchFrame(c1)),
             DriverRig.Binding, 12);
         Check(rig.Input.TouchStates[c1Index] && rig.Input.TouchClicks[c1Index] == 0,
             "neutral, gap, retained held C1: held without a click");
@@ -1114,7 +1114,7 @@ internal static partial class Program
         rig = DriverRig.ArmedOniimai();
         rig.Touch(1, 0, 10);
         rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.RecordsDropped), w => w
-            .Add(AndroidUsbRecordKind.Gap, OniimaiAndroidUsbBinding.TouchSlot, 1, 20, 11, new byte[] { 9, 0, 0, 0 }),
+            .Add(AndroidUsbRecordKind.Gap, GeneralAndroidUsbBinding.TouchSlot, 1, 20, 11, new byte[] { 9, 0, 0, 0 }),
             DriverRig.Binding, 11);
         rig.Apply(DriverRig.Open(), DriverRig.Binding, 12);
         rig.Touch(1, c1, 13);
@@ -1123,8 +1123,8 @@ internal static partial class Program
 
         rig = DriverRig.ArmedOniimai();
         rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.RecordsDropped), w => w
-            .Add(AndroidUsbRecordKind.Gap, OniimaiAndroidUsbBinding.Io4Slot, 2, 20, 11, new byte[] { 3, 0, 0, 0 })
-            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 21, 12, OniimaiFixtures.Io4Report(1, false)),
+            .Add(AndroidUsbRecordKind.Gap, GeneralAndroidUsbBinding.Io4Slot, 2, 20, 11, new byte[] { 3, 0, 0, 0 })
+            .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 21, 12, OniimaiFixtures.Io4Report(1, false)),
             DriverRig.Binding, 12);
         Check(rig.Input.ButtonStates[0] && rig.Input.ButtonClicks[0] == 0, "an IO4 gap seeds a held button without a click");
     }
@@ -1156,11 +1156,11 @@ internal static partial class Program
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => workerMs, false);
         var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
         device.OnPreUpdate();
-        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
-        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
-        var failed = java.FailOpen(OniimaiAndroidUsbBinding.LedSlot);
-        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+        var failed = java.FailOpen(GeneralAndroidUsbBinding.LedSlot);
+        java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
         java.FailReopens = 1;
         java.ReopenClock = () => workerMs;
         device.OnPreUpdate();
@@ -1200,11 +1200,11 @@ internal static partial class Program
         var plan = AndroidUsbJson.Parse(java.Selections[0].Json);
         var io4Plan = AndroidUsbJson.Array(plan, "channels")[1];
         Check(AndroidUsbJson.Int32(io4Plan, "frameLifetimeMs") == 1000, "the ceiling channel asks Java for a one-second lifetime");
-        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
-        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
-        var led = java.Open(OniimaiAndroidUsbBinding.LedSlot);
-        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+        var led = java.Open(GeneralAndroidUsbBinding.LedSlot);
+        java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
         device.OnPreUpdate();
         var worker = device.AcknowledgedWorker!;
         for (var i = 0; i < 40; i++)
@@ -1225,14 +1225,14 @@ internal static partial class Program
         Check(java.Writes(io4).Count == ceilingWrites + 1 && renewals.Count == 1
             && BinaryPrimitives.ReadInt64LittleEndian(renewals[0].Payload) == renewedAt,
             "the ceiling writes the color and renews Java's lifetime with the game's renewal time");
-        var before = java.Commands(led).FindAll(c => c == OniimaiProtocol.LedSetColorCommand).Count;
+        var before = java.Commands(led).FindAll(c => c == GeneralProtocol.LedSetColorCommand).Count;
         java.Cutoff = renewedAt + (4000 - 1016);
         for (var i = 0; i < 20; i++)
         {
             java.Cutoff += 5;
             worker.Pump(0);
         }
-        Check(java.Commands(led).FindAll(c => c == OniimaiProtocol.LedSetColorCommand).Count == before,
+        Check(java.Commands(led).FindAll(c => c == GeneralProtocol.LedSetColorCommand).Count == before,
             "a frame renewed at 1016 ms that the worker sees at 4000 ms is shown dark, never red");
 
         // A fresh renewal lights the ring at once.
@@ -1244,7 +1244,7 @@ internal static partial class Program
             java.Cutoff += 5;
             worker.Pump(0);
         }
-        Check(java.Commands(led).FindAll(c => c == OniimaiProtocol.LedSetColorCommand).Count > before,
+        Check(java.Commands(led).FindAll(c => c == GeneralProtocol.LedSetColorCommand).Count > before,
             "a fresh renewal is rendered");
 
         // A steady color is renewed in Java without writing it again.
@@ -1263,8 +1263,8 @@ internal static partial class Program
         foreach (var opened in new[] { true, false })
         {
             var java = new BlockingUsb();
-            var worker = new AndroidUsbAcknowledgedWorker(java, 5, OniimaiAndroidUsbBinding.LedSlot, 21, opened,
-                new OniimaiAndroidUsbDriver(true, false), null, true);
+            var worker = new AndroidUsbAcknowledgedWorker(java, 5, GeneralAndroidUsbBinding.LedSlot, 21, opened,
+                new GeneralAndroidUsbDriver(true, false), null, true);
             var place = opened ? "waitUsbIo" : "a synchronous reopen";
             Check(java.Blocked.Wait(2000), "the worker blocks in " + place);
             var watch = Stopwatch.StartNew();
@@ -1286,16 +1286,16 @@ internal static partial class Program
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
         var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
         device.OnPreUpdate();
-        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
-        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
-        java.Open(OniimaiAndroidUsbBinding.LedSlot);
-        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+        java.Open(GeneralAndroidUsbBinding.LedSlot);
+        java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
         device.OnPreUpdate();
         java.Cutoff = 1500;
         java.Dashboard = 7;
-        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(1L << 3));
-        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(1, false));
+        java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(1L << 3));
+        java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(1, false));
         device.OnPreUpdate();
         var published = java.LastDiagnostics!;
         Check(published.TouchUntil == 2000 && published.ButtonsUntil == 2000,
@@ -1304,7 +1304,7 @@ internal static partial class Program
         device.OnPreUpdate();
         Check(java.Diagnostics.Count == count, "an unchanged deadline is not published again");
         java.Cutoff = 1800;
-        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(1L << 3));
+        java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(1L << 3));
         device.OnPreUpdate();
         Check(java.Diagnostics.Count == count + 1 && java.LastDiagnostics!.TouchUntil == 2300
             && java.LastDiagnostics.ButtonsUntil == 2000,
@@ -1316,18 +1316,18 @@ internal static partial class Program
         using var follower = new AndroidUsbControllerDevice(moving, () => 0f, () => false, null, null, false);
         var bound = moving.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
         follower.OnPreUpdate();
-        var stream = moving.Bind(bound, OniimaiAndroidUsbBinding.TouchSlot);
-        var board = moving.Open(OniimaiAndroidUsbBinding.Io4Slot);
-        moving.Stream(OniimaiAndroidUsbBinding.TouchSlot, stream, OniimaiFixtures.TouchFrame(0));
-        moving.Hid(OniimaiAndroidUsbBinding.Io4Slot, board, OniimaiFixtures.Io4Report(0, false));
+        var stream = moving.Bind(bound, GeneralAndroidUsbBinding.TouchSlot);
+        var board = moving.Open(GeneralAndroidUsbBinding.Io4Slot);
+        moving.Stream(GeneralAndroidUsbBinding.TouchSlot, stream, OniimaiFixtures.TouchFrame(0));
+        moving.Hid(GeneralAndroidUsbBinding.Io4Slot, board, OniimaiFixtures.Io4Report(0, false));
         follower.OnPreUpdate();
         moving.Cutoff = 1500;
         moving.Dashboard = 7;
-        moving.Stream(OniimaiAndroidUsbBinding.TouchSlot, stream, OniimaiFixtures.TouchFrame(1L << 3));
+        moving.Stream(GeneralAndroidUsbBinding.TouchSlot, stream, OniimaiFixtures.TouchFrame(1L << 3));
         follower.OnPreUpdate();
         Check(moving.LastDiagnostics!.TouchUntil == 2000, "the capture at 1500 ms is published through 2000 ms");
         moving.Cutoff = 1600;
-        moving.Stream(OniimaiAndroidUsbBinding.TouchSlot, stream, OniimaiFixtures.TouchFrame(1L << 3));
+        moving.Stream(GeneralAndroidUsbBinding.TouchSlot, stream, OniimaiFixtures.TouchFrame(1L << 3));
         follower.OnPreUpdate();
         Check(moving.LastDiagnostics!.TouchUntil == 2100, "the same mask captured at 1600 ms publishes 2100 ms");
     }
@@ -1343,9 +1343,9 @@ internal static partial class Program
                 for (var i = 0; i < taps; i++)
                 {
                     var c = i % 2 == 0 ? AndroidControllerFrame.RawC1Index : AndroidControllerFrame.RawC2Index;
-                    w.Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 2 * i + 10, 5,
+                    w.Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 2 * i + 10, 5,
                         OniimaiFixtures.TouchFrame(1L << c));
-                    w.Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 2 * i + 11, 5,
+                    w.Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 2 * i + 11, 5,
                         OniimaiFixtures.TouchFrame(0));
                 }
             }, DriverRig.Binding, 5);
