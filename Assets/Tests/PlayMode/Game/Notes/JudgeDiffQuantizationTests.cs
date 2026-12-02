@@ -154,6 +154,45 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
         }
 
+#if UNITY_ANDROID || UNITY_IOS
+        /// <summary>Checks that a touch and a touch hold can use a second same-zone click after an early click.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator TimestampedTouch_SkipsEarlyClickAndPreservesLaterClick()
+        {
+            const float noteTime = 1f;
+            const float frameTime = noteTime - 0.145f;
+            var touch = _rig.SpawnTouch(GameplayRig.TouchInfo(area: SensorArea.C, timing: noteTime));
+            var hold = _rig.SpawnTouchHold(GameplayRig.TouchHoldInfo(area: SensorArea.B1, timing: noteTime));
+            var previousTicks = InputClock.Now;
+            var earlyTicks = previousTicks + (long)Math.Round(0.008 * InputClock.Frequency);
+            var validTicks = previousTicks + (long)Math.Round(0.014 * InputClock.Frequency);
+            var laterTicks = previousTicks + (long)Math.Round(0.015 * InputClock.Frequency);
+            var frameTicks = previousTicks + (long)Math.Round(0.016 * InputClock.Frequency);
+            _rig.Step(frameTime - 0.016f, previousTicks);
+
+            var sensorClicks = PrivateMember.GetStaticField<List<long>[]>(typeof(InputManager), "_sensorClicksInThisFrame");
+            foreach (var area in new[] { SensorArea.C, SensorArea.B1 })
+            {
+                _rig.SetSensor(area, SwitchStatus.Off, SwitchStatus.On, earlyTicks);
+                sensorClicks[(int)area].Add(validTicks);
+                sensorClicks[(int)area].Add(laterTicks);
+            }
+            _rig.Step(frameTime, frameTicks);
+
+            Assert.That(touch.State, Is.EqualTo(NoteStatus.End));
+            Assert.That(PrivateMember.GetField<bool>(hold, "IsJudged"), Is.True);
+            Assert.That(PrivateMember.GetField<JudgeGrade>(touch, "JudgeResult"), Is.EqualTo(JudgeGrade.Perfect));
+            Assert.That(PrivateMember.GetField<JudgeGrade>(hold, "JudgeResult"), Is.EqualTo(JudgeGrade.Perfect));
+            Assert.That(PrivateMember.GetField<float>(touch, "JudgeDiff"), Is.EqualTo(-147f).Within(0.1f));
+            Assert.That(PrivateMember.GetField<float>(hold, "JudgeDiff"), Is.EqualTo(-147f).Within(0.1f));
+            Assert.That(_rig.NoteManager.TryUseSensorClickEvent(SensorArea.C, frameTime, out var remainingTime), Is.True);
+            Assert.That(remainingTime, Is.EqualTo(noteTime - 0.146f).Within(0.0001f));
+            Assert.That(_rig.NoteManager.TryUseSensorClickEvent(SensorArea.C), Is.False);
+            yield return null;
+        }
+#endif
+
         /// <summary>Checks that an expired processing frame still misses even if the queued press preceded the deadline.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

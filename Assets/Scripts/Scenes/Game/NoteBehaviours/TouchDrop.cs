@@ -279,14 +279,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
             else
 #endif
-            if (NoteManager.IsSensorClickedInThisFrame(SensorPos) &&
-                NoteManager.TryUseSensorClickEvent(SensorPos, ThisFrameSec, out var sensorTime))
+            while (!IsJudged && NoteManager.IsSensorClickedInThisFrame(SensorPos) &&
+                   NoteManager.TryUseSensorClickEvent(SensorPos, ThisFrameSec, out var sensorTime))
             {
                 Judge(sensorTime - USERSETTING_TOUCHPANEL_OFFSET_SEC);
-            }
-            else
-            {
-                return;
             }
             if (IsJudged)
             {
