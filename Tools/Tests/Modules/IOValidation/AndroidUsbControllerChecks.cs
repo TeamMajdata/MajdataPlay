@@ -359,7 +359,7 @@ internal static partial class Program
         keyboard.OnPreUpdate();
         var keyPlan = AndroidUsbJson.Parse(keyboardJava.Selections[0].Json);
         var routes = AndroidUsbJson.Array(AndroidUsbJson.Property(keyPlan, "keyboard"), "keys");
-        Check(AndroidUsbJson.Int32(AndroidUsbJson.Property(keyPlan, "keyboard"), "interface") == 1 && routes.Count == 9,
+        Check(AndroidUsbJson.Int32(AndroidUsbJson.Property(keyPlan, "keyboard"), "interface") == 1 && routes.Count == 12,
             "keyboard mode installs the routes of its plan");
         var keyTouch = keyboardJava.Bind(keyed, 0);
         keyboardJava.Stream(0, keyTouch, OniimaiFixtures.TouchFrame(0));

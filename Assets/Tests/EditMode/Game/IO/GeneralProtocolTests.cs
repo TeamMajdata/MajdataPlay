@@ -831,8 +831,8 @@ namespace MajdataPlay.Tests.Game.IO
                 "command channel unused");
             Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(2, "onii-mai NFC", null)) == GeneralAndroidUsbProfile.Role.None,
                 "NFC interface unused");
-            Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "other io4", null)) == GeneralAndroidUsbProfile.Role.None,
-                "other vendors' IO4 names");
+            Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "other io4", null)) == GeneralAndroidUsbProfile.Role.Io4,
+                "IO4 names of other General controllers");
             Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "CDC-ACM IF1", 2)) == GeneralAndroidUsbProfile.Role.None,
                 "generic CDC names");
             var alternate = new AndroidUsbInterfaceDescriptor(3, 1, 2, 2, 0, "onii-mai Touch", 4, null,
@@ -1060,11 +1060,11 @@ namespace MajdataPlay.Tests.Game.IO
                 UsbFixtures.Device("/dev/k", 3235, 34, "SEGA", "onii-mai controller", true, keyboardMode)).Binding!;
             var keyPlan = keyboard.CreateOpenPlan();
             Check(keyPlan.FindChannel(GeneralAndroidUsbBinding.Io4Slot) is null && keyPlan.KeyboardInterface == 1
-                && keyPlan.KeyRoutes.Count == 9 && keyPlan.KeyRoutes[0].KeyCode == 51 && keyPlan.KeyRoutes[0].ButtonSlot == 0
-                && keyPlan.KeyRoutes[8].KeyCode == 155 && keyPlan.KeyRoutes[8].ButtonSlot == AndroidControllerFrame.P1ButtonIndex,
-                "keyboard mode routes A1 to A8 and P1 without an IO4 channel");
+                && keyPlan.KeyRoutes.Count == 12 && keyPlan.KeyRoutes[0].KeyCode == 51 && keyPlan.KeyRoutes[0].ButtonSlot == 0
+                && keyPlan.KeyRoutes[11].KeyCode == 155 && keyPlan.KeyRoutes[11].ButtonSlot == AndroidControllerFrame.P1ButtonIndex,
+                "keyboard mode routes the first-player key map and keypad * to P1 without an IO4 channel");
             var keys = AndroidUsbJson.Property(AndroidUsbJson.Parse(keyPlan.ToJson()), "keyboard");
-            Check(AndroidUsbJson.Integer(keys, "interface") == 1 && AndroidUsbJson.Array(keys, "keys").Count == 9,
+            Check(AndroidUsbJson.Integer(keys, "interface") == 1 && AndroidUsbJson.Array(keys, "keys").Count == 12,
                 "the plan JSON keyboard route");
         }
 
@@ -2088,7 +2088,7 @@ namespace MajdataPlay.Tests.Game.IO
         public IReadOnlyList<AndroidUsbCandidateRule> CandidateRules { get; } = new[] { AndroidUsbCandidateRule.ForDevice(1, 1) };
 
         /// <inheritdoc />
-        public AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device)
+        public AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device, AndroidUsbInputMode inputMode)
         {
             return AndroidUsbProfileMatch.Unsupported;
         }

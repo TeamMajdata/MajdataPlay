@@ -39,6 +39,7 @@ internal static partial class Program
         VerifyAndroidUsbSnapshotInterop();
         VerifyOniimaiProtocol();
         VerifyAndroidUsbProfiles();
+        VerifyGeneralAndroidUsb();
         VerifyAndroidUsbRecovery();
         VerifyAudioSampleRingBuffer();
         Console.WriteLine($"IO_VALIDATION_PASSED ({_assertions} assertions)");

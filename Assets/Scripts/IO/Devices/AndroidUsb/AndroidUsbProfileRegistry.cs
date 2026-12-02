@@ -25,6 +25,70 @@ namespace MajdataPlay.IO
         internal IAndroidUsbControllerProfile Profile { get; }
     }
 
+    /// <summary>
+    /// The user's controller choices that selection applies: the profile to use, or none to accept every registered
+    /// profile, and the button source passed to each profile.
+    /// </summary>
+    internal readonly struct AndroidUsbControllerPreferences : IEquatable<AndroidUsbControllerPreferences>
+    {
+        /// <summary>Creates preferences.</summary>
+        /// <param name="preferredProfileId">The only profile to match, or null to match every registered profile.</param>
+        /// <param name="inputMode">The button source passed to the profiles.</param>
+        internal AndroidUsbControllerPreferences(string? preferredProfileId, AndroidUsbInputMode inputMode)
+        {
+            PreferredProfileId = preferredProfileId;
+            InputMode = inputMode;
+        }
+
+        /// <summary>Gets the preferences of automatic selection with the IO board input.</summary>
+        internal static AndroidUsbControllerPreferences Default => new(null, AndroidUsbInputMode.Io4);
+
+        /// <summary>Gets the only profile to match, or null to match every registered profile.</summary>
+        internal string? PreferredProfileId { get; }
+        /// <summary>Gets the button source passed to the profiles.</summary>
+        internal AndroidUsbInputMode InputMode { get; }
+
+        /// <summary>Returns whether a profile may match under these preferences.</summary>
+        /// <param name="profile">The profile.</param>
+        /// <returns>True without a preferred profile, or for the preferred profile.</returns>
+        internal bool Allows(IAndroidUsbControllerProfile profile)
+        {
+            return PreferredProfileId is null || string.Equals(profile.Id, PreferredProfileId, StringComparison.Ordinal);
+        }
+
+        /// <summary>Returns whether two preferences are equal.</summary>
+        /// <param name="other">The other preferences.</param>
+        /// <returns>True when the preferred profile and the input mode are equal.</returns>
+        public bool Equals(AndroidUsbControllerPreferences other)
+        {
+            return string.Equals(PreferredProfileId, other.PreferredProfileId, StringComparison.Ordinal)
+                && InputMode == other.InputMode;
+        }
+
+        /// <summary>Returns whether an object holds equal preferences.</summary>
+        /// <param name="obj">The object.</param>
+        /// <returns>True for equal preferences.</returns>
+        public override bool Equals(object? obj)
+        {
+            return obj is AndroidUsbControllerPreferences other && Equals(other);
+        }
+
+        /// <summary>Returns the hash code.</summary>
+        /// <returns>A hash of the preferred profile and the input mode.</returns>
+        public override int GetHashCode()
+        {
+            return ((PreferredProfileId is null ? 0 : StringComparer.Ordinal.GetHashCode(PreferredProfileId)) * 397)
+                ^ (int)InputMode;
+        }
+
+        /// <summary>Describes the preferences for the logs.</summary>
+        /// <returns>The preferred profile, or <c>auto</c>, and the input mode.</returns>
+        public override string ToString()
+        {
+            return (PreferredProfileId ?? "auto") + "/" + InputMode;
+        }
+    }
+
     /// <summary>The action C# returns to Java for one descriptor catalogue revision through <c>selectUsb</c>.</summary>
     internal enum AndroidUsbSelectionAction
     {
@@ -204,17 +268,29 @@ namespace MajdataPlay.IO
         /// ambiguity outranks a pending permission, which outranks unsupported.
         /// </summary>
         /// <param name="device">The device.</param>
-        /// <returns>The combined result; never null.</returns>
+        /// <returns>The combined result under <see cref="AndroidUsbControllerPreferences.Default"/>; never null.</returns>
         internal AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device)
+        {
+            return Match(device, AndroidUsbControllerPreferences.Default);
+        }
+
+        /// <summary>
+        /// Matches one device against every profile the preferences allow, in order: a match wins; otherwise the
+        /// highest-ranked result, so an ambiguity outranks a pending permission, which outranks unsupported.
+        /// </summary>
+        /// <param name="device">The device.</param>
+        /// <param name="preferences">The preferred profile, which excludes every other profile, and the input mode.</param>
+        /// <returns>The combined result; never null.</returns>
+        internal AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device, AndroidUsbControllerPreferences preferences)
         {
             var best = AndroidUsbProfileMatch.Unsupported;
             foreach (var profile in _profiles)
             {
-                if (!IsCandidate(profile, device))
+                if (!preferences.Allows(profile) || !IsCandidate(profile, device))
                 {
                     continue;
                 }
-                var result = profile.Match(device);
+                var result = profile.Match(device, preferences.InputMode);
                 if (result.Kind == AndroidUsbMatchKind.Match)
                 {
                     return result;
@@ -238,10 +314,27 @@ namespace MajdataPlay.IO
         /// <param name="devices">The devices of the revision.</param>
         /// <param name="currentAttachment">The attachment token of the controller in use, or zero.</param>
         /// <param name="pendingPermission">The attachment token of the outstanding permission request, or zero.</param>
-        /// <returns>The selection; never null.</returns>
+        /// <returns>The selection under <see cref="AndroidUsbControllerPreferences.Default"/>; never null.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="devices"/> is null.</exception>
         internal AndroidUsbSelection Select(IReadOnlyList<AndroidUsbDeviceDescriptor> devices, long currentAttachment,
                                             long pendingPermission)
+        {
+            return Select(devices, currentAttachment, pendingPermission, AndroidUsbControllerPreferences.Default);
+        }
+
+        /// <summary>
+        /// Selects the controller among the devices of one catalogue revision like
+        /// <see cref="Select(IReadOnlyList{AndroidUsbDeviceDescriptor}, long, long)"/>, matching only the profiles the
+        /// preferences allow, so a device of another profile is reported as unsupported and is never opened.
+        /// </summary>
+        /// <param name="devices">The devices of the revision.</param>
+        /// <param name="currentAttachment">The attachment token of the controller in use, or zero.</param>
+        /// <param name="pendingPermission">The attachment token of the outstanding permission request, or zero.</param>
+        /// <param name="preferences">The preferred profile and the input mode.</param>
+        /// <returns>The selection; never null.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="devices"/> is null.</exception>
+        internal AndroidUsbSelection Select(IReadOnlyList<AndroidUsbDeviceDescriptor> devices, long currentAttachment,
+                                            long pendingPermission, AndroidUsbControllerPreferences preferences)
         {
             if (devices is null)
             {
@@ -253,7 +346,7 @@ namespace MajdataPlay.IO
             for (var i = 0; i < devices.Count; i++)
             {
                 var device = devices[i];
-                matches[i] = IsCandidate(device) ? Match(device) : AndroidUsbProfileMatch.Unsupported;
+                matches[i] = IsCandidate(device) ? Match(device, preferences) : AndroidUsbProfileMatch.Unsupported;
                 if (device.IsDenied || matches[i].Kind != AndroidUsbMatchKind.Match)
                 {
                     continue;

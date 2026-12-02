@@ -5,10 +5,12 @@ using System.Collections.Generic;
 namespace MajdataPlay.IO
 {
     /// <summary>
-    /// The onii-mai controller wire formats: the touch sensor stream, the SEGA IO4 input report, the Mai2LED /
-    /// BD15070-04 lighting board frames and the IO4 ceiling light output report. No vendor code is bundled; the formats
-    /// are corroborated by onii.cc and Sucareto/Mai2Touch. The codecs take spans and integers only, so the Android USB
-    /// host, a future Windows driver and the standalone validation harness share them.
+    /// The wire formats of General controllers, such as onii-mai and mai_pico: the serial touch sensor stream, the SEGA
+    /// IO4 input report, the Mai2LED / BD15070-04 lighting board frames, the IO4 ceiling (banner) light output report and
+    /// the controller keyboard maps. No vendor code is bundled; the formats follow whowechina/mai_pico
+    /// <c>firmware/src</c> (<c>hid.c</c>, <c>io.c</c>, <c>usb_descriptors.c</c>, <c>board_defs.h</c>) and are
+    /// corroborated by onii.cc and Sucareto/Mai2Touch. The codecs take spans and integers only, so the Android USB host,
+    /// a future Windows driver and the standalone validation harness share them.
     /// </summary>
     internal static class GeneralProtocol
     {
@@ -45,6 +47,28 @@ namespace MajdataPlay.IO
         internal const int Io4RingButtonCount = 8;
         /// <summary>The bit of the decoded button mask that holds P1; bits 0 to 7 are A1 to A8.</summary>
         internal const int Io4P1Bit = 8;
+        /// <summary>The bit of the decoded button mask that holds the Test switch.</summary>
+        internal const int Io4TestBit = 9;
+        /// <summary>The bit of the decoded button mask that holds the Service switch.</summary>
+        internal const int Io4ServiceBit = 10;
+        /// <summary>The active-high bit of the Test switch in the bank word.</summary>
+        internal const int Io4TestWordBit = 9;
+        /// <summary>The active-high bit of the Service switch in the bank word.</summary>
+        internal const int Io4ServiceWordBit = 6;
+
+        /// <summary>
+        /// The number of keys of a controller keyboard map: A1 to A8, then Test, Service, Select and Coin, in the
+        /// firmware's button order.
+        /// </summary>
+        internal const int KeyMapLength = 12;
+        /// <summary>The managed button slot of the Test switch, <see cref="ButtonZone.Test"/>.</summary>
+        internal const int TestButtonSlot = (int)ButtonZone.Test;
+        /// <summary>The managed button slot of the P1 select switch, <see cref="ButtonZone.P1"/>.</summary>
+        internal const int P1ButtonSlot = (int)ButtonZone.P1;
+        /// <summary>The managed button slot of the Service switch, <see cref="ButtonZone.Service"/>.</summary>
+        internal const int ServiceButtonSlot = (int)ButtonZone.Service;
+        /// <summary>The Android key code of the numeric keypad multiply key, <c>KEYCODE_NUMPAD_MULTIPLY</c>.</summary>
+        internal const int AndroidKeyNumpadMultiply = 155;
 
         /// <summary>The LED board baud rate.</summary>
         internal const int LedBaudRate = 115200;
@@ -112,14 +136,82 @@ namespace MajdataPlay.IO
         private static ReadOnlySpan<byte> Io4RingBits => new byte[] { 2, 3, 0, 15, 14, 13, 12, 11 };
 
         /// <summary>
+        /// Gets the HID keyboard usages of the first-player key map, firmware <c>BUTTON_NKRO_MAP_P1</c>: W, E, D, C, X,
+        /// Z, A, Q for A1 to A8, then 3 (Test), F1 (Service), F2 (Select) and F3 (Coin).
+        /// </summary>
+        internal static ReadOnlySpan<byte> Key1Usages => new byte[]
+        {
+            0x1A, 0x08, 0x07, 0x06, 0x1B, 0x1D, 0x04, 0x14, 0x20, 0x3A, 0x3B, 0x3C,
+        };
+
+        /// <summary>
+        /// Gets the HID keyboard usages of the second-player key map, firmware <c>BUTTON_NKRO_MAP_P2</c>: keypad 8, 9,
+        /// 6, 3, 2, 1, 4, 7 for A1 to A8, then keypad * (Test), F1 (Service), F2 (Select) and F3 (Coin).
+        /// </summary>
+        internal static ReadOnlySpan<byte> Key2Usages => new byte[]
+        {
+            0x60, 0x61, 0x5E, 0x5B, 0x5A, 0x59, 0x5C, 0x5F, 0x55, 0x3A, 0x3B, 0x3C,
+        };
+
+        /// <summary>
+        /// Gets the managed button slot of each key map position: A1 to A8, Test, Service and P1 for the Select switch;
+        /// the coin switch has no game button and is -1.
+        /// </summary>
+        internal static ReadOnlySpan<sbyte> KeyMapSlots => new sbyte[]
+        {
+            0, 1, 2, 3, 4, 5, 6, 7, TestButtonSlot, ServiceButtonSlot, P1ButtonSlot, -1,
+        };
+
+        /// <summary>
+        /// Returns the Android key code that Android's generic key layout assigns to a HID keyboard usage, for the
+        /// letters, digits, function keys and keypad keys the controller key maps use.
+        /// </summary>
+        /// <param name="usage">The HID keyboard page usage.</param>
+        /// <returns>The Android key code, or -1 for a usage outside those groups.</returns>
+        internal static int AndroidKeyCodeOfUsage(int usage)
+        {
+            if (usage >= 0x04 && usage <= 0x1D)
+            {
+                // KEYCODE_A to KEYCODE_Z.
+                return 29 + (usage - 0x04);
+            }
+            if (usage >= 0x1E && usage <= 0x26)
+            {
+                // KEYCODE_1 to KEYCODE_9.
+                return 8 + (usage - 0x1E);
+            }
+            if (usage >= 0x3A && usage <= 0x45)
+            {
+                // KEYCODE_F1 to KEYCODE_F12.
+                return 131 + (usage - 0x3A);
+            }
+            if (usage >= 0x59 && usage <= 0x61)
+            {
+                // KEYCODE_NUMPAD_1 to KEYCODE_NUMPAD_9.
+                return 145 + (usage - 0x59);
+            }
+            return usage switch
+            {
+                0x27 => 7,
+                0x55 => AndroidKeyNumpadMultiply,
+                0x62 => 144,
+                _ => -1,
+            };
+        }
+
+        /// <summary>
         /// Decodes the buttons of one SEGA IO4 input report: ID <see cref="Io4ReportId"/> with a 63-byte payload whose
         /// button banks begin at payload offset 28. The ring buttons are active low in the little-endian word of the
         /// bank; P1 is the active-high function switch in payload byte 28, bit 1, independent of the bank, as
-        /// MajdataPlay's GeneralHIDDevice reads it.
+        /// MajdataPlay's GeneralHIDDevice reads it. Test (word bit 9) and Service (word bit 6) are active high in the
+        /// bank word, as the firmware's <c>native_to_io4</c> sets them.
         /// </summary>
         /// <param name="report">The input report, including the report ID.</param>
         /// <param name="bank">The button bank, 0 for player 1.</param>
-        /// <param name="buttons">Receives A1 to A8 in bits 0 to 7 and P1 in bit <see cref="Io4P1Bit"/>; zero when malformed.</param>
+        /// <param name="buttons">
+        /// Receives A1 to A8 in bits 0 to 7, P1 in bit <see cref="Io4P1Bit"/>, Test in bit <see cref="Io4TestBit"/> and
+        /// Service in bit <see cref="Io4ServiceBit"/>; zero when malformed.
+        /// </param>
         /// <returns>True when decoded; false when the report has another length or ID, which callers treat as an input failure.</returns>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="bank"/> is not 0 or 1.</exception>
         internal static bool TryDecodeIo4(ReadOnlySpan<byte> report, int bank, out int buttons)
@@ -147,7 +239,16 @@ namespace MajdataPlay.IO
             {
                 buttons |= 1 << Io4P1Bit;
             }
+            if ((word & (1 << Io4TestWordBit)) != 0)
+            {
+                buttons |= 1 << Io4TestBit;
+            }
+            if ((word & (1 << Io4ServiceWordBit)) != 0)
+            {
+                buttons |= 1 << Io4ServiceBit;
+            }
             return true;
+
         }
 
         /// <summary>
@@ -485,7 +586,7 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>
-    /// Frames the onii-mai touch stream across arbitrary chunk boundaries: <c>(</c> restarts framing, exactly seven
+    /// Frames the General serial touch stream across arbitrary chunk boundaries: <c>(</c> restarts framing, exactly seven
     /// body bytes of 0 to 31 carry five sensor bits each, and <c>)</c> commits the 34 physical sensors. Any other byte
     /// inside a frame, or an eighth body byte, abandons the frame until the next <c>(</c>.
     /// </summary>

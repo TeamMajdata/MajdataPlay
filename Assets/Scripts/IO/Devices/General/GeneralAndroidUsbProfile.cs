@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.Buffers.Binary;
-
 using System.Collections.Generic;
 using MajdataPlay.IO;
 using MajdataPlay.IO.AndroidController;
@@ -34,37 +33,56 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>
-    /// The onii-mai controller: a composite device whose IF0 is a SEGA IO4 board (<c>I/O CONTROL BD;15257;...</c>), IF1
-    /// a keyboard, and whose named CDC interfaces carry touch (<c>onii-mai Touch</c>), lighting (<c>onii-mai LED</c>)
-    /// and a configuration command channel this app does not use. The NFC interface is ignored. In IO4 mode the
-    /// keyboard interface stays unclaimed and keeps working as an ordinary Android keyboard; named variants without
-    /// IO4 route the controller keyboard to the buttons instead.
+    /// General controllers: composite devices that speak the SEGA cabinet protocols, such as onii-mai and mai_pico. A
+    /// named CDC interface carries the serial touch stream (<c>onii-mai Touch</c>, <c>Mai Pico Touch Port</c>), an
+    /// optional one the Mai2LED / BD15070-04 lighting board (<c>onii-mai LED</c>, <c>Mai Pico LED Port</c>), IF0 is a
+    /// SEGA IO4 board (<c>I/O CONTROL BD;15257;...</c>), or a plain joystick while the firmware's IO4 mode is off, and
+    /// IF1 the controller keyboard (<c>onii-mai Keyboard</c>, <c>Mai Pico NKRO</c>). Interface roles come from the words
+    /// of their names, so other General controllers with the same layout match too; command line, card reader and NFC
+    /// interfaces are never opened. The input mode chooses the buttons: the IO4 report, leaving the keyboard an ordinary
+    /// Android keyboard, or the keyboard with the first- or second-player key map, while the IO4 board then only drives
+    /// the ceiling light. A controller without the chosen interface uses the other one.
     /// </summary>
     internal sealed class GeneralAndroidUsbProfile : IAndroidUsbControllerProfile
     {
         /// <summary>The profile identifier.</summary>
         internal const string ProfileId = "general";
-        /// <summary>The matching priority: before Maimoller, like the former Java registry.</summary>
+        /// <summary>The matching priority: before the Dao profile, like the former Java registry.</summary>
         internal const int Priority = 100;
-        /// <summary>The vendor ID of the observed IO4-mode controller, shared with SEGA IO4 boards.</summary>
+        /// <summary>The vendor ID of SEGA IO4 boards, which General controllers emulate (<c>0x0CA3</c>).</summary>
         internal const int VendorId = 3235;
-        /// <summary>The product ID of the observed IO4-mode controller, shared with SEGA IO4 boards.</summary>
+        /// <summary>The product ID of SEGA IO4 boards, which General controllers emulate (<c>0x0021</c>).</summary>
         internal const int ProductId = 33;
 
         /// <summary>The normalized IO4 HID interface identity shared by SEGA IO4 boards.</summary>
         private const string Io4Identity = "i/o control bd;15257;";
 
-        /// <summary>The candidate rules: the shared IO4 pair, or an onii-mai product or interface name.</summary>
+        /// <summary>The candidate rules: the SEGA IO4 pair, or an onii-mai product or interface name.</summary>
         private static readonly AndroidUsbCandidateRule[] s_rules =
         {
             AndroidUsbCandidateRule.ForDevice(VendorId, ProductId),
             AndroidUsbCandidateRule.ForNames("onii-mai ", "oniimai "),
         };
 
+        /// <summary>
+        /// The words that mark an interface this app never opens: configuration and firmware consoles, card readers and
+        /// NFC, such as <c>onii-mai Command</c>, <c>Mai Pico Command Line Port</c> and <c>Mai Pico AIME Port</c>.
+        /// </summary>
+        private static readonly string[] s_excludedWords =
+        {
+            "aime", "bootloader", "card", "cli", "command", "config", "configuration", "console", "debug", "dfu", "felica",
+            "firmware", "nfc", "reader", "update",
+        };
+
+        /// <summary>The routes of the first-player key map.</summary>
+        private static readonly AndroidUsbKeyRoute[] s_key1Routes = CreateKeyRoutes(false);
+        /// <summary>The routes of the second-player key map.</summary>
+        private static readonly AndroidUsbKeyRoute[] s_key2Routes = CreateKeyRoutes(true);
+
         /// <summary>The interface roles.</summary>
         internal enum Role
         {
-            /// <summary>No role; the command and NFC interfaces have none.</summary>
+            /// <summary>No role; command, card reader and NFC interfaces have none.</summary>
             None,
             /// <summary>The touch sensor stream (CDC).</summary>
             Touch,
@@ -74,6 +92,8 @@ namespace MajdataPlay.IO
             Led,
             /// <summary>The controller keyboard (HID), delivered by Android as key events.</summary>
             Keyboard,
+            /// <summary>The joystick that replaces the IO4 board while the IO4 mode is off (HID); unused.</summary>
+            Joystick,
         }
 
         /// <inheritdoc />
@@ -87,14 +107,15 @@ namespace MajdataPlay.IO
         /// of its strings or none, awaits the permission and is verified with its complete descriptors afterwards.
         /// </summary>
         /// <param name="device">The device.</param>
+        /// <param name="inputMode">The button source the user chose.</param>
         /// <returns>The match result.</returns>
-        public AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device)
+        public AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device, AndroidUsbInputMode inputMode)
         {
             if (!IsCandidate(device))
             {
                 return AndroidUsbProfileMatch.Unsupported;
             }
-            var verified = Verify(device);
+            var verified = Verify(device, inputMode);
             if (verified.Kind != AndroidUsbMatchKind.Unsupported || device.IsPermitted)
             {
                 return verified;
@@ -102,9 +123,43 @@ namespace MajdataPlay.IO
             return AndroidUsbProfileMatch.AwaitingPermission;
         }
 
-        /// <summary>Returns the role of one interface from its class and name.</summary>
+        /// <summary>Returns the key routes of a keyboard input mode.</summary>
+        /// <param name="inputMode">The input mode; <see cref="AndroidUsbInputMode.Io4"/> uses the first-player map.</param>
+        /// <returns>The routes.</returns>
+        internal static IReadOnlyList<AndroidUsbKeyRoute> KeyRoutesOf(AndroidUsbInputMode inputMode)
+        {
+            return inputMode == AndroidUsbInputMode.Key2 ? s_key2Routes : s_key1Routes;
+        }
+
+        /// <summary>
+        /// Creates the key routes of a controller keyboard map: each key whose position has a game button is routed by
+        /// its Android key code. The first-player map also routes the keypad multiply key to P1, the default P1 select
+        /// key of MajdataPlay's keyboard layout and the former onii-mai route.
+        /// </summary>
+        /// <param name="secondPlayer">Whether the second-player map is used.</param>
+        /// <returns>The routes, in key map order.</returns>
+        internal static AndroidUsbKeyRoute[] CreateKeyRoutes(bool secondPlayer)
+        {
+            var usages = secondPlayer ? GeneralProtocol.Key2Usages : GeneralProtocol.Key1Usages;
+            var slots = GeneralProtocol.KeyMapSlots;
+            var routes = new List<AndroidUsbKeyRoute>(GeneralProtocol.KeyMapLength + 1);
+            for (var i = 0; i < GeneralProtocol.KeyMapLength; i++)
+            {
+                if (slots[i] >= 0)
+                {
+                    routes.Add(new AndroidUsbKeyRoute(GeneralProtocol.AndroidKeyCodeOfUsage(usages[i]), slots[i]));
+                }
+            }
+            if (!secondPlayer)
+            {
+                routes.Add(new AndroidUsbKeyRoute(GeneralProtocol.AndroidKeyNumpadMultiply, GeneralProtocol.P1ButtonSlot));
+            }
+            return routes.ToArray();
+        }
+
+        /// <summary>Returns the role of one interface from its class and the words of its name.</summary>
         /// <param name="descriptor">The interface.</param>
-        /// <returns>The role; alternate settings other than zero have none.</returns>
+        /// <returns>The role; alternate settings other than zero and excluded interfaces have none.</returns>
         internal static Role RoleOf(AndroidUsbInterfaceDescriptor descriptor)
         {
             if (descriptor.AlternateSetting != 0)
@@ -112,31 +167,42 @@ namespace MajdataPlay.IO
                 return Role.None;
             }
             var name = descriptor.NormalizedName;
-            if (descriptor.IsHid)
+            if (descriptor.IsHid && name.StartsWith(Io4Identity, StringComparison.Ordinal))
             {
-                if (name.StartsWith(Io4Identity, StringComparison.Ordinal))
-                {
-                    return Role.Io4;
-                }
-                if (!IsNamed(name))
-                {
-                    return Role.None;
-                }
-                if (name.EndsWith(" io4", StringComparison.Ordinal) || name.EndsWith(" io4 hid", StringComparison.Ordinal))
-                {
-                    return Role.Io4;
-                }
-                return name.EndsWith(" keyboard", StringComparison.Ordinal) ? Role.Keyboard : Role.None;
+                return Role.Io4;
             }
-            if (!descriptor.IsCdcControl || !IsNamed(name))
+            if (!descriptor.IsHid && !descriptor.IsCdcControl)
             {
                 return Role.None;
             }
-            if (name.EndsWith(" touch", StringComparison.Ordinal))
+            var words = Words(name);
+            foreach (var excluded in s_excludedWords)
             {
-                return Role.Touch;
+                if (words.Contains(excluded))
+                {
+                    return Role.None;
+                }
             }
-            return name.EndsWith(" led", StringComparison.Ordinal) ? Role.Led : Role.None;
+            if (descriptor.IsHid)
+            {
+                var last = words.Count - 1;
+                if (last >= 0 && (words[last] == "io4" || (last >= 1 && words[last] == "hid" && words[last - 1] == "io4")))
+                {
+                    return Role.Io4;
+                }
+                if (words.Contains("keyboard") || words.Contains("nkro"))
+                {
+                    return Role.Keyboard;
+                }
+                return words.Contains("joystick") ? Role.Joystick : Role.None;
+            }
+            var touch = words.Contains("touch");
+            var led = words.Contains("led");
+            if (touch == led)
+            {
+                return Role.None;
+            }
+            return touch ? Role.Touch : Role.Led;
         }
 
         /// <summary>Returns whether a string names an onii-mai firmware interface or product.</summary>
@@ -172,6 +238,29 @@ namespace MajdataPlay.IO
             return valid ? candidate : null;
         }
 
+        /// <summary>Splits a normalized name into its words of letters and digits.</summary>
+        /// <param name="name">The normalized name.</param>
+        /// <returns>The words, in order.</returns>
+        private static List<string> Words(string name)
+        {
+            var words = new List<string>();
+            var start = -1;
+            for (var i = 0; i <= name.Length; i++)
+            {
+                var letter = i < name.Length && ((name[i] >= 'a' && name[i] <= 'z') || (name[i] >= '0' && name[i] <= '9'));
+                if (letter && start < 0)
+                {
+                    start = i;
+                }
+                else if (!letter && start >= 0)
+                {
+                    words.Add(name.Substring(start, i - start));
+                    start = -1;
+                }
+            }
+            return words;
+        }
+
         /// <summary>Returns whether one of the candidate rules accepts a device.</summary>
         /// <param name="device">The device.</param>
         /// <returns>True for a candidate.</returns>
@@ -187,56 +276,63 @@ namespace MajdataPlay.IO
             return false;
         }
 
-        /// <summary>Verifies a candidate with the strings and interfaces its descriptor holds.</summary>
+        /// <summary>
+        /// Verifies a candidate with the strings and interfaces its descriptor holds. A device with the SEGA IO4 pair
+        /// must have the General composite layout; any other candidate must carry an onii-mai name. Either way it needs
+        /// one touch stream; a second interface of any role is an ambiguity.
+        /// </summary>
         /// <param name="device">The device.</param>
-        /// <returns>A match, an ambiguity, or unsupported when the descriptor does not prove an onii-mai controller.</returns>
-        private static AndroidUsbProfileMatch Verify(AndroidUsbDeviceDescriptor device)
+        /// <param name="inputMode">The button source the user chose.</param>
+        /// <returns>A match, an ambiguity, or unsupported when the descriptor does not prove a General controller.</returns>
+        private static AndroidUsbProfileMatch Verify(AndroidUsbDeviceDescriptor device, AndroidUsbInputMode inputMode)
         {
             AndroidUsbInterfaceDescriptor? touch = null;
             AndroidUsbInterfaceDescriptor? io4 = null;
             AndroidUsbInterfaceDescriptor? led = null;
             AndroidUsbInterfaceDescriptor? keyboard = null;
-            var evidence = IsNamed(device.Product);
+            var named = IsNamed(device.Product);
             foreach (var candidate in device.Interfaces)
             {
                 if (IsNamed(candidate.Name))
                 {
-                    evidence = true;
+                    named = true;
                 }
-                switch (RoleOf(candidate))
+                var role = RoleOf(candidate);
+                var existing = role switch
+                {
+                    Role.Touch => touch,
+                    Role.Io4 => io4,
+                    Role.Led => led,
+                    Role.Keyboard => keyboard,
+                    _ => null,
+                };
+                if (existing is not null)
+                {
+                    return AndroidUsbProfileMatch.Ambiguous;
+                }
+                switch (role)
                 {
                     case Role.Touch:
-                        if (touch is not null)
-                        {
-                            return AndroidUsbProfileMatch.Ambiguous;
-                        }
                         touch = candidate;
                         break;
                     case Role.Io4:
-                        if (io4 is not null)
-                        {
-                            return AndroidUsbProfileMatch.Ambiguous;
-                        }
                         io4 = candidate;
                         break;
                     case Role.Led:
-                        if (led is not null)
-                        {
-                            return AndroidUsbProfileMatch.Ambiguous;
-                        }
                         led = candidate;
                         break;
                     case Role.Keyboard:
-                        if (keyboard is not null)
-                        {
-                            return AndroidUsbProfileMatch.Ambiguous;
-                        }
                         keyboard = candidate;
                         break;
                 }
             }
-            // A bare SEGA IO4 identity is shared by unrelated boards: require onii-mai evidence and its touch stream.
-            if (!evidence || touch is null)
+            if (touch is null)
+            {
+                return AndroidUsbProfileMatch.Unsupported;
+            }
+            // A bare SEGA IO4 identity is shared by unrelated boards: the pair needs the General composite layout.
+            var segaPair = device.VendorId == VendorId && device.ProductId == ProductId;
+            if (segaPair ? !IsComposite(device) : !named)
             {
                 return AndroidUsbProfileMatch.Unsupported;
             }
@@ -250,17 +346,15 @@ namespace MajdataPlay.IO
             {
                 return AndroidUsbProfileMatch.Unsupported;
             }
-            if (device.VendorId == VendorId && device.ProductId == ProductId && !IsComposite(device))
-            {
-                return AndroidUsbProfileMatch.Unsupported;
-            }
-            return AndroidUsbProfileMatch.Of(new GeneralAndroidUsbBinding(device, touch, touchData, io4,
-                io4 is null ? keyboard : null, led, ledData));
+            // The chosen source supplies the buttons; a controller without it uses the other one.
+            var routed = keyboard is not null && (inputMode != AndroidUsbInputMode.Io4 || io4 is null) ? keyboard : null;
+            return AndroidUsbProfileMatch.Of(new GeneralAndroidUsbBinding(device, touch, touchData, io4, routed, led,
+                ledData, routed is null ? Array.Empty<AndroidUsbKeyRoute>() : KeyRoutesOf(inputMode)));
         }
 
         /// <summary>
-        /// Returns whether an IO4-mode device has the onii-mai composite layout: IF0 is the SEGA IO4 board and IF1 the
-        /// controller keyboard.
+        /// Returns whether a device has the General composite layout: IF0 is the SEGA IO4 board, or the joystick that
+        /// replaces it while the firmware's IO4 mode is off, and IF1 the controller keyboard.
         /// </summary>
         /// <param name="device">The device.</param>
         /// <returns>True when both interfaces are present once and have those roles.</returns>
@@ -268,11 +362,16 @@ namespace MajdataPlay.IO
         {
             var first = device.FindInterfaces(0);
             var second = device.FindInterfaces(1);
-            return first.Count == 1 && RoleOf(first[0]) == Role.Io4 && second.Count == 1 && RoleOf(second[0]) == Role.Keyboard;
+            if (first.Count != 1 || second.Count != 1 || RoleOf(second[0]) != Role.Keyboard)
+            {
+                return false;
+            }
+            var board = RoleOf(first[0]);
+            return board == Role.Io4 || board == Role.Joystick;
         }
     }
 
-    /// <summary>The verified interfaces of one onii-mai controller and its open plan.</summary>
+    /// <summary>The verified interfaces of one General controller and its open plan.</summary>
     internal sealed class GeneralAndroidUsbBinding : AndroidUsbControllerBinding
     {
         /// <summary>The managed slot of the touch stream.</summary>
@@ -284,25 +383,25 @@ namespace MajdataPlay.IO
         /// <summary>The deadline of a terminal HID write, in milliseconds.</summary>
         internal const int TerminalWriteDeadlineMs = 1000;
 
-        /// <summary>The Android key codes of A1 to A8 and P1 (numpad multiply), with their managed button slots.</summary>
-        private static readonly AndroidUsbKeyRoute[] s_keyRoutes =
-        {
-            new(51, 0), new(33, 1), new(32, 2), new(31, 3), new(52, 4), new(54, 5), new(29, 6), new(45, 7),
-            new(155, AndroidControllerFrame.P1ButtonIndex),
-        };
+        /// <summary>The routed keys.</summary>
+        private readonly AndroidUsbKeyRoute[] _keyRoutes;
 
         /// <summary>Creates a binding.</summary>
         /// <param name="device">The device.</param>
         /// <param name="touch">The touch CDC control interface.</param>
         /// <param name="touchData">The touch CDC data interface.</param>
         /// <param name="io4">The IO4 HID interface, or null.</param>
-        /// <param name="keyboard">The keyboard interface routed to the buttons without IO4, or null.</param>
+        /// <param name="keyboard">
+        /// The keyboard interface routed to the buttons, or null when the IO4 report supplies them.
+        /// </param>
         /// <param name="led">The LED CDC control interface, or null.</param>
         /// <param name="ledData">The LED CDC data interface, or null.</param>
+        /// <param name="keyRoutes">The routed keys of <paramref name="keyboard"/>; empty without a routed keyboard.</param>
         internal GeneralAndroidUsbBinding(AndroidUsbDeviceDescriptor device, AndroidUsbInterfaceDescriptor touch,
                                           AndroidUsbInterfaceDescriptor touchData, AndroidUsbInterfaceDescriptor? io4,
                                           AndroidUsbInterfaceDescriptor? keyboard, AndroidUsbInterfaceDescriptor? led,
-                                          AndroidUsbInterfaceDescriptor? ledData)
+                                          AndroidUsbInterfaceDescriptor? ledData,
+                                          IReadOnlyList<AndroidUsbKeyRoute> keyRoutes)
             : base(GeneralAndroidUsbProfile.ProfileId, device)
         {
             Touch = touch;
@@ -311,27 +410,34 @@ namespace MajdataPlay.IO
             Keyboard = keyboard;
             Led = led;
             LedData = ledData;
+            _keyRoutes = new List<AndroidUsbKeyRoute>(keyRoutes).ToArray();
         }
 
         /// <summary>Gets the touch CDC control interface.</summary>
         internal AndroidUsbInterfaceDescriptor Touch { get; }
         /// <summary>Gets the touch CDC data interface.</summary>
         internal AndroidUsbInterfaceDescriptor TouchData { get; }
-        /// <summary>Gets the IO4 HID interface, or null in keyboard mode.</summary>
+        /// <summary>Gets the IO4 HID interface, or null.</summary>
         internal AndroidUsbInterfaceDescriptor? Io4 { get; }
-        /// <summary>Gets the keyboard interface routed to the buttons, or null in IO4 mode, where IF1 stays unclaimed.</summary>
+        /// <summary>
+        /// Gets the keyboard interface routed to the buttons, or null when the IO4 report supplies them and IF1 stays an
+        /// unclaimed, ordinary Android keyboard.
+        /// </summary>
         internal AndroidUsbInterfaceDescriptor? Keyboard { get; }
         /// <summary>Gets the LED CDC control interface, or null.</summary>
         internal AndroidUsbInterfaceDescriptor? Led { get; }
         /// <summary>Gets the LED CDC data interface, or null.</summary>
         internal AndroidUsbInterfaceDescriptor? LedData { get; }
+        /// <summary>Gets the routed keys; empty without a routed keyboard.</summary>
+        internal IReadOnlyList<AndroidUsbKeyRoute> KeyRoutes => _keyRoutes;
 
         /// <summary>
         /// Creates the plan: the touch CDC at 9600 baud with <c>{HALT}{RSET}{STAT}</c> after the reader starts and
-        /// <c>{HALT}</c> before closing; the IO4 HID input with the 64-byte ceiling output and its blackout report; the
-        /// LED CDC at 115200 baud with the acknowledged ring blackout; and the keyboard routing in keyboard mode. The
-        /// ring lighting is always declared on the LED board slot, so a controller whose LED CDC interfaces are absent
-        /// never reports its lights connected through the ceiling output alone.
+        /// <c>{HALT}</c> before closing; the IO4 HID input with the 64-byte ceiling output and its blackout report, as
+        /// optional output only while the keyboard supplies the buttons; the LED CDC at 115200 baud with the acknowledged
+        /// ring blackout; and the keyboard routing of a keyboard input mode. The ring lighting is always declared on the
+        /// LED board slot, so a controller whose LED CDC interfaces are absent never reports its lights connected
+        /// through the ceiling output alone.
         /// </summary>
         /// <returns>The plan.</returns>
         internal override AndroidUsbOpenPlan CreateOpenPlan()
@@ -353,6 +459,8 @@ namespace MajdataPlay.IO
                 {
                     InEndpoint = Io4.FindEndpoint(AndroidUsbEndpointDescriptor.TypeInterrupt, true)!.Address,
                     OutEndpoint = out4 is null ? -1 : out4.Address,
+                    // While the keyboard supplies the buttons, the IO4 board only carries the ceiling light.
+                    IsRequiredInput = Keyboard is null,
                     HidNumbered = true,
                     HidInputReportLength = GeneralProtocol.Io4ReportLength,
                     HidOutputReportId = GeneralProtocol.CeilingReportId,
@@ -382,7 +490,7 @@ namespace MajdataPlay.IO
             }
             var plan = Keyboard is null
                 ? new AndroidUsbOpenPlan(ProfileId, Device.Attachment, channels, -1, Array.Empty<AndroidUsbKeyRoute>())
-                : new AndroidUsbOpenPlan(ProfileId, Device.Attachment, channels, Keyboard.Id, s_keyRoutes);
+                : new AndroidUsbOpenPlan(ProfileId, Device.Attachment, channels, Keyboard.Id, _keyRoutes);
             // The ring is lit only by the LED board; the ceiling HID output alone never connects the lights.
             plan.RingLightingSlot = LedSlot;
             return plan;
@@ -419,12 +527,13 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>
-    /// The driver of one onii-mai binding generation. Touch frames and IO4 reports are separate sources that expire
+    /// The driver of one General binding generation. Touch frames and IO4 reports are separate sources that expire
     /// independently after more than <see cref="AndroidUsbInputSources.StaleMs"/>; a malformed IO4 report is a channel
     /// failure. Owned keyboard keys form a third source that never expires; after lost key events the authoritative
-    /// key state replaces it. Every new binding awaits neutral, and a bare reset, such as the one Java sends for a first
-    /// attachment, never cancels a pending neutral gate: input arms once the touch stream and, when bound, the IO4 board
-    /// reported with everything released.
+    /// key state replaces it. While the keyboard supplies the buttons, IO4 reports are ignored, so a press never fires
+    /// twice, and the IO4 board only carries the ceiling light. Every new binding awaits neutral, and a bare reset, such
+    /// as the one Java sends for a first attachment, never cancels a pending neutral gate: input arms once the touch
+    /// stream and, when it supplies the buttons, the IO4 board reported with everything released.
     /// The published center click count saturates at <see cref="MaxCenterClicks"/>, like the controller's own counter.
     /// The ceiling light follows the desired lighting and renews Java's one-second frame lifetime with the game's
     /// renewal time; the ring lighting and the cabinet light are delivered by the acknowledged LED session that
@@ -464,6 +573,8 @@ namespace MajdataPlay.IO
         private readonly bool _hasIo4;
         /// <summary>Whether the controller keyboard supplies the buttons.</summary>
         private readonly bool _hasKeyboard;
+        /// <summary>Whether the IO4 report supplies the buttons: an IO4 board is bound and no keyboard is routed.</summary>
+        private readonly bool _io4Input;
         /// <summary>The current handle of the touch channel, or zero.</summary>
         private long _touchHandle;
         /// <summary>The current handle of the IO4 channel, or zero.</summary>
@@ -484,15 +595,18 @@ namespace MajdataPlay.IO
         private long _lightingRenewedAt;
 
         /// <summary>Creates a released driver awaiting the first reports of its required sources.</summary>
-        /// <param name="hasIo4">Whether an IO4 board is bound.</param>
-        /// <param name="hasKeyboard">Whether the controller keyboard supplies the buttons.</param>
+        /// <param name="hasIo4">Whether an IO4 board is bound; it carries the ceiling light either way.</param>
+        /// <param name="hasKeyboard">
+        /// Whether the controller keyboard supplies the buttons, so IO4 reports are ignored.
+        /// </param>
         internal GeneralAndroidUsbDriver(bool hasIo4, bool hasKeyboard)
         {
             _hasIo4 = hasIo4;
             _hasKeyboard = hasKeyboard;
+            _io4Input = hasIo4 && !hasKeyboard;
             // Touch frames and IO4 reports are snapshots; the owned key mask accumulates key events in record order.
             _sources.Configure(TouchSource, true, true, true);
-            _sources.Configure(Io4Source, true, hasIo4, true);
+            _sources.Configure(Io4Source, true, _io4Input, true);
             _sources.Configure(KeySource, false, false, false);
             _ceiling.Configure(true, Brightness);
         }
@@ -722,12 +836,15 @@ namespace MajdataPlay.IO
             }
         }
 
-        /// <summary>Consumes one record of the IO4 channel.</summary>
+        /// <summary>
+        /// Consumes one record of the IO4 channel. Its handle always follows the channel, which carries the ceiling
+        /// light; its reports are decoded only while the IO4 report supplies the buttons.
+        /// </summary>
         /// <param name="input">The game input.</param>
         /// <param name="record">The record.</param>
         private void ConsumeIo4(AndroidControllerInputState input, in AndroidUsbBatchRecord record)
         {
-            if (!Lifecycle(input, record, Io4Source, ref _io4Handle))
+            if (!Lifecycle(input, record, Io4Source, ref _io4Handle) || !_io4Input)
             {
                 return;
             }
@@ -748,8 +865,17 @@ namespace MajdataPlay.IO
                     var buttons = mask & ((1 << GeneralProtocol.Io4RingButtonCount) - 1);
                     if ((mask & (1 << GeneralProtocol.Io4P1Bit)) != 0)
                     {
-                        buttons |= 1 << AndroidControllerFrame.P1ButtonIndex;
+                        buttons |= 1 << GeneralProtocol.P1ButtonSlot;
                     }
+                    if ((mask & (1 << GeneralProtocol.Io4TestBit)) != 0)
+                    {
+                        buttons |= 1 << GeneralProtocol.TestButtonSlot;
+                    }
+                    if ((mask & (1 << GeneralProtocol.Io4ServiceBit)) != 0)
+                    {
+                        buttons |= 1 << GeneralProtocol.ServiceButtonSlot;
+                    }
+
                     _sources.Report(input, Io4Source, 0, buttons, record.CaptureMs);
                     break;
             }
@@ -821,7 +947,7 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>
-    /// The acknowledged LED board session of one onii-mai binding on the managed output worker: it adapts
+    /// The acknowledged LED board session of one General binding on the managed output worker: it adapts
     /// <see cref="GeneralLedSession"/> to the command channel Java provides, renews the session's desired frame
     /// whenever the game renewed the driver's lighting, and publishes thread-safe readiness snapshots. Java blacks the
     /// board out with the prearmed terminal steps on pause, close, detach and destroy, so this session never needs a

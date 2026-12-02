@@ -20,8 +20,23 @@ namespace MajdataPlay.IO
 
         /// <summary>Matches one device descriptor.</summary>
         /// <param name="device">The device, possibly without strings before the permission.</param>
+        /// <param name="inputMode">
+        /// The button source the user chose; a profile whose controller has a single fixed input report ignores it, and
+        /// a profile whose driver depends on it must reflect it in the open plan, so a changed mode changes the plan.
+        /// </param>
         /// <returns>The match result; never null.</returns>
-        AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device);
+        AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device, AndroidUsbInputMode inputMode);
+    }
+
+    /// <summary>The button source of a controller that offers several, as chosen by the user.</summary>
+    internal enum AndroidUsbInputMode
+    {
+        /// <summary>The controller's IO board input report; its keyboard, if any, stays an ordinary keyboard.</summary>
+        Io4 = 0,
+        /// <summary>The controller keyboard with the first-player key map.</summary>
+        Key1 = 1,
+        /// <summary>The controller keyboard with the second-player key map.</summary>
+        Key2 = 2,
     }
 
     /// <summary>

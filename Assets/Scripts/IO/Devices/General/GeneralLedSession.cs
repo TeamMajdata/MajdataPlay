@@ -4,8 +4,9 @@ using System;
 namespace MajdataPlay.IO
 {
     /// <summary>
-    /// The acknowledged CDC connection of an onii-mai LED board, as seen by <see cref="GeneralLedSession"/>. A handle
-    /// receives a new non-zero incarnation on every open, so replies and failures of a retired handle can be told apart.
+    /// The acknowledged CDC connection of a General controller's LED board, as seen by
+    /// <see cref="GeneralLedSession"/>. A handle receives a new non-zero incarnation on every open, so replies and
+    /// failures of a retired handle can be told apart.
     /// </summary>
     internal interface IGeneralLedTransport
     {
@@ -37,7 +38,7 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>
-    /// Drives one onii-mai LED board without blocking: an explicit-time state machine that the I/O owner advances
+    /// Drives one controller LED board without blocking: an explicit-time state machine that the I/O owner advances
     /// with <see cref="Update"/>, <see cref="Receive"/> and <see cref="ReadFailed"/>. Opening enables replies and
     /// requires the <see cref="GeneralProtocol.LedBoardIdentity"/> board information. While ready it renders the
     /// latest desired frame every <see cref="FrameIntervalMs"/>, writing only changed lamps, then the commit, and

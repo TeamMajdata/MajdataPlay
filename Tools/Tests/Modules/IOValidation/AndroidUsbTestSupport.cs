@@ -190,7 +190,7 @@ internal sealed class StubProfile : IAndroidUsbControllerProfile
     public IReadOnlyList<AndroidUsbCandidateRule> CandidateRules { get; } = new[] { AndroidUsbCandidateRule.ForDevice(1, 1) };
 
     /// <inheritdoc />
-    public AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device)
+    public AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device, AndroidUsbInputMode inputMode)
     {
         return AndroidUsbProfileMatch.Unsupported;
     }

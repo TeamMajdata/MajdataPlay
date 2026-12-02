@@ -32,7 +32,7 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>
-    /// The Maimoller (Dao) controller on the Android USB host. Java only transports raw HID reports; the shared
+    /// The Dao controller on the Android USB host. Java only transports raw HID reports; the shared
     /// <see cref="DaoProtocol"/> codec decodes input and encodes output exactly as the Windows HidSharp device does.
     /// A device matches with exactly one compatible HID interface. Its input reports keep the HidSharp report-ID slot,
     /// which holds a synthetic zero for unnumbered reports, and LED output uses the lowest output report ID that can
@@ -42,7 +42,7 @@ namespace MajdataPlay.IO
     {
         /// <summary>The profile identifier.</summary>
         internal const string ProfileId = "dao";
-        /// <summary>The matching priority: after onii-mai, like the former Java registry.</summary>
+        /// <summary>The matching priority: after the General profile, like the former Java registry.</summary>
         internal const int Priority = 200;
         /// <summary>The default Dao vendor ID.</summary>
         internal const int VendorId = 0x0E8F;
@@ -65,10 +65,14 @@ namespace MajdataPlay.IO
         /// <inheritdoc />
         public IReadOnlyList<AndroidUsbCandidateRule> CandidateRules => s_rules;
 
-        /// <summary>Matches a device; HID report descriptors are only readable with the permission.</summary>
+        /// <summary>
+        /// Matches a device; HID report descriptors are only readable with the permission. The Dao HID report carries
+        /// every button and sensor, so the input mode does not change the binding.
+        /// </summary>
         /// <param name="device">The device.</param>
+        /// <param name="inputMode">The user's button source; ignored.</param>
         /// <returns>The match result.</returns>
-        public AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device)
+        public AndroidUsbProfileMatch Match(AndroidUsbDeviceDescriptor device, AndroidUsbInputMode inputMode)
         {
             if (device.VendorId != VendorId || device.ProductId != ProductId)
             {
@@ -164,7 +168,7 @@ namespace MajdataPlay.IO
         }
     }
 
-    /// <summary>The verified HID interface of one Maimoller controller and its open plan.</summary>
+    /// <summary>The verified HID interface of one Dao controller and its open plan.</summary>
     internal sealed class DaoAndroidUsbBinding : AndroidUsbControllerBinding
     {
         /// <summary>The managed slot of the HID channel.</summary>
@@ -242,7 +246,8 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>
-    /// The driver of one Maimoller binding generation. Every HID report holds the complete touch and button state and
+    /// The driver of one Dao binding generation. Every HID report holds the complete touch and button state and
+
     /// is observed in order; the change-only reports keep the held state through an empty batch, and a report that
     /// cannot be decoded is skipped. After a reset that awaits neutral, input arms with the first report that holds
     /// everything released. The desired lighting is encoded once per change, and again for a new binding, so raw bytes

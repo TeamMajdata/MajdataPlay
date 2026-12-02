@@ -932,7 +932,9 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     }
 
     /**
-     * Applies a selection on the UI thread. While a binding is connecting or connected, nothing else opens.
+     * Applies a selection on the UI thread. While a binding is connecting or connected, nothing else opens; an
+     * unsupported selection that names the bound attachment, which Unity sends when the user's controller choices no
+     * longer accept it, releases the binding with its close steps.
      *
      * @param revision The revision.
      * @param attachment The attachment token.
@@ -950,6 +952,9 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
             // such as a new device instance: a new generation replays every opened record for it.
             if (action == ACTION_OPEN && current.plan.attachment == attachment) {
                 rebind(current, plan);
+            }
+            else if (action == ACTION_UNSUPPORTED && current.plan.attachment == attachment) {
+                unbind(current, status);
             }
             return;
         }
@@ -1043,6 +1048,30 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
             return;
         }
         connect(plan, path, device);
+    }
+
+    /**
+     * Releases the binding Unity no longer supports, such as after the user chose another controller profile: the
+     * channels close with their close steps, the status reports why, and the devices are enumerated again so that
+     * Unity selects under its new choices. The device stays attached and permitted. UI thread.
+     *
+     * @param current The current binding.
+     * @param status The controller status to report.
+     */
+    private void unbind(Binding current, int status) {
+        cancelRetry();
+        synchronized (bindingLock) {
+            if (binding != current) {
+                return;
+            }
+            binding = null;
+            queue.unbind();
+            queue.status(status);
+        }
+        keyboard = null;
+        Log.i(TAG, "Releasing " + current.plan.profile + ": Unity no longer selects it");
+        release(current);
+        refresh();
     }
 
     /**

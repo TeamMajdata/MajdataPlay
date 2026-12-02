@@ -107,6 +107,12 @@ namespace MajdataPlay.IO
         private AndroidUsbOpenPlan? _pendingPlan;
         /// <summary>The binding generation Java reported when the pending plan was sent; the plan binds only a later one.</summary>
         private long _pendingAfter;
+        /// <summary>The user's controller choices that the next selection applies.</summary>
+        private AndroidUsbControllerPreferences _preferences = AndroidUsbControllerPreferences.Default;
+        /// <summary>The preferences <see cref="_pendingPlan"/> was created with.</summary>
+        private AndroidUsbControllerPreferences _pendingPreferences = AndroidUsbControllerPreferences.Default;
+        /// <summary>The preferences the plan of <see cref="_driver"/> was created with.</summary>
+        private AndroidUsbControllerPreferences _boundPreferences = AndroidUsbControllerPreferences.Default;
         /// <summary>The binding generation of <see cref="_driver"/>, or zero.</summary>
         private long _bindingGeneration;
         /// <summary>The catalogue revision last selected from.</summary>
@@ -199,6 +205,28 @@ namespace MajdataPlay.IO
         internal AndroidUsbAcknowledgedWorker? AcknowledgedWorker => _worker;
         /// <summary>Gets the controller status of the latest batch, refined by the driver's gate and lamp health.</summary>
         internal int Status { get; private set; }
+        /// <summary>Gets the user's controller choices that selection applies.</summary>
+        internal AndroidUsbControllerPreferences Preferences => _preferences;
+
+        /// <summary>
+        /// Applies the user's controller choices. A change selects again at the next <see cref="OnPreUpdate"/>, also
+        /// from the catalogue revision already seen: a bound controller whose plan the choices change is opened again
+        /// with the new plan, and one they no longer accept is released, so Java runs its close steps and blacks its
+        /// lights out. Either way the next driver waits for every control to be released. Unchanged choices do nothing.
+        /// </summary>
+        /// <param name="preferredProfileId">The only profile to use, or null to use every registered profile.</param>
+        /// <param name="inputMode">The button source of controllers that offer several.</param>
+        internal void Configure(string? preferredProfileId, AndroidUsbInputMode inputMode)
+        {
+            var preferences = new AndroidUsbControllerPreferences(preferredProfileId, inputMode);
+            if (preferences.Equals(_preferences))
+            {
+                return;
+            }
+            _preferences = preferences;
+            _selectedRevision = 0;
+            MajDebug.LogInfo(nameof(AndroidUsbControllerDevice), $"Controller preferences changed to {preferences}");
+        }
 
         /// <summary>
         /// Starts the Java session when needed, then drains the batch once: selects a controller when the catalogue
@@ -385,25 +413,45 @@ namespace MajdataPlay.IO
                     return;
                 }
                 var registry = _registry ??= _registryFactory();
-                var selection = registry.Select(snapshot.Devices, header.Attachment, snapshot.PendingPermission);
+                var preferences = _preferences;
+                var selection = registry.Select(snapshot.Devices, header.Attachment, snapshot.PendingPermission,
+                    preferences);
                 var attachment = selection.Device?.Attachment ?? 0;
-                if (selection.Action == AndroidUsbSelectionAction.Open && selection.Binding is not null)
+                var opens = selection.Action == AndroidUsbSelectionAction.Open && selection.Binding is not null;
+                // A driver planned before the user's latest choices is checked against them.
+                var outdated = header.BindingGeneration != 0 && _driver is not null
+                    && !_boundPreferences.Equals(preferences);
+                if (outdated && (!opens || attachment != header.Attachment))
+                {
+                    ReleaseRejected(revision, header);
+                }
+                else if (opens)
                 {
                     var bound = header.BindingGeneration != 0 && header.Attachment == attachment;
                     // A binding without a driver of this device, which no pending plan of this device will bind, is
                     // opened again, so this device never waits for records Java announced before it existed.
                     var stranded = bound && _driver is null && !AwaitsBinding(header);
-                    if (!bound || stranded)
+                    if (!bound || stranded || (outdated && !AwaitsReplan(attachment, preferences)))
                     {
-                        var plan = selection.Binding.CreateOpenPlan();
-                        if (_transport.SelectUsb(revision, attachment, (int)selection.Action, plan.ToJson()))
+                        var plan = selection.Binding!.CreateOpenPlan();
+                        var planJson = plan.ToJson();
+                        if (outdated && _plan is not null
+                            && string.Equals(planJson, _plan.ToJson(), StringComparison.Ordinal))
+                        {
+                            // The new choices leave the plan, and so the driver, unchanged: nothing reopens.
+                            _boundPreferences = preferences;
+                        }
+                        else if (_transport.SelectUsb(revision, attachment, (int)selection.Action, planJson))
                         {
                             _pendingBinding = selection.Binding;
                             _pendingPlan = plan;
+                            _pendingPreferences = preferences;
                             _pendingAfter = header.BindingGeneration;
                             MajDebug.LogInfo(nameof(AndroidUsbControllerDevice), stranded
                                 ? $"Reopening {selection.Binding.ProfileId} bound as {header.BindingGeneration} without a driver"
-                                : $"Opening {selection.Binding.ProfileId} at {selection.Device!.DevicePath}");
+                                : outdated
+                                    ? $"Reopening {selection.Binding.ProfileId} with the new plan for {preferences}"
+                                    : $"Opening {selection.Binding.ProfileId} at {selection.Device!.DevicePath}");
                         }
                     }
                 }
@@ -421,10 +469,39 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
+        /// Asks Java to release the bound controller because the user's choices no longer accept it, or select another
+        /// device: Java closes every channel with its close steps, which black the lights out, and enumerates again, so
+        /// the next catalogue revision selects under the new choices.
+        /// </summary>
+        /// <param name="revision">The catalogue revision selected from.</param>
+        /// <param name="header">The batch header naming the bound attachment.</param>
+        private void ReleaseRejected(long revision, in AndroidUsbBatchHeader header)
+        {
+            if (_transport.SelectUsb(revision, header.Attachment, (int)AndroidUsbSelectionAction.Unsupported,
+                    StatusJson(AndroidUsbSelectionStatus.UnsupportedDevice)))
+            {
+                MajDebug.LogInfo(nameof(AndroidUsbControllerDevice),
+                    $"Releasing {_driver?.ProfileId} bound as {header.BindingGeneration}: "
+                    + $"{_preferences} no longer selects it");
+            }
+        }
+
+        /// <summary>Returns whether the pending plan already reopens an attachment for the current choices.</summary>
+        /// <param name="attachment">The bound attachment.</param>
+        /// <param name="preferences">The current choices.</param>
+        /// <returns>True when a plan for the attachment and the choices awaits its binding.</returns>
+        private bool AwaitsReplan(long attachment, AndroidUsbControllerPreferences preferences)
+        {
+            return _pendingBinding is not null && _pendingBinding.Device.Attachment == attachment
+                && _pendingPreferences.Equals(preferences);
+        }
+
+        /// <summary>
         /// Follows the binding generation of a batch: the generation Java opened for the pending plan creates a new
         /// driver; any other generation, including none, leaves no driver. Input is released either way, and the
         /// previous output worker is cancelled without waiting for its thread. A generation without a pending plan
-        /// selects again at once, which opens the bound attachment again for this device.
+        /// selects again at once, which opens the bound attachment again for this device, and so does a driver whose
+        /// plan predates the user's latest choices.
         /// </summary>
         /// <param name="header">The batch header.</param>
         private void Bind(in AndroidUsbBatchHeader header)
@@ -453,8 +530,14 @@ namespace MajdataPlay.IO
             }
             _driver = pending.CreateDriver();
             _plan = _pendingPlan;
+            _boundPreferences = _pendingPreferences;
             _pendingBinding = null;
             _pendingPlan = null;
+            if (!_boundPreferences.Equals(_preferences))
+            {
+                // The user changed the choices while this plan was being opened: check it against them at once.
+                _selectedRevision = 0;
+            }
             _sink.Reset();
             // A new binding receives the current lights even when the game did not change them.
             _lightingChanged = _hasLighting;
