@@ -402,8 +402,12 @@ internal static partial class Program
             "HID report sizes and endpoint directions survive the round trip");
         Check(device.Interfaces[1].CdcDataInterface == 3 && device.Interfaces[1].InterfaceProtocol == 1,
             "the CDC union and the interface protocol survive the round trip");
-        Check(AndroidUsbProfileRegistry.Shared.Match(device).Kind == AndroidUsbMatchKind.Unsupported,
-            "a shared 3235:33 pair without the IF0 IO4 / IF1 keyboard composite layout is not onii-mai");
+        var named = AndroidUsbProfileRegistry.Shared.Match(device).Binding as GeneralAndroidUsbBinding;
+        Check(named is not null && named.Io4!.Id == 0 && named.Keyboard is null,
+            "a 3235:33 pair named onii-mai without its keyboard IF1 takes its buttons from the IF0 IO4 board");
+        var unnamed = AndroidUsbDescriptorSnapshot.Parse(javaSnapshot.Replace("onii-mai ", "")).Devices[0];
+        Check(unnamed.Product == "\"cab\"" && AndroidUsbProfileRegistry.Shared.Match(unnamed).Kind == AndroidUsbMatchKind.Unsupported,
+            "an unnamed 3235:33 pair without the IF0 IO4 / IF1 keyboard composite layout is not a General controller");
 
         var oniimai = (GeneralAndroidUsbBinding)AndroidUsbProfileRegistry.Shared.Match(UsbFixtures.Oniimai("/dev/o", true, true)).Binding!;
         var plan = oniimai.CreateOpenPlan().ToJson();

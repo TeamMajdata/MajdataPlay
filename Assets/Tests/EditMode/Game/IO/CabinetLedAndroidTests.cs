@@ -1,6 +1,7 @@
 #if UNITY_ANDROID
 using System;
 using System.Collections.Generic;
+using MajdataPlay;
 using MajdataPlay.IO;
 using MajdataPlay.Timer;
 using NUnit.Framework;
@@ -47,6 +48,9 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>The scripted device receiving the output.</summary>
         private FakeInputDevice _output = null!;
 
+        /// <summary>The LED preview colors before the test.</summary>
+        private Color[] _savedPreview = Array.Empty<Color>();
+
         /// <summary>Saves the static state, installs the clock and the output device, and resets the lights.</summary>
         [SetUp]
         public void SetUp()
@@ -60,6 +64,7 @@ namespace MajdataPlay.Tests.Game.IO
             _savedLastUpdate = PrivateMember.GetStaticField<TimeSpan>(typeof(CabinetLed), "_lastUpdateTime");
             _savedOutputDevice = PrivateMember.GetStaticField<object?>(s_ledDeviceType, "_device");
             _savedTimeProvider = MajTimeline.TimeProvider;
+            _savedPreview = (Color[])Preview().Clone();
 
             _clock = new ManualTimeProvider { Ticks = TimeSpan.FromSeconds(10).Ticks };
             MajTimeline.TimeProvider = _clock;
@@ -82,6 +87,7 @@ namespace MajdataPlay.Tests.Game.IO
             PrivateMember.SetStaticField(typeof(CabinetLed), "_lastUpdateTime", _savedLastUpdate);
             PrivateMember.SetStaticField(s_ledDeviceType, "_device", _savedOutputDevice);
             MajTimeline.TimeProvider = _savedTimeProvider;
+            Array.Copy(_savedPreview, Preview(), _savedPreview.Length);
         }
 
         /// <summary>Checks that a new controller session starts white like an enabled standalone cabinet.</summary>
@@ -140,6 +146,43 @@ namespace MajdataPlay.Tests.Game.IO
 
             Assert.That(_output.LastColors, Is.All.EqualTo(Color.white));
             Assert.That(_output.LastCabinetBrightness, Is.EqualTo(255));
+        }
+
+        /// <summary>
+        /// Codex case: a timed red ring effect still runs when the session ends. Disabling clears the preview to black,
+        /// and the first update of the next session publishes white instead of the leftover red.
+        /// </summary>
+        [Test]
+        public void Disabling_EndsATimedEffectAndClearsThePreview()
+        {
+            CabinetLed.SetAndroidUsbControllerEnabled(true);
+            Pump(TimeSpan.FromMilliseconds(16));
+            Assert.That(_output.LastColors, Is.All.EqualTo(Color.white), "the first session starts white");
+
+            for (var i = 0; i < 8; i++)
+            {
+                PrivateMember.InvokeStatic(typeof(CabinetLed), nameof(CabinetLed.SetButtonLightWithTimeout), Color.red, i,
+                    TimeSpan.FromSeconds(5));
+            }
+            Pump(TimeSpan.FromMilliseconds(16));
+            Assert.That(_output.LastColors, Is.All.EqualTo(Color.red), "the timed red effect runs");
+            Assert.That(Preview(), Is.All.EqualTo(Color.red), "the preview shows the timed red effect");
+
+            CabinetLed.SetAndroidUsbControllerEnabled(false);
+            Assert.That(Preview(), Is.All.EqualTo(Color.black), "disabling clears the preview");
+
+            CabinetLed.SetAndroidUsbControllerEnabled(true);
+            Pump(TimeSpan.FromMilliseconds(16));
+            Assert.That(_output.LastColors, Is.All.EqualTo(Color.white),
+                "the first update of the next session publishes white, not the leftover red");
+            Assert.That(Preview(), Is.All.EqualTo(Color.white), "the preview follows the new session");
+        }
+
+        /// <summary>Returns the ring colors the LED preview shows.</summary>
+        /// <returns>The preview's static color buffer.</returns>
+        private static Color[] Preview()
+        {
+            return PrivateMember.GetStaticField<Color[]>(typeof(DummyLedRenderer), "_ledRingColors");
         }
 
         /// <summary>Advances the clock and runs one LED frame.</summary>

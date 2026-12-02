@@ -41,7 +41,9 @@ namespace MajdataPlay.IO
     /// of their names, so other General controllers with the same layout match too; command line, card reader and NFC
     /// interfaces are never opened. The input mode chooses the buttons: the IO4 report, leaving the keyboard an ordinary
     /// Android keyboard, or the keyboard with the first- or second-player key map, while the IO4 board then only drives
-    /// the ceiling light. A controller without the chosen interface uses the other one.
+    /// the ceiling light. A joystick whose report descriptor keeps the 64-byte ceiling output report drives the ceiling
+    /// light the same way while the keyboard supplies the buttons. A controller without the chosen interface uses the
+    /// other one.
     /// </summary>
     internal sealed class GeneralAndroidUsbProfile : IAndroidUsbControllerProfile
     {
@@ -92,7 +94,10 @@ namespace MajdataPlay.IO
             Led,
             /// <summary>The controller keyboard (HID), delivered by Android as key events.</summary>
             Keyboard,
-            /// <summary>The joystick that replaces the IO4 board while the IO4 mode is off (HID); unused.</summary>
+            /// <summary>
+            /// The joystick that replaces the IO4 board while the IO4 mode is off (HID); never button input, it only
+            /// carries the ceiling light when its report descriptor keeps the ceiling output report.
+            /// </summary>
             Joystick,
         }
 
@@ -290,6 +295,7 @@ namespace MajdataPlay.IO
             AndroidUsbInterfaceDescriptor? io4 = null;
             AndroidUsbInterfaceDescriptor? led = null;
             AndroidUsbInterfaceDescriptor? keyboard = null;
+            AndroidUsbInterfaceDescriptor? joystick = null;
             var named = IsNamed(device.Product);
             foreach (var candidate in device.Interfaces)
             {
@@ -324,15 +330,20 @@ namespace MajdataPlay.IO
                     case Role.Keyboard:
                         keyboard = candidate;
                         break;
+                    case Role.Joystick when candidate.Id == 0:
+                        // Only the joystick at IF0 replaces the IO4 board.
+                        joystick = candidate;
+                        break;
                 }
             }
             if (touch is null)
             {
                 return AndroidUsbProfileMatch.Unsupported;
             }
-            // A bare SEGA IO4 identity is shared by unrelated boards: the pair needs the General composite layout.
+            // A bare SEGA IO4 identity is shared by unrelated boards: the pair needs the General composite layout, or an
+            // onii-mai name and the IO4 board at IF0 when the keyboard interface IF1 is absent.
             var segaPair = device.VendorId == VendorId && device.ProductId == ProductId;
-            if (segaPair ? !IsComposite(device) : !named)
+            if (segaPair ? !IsComposite(device) && !(named && IsCompositeWithoutKeyboard(device)) : !named)
             {
                 return AndroidUsbProfileMatch.Unsupported;
             }
@@ -348,8 +359,36 @@ namespace MajdataPlay.IO
             }
             // The chosen source supplies the buttons; a controller without it uses the other one.
             var routed = keyboard is not null && (inputMode != AndroidUsbInputMode.Io4 || io4 is null) ? keyboard : null;
-            return AndroidUsbProfileMatch.Of(new GeneralAndroidUsbBinding(device, touch, touchData, io4, routed, led,
+            // While the keyboard supplies the buttons, a joystick that replaced the IO4 board still drives the ceiling.
+            var ceiling = io4 ?? (routed is not null && joystick is not null && HasCeilingOutput(joystick) ? joystick : null);
+            return AndroidUsbProfileMatch.Of(new GeneralAndroidUsbBinding(device, touch, touchData, ceiling, routed, led,
                 ledData, routed is null ? Array.Empty<AndroidUsbKeyRoute>() : KeyRoutesOf(inputMode)));
+        }
+
+        /// <summary>
+        /// Returns whether a joystick, such as mai_pico's <c>Mai Pico Joystick</c> while its IO4 mode is off, still
+        /// carries the ceiling light: its report descriptor declares the numbered 64-byte output report
+        /// <see cref="GeneralProtocol.CeilingReportId"/> and it has an interrupt IN endpoint for its HID channel.
+        /// </summary>
+        /// <param name="joystick">The joystick interface.</param>
+        /// <returns>True when the verified ceiling output report is present.</returns>
+        internal static bool HasCeilingOutput(AndroidUsbInterfaceDescriptor joystick)
+        {
+            var reports = joystick.HidReports;
+            if (reports is null || !reports.IsNumbered
+                || joystick.FindEndpoint(AndroidUsbEndpointDescriptor.TypeInterrupt, true) is null)
+            {
+                return false;
+            }
+            foreach (var report in reports.OutputReports)
+            {
+                if (report.ReportId == GeneralProtocol.CeilingReportId
+                    && report.PayloadSize == GeneralProtocol.CeilingReportLength - 1)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>
@@ -368,6 +407,18 @@ namespace MajdataPlay.IO
             }
             var board = RoleOf(first[0]);
             return board == Role.Io4 || board == Role.Joystick;
+        }
+
+        /// <summary>
+        /// Returns whether a device has the General composite layout without its keyboard: IF0 is the SEGA IO4 board,
+        /// which then supplies the buttons, and IF1 is absent. An IF1 of another role is a different layout.
+        /// </summary>
+        /// <param name="device">The device.</param>
+        /// <returns>True when IF0 is present once with the IO4 role and no IF1 exists.</returns>
+        private static bool IsCompositeWithoutKeyboard(AndroidUsbDeviceDescriptor device)
+        {
+            var first = device.FindInterfaces(0);
+            return first.Count == 1 && RoleOf(first[0]) == Role.Io4 && device.FindInterfaces(1).Count == 0;
         }
     }
 
@@ -390,7 +441,10 @@ namespace MajdataPlay.IO
         /// <param name="device">The device.</param>
         /// <param name="touch">The touch CDC control interface.</param>
         /// <param name="touchData">The touch CDC data interface.</param>
-        /// <param name="io4">The IO4 HID interface, or null.</param>
+        /// <param name="io4">
+        /// The IO4 HID interface, or, while <paramref name="keyboard"/> supplies the buttons, the joystick that replaced it
+        /// and keeps the ceiling output report; null without either.
+        /// </param>
         /// <param name="keyboard">
         /// The keyboard interface routed to the buttons, or null when the IO4 report supplies them.
         /// </param>
@@ -417,7 +471,10 @@ namespace MajdataPlay.IO
         internal AndroidUsbInterfaceDescriptor Touch { get; }
         /// <summary>Gets the touch CDC data interface.</summary>
         internal AndroidUsbInterfaceDescriptor TouchData { get; }
-        /// <summary>Gets the IO4 HID interface, or null.</summary>
+        /// <summary>
+        /// Gets the IO4 HID interface, or the joystick that replaced it and only carries the ceiling light while the
+        /// keyboard supplies the buttons; null without either.
+        /// </summary>
         internal AndroidUsbInterfaceDescriptor? Io4 { get; }
         /// <summary>
         /// Gets the keyboard interface routed to the buttons, or null when the IO4 report supplies them and IF1 stays an

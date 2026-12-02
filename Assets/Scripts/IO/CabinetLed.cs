@@ -107,7 +107,9 @@ namespace MajdataPlay.IO
         /// <summary>
         /// Enables the cabinet lighting while an Android USB controller session is active. Enabling starts like an
         /// enabled standalone cabinet, with the ring and the cabinet light white at full brightness until the game sets
-        /// its own lights, because the scenes only set them on their next transition. Disabling turns every light black.
+        /// its own lights, because the scenes only set them on their next transition. Disabling turns every light black
+        /// and clears the ring preview. Either way every effect of the previous session ends, including a timed color
+        /// that is still running, so the next session never resumes it.
         /// </summary>
         /// <param name="enabled">Whether a controller session is active.</param>
         internal static void SetAndroidUsbControllerEnabled(bool enabled)
@@ -118,13 +120,26 @@ namespace MajdataPlay.IO
                 _lastUpdateTime = MajTimeline.UnscaledTime;
             }
             var color = enabled ? Color.white : Color.black;
+            for (var i = 0; i < 9; i++)
+            {
+                _ledCommFuncs[i].Restart(color);
+                _ledLinearFuncs[i].Restart(color);
+                _ledSineFuncs[i].Restart(color);
+            }
             for (var i = 0; i < 8; i++)
             {
-                _ledCommFuncs[i].SetColor(color);
                 _ledRingDevices[i].UpdateFunction = _ledCommFuncs[i];
             }
-            _ledCommFuncs[8].SetColor(color);
             _cabinetLight.UpdateFunction = _ledCommFuncs[8];
+            if (!enabled)
+            {
+                // OnLateUpdate stops while disabled, so the preview would otherwise keep the last session's colors.
+                for (var i = 0; i < _ledColors.Length; i++)
+                {
+                    _ledColors[i] = Color.black;
+                }
+                DummyLedRenderer.SetLedRingColorData(_ledColors);
+            }
         }
 #endif
         #region Cabinet light
@@ -466,6 +481,16 @@ namespace MajdataPlay.IO
             {
                 _defaultColor = newColor;
             }
+            /// <summary>Ends a timed color and shows one color from now on, also before the next update.</summary>
+            /// <param name="color">The color shown.</param>
+            public void Restart(Color color)
+            {
+                _defaultColor = color;
+                _targetColor = color;
+                _currentColor = color;
+                _durationMs = 0f;
+                _elapsedMs = 0f;
+            }
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public void SetColor(Color newColor, long durationMs)
             {
@@ -518,6 +543,16 @@ namespace MajdataPlay.IO
             {
                 LinearTo(from, to, TimeSpan.FromMilliseconds(durationMs));
             }
+            /// <summary>Ends a fade and shows one color from now on, also before the next update.</summary>
+            /// <param name="color">The color shown.</param>
+            public void Restart(Color color)
+            {
+                _from = color;
+                _to = color;
+                _currentColor = color;
+                _durationMs = 0f;
+                _elapsedMs = 0f;
+            }
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public void LinearTo(Color from, Color to, TimeSpan duration)
             {
@@ -562,6 +597,17 @@ namespace MajdataPlay.IO
             public void SetSineFunc(Color color, long T_Ms, float phi = 0.5f)
             {
                 SetSineFunc(color, TimeSpan.FromMilliseconds(T_Ms), phi);
+            }
+            /// <summary>
+            /// Restarts the wave from its start with a new peak color, which is also shown until the next update; the
+            /// period stays until the next <see cref="SetSineFunc(Color, TimeSpan, float)"/>.
+            /// </summary>
+            /// <param name="color">The peak color.</param>
+            public void Restart(Color color)
+            {
+                _defaultColor = color;
+                _currentColor = color;
+                _elapsedMs = 0f;
             }
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public void SetSineFunc(Color color, TimeSpan T, float phi = 0.5f)

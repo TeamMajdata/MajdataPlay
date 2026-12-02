@@ -107,6 +107,11 @@ namespace MajdataPlay.IO
         private AndroidUsbOpenPlan? _pendingPlan;
         /// <summary>The binding generation Java reported when the pending plan was sent; the plan binds only a later one.</summary>
         private long _pendingAfter;
+        /// <summary>
+        /// The catalogue revision the pending plan was sent for. Java applies a selection only while that revision is
+        /// the latest, so a newer revision without a newer binding means Java dropped the plan.
+        /// </summary>
+        private long _pendingRevision;
         /// <summary>The user's controller choices that the next selection applies.</summary>
         private AndroidUsbControllerPreferences _preferences = AndroidUsbControllerPreferences.Default;
         /// <summary>The preferences <see cref="_pendingPlan"/> was created with.</summary>
@@ -401,6 +406,12 @@ namespace MajdataPlay.IO
             try
             {
                 var revision = header.CatalogueRevision;
+                if (!ResolvePendingPlan(header))
+                {
+                    _selectedRevision = revision;
+                    Succeed(_selectionRetry, "Selection");
+                    return;
+                }
                 var json = _transport.UsbDescriptors(revision);
                 if (!AndroidUsbDescriptorSnapshot.TryParse(json, out var snapshot) || snapshot is null)
                 {
@@ -421,7 +432,10 @@ namespace MajdataPlay.IO
                 // A driver planned before the user's latest choices is checked against them.
                 var outdated = header.BindingGeneration != 0 && _driver is not null
                     && !_boundPreferences.Equals(preferences);
-                if (outdated && (!opens || attachment != header.Attachment))
+                // So is a binding this device inherited without a driver, such as one a previous device instance opened
+                // under other choices: Java only releases the attachment it actually bound.
+                var inherited = header.BindingGeneration != 0 && _driver is null && !AwaitsBinding(header);
+                if ((outdated || inherited) && (!opens || attachment != header.Attachment))
                 {
                     ReleaseRejected(revision, header);
                 }
@@ -443,10 +457,12 @@ namespace MajdataPlay.IO
                         }
                         else if (_transport.SelectUsb(revision, attachment, (int)selection.Action, planJson))
                         {
+                            // Only the binding generation Java opens for this plan applies its choices.
                             _pendingBinding = selection.Binding;
                             _pendingPlan = plan;
                             _pendingPreferences = preferences;
                             _pendingAfter = header.BindingGeneration;
+                            _pendingRevision = revision;
                             MajDebug.LogInfo(nameof(AndroidUsbControllerDevice), stranded
                                 ? $"Reopening {selection.Binding.ProfileId} bound as {header.BindingGeneration} without a driver"
                                 : outdated
@@ -469,9 +485,39 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
+        /// Settles the pending plan before a selection: Java applies a selection only while its catalogue revision is
+        /// the latest and the Activity is resumed, and a resume enumerates again. A plan whose binding has not arrived
+        /// therefore either still waits on Java's UI thread, while its revision is the latest, or was dropped, once a
+        /// newer revision exists. A waiting plan blocks another one, which Java would bind under a generation this
+        /// device attributes to the first; a dropped plan is forgotten, so the selection sends it again.
+        /// </summary>
+        /// <param name="header">The batch header.</param>
+        /// <returns>False while the pending plan may still bind; true when the selection may proceed.</returns>
+        private bool ResolvePendingPlan(in AndroidUsbBatchHeader header)
+        {
+            var pending = _pendingBinding;
+            if (pending is null || header.BindingGeneration != _pendingAfter)
+            {
+                return true;
+            }
+            if (header.CatalogueRevision == _pendingRevision)
+            {
+                return false;
+            }
+            MajDebug.LogWarning(nameof(AndroidUsbControllerDevice),
+                $"Java did not apply the {pending.ProfileId} plan of revision {_pendingRevision}; selecting again");
+            _pendingBinding = null;
+            _pendingPlan = null;
+            _pendingAfter = 0;
+            _pendingRevision = 0;
+            return true;
+        }
+
+        /// <summary>
         /// Asks Java to release the bound controller because the user's choices no longer accept it, or select another
         /// device: Java closes every channel with its close steps, which black the lights out, and enumerates again, so
-        /// the next catalogue revision selects under the new choices.
+        /// the next catalogue revision selects under the new choices. The request names the attachment of the batch
+        /// header, which is the one Java bound, also when this device holds no driver for it.
         /// </summary>
         /// <param name="revision">The catalogue revision selected from.</param>
         /// <param name="header">The batch header naming the bound attachment.</param>
@@ -481,10 +527,11 @@ namespace MajdataPlay.IO
                     StatusJson(AndroidUsbSelectionStatus.UnsupportedDevice)))
             {
                 MajDebug.LogInfo(nameof(AndroidUsbControllerDevice),
-                    $"Releasing {_driver?.ProfileId} bound as {header.BindingGeneration}: "
-                    + $"{_preferences} no longer selects it");
+                    $"Releasing {_driver?.ProfileId ?? "the controller"} at attachment {header.Attachment} bound as "
+                    + $"{header.BindingGeneration}: {_preferences} no longer selects it");
             }
         }
+
 
         /// <summary>Returns whether the pending plan already reopens an attachment for the current choices.</summary>
         /// <param name="attachment">The bound attachment.</param>

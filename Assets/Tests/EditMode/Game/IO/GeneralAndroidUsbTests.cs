@@ -105,6 +105,112 @@ namespace MajdataPlay.Tests.Game.IO
                 StringComparison.Ordinal), "the input mode changes the plan");
         }
 
+        /// <summary>
+        /// mai_pico's key modes rename IF0 to <c>Mai Pico Joystick</c> but keep its 64-byte output report 0x10: Key1 and
+        /// Key2 open it as output-only banner HID with the pause and close blackout and the one-second frame lifetime.
+        /// </summary>
+        [Test]
+        public void General_MaiPicoJoystickKeepsTheBanner()
+        {
+            var device = MaiPicoFixtures.KeyModeDeviceWithReports("/dev/mp");
+            foreach (var mode in new[] { AndroidUsbInputMode.Key1, AndroidUsbInputMode.Key2, AndroidUsbInputMode.Io4 })
+            {
+                var binding = Bind(device, mode);
+                Check(binding.Io4?.Id == 0 && binding.Keyboard?.Id == 1,
+                    $"{mode}: the keyboard supplies the buttons and IF0 carries the banner");
+                var banner = binding.CreateOpenPlan().FindChannel(GeneralAndroidUsbBinding.Io4Slot);
+                Check(banner is not null && banner.Kind == AndroidUsbTransferKind.Hid && banner.InterfaceId == 0
+                    && !banner.IsRequiredInput && banner.HidNumbered && banner.HidOutputReportId == 0x10
+                    && banner.HidOutputReportLength == 64 && banner.OutputPolicy == AndroidUsbOutputPolicy.LatestFrame
+                    && banner.FrameLifetimeMs == 1000, $"{mode}: the joystick opens as output-only banner HID");
+                Check(banner!.PauseSteps.Count == 1 && banner.CloseSteps.Count == 1, $"{mode}: pause and close black it out");
+                foreach (var dark in new[] { banner.PauseSteps[0].Payload, banner.CloseSteps[0].Payload })
+                {
+                    Check(dark.Length == 64 && dark[0] == 0x10 && dark[1] == 0x41 && dark[2] == 0xFC && dark[4] == 0
+                        && dark[6] == 0 && dark[8] == 0, $"{mode}: the blackout is the dark banner report");
+                }
+            }
+
+            var unverified = MaiPicoFixtures.Device("/dev/mp", true, false);
+            Check(Bind(unverified, AndroidUsbInputMode.Key1).Io4 is null,
+                "a joystick without its report descriptor is never opened");
+            var interfaces = MaiPicoFixtures.Interfaces(false, true);
+            interfaces[0] = UsbFixtures.Hid(0, "Mai Pico Joystick", new AndroidUsbHidReportLayout(true,
+                new[] { new AndroidUsbHidReport(1, 63) }, new[] { new AndroidUsbHidReport(0x11, 63) }),
+                UsbFixtures.In(3), UsbFixtures.Out(3));
+            Check(Bind(MaiPicoFixtures.Device("/dev/mp", true, interfaces), AndroidUsbInputMode.Key2).Io4 is null,
+                "a joystick without the 0x10 ceiling report is never opened");
+        }
+
+        /// <summary>
+        /// A live mai_pico in a key mode writes the banner through its joystick and blacks it out on close, in Key1 and
+        /// Key2.
+        /// </summary>
+        [Test]
+        public void Live_MaiPicoJoystickBannerIsWritten()
+        {
+            foreach (var mode in new[] { AndroidUsbInputMode.Key1, AndroidUsbInputMode.Key2 })
+            {
+                var java = new FakeJavaUsbTransport();
+                using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+                device.Configure(null, mode);
+                var attachment = java.Attach(MaiPicoFixtures.KeyModeDeviceWithReports("/dev/mp"));
+                device.OnPreUpdate();
+                Check(Last(java).Action == (int)AndroidUsbSelectionAction.Open && Keys(Last(java).Json) > 0,
+                    $"{mode}: the key-mode controller opens with its key routes");
+                var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+                var banner = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+                java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+                device.OnPreUpdate();
+                Check(device.Driver?.ProfileId == "general" && device.IsButtonConnected, $"{mode}: the controller is bound");
+                var colors = new UnityEngine.Color[8];
+                colors[0] = new UnityEngine.Color(1, 0, 0);
+                device.LedDevice.WriteLeds(colors, 0);
+                device.OnPreUpdate();
+                device.OnPreUpdate();
+                var writes = java.Writes(banner);
+                Check(writes.Count > 0 && writes[writes.Count - 1].Length == 64 && writes[writes.Count - 1][0] == 0x10
+                    && writes[writes.Count - 1][1] == 0x41 && writes[writes.Count - 1][2] == 0xFC,
+                    $"{mode}: the banner report is written through the joystick");
+            }
+        }
+
+        /// <summary>
+        /// A named onii-mai controller whose keyboard interface IF1 is missing falls back to the IO4 buttons in Key1 and
+        /// Key2; an unnamed 0CA3:0021 device with the same remaining layout stays unsupported.
+        /// </summary>
+        [Test]
+        public void General_MissingKeyboardFallsBackToIo4()
+        {
+            var interfaces = UsbFixtures.OniimaiInterfaces(true).FindAll(i => i.Id != 1);
+            var named = new AndroidUsbDeviceDescriptor(1, "/dev/o", 0x0CA3, 0x0021, "SEGA", "onii-mai controller", true,
+                false, interfaces);
+            foreach (var mode in new[] { AndroidUsbInputMode.Io4, AndroidUsbInputMode.Key1, AndroidUsbInputMode.Key2 })
+            {
+                var binding = Bind(named, mode);
+                var plan = binding.CreateOpenPlan();
+                Check(binding.Io4!.Id == 0 && binding.Keyboard is null && plan.KeyboardInterface == -1
+                    && plan.FindChannel(GeneralAndroidUsbBinding.Io4Slot)!.IsRequiredInput,
+                    $"{mode}: the named controller without IF1 takes its buttons from the IO4 board");
+            }
+
+            var generic = new List<AndroidUsbInterfaceDescriptor>
+            {
+                UsbFixtures.Hid(0, MaiPicoFixtures.Io4Name, null, UsbFixtures.In(3), UsbFixtures.Out(3)),
+                UsbFixtures.Cdc(3, "Touch", 4),
+                UsbFixtures.Data(4),
+                UsbFixtures.Cdc(5, "LED", 6),
+                UsbFixtures.Data(6),
+            };
+            var unidentified = new AndroidUsbDeviceDescriptor(1, "/dev/g", 0x0CA3, 0x0021, "SEGA", "I/O BOARD", true, false,
+                generic);
+            foreach (var mode in new[] { AndroidUsbInputMode.Io4, AndroidUsbInputMode.Key1, AndroidUsbInputMode.Key2 })
+            {
+                Check(AndroidUsbProfileRegistry.Shared.Match(unidentified, new AndroidUsbControllerPreferences(null, mode)).Kind
+                    == AndroidUsbMatchKind.Unsupported, $"{mode}: an unidentified 0CA3:0021 board stays unsupported");
+            }
+        }
+
         /// <summary>onii-mai in every input mode keeps its IO4-mode plan and gains the keyboard modes.</summary>
         [Test]
         public void General_OniimaiInputModes()
@@ -491,7 +597,10 @@ namespace MajdataPlay.Tests.Game.IO
                 "choosing General releases the Dao controller");
         }
 
-        /// <summary>A choice changed while a controller opens applies to the plan Java binds next.</summary>
+        /// <summary>
+        /// A choice changed while a controller opens waits for the binding of the plan in flight, which Java would
+        /// otherwise bind under a generation attributed to the new plan, and then reopens it with the new plan.
+        /// </summary>
         [Test]
         public void Live_ChoiceChangedWhileOpening()
         {
@@ -502,12 +611,138 @@ namespace MajdataPlay.Tests.Game.IO
             Check(Keys(Last(java).Json) == 0, "IO4 mode opens without key routes");
             device.Configure(null, AndroidUsbInputMode.Key1);
             device.OnPreUpdate();
+            Check(java.Selections.Count == 1, "the new choice waits while Java has not bound the IO4 plan");
+            java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+            device.OnPreUpdate();
+            Check(device.Driver is not null && java.Selections.Count == 1, "the IO4 binding gets the IO4 driver");
+            device.OnPreUpdate();
             Check(java.Selections.Count == 2 && Last(java).Attachment == attachment && Keys(Last(java).Json) == 12,
-                "the new choice replaces the pending plan");
+                "the IO4 binding is then reopened for Key1");
             java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
             device.OnPreUpdate();
             device.OnPreUpdate();
-            Check(device.Driver is not null && java.Selections.Count == 2, "the binding follows the latest plan without reopening");
+            Check(device.Driver is not null && java.Selections.Count == 2, "the Key1 binding settles the choices");
+        }
+
+        /// <summary>
+        /// A Key1 reopen that Java dropped, because the Activity was paused or a newer catalogue revision superseded it,
+        /// is sent again with every fresh revision until its binding arrives; the IO4 binding keeps running meanwhile.
+        /// </summary>
+        [Test]
+        public void Live_DroppedInputModeChangeIsRetried()
+        {
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+            var descriptor = MaiPicoFixtures.Device("/dev/mp", true, true);
+            var (attachment, _, _) = BindGeneral(java, device, descriptor);
+            var io4Binding = java.Binding;
+            device.Configure(null, AndroidUsbInputMode.Key1);
+            device.OnPreUpdate();
+            var selections = java.Selections.Count;
+            Check(Keys(Last(java).Json) == 12, "Key1 reopens the bound attachment");
+            for (var i = 1; i <= 3; i++)
+            {
+                // Java dropped the reopen and enumerated again, as it does after a resume: IO4 stays bound.
+                java.Publish(FakeJavaUsbTransport.WithAttachment(descriptor, attachment));
+                device.OnPreUpdate();
+                Check(java.Selections.Count == selections + i && Last(java).Revision == java.Revision
+                    && Last(java).Action == (int)AndroidUsbSelectionAction.Open && Last(java).Attachment == attachment
+                    && Keys(Last(java).Json) == 12, $"fresh revision {i} sends the dropped Key1 plan again");
+                device.OnPreUpdate();
+                Check(java.Selections.Count == selections + i && device.BindingGeneration == io4Binding,
+                    $"revision {i} sends it once while the IO4 binding keeps running");
+            }
+
+            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+            var banner = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+            java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
+            java.Hid(1, banner, MaiPicoFixtures.Io4Report(0));
+            device.OnPreUpdate();
+            device.OnPreUpdate();
+            Check(device.BindingGeneration == java.Binding && java.Selections.Count == selections + 3,
+                "the Key1 binding settles the choices");
+            java.Hid(1, banner, MaiPicoFixtures.Io4Report(1));
+            device.OnPreUpdate();
+            Check(!device.Input.ButtonStates[0], "IO4 no longer presses A1 once Key1 is bound");
+            java.Key(0, true);
+            device.OnPreUpdate();
+            Check(device.Input.ButtonStates[0], "the Key1 keyboard presses A1");
+        }
+
+        /// <summary>
+        /// Rapid IO4, Key1 and Key2 changes: the binding Java opens for Key1 is never recorded as Key2, and Key2 then
+        /// reopens it.
+        /// </summary>
+        [Test]
+        public void Live_RapidInputModeChangesFollowTheirBindings()
+        {
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+            var (attachment, _, _) = BindGeneral(java, device, MaiPicoFixtures.Device("/dev/mp", true, true));
+            device.Configure(null, AndroidUsbInputMode.Key1);
+            device.OnPreUpdate();
+            var selections = java.Selections.Count;
+            Check(Keys(Last(java).Json) == 12, "Key1 reopens the bound attachment");
+            device.Configure(null, AndroidUsbInputMode.Key2);
+            device.OnPreUpdate();
+            device.OnPreUpdate();
+            Check(java.Selections.Count == selections, "Key2 waits while Java has not bound the Key1 plan");
+
+            java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+            device.OnPreUpdate();
+            Check(device.Driver is not null && device.BindingGeneration == java.Binding,
+                "the binding Java opened for Key1 gets a driver");
+            device.OnPreUpdate();
+            Check(java.Selections.Count == selections + 1 && Last(java).Action == (int)AndroidUsbSelectionAction.Open
+                && Last(java).Attachment == attachment && Keys(Last(java).Json) == 11
+                && Last(java).Json.Contains("\"keyCode\":152"),
+                "the Key1 binding is not recorded as Key2: Key2 reopens it with the keypad map");
+            java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+            device.OnPreUpdate();
+            device.OnPreUpdate();
+            Check(java.Selections.Count == selections + 1 && device.BindingGeneration == java.Binding,
+                "the Key2 binding settles the choices");
+        }
+
+        /// <summary>
+        /// A new device instance with Dao chosen inherits a General binding at attachment 1 without a driver: it releases
+        /// exactly that attachment, opens nothing else until Java released it, and then binds the Dao controller.
+        /// </summary>
+        [Test]
+        public void Live_InheritedExcludedBindingIsReleased()
+        {
+            var java = new FakeJavaUsbTransport();
+            var general = FakeJavaUsbTransport.WithAttachment(MaiPicoFixtures.Device("/dev/mp", true, true), 1);
+            java.Publish(general);
+            // An earlier device instance bound the General controller; this one starts without its driver.
+            java.Bind(1, GeneralAndroidUsbBinding.TouchSlot);
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+            device.Configure("dao", AndroidUsbInputMode.Io4);
+            device.OnPreUpdate();
+            var release = Last(java);
+            Check(device.Driver is null && release.Action == (int)AndroidUsbSelectionAction.Unsupported
+                && release.Attachment == 1 && release.Json.Contains("\"status\":3"),
+                "the release targets the inherited attachment 1, not attachment 0");
+
+            var dao = UsbFixtures.Maimoller("/dev/m", true, 2, UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(true),
+                UsbFixtures.In(3), UsbFixtures.Out(3)));
+            java.Publish(general, dao);
+            device.OnPreUpdate();
+            device.OnPreUpdate();
+            foreach (var selection in java.Selections)
+            {
+                Check(selection.Attachment == 1 && selection.Action == (int)AndroidUsbSelectionAction.Unsupported,
+                    "nothing else opens while the General binding is held");
+            }
+
+            java.Unbind();
+            java.Publish(general, dao);
+            device.OnPreUpdate();
+            Check(Last(java).Action == (int)AndroidUsbSelectionAction.Open && Last(java).Attachment == 2
+                && Last(java).Json.Contains("\"profile\":\"dao\""), "the released device lets the Dao controller open");
+            java.Bind(2, DaoAndroidUsbBinding.HidSlot);
+            device.OnPreUpdate();
+            Check(device.Driver?.ProfileId == "dao", "the Dao controller binds cleanly");
         }
 
         /// <summary>A choice changed after Java bound the previous plan reopens the binding with the new plan at once.</summary>
@@ -667,6 +902,30 @@ namespace MajdataPlay.Tests.Game.IO
         internal static AndroidUsbDeviceDescriptor Device(string path, bool permitted, bool io4)
         {
             return Device(path, permitted, Interfaces(io4, true));
+        }
+
+        /// <summary>
+        /// Returns the IF0 report layout of <c>usb_descriptors.h</c>: the numbered IO4 input report 1 and the 64-byte
+        /// output report 0x10 that carries the banner light in every firmware mode.
+        /// </summary>
+        /// <returns>The report layout.</returns>
+        internal static AndroidUsbHidReportLayout Io4Reports()
+        {
+            return new AndroidUsbHidReportLayout(true, new[] { new AndroidUsbHidReport(1, 63) },
+                new[] { new AndroidUsbHidReport(0x10, 63) });
+        }
+
+        /// <summary>
+        /// Returns the permitted mai_pico in a key mode, as Java reads it with the permission: IF0 is named
+        /// <c>Mai Pico Joystick</c> and keeps its report layout.
+        /// </summary>
+        /// <param name="path">The device path.</param>
+        /// <returns>The device.</returns>
+        internal static AndroidUsbDeviceDescriptor KeyModeDeviceWithReports(string path)
+        {
+            var interfaces = Interfaces(false, true);
+            interfaces[0] = UsbFixtures.Hid(0, "Mai Pico Joystick", Io4Reports(), UsbFixtures.In(3), UsbFixtures.Out(3));
+            return Device(path, true, interfaces);
         }
 
         /// <summary>Returns a mai_pico device with the given interfaces.</summary>
