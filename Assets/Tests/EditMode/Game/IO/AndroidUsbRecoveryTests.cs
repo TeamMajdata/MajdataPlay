@@ -23,7 +23,8 @@ namespace MajdataPlay.Tests.Game.IO
     /// carry their exact ACKs and settlements name their latest command, a lit ceiling report carries its game renewal
     /// time and only the written color is renewed, a sustained or unrenewed dark ring batch commits under slow ACKs, a
     /// disabled cabinet level never breaks a ring renewal, a fresh lit frame replaces an automatic ring blackout at the
-    /// next command boundary, a strictly older report of a snapshot source is ignored, an output worker whose address
+    /// next command boundary, a strictly older report of a snapshot source is ignored, also after its newer report
+    /// expired, an output worker whose address
     /// was retired by two handle changes is replaced, the output worker stops without blocking, the dashboard deadlines
     /// are exact and follow every capture, and center clicks saturate at 255.
     /// </summary>
@@ -828,6 +829,23 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
+        /// Codex round 6 case: on an armed IO4 handle, a button held at 2000 ms expires at 2501 ms, then an IO4 neutral
+        /// report captured at 1999 ms arrives, and the still-held button reports at 2510 ms. The expiry releases the
+        /// button but keeps the ordering time of the press, so the older neutral report never opens the gate the expiry
+        /// closed and the report at 2510 ms clicks nothing. A neutral report captured in the same millisecond as the
+        /// press still applies.
+        /// </summary>
+        [Test]
+        public void OniimaiNeutralGate_OlderNeutralAfterExpiryIsIgnored()
+        {
+            Assert.That(ExpiredOutOfOrderClicks(1999, out var pressClicks), Is.EqualTo(0),
+                "an IO4 neutral report captured 1 ms before the expired press never opens the gate");
+            Assert.That(pressClicks, Is.EqualTo(1), "the armed press at 2000 ms clicked once");
+            Assert.That(ExpiredOutOfOrderClicks(2000, out _), Is.EqualTo(1),
+                "a neutral report captured in the same millisecond as the expired press opens the gate in order");
+        }
+
+        /// <summary>
         /// Only snapshot sources ignore a strictly older report: a source the caller accumulates from events in record
         /// order, such as owned keys, applies its latest report whatever its capture time, so no key stays held.
         /// </summary>
@@ -940,6 +958,39 @@ namespace MajdataPlay.Tests.Game.IO
             rig.Apply(DriverRig.Open(), w => w
                 .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 6, 2010, OniimaiFixtures.Io4Report(1, false)),
                 DriverRig.Binding, 2010);
+            return rig.Input.ButtonClicks[0];
+        }
+
+        /// <summary>
+        /// Arms input with touch and IO4 neutral at 1990 ms, holds IO4 button 0 at 2000 ms, lets IO4 expire at the
+        /// 2501 ms cutoff, then delivers an IO4 neutral report captured at a given time and an IO4 press at 2510 ms.
+        /// </summary>
+        /// <param name="neutralAt">The capture time of the IO4 neutral report delivered after the expiry.</param>
+        /// <param name="pressClicks">Receives the number of clicks of the press at 2000 ms.</param>
+        /// <returns>The number of clicks of the IO4 press at 2510 ms.</returns>
+        private static int ExpiredOutOfOrderClicks(long neutralAt, out int pressClicks)
+        {
+            var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+            rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
+                DriverRig.Binding, 0);
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, 1990, OniimaiFixtures.TouchFrame(0))
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 1990, OniimaiFixtures.Io4Report(0, false)),
+                DriverRig.Binding, 1990);
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 2000, OniimaiFixtures.Io4Report(1, false)),
+                DriverRig.Binding, 2000);
+            pressClicks = rig.Input.ButtonClicks[0];
+            // No IO4 report for more than StaleMs: the held button expires and the source waits for a neutral report.
+            rig.Apply(DriverRig.Open(), DriverRig.Binding, 2001 + AndroidUsbInputSources.StaleMs);
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 6, neutralAt, OniimaiFixtures.Io4Report(0, false)),
+                DriverRig.Binding, 2505);
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 7, 2510, OniimaiFixtures.Io4Report(1, false)),
+                DriverRig.Binding, 2510);
             return rig.Input.ButtonClicks[0];
         }
 

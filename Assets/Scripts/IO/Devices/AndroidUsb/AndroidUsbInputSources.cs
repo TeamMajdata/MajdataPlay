@@ -20,11 +20,12 @@ namespace MajdataPlay.IO
     /// button board report already applied, is judged by how old it is now. Each source keeps the capture time of its
     /// latest report and of its latest neutral report, neither of which moves back for an older report. A source whose
     /// every report is a complete snapshot, such as a touch stream or a button board, ignores a report captured strictly
-    /// before the latest report it applied since its latest reset, release or expiry: the outdated report changes
-    /// neither its held, neutral nor gate state and counts no click, while reports captured in the same millisecond
-    /// apply in order. A gap in a source's records makes its held state unknown: the first observation after it seeds
-    /// the held state without counting any edge, also when it arrives batches later, and until then the source is
-    /// released at every batch end.
+    /// before the latest report it applied since its latest reset or release: the outdated report changes neither its
+    /// held, neutral nor gate state and counts no click, while reports captured in the same millisecond apply in order.
+    /// An expiry releases the source but keeps that ordering time, so a neutral report captured before a held report
+    /// that expired never opens the gate the expiry closed. A gap in a source's records makes its held state unknown:
+    /// the first observation after it seeds the held state without counting any edge, also when it arrives batches
+    /// later, and until then the source is released at every batch end.
     /// An authoritative state that replaces lost events, such as the held keys after a key overflow, is applied with
     /// <see cref="Seed"/>, which likewise counts no edge.
     /// </summary>
@@ -39,8 +40,16 @@ namespace MajdataPlay.IO
         private readonly long[] _touch;
         /// <summary>The held buttons of each source, by managed slot.</summary>
         private readonly int[] _buttons;
-        /// <summary>The latest capture time among each source's reports, or -1; an older report never moves it back.</summary>
+        /// <summary>
+        /// The latest capture time among each source's reports, or -1 once it expired; an older report never moves it
+        /// back. It times the source's staleness.
+        /// </summary>
         private readonly long[] _reportedAt;
+        /// <summary>
+        /// The latest capture time among the reports each source applied since its latest reset or release, or -1; an
+        /// expiry keeps it, so a snapshot captured before it stays outdated after the source went stale.
+        /// </summary>
+        private readonly long[] _appliedAt;
         /// <summary>
         /// The capture time of the neutral report that made each source's state neutral, valid while
         /// <see cref="_neutral"/>; a neutral report with an older capture time never moves it back.
@@ -86,6 +95,7 @@ namespace MajdataPlay.IO
             _touch = new long[count];
             _buttons = new int[count];
             _reportedAt = new long[count];
+            _appliedAt = new long[count];
             _neutralAt = new long[count];
             _gated = new bool[count];
             _neutral = new bool[count];
@@ -94,6 +104,7 @@ namespace MajdataPlay.IO
             _required = new bool[count];
             _snapshots = new bool[count];
             Array.Fill(_reportedAt, -1L);
+            Array.Fill(_appliedAt, -1L);
             _awaitNeutral = awaitNeutral;
         }
 
@@ -124,6 +135,7 @@ namespace MajdataPlay.IO
             Array.Clear(_touch, 0, _touch.Length);
             Array.Clear(_buttons, 0, _buttons.Length);
             Array.Fill(_reportedAt, -1L);
+            Array.Fill(_appliedAt, -1L);
             Array.Clear(_gated, 0, _gated.Length);
             Array.Clear(_neutral, 0, _neutral.Length);
             Array.Clear(_resync, 0, _resync.Length);
@@ -174,10 +186,11 @@ namespace MajdataPlay.IO
         /// <param name="seed">Whether the state seeds the held state without counting clicks.</param>
         private void Apply(AndroidControllerInputState input, int source, long touch, int buttons, long captureMs, bool seed)
         {
-            if (_snapshots[source] && _reportedAt[source] >= 0 && captureMs < _reportedAt[source])
+            if (_snapshots[source] && _appliedAt[source] >= 0 && captureMs < _appliedAt[source])
             {
-                // A snapshot captured before the latest one already applied is outdated: it must neither overwrite the
-                // newer held state, release or arm anything, nor create an edge when the newer state returns.
+                // A snapshot captured before the latest one already applied is outdated, also after that one expired:
+                // it must neither overwrite the newer held state, release, open the gate or arm anything, nor create an
+                // edge when the newer state returns.
                 return;
             }
             touch &= TouchMask;
@@ -200,6 +213,7 @@ namespace MajdataPlay.IO
             _touch[source] = touch;
             _buttons[source] = buttons;
             _reportedAt[source] = Math.Max(_reportedAt[source], captureMs);
+            _appliedAt[source] = Math.Max(_appliedAt[source], captureMs);
             if (neutral)
             {
                 // A neutral report keeps the capture time of a newer neutral report it arrived after.
@@ -225,6 +239,7 @@ namespace MajdataPlay.IO
             _touch[source] = 0;
             _buttons[source] = 0;
             _reportedAt[source] = -1;
+            _appliedAt[source] = -1;
             _gated[source] = false;
             _resync[source] = false;
             // A new handle of the source must report neutral itself before it can arm input.
@@ -272,6 +287,7 @@ namespace MajdataPlay.IO
                     _gated[i] |= held;
                     _touch[i] = 0;
                     _buttons[i] = 0;
+                    // The expiry keeps the ordering time in _appliedAt: an older snapshot stays outdated.
                     _reportedAt[i] = -1;
                     changed |= held;
                 }
