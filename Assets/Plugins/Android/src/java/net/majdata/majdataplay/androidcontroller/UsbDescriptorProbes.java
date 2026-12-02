@@ -11,9 +11,23 @@ import java.util.Set;
  * backoff, so a transient failure never excludes a controller for the lifetime of its attachment. After
  * {@link #MAX_ATTEMPTS} incomplete probes the last one is kept. Every incomplete probe keeps its own retry deadline,
  * and {@link #nextRetryDelay(long)} returns the earliest one across all of them, so staggered incomplete probes of
- * several attachments each retry on schedule. Called on the I/O thread only. No Android dependency.
+ * several attachments each retry on schedule. A probe opens the device, so {@link #probe} runs it only as the owner of
+ * the device in the process-wide {@link UsbDeviceOwnership}: while a binding of any host owns the device, such as the
+ * binding of a replaced Activity still running its terminal steps, the device is never opened for a probe, no attempt
+ * is counted, and the probe runs once that binding released the device. Called on the I/O thread only. No Android
+ * dependency.
  */
 final class UsbDescriptorProbes {
+    /** Reads the full descriptor of a device; opens the device. */
+    interface Describer {
+        /**
+         * Reads the descriptor.
+         *
+         * @return The descriptor, marked incomplete when not everything could be read.
+         */
+        UsbDeviceDescriptor describe();
+    }
+
     /** The delay before the first repeated probe, in milliseconds. */
     static final long FIRST_RETRY_MS = 250;
     /** The longest delay between probes, in milliseconds. */
@@ -49,6 +63,42 @@ final class UsbDescriptorProbes {
             return null;
         }
         return probe.descriptor;
+    }
+
+    /**
+     * Returns the descriptor to publish for a permitted attachment, probing the device when a probe is due and the
+     * device is free. The probe holds the device's ownership while it reads, so no binding opens the device meanwhile.
+     * While another owner holds the device the probe is deferred: the device is never opened, no attempt is counted,
+     * and {@code resume} runs once the owner released it.
+     *
+     * @param ownership The process-wide device ownership.
+     * @param device The device path.
+     * @param prober The owner that claims the device for probes, one per host.
+     * @param attachment The attachment token.
+     * @param nowMs The current monotonic time in milliseconds.
+     * @param describer Reads the descriptor; opens the device.
+     * @param resume Runs once, outside the ownership lock, when a deferred probe may run; it should enumerate again.
+     * @return The kept, probed or latest descriptor; null when the probe was deferred before any probe of the
+     *         attachment completed, so nothing can be published yet.
+     */
+    UsbDeviceDescriptor probe(UsbDeviceOwnership ownership, String device, Object prober, long attachment, long nowMs,
+                              Describer describer, Runnable resume) {
+        UsbDeviceDescriptor kept = cached(attachment, nowMs);
+        if (kept != null) {
+            return kept;
+        }
+        if (!ownership.claim(device, prober, resume)) {
+            Probe probe = probes.get(attachment);
+            return probe == null ? null : probe.descriptor;
+        }
+        try {
+            UsbDeviceDescriptor full = describer.describe();
+            record(attachment, full, nowMs);
+            return full;
+        }
+        finally {
+            ownership.release(device, prober);
+        }
     }
 
     /**

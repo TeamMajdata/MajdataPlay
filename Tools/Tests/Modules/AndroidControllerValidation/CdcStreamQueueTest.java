@@ -1,7 +1,6 @@
 package net.majdata.majdataplay.androidcontroller;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -152,18 +151,25 @@ public final class CdcStreamQueueTest {
         replies.begin();
         io.data(10, 8, ack, 0, ack.length);
         check(!replies.await(ack, 30), "a retired handle's reply confirms nothing");
-        replies.written();
+        replies.written(1, ack);
         io.data(10, 9, ack, 0, ack.length);
         io.data(11, 9, new byte[]{0x55}, 0, 1);
         long fenceStarted = System.nanoTime();
-        check(!replies.fence(Collections.singletonList(ack), 60), "a stray byte and retired replies leave it ambiguous");
+        check(!replies.fence(60), "a stray byte and retired replies leave it ambiguous");
         check(System.nanoTime() - fenceStarted >= 50_000_000L, "the fence waited for its window");
-        replies.written();
+        replies.written(2, ack);
         io.data(11, 10, ack, 0, ack.length);
-        check(replies.fence(Collections.singletonList(ack), 1000), "the command's own reply completes the fence");
-        replies.written();
-        check(io.settled(11) && replies.fence(Collections.singletonList(ack), 1000),
-                "a command the managed worker settled needs no fence");
+        check(replies.fence(1000), "the command's own reply completes the fence");
+        byte[] other = {(byte) 0xE0, 0x11, 0x01, 0x3C};
+        replies.written(3, ack);
+        io.data(11, 10, other, 0, other.length);
+        check(!replies.fence(60), "a valid reply of another command never completes the fence");
+        replies.written(4, null);
+        io.data(11, 10, ack, 0, ack.length);
+        check(!replies.fence(60), "a command without a known reply is completed only by its settlement");
+        replies.written(5, ack);
+        check(!io.settled(11, 4) && io.settled(11, 5) && replies.fence(1000),
+                "a command the managed worker settled by its operation needs no fence");
 
         // Closing wakes the waiter and ends the channel once drained.
         io.take(9, 0, 5);

@@ -10,9 +10,10 @@ import java.util.Map;
  * The process-wide ownership of attached USB devices across controller hosts, such as the host of a replaced Activity
  * or of a session switched off and on again. A binding claims its device before it opens any handle and owns it until
  * every handle of the binding was released, including the terminal steps of its teardown, however long they take. A
- * claim of another binding meanwhile never blocks a thread: it is parked, and its resume action runs once the owner
- * released the device. A parked claim ends without running when its own binding is released first. Thread-safe; resume
- * actions run outside the lock on the releasing thread. No Android dependency.
+ * descriptor probe, which opens the device as well, claims it for the duration of its read. A claim of another binding
+ * or probe meanwhile never blocks a thread: it is parked, and its resume action runs once the owner released the
+ * device. A parked claim ends without running when its own binding is released first. Thread-safe; resume actions run
+ * outside the lock on the releasing thread. No Android dependency.
  */
 final class UsbDeviceOwnership {
     /** The ownership shared by every host of the process. */
@@ -75,6 +76,19 @@ final class UsbDeviceOwnership {
         for (Runnable action : resumed) {
             action.run();
         }
+    }
+
+    /**
+     * Ends every parked claim of an owner, such as the descriptor probes of a destroyed host. Devices the owner holds
+     * stay held.
+     *
+     * @param owner The owner.
+     */
+    synchronized void abandon(Object owner) {
+        parked.values().removeIf(waiting -> {
+            waiting.remove(owner);
+            return waiting.isEmpty();
+        });
     }
 
     /**

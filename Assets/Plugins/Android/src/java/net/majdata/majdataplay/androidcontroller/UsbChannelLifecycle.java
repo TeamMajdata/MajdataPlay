@@ -201,6 +201,11 @@ abstract class UsbChannelLifecycle {
      * newest incarnation, or the one before it while the channel is closed, may ask: a request of a retired handle
      * never closes a newer transport, a paused channel never reopens before its resume, and a retired channel never
      * reopens. A transport opened while the binding's teardown began is closed again at once.
+     * <p>
+     * The managed worker's thread calls this synchronously, so its exit after a stop can wait here: first for this
+     * channel's lock, which a running terminal action holds until its steps ended, for example a pause blackout that
+     * waits for every one of its acknowledgements, then for the transport's open, up to the USB control-transfer timeout
+     * of 1,000 ms per CDC setup transfer. Unity's main thread never waits for it.
      *
      * @param requested The handle the request names.
      * @return True when a new handle opened and stays open; its opened record precedes anything else of the handle.

@@ -2,8 +2,8 @@ package net.majdata.majdataplay.androidcontroller;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Arrays;
+
 import java.util.List;
 
 /**
@@ -23,7 +23,11 @@ import java.util.List;
  * {@link #resume()} shows that frame, never an older one. A latest-frame channel with a frame lifetime darkens its
  * lamps with the first pause step once the game stopped renewing the frame, without Unity running. The lifetime also
  * bounds a lit frame that waits for its retry after a failed write: the worker wakes at the frame's expiry even during
- * the backoff and darkens instead of ever writing the expired frame. No Android dependency.
+ * the backoff and darkens instead of ever writing the expired frame. A frame submitted with its game renewal time
+ * expires by that time, not by its submission, and every lit frame is checked against its expiry again right before it
+ * is written, also after a blocking re-arm, so an expired frame is darkened instead of written. An acknowledged command
+ * may carry its exact expected reply; the fence before terminal steps completes only with that reply or with the
+ * managed worker's settlement of that very command. No Android dependency.
  */
 final class UsbOutputWorker {
     /** The output policy of independent frames. */
@@ -57,21 +61,25 @@ final class UsbOutputWorker {
         /** Starts collecting replies for a step; earlier bytes are forgotten. */
         void begin();
 
-        /** Records that a managed command was written; its replies are collected until the next fence. */
-        void written();
+        /**
+         * Records that a managed command was written; its replies are collected until the next fence.
+         *
+         * @param operation The command's operation, with which the managed worker settles it.
+         * @param expected The command's exact expected reply, or null when only its settlement completes it.
+         */
+        void written(long operation, byte[] expected);
 
         /**
          * Waits until the reply of the last managed command is complete, so none of it can confirm a terminal step,
-         * and forgets it.
+         * and forgets it. The reply is complete once the command's own expected reply arrived or the managed worker
+         * settled that command, never because of other bytes, such as a valid reply of another command.
          *
-         * @param replies The replies of the terminal steps; the command's reply is complete once it holds one of them
-         *                or the managed worker declared it received, never because of other bytes.
          * @param windowMs The longest time a reply may take after its command was written, in milliseconds.
          * @return True when no command was outstanding or its reply completed; false when no complete reply arrived
          *         within the window, so a late one could still be mistaken for a step's.
          * @throws InterruptedException The wait was interrupted.
          */
-        boolean fence(List<byte[]> replies, long windowMs) throws InterruptedException;
+        boolean fence(long windowMs) throws InterruptedException;
 
         /**
          * Waits until the collected replies contain an expected byte sequence.
@@ -110,16 +118,20 @@ final class UsbOutputWorker {
         final long operation;
         /** The payload. */
         final byte[] payload;
+        /** The exact expected reply, or null when only the managed worker's settlement completes it. */
+        final byte[] expected;
 
         /**
          * Creates a command.
          *
          * @param operation The operation.
          * @param payload The payload.
+         * @param expected The exact expected reply, or null.
          */
-        Command(long operation, byte[] payload) {
+        Command(long operation, byte[] payload, byte[] expected) {
             this.operation = operation;
             this.payload = payload;
+            this.expected = expected;
         }
     }
 
@@ -236,24 +248,31 @@ final class UsbOutputWorker {
     }
 
     /**
-     * Accepts one payload: the newest frame of a latest-frame channel, or the next command of an acknowledged one.
-     * Never blocks.
+     * Accepts one payload: the newest frame of a latest-frame channel, which expires one lifetime after now, or the
+     * next command of an acknowledged one, which only its settlement completes. Never blocks.
      *
      * @param operation The operation Unity supplied; reported with the write result.
      * @param payload The payload.
      * @return False while a terminal action runs, after a pause or stop, or when too many commands wait.
      */
-    synchronized boolean submit(long operation, byte[] payload) {
-        if (stopped || suspended || terminalRequested || payload == null || payload.length == 0) {
+    boolean submit(long operation, byte[] payload) {
+        return policy == ACKNOWLEDGED ? submitCommand(operation, payload, null) : submitFrame(operation, payload, 0);
+    }
+
+    /**
+     * Accepts the newest frame of a latest-frame channel. With a frame lifetime the frame expires one lifetime after
+     * the game renewed it, so a frame that was already old when it was submitted stays lit only for the rest of its
+     * lifetime, and one older than its lifetime is never written lit. Never blocks.
+     *
+     * @param operation The operation Unity supplied; reported with the write result.
+     * @param payload The frame.
+     * @param ageMs How long ago the game renewed the frame, in milliseconds; zero for a frame renewed now.
+     * @return False for an acknowledged channel, while a terminal action runs, or after a pause or stop.
+     */
+    synchronized boolean submitFrame(long operation, byte[] payload, long ageMs) {
+        if (policy != LATEST_FRAME || stopped || suspended || terminalRequested || payload == null
+                || payload.length == 0) {
             return false;
-        }
-        if (policy == ACKNOWLEDGED) {
-            if (commands.size() >= MAX_COMMANDS) {
-                return false;
-            }
-            commands.addLast(new Command(operation, payload));
-            notifyAll();
-            return true;
         }
         if (pending != null) {
             listener.completed(pendingOperation, UsbBatch.STATUS_SUPERSEDED, null);
@@ -263,8 +282,29 @@ final class UsbOutputWorker {
         desired = payload;
         expired = false;
         if (frameLifetimeMs > 0) {
-            expiresAt = now() + frameLifetimeMs;
+            expiresAt = now() - Math.max(0, ageMs) + frameLifetimeMs;
         }
+        notifyAll();
+        return true;
+    }
+
+    /**
+     * Accepts the next command of an acknowledged channel. Never blocks.
+     *
+     * @param operation The operation Unity supplied; reported with the write result, and named by the managed
+     *                  worker's settlement.
+     * @param payload The command.
+     * @param expected The command's exact expected reply, which alone completes the command before terminal steps,
+     *                 or null when only the managed worker's settlement completes it.
+     * @return False for a latest-frame channel, while a terminal action runs, after a pause or stop, or when too many
+     *         commands wait.
+     */
+    synchronized boolean submitCommand(long operation, byte[] payload, byte[] expected) {
+        if (policy != ACKNOWLEDGED || stopped || suspended || terminalRequested || payload == null
+                || payload.length == 0 || commands.size() >= MAX_COMMANDS) {
+            return false;
+        }
+        commands.addLast(new Command(operation, payload, expected));
         notifyAll();
         return true;
     }
@@ -402,6 +442,7 @@ final class UsbOutputWorker {
         while (true) {
             byte[] payload = null;
             long operation = 0;
+            byte[] expected = null;
             List<UsbOpenPlan.Step> steps = null;
             boolean closes = false;
             synchronized (this) {
@@ -447,6 +488,7 @@ final class UsbOutputWorker {
                     Command command = commands.pollFirst();
                     payload = command.payload;
                     operation = command.operation;
+                    expected = command.expected;
                 }
                 else {
                     payload = pending;
@@ -466,7 +508,7 @@ final class UsbOutputWorker {
                 continue;
             }
             if (payload != null) {
-                write(payload, operation);
+                write(payload, operation, expected);
             }
         }
     }
@@ -527,12 +569,14 @@ final class UsbOutputWorker {
 
     /**
      * Writes one payload and reports the result; a failed latest payload is retried on the backoff unless a newer
-     * one replaced it.
+     * one replaced it. A lit latest frame whose lifetime ended meanwhile, such as during a blocking re-arm, is never
+     * written: the lamps are darkened with the first pause step instead.
      *
      * @param payload The payload.
      * @param operation The operation.
+     * @param expected The exact expected reply of an acknowledged command, or null.
      */
-    private void write(byte[] payload, long operation) {
+    private void write(byte[] payload, long operation, byte[] expected) {
         boolean needsRearm;
         synchronized (this) {
             needsRearm = failed;
@@ -544,9 +588,22 @@ final class UsbOutputWorker {
             }
             return;
         }
+        synchronized (this) {
+            if (expiredBeforeWrite(payload)) {
+                // Checked after the re-arm, right before the write: the game's deadline passed, so the stale lit frame
+                // is dropped, and lamps that may show an older lit frame are darkened instead.
+                expired = true;
+                listener.completed(operation, UsbBatch.STATUS_SUPERSEDED, null);
+                if (!lit) {
+                    return;
+                }
+                payload = pauseSteps.get(0).payload;
+                operation = 0;
+            }
+        }
         if (policy == ACKNOWLEDGED && replies != null) {
             // Marked before the write, so even a reply that arrives while the write returns is fenced.
-            replies.written();
+            replies.written(operation, expected);
         }
         try {
             byte[] returned = writer.write(payload);
@@ -576,6 +633,17 @@ final class UsbOutputWorker {
                 scheduleRetry(payload, operation);
             }
         }
+    }
+
+    /**
+     * Returns whether a latest payload about to be written is a lit frame whose lifetime ended. Caller holds the lock.
+     *
+     * @param payload The payload.
+     * @return True for a lit frame of a channel with a frame lifetime at or after its expiry.
+     */
+    private boolean expiredBeforeWrite(byte[] payload) {
+        return policy == LATEST_FRAME && frameLifetimeMs > 0 && expiresAt != 0 && now() >= expiresAt
+                && !isTerminalPayload(payload);
     }
 
     /**
@@ -614,12 +682,6 @@ final class UsbOutputWorker {
         boolean owned = true;
         boolean fenced = false;
         String detail = needed ? "terminal steps confirmed" : "no lit output to darken";
-        List<byte[]> confirmations = new ArrayList<>();
-        for (UsbOpenPlan.Step step : steps) {
-            if (step.reply != null) {
-                confirmations.add(step.reply);
-            }
-        }
         if (needed) {
             if (needsRearm) {
                 writer.rearm();
@@ -632,7 +694,7 @@ final class UsbOutputWorker {
                             // Takes reply ownership from the managed commands: a late reply of the command in
                             // flight is consumed here, never by a terminal step.
                             fenced = true;
-                            owned = replies.fence(confirmations, step.deadlineMs);
+                            owned = replies.fence(step.deadlineMs);
                         }
                         replies.begin();
                     }

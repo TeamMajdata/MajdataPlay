@@ -17,7 +17,8 @@ $sources = @(
     'ControllerStatus', 'KeyboardState', 'UsbRecovery', 'HidReportQueue', 'HidReportInfo', 'UsbDeviceDescriptor',
     'InterfaceDescriptor', 'EndpointDescriptor', 'UsbJson', 'UsbCandidateRules', 'UsbCatalogue', 'UsbOpenPlan',
     'UsbBatch', 'UsbRecord', 'CdcStreamQueue', 'UsbBatchQueue', 'UsbChannelIo', 'UsbOutputWorker',
-    'UsbChannelState', 'UsbChannelLifecycle', 'UsbDeviceOwnership', 'UsbDescriptorProbes', 'SwitchTransitions',
+    'UsbChannelState', 'UsbChannelLifecycle', 'UsbDeviceOwnership', 'UsbBindingOpen', 'UsbDescriptorProbes',
+    'SwitchTransitions',
 
     'DashboardInputSource', 'DashboardDiagnostics',
     # External display and dashboard logic.

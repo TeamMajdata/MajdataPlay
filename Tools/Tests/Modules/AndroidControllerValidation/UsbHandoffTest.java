@@ -17,7 +17,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * from a managed reopen request that passed the host's generation check before the teardown and resumes after it, and
  * a reopen whose transport opened while the teardown began is closed again and reports false; and a replacement
  * binding of another host waits for the device without blocking its I/O thread and opens only after the previous owner
- * released every handle, however long that teardown takes, while a parked claim ends with its own binding.
+ * released every handle, however long that teardown takes, while a parked claim ends with its own binding. A
+ * descriptor probe never opens a device another binding owns and runs once it was released; a replacement paused while
+ * parked opens nothing until it resumes; and an exception of the open steps releases the device at once.
  */
 public final class UsbHandoffTest {
     private static int checks;
@@ -123,12 +125,98 @@ public final class UsbHandoffTest {
         }
     }
 
+    /**
+     * The host of one binding's open, with a simulated device that counts connections and writes, like the real
+     * host's CDC open with its startup bytes.
+     */
+    private static final class FakeHost implements UsbBindingOpen.Host {
+        // Daemon threads, so a failed check ends the test instead of leaving the JVM waiting for the executor.
+        final ExecutorService io = Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, "fake-host-io");
+            thread.setDaemon(true);
+            return thread;
+        });
+        final AtomicInteger connections = new AtomicInteger();
+        final AtomicInteger writes = new AtomicInteger();
+        final UsbDeviceOwnership ownership;
+        final String device;
+        final Object owner = new Object();
+        volatile boolean current = true;
+        volatile boolean resumed = true;
+        volatile int status = ControllerStatus.CONNECTING;
+        volatile CountDownLatch gate;
+        volatile RuntimeException failure;
+        volatile boolean openedWhilePaused;
+
+        FakeHost(UsbDeviceOwnership ownership, String device) {
+            this.ownership = ownership;
+            this.device = device;
+        }
+
+        @Override
+        public boolean current() {
+            return current;
+        }
+
+        @Override
+        public boolean resumed() {
+            return resumed;
+        }
+
+        @Override
+        public void later(Runnable task) {
+            io.execute(task);
+        }
+
+        @Override
+        public void open() {
+            CountDownLatch blocked = gate;
+            if (blocked != null) {
+                try {
+                    blocked.await(3, TimeUnit.SECONDS);
+                }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            RuntimeException error = failure;
+            if (error != null) {
+                // Such as a permission query that throws while the plan is rechecked.
+                throw error;
+            }
+            openedWhilePaused |= !resumed;
+            connections.incrementAndGet();
+            writes.incrementAndGet();
+            status = ControllerStatus.CONNECTED;
+        }
+
+        @Override
+        public void fail(String message) {
+            // Like the host: the binding leaves the connecting state at once and releases its device on the I/O thread
+            // once its channels closed.
+            current = false;
+            status = ControllerStatus.INPUT_ERROR;
+            io.execute(() -> ownership.release(device, owner));
+        }
+
+        void drain() throws InterruptedException {
+            for (int i = 0; i < 2; i++) {
+                CountDownLatch done = new CountDownLatch(1);
+                io.execute(done::countDown);
+                check(done.await(3, TimeUnit.SECONDS), "the I/O thread is free");
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         reopenAfterTeardown();
         reopenDuringTeardown();
         resumeAfterTeardown();
         replacementWaitsForRelease();
         parkedClaimEndsWithItsBinding();
+        probeWaitsForOwner();
+        pausedReplacementDefersOpen();
+        failedRevalidationReleases();
         System.out.println("PASS: " + checks + " USB handoff checks");
     }
 
@@ -271,7 +359,121 @@ public final class UsbHandoffTest {
         io.shutdown();
     }
 
+    private static void probeWaitsForOwner() {
+        // Codex round 3 case: 1 ms into the previous host's teardown, while its CDC connection is still open, the
+        // replacement host enumerates. Its descriptor probe must not open the device and counts no attempt; it probes
+        // once the previous binding released the device, holding the device meanwhile.
+        UsbDeviceOwnership ownership = new UsbDeviceOwnership();
+        UsbDescriptorProbes probes = new UsbDescriptorProbes();
+        String device = "/dev/bus/usb/001/009";
+        Object previous = new Object();
+        Object prober = new Object();
+        AtomicInteger opens = new AtomicInteger();
+        AtomicInteger enumerations = new AtomicInteger();
+        AtomicBoolean heldWhileReading = new AtomicBoolean();
+        UsbDeviceDescriptor full = new UsbDeviceDescriptor(device, 0x0CA3, 0x0021, "SEGA", "onii-mai", true,
+                Collections.emptyList(), true);
+        UsbDescriptorProbes.Describer describer = () -> {
+            opens.incrementAndGet();
+            heldWhileReading.set(ownership.owner(device) == prober);
+            return full;
+        };
+        check(ownership.claim(device, previous, () -> {
+        }), "the previous host's binding owns the device during its teardown");
+        check(probes.probe(ownership, device, prober, 9, 1, describer, enumerations::incrementAndGet) == null,
+                "nothing is published before the first probe");
+        check(probes.probe(ownership, device, prober, 9, 2, describer, enumerations::incrementAndGet) == null,
+                "an enumeration again while the teardown runs publishes nothing either");
+        check(opens.get() == 0, "the device is never opened for a probe while another binding owns it");
+        check(probes.attempts(9) == 0 && probes.nextRetryDelay(2) == 0, "a deferred probe spends no retry budget");
+        check(ownership.parked(device, prober), "the probe waits for the release");
+        ownership.release(device, previous);
+        check(enumerations.get() == 1, "the release enumerates again once");
+        check(probes.probe(ownership, device, prober, 9, 5300, describer, enumerations::incrementAndGet) == full,
+                "the probe runs once the device is free");
+        check(opens.get() == 1 && heldWhileReading.get() && ownership.owner(device) == null,
+                "the probe holds the device while it reads and frees it afterwards");
+        check(probes.probe(ownership, device, prober, 9, 5400, describer, enumerations::incrementAndGet) == full
+                && opens.get() == 1, "a complete probe is kept without opening again");
+
+        // A binding that claims while a probe reads waits for it instead of opening the device concurrently.
+        UsbDescriptorProbes later = new UsbDescriptorProbes();
+        Object binding = new Object();
+        AtomicInteger bindingResumed = new AtomicInteger();
+        UsbDeviceDescriptor read = later.probe(ownership, device, prober, 10, 0, () -> {
+            check(!ownership.claim(device, binding, bindingResumed::incrementAndGet), "the binding parks");
+            return full;
+        }, () -> {
+        });
+        check(read == full && bindingResumed.get() == 1, "the binding resumes once the probe released the device");
+        check(ownership.claim(device, binding, () -> {
+        }), "and then owns it");
+    }
+
+    private static void pausedReplacementDefersOpen() throws Exception {
+        // Codex round 3 case: host A tears down, host B's binding parks, B pauses, then A releases. B must open no
+        // connection and write nothing while paused, and open cleanly once it resumes.
+        UsbDeviceOwnership ownership = new UsbDeviceOwnership();
+        String device = "/dev/bus/usb/001/010";
+        Object previous = new Object();
+        check(ownership.claim(device, previous, () -> {
+        }), "host A's binding owns the device during its teardown");
+        FakeHost b = new FakeHost(ownership, device);
+        UsbBindingOpen opening = new UsbBindingOpen(ownership, device, b.owner, b);
+        b.later(opening::start);
+        b.drain();
+        check(ownership.parked(device, b.owner) && b.connections.get() == 0, "host B's claim is parked");
+        b.resumed = false;
+        ownership.release(device, previous);
+        b.drain();
+        check(b.connections.get() == 0 && b.writes.get() == 0, "a paused host opens and writes nothing on the release");
+        check(opening.deferred() && ownership.owner(device) == null, "the open waits for the resume, the device free");
+        Thread.sleep(50);
+        check(b.connections.get() == 0, "still nothing opens while paused");
+        b.resumed = true;
+        opening.resume();
+        b.drain();
+        check(b.connections.get() == 1 && b.writes.get() == 1 && !b.openedWhilePaused, "the resume opens cleanly");
+        check(ownership.owner(device) == b.owner && !opening.deferred(), "host B owns the device after the resume");
+        opening.resume();
+        b.drain();
+        check(b.connections.get() == 1, "a second resume opens nothing again");
+        b.io.shutdown();
+    }
+
+    private static void failedRevalidationReleases() throws Exception {
+        // Codex round 3 case: the permission query throws while host B rechecks its plan. B must leave the connecting
+        // state and release the device at once, so the replacement parked behind it opens.
+        UsbDeviceOwnership ownership = new UsbDeviceOwnership();
+        String device = "/dev/bus/usb/001/011";
+        FakeHost b = new FakeHost(ownership, device);
+        b.gate = new CountDownLatch(1);
+        b.failure = new SecurityException("the permission query failed");
+        UsbBindingOpen failing = new UsbBindingOpen(ownership, device, b.owner, b);
+        b.later(failing::start);
+        long end = System.nanoTime() + 3_000_000_000L;
+        while (ownership.owner(device) != b.owner && System.nanoTime() < end) {
+            Thread.sleep(2);
+        }
+        check(ownership.owner(device) == b.owner, "host B owns the device while it rechecks its plan");
+        FakeHost c = new FakeHost(ownership, device);
+        UsbBindingOpen replacement = new UsbBindingOpen(ownership, device, c.owner, c);
+        c.later(replacement::start);
+        c.drain();
+        check(ownership.parked(device, c.owner) && c.connections.get() == 0, "the replacement parks behind host B");
+        b.gate.countDown();
+        b.drain();
+        c.drain();
+        check(b.status == ControllerStatus.INPUT_ERROR && b.connections.get() == 0,
+                "host B leaves the connecting state with no channel open");
+        check(c.connections.get() == 1 && ownership.owner(device) == c.owner,
+                "the parked replacement opens without waiting for an explicit destroy");
+        b.io.shutdown();
+        c.io.shutdown();
+    }
+
     private static void parkedClaimEndsWithItsBinding() {
+
         // A replacement host destroyed while it waits never opens: its release ends the parked claim.
         UsbDeviceOwnership ownership = new UsbDeviceOwnership();
         String device = "/dev/bus/usb/001/008";
