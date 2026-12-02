@@ -86,7 +86,8 @@ public final class SurfaceRetirementTest {
         List<String> released = new ArrayList<>();
         List<Throwable> errors = new ArrayList<>();
         Player player = new Player();
-        SurfaceRetirement r = new SurfaceRetirement(player::detach, epoch -> {}, errors::add);
+        List<Long> confirmations = new ArrayList<>();
+        SurfaceRetirement r = new SurfaceRetirement(player::detach, confirmations::add, errors::add);
         long start = r.epoch();
         check(r.pending() == 0 && r.tick(0, true) == -1, "starts empty and idle");
 
@@ -100,21 +101,32 @@ public final class SurfaceRetirementTest {
         check(r.acknowledge(detachEpoch) == 1 && released.equals(List.of("monitor")), "the detach acknowledgement releases it");
         check(r.acknowledge(detachEpoch) == 0 && released.size() == 1, "a repeated acknowledgement releases nothing twice");
 
-        // Running player without an acknowledgement: no blind release; the detach is issued again instead.
-        released.clear(); player.detaches = 0;
+        // Running player without an acknowledgement: no blind release, and an accepted detach is never issued again.
+        // Only the confirmation of the same epoch is started again, at most once per timeout.
+        released.clear(); player.detaches = 0; confirmations.clear();
         r.requestDetach(10_000); long first = r.epoch();
         r.retire(() -> released.add("unacknowledged"));
+        check(confirmations.equals(List.of(first)), "the accepted detach starts one confirmation of its epoch");
         check(r.tick(10_000 + SurfaceRetirement.ACK_TIMEOUT_MS - 1, true) == 1 && player.detaches == 1,
                 "nothing happens before the acknowledgement timeout");
         r.tick(10_000 + SurfaceRetirement.ACK_TIMEOUT_MS, true);
-        check(player.detaches == 2 && r.epoch() > first && released.isEmpty() && r.pending() == 1,
-                "after the timeout the detach is issued again and the surface stays alive");
+        check(player.detaches == 1 && r.epoch() == first && r.reconfirmations() == 1
+                && confirmations.equals(List.of(first, first)) && released.isEmpty() && r.pending() == 1,
+                "after the timeout only the same epoch is confirmed again; displayChanged(0, null) is not called again");
         for (long t = 20_000; t < 120_000; t += 1000) r.tick(t, true);
-        check(released.isEmpty() && r.pending() == 1, "a running player never loses an unacknowledged surface to a timer");
-        long beforePausedTicks = player.detaches;
+        check(released.isEmpty() && r.pending() == 1 && player.detaches == 1,
+                "a running player never loses an unacknowledged surface to a timer, and never gets a second detach");
+        boolean sameEpoch = true;
+        for (long confirmed : confirmations) sameEpoch &= confirmed == first;
+        check(sameEpoch && r.reconfirmations() == confirmations.size() - 1
+                && confirmations.size() <= 2 + (120_000 - 20_000) / SurfaceRetirement.ACK_TIMEOUT_MS + 1,
+                "the repeated confirmations are coalesced: one per timeout, all for the same epoch");
+        int beforePausedTicks = confirmations.size();
         r.tick(200_000, false);
-        check(player.detaches == beforePausedTicks && released.isEmpty(), "no detach is re-issued while the phone does not own the output");
+        check(player.detaches == 1 && confirmations.size() == beforePausedTicks && released.isEmpty(),
+                "nothing is started again while the phone does not own the output");
         check(r.acknowledge(r.epoch()) == 1 && released.equals(List.of("unacknowledged")), "a late acknowledgement releases it");
+        check(r.acknowledge(first) == 0 && released.size() == 1, "a second fence of the same epoch releases nothing twice");
         check(r.tick(300_000, true) == -1, "idle again");
 
         // displaySurface(null) == false: no epoch, no release; a bounded retry until Unity accepts the detach.
@@ -237,7 +249,107 @@ public final class SurfaceRetirementTest {
         check(successor.acknowledge(newer) == 0 && successor.pending() == 0, "the successor acknowledges its own epoch");
 
         playerBoundFence(errors);
+        delayedFenceKeepsPhoneRendering(errors);
         System.out.println("SurfaceRetirement: " + checks + " checks passed");
+    }
+
+    /**
+     * Unity 6000.3.17f1's phone return, modelled after its decompiled {@code displayChanged}, {@code J0}, {@code K0} and
+     * {@code U.surfaceCreated}: {@code J0} runs on the {@code UnityMain} {@code Looper} and posts {@code K0} to the UI
+     * thread; {@code K0} re-adds the phone view only when it has no parent, whose new surface then hands itself to the
+     * player, and always queues {@code nativeRecreateGfxState(0, null)}. A second detach therefore finds the view
+     * attached, gets no new surface callback, and leaves the player without a render target.
+     */
+    private static final class UnityPhone {
+        final EnginePlayer player = new EnginePlayer();
+        final UiThread ui;
+        /** Whether the phone {@code SurfaceView} has a parent. */
+        boolean phoneAttached;
+        /** The surface the player renders into: "hdmi", "phone" or null. */
+        String renderTarget = "hdmi";
+        int detaches;
+        int surfaceCallbacks;
+
+        UnityPhone(UiThread ui) { this.ui = ui; }
+
+        /** {@code displayChanged(0, null)}: queues {@code J0} and returns true. */
+        boolean detach() {
+            detaches++;
+            player.displayChanged(() -> ui.post(this::k0));
+            return true;
+        }
+
+        /** {@code K0.run} on the UI thread. */
+        private void k0() {
+            if (!phoneAttached) {
+                phoneAttached = true;
+                // The re-added view creates its surface on a later traversal; U.surfaceCreated then hands it over.
+                ui.post(() -> {
+                    surfaceCallbacks++;
+                    player.displayChanged(() -> renderTarget = "phone");
+                });
+            }
+            player.displayChanged(() -> renderTarget = null);
+        }
+
+        /** Runs the {@code Looper} and the UI thread until both are idle, without pumping any frame. */
+        void settleWithoutFrames() {
+            while (player.loopOnce() || !ui.jobs.isEmpty()) ui.drain();
+        }
+    }
+
+    /**
+     * Regression for the "Show game on phone" freeze: the phone holder reattaches before a delayed fence. The player
+     * runs its {@code Looper} (the detach, {@code K0} and the new phone surface) but pumps no frame for longer than
+     * {@link SurfaceRetirement#ACK_TIMEOUT_MS}, so the fence job waits in {@code m_MainThreadJobs}. The timeout must
+     * not issue {@code displayChanged(0, null)} again: exactly one detach, the phone keeps rendering, and the HDMI
+     * surface is released exactly once when the delayed fence finally confirms.
+     */
+    private static void delayedFenceKeepsPhoneRendering(List<Throwable> errors) {
+        UiThread ui = new UiThread();
+        UnityPhone unity = new UnityPhone(ui);
+        int[] hdmiReleases = {0};
+        SurfaceRetirement[] holder = new SurfaceRetirement[1];
+        SurfaceRetirement retirement = new SurfaceRetirement(unity::detach,
+                epoch -> PlayerFence.confirm(unity.player, ui::post, () -> true, () -> holder[0].acknowledge(epoch)),
+                errors::add);
+        holder[0] = retirement;
+
+        check(retirement.requestDetach(0) && unity.detaches == 1, "Show game on phone: the detach is accepted");
+        retirement.retire(() -> hdmiReleases[0]++);
+        unity.settleWithoutFrames();
+        check(unity.phoneAttached && unity.surfaceCallbacks == 1 && "phone".equals(unity.renderTarget),
+                "the phone view reattached and its new surface became the render target");
+        check(hdmiReleases[0] == 0 && unity.player.mainJobs.size() == 1, "the fence is still delayed in the job queue");
+
+        // The fence stays unanswered past the timeout while the player runs.
+        for (long now = 100; now <= 4 * SurfaceRetirement.ACK_TIMEOUT_MS; now += 100) {
+            retirement.tick(now, true);
+            unity.settleWithoutFrames();
+        }
+        check(unity.detaches == 1, "exactly one displayChanged(0, null) call");
+        check("phone".equals(unity.renderTarget) && unity.surfaceCallbacks == 1,
+                "the phone keeps rendering: no second detach recreated the graphics state without a surface");
+        check(hdmiReleases[0] == 0 && retirement.pending() == 1 && retirement.reconfirmations() >= 1,
+                "the HDMI surface stays alive while only its confirmation is started again");
+
+        // The player pumps frames again: every fence confirms, and the HDMI surface is released once.
+        for (int frame = 0; frame < 5; frame++) {
+            unity.player.frame();
+            unity.settleWithoutFrames();
+        }
+        check(hdmiReleases[0] == 1 && retirement.pending() == 0 && unity.detaches == 1
+                && "phone".equals(unity.renderTarget), "exactly one HDMI release, one detach, and the phone still renders");
+        check(retirement.tick(5 * SurfaceRetirement.ACK_TIMEOUT_MS, true) == -1, "nothing waits afterwards");
+
+        // The defect this guards against: a second detach on the reattached view leaves no render target.
+        UnityPhone reissued = new UnityPhone(new UiThread());
+        reissued.detach();
+        reissued.settleWithoutFrames();
+        reissued.detach();
+        reissued.settleWithoutFrames();
+        check(reissued.renderTarget == null && reissued.surfaceCallbacks == 1,
+                "the model reproduces the freeze of a second displayChanged(0, null)");
     }
 
     /**

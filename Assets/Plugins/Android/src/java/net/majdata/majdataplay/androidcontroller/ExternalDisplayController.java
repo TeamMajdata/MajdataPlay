@@ -22,7 +22,9 @@ import android.view.SurfaceControl;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.TextureView;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -45,6 +47,10 @@ import net.majdata.majdataplay.androidcontroller.dashboard.R;
  * Unity suspended phone scaling and authorized it ({@link #authorize(long)}), see {@link DisplayHandshake}. A live stop
  * ({@link #stop}) keeps processing the owning player's acknowledgements until the retired surfaces are released, while
  * {@link #destroy()} leaves them to {@link #finishDestroy()} after the engine shut down, see {@link RouteLifecycle}.
+ *
+ * <p>An accepted detach is issued exactly once ({@link SurfaceRetirement}). The render session then reads
+ * {@link RenderSession#RETURNING} until {@link PhoneSurfaceReturn} confirmed that the owning player renders into its
+ * phone surface again, and only then {@link RenderSession#NONE}. Logcat tag {@value #TAG} traces every step.
  */
 final class ExternalDisplayController implements DisplayManager.DisplayListener, DashboardView.Source {
     /** The log tag. */
@@ -80,6 +86,14 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private final Runnable retirementTick = this::tickRetirement;
     /** Separates a live stop from the engine shutdown. */
     private final RouteLifecycle lifecycle;
+    /** Confirms the phone surface after an accepted detach, before the render session reads zero. */
+    private final PhoneSurfaceReturn<SurfaceHolder> phoneReturn;
+    /** Starts one more phone confirmation while one stays unanswered. */
+    private final Runnable phoneReturnRetry = this::retryPhoneReturn;
+    /** The {@code displaySurface(null)} calls of this controller, for diagnostics. */
+    private int detachCalls;
+    /** The drained callback of a live stop, deferred while the output still returns to the phone, or null. */
+    private Runnable stopDrained;
     /** Offers presentation displays to Unity and holds its authorization. */
     private final DisplayHandshake handshake = new DisplayHandshake();
     /** The resolved dashboard theme, or null before the dashboard was first shown. */
@@ -147,6 +161,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         retirement = new SurfaceRetirement(this::detachSurface, this::confirmRoute,
             error -> Log.e(TAG, "External surface retirement failed", error));
         lifecycle = new RouteLifecycle(retirement);
+        phoneReturn = new PhoneSurfaceReturn<>(new PhoneSurfaces(), this::confirmPhone, new PhoneReturnLog());
         displays = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
         displays.registerDisplayListener(this, main);
     }
@@ -190,6 +205,10 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     void resume(boolean value) {
         resumed = value;
         reconcile();
+        if (value && phoneReturn.waiting()) {
+            // A fence started while the player was paused may only run now; a destroyed surface reports its return.
+            phoneReturn.retry();
+        }
     }
 
     /** Re-applies text and dimensions after a configuration change. UI thread. */
@@ -248,8 +267,9 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     /**
      * Returns the render session that owns Unity's output. Any thread.
      *
-     * @return The session, or 0 once Unity queued the detach and the phone owns the output. A detach Unity refused
-     *         keeps the former session, because Unity may still render into that external surface.
+     * @return The positive session while an external surface owns the output, also after a refused detach, because
+     *         Unity may still render into it; {@link RenderSession#RETURNING} from the accepted detach until the phone
+     *         surface is confirmed; 0 once the phone owns the output.
      */
     long renderSession() {
         return renderSession.current();
@@ -316,7 +336,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      * @param height The render height.
      */
     void renderSize(long session, int width, int height) {
-        if (session == 0 || width <= 0 || height <= 0 || width > MAX_RENDER_SIDE || height > MAX_RENDER_SIDE) {
+        if (session <= 0 || width <= 0 || height <= 0 || width > MAX_RENDER_SIDE || height > MAX_RENDER_SIDE) {
             return;
         }
         main.post(() -> {
@@ -426,6 +446,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      * @param epoch The published route epoch.
      */
     private void confirmRoute(long epoch) {
+        Log.i(TAG, "Route fence started (epoch " + epoch + ")");
         route.confirmRoute(() -> {
             // After destroy() the surfaces wait for finishDestroy(), once the engine has shut down. A live stop still
             // releases them here.
@@ -442,9 +463,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      */
     private void routeApplied(long epoch) {
         int released = lifecycle.acknowledge(epoch, SystemClock.uptimeMillis());
-        if (released > 0) {
-            Log.i(TAG, "Unity confirmed detach (epoch " + epoch + "); released " + released + " surface(s)");
-        }
+        Log.i(TAG, "Route fence acknowledged (epoch " + epoch + "); released " + released + " surface(s)");
         scheduleRetirement();
     }
 
@@ -458,6 +477,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             displays.unregisterDisplayListener(this);
         }
         main.removeCallbacks(retirementTick);
+        endPhoneReturn();
         int released = lifecycle.finishDestroy();
         if (released > 0) {
             Log.i(TAG, "Released " + released + " retired external surface(s) after engine shutdown");
@@ -475,6 +495,9 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             shutDownRoute();
         }
         main.removeCallbacks(retirementTick);
+        // The engine shuts down: no phone surface of this Activity can be confirmed any more.
+        endPhoneReturn();
+        stopDrained = null;
     }
 
     /**
@@ -484,13 +507,18 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      *
      * @param routeFree Returns whether this controller may still issue detaches; false while a newer session of the same
      *                  Activity owns the player's route.
-     * @param onDrained Runs once when no retired surface and no detach waits any more, possibly before this returns.
+     * @param onDrained Runs once when no retired surface and no detach waits any more and the output no longer
+     *                  returns to the phone, possibly before this returns.
      */
     void stop(BooleanSupplier routeFree, Runnable onDrained) {
         if (!lifecycle.live()) {
             return;
         }
-        lifecycle.stop(routeFree, onDrained);
+        // The stopped session keeps reading RETURNING until the phone surface is confirmed, so it stays listed.
+        lifecycle.stop(routeFree, () -> {
+            stopDrained = onDrained;
+            finishStopIfReturned();
+        });
         shutDownRoute();
         scheduleRetirement();
         lifecycle.settle(SystemClock.uptimeMillis());
@@ -652,6 +680,11 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         }
         retirement.routeChanged(SystemClock.uptimeMillis());
         bound = true;
+        if (phoneReturn.waiting()) {
+            // The new external surface owns the output; the phone surface is no longer awaited.
+            Log.i(TAG, "External surface bound while returning to the phone; phone confirmation cancelled");
+            endPhoneReturn();
+        }
         renderSession.bound();
         active = true;
         // The render session now tells Unity about the route; publish it before the candidate disappears.
@@ -693,8 +726,75 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      */
     private boolean detachSurface() {
         boolean queued = route.displaySurface(null);
+        detachCalls++;
+        Log.i(TAG, "displaySurface(null) call #" + detachCalls + " -> " + (queued ? "accepted" : "refused"));
         renderSession.detach(queued);
+        if (queued) {
+            // Unity re-adds its phone SurfaceView now; its holder must be confirmed before the session reads zero.
+            Log.i(TAG, "Display session -> " + RenderSession.RETURNING + " (returning to the phone)");
+            phoneReturn.begin();
+        }
         return queued;
+    }
+
+    /**
+     * Confirms the phone surface on the owning player, through the same fence as a route change, and schedules a retry
+     * in case the confirmation stays unanswered. UI thread.
+     *
+     * @param onConfirmed Runs on the UI thread after the owning player's Looper ran every queued message.
+     */
+    private void confirmPhone(Runnable onConfirmed) {
+        main.removeCallbacks(phoneReturnRetry);
+        main.postDelayed(phoneReturnRetry, SurfaceRetirement.ACK_TIMEOUT_MS);
+        route.confirmRoute(() -> {
+            if (lifecycle.retiring()) {
+                onConfirmed.run();
+            }
+        });
+    }
+
+    /** Starts one more phone confirmation while the last one stays unanswered and the player runs. UI thread. */
+    private void retryPhoneReturn() {
+        if (!phoneReturn.waiting() || !lifecycle.retiring() || activity.isFinishing() || activity.isDestroyed()) {
+            return;
+        }
+        if (!resumed) {
+            // The paused player runs no fence; resume(true) retries.
+            return;
+        }
+        Log.i(TAG, "Phone surface confirmation unanswered after " + SurfaceRetirement.ACK_TIMEOUT_MS + " ms; retrying");
+        phoneReturn.retry();
+    }
+
+    /**
+     * Hands the output to the phone once the owning player confirmed its phone surface: the render session moves from
+     * {@link RenderSession#RETURNING} to zero. UI thread.
+     *
+     * @param generation The confirmed generation, for diagnostics.
+     */
+    private void phoneReturned(long generation) {
+        main.removeCallbacks(phoneReturnRetry);
+        if (renderSession.phoneReady()) {
+            Log.i(TAG, "Display session " + RenderSession.RETURNING + " -> 0: phone surface confirmed (generation "
+                + generation + ")");
+        }
+        finishStopIfReturned();
+    }
+
+    /** Ends a phone return without confirming it, removing its callbacks and its retry. UI thread. */
+    private void endPhoneReturn() {
+        main.removeCallbacks(phoneReturnRetry);
+        phoneReturn.cancel();
+    }
+
+    /** Reports a stopped session as drained once its surfaces drained and its output returned to the phone. */
+    private void finishStopIfReturned() {
+        if (stopDrained == null || phoneReturn.waiting()) {
+            return;
+        }
+        Runnable drained = stopDrained;
+        stopDrained = null;
+        drained.run();
     }
 
     /** Closes the external window, keeping a surface Unity may still render into until it is retired. */
@@ -768,19 +868,39 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         dashboard.requestApplyInsets();
     }
 
-    /** Removes the phone dashboard. */
+    /** Removes the phone dashboard and gives the focus back to Unity's view when the window has none left. */
     private void removeDashboard() {
-        if (dashboard != null && dashboard.getParent() instanceof ViewGroup) {
+        if (dashboard == null) {
+            return;
+        }
+        boolean focused = dashboard.hasFocus();
+        if (dashboard.getParent() instanceof ViewGroup) {
             ((ViewGroup) dashboard.getParent()).removeView(dashboard);
         }
-        if (dashboard != null) {
-            input.dashboardActive(false);
-        }
+        input.dashboardActive(false);
         dashboard = null;
+        if (focused || activity.getCurrentFocus() == null) {
+            restoreGameFocus();
+        }
+    }
+
+    /**
+     * Requests the focus for Unity's content view, as {@code UnityPlayerActivity.onCreate} does, so keys and touches
+     * reach the game once the dashboard is gone.
+     */
+    private void restoreGameFocus() {
+        View content = activity.findViewById(android.R.id.content);
+        if (!(content instanceof ViewGroup) || ((ViewGroup) content).getChildCount() == 0) {
+            return;
+        }
+        boolean focused = ((ViewGroup) content).getChildAt(0).requestFocus();
+        Log.i(TAG, "Game view focus restored: " + focused);
     }
 
     /** Returns the game to the phone until the presentation display or the output setting changes. */
     private void switchToPhone() {
+        Log.i(TAG, "Show game on phone requested: bound=" + bound + " session=" + renderSession.current()
+            + " epoch=" + retirement.epoch());
         phoneRequested = true;
         reconcile();
     }
@@ -806,6 +926,119 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         // Phone brightness and refresh events do not change the external surface.
         if (monitor == null || monitor.getDisplay().getDisplayId() == displayId) {
             reconcile();
+        }
+    }
+
+    /**
+     * Finds the first {@link SurfaceView} in a view tree.
+     *
+     * @param view The root of the tree.
+     * @return The view, or null.
+     */
+    private static SurfaceView findSurfaceView(View view) {
+        if (view instanceof SurfaceView) {
+            return (SurfaceView) view;
+        }
+        if (!(view instanceof ViewGroup)) {
+            return null;
+        }
+        ViewGroup group = (ViewGroup) view;
+        for (int index = 0; index < group.getChildCount(); index++) {
+            SurfaceView found = findSurfaceView(group.getChildAt(index));
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The owning Activity's window for {@link PhoneSurfaceReturn}. Unity's phone {@link SurfaceView} is the only one in
+     * that window: the external surfaces live in the presentation window, and the dashboard holds none.
+     */
+    private final class PhoneSurfaces implements PhoneSurfaceReturn.Surfaces<SurfaceHolder>, SurfaceHolder.Callback {
+        /** Checks the window on every layout pass while observed, or null. */
+        private ViewTreeObserver.OnGlobalLayoutListener layoutWatcher;
+        /** The decor view whose layouts are observed, or null. */
+        private View watchedDecor;
+
+        @Override
+        public SurfaceHolder find() {
+            Window window = activity.getWindow();
+            SurfaceView view = window == null ? null : findSurfaceView(window.getDecorView());
+            return view == null || !view.isAttachedToWindow() ? null : view.getHolder();
+        }
+
+        @Override
+        public boolean valid(SurfaceHolder holder) {
+            Surface surface = holder.getSurface();
+            return surface != null && surface.isValid();
+        }
+
+        @Override
+        public void addCallback(SurfaceHolder holder) {
+            holder.addCallback(this);
+        }
+
+        @Override
+        public void removeCallback(SurfaceHolder holder) {
+            holder.removeCallback(this);
+        }
+
+        @Override
+        public void watchLayouts(boolean watch) {
+            if (watch) {
+                Window window = activity.getWindow();
+                if (layoutWatcher != null || window == null) {
+                    return;
+                }
+                watchedDecor = window.getDecorView();
+                layoutWatcher = phoneReturn::layout;
+                watchedDecor.getViewTreeObserver().addOnGlobalLayoutListener(layoutWatcher);
+                return;
+            }
+            if (layoutWatcher == null) {
+                return;
+            }
+            ViewTreeObserver observer = watchedDecor.getViewTreeObserver();
+            if (observer.isAlive()) {
+                observer.removeOnGlobalLayoutListener(layoutWatcher);
+            }
+            layoutWatcher = null;
+            watchedDecor = null;
+        }
+
+        @Override
+        public void surfaceCreated(SurfaceHolder holder) {
+            phoneReturn.surfaceUpdated(holder);
+        }
+
+        @Override
+        public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+            phoneReturn.surfaceUpdated(holder);
+        }
+
+        @Override
+        public void surfaceDestroyed(SurfaceHolder holder) {
+            phoneReturn.surfaceDestroyed(holder);
+        }
+    }
+
+    /** Logs the progress of the phone return and completes it. */
+    private final class PhoneReturnLog implements PhoneSurfaceReturn.Listener {
+        @Override
+        public void confirming(long generation, String trigger) {
+            Log.i(TAG, "Phone holder ready (" + trigger + "); confirming generation " + generation);
+        }
+
+        @Override
+        public void surfaceLost(long generation) {
+            Log.i(TAG, "Phone surface not ready yet; waiting (generation " + generation + ")");
+        }
+
+        @Override
+        public void ready(long generation) {
+            phoneReturned(generation);
         }
     }
 

@@ -333,10 +333,14 @@ public final class RouteLifecycleTest {
         external.player.accepts = true;
         external.now += SurfaceRetirement.DETACH_RETRY_MAX_MS;
         external.lifecycle.tick(external.now, true);
-        check(!external.retirement.detachPending() && displaySession(retiring, usbOnlyLive) == RenderSession.NONE,
-            "the session becomes 0 once Unity queued the detach");
+        check(!external.retirement.detachPending()
+            && displaySession(retiring, usbOnlyLive) == RenderSession.RETURNING
+            && displaySession(retiring, null) == RenderSession.RETURNING,
+            "the session reads RETURNING once Unity queued the detach, also beside a live session that reads 0");
         check(displayEpoch(retiring, usbOnlyLive) == external.retirement.epoch()
             && external.retirement.epoch() != refusedEpoch, "Unity notices the accepted detach through the epoch");
+        check(external.session.phoneReady() && displaySession(retiring, usbOnlyLive) == RenderSession.NONE,
+            "the confirmed phone surface hands the output to the phone");
         external.pump();
         check(external.released == 1 && retiring.size() == 0, "the acknowledgement drains the stopped session");
         check(displaySession(retiring, usbOnlyLive) == RenderSession.NONE
@@ -347,6 +351,25 @@ public final class RouteLifecycleTest {
         external.session.bound();
         check(displaySession(retiring, newer) == newer.session.current(), "a live external session takes precedence");
         retiring.remove(external);
+
+        // RETURNING is never collapsed into 0 by another session, and any positive session wins over it.
+        Route returning = new Route();
+        returning.session.bound();
+        returning.session.detach(true);
+        Route refusedStopped = new Route();
+        long refusedSession = refusedStopped.session.bound();
+        retiring.add(returning, activity);
+        check(displaySession(retiring, usbOnlyLive) == RenderSession.RETURNING,
+            "a returning stopped session beside a live 0 reads RETURNING");
+        check(displaySession(retiring, returning) == RenderSession.RETURNING, "a returning live session reads RETURNING");
+        retiring.add(refusedStopped, activity);
+        check(displaySession(retiring, usbOnlyLive) == refusedSession,
+            "a stopped session that may still render externally wins over RETURNING");
+        check(displaySession(retiring, newer) == newer.session.current(), "a live external session wins over both");
+        retiring.remove(refusedStopped);
+        returning.session.phoneReady();
+        check(displaySession(retiring, usbOnlyLive) == RenderSession.NONE, "the phone owns the output once confirmed");
+        retiring.remove(returning);
 
         // The engine shutdown: acknowledgements are ignored and finishDestroy releases after super.onDestroy().
         Route destroyed = new Route();

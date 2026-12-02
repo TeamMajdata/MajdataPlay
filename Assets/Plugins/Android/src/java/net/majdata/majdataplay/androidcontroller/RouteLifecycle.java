@@ -114,20 +114,21 @@ final class RouteLifecycle {
     }
 
     /**
-     * Retries a refused detach, or issues an unacknowledged detach again.
+     * Retries a refused detach, or starts the confirmation of an unacknowledged change again; an accepted detach is
+     * never issued again.
      *
      * @param now The current uptime in milliseconds.
-     * @param reissue Whether the phone owns Unity's output and the player runs.
+     * @param reconfirm Whether the phone owns Unity's output and the player runs.
      * @return The delay before the next tick in milliseconds, or -1 when nothing waits for one.
      */
-    long tick(long now, boolean reissue) {
+    long tick(long now, boolean reconfirm) {
         if (destroyed || settle(now)) {
             return -1;
         }
         if (stopped && !routeFree.getAsBoolean()) {
             return BLOCKED_RECHECK_MS;
         }
-        long delay = retirement.tick(now, reissue);
+        long delay = retirement.tick(now, reconfirm);
         return settle(now) ? -1 : delay;
     }
 

@@ -25,8 +25,13 @@ import java.util.function.LongConsumer;
  * Pausing releases nothing: Unity's {@code onPause()} may defer the pause until {@code onStop()} or return after a
  * timeout, so a returned {@code super.onPause()} does not prove that the player stopped rendering. A detach Unity
  * refused is retried with a bounded backoff until Unity accepts it, a replacement supersedes it or the engine shuts
- * down, and a queued detach that stays unacknowledged while the player runs is issued again. Neither path releases a
- * surface by itself.
+ * down. Neither path releases a surface by itself.
+ *
+ * <p>A detach Unity accepted is never issued again. A second {@code displayChanged(0, null)} finds Unity's phone
+ * {@code SurfaceView} already back in the window, so Unity skips re-adding it and still recreates its graphics state
+ * without a surface; the unchanged phone holder reports no new surface, and the phone stays frozen. While an accepted
+ * change stays unacknowledged and the player runs, only its confirmation is started again: one new fence for the
+ * newest published epoch per {@link #ACK_TIMEOUT_MS}, which also confirms every older epoch.
  *
  * <p>Each tracker belongs to one controller and its Activity's player. It starts without an epoch and accepts only
  * acknowledgements of epochs it published itself. Acknowledgements come only from the fence started on its own
@@ -45,7 +50,10 @@ final class SurfaceRetirement {
      * is never abandoned: Unity may still render into the retired surface until it accepts one.
      */
     static final long DETACH_RETRY_MAX_MS = 5000;
-    /** The time a queued detach may stay unacknowledged while the player runs before it is issued again, in milliseconds. */
+    /**
+     * The time an accepted change may stay unacknowledged while the player runs before its confirmation is started
+     * again, in milliseconds. The change itself is never issued again.
+     */
     static final long ACK_TIMEOUT_MS = 3000;
     /** The epoch of a retirement whose detach Unity has not accepted yet; no acknowledgement can release it. */
     private static final long UNQUEUED = Long.MAX_VALUE;
@@ -73,8 +81,10 @@ final class SurfaceRetirement {
     /** True while Unity refused the last detach and no replacement surface superseded it. */
     private boolean detachPending;
     private int detachAttempts;
-    /** The time the last route change was accepted, or -1. */
-    private long queuedAt = -1;
+    /** The time the last confirmation was started, for an accepted route change or again for it, or -1. */
+    private long confirmedFrom = -1;
+    /** The confirmations started again for unacknowledged epochs, for diagnostics and tests. */
+    private int reconfirmations;
 
     /**
      * @param detach Asks Unity to move its output back to the phone; returns whether the change was queued.
@@ -98,6 +108,8 @@ final class SurfaceRetirement {
     int pending() { return pending.size(); }
     /** Returns whether Unity refused the last detach and it is still being retried. */
     boolean detachPending() { return detachPending; }
+    /** Returns how often the confirmation of an unacknowledged epoch was started again. */
+    int reconfirmations() { return reconfirmations; }
 
     /**
      * Publishes a new route epoch after Unity accepted a surface change and starts the owning player's confirmation of
@@ -109,15 +121,24 @@ final class SurfaceRetirement {
     long routeChanged(long now) {
         long next = EPOCHS.incrementAndGet();
         epoch = next;
-        queuedAt = now;
         published.addLast(next);
         // An epoch dropped here only loses its own acknowledgement; a later one still confirms the older changes.
         if (published.size() > PUBLISHED_LIMIT) published.removeFirst();
         for (Entry e : pending) if (e.epoch == UNQUEUED) e.epoch = next;
-        // A confirmation that fails to start only delays the release: the detach is issued again, or the engine shuts down.
-        try { confirm.accept(next); }
-        catch (RuntimeException error) { onError.accept(error); }
+        startConfirmation(next, now);
         return next;
+    }
+
+    /**
+     * Starts the owning player's confirmation of a published epoch. A confirmation that fails to start, or a fence the
+     * player drops, only delays the release: {@link #tick(long, boolean)} starts it again, or the engine shuts down.
+     * @param published The epoch to confirm.
+     * @param now The current uptime in milliseconds.
+     */
+    private void startConfirmation(long published, long now) {
+        confirmedFrom = now;
+        try { confirm.accept(published); }
+        catch (RuntimeException error) { onError.accept(error); }
     }
 
     /**
@@ -163,16 +184,20 @@ final class SurfaceRetirement {
     }
 
     /**
-     * Retries a refused detach, or issues a detach again that stayed unacknowledged while the player runs.
+     * Retries a refused detach, or starts the confirmation of an accepted change again that stayed unacknowledged while
+     * the player runs. An accepted detach is never issued again.
      * @param now The current uptime in milliseconds.
-     * @param reissue Whether the phone owns Unity's output and the player runs, so a detach may be issued again.
+     * @param reconfirm Whether the phone owns Unity's output and the player runs, so a confirmation may be started again.
      * @return The delay before the next call in milliseconds, or -1 when nothing waits for one.
      */
-    long tick(long now, boolean reissue) {
+    long tick(long now, boolean reconfirm) {
         if (detachPending) {
             attemptDetach(now);
-        } else if (reissue && awaitingAcknowledgement() && now - queuedAt >= ACK_TIMEOUT_MS) {
-            attemptDetach(now);
+        } else if (reconfirm && awaitingAcknowledgement() && now - confirmedFrom >= ACK_TIMEOUT_MS) {
+            // The newest epoch confirms every older one, so one fence covers every waiting surface; older fences that
+            // are still outstanding stay valid and need no replacement.
+            reconfirmations++;
+            startConfirmation(epoch, now);
         }
         return nextDelay(now);
     }
@@ -185,7 +210,7 @@ final class SurfaceRetirement {
     long nextDelay(long now) {
         if (detachPending) return detachAttempts < DETACH_FAST_ATTEMPTS ? DETACH_RETRY_MS : DETACH_RETRY_MAX_MS;
         if (!awaitingAcknowledgement()) return -1;
-        long due = queuedAt + ACK_TIMEOUT_MS - now;
+        long due = confirmedFrom + ACK_TIMEOUT_MS - now;
         return due > 0 ? due : ACK_TIMEOUT_MS;
     }
 

@@ -86,8 +86,9 @@ final class ControllerSessions<S> {
      * Returns the render session that owns, or may still own, Unity's output. Any thread.
      *
      * @param session Reads the render session of a session; called under the lock, so it must not block.
-     * @return The live session's render session when it has one, else the newest one a stopped session still holds,
-     *         else {@link RenderSession#NONE}.
+     * @return The live session's positive render session when it has one, else the newest one a stopped session still
+     *         holds, else {@link RenderSession#RETURNING} while an output still returns to the phone, else
+     *         {@link RenderSession#NONE}; see {@link RetiringSessions#displaySession}.
      */
     synchronized long displaySession(ToLongFunction<S> session) {
         S current = live;

@@ -90,23 +90,36 @@ final class RetiringSessions<S> {
     /**
      * Returns the render session that owns, or may still own, Unity's output. A stopped session whose detach Unity
      * refused may still render into its former external surface, so it keeps the output external after the feature was
-     * switched off, or switched on again without an external surface, until Unity queued its detach. Any thread.
+     * switched off, or switched on again without an external surface, until Unity queued its detach. A session whose
+     * output is still returning to the phone keeps reading {@link RenderSession#RETURNING} even when another one reads
+     * {@link RenderSession#NONE}, so Unity never resizes a phone surface that is not ready. Any thread.
      *
      * @param live The render session of the live session, or {@link RenderSession#NONE} without one.
      * @param session Reads the render session of a waiting session; called under the lock, so it must not block.
-     * @return {@code live} when it is a session, else the newest session a waiting session still holds, else
+     * @return {@code live} when it is a positive session, else the newest positive session a waiting session still
+     *         holds, else {@link RenderSession#RETURNING} when the live or a waiting session is returning, else
      *         {@link RenderSession#NONE}.
      */
     synchronized long displaySession(long live, ToLongFunction<S> session) {
-        if (live != RenderSession.NONE) {
+        if (live > RenderSession.NONE) {
             return live;
         }
-        // Session identifiers grow process-wide, so the largest one is the newest.
+        // Session identifiers grow process-wide, so the largest positive one is the newest.
         long newest = RenderSession.NONE;
+        boolean returning = live == RenderSession.RETURNING;
         for (S waiting : sessions) {
-            newest = Math.max(newest, session.applyAsLong(waiting));
+            long value = session.applyAsLong(waiting);
+            if (value > newest) {
+                newest = value;
+            }
+            else if (value == RenderSession.RETURNING) {
+                returning = true;
+            }
         }
-        return newest;
+        if (newest > RenderSession.NONE) {
+            return newest;
+        }
+        return returning ? RenderSession.RETURNING : RenderSession.NONE;
     }
 
     /**
