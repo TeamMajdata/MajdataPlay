@@ -208,6 +208,26 @@ namespace MajdataPlay.IO
         /// <exception cref="ArgumentOutOfRangeException">The payload is longer than 252 bytes.</exception>
         internal static byte[] EncodeLedReply(int source, int command, int status, int report, ReadOnlySpan<byte> payload)
         {
+            Span<byte> packet = stackalloc byte[LedMaxEncodedLength];
+            var length = EncodeLedReply(source, command, status, report, payload, packet);
+            return packet.Slice(0, length).ToArray();
+        }
+
+        /// <summary>
+        /// Encodes one LED board reply as the board sends it into a buffer, without allocating; see
+        /// <see cref="EncodeLedReply(int, int, int, int, ReadOnlySpan{byte})"/>.
+        /// </summary>
+        /// <param name="source">The replying node address.</param>
+        /// <param name="command">The acknowledged command.</param>
+        /// <param name="status">The reply status, <see cref="LedStatusOk"/> for an accepted command.</param>
+        /// <param name="report">The reply report, <see cref="LedReportOk"/> for an accepted command.</param>
+        /// <param name="payload">The reply payload, at most 252 bytes.</param>
+        /// <param name="destination">Receives the encoded reply; <see cref="LedMaxEncodedLength"/> bytes always suffice.</param>
+        /// <returns>The number of bytes written.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The payload is longer than 252 bytes, or <paramref name="destination"/> is too short.</exception>
+        internal static int EncodeLedReply(int source, int command, int status, int report, ReadOnlySpan<byte> payload,
+                                           Span<byte> destination)
+        {
             if (payload.Length > LedMaxPayloadLength - 2)
             {
                 throw new ArgumentOutOfRangeException(nameof(payload), payload.Length, "The LED reply payload is too long.");
@@ -219,9 +239,7 @@ namespace MajdataPlay.IO
             header[3] = (byte)status;
             header[4] = (byte)command;
             header[5] = (byte)report;
-            Span<byte> packet = stackalloc byte[LedMaxEncodedLength];
-            var length = EncodeFrame(header, payload, packet);
-            return packet.Slice(0, length).ToArray();
+            return EncodeFrame(header, payload, destination);
         }
 
         /// <summary>Writes the payload of a <see cref="LedSetColorCommand"/>.</summary>

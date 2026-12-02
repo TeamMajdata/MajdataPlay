@@ -884,7 +884,37 @@ namespace MajdataPlay.IO
             }
 
             /// <inheritdoc />
+            public bool SubmitFrame(int slot, long handle, ReadOnlySpan<byte> payload, long renewedAtMs)
+            {
+                if (_now < _rejectedUntil || handle == 0)
+                {
+                    return false;
+                }
+                var length = sizeof(long) + payload.Length;
+                var buffer = length < _buffers.Length ? _buffers[length] : null;
+                if (buffer is null)
+                {
+                    buffer = new sbyte[length];
+                    if (length < _buffers.Length)
+                    {
+                        _buffers[length] = buffer;
+                    }
+                }
+                var bytes = MemoryMarshal.Cast<sbyte, byte>(buffer.AsSpan());
+                BinaryPrimitives.WriteInt64LittleEndian(bytes, renewedAtMs);
+                payload.CopyTo(bytes.Slice(sizeof(long)));
+                var accepted = _owner._transport.SubmitUsb(_owner._bindingGeneration, handle, ++_operation,
+                    (int)AndroidUsbSubmitKind.Frame, buffer);
+                if (!accepted)
+                {
+                    _rejectedUntil = _now + LightingRejectedRetryDelay;
+                }
+                return accepted;
+            }
+
+            /// <inheritdoc />
             public bool Renew(int slot, long handle, long renewedAtMs)
+
             {
                 if (handle == 0)
                 {

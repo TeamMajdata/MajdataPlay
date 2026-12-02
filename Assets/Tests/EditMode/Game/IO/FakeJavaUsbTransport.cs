@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -49,11 +50,25 @@ namespace MajdataPlay.Tests.Game.IO
             /// <param name="kind">The kind.</param>
             /// <param name="payload">The payload.</param>
             internal Submit(long handle, long operation, int kind, byte[] payload)
+                : this(handle, operation, kind, payload, Array.Empty<byte>(), -1)
+            {
+            }
+
+            /// <summary>Creates a submission whose framing Java strips before the write.</summary>
+            /// <param name="handle">The handle.</param>
+            /// <param name="operation">The operation.</param>
+            /// <param name="kind">The kind.</param>
+            /// <param name="payload">The bytes Java writes, without the framing.</param>
+            /// <param name="expectedReply">The expected reply of a command, or empty.</param>
+            /// <param name="renewedAtMs">The renewal time of a frame, or -1.</param>
+            internal Submit(long handle, long operation, int kind, byte[] payload, byte[] expectedReply, long renewedAtMs)
             {
                 Handle = handle;
                 Operation = operation;
                 Kind = kind;
                 Payload = payload;
+                ExpectedReply = expectedReply;
+                RenewedAtMs = renewedAtMs;
             }
 
             /// <summary>Gets the handle.</summary>
@@ -64,6 +79,13 @@ namespace MajdataPlay.Tests.Game.IO
             internal int Kind { get; }
             /// <summary>Gets the payload.</summary>
             internal byte[] Payload { get; }
+            /// <summary>Gets the expected reply of a command, or empty.</summary>
+            internal byte[] ExpectedReply { get; }
+            /// <summary>Gets the renewal time of a frame, or -1.</summary>
+            internal long RenewedAtMs { get; }
+            /// <summary>Gets whether the submission writes its payload.</summary>
+            internal bool IsWrite => Kind == (int)AndroidUsbSubmitKind.Write || Kind == (int)AndroidUsbSubmitKind.Frame
+                || Kind == (int)AndroidUsbSubmitKind.Command;
         }
 
         /// <summary>One recorded diagnostics publication.</summary>
@@ -335,7 +357,7 @@ namespace MajdataPlay.Tests.Game.IO
             var writes = new List<byte[]>();
             foreach (var submit in Submits)
             {
-                if (submit.Handle == handle && submit.Kind == (int)AndroidUsbSubmitKind.Write)
+                if (submit.Handle == handle && submit.IsWrite)
                 {
                     writes.Add(submit.Payload);
                 }
@@ -351,8 +373,7 @@ namespace MajdataPlay.Tests.Game.IO
             var commands = new List<int>();
             foreach (var submit in Submits)
             {
-                if (submit.Handle >= first && submit.Kind == (int)AndroidUsbSubmitKind.Write && submit.Payload.Length > 4
-                    && submit.Payload[0] == 0xE0)
+                if (submit.Handle >= first && submit.IsWrite && submit.Payload.Length > 4 && submit.Payload[0] == 0xE0)
                 {
                     commands.Add(OniimaiFixtures.Decode(submit.Payload)[3]);
                 }
@@ -401,7 +422,20 @@ namespace MajdataPlay.Tests.Game.IO
         public bool SubmitUsb(long binding, long handle, long operation, int kind, sbyte[] payload)
         {
             var bytes = MemoryMarshal.Cast<sbyte, byte>(payload.AsSpan()).ToArray();
-            Submits.Add(new Submit(handle, operation, kind, bytes));
+            // Like Java, a frame drops its renewal time and a command its expected reply before the write.
+            var expectedReply = Array.Empty<byte>();
+            var renewedAtMs = -1L;
+            if (kind == (int)AndroidUsbSubmitKind.Frame && bytes.Length > sizeof(long))
+            {
+                renewedAtMs = BinaryPrimitives.ReadInt64LittleEndian(bytes);
+                bytes = bytes.AsSpan(sizeof(long)).ToArray();
+            }
+            else if (kind == (int)AndroidUsbSubmitKind.Command && bytes.Length > 1 + bytes[0])
+            {
+                expectedReply = bytes.AsSpan(1, bytes[0]).ToArray();
+                bytes = bytes.AsSpan(1 + expectedReply.Length).ToArray();
+            }
+            Submits.Add(new Submit(handle, operation, kind, bytes, expectedReply, renewedAtMs));
             if (binding != Binding)
             {
                 return false;

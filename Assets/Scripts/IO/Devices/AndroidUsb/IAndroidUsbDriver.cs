@@ -16,6 +16,18 @@ namespace MajdataPlay.IO
         bool Submit(int slot, long handle, ReadOnlySpan<byte> payload);
 
         /// <summary>
+        /// Submits the latest payload of a latest-frame output channel whose frames expire, with the game's renewal
+        /// time of the frame, so Java keeps it lit only until the channel's frame lifetime after that renewal, also
+        /// when the frame was already old when it was submitted.
+        /// </summary>
+        /// <param name="slot">The managed channel slot.</param>
+        /// <param name="handle">The handle incarnation the payload was encoded for.</param>
+        /// <param name="payload">The payload.</param>
+        /// <param name="renewedAtMs">The game's renewal time of the frame in Java's monotonic milliseconds.</param>
+        /// <returns>True when Java accepted the payload for that handle; write completion is reported separately.</returns>
+        bool SubmitFrame(int slot, long handle, ReadOnlySpan<byte> payload, long renewedAtMs);
+
+        /// <summary>
         /// Renews the shown latest frame of a channel whose frames expire, without writing it, so Java keeps it lit
         /// until the channel's frame lifetime after the game's renewal and darkens it on its own when Unity stalls.
         /// </summary>
@@ -153,8 +165,13 @@ namespace MajdataPlay.IO
         /// <summary>Writes one command.</summary>
         /// <param name="handle">The claimed handle.</param>
         /// <param name="payload">The encoded command.</param>
+        /// <param name="expectedReply">
+        /// The command's exact reply, which alone completes the command before Java's terminal steps, so a valid reply
+        /// of another command never does; empty when the reply is not known in full, so only <see cref="Settle"/>
+        /// completes it.
+        /// </param>
         /// <returns>True when Java accepted the command; its write result arrives as a record.</returns>
-        bool Write(long handle, ReadOnlySpan<byte> payload);
+        bool Write(long handle, ReadOnlySpan<byte> payload, ReadOnlySpan<byte> expectedReply);
 
         /// <summary>Retires a handle without terminal steps; its later records are ignored.</summary>
         /// <param name="handle">The handle.</param>
@@ -162,10 +179,12 @@ namespace MajdataPlay.IO
 
         /// <summary>
         /// Declares that every reply the session waited for on a handle arrived, so Java's terminal steps need not
-        /// fence the reply of its latest command before they claim the replies.
+        /// fence the reply of its latest command before they claim the replies. The declaration names that latest
+        /// command, so it never settles a newer one.
         /// </summary>
         /// <param name="handle">The claimed handle.</param>
         void Settle(long handle);
+
 
         /// <summary>
         /// Converts a time in Java's monotonic milliseconds, such as the batch cutoff at which the game renewed its

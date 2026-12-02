@@ -16,8 +16,13 @@ namespace MajdataPlay.IO
         /// <summary>Writes one encoded command.</summary>
         /// <param name="handle">The incarnation returned by <see cref="Open"/>.</param>
         /// <param name="packet">The encoded command.</param>
+        /// <param name="expectedReply">
+        /// The exact encoded acknowledgement of the command, which alone completes the command's reply before the
+        /// transport's own terminal steps; empty when the reply is not known in full, such as for a query whose reply
+        /// carries data, so only <see cref="Settled"/> completes it.
+        /// </param>
         /// <returns>True when the bytes were written; false retires the handle.</returns>
-        bool Write(long handle, ReadOnlySpan<byte> packet);
+        bool Write(long handle, ReadOnlySpan<byte> packet, ReadOnlySpan<byte> expectedReply);
 
         /// <summary>Closes a handle; its later replies and failures are ignored.</summary>
         /// <param name="handle">The incarnation returned by <see cref="Open"/>.</param>
@@ -38,8 +43,11 @@ namespace MajdataPlay.IO
     /// latest desired frame every <see cref="FrameIntervalMs"/>, writing only changed lamps, then the commit, and
     /// records the displayed frame only after every command was acknowledged; a frame not renewed for
     /// <see cref="FreshnessMs"/> is shown black, also when it expires while its commands are being acknowledged, such
-    /// as with slow replies: before each lamp command and before the commit the frame's freshness is checked again, and
-    /// an expired frame is never committed but rendered black instead. A healthy board is queried every
+    /// as with slow replies. A staged batch keeps the deadline of its own colors: only a renewal of the same colors
+    /// extends it, never a newer desired frame of other colors. Before each lamp command and before the commit that
+    /// deadline is checked again, and expired colors are never committed: the batch is replaced by the latest fresh
+    /// desired frame, or by black. Every command carries its exact acknowledgement when it is known, so the transport
+    /// can tell its reply from the reply of another command. A healthy board is queried every
     /// <see cref="HealthProbeIntervalMs"/>. Each command waits at most <see cref="AckTimeoutMs"/> for its reply, and a
     /// batch whose every command was acknowledged is declared settled to the transport. A
     /// refusal, a timeout or a read failure retires the handle, ignores late replies and reopens after 1, 2, 4 and then
@@ -89,6 +97,8 @@ namespace MajdataPlay.IO
         private readonly byte[] _payloadLengths = new byte[MaxBatchCommands];
         /// <summary>The reusable encoded command.</summary>
         private readonly byte[] _packet = new byte[1 + (2 * (4 + OniimaiProtocol.LedColorPayloadLength + 1))];
+        /// <summary>The reusable encoded acknowledgement of the command in flight: a six-byte header and its checksum.</summary>
+        private readonly byte[] _reply = new byte[1 + (2 * (6 + 1))];
 
         /// <summary>The current phase.</summary>
         private Phase _phase;
@@ -124,6 +134,11 @@ namespace MajdataPlay.IO
         private bool _batchChanged;
         /// <summary>Whether the batch in flight renders the desired frame, which expires, rather than black.</summary>
         private bool _batchLit;
+        /// <summary>
+        /// The time from which the colors of a lit batch in flight are expired: their renewal time plus
+        /// <see cref="FreshnessMs"/>, extended only by renewals of the same colors.
+        /// </summary>
+        private long _batchExpiresAt;
         /// <summary>Whether the batch in flight drives the cabinet light.</summary>
         private bool _batchCabinet;
         /// <summary>Whether the batch in flight includes the health query.</summary>
@@ -249,9 +264,12 @@ namespace MajdataPlay.IO
             _foreground = foreground;
         }
 
-        /// <summary>Renews the desired game frame; it stays lit for <see cref="FreshnessMs"/>.</summary>
+        /// <summary>
+        /// Renews the desired game frame; it stays lit for <see cref="FreshnessMs"/>. A renewal of the colors a lit
+        /// batch in flight renders also keeps that batch fresh; a frame of other colors never does.
+        /// </summary>
         /// <param name="colors">Eight packed ring colors, then the cabinet color; another length is ignored.</param>
-        /// <param name="nowMs">The current monotonic time in milliseconds.</param>
+        /// <param name="nowMs">The game's renewal time of the frame in the session's monotonic milliseconds.</param>
         internal void SubmitFrame(ReadOnlySpan<int> colors, long nowMs)
         {
             if (colors.Length != OniimaiProtocol.LightingFrameLength)
@@ -261,6 +279,10 @@ namespace MajdataPlay.IO
             colors.CopyTo(_desired);
             _frameAt = nowMs;
             _hasFrame = true;
+            if (_phase == Phase.Busy && _batch == Batch.Render && _batchLit && colors.SequenceEqual(_render))
+            {
+                _batchExpiresAt = Math.Max(_batchExpiresAt, nowMs + FreshnessMs);
+            }
         }
 
         /// <summary>Enables the session and opens the board, unless it already runs or was destroyed.</summary>
@@ -469,7 +491,8 @@ namespace MajdataPlay.IO
             }
             var length = OniimaiProtocol.EncodeLedCommand(_node, OniimaiProtocol.LedEnableRepliesCommand,
                 ReadOnlySpan<byte>.Empty, _packet);
-            if (!_transport.Write(_handle, _packet.AsSpan(0, length)))
+            // Enabling replies is never acknowledged, so the managed worker settles it with the identity batch.
+            if (!_transport.Write(_handle, _packet.AsSpan(0, length), ReadOnlySpan<byte>.Empty))
             {
                 Fail(nowMs, "LED write failed");
                 return;
@@ -528,6 +551,8 @@ namespace MajdataPlay.IO
             OniimaiProtocol.MapRingFrame(_render, _brightness, _rotation, _reverse, _pending);
             BeginBatch(Batch.Render, nowMs);
             _batchLit = lit;
+            // The staged colors expire by their own renewal, whatever frame the game asks for later.
+            _batchExpiresAt = _frameAt + FreshnessMs;
             Span<byte> payload = stackalloc byte[OniimaiProtocol.LedColorPayloadLength];
             for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
             {
@@ -622,19 +647,26 @@ namespace MajdataPlay.IO
                 return;
             }
             if (_batch == Batch.Render && _batchLit && _commands[_inFlight] != OniimaiProtocol.LedBoardInfoCommand
-                && !IsFresh(nowMs))
+                && nowMs >= _batchExpiresAt)
             {
-                // The frame expired while its commands were acknowledged: it is never committed. Lamps written so far
-                // may hold it uncommitted, so every lamp is rendered black and committed instead.
+                // The staged colors expired while their commands were acknowledged, also when a newer frame of other
+                // colors was renewed meanwhile: they are never committed. Lamps written so far may hold them
+                // uncommitted, so every lamp is rendered again from the latest fresh frame, or black, and committed.
                 _hasLast = false;
-                RenderFrame(false, nowMs);
+                RenderFrame(IsFresh(nowMs), nowMs);
                 return;
             }
+            var command = _commands[_inFlight];
             var payload = _payloads.AsSpan(_inFlight * OniimaiProtocol.LedColorPayloadLength, _payloadLengths[_inFlight]);
-            var length = OniimaiProtocol.EncodeLedCommand(_node, _commands[_inFlight], payload, _packet);
+            var length = OniimaiProtocol.EncodeLedCommand(_node, command, payload, _packet);
+            // The board information reply carries data, so only its settlement completes it.
+            var replyLength = command == OniimaiProtocol.LedBoardInfoCommand
+                ? 0
+                : OniimaiProtocol.EncodeLedReply(_node, command, OniimaiProtocol.LedStatusOk, OniimaiProtocol.LedReportOk,
+                    ReadOnlySpan<byte>.Empty, _reply);
             // The reply is expected before the write, so an immediate reply is matched.
             _deadline = nowMs + AckTimeoutMs;
-            if (!_transport.Write(_handle, _packet.AsSpan(0, length)))
+            if (!_transport.Write(_handle, _packet.AsSpan(0, length), _reply.AsSpan(0, replyLength)))
             {
                 Fail(nowMs, "LED write failed");
             }
@@ -756,8 +788,13 @@ namespace MajdataPlay.IO
         /// <summary>Writes one ceiling light report.</summary>
         /// <param name="handle">The incarnation of the IO4 handle.</param>
         /// <param name="report">The <see cref="OniimaiProtocol.CeilingReportLength"/>-byte report.</param>
+        /// <param name="renewedAtMs">
+        /// The game's renewal time of the shown color in the caller's monotonic milliseconds, so the transport darkens
+        /// a lit report one frame lifetime after the game renewed it, however late it was written; -1 for black, which
+        /// never expires.
+        /// </param>
         /// <returns>True when written; false is an output failure that never closes the input handle.</returns>
-        bool Write(long handle, ReadOnlySpan<byte> report);
+        bool Write(long handle, ReadOnlySpan<byte> report, long renewedAtMs);
     }
 
     /// <summary>
@@ -895,7 +932,8 @@ namespace MajdataPlay.IO
             if (_last != rgb)
             {
                 OniimaiProtocol.EncodeCeilingReport(rgb, _report);
-                if (!transport.Write(handle, _report))
+                // A lit report carries its frame's game renewal time, so it expires by the game's deadline.
+                if (!transport.Write(handle, _report, following ? _frameAt : -1))
                 {
                     // Output failures must not disconnect buttons or touch, nor queue old colors.
                     State = StateFailed;
@@ -944,7 +982,8 @@ namespace MajdataPlay.IO
                 return;
             }
             OniimaiProtocol.EncodeCeilingReport(0, _report);
-            transport.Write(handle, _report);
+            transport.Write(handle, _report, -1);
+
         }
     }
 }

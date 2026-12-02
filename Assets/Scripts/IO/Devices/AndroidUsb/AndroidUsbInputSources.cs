@@ -12,11 +12,13 @@ namespace MajdataPlay.IO
     /// was held, its reports count as released until it reports neutral once, so a stuck stream that resumes cannot
     /// press a menu. After a reset that awaits neutral, input stays released until the latest decoded report of every
     /// required source was neutral and every source is released: a held source that merely went silent is released by
-    /// its expiry but never arms input, because only a fresh neutral report does. A gap in a source's records makes its
-    /// held state unknown: the first observation after it seeds the held state without counting any edge, also when it
-    /// arrives batches later, and until then the source is released at every batch end. An authoritative state that
-    /// replaces lost events, such as the held keys after a key overflow, is applied with <see cref="Seed"/>, which
-    /// likewise counts no edge.
+    /// its expiry but never arms input, because only a fresh neutral report does. An expiring required source's neutral
+    /// report arms input only while it is fresh, within <see cref="StaleMs"/> inclusive of the arming time, so a source
+    /// that reported neutral once and then went offline never lets another source arm input. A gap in a source's
+    /// records makes its held state unknown: the first observation after it seeds the held state without counting any
+    /// edge, also when it arrives batches later, and until then the source is released at every batch end. An
+    /// authoritative state that replaces lost events, such as the held keys after a key overflow, is applied with
+    /// <see cref="Seed"/>, which likewise counts no edge.
     /// </summary>
     internal sealed class AndroidUsbInputSources
     {
@@ -48,6 +50,8 @@ namespace MajdataPlay.IO
         private readonly bool[] _touchStates = new bool[AndroidControllerFrame.RawTouchCount];
         /// <summary>The button states passed to <see cref="AndroidControllerInputState.Observe"/>.</summary>
         private readonly bool[] _buttonStates = new bool[AndroidControllerFrame.ButtonStateCount];
+        /// <summary>The latest capture or cutoff time observed, against which a release checks freshness when arming.</summary>
+        private long _observedMs = long.MinValue;
         /// <summary>Whether input stays released until every required source reported a neutral state.</summary>
         private bool _awaitNeutral;
 
@@ -98,6 +102,7 @@ namespace MajdataPlay.IO
             Array.Clear(_neutral, 0, _neutral.Length);
             Array.Clear(_resync, 0, _resync.Length);
             _awaitNeutral = awaitNeutral;
+            _observedMs = long.MinValue;
             input.Release();
         }
 
@@ -164,11 +169,12 @@ namespace MajdataPlay.IO
             _buttons[source] = buttons;
             _reportedAt[source] = captureMs;
             _neutral[source] = neutral;
+            _observedMs = Math.Max(_observedMs, captureMs);
             // The first observation after lost records may show a control pressed during the gap or long before it:
             // it seeds the held state, never a click.
             seed |= _resync[source];
             _resync[source] = false;
-            Changed(input, !seed);
+            Changed(input, !seed, captureMs);
         }
 
         /// <summary>Releases one source, for example when its channel closed or failed.</summary>
@@ -186,7 +192,7 @@ namespace MajdataPlay.IO
             _neutral[source] = false;
             if (held)
             {
-                Changed(input);
+                Changed(input, true, _observedMs);
             }
         }
 
@@ -206,6 +212,7 @@ namespace MajdataPlay.IO
         /// <param name="cutoffMs">The capture cutoff of the batch.</param>
         internal void End(AndroidControllerInputState input, long cutoffMs)
         {
+            _observedMs = Math.Max(_observedMs, cutoffMs);
             var changed = false;
             for (var i = 0; i < _touch.Length; i++)
             {
@@ -232,9 +239,9 @@ namespace MajdataPlay.IO
             }
             if (changed)
             {
-                Changed(input);
+                Changed(input, true, cutoffMs);
             }
-            TryArm();
+            TryArm(cutoffMs);
             input.EndObservations();
         }
 
@@ -318,22 +325,16 @@ namespace MajdataPlay.IO
             return _expires[source] && _reportedAt[source] >= 0 && nowMs - _reportedAt[source] > StaleMs;
         }
 
-        /// <summary>Observes the merged held state with edges, or arms input after a reset that awaits neutral.</summary>
-        /// <param name="input">The game input.</param>
-        private void Changed(AndroidControllerInputState input)
-        {
-            Changed(input, true);
-        }
-
         /// <summary>Observes the merged held state, or arms input after a reset that awaits neutral.</summary>
         /// <param name="input">The game input.</param>
         /// <param name="countEdges">Whether rising edges count as clicks; false seeds the held state.</param>
-        private void Changed(AndroidControllerInputState input, bool countEdges)
+        /// <param name="nowMs">The time of the observation, against which arming checks each neutral report's freshness.</param>
+        private void Changed(AndroidControllerInputState input, bool countEdges, long nowMs)
         {
             if (_awaitNeutral)
             {
                 // The report that arms input holds nothing, so it creates no edge.
-                TryArm();
+                TryArm(nowMs);
                 return;
             }
             var touch = 0L;
@@ -356,10 +357,11 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Arms input once the latest decoded report of every required source was neutral and every source is
-        /// released; an expiry that released a held source never counts as neutral.
+        /// Arms input once the latest decoded report of every required source was neutral and is still fresh, and
+        /// every source is released; an expiry that released a held source never counts as neutral.
         /// </summary>
-        private void TryArm()
+        /// <param name="nowMs">The arming time, such as the capture time of the report or the batch cutoff.</param>
+        private void TryArm(long nowMs)
         {
             if (!_awaitNeutral)
             {
@@ -367,12 +369,29 @@ namespace MajdataPlay.IO
             }
             for (var i = 0; i < _touch.Length; i++)
             {
-                if ((_required[i] && !_neutral[i]) || _touch[i] != 0 || _buttons[i] != 0)
+                if ((_required[i] && !IsFreshNeutral(i, nowMs)) || _touch[i] != 0 || _buttons[i] != 0)
                 {
                     return;
                 }
             }
             _awaitNeutral = false;
         }
+
+        /// <summary>
+        /// Returns whether a source's latest decoded report was neutral and, for an expiring source, is still fresh at a
+        /// time: no more than <see cref="StaleMs"/> old, inclusive.
+        /// </summary>
+        /// <param name="source">The source index.</param>
+        /// <param name="nowMs">The time.</param>
+        /// <returns>True for a fresh neutral report.</returns>
+        private bool IsFreshNeutral(int source, long nowMs)
+        {
+            if (!_neutral[source])
+            {
+                return false;
+            }
+            return !_expires[source] || (_reportedAt[source] >= 0 && nowMs - _reportedAt[source] <= StaleMs);
+        }
+
     }
 }

@@ -11,15 +11,17 @@ using UnityEngine;
 namespace MajdataPlay.Tests.Game.IO
 {
     /// <summary>
-    /// Verifies the session handoff and recovery paths of the Android USB controller on the simulated Java transport:
-    /// a binding Java kept for an earlier managed consumer is opened again instead of stranding the new device, the
-    /// first onii-mai binding awaits neutral through a bare reset while Dao keeps its behavior, a held touch that only
-    /// expired never arms input, lost records seed the held state without a click, a key overflow, also the golden
-    /// batch Java writes for it, releases a lost key and seeds a new one without a click, a failed first open of the LED
-    /// port is retried and only the ring session reports the lights connected, also when the LED board is absent, the
-    /// ring and ceiling expire by the game's renewal time and slow ACKs never commit an expired frame, an output worker
-    /// whose address was retired by two handle changes is replaced, the output worker stops without blocking, the
-    /// dashboard deadlines are exact and follow every capture, and center clicks saturate at 255.
+    /// Verifies the session handoff and recovery paths of the Android USB controller on the simulated Java transport: a
+    /// binding Java kept for an earlier managed consumer is opened again instead of stranding the new device, the first
+    /// onii-mai binding awaits neutral through a bare reset while Dao keeps its behavior, a held touch that only
+    /// expired never arms input, nor does a neutral touch report that went stale, lost records seed the held state
+    /// without a click, a key overflow, also the golden batch Java writes for it, releases a lost key and seeds a new
+    /// one without a click, a failed first open of the LED port is retried and only the ring session reports the lights
+    /// connected, also when the LED board is absent, the ring and ceiling expire by the game's renewal time, slow ACKs
+    /// never commit an expired frame, also not when a newer frame of other colors was renewed meanwhile, ring commands
+    /// carry their exact ACKs and settlements name their latest command, a lit ceiling report carries its game renewal
+    /// time, an output worker whose address was retired by two handle changes is replaced, the output worker stops
+    /// without blocking, the dashboard deadlines are exact and follow every capture, and center clicks saturate at 255.
     /// </summary>
     public class AndroidUsbRecoveryTests
     {
@@ -206,6 +208,41 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
+        /// Codex round 3 case: touch reports neutral at 10 ms and then goes offline; IO4 first reports neutral at
+        /// 2000 ms and is pressed at 2010 ms. Touch's neutral report is stale by then, so it never arms input: no click
+        /// while touch is offline, and input arms once touch reports neutral again.
+        /// </summary>
+        [Test]
+        public void OniimaiNeutralGate_StaleNeutralTouchNeverArms()
+        {
+            var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+            rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(0)),
+                DriverRig.Binding, 10);
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(0, false)),
+                DriverRig.Binding, 2000);
+            Assert.That(rig.Driver.GetDiagnostics(2000).IsGated, Is.True,
+                "a neutral touch report from 10 ms never arms input at 2000 ms");
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
+                DriverRig.Binding, 2010);
+            Assert.That(rig.Input.ButtonClicks[0], Is.EqualTo(0), "an IO4 press never clicks while touch is offline");
+            Assert.That(rig.Input.ButtonStates[0], Is.False);
+
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 6, 2020, OniimaiFixtures.TouchFrame(0))
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 7, 2020, OniimaiFixtures.Io4Report(0, false)),
+                DriverRig.Binding, 2020);
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 8, 2030, OniimaiFixtures.Io4Report(1, false)),
+                DriverRig.Binding, 2030);
+            Assert.That(rig.Input.ButtonClicks[0], Is.EqualTo(1), "once touch reports neutral again the press clicks");
+        }
+
+        /// <summary>
         /// Codex case: an onii-mai controller without the LED CDC interfaces has only the ceiling HID output, which
         /// never stands in for the ring lighting.
         /// </summary>
@@ -333,6 +370,177 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(rig.Last(OniimaiProtocol.LedCommitCommand), Is.Not.Null);
             Assert.That(rig.Transport.SettledHandles, Is.Not.Empty, "acknowledged batches are declared settled");
         }
+
+        /// <summary>
+        /// Codex round 3 case: with 300 ms ACKs red is renewed at 0 ms and black is requested from 401 ms onward. The
+        /// black renewals never extend the staged red batch: red is never committed after its own deadline, also not at
+        /// 2701 ms, and the batch is replaced by the fresh black frame, which is committed.
+        /// </summary>
+        [Test]
+        public void RingFrame_NewerFrameNeverExtendsStagedColors()
+        {
+            var rig = new LedRig { ReplyDelayMs = 300 };
+            rig.Start();
+            var red = new[] { 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0 };
+            rig.Session.SubmitFrame(red, rig.Now);
+            var renewed = rig.Now;
+            Assert.That(rig.RunUntil(() => rig.Session.IsReady, 3000), Is.True, "the slow board handshakes");
+            rig.Run(401 - rig.Now);
+            rig.Producer = new int[OniimaiProtocol.LightingFrameLength];
+            rig.Run(6000);
+            var pending = new int[32];
+            var redLamps = 0;
+            var staleCommit = -1L;
+            var darkCommit = -1L;
+            var abortedAt = -1L;
+            for (var i = 0; i < rig.Transport.Packets.Count; i++)
+            {
+                var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
+                if (body[3] == OniimaiProtocol.LedSetColorCommand)
+                {
+                    var rgb = (body[5] << 16) | (body[6] << 8) | body[7];
+                    if (rgb == 0 && redLamps > 0 && abortedAt < 0)
+                    {
+                        abortedAt = rig.Transport.Times[i];
+                    }
+                    pending[body[4]] = rgb;
+                    redLamps += rgb != 0 ? 1 : 0;
+                }
+                else if (body[3] == OniimaiProtocol.LedCommitCommand)
+                {
+                    var lit = Array.Exists(pending, rgb => rgb != 0);
+                    if (lit && rig.Transport.Times[i] >= renewed + OniimaiLedSession.FreshnessMs)
+                    {
+                        staleCommit = rig.Transport.Times[i];
+                    }
+                    if (!lit && darkCommit < 0)
+                    {
+                        darkCommit = rig.Transport.Times[i];
+                    }
+                }
+            }
+            Assert.That(redLamps, Is.GreaterThan(0), "the red batch was staged");
+            Assert.That(staleCommit, Is.EqualTo(-1), "black renewals never let the expired red batch commit");
+            Assert.That(abortedAt, Is.InRange(renewed + OniimaiLedSession.FreshnessMs, renewed + OniimaiLedSession.FreshnessMs + 399),
+                "the red batch is abandoned at its own deadline");
+            Assert.That(darkCommit, Is.GreaterThan(abortedAt), "the replacing black batch is committed");
+            for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+            {
+                Assert.That(rig.Rgb(i), Is.EqualTo(0), $"lamp {i} ends dark");
+            }
+
+            // Renewals of the staged colors themselves keep the batch fresh: a steadily renewed red frame is committed.
+            var steady = new LedRig { ReplyDelayMs = 300, Producer = red };
+            steady.Start();
+            Assert.That(steady.RunUntil(() => steady.Session.IsReady, 3000), Is.True, "the second slow board handshakes");
+            steady.Run(4000);
+            Assert.That(steady.Session.SentFrames, Is.GreaterThan(0));
+            Assert.That(steady.Rgb(0), Is.EqualTo(0xFF0000), "a renewed red batch commits red");
+        }
+
+        /// <summary>
+        /// Codex round 3 case: every ring command the managed worker writes carries its exact acknowledgement, so Java's
+        /// fence never takes an unrelated reply for it, and every settlement names the latest command written to the
+        /// handle.
+        /// </summary>
+        [Test]
+        public void RingCommands_CarryTheirAcksAndSettleByOperation()
+        {
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => java.Cutoff, false);
+            var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
+            device.OnPreUpdate();
+            var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
+            var led = java.Open(OniimaiAndroidUsbBinding.LedSlot);
+            java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+            java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+            device.OnPreUpdate();
+            var worker = device.AcknowledgedWorker!;
+            var colors = new Color[8];
+            colors[0] = new Color(1, 0, 0);
+            device.LedDevice.WriteLeds(colors, 0);
+            device.OnPreUpdate();
+            for (var i = 0; i < 80; i++)
+            {
+                java.Cutoff += 5;
+                worker.Pump(0);
+            }
+            var commands = 0;
+            var lastWrite = -1L;
+            var settled = 0;
+            foreach (var submit in java.Submits)
+            {
+                if (submit.Handle != led)
+                {
+                    continue;
+                }
+                if (submit.Kind == (int)AndroidUsbSubmitKind.Settled)
+                {
+                    Assert.That(submit.Operation, Is.EqualTo(lastWrite), "a settlement names the latest command written");
+                    settled++;
+                    continue;
+                }
+                if (!submit.IsWrite)
+                {
+                    continue;
+                }
+                lastWrite = submit.Operation;
+                var body = OniimaiFixtures.Decode(submit.Payload);
+                var command = body[3];
+                if (command == OniimaiProtocol.LedSetColorCommand || command == OniimaiProtocol.LedCommitCommand)
+                {
+                    Assert.That(submit.Kind, Is.EqualTo((int)AndroidUsbSubmitKind.Command), $"command 0x{command:X2} is framed");
+                    Assert.That(OniimaiFixtures.Same(submit.ExpectedReply,
+                        OniimaiFixtures.Ack(body[0], command, 1, 1, Array.Empty<byte>())), Is.True,
+                        $"command 0x{command:X2} carries its exact ACK");
+                    commands++;
+                }
+                else
+                {
+                    Assert.That(submit.Kind, Is.EqualTo((int)AndroidUsbSubmitKind.Write),
+                        $"command 0x{command:X2}, whose reply carries data or never comes, is settled instead");
+                    Assert.That(submit.ExpectedReply, Is.Empty);
+                }
+            }
+            Assert.That(commands, Is.GreaterThanOrEqualTo(9), "the ring frame's lamps and commit were written");
+            Assert.That(settled, Is.GreaterThan(0), "acknowledged batches are settled");
+        }
+
+        /// <summary>
+        /// Codex round 3 case: a lit ceiling report carries its frame's game renewal time, so Java darkens it by the
+        /// game's deadline however late it was written; black carries none.
+        /// </summary>
+        [Test]
+        public void Ceiling_CarriesGameRenewalTime()
+        {
+            // The frame was renewed at 0 ms, but the IO4 handle only opens at 700 ms: the report written then is old.
+            var rig = new CeilingRig { Handle = 0 };
+            var red = new[] { 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0 };
+            rig.Output.SubmitFrame(red, 0);
+            rig.Run(700);
+            rig.Handle = 1;
+            rig.Run(OniimaiCeilingOutput.FrameIntervalMs);
+            Assert.That(rig.Transport.Writes, Is.EqualTo(1), "the aged lit report is written");
+            Assert.That(rig.Transport.Rgb, Is.Not.EqualTo(0));
+            Assert.That(rig.Transport.RenewedAt[0], Is.EqualTo(0), "it carries the frame's renewal time, not the write time");
+            rig.Run(OniimaiCeilingOutput.FreshnessMs);
+            Assert.That(rig.Transport.Rgb, Is.EqualTo(0));
+            Assert.That(rig.Transport.RenewedAt[rig.Transport.RenewedAt.Count - 1], Is.EqualTo(-1), "black carries none");
+
+            var driverRig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+            driverRig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 1, 0, Array.Empty<byte>()),
+                DriverRig.Binding, 10);
+            var colors = new Color[8];
+            colors[0] = new Color(1, 0, 0);
+            driverRig.Driver.SetLighting(colors, 0, 300);
+            var sink = new RecordingSink();
+            driverRig.Driver.FlushOutput(1000, sink);
+            Assert.That(sink.Payloads, Has.Count.EqualTo(1));
+            Assert.That(sink.FrameRenewals[0], Is.EqualTo(300), "the lit ceiling frame carries its game renewal time");
+        }
+
 
         /// <summary>A failed first open of the LED port is retried on its backoff; the ceiling alone is not the lights.</summary>
         [Test]

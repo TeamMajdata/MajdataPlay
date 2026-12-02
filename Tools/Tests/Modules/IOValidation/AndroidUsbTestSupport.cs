@@ -210,6 +210,8 @@ internal sealed class RecordingSink : IAndroidUsbOutputSink
 
     /// <summary>Gets the renewal times passed to <see cref="Renew"/>.</summary>
     internal List<long> Renewals { get; } = new();
+    /// <summary>Gets the game renewal time of each submitted payload, -1 for one submitted without it.</summary>
+    internal List<long> FrameRenewals { get; } = new();
 
     /// <inheritdoc />
     public bool Submit(int slot, long handle, ReadOnlySpan<byte> payload)
@@ -217,6 +219,17 @@ internal sealed class RecordingSink : IAndroidUsbOutputSink
         Slots.Add(slot);
         Handles.Add(handle);
         Payloads.Add(payload.ToArray());
+        FrameRenewals.Add(-1);
+        return Accept;
+    }
+
+    /// <inheritdoc />
+    public bool SubmitFrame(int slot, long handle, ReadOnlySpan<byte> payload, long renewedAtMs)
+    {
+        Slots.Add(slot);
+        Handles.Add(handle);
+        Payloads.Add(payload.ToArray());
+        FrameRenewals.Add(renewedAtMs);
         return Accept;
     }
 

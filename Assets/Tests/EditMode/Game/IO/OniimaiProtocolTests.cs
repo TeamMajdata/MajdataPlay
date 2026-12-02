@@ -1619,8 +1619,11 @@ namespace MajdataPlay.Tests.Game.IO
             return Handle;
         }
 
+        /// <summary>Gets the expected reply each written command carried, in order; empty when it carried none.</summary>
+        internal List<byte[]> ExpectedReplies { get; } = new();
+
         /// <inheritdoc />
-        public bool Write(long handle, ReadOnlySpan<byte> packet)
+        public bool Write(long handle, ReadOnlySpan<byte> packet, ReadOnlySpan<byte> expectedReply)
         {
             if (_closed.Contains(handle))
             {
@@ -1628,6 +1631,7 @@ namespace MajdataPlay.Tests.Game.IO
             }
             var bytes = packet.ToArray();
             Packets.Add(bytes);
+            ExpectedReplies.Add(expectedReply.ToArray());
             Times.Add(Now);
             var body = OniimaiFixtures.Decode(bytes);
             var command = body[3];
@@ -1820,11 +1824,14 @@ namespace MajdataPlay.Tests.Game.IO
         internal long LastHandle { get; private set; }
         /// <summary>Gets or sets the handle whose writes fail, or zero.</summary>
         internal long FailingHandle { get; set; }
+        /// <summary>Gets the renewal time each write attempt carried, -1 for black, in order.</summary>
+        internal List<long> RenewedAt { get; } = new();
 
         /// <inheritdoc />
-        public bool Write(long handle, ReadOnlySpan<byte> report)
+        public bool Write(long handle, ReadOnlySpan<byte> report, long renewedAtMs)
         {
             Attempts++;
+            RenewedAt.Add(renewedAtMs);
             if (handle == FailingHandle)
             {
                 return false;
@@ -2097,6 +2104,8 @@ namespace MajdataPlay.Tests.Game.IO
 
         /// <summary>Gets the renewal times passed to <see cref="Renew"/>.</summary>
         internal List<long> Renewals { get; } = new();
+        /// <summary>Gets the game renewal time of each submitted payload, -1 for one submitted without it.</summary>
+        internal List<long> FrameRenewals { get; } = new();
 
         /// <inheritdoc />
         public bool Submit(int slot, long handle, ReadOnlySpan<byte> payload)
@@ -2104,6 +2113,17 @@ namespace MajdataPlay.Tests.Game.IO
             Slots.Add(slot);
             Handles.Add(handle);
             Payloads.Add(payload.ToArray());
+            FrameRenewals.Add(-1);
+            return Accept;
+        }
+
+        /// <inheritdoc />
+        public bool SubmitFrame(int slot, long handle, ReadOnlySpan<byte> payload, long renewedAtMs)
+        {
+            Slots.Add(slot);
+            Handles.Add(handle);
+            Payloads.Add(payload.ToArray());
+            FrameRenewals.Add(renewedAtMs);
             return Accept;
         }
 

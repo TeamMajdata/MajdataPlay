@@ -15,10 +15,24 @@ namespace MajdataPlay.IO
         Renew = 3,
         /// <summary>
         /// Declares that the managed worker of an acknowledged channel received every reply it waited for on the
-        /// handle, so Java's terminal steps need not fence the reply of its latest command; the payload is empty.
+        /// handle, so Java's terminal steps need not fence the reply of its latest command; the operation names that
+        /// latest command, so a stale declaration never settles a newer one, and the payload is empty.
         /// </summary>
         Settled = 4,
+        /// <summary>
+        /// Writes a latest frame that expires by the game's renewal time: the payload is that 64-bit little-endian time
+        /// in Java's monotonic milliseconds, then the frame, so a frame that was old when it was submitted stays lit only
+        /// for the rest of its lifetime.
+        /// </summary>
+        Frame = 5,
+        /// <summary>
+        /// Writes an acknowledged command whose reply is known: the payload is the reply length as one byte, the exact
+        /// expected reply, then the command. Only that reply, or the settlement of this command, completes it before
+        /// Java's terminal steps.
+        /// </summary>
+        Command = 6,
     }
+
 
 
     /// <summary>

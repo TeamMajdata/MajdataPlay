@@ -223,8 +223,11 @@ internal sealed class FakeLedTransport : IOniimaiLedTransport
         return Handle;
     }
 
+    /// <summary>Gets the expected reply each written command carried, in order; empty when it carried none.</summary>
+    internal List<byte[]> ExpectedReplies { get; } = new();
+
     /// <inheritdoc />
-    public bool Write(long handle, ReadOnlySpan<byte> packet)
+    public bool Write(long handle, ReadOnlySpan<byte> packet, ReadOnlySpan<byte> expectedReply)
     {
         if (_closed.Contains(handle))
         {
@@ -232,6 +235,7 @@ internal sealed class FakeLedTransport : IOniimaiLedTransport
         }
         var bytes = packet.ToArray();
         Packets.Add(bytes);
+        ExpectedReplies.Add(expectedReply.ToArray());
         Times.Add(Now);
         var body = OniimaiFixtures.Decode(bytes);
         var command = body[3];
@@ -424,11 +428,14 @@ internal sealed class FakeCeilingTransport : IOniimaiCeilingTransport
     internal long LastHandle { get; private set; }
     /// <summary>Gets or sets the handle whose writes fail, or zero.</summary>
     internal long FailingHandle { get; set; }
+    /// <summary>Gets the renewal time each write attempt carried, -1 for black, in order.</summary>
+    internal List<long> RenewedAt { get; } = new();
 
     /// <inheritdoc />
-    public bool Write(long handle, ReadOnlySpan<byte> report)
+    public bool Write(long handle, ReadOnlySpan<byte> report, long renewedAtMs)
     {
         Attempts++;
+        RenewedAt.Add(renewedAtMs);
         if (handle == FailingHandle)
         {
             return false;

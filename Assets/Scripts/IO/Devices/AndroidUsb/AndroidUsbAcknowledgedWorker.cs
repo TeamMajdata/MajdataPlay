@@ -16,8 +16,10 @@ namespace MajdataPlay.IO
     /// command completes a whole frame between two Unity frames without ever blocking the Unity main thread. Stopping
     /// never waits for the thread: it cancels the command channel at once, so no later call reaches Java, and the
     /// thread leaves its loop after the Java call in progress and detaches from the JVM. That call is usually the
-    /// <c>waitUsbIo</c> wait of at most <see cref="MaxWaitMs"/>; a synchronous reopen of the channel in progress can
-    /// take longer, up to the USB control-transfer timeout of each CDC setup transfer, one second per transfer. A
+    /// <c>waitUsbIo</c> wait of at most <see cref="MaxWaitMs"/>. A synchronous reopen of the channel in progress can take
+    /// longer: it first waits for Java's channel lock, which a terminal action holds while it runs, such as a pause
+    /// blackout that waits for every one of its acknowledgements, and then for up to the USB control-transfer timeout of
+    /// each CDC setup transfer, one second per transfer. The Unity main thread never waits for any of this. A
     /// thread whose binding or channel ended, also because Java retired its address after several handle changes, leaves
     /// at once as well, never idling while attached; its owner then starts a worker for the newest handle. Tests run it
     /// without a thread through <see cref="Pump"/>.
@@ -26,7 +28,8 @@ namespace MajdataPlay.IO
     {
         /// <summary>
         /// The longest <c>waitUsbIo</c> wait of one pump, in milliseconds, which bounds the reaction to a stop request
-        /// while the worker waits; a synchronous reopen in progress is bounded by Java's USB transfer timeouts instead.
+        /// while the worker waits; a synchronous reopen in progress is bounded instead by Java's channel lock, held by a
+        /// running terminal action until its steps ended, and then by Java's USB transfer timeouts.
         /// </summary>
         internal const int MaxWaitMs = 50;
 
@@ -166,9 +169,10 @@ namespace MajdataPlay.IO
         /// Stops the worker without waiting for its thread, so the Unity main thread never blocks: the command channel is
         /// cancelled at once, so no later submission, reopening or failure reaches Java, and the thread leaves after the
         /// Java call in progress and detaches from the JVM. While the thread waits for records that is at most
-        /// <see cref="MaxWaitMs"/> later; while Java reopens the channel synchronously it can take up to the USB
-        /// control-transfer timeout of one second per CDC setup transfer. The session is abandoned; Java runs the
-        /// prearmed terminal steps itself.
+        /// <see cref="MaxWaitMs"/> later. A synchronous reopen in progress first waits for Java's channel lock, which a
+        /// running terminal action such as a multi-acknowledgement pause blackout holds until its steps ended, then for
+        /// up to the USB control-transfer timeout of one second per CDC setup transfer. The session is abandoned; Java
+        /// runs the prearmed terminal steps itself.
         /// </summary>
         public void Dispose()
         {
@@ -288,6 +292,10 @@ namespace MajdataPlay.IO
             private long _newest;
             /// <summary>The next operation number.</summary>
             private long _operation;
+            /// <summary>The handle the latest command was written to, or zero.</summary>
+            private long _writtenHandle;
+            /// <summary>The operation of the latest command written to <see cref="_writtenHandle"/>.</summary>
+            private long _writtenOperation;
             /// <summary>Java's monotonic time minus the worker's at the latest batch, valid while <see cref="_hasOffset"/>.</summary>
             private long _transportOffset;
             /// <summary>Whether a batch related both clocks.</summary>
@@ -416,15 +424,42 @@ namespace MajdataPlay.IO
             }
 
             /// <inheritdoc />
-            public bool Write(long handle, ReadOnlySpan<byte> payload)
+            /// <exception cref="ArgumentOutOfRangeException"><paramref name="expectedReply"/> is longer than 255 bytes.</exception>
+            public bool Write(long handle, ReadOnlySpan<byte> payload, ReadOnlySpan<byte> expectedReply)
             {
                 if (_cancelled)
                 {
                     return false;
                 }
-                var copy = new sbyte[payload.Length];
-                MemoryMarshal.Cast<byte, sbyte>(payload).CopyTo(copy);
-                return _transport.SubmitUsb(_binding, handle, ++_operation, (int)AndroidUsbSubmitKind.Write, copy);
+                if (expectedReply.Length > byte.MaxValue)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(expectedReply), expectedReply.Length,
+                        "An expected reply holds at most 255 bytes.");
+                }
+                var operation = ++_operation;
+                bool accepted;
+                if (expectedReply.IsEmpty)
+                {
+                    var copy = new sbyte[payload.Length];
+                    MemoryMarshal.Cast<byte, sbyte>(payload).CopyTo(copy);
+                    accepted = _transport.SubmitUsb(_binding, handle, operation, (int)AndroidUsbSubmitKind.Write, copy);
+                }
+                else
+                {
+                    // The reply length, the exact reply, then the command.
+                    var framed = new sbyte[1 + expectedReply.Length + payload.Length];
+                    var bytes = MemoryMarshal.Cast<sbyte, byte>(framed.AsSpan());
+                    bytes[0] = (byte)expectedReply.Length;
+                    expectedReply.CopyTo(bytes.Slice(1));
+                    payload.CopyTo(bytes.Slice(1 + expectedReply.Length));
+                    accepted = _transport.SubmitUsb(_binding, handle, operation, (int)AndroidUsbSubmitKind.Command, framed);
+                }
+                if (accepted)
+                {
+                    _writtenHandle = handle;
+                    _writtenOperation = operation;
+                }
+                return accepted;
             }
 
             /// <inheritdoc />
@@ -439,11 +474,13 @@ namespace MajdataPlay.IO
             /// <inheritdoc />
             public void Settle(long handle)
             {
-                if (!_cancelled)
+                // Names the latest command written to the handle, so Java never settles a command written after it.
+                if (!_cancelled && handle != 0 && handle == _writtenHandle)
                 {
-                    _transport.SubmitUsb(_binding, handle, ++_operation, (int)AndroidUsbSubmitKind.Settled, s_empty);
+                    _transport.SubmitUsb(_binding, handle, _writtenOperation, (int)AndroidUsbSubmitKind.Settled, s_empty);
                 }
             }
+
 
             /// <summary>Returns the newest handle a batch announces.</summary>
             /// <param name="records">The batch.</param>

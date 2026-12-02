@@ -674,13 +674,23 @@ namespace MajdataPlay.IO
                 _sources.ValidUntil(TouchSource), _hasKeyboard ? -1 : _sources.ValidUntil(Io4Source));
         }
 
-        /// <summary>Forwards one ceiling report to the sink of the flush in progress.</summary>
+        /// <summary>
+        /// Forwards one ceiling report to the sink of the flush in progress; a lit report carries its game renewal
+        /// time, so Java darkens it by the game's deadline however late it was submitted.
+        /// </summary>
         /// <param name="handle">The IO4 handle incarnation.</param>
         /// <param name="report">The report.</param>
+        /// <param name="renewedAtMs">The game's renewal time in Java's monotonic milliseconds, or -1 for black.</param>
         /// <returns>True when Java accepted the report.</returns>
-        bool IOniimaiCeilingTransport.Write(long handle, ReadOnlySpan<byte> report)
+        bool IOniimaiCeilingTransport.Write(long handle, ReadOnlySpan<byte> report, long renewedAtMs)
         {
-            return _sink is not null && _sink.Submit(OniimaiAndroidUsbBinding.Io4Slot, handle, report);
+            if (_sink is null)
+            {
+                return false;
+            }
+            return renewedAtMs >= 0
+                ? _sink.SubmitFrame(OniimaiAndroidUsbBinding.Io4Slot, handle, report, renewedAtMs)
+                : _sink.Submit(OniimaiAndroidUsbBinding.Io4Slot, handle, report);
         }
 
         /// <summary>Consumes one record of the touch channel.</summary>
@@ -909,14 +919,16 @@ namespace MajdataPlay.IO
             return _channel.Open();
         }
 
-        /// <summary>Submits one encoded command.</summary>
+        /// <summary>Submits one encoded command with its exact acknowledgement, when known.</summary>
         /// <param name="handle">The handle.</param>
         /// <param name="packet">The command.</param>
+        /// <param name="expectedReply">The exact acknowledgement, or empty.</param>
         /// <returns>True when Java accepted it.</returns>
-        bool IOniimaiLedTransport.Write(long handle, ReadOnlySpan<byte> packet)
+        bool IOniimaiLedTransport.Write(long handle, ReadOnlySpan<byte> packet, ReadOnlySpan<byte> expectedReply)
         {
-            return _channel.Write(handle, packet);
+            return _channel.Write(handle, packet, expectedReply);
         }
+
 
         /// <summary>Retires a handle without terminal steps.</summary>
         /// <param name="handle">The handle.</param>
