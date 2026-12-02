@@ -50,8 +50,10 @@ namespace MajdataPlay.IO.AndroidController
 
     /// <summary>
     /// Follows which display owns Unity's output and coordinates the render buffer with it. Phone display scaling stays
-    /// suspended until a settled phone buffer is confirmed, so an external buffer never becomes the phone baseline. The
-    /// class has no Unity dependency so that tests can drive it with a substitute display.
+    /// suspended until a settled phone buffer is confirmed, so an external buffer never becomes the phone baseline. While
+    /// the output returns to the phone (<see cref="Returning"/>), Unity may have no phone render target yet: neither
+    /// display is resized and scaling stays suspended until Java confirmed the phone surface. The class has no Unity
+    /// dependency so that tests can drive it with a substitute display.
     /// </summary>
     internal sealed class ExternalDisplayOwnership
     {
@@ -72,6 +74,11 @@ namespace MajdataPlay.IO.AndroidController
         private const float PhoneAspectTolerance = .01f;
         /// <summary>The route epoch Java reports before its display owner published any surface change.</summary>
         public const long NoRouteEpoch = 0;
+        /// <summary>
+        /// The display session Java reports after Unity accepted the detach of an external surface and before the phone
+        /// surface was confirmed: no display may be resized and phone scaling stays suspended.
+        /// </summary>
+        public const long Returning = -1;
 
         /// <summary>The confirmed owner of Unity's output.</summary>
         private enum Owner
@@ -82,6 +89,8 @@ namespace MajdataPlay.IO.AndroidController
             Phone,
             /// <summary>An external display session owns Unity's output.</summary>
             External,
+            /// <summary>The output returns to the phone, whose surface is not confirmed yet.</summary>
+            Returning,
         }
 
         /// <summary>The Unity display operations.</summary>
@@ -146,7 +155,10 @@ namespace MajdataPlay.IO.AndroidController
 
         /// <summary>Advances the state with one display-session poll.</summary>
         /// <param name="now">The current time, in seconds.</param>
-        /// <param name="session">The native display session, or zero while the phone owns the output.</param>
+        /// <param name="session">
+        /// The native display session: positive while an external display owns the output, <see cref="Returning"/>
+        /// while the output returns to the phone, or zero once the phone owns the output.
+        /// </param>
         /// <param name="routeEpoch">
         /// The native display-route epoch, which changes with every surface change Java queued to Unity, or
         /// <see cref="NoRouteEpoch"/> before the first one.
@@ -159,8 +171,34 @@ namespace MajdataPlay.IO.AndroidController
             {
                 return UpdatePhone(now);
             }
+            if (session < 0)
+            {
+                UpdateReturning();
+                return false;
+            }
             UpdateExternal(now, session);
             return false;
+        }
+
+        /// <summary>
+        /// Handles a poll in which the output returns to the phone: phone scaling stays suspended, no external layout is
+        /// active, and no buffer is sampled or resized until the phone surface is confirmed.
+        /// </summary>
+        private void UpdateReturning()
+        {
+            if (_owner == Owner.Returning)
+            {
+                return;
+            }
+            _owner = Owner.Returning;
+            ExternalActive = false;
+            PhoneSettled = false;
+            _session = 0;
+            _candidateWidth = _candidateHeight = 0;
+            // The buffer may still have the former external size once the phone surface is back.
+            _validatePhoneBuffer = true;
+            _host.SetExternalOverride(true);
+            _host.Log("Display returning to the phone; waiting for the phone surface");
         }
 
         /// <summary>
@@ -168,7 +206,9 @@ namespace MajdataPlay.IO.AndroidController
         /// between two polls never shows a session, but it changes the epoch and may have left its size in the buffer.
         /// </summary>
         /// <param name="now">The current time, in seconds.</param>
-        /// <param name="session">The native display session, or zero while the phone owns the output.</param>
+        /// <param name="session">
+        /// The native display session, <see cref="Returning"/>, or zero while the phone owns the output.
+        /// </param>
         /// <param name="routeEpoch">The native display-route epoch, or <see cref="NoRouteEpoch"/>.</param>
         private void ObserveRoute(float now, long session, long routeEpoch)
         {

@@ -424,6 +424,45 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
+        /// Checks a return to the phone whose external and phone buffers have the same 9:16 shape while the phone holder
+        /// becomes ready late: no sample, resize or scaler release happens while Java reports
+        /// <see cref="ExternalDisplayOwnership.Returning"/>, and the phone settles after two samples once it reports zero.
+        /// </summary>
+        [Test]
+        public void DisplayOwnership_ReturningWithEqualShapes_WaitsForPhoneSurface()
+        {
+            var display = new FakeDisplayBuffer(1080, 1920);
+            var scaler = new MajAndroidDisplayScaler(display);
+            var host = new FakeDisplayHost(display, scaler) { PhoneDisplayWidth = 1080, PhoneDisplayHeight = 1920 };
+            var ownership = new ExternalDisplayOwnership(host);
+            var now = 0f;
+            for (; now < 1f; now += .1f)
+            {
+                ownership.Update(now, 5, BindEpoch);
+            }
+            Assert.That(ownership.ExternalActive, Is.True);
+            Assert.That(host.Reports, Is.EqualTo(new[] { (5L, 1080, 1920) }));
+
+            for (var end = now + ExternalDisplayOwnership.StaleBufferTimeout + 3f; now < end; now += .1f)
+            {
+                Assert.That(ownership.Update(now, ExternalDisplayOwnership.Returning, DetachEpoch), Is.False,
+                    "nothing settles while the phone surface is not ready");
+            }
+            Assert.That(ownership.ExternalActive, Is.False);
+            Assert.That(ownership.PhoneSettled, Is.False);
+            Assert.That(host.OverrideActive, Is.True, "phone scaling stays suspended");
+            Assert.That(host.Resolutions, Is.Empty, "no resize while returning");
+            Assert.That(host.Reports, Has.Count.EqualTo(1), "no external size is reported while returning");
+            Assert.That(display.Requests, Is.EqualTo(0), "the scaler captured nothing");
+
+            Assert.That(ownership.Update(now, 0, DetachEpoch), Is.False, "the first phone poll starts the settle window");
+            Assert.That(ownership.Update(now + .5f, 0, DetachEpoch), Is.False, "the first sample is only a candidate");
+            Assert.That(ownership.Update(now + .6f, 0, DetachEpoch), Is.True, "the matching second sample settles");
+            Assert.That(host.OverrideActive, Is.False);
+            Assert.That(host.Resolutions, Is.Empty);
+        }
+
+        /// <summary>
         /// Checks the monitor is unplugged 200 ms after the first external poll, before any external
         /// size was sampled, and the rendering buffer keeps reporting 1080x1920 on a 1080x2400 phone. The stale buffer is
         /// rejected against the phone display's size, the phone size is requested once, and phone scaling is released

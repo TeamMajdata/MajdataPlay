@@ -154,6 +154,57 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
+        /// Checks "Show game on phone" with an external buffer of the phone's own dimensions and a phone holder that
+        /// becomes ready late: while Java reports <see cref="ExternalDisplayOwnership.Returning"/>, the override stays
+        /// held, the external layout is inactive, and neither a resolution request nor a scaler release happens, even
+        /// though every buffer sample already matches the phone; once Java reports zero, the phone is restored cleanly.
+        /// </summary>
+        [Test]
+        public void DisplaySession_ReturningWithEqualDimensions_WaitsForPhoneSurface()
+        {
+            var calls = new List<string>();
+            var now = 0f;
+            var bridge = new FakeBridge(calls);
+            var host = new FakeHost(calls);
+            var session = new ExternalDisplaySession(bridge, host, () => now, Available);
+            var restored = 0;
+            session.PhoneRestored += () => restored++;
+            session.Configure(true, 90, 60, ExternalDisplayAvailability.Available);
+            bridge.Pending = 42;
+            Advance(session, ref now, .1f);
+            bridge.Pending = 0;
+            bridge.Session = 7;
+            bridge.Epoch = 1;
+            Advance(session, ref now, 2f);
+            Assert.That(session.ExternalActive, Is.True);
+            var external = calls.Count;
+
+            // The detach was accepted; the phone holder is not ready yet. Every buffer sample matches the phone.
+            bridge.Session = ExternalDisplayOwnership.Returning;
+            bridge.Epoch = 2;
+            for (var end = now + ExternalDisplayOwnership.StaleBufferTimeout + 3f; now < end; now += .1f)
+            {
+                session.OnPreUpdate();
+                Assert.That(session.HoldsDisplay, Is.True, "phone scaling stays suspended while returning");
+                Assert.That(session.ExternalActive, Is.False, "the dashboard layout is not kept while returning");
+            }
+            var returning = calls.GetRange(external, calls.Count - external);
+            Assert.That(returning.FindAll(call => call.StartsWith("resolution")), Is.Empty,
+                "no resolution request while the phone surface is not ready");
+            Assert.That(returning.FindAll(call => call.StartsWith("override False")), Is.Empty,
+                "no scaler release while the phone surface is not ready");
+            Assert.That(restored, Is.Zero);
+
+            // Java confirmed the phone surface.
+            bridge.Session = 0;
+            Advance(session, ref now, 2f);
+            Assert.That(calls[calls.Count - 1], Is.EqualTo("override False 1080 2400"), "released with the phone size");
+            Assert.That(restored, Is.EqualTo(1));
+            Assert.That(session.HoldsDisplay, Is.False);
+            Assert.That(session.ExternalActive, Is.False);
+        }
+
+        /// <summary>
         /// Checks that the override stays held while an authorized display has not been bound yet, even though the phone
         /// buffer is valid, and is released once Java drops the display without binding it.
         /// </summary>

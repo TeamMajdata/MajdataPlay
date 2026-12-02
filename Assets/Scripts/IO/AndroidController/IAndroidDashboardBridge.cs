@@ -16,7 +16,11 @@ namespace MajdataPlay.IO.AndroidController
         void SetExternalDisplay(bool output, int rotationDegrees, int frameRate, int availability);
 
         /// <summary>Returns the external display session that owns Unity's output.</summary>
-        /// <returns>The session, or zero while the phone owns the output.</returns>
+        /// <returns>
+        /// The positive session while an external display owns the output, <see cref="ExternalDisplayOwnership.Returning"/>
+        /// while the output returns to the phone and the phone surface is not confirmed yet, or zero once the phone owns
+        /// the output.
+        /// </returns>
         long DisplaySession();
 
         /// <summary>Returns the external display that waits for Unity's permission to take the output.</summary>

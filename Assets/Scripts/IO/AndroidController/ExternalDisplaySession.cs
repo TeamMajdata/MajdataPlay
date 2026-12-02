@@ -10,7 +10,9 @@ namespace MajdataPlay.IO.AndroidController
     /// acquired, and only then is Java authorized to bind that display. After the display is unplugged, the output
     /// returns to the phone or output is switched off, ownership is followed until Java confirmed the detach and the
     /// phone rendering buffer matched the phone display in two samples; only then is the override released with the
-    /// validated phone size. The class has no Unity dependency so that tests can run it directly.
+    /// validated phone size. While Java reports <see cref="ExternalDisplayOwnership.Returning"/>, the override stays
+    /// held, the external layout is inactive and nothing is resized. The class has no Unity dependency so that tests can
+    /// run it directly.
     /// </summary>
     internal sealed class ExternalDisplaySession
     {
@@ -131,7 +133,8 @@ namespace MajdataPlay.IO.AndroidController
                 var epoch = _bridge.DisplayEpoch();
                 if (_authorized != 0 && (session != 0 || pending != _authorized))
                 {
-                    // Java bound the authorized display or dropped it; ownership follows the route from here.
+                    // Java bound the authorized display (a positive session, or Returning once it already detached it)
+                    // or dropped it; ownership follows the route from here.
                     _authorized = 0;
                 }
                 _host.Hold = _authorized != 0;
