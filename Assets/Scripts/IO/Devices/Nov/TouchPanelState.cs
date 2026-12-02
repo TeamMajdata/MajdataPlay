@@ -68,22 +68,24 @@ namespace MajdataPlay.IO
                     if (point.IsActive && now - point.LastUpdateTick > _touchTimeoutTicks)
                         point.IsActive = false;
                 }
-                PublishState();
+                PublishState(now);
                 _states.OnPreUpdate();
             }
         }
 
         public void ReadTouchPanel(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _states.CopyTo(states, hadOn, hadOff);
+        public void ReadTouchPanelEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks) =>
+            _states.CopyToEdgeTicks(pressTicks, releaseTicks);
         public bool IsSensorCurrentlyOn(int index) => _states.IsCurrentlyOn(index);
 
-        void PublishState()
+        void PublishState(long timestamp)
         {
             var mask = ComputeActiveMask();
             Span<bool> states = stackalloc bool[35];
             for (var i = 0; i < states.Length; i++)
                 states[i] = (mask & (1UL << i)) != 0;
-            _states.Publish(states);
+            _states.Publish(states, timestamp);
         }
 
         private void ApplyFinger(TouchUpdate update, long timestamp)
@@ -109,8 +111,9 @@ namespace MajdataPlay.IO
 
             lock (_touchLock)
             {
-                ApplyFinger(new TouchUpdate(x, y, fingerId, isPressed), Stopwatch.GetTimestamp());
-                PublishState();
+                var now = Stopwatch.GetTimestamp();
+                ApplyFinger(new TouchUpdate(x, y, fingerId, isPressed), now);
+                PublishState(now);
             }
         }
 
@@ -132,7 +135,7 @@ namespace MajdataPlay.IO
                     ApplyFinger(updates[i], now);
                 }
 
-                PublishState();
+                PublishState(now);
             }
         }
 

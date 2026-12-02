@@ -2,7 +2,6 @@ using MajdataPlay.Diagnostics;
 using MajdataPlay.Numerics;
 using MajdataPlay.Utils;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Security.Policy;
@@ -10,7 +9,6 @@ using System.Threading;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
-using UnityEngine.Profiling;
 #nullable enable
 namespace MajdataPlay.IO
 {
@@ -71,6 +69,12 @@ namespace MajdataPlay.IO
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get => _sensorStatusInPreviousFrame;
         }
+        /// <summary>Gets the gameplay clicks published by the last completed input update.</summary>
+        internal static InputClickFrame.View ClicksInThisFrame
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => _publishedClicks;
+        }
         public static ref readonly InputControlState GetButtonState(ButtonZone zone)
         {
             ThrowIfButtonIndexOutOfRange(zone);
@@ -97,18 +101,6 @@ namespace MajdataPlay.IO
         {
             return GetSensorState(area).ClickCompletedThisFrame;
         }
-#if UNITY_ANDROID || UNITY_IOS
-        public static ReadOnlySpan<int> ButtonClickedCountInThisFrame
-        {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => _btnClickedCountInThisFrame;
-        }
-        public static ReadOnlySpan<int> SensorClickedCountInThisFrame
-        {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => _sensorClickedCountInThisFrame;
-        }
-#endif
         public static ReadOnlySpan<bool> TouchPanelRawData
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -123,8 +115,11 @@ namespace MajdataPlay.IO
         static TimeSpan _btnDebounceThresholdMs = TimeSpan.Zero;
         static TimeSpan _sensorDebounceThresholdMs = TimeSpan.Zero;
 
-        readonly static ConcurrentQueue<InputDeviceReport> _touchPanelInputBuffer = new();
-        readonly static ConcurrentQueue<InputDeviceReport> _buttonRingInputBuffer = new();
+        /// <summary>The storage for gameplay click records, reused on the main thread.</summary>
+        private static readonly InputClickFrame s_clickFrame = new();
+
+        /// <summary>The read-only view of the most recently completed input update.</summary>
+        private static InputClickFrame.View _publishedClicks;
 
         readonly static ReadOnlyMemory<Button> _buttons = CreateButtons();
         readonly static TimeSpan[] _btnLastTriggerTimes = new TimeSpan[12];
@@ -273,10 +268,6 @@ namespace MajdataPlay.IO
         readonly static SwitchStatus[] _sensorStatusInPreviousFrame = new SwitchStatus[33];
         readonly static SwitchStatus[] _sensorStatusInThisFrame = new SwitchStatus[33];
         readonly static InputControlState[] _sensorControlStates = new InputControlState[33];
-#if UNITY_ANDROID || UNITY_IOS
-        readonly static int[] _btnClickedCountInThisFrame = new int[8];
-        readonly static int[] _sensorClickedCountInThisFrame = new int[33];
-#endif
         static bool _isInited = false;
         static bool _isBtnDebounceEnabled = false;
         static bool _isSensorDebounceEnabled = false;
@@ -329,59 +320,61 @@ namespace MajdataPlay.IO
         {
             //_updateIOListener();
         }
+        /// <summary>Samples all input devices, updates held states, and publishes this frame's gameplay clicks.</summary>
         internal static void OnPreUpdate()
         {
-            Profiler.BeginSample("InputManager.OnPreUpdate");
-            var buttons = _buttons.Span;
-            var sensors = _sensors.Span;
-            
-            try
+            using (UnityProfiler.Create("InputManager.OnPreUpdate"))
             {
-#if UNITY_ANDROID || UNITY_IOS
-                Array.Fill(_btnClickedCountInThisFrame, 0);
-                Array.Fill(_sensorClickedCountInThisFrame, 0);
-#endif
-                InputSystem.Update();
-                ScreenTouchMapper.OnPreUpdate();
-                GameDeviceManager.OnPreUpdate();
-                ButtonRing.OnPreUpdate();
-#if UNITY_STANDALONE
-                TouchPanel.OnPreUpdate();
-#endif
-                UpdatePointerInput();
-                UpdateButtonState();
-                UpdateSensorState();
-            }
-            catch (Exception e)
-            {
-                MajDebug.LogException(e);
-            }
-            
-            for (var i = 0; i < 12; i++)
-            {
-                var btn = buttons[i];
-                _btnStatusInPreviousFrame[i] = _btnStatusInThisFrame[i];
-                _btnStatusInThisFrame[i] = btn.State;
-#if UNITY_ANDROID || UNITY_IOS
-                if(i < 8)
+                s_clickFrame.Clear();
+                var frame = s_clickFrame.AsReadOnly();
+                var buttons = _buttons.Span;
+                var sensors = _sensors.Span;
+                Span<SwitchStatus> buttonStates = stackalloc SwitchStatus[12];
+                Span<SwitchStatus> sensorStates = stackalloc SwitchStatus[34];
+                Span<long> buttonPressTicks = stackalloc long[12];
+                Span<long> sensorPressTicks = stackalloc long[34];
+                var devicesSampled = false;
+
+                try
                 {
-                    var isClicked = _btnStatusInPreviousFrame[i] == SwitchStatus.Off &&
-                                    (ButtonRing.IsOn(i) || ButtonRing.IsHadOn(i));
-                    if(isClicked)
-                    {
-                        _btnClickedCountInThisFrame[i]++;
-                    }
-                }
+                    InputSystem.Update();
+                    // Pair the clocks before touchscreen devices sample their time-stamped input.
+                    InputClock.Calibrate(Time.realtimeSinceStartupAsDouble);
+                    ScreenTouchMapper.OnPreUpdate();
+                    GameDeviceManager.OnPreUpdate();
+                    ButtonRing.OnPreUpdate();
+#if UNITY_STANDALONE
+                    TouchPanel.OnPreUpdate();
 #endif
+                    UpdatePointerInput(buttonStates, buttonPressTicks, sensorStates, sensorPressTicks);
+                    UpdateButtonState(buttonStates, buttonPressTicks);
+                    UpdateSensorState(sensorStates, sensorPressTicks);
+                    devicesSampled = true;
+                }
+                catch (Exception e)
+                {
+                    MajDebug.LogException(e);
+                }
+
+                for (var i = 0; i < buttons.Length; i++)
+                {
+                    _btnStatusInPreviousFrame[i] = _btnStatusInThisFrame[i];
+                    _btnStatusInThisFrame[i] = buttons[i].State;
+                }
+                for (var i = 0; i < sensors.Length; i++)
+                {
+                    _sensorStatusInPreviousFrame[i] = _sensorStatusInThisFrame[i];
+                    _sensorStatusInThisFrame[i] = sensors[i].State;
+                }
+                UpdateControlStates(MajTimeline.UnscaledDeltaTime);
+
+                // A scene switch during input event dispatch invalidates this update's clicks.
+                if (devicesSampled && frame.IsSameFrame(s_clickFrame.AsReadOnly()))
+                {
+                    UpdateGameplayClicks(buttonPressTicks, sensorPressTicks);
+                    _publishedClicks = frame;
+                }
             }
-            for (var i = 0; i < 33; i++)
-            {
-                var sen = sensors[i];
-                _sensorStatusInPreviousFrame[i] = _sensorStatusInThisFrame[i];
-                _sensorStatusInThisFrame[i] = sen.State;
-            }
-            UpdateControlStates(MajTimeline.UnscaledDeltaTime);
-            Profiler.EndSample();
         }
         static void UpdateControlStates(float deltaTime)
         {
@@ -405,6 +398,8 @@ namespace MajdataPlay.IO
         }
         internal static void ResetUIInputForSceneChange()
         {
+            s_clickFrame.Clear();
+            _publishedClicks = default;
             for (var i = 0; i < _buttonControlStates.Length; i++)
             {
                 _buttonControlStates[i].ResetForSceneChange(
@@ -812,6 +807,19 @@ namespace MajdataPlay.IO
             return false;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static long Earliest(long left, long right)
+        {
+            if (left == 0)
+            {
+                return right;
+            }
+            if (right == 0)
+            {
+                return left;
+            }
+            return Math.Min(left, right);
+        }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static void ThrowIfButtonIndexOutOfRange(ButtonZone target)
         {

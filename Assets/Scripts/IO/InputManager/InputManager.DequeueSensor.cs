@@ -1,4 +1,4 @@
-﻿using Cysharp.Text;
+using Cysharp.Text;
 using MajdataPlay.Collections;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Extensions;
@@ -16,39 +16,38 @@ namespace MajdataPlay.IO
 {
     internal static partial class InputManager
     {
+        /// <summary>Merges the device snapshot into pointer input and publishes accepted sensor state changes.</summary>
+        /// <param name="newStates">The 34 physical pointer sensor states to merge and compact in place.</param>
+        /// <param name="newTicks">The 34 physical pointer press timestamps to merge and compact in place.</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void UpdateSensorState()
+        private static void UpdateSensorState(Span<SwitchStatus> newStates, Span<long> newTicks)
         {
             Profiler.BeginSample("InputManager.OnPreUpdate.UpdateSensorState");
             var sensors = _sensors.Span;
             var now = MajTimeline.UnscaledTime;
             var sensorStates = _sensorStates.Span;
-            Span<SwitchStatus> newStates = stackalloc SwitchStatus[34];
-
-            while (_touchPanelInputBuffer.TryDequeue(out var report))
-            {
-                var index = report.Index;
-                if (!index.InRange(0, 33))
-                {
-                    continue;
-                }
-
-                newStates[index] |= report.State;
-            }
 
             for (var i = 0; i < 34; i++)
             {
 #if UNITY_STANDALONE
                 var state = TouchPanel.IsOn(i) || TouchPanel.IsHadOn(i);
                 newStates[i] |= state ? SwitchStatus.On : SwitchStatus.Off;
+                var pressTicks = TouchPanel.GetPressTicks(i);
+                if (pressTicks != 0)
+                {
+                    newTicks[i] = Earliest(newTicks[i], pressTicks);
+                }
 #endif
                 sensorStates[i] = newStates[i] is SwitchStatus.On;
             }
 
             var C = newStates[16] | newStates[17];
             newStates[16] = C;
+            newTicks[16] = Earliest(newTicks[16], newTicks[17]);
             newStates.Slice(18).CopyTo(newStates.Slice(17));
+            newTicks.Slice(18).CopyTo(newTicks.Slice(17));
             newStates = newStates.Slice(0, 33);
+            newTicks = newTicks.Slice(0, 33);
 
             for (var i = 0; i < 33; i++)
             {

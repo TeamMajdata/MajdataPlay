@@ -413,13 +413,14 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 return;
             }
 
-            if (NoteManager.IsButtonClickedInThisFrame(_buttonPos) && NoteManager.TryUseButtonClickEvent(_buttonPos))
+            if (NoteManager.TryUseButtonClickEvent(_buttonPos, ThisFrameSec, out var buttonTime, JudgableRange))
             {
-                Judge(ThisFrameSec);
+                Judge(buttonTime);
             }
-            else if (NoteManager.IsSensorClickedInThisFrame(SensorPos) && NoteManager.TryUseSensorClickEvent(SensorPos))
+            else if (NoteManager.TryUseSensorClickEvent(SensorPos, ThisFrameSec, out var sensorTime,
+                                                       USERSETTING_TOUCHPANEL_OFFSET_SEC, JudgableRange))
             {
-                Judge(ThisFrameSec - USERSETTING_TOUCHPANEL_OFFSET_SEC);
+                Judge(sensorTime);
             }
             else
             {

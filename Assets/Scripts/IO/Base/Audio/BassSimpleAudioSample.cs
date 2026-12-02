@@ -221,6 +221,7 @@ namespace MajdataPlay.IO
                 return;
             }
             _isDisposed = true;
+            EncodedData = null;
             Bass.ChannelStop(_stream);
             Bass.ChannelSetPosition(_stream, 0);
             if (_stream != -1)
@@ -236,6 +237,12 @@ namespace MajdataPlay.IO
                 _dataHandle.Free();
             }
         }
+        /// <summary>Gets the encoded track bytes when the sample was loaded into memory.</summary>
+        internal byte[]? EncodedData { get; private set; }
+
+        /// <summary>Gets the normalization gain already measured for this sample.</summary>
+        internal double NormalizationGain => _gain;
+
         /// <inheritdoc />
         public ValueTask<float[]> DecodeMonoAsync(int sampleRate, CancellationToken token = default)
         {
@@ -284,11 +291,12 @@ namespace MajdataPlay.IO
         /// <param name="decode">The decode channel the playback stream reads; the sample frees it when disposed.</param>
         /// <param name="stream">The playback channel.</param>
         /// <param name="speedChange">Whether the playback channel was created by the tempo add-on.</param>
+        /// <param name="gain">The normalization gain to apply when setting the volume.</param>
         /// <returns>The sample.</returns>
         /// <exception cref="ArgumentException"><paramref name="stream"/> is zero.</exception>
-        internal static BassSimpleAudioSample CreateFromStream(int decode, int stream, bool speedChange)
+        internal static BassSimpleAudioSample CreateFromStream(int decode, int stream, bool speedChange, double gain)
         {
-            var sample = new BassSimpleAudioSample(stream, 1, default, speedChange)
+            var sample = new BassSimpleAudioSample(stream, gain, default, speedChange)
             {
                 CanSeek = true,
             };
@@ -340,6 +348,7 @@ namespace MajdataPlay.IO
                 var sample = new BassSimpleAudioSample(stream, gain, handle, speedChange)
                 {
                     CanSeek = true,
+                    EncodedData = data,
                 };
                 sample.Volume = 1;
                 sample._decode = decode;

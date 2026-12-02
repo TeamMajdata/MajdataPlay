@@ -14,6 +14,8 @@ namespace MajdataPlay.IO
             static readonly bool[] _buttonStates = new bool[12];
             static readonly bool[] _isBtnHadOn = new bool[12];
             static readonly bool[] _isBtnHadOff = new bool[12];
+            static readonly long[] _firstOnTicks = new long[12];
+            static readonly long[] _firstOffTicks = new long[12];
 
             /// <summary>Tracks game keys suppressed by a text field until their release.</summary>
             static readonly bool[] _textInputSuppressedKeys = new bool[8];
@@ -28,6 +30,7 @@ namespace MajdataPlay.IO
             public static void OnPreUpdate()
             {
                 _device?.ReadButtons(_buttonStates, _isBtnHadOn, _isBtnHadOff);
+                _device?.ReadButtonEdgeTicks(_firstOnTicks, _firstOffTicks);
 #if UNITY_STANDALONE
                 FilterTextInputKeys(_device is KeyboardButtonRingDevice);
 #elif UNITY_ANDROID
@@ -63,6 +66,34 @@ namespace MajdataPlay.IO
                     _isBtnHadOff[i] = true;
                 }
             }
+            /// <summary>
+            /// Gets the <see cref="InputClock"/> timestamp of the first press of a button since the last frame snapshot.
+            /// </summary>
+            /// <param name="index">Zero-based button index (valid range 0-11).</param>
+            /// <returns>The timestamp, or zero when the button did not turn on or the device cannot date it.</returns>
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static long GetPressTicks(int index)
+            {
+                if (_device is null || !index.InRange(0, 11))
+                    return 0;
+
+                return _firstOnTicks[index];
+            }
+
+            /// <summary>
+            /// Gets the <see cref="InputClock"/> timestamp of the first release of a button since the last frame snapshot.
+            /// </summary>
+            /// <param name="index">Zero-based button index (valid range 0-11).</param>
+            /// <returns>The timestamp, or zero when the button did not turn off or the device cannot date it.</returns>
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static long GetReleaseTicks(int index)
+            {
+                if (_device is null || !index.InRange(0, 11))
+                    return 0;
+
+                return _firstOffTicks[index];
+            }
+
             #region Queries
             /// <summary>
             /// Determines whether the button at the given index was ever ON

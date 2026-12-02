@@ -1,4 +1,4 @@
-﻿using Cysharp.Text;
+using Cysharp.Text;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Numerics;
 using MajdataPlay.Utils;
@@ -14,30 +14,26 @@ namespace MajdataPlay.IO
 {
     internal static partial class InputManager
     {
+        /// <summary>Merges the device snapshot into pointer input and publishes accepted button state changes.</summary>
+        /// <param name="newStates">The 12 pointer button states to merge in place.</param>
+        /// <param name="newTicks">The 12 pointer press timestamps to merge in place.</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void UpdateButtonState()
+        private static void UpdateButtonState(Span<SwitchStatus> newStates, Span<long> newTicks)
         {
             Profiler.BeginSample("InputManager.OnPreUpdate.UpdateButtonState");
             var buttons = _buttons.Span;
             var now = MajTimeline.UnscaledTime;
-            
-            Span<SwitchStatus> newStates = stackalloc SwitchStatus[12];
-
-            while (_buttonRingInputBuffer.TryDequeue(out var report))
-            {
-                var index = report.Index;
-                if (!index.InRange(0, 11))
-                {
-                    continue;
-                }
-                newStates[index] |= report.State;
-            }
 
 #if UNITY_STANDALONE || UNITY_ANDROID || UNITY_IOS
             for (var i = 0; i < 12; i++)
             {
                 var state = (ButtonRing.IsOn(i) || ButtonRing.IsHadOn(i)) ? SwitchStatus.On : SwitchStatus.Off;
                 newStates[i] |= state;
+                var pressTicks = ButtonRing.GetPressTicks(i);
+                if (state == SwitchStatus.On && pressTicks != 0)
+                {
+                    newTicks[i] = Earliest(newTicks[i], pressTicks);
+                }
             }
 #endif
 

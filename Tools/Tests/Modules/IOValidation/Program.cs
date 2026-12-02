@@ -17,8 +17,10 @@ internal static partial class Program
     {
         IODeviceLifecycleTests.Run();
         VerifyDeviceHierarchy();
+        VerifyInputStateBufferDisconnect();
         VerifyKeyboardMappings();
         VerifyKeyboardSampling();
+        VerifyGamepadPressTimes();
         VerifyButtonProtocols();
         VerifyHidFunctionButtonOverlay();
         VerifySharedDaoCapabilities();
@@ -39,6 +41,93 @@ internal static partial class Program
     {
         _assertions++;
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    /// <summary>Verifies that a disconnect preserves pending and published edge snapshots.</summary>
+    static void VerifyInputStateBufferDisconnect()
+    {
+        var buffer = new InputStateBuffer(2);
+        var states = new bool[2];
+        var hadOn = new bool[2];
+        var hadOff = new bool[2];
+        var press = new long[2];
+        var release = new long[2];
+        buffer.Publish(new[] { true, true }, 7000);
+        buffer.Publish(new[] { false, true }, 7100);
+        buffer.Publish(new[] { true, true }, 7150);
+        buffer.Clear(7200);
+        buffer.OnPreUpdate();
+        buffer.CopyTo(states, hadOn, hadOff);
+        buffer.CopyToEdgeTicks(press, release);
+        Check(!states[0] && !states[1] && hadOn[0] && hadOn[1] && hadOff[0] && hadOff[1],
+            "A disconnect before the snapshot preserves pending pulses and releases live state");
+        Check(press[0] == 7000 && press[1] == 7000 && release[0] == 7100 && release[1] == 7200,
+            "A disconnect dates the release of held channels without replacing their first pending edge times");
+
+        buffer.Publish(new[] { true, true }, 8000);
+        buffer.Publish(new[] { false, true }, 8100);
+        buffer.OnPreUpdate();
+        buffer.Clear(8200);
+        buffer.Clear(8300);
+        buffer.CopyTo(states, hadOn, hadOff);
+        buffer.CopyToEdgeTicks(press, release);
+        Check(!buffer.IsCurrentlyOn(1) && !states[0] && states[1] && hadOn[0] && hadOn[1] && hadOff[0] && !hadOff[1],
+            "A disconnect after the snapshot releases live state while preserving published edges");
+        Check(press[0] == 8000 && press[1] == 8000 && release[0] == 8100 && release[1] == 0,
+            "Reading after a disconnect still returns the published edge timestamps");
+
+        buffer.OnPreUpdate();
+        buffer.CopyTo(states, hadOn, hadOff);
+        buffer.CopyToEdgeTicks(press, release);
+        Check(!states[0] && !states[1] && !hadOn[0] && !hadOn[1] && hadOff[0] && hadOff[1] &&
+            press[0] == 0 && press[1] == 0 && release[0] == 0 && release[1] == 8200,
+            "The next snapshot reports both channels off and dates only the actual disconnect release");
+    }
+
+    /// <summary>Verifies that polled gamepad presses are undated while button states and releases are preserved.</summary>
+    private static void VerifyGamepadPressTimes()
+    {
+        var previousGamepad = Gamepad.current;
+        var gamepad = new Gamepad();
+        Gamepad.current = gamepad;
+        try
+        {
+            var device = new GamepadButtonRingDevice();
+            var north = gamepad[GamepadButton.North];
+            var left = gamepad[GamepadButton.DpadLeft];
+            Span<bool> states = stackalloc bool[12];
+            Span<bool> hadOn = stackalloc bool[12];
+            Span<bool> hadOff = stackalloc bool[12];
+            Span<long> pressTicks = stackalloc long[12];
+            Span<long> releaseTicks = stackalloc long[12];
+
+            north.isPressed = true;
+            left.isPressed = true;
+            device.OnPreUpdate();
+            device.ReadButtons(states, hadOn, hadOff);
+            device.ReadButtonEdgeTicks(pressTicks, releaseTicks);
+            Check(device.IsConnected && states[0] && states[7] && hadOn[0] && hadOn[7],
+                "The gamepad publishes mapped button states and their press edges");
+            Check(pressTicks[0] == 0 && pressTicks[7] == 0, "Polled gamepad presses have no event timestamp");
+
+            north.isPressed = false;
+            device.OnPreUpdate();
+            device.ReadButtons(states, hadOn, hadOff);
+            device.ReadButtonEdgeTicks(pressTicks, releaseTicks);
+            Check(!states[0] && hadOff[0] && releaseTicks[0] > 0 && states[7],
+                "The gamepad still publishes releases while retaining held button states");
+
+            Gamepad.current = null;
+            device.OnPreUpdate();
+            device.ReadButtons(states, hadOn, hadOff);
+            device.ReadButtonEdgeTicks(pressTicks, releaseTicks);
+            Check(!device.IsConnected && !states[7] && hadOff[7] && releaseTicks[7] > 0,
+                "Gamepad disconnect still releases held buttons");
+        }
+        finally
+        {
+            Gamepad.current = previousGamepad;
+        }
     }
 
     static void VerifyDeviceHierarchy()

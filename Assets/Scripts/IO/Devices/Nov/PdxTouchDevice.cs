@@ -78,6 +78,8 @@ namespace MajdataPlay.IO
         public override void OnPreUpdate() => _touch.OnPreUpdate();
         public void ReadTouchPanel(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _touch.ReadTouchPanel(states, hadOn, hadOff);
+        public void ReadTouchPanelEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks) =>
+            _touch.ReadTouchPanelEdgeTicks(pressTicks, releaseTicks);
         public bool IsSensorCurrentlyOn(int index) => _touch.IsSensorCurrentlyOn(index);
 
         private void ResetFrameState()

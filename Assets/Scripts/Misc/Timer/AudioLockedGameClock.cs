@@ -4,9 +4,9 @@ namespace MajdataPlay.Timer
 {
     /// <summary>Advances the gameplay clock at a rate locked to the position that is currently being heard.</summary>
     /// <remarks>
-    /// The clock is a monotonic integral of its rate, so changing the rate never moves the time backwards or jumps it. The
-    /// rate is the sum of a frequency estimate over a sliding window and a small phase correction, both limited so the
-    /// clock stays continuous while it removes the drift between the system clock and the audio output clock.
+    /// The clock is a monotonic integral of its rate, so changing the rate never moves the time backwards or jumps it. A
+    /// trusted startup error can use a temporary rate while audio samples are available. Ordinary locking combines a
+    /// frequency estimate over a sliding window with a small phase correction.
     /// </remarks>
     internal sealed class AudioLockedGameClock
     {
@@ -28,8 +28,29 @@ namespace MajdataPlay.Timer
         private const int MaxSamples = 64;
         /// <summary>Sets how fast the rate may change per second.</summary>
         private const double RateSlewPerSecond = 0.003;
+        /// <summary>Limits the temporary rate used to catch up an initial phase error.</summary>
+        private const double MaxCatchUpDeviation = 0.05;
+        /// <summary>Defines the exclusive limit for trusting an initial phase error as output latency.</summary>
+        private const double MaxInitialCatchUpPhaseSeconds = 0.25;
+        /// <summary>Sets the tolerated difference between actual and expected audio advancement.</summary>
+        private const double ReferenceDiscontinuitySeconds = 1.0;
         /// <summary>Sets the phase error below which the clock is considered locked.</summary>
         private const double LockThresholdSeconds = 0.003;
+        /// <summary>Sets the phase error the clock must stay below before the chart may start.</summary>
+        private const double StartConvergenceSeconds = 0.003;
+        /// <summary>Sets the proportional gain used while the silent pre-roll is settling.</summary>
+        private const double PreRollGain = 2.0;
+        /// <summary>Limits the phase correction while the silent pre-roll is settling.</summary>
+        private const double PreRollTrimLimit = 0.1;
+        /// <summary>Limits how far the rate may deviate while the silent pre-roll is settling.</summary>
+        private const double PreRollMaxDeviation = 0.1;
+        /// <summary>Sets how fast the rate may change while the silent pre-roll is settling.</summary>
+        private const double PreRollSlewPerSecond = 0.5;
+
+        /// <summary>Sets how long to wait for the first advancing audio position after starting the stream.</summary>
+        private const double PlaybackStartTimeoutSeconds = 0.5;
+        /// <summary>Allows for sampling jitter when validating the first position after a seek.</summary>
+        private const double PlaybackStartToleranceSeconds = 0.025;
 
         readonly double[] _sampleWall = new double[MaxSamples];
         readonly double[] _sampleHeard = new double[MaxSamples];
@@ -43,9 +64,25 @@ namespace MajdataPlay.Timer
         double _filteredError;
         double _integral;
         double _lastHeard;
+        double? _lastReferenceWall;
         double _sampleElapsed;
         double _estimatedSlope = 1;
+        double _catchUpRemaining;
+        bool _hadReferenceOnLastTick;
         bool _initialized;
+        bool _preRollAcquisition;
+
+        /// <summary>Enables the fast phase correction used while the silent pre-roll is settling.</summary>
+        /// <param name="enabled">Whether the clock may use the larger gain and rate limits.</param>
+        internal void SetPreRollAcquisition(bool enabled)
+        {
+            if (_preRollAcquisition && !enabled)
+            {
+                // Leaving the fast mode: keep the rate inside the normal band so the chart does not start far fast.
+                _rate = Clamp(_rate, 1 - MaxRateDeviation, 1 + MaxRateDeviation);
+            }
+            _preRollAcquisition = enabled;
+        }
 
         /// <summary>Gets a value indicating whether <see cref="Reset"/> has supplied a starting position.</summary>
         internal bool IsInitialized => _initialized;
@@ -58,6 +95,36 @@ namespace MajdataPlay.Timer
 
         /// <summary>Gets the phase error between the heard audio position and the game time in seconds.</summary>
         internal double PhaseError => _phaseError;
+
+        /// <summary>
+        /// Gets a value indicating whether the clock has locked to the audio position and its error is below the start
+        /// gate: both the instantaneous and the filtered phase error must be under three milliseconds.
+        /// </summary>
+        internal bool IsConverged =>
+            _initialized &&
+            _catchUpRemaining <= 0 &&
+            Math.Abs(_phaseError) < StartConvergenceSeconds &&
+            Math.Abs(_filteredError) < StartConvergenceSeconds;
+
+        /// <summary>
+        /// Moves the clock and the audio reference it compares against by the same amount, so a seek of the played stream
+        /// keeps the current phase instead of making the clock settle again.
+        /// </summary>
+        /// <param name="deltaSeconds">The position change caused by the seek.</param>
+        internal void Rebase(double deltaSeconds)
+        {
+            if (!_initialized || deltaSeconds == 0)
+            {
+                return;
+            }
+
+            _gameTime += deltaSeconds;
+            _lastHeard += deltaSeconds;
+            // The regression window measured the old position, so start a new one instead of mixing both.
+            _sampleCount = 0;
+            _sampleHead = 0;
+            _sampleElapsed = 0;
+        }
 
         /// <summary>Gets the number of regression samples currently retained.</summary>
         internal int SampleCount => _sampleCount;
@@ -75,8 +142,12 @@ namespace MajdataPlay.Timer
             _filteredError = 0;
             _integral = 0;
             _lastHeard = 0;
+            _lastReferenceWall = null;
             _sampleElapsed = 0;
             _estimatedSlope = 1;
+            _catchUpRemaining = 0;
+            _hadReferenceOnLastTick = false;
+            _preRollAcquisition = false;
             _sampleCount = 0;
             _sampleHead = 0;
             _initialized = false;
@@ -84,22 +155,63 @@ namespace MajdataPlay.Timer
 
         /// <summary>Starts the clock at a known game and audio position.</summary>
         /// <param name="wallSeconds">The current system time in seconds.</param>
-        /// <param name="gameSeconds">The game time that corresponds to <paramref name="heardSeconds"/>.</param>
+        /// <param name="gameSeconds">The game time at <paramref name="wallSeconds"/>.</param>
         /// <param name="heardSeconds">The audio position that is currently being heard, in output seconds.</param>
-        internal void Reset(double wallSeconds, double gameSeconds, double heardSeconds)
+        /// <param name="catchUpSeconds">
+        /// The minimum duration of a temporary correction for a trusted initial phase error. Zero disables it.
+        /// </param>
+        internal void Reset(double wallSeconds, double gameSeconds, double heardSeconds, double catchUpSeconds = 0)
         {
             _gameTime = gameSeconds;
-            _rate = 1;
             _lastWall = wallSeconds;
             _phaseError = heardSeconds - gameSeconds;
             _filteredError = _phaseError;
             _integral = 0;
             _lastHeard = heardSeconds;
+            _lastReferenceWall = wallSeconds;
+            _hadReferenceOnLastTick = true;
             _sampleElapsed = 0;
             _estimatedSlope = 1;
+            StartCatchUp(catchUpSeconds);
             _sampleCount = 0;
             _sampleHead = 0;
             _initialized = true;
+        }
+
+        /// <summary>Advances the chart through a non-pre-roll start and locks to the first advancing audio position.</summary>
+        /// <param name="wallSeconds">The current timeline time.</param>
+        /// <param name="fallbackSeconds">The chart time of the wall-clock lead-in.</param>
+        /// <param name="playbackStartSeconds">The chart position at which audio was started.</param>
+        /// <param name="playbackStartedAt">The timeline time of the play request, or null during the lead-in.</param>
+        /// <param name="heardSeconds">The currently heard chart position, if available.</param>
+        /// <returns>The game time for the current frame.</returns>
+        internal double TickFromPlaybackStart(double wallSeconds, double fallbackSeconds, double playbackStartSeconds,
+                                             double? playbackStartedAt, double? heardSeconds)
+        {
+            if (_initialized)
+            {
+                return Tick(wallSeconds, heardSeconds.GetValueOrDefault(), heardSeconds.HasValue);
+            }
+
+            if (playbackStartedAt is double startWall)
+            {
+                var elapsed = wallSeconds - startWall;
+                if (heardSeconds is double heard && heard > playbackStartSeconds &&
+                    heard <= playbackStartSeconds + elapsed + PlaybackStartToleranceSeconds)
+                {
+                    Reset(wallSeconds, heard, heard);
+                    return _gameTime;
+                }
+                if (elapsed >= PlaybackStartTimeoutSeconds)
+                {
+                    Reset(wallSeconds, playbackStartSeconds, playbackStartSeconds);
+                    _lastReferenceWall = null;
+                    _hadReferenceOnLastTick = false;
+                    return _gameTime;
+                }
+            }
+
+            return Math.Min(fallbackSeconds, playbackStartSeconds);
         }
 
         /// <summary>Advances the clock to a system time and follows the heard audio position.</summary>
@@ -112,6 +224,11 @@ namespace MajdataPlay.Timer
             if (!_initialized)
             {
                 Reset(wallSeconds, 0, hasReference ? heardSeconds : 0);
+                if (!hasReference)
+                {
+                    _lastReferenceWall = null;
+                    _hadReferenceOnLastTick = false;
+                }
                 return _gameTime;
             }
 
@@ -123,24 +240,46 @@ namespace MajdataPlay.Timer
                 return _gameTime;
             }
 
+            var hadReference = _hadReferenceOnLastTick;
+            var referenceJumped = hasReference && _lastReferenceWall is double referenceWall &&
+                Math.Abs(heardSeconds - _lastHeard - Math.Max(0, wallSeconds - referenceWall) * _estimatedSlope) >
+                ReferenceDiscontinuitySeconds;
             _lastWall = wallSeconds;
-            _gameTime += deltaTime * _rate;
+            _hadReferenceOnLastTick = hasReference;
+
+            var catchUpDelta = 0.0;
+            if (_catchUpRemaining > 0)
+            {
+                // Apply the temporary rate only across a verified interval and stop it at its exact deadline.
+                var canCatchUp = hasReference && hadReference && !referenceJumped;
+                catchUpDelta = canCatchUp ? Math.Min(deltaTime, _catchUpRemaining) : 0;
+                _catchUpRemaining -= catchUpDelta;
+                _gameTime += deltaTime + catchUpDelta * (_rate - 1);
+                if (!canCatchUp || _catchUpRemaining == 0)
+                {
+                    _rate = 1;
+                }
+            }
+            else
+            {
+                _gameTime += deltaTime * _rate;
+            }
 
             if (!hasReference)
             {
-                _estimatedSlope = 1;
                 _rate = MoveTowards(_rate, 1, RateSlewPerSecond * deltaTime);
                 return _gameTime;
             }
 
-            // A seek or a backend restart moves the reference by a large step; do not let it warp the clock.
-            if (Math.Abs(heardSeconds - _lastHeard) > 1.0)
+            // A seek or a backend restart changes the reference beyond its expected advance.
+            if (referenceJumped)
             {
                 Reset(wallSeconds, _gameTime, heardSeconds);
                 return _gameTime;
             }
 
             _lastHeard = heardSeconds;
+            _lastReferenceWall = wallSeconds;
             _phaseError = heardSeconds - _gameTime;
             var filter = 1 - Math.Exp(-deltaTime / ErrorFilterSeconds);
             _filteredError += (_phaseError - _filteredError) * filter;
@@ -156,14 +295,47 @@ namespace MajdataPlay.Timer
 
             var slope = EstimateSlope(wallSeconds);
             _estimatedSlope = slope;
-            var trimLimit = Math.Abs(_filteredError) > LockThresholdSeconds ? AcquireTrimLimit : LockedTrimLimit;
-            _integral += _filteredError * deltaTime * 0.05;
+
+            if (!hadReference && _catchUpRemaining > 0)
+            {
+                StartCatchUp(_catchUpRemaining);
+            }
+            if (_catchUpRemaining > 0)
+            {
+                return _gameTime;
+            }
+
+            var trimDelta = deltaTime - catchUpDelta;
+            var trimLimit = _preRollAcquisition
+                ? PreRollTrimLimit
+                : Math.Abs(_filteredError) > LockThresholdSeconds ? AcquireTrimLimit : LockedTrimLimit;
+            var gain = _preRollAcquisition ? PreRollGain : 0.25;
+            _integral += _filteredError * trimDelta * 0.05;
             _integral = Clamp(_integral, -trimLimit, trimLimit);
-            var trim = Clamp(0.25 * _filteredError + _integral, -trimLimit, trimLimit);
-            var target = Clamp(slope + trim, 1 - MaxRateDeviation, 1 + MaxRateDeviation);
-            _rate = MoveTowards(_rate, target, RateSlewPerSecond * deltaTime);
+            var trim = Clamp(gain * _filteredError + _integral, -trimLimit, trimLimit);
+            var maxDeviation = _preRollAcquisition ? PreRollMaxDeviation : MaxRateDeviation;
+            var slew = _preRollAcquisition ? PreRollSlewPerSecond : RateSlewPerSecond;
+            var target = Clamp(slope + trim, 1 - maxDeviation, 1 + maxDeviation);
+            _rate = MoveTowards(_rate, target, slew * trimDelta);
 
             return _gameTime;
+        }
+
+        /// <summary>Chooses a temporary rate that can fully correct a trusted phase error.</summary>
+        /// <param name="minimumSeconds">The minimum available correction time, or zero to skip it.</param>
+        void StartCatchUp(double minimumSeconds)
+        {
+            var absoluteError = Math.Abs(_phaseError);
+            if (minimumSeconds > 0 && absoluteError > LockedTrimLimit && absoluteError < MaxInitialCatchUpPhaseSeconds)
+            {
+                _catchUpRemaining = Math.Max(minimumSeconds, absoluteError / MaxCatchUpDeviation);
+                _rate = 1 + _phaseError / _catchUpRemaining;
+            }
+            else
+            {
+                _catchUpRemaining = 0;
+                _rate = 1;
+            }
         }
 
         void AddSample(double wallSeconds, double heardSeconds)

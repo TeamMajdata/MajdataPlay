@@ -29,6 +29,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         Memory<AnswerSoundPoint> _answerTimingPoints = Memory<AnswerSoundPoint>.Empty;
         PooledArray<AnswerSoundPoint> _rentedArrayForAnswerSoundPoints = default;
         AudioSampleWrap? _answerTrack;
+        Task _scheduleTask = Task.CompletedTask;
+        PendingAnswerTrack? _pendingAnswerTrack;
 
         /// <summary>Creates the sample that plays the answer track; tests replace it to avoid the audio backend.</summary>
         /// <param name="events">The answer onsets in output seconds.</param>
@@ -36,18 +38,57 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         /// <param name="durationSec">The length of the track in output seconds.</param>
         /// <param name="volume">The answer volume.</param>
         /// <param name="speedChange">Whether the music sample uses a tempo stream the track has to mirror.</param>
+        /// <param name="preRollSeconds">The silent lead-in the music was built with, so the track can start with it.</param>
         /// <returns>The track sample, or null when no track can be created.</returns>
         internal delegate Task<AudioSampleWrap?> AnswerTrackFactoryDelegate(ReadOnlyMemory<AnswerSoundEvent> events,
                                                                            AudioTrackFormat format,
                                                                            double durationSec,
                                                                            float volume,
-                                                                           bool speedChange);
+                                                                           bool speedChange,
+                                                                           float preRollSeconds);
 
         /// <summary>Gets or sets the factory used to create the answer track.</summary>
         internal AnswerTrackFactoryDelegate? AnswerTrackFactory { get; set; }
 
         /// <summary>Gets the answer track sample, or null when the frame-driven path plays the answers.</summary>
         internal AudioSampleWrap? AnswerTrack => _answerTrack;
+
+        /// <summary>Describes the track the schedule would render, so it can be built once its pre-roll is known.</summary>
+        private sealed class PendingAnswerTrack
+        {
+            /// <summary>Gets the answer onsets.</summary>
+            internal ReadOnlyMemory<AnswerSoundEvent> Events { get; }
+
+            /// <summary>Gets the source format of the music sample.</summary>
+            internal AudioTrackFormat Format { get; }
+
+            /// <summary>Gets the length of the track in output seconds.</summary>
+            internal double Duration { get; }
+
+            /// <summary>Gets the answer volume.</summary>
+            internal float Volume { get; }
+
+            /// <summary>Gets whether the music sample uses a tempo stream.</summary>
+            internal bool SpeedChange { get; }
+
+            /// <summary>Gets the schedule used when the track cannot be created.</summary>
+            internal AnswerSoundPoint[] Points { get; }
+
+            internal PendingAnswerTrack(ReadOnlyMemory<AnswerSoundEvent> events,
+                                        AudioTrackFormat format,
+                                        double duration,
+                                        float volume,
+                                        bool speedChange,
+                                        AnswerSoundPoint[] points)
+            {
+                Events = events;
+                Format = format;
+                Duration = duration;
+                Volume = volume;
+                SpeedChange = speedChange;
+                Points = points;
+            }
+        }
 
         readonly static bool[] _noteSFXPlaybackRequests = new bool[16];
         readonly static AudioSampleWrap[] _noteSFXs = new AudioSampleWrap[16];
@@ -584,8 +625,40 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                                               bool isPracticeMode,
                                               int clockCount = 4)
         {
+            await GenerateAnswerSchedule(chart, music, playbackSpeed, chartToOutputScale, isPracticeMode, clockCount);
+            await BuildAnswerTrack(0f);
+        }
+
+        /// <summary>Builds the answer schedule and stores the track it would render, without creating the track.</summary>
+        /// <param name="chart">The chart whose notes answer.</param>
+        /// <param name="music">The music sample the answers follow; null keeps the frame-driven fallback.</param>
+        /// <param name="playbackSpeed">The chart playback speed, which maps music source seconds to output seconds.</param>
+        /// <param name="chartToOutputScale">The factor from chart time to output time.</param>
+        /// <param name="isPracticeMode">Whether the clock sounds are omitted.</param>
+        /// <param name="clockCount">The number of clock sounds to schedule.</param>
+        /// <returns>The completed schedule, or the pending track description.</returns>
+        internal Task GenerateAnswerSchedule(SimaiChart chart,
+                                             AudioSampleWrap? music,
+                                             float playbackSpeed,
+                                             float chartToOutputScale,
+                                             bool isPracticeMode,
+                                             int clockCount = 4)
+        {
+            var task = GenerateAnswerScheduleCore(chart, music, playbackSpeed, chartToOutputScale, isPracticeMode, clockCount);
+            _scheduleTask = task;
+            return task;
+        }
+
+        async Task GenerateAnswerScheduleCore(SimaiChart chart,
+                                              AudioSampleWrap? music,
+                                              float playbackSpeed,
+                                              float chartToOutputScale,
+                                              bool isPracticeMode,
+                                              int clockCount)
+        {
             await GenerateLegacyAnswerSchedule(chart, isPracticeMode, clockCount);
             DisposeAnswerTrack();
+            _pendingAnswerTrack = null;
 
             if (ShouldUseLegacyAnswerPath(music))
             {
@@ -639,13 +712,30 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             var speed = playbackSpeed > 0f ? playbackSpeed : 1f;
             var duration = music.Length.TotalSeconds / speed;
 
+            _pendingAnswerTrack = new PendingAnswerTrack(events, format, duration, volume, music.SupportsSpeedChange, points);
+        }
+
+        /// <summary>Creates the sample-aligned answer track from the pending schedule.</summary>
+        /// <param name="preRollSeconds">The silent lead-in the music was built with, so the track can start with it.</param>
+        /// <returns>The completed build.</returns>
+        internal async Task BuildAnswerTrack(float preRollSeconds)
+        {
+            await _scheduleTask;
+
+            var pending = _pendingAnswerTrack;
+            _pendingAnswerTrack = null;
+            if (pending is null)
+            {
+                return;
+            }
+
             AudioSampleWrap? track = null;
             try
             {
                 var factory = AnswerTrackFactory;
                 track = factory is not null
-                    ? await factory(events, format, duration, volume, music.SupportsSpeedChange)
-                    : await _audioManager.CreateAnswerTrackAsync(events, format, duration, volume, music.SupportsSpeedChange);
+                    ? await factory(pending.Events, pending.Format, pending.Duration, pending.Volume, pending.SpeedChange, preRollSeconds)
+                    : await _audioManager.CreateAnswerTrackAsync(pending.Events, pending.Format, pending.Duration, pending.Volume, pending.SpeedChange, preRollSeconds);
             }
             catch (Exception e)
             {
@@ -655,7 +745,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             if (track is null)
             {
                 MajDebug.LogWarning("[AnswerTrack] Falling back to the frame-driven answer path");
-                AssignAnswerPoints(points);
+                AssignAnswerPoints(pending.Points);
                 return;
             }
 

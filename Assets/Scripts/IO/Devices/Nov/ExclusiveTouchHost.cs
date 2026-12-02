@@ -12,6 +12,8 @@ namespace MajdataPlay.IO
         readonly bool[] _states = new bool[35];
         readonly bool[] _hadOn = new bool[35];
         readonly bool[] _hadOff = new bool[35];
+        readonly long[] _pressTicks = new long[35];
+        readonly long[] _releaseTicks = new long[35];
         UsbDevice? _active;
 
         public ExclusiveTouchHost()
@@ -60,13 +62,17 @@ namespace MajdataPlay.IO
             if (active != null)
             {
                 active.OnPreUpdate();
-                ((ITouchPanelDevice)active).ReadTouchPanel(_states, _hadOn, _hadOff);
+                var panel = (ITouchPanelDevice)active;
+                panel.ReadTouchPanel(_states, _hadOn, _hadOff);
+                panel.ReadTouchPanelEdgeTicks(_pressTicks, _releaseTicks);
             }
             else
             {
                 _states.AsSpan().Clear();
                 _hadOn.AsSpan().Clear();
                 _hadOff.AsSpan().Fill(true);
+                _pressTicks.AsSpan().Clear();
+                _releaseTicks.AsSpan().Clear();
             }
         }
 
@@ -75,6 +81,12 @@ namespace MajdataPlay.IO
             _states.AsSpan().CopyTo(states);
             _hadOn.AsSpan().CopyTo(hadOn);
             _hadOff.AsSpan().CopyTo(hadOff);
+        }
+
+        public void ReadTouchPanelEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks)
+        {
+            _pressTicks.AsSpan().CopyTo(pressTicks);
+            _releaseTicks.AsSpan().CopyTo(releaseTicks);
         }
 
         public bool IsSensorCurrentlyOn(int index) =>

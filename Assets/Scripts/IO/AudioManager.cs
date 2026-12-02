@@ -385,28 +385,48 @@ namespace MajdataPlay.IO
         private void OnDestroy()
         {
             GameManager.OnAppPause -= OnAppPause;
-            if (MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.Wasapi
-                || MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.Asio ||
-                MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.BassSimple)
+            var backend = MajEnv.SystemSettings.Audio.Backend;
+            if (backend is SoundBackendOption.Wasapi or SoundBackendOption.Asio or SoundBackendOption.BassSimple)
             {
                 foreach (var sample in SFXSamples)
                 {
-                    if (sample is not null)
-                    {
-                        sample.Dispose();
-                    }
+                    sample?.Dispose();
                 }
 
-                Bass.StreamFree(BassGlobalMixer);
 #if UNITY_STANDALONE_WIN
-                BassAsio.Stop();
-                BassAsio.Free();
-                BassWasapi.Stop();
-                BassWasapi.Free();
+                try
+                {
+                    if (backend == SoundBackendOption.Asio)
+                    {
+                        BassAsio.Stop();
+                        BassAsio.Free();
+                    }
+                    else if (backend == SoundBackendOption.Wasapi)
+                    {
+                        BassWasapi.Stop();
+                        BassWasapi.Free();
+                    }
+                }
+                catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+                {
+                    MajDebug.LogDebug("Audio", e.Message);
+                }
 #endif
-                Bass.Stop();
-                Bass.Free();
+                try
+                {
+                    if (BassGlobalMixer > 0)
+                    {
+                        Bass.StreamFree(BassGlobalMixer);
+                    }
+                    Bass.Stop();
+                    Bass.Free();
+                }
+                catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+                {
+                    MajDebug.LogDebug("Audio", e.Message);
+                }
                 // Bass.Free released the device output stream with the device.
+                BassGlobalMixer = 0;
                 s_bassDeviceOutputStream = 0;
             }
         }
@@ -455,6 +475,80 @@ namespace MajdataPlay.IO
                     _ => 1f
                 };
                 sample.SetVolume(vol);
+            }
+        }
+
+        /// <summary>
+        /// Wraps a loaded music sample in a pre-roll track so its stream can start before the chart reaches zero.
+        /// </summary>
+        /// <param name="sample">The loaded music sample.</param>
+        /// <param name="preRollSeconds">The length of the leading silence in seconds.</param>
+        /// <returns>
+        /// The wrapped sample, or null when the backend is not a BASS backend, the track is not held in memory or the
+        /// virtual track cannot be created. Callers keep the original sample in that case.
+        /// </returns>
+        internal static AudioSampleWrap? TryCreatePreRollMusic(AudioSampleWrap sample, double preRollSeconds)
+        {
+            if (sample is null || sample.IsEmpty || !(preRollSeconds > 0))
+            {
+                return null;
+            }
+            if (MajEnv.SystemSettings.Audio.Backend is SoundBackendOption.Unity)
+            {
+                return null;
+            }
+            (byte[]? encodedData, double gain) = sample switch
+            {
+                BassAudioSample bass => (bass.EncodedData, bass.NormalizationGain),
+                BassSimpleAudioSample simple => (simple.EncodedData, simple.NormalizationGain),
+                _ => (null, 1),
+            };
+            if (encodedData is null)
+            {
+                MajDebug.LogWarning($"[PreRoll] The track is not held in memory: {sample.GetType().Name}");
+                return null;
+            }
+
+            var format = sample.SourceFormat;
+            var frameCountHint = format.IsValid && format.SampleRate > 0
+                ? (long)Math.Round(sample.Length.TotalSeconds * format.SampleRate)
+                : 0;
+            var reader = BassPcmReader.TryCreate(encodedData, frameCountHint);
+            if (reader is null)
+            {
+                return null;
+            }
+
+            AudioSampleWrap? playback = null;
+            var created = false;
+            try
+            {
+                var preRollFrames = (long)Math.Round(preRollSeconds * reader.SampleRate);
+                var wav = new PreRollTrackWav(reader, preRollFrames);
+                var useMixer = MajEnv.SystemSettings.Audio.Backend is SoundBackendOption.Asio or SoundBackendOption.Wasapi;
+                playback = BassVirtualTrack.TryCreate(wav, useMixer, useMixer ? GetBassGlobalMixer() : 0,
+                    sample.SupportsSpeedChange, gain: gain);
+                if (playback is null)
+                {
+                    return null;
+                }
+
+                var wrapped = new PreRollAudioSample(sample, playback, wav.PreRollSeconds, wav);
+                created = true;
+                return wrapped;
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogException(e);
+                return null;
+            }
+            finally
+            {
+                if (!created)
+                {
+                    playback?.Dispose();
+                    reader.Dispose();
+                }
             }
         }
 
@@ -636,7 +730,8 @@ namespace MajdataPlay.IO
                                                                      AudioTrackFormat format,
                                                                      double durationSec,
                                                                      float volume,
-                                                                     bool speedChange)
+                                                                     bool speedChange,
+                                                                     double preRollSeconds = 0)
         {
             if (events.Length == 0 || !format.IsValid || durationSec <= 0)
             {
@@ -670,7 +765,8 @@ namespace MajdataPlay.IO
                     new AnswerSoundPcm(minePcm, format.SampleRate, format.Channels),
                     events.Span.ToArray());
 
-                var track = CreateAnswerTrack(content, speedChange);
+                var preRollFrames = (long)Math.Round(Math.Max(0, preRollSeconds) * format.SampleRate);
+                var track = CreateAnswerTrack(content, speedChange, preRollFrames);
                 if (track is null)
                 {
                     MajDebug.LogWarning("[AnswerTrack] The active backend cannot play the answer track");
@@ -678,6 +774,11 @@ namespace MajdataPlay.IO
                 }
 
                 track.SetVolume(volume);
+                if (preRollFrames > 0)
+                {
+                    // Report the music time domain so callers can seek the track by music seconds.
+                    return new PreRollAudioSample(track, track, preRollSeconds, null, TimeSpan.FromSeconds(durationSec));
+                }
                 return track;
             }
             catch (Exception e)
@@ -687,15 +788,15 @@ namespace MajdataPlay.IO
             }
         }
 
-        AudioSampleWrap? CreateAnswerTrack(AnswerTrackContent content, bool speedChange)
+        AudioSampleWrap? CreateAnswerTrack(AnswerTrackContent content, bool speedChange, long preRollFrames)
         {
             switch (MajEnv.SystemSettings.Audio.Backend)
             {
                 case SoundBackendOption.Asio:
                 case SoundBackendOption.Wasapi:
-                    return BassAnswerTrack.TryCreate(content, useMixer: true, GetBassGlobalMixer(), speedChange);
+                    return BassAnswerTrack.TryCreate(content, useMixer: true, GetBassGlobalMixer(), speedChange, preRollFrames);
                 case SoundBackendOption.BassSimple:
-                    return BassAnswerTrack.TryCreate(content, useMixer: false, 0, speedChange);
+                    return BassAnswerTrack.TryCreate(content, useMixer: false, 0, speedChange, preRollFrames);
                 default:
                     return null;
             }
@@ -766,6 +867,37 @@ namespace MajdataPlay.IO
                 throw;
             }
         }
+        /// <summary>Reports whether the selected BASS backend has a usable audio device and output path.</summary>
+        /// <returns>Whether the backend has initialized a real output.</returns>
+        internal static bool IsBassOutputReady()
+        {
+            try
+            {
+                switch (MajEnv.SystemSettings.Audio.Backend)
+                {
+#if UNITY_STANDALONE_WIN
+                    case SoundBackendOption.Wasapi:
+                        return BassWasapi.IsStarted && BassWasapi.GetInfo(out var wasapi) &&
+                               wasapi.Frequency > 0 && wasapi.Channels > 0 &&
+                               BassGlobalMixer > 0 && Bass.ChannelGetInfo(BassGlobalMixer, out _);
+                    case SoundBackendOption.Asio:
+                        return BassAsio.IsStarted && BassAsio.GetInfo(out var asio) && asio.Outputs > 0 &&
+                               BassAsio.Rate > 0 && BassGlobalMixer > 0 && Bass.ChannelGetInfo(BassGlobalMixer, out _);
+#endif
+                    case SoundBackendOption.BassSimple:
+                        var device = Bass.CurrentDevice;
+                        return device > Bass.NoSoundDevice && Bass.GetDeviceInfo(device, out var bassDevice) &&
+                               bassDevice.IsEnabled && bassDevice.IsInitialized && Bass.GetInfo(out _);
+                    default:
+                        return false;
+                }
+            }
+            catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+            {
+                return false;
+            }
+        }
+
         /// <summary>Gets the audio currently buffered by the active output, in seconds.</summary>
         /// <returns>The output latency in seconds, or zero when the backend cannot report it.</returns>
         /// <remarks>

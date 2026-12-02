@@ -14,6 +14,8 @@ namespace MajdataPlay.IO
             readonly static bool[] _sensorStates = new bool[35];
             readonly static bool[] _isSensorHadOn = new bool[35];
             readonly static bool[] _isSensorHadOff = new bool[35];
+            readonly static long[] _firstOnTicks = new long[35];
+            readonly static long[] _firstOffTicks = new long[35];
 
             public static bool IsConnected => _device?.IsConnected ?? false;
 
@@ -23,8 +25,39 @@ namespace MajdataPlay.IO
                 _device = GameDeviceManager.TouchPanel;
             }
 
-            public static void OnPreUpdate() =>
+            public static void OnPreUpdate()
+            {
                 _device?.ReadTouchPanel(_sensorStates, _isSensorHadOn, _isSensorHadOff);
+                _device?.ReadTouchPanelEdgeTicks(_firstOnTicks, _firstOffTicks);
+            }
+
+            /// <summary>
+            /// Gets the <see cref="InputClock"/> timestamp of the first press of a sensor slot since the last frame snapshot.
+            /// </summary>
+            /// <param name="index">Zero-based sensor slot index (valid range 0-34).</param>
+            /// <returns>The timestamp, or zero when the sensor did not turn on or the device cannot date it.</returns>
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static long GetPressTicks(int index)
+            {
+                if (_device is null || !index.InRange(0, 34))
+                    return 0;
+
+                return _firstOnTicks[index];
+            }
+
+            /// <summary>
+            /// Gets the <see cref="InputClock"/> timestamp of the first release of a sensor slot since the last frame snapshot.
+            /// </summary>
+            /// <param name="index">Zero-based sensor slot index (valid range 0-34).</param>
+            /// <returns>The timestamp, or zero when the sensor did not turn off or the device cannot date it.</returns>
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static long GetReleaseTicks(int index)
+            {
+                if (_device is null || !index.InRange(0, 34))
+                    return 0;
+
+                return _firstOffTicks[index];
+            }
 
             /// <summary>
             /// See also <seealso cref="IsHadOn(int)"/>
