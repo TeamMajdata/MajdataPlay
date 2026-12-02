@@ -52,6 +52,15 @@ namespace MajdataPlay.Tests.Game.IO
                 Is.EqualTo(ExternalDisplayAvailability.BackendUnavailable));
             Assert.That(ExternalDisplayAvailability.Resolve(GraphicsDeviceType.OpenGLES3, true),
                 Is.EqualTo(ExternalDisplayAvailability.SecondaryDisplayActive), "Unity's own secondary window wins");
+            Assert.That(AndroidControllerRuntime.HasSecondaryDisplayCamera(
+                new[] { true, true }, new[] { 0, 0 }), Is.False,
+                "an auto-detected presentation display with no secondary camera must not block external output");
+            Assert.That(AndroidControllerRuntime.HasSecondaryDisplayCamera(
+                new[] { true, true }, new[] { 0, 1 }), Is.True,
+                "an enabled camera targeting an active secondary display owns that display");
+            Assert.That(AndroidControllerRuntime.HasSecondaryDisplayCamera(
+                new[] { true, false }, new[] { 1 }), Is.False,
+                "an inactive secondary display is not owned");
         }
 
         /// <summary>Checks that a blocked renderer tells Java the reason without ever suspending phone scaling.</summary>

@@ -47,6 +47,8 @@ namespace MajdataPlay.IO.AndroidController
         private static float s_nextLayoutPoll;
         /// <summary>The screen orientation captured when the feature started.</summary>
         private static ScreenOrientation s_savedOrientation;
+        /// <summary>Scratch buffer for inspecting enabled cameras without per-call allocations.</summary>
+        private static Camera[] s_cameras = Array.Empty<Camera>();
 
         /// <summary>Gets whether the feature is on in this session.</summary>
         public static bool IsActive => s_text is not null;
@@ -253,12 +255,79 @@ namespace MajdataPlay.IO.AndroidController
             s_scene = DashboardStatsBridge.ResolveScene(next.name, s_scene);
         }
 
-        /// <summary>Returns whether Unity activated its own window on a secondary display.</summary>
-        /// <returns>True when Unity's secondary display is active.</returns>
+        /// <summary>
+        /// Returns whether an enabled Unity camera renders to an active secondary display. With
+        /// <c>AndroidDisplayOptions.DetectPresentationDisplay</c> enabled in upstream project settings, Unity exposes an
+        /// attached HDMI/USB-C monitor as <c>Display.displays[1]</c> with <c>active == true</c> even when no camera
+        /// targets it and the monitor is merely mirroring the phone, so display presence alone must not block external
+        /// output.
+        /// </summary>
+        /// <returns>True when an enabled camera renders directly to an active secondary display.</returns>
         private static bool IsSecondaryDisplayActive()
         {
             var displays = Display.displays;
-            return displays.Length > 1 && displays[1].active;
+            if (displays.Length <= 1)
+            {
+                return false;
+            }
+            var hasActiveSecondary = false;
+            for (var i = 1; i < displays.Length; i++)
+            {
+                if (displays[i].active)
+                {
+                    hasActiveSecondary = true;
+                    break;
+                }
+            }
+            if (!hasActiveSecondary)
+            {
+                return false;
+            }
+            var count = Camera.allCamerasCount;
+            if (count <= 0)
+            {
+                return false;
+            }
+            if (s_cameras.Length < count)
+            {
+                s_cameras = new Camera[count];
+            }
+            var filled = Camera.GetAllCameras(s_cameras);
+            var owned = false;
+            for (var i = 0; i < filled; i++)
+            {
+                var camera = s_cameras[i];
+                if (camera != null && camera.isActiveAndEnabled && camera.targetTexture == null)
+                {
+                    var target = camera.targetDisplay;
+                    if (target > 0 && target < displays.Length && displays[target].active)
+                    {
+                        owned = true;
+                        break;
+                    }
+                }
+            }
+            Array.Clear(s_cameras, 0, filled);
+            return owned;
+        }
+
+        /// <summary>
+        /// Evaluates whether any display-bound camera targets an active secondary display. Exposed for unit tests.
+        /// </summary>
+        /// <param name="displayActive">Per-display active flags, indexed by Unity display index.</param>
+        /// <param name="cameraTargetDisplays">The <see cref="Camera.targetDisplay"/> values of enabled non-RenderTexture cameras.</param>
+        /// <returns>True when at least one camera targets an active secondary display.</returns>
+        internal static bool HasSecondaryDisplayCamera(ReadOnlySpan<bool> displayActive, ReadOnlySpan<int> cameraTargetDisplays)
+        {
+            for (var i = 0; i < cameraTargetDisplays.Length; i++)
+            {
+                var target = cameraTargetDisplays[i];
+                if (target > 0 && target < displayActive.Length && displayActive[target])
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>Reapplies the phone refresh request once the phone owns the output again.</summary>
