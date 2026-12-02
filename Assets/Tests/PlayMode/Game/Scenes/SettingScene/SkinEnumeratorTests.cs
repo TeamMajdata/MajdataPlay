@@ -2,9 +2,13 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using Cysharp.Threading.Tasks;
+using MajdataPlay.IO;
+using MajdataPlay.Net;
 using MajdataPlay.Scenes.Game.Notes.Skins;
 using MajdataPlay.Settings;
 using MajdataPlay.Settings.OptionEnumerators;
+using MajdataPlay.Settings.Sync;
 using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
 using NUnit.Framework;
 using UnityEngine;
@@ -102,6 +106,58 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             PrivateMember.SetField(_manager, "_loadedSkinArray", skins);
             PrivateMember.SetField(_manager, "_selectedSkin", current ?? CreateSkin(selected));
             return skins;
+        }
+
+        /// <summary>Checks that a settings switch updates the skin and existing answer sample before play resumes.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator SwitchingUserSettings_AppliesSkinAndAnswerVolumeWithoutOpeningSettings()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var skins = InstallSkins("Local", "Local", "Account");
+                CreateAudioManager("answer.wav");
+                var answer = Sfx("answer.wav");
+                answer.SampleType = SFXSampleType.Answer;
+                var local = MajEnv.UserSettings;
+                local.Display.Skin = "Local";
+                local.Volume.Answer = 1f;
+                var account = new UserSetting();
+                account.Display.Skin = "Account";
+                account.Volume.Answer = 2f;
+                var owner = new ApiEndpoint { Name = "Account", Url = new Uri("https://account.invalid/") };
+                var previousSource = MajEnv.ActiveUserSettingSource;
+                var previousOwner = MajEnv.UserSettingOwner;
+                try
+                {
+                    await MajEnv.ApplyUserSettingsAsync(account, UserSettingSource.Remote, owner);
+                    Assert.That(_manager.SelectedSkin, Is.SameAs(skins[1]));
+                    Assert.That(answer.LastSetVolume, Is.EqualTo(2f));
+
+                    await MajEnv.ApplyUserSettingsAsync(local, UserSettingSource.Local, null);
+                    Assert.That(_manager.SelectedSkin, Is.SameAs(skins[0]));
+                    Assert.That(answer.LastSetVolume, Is.EqualTo(1f));
+                    Assert.That(_changes, Is.EqualTo(new[] { skins[1], skins[0] }));
+                }
+                finally
+                {
+                    MajEnv.SetUserSettingSource(previousSource, previousOwner);
+                }
+            });
+        }
+
+        /// <summary>Checks that an account skin absent on this device leaves the active skin in use.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ApplySkinFromSettingsAsync_MissingSkinKeepsCurrentSelection()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var skins = InstallSkins("Local", "Local");
+                await _manager.ApplySkinFromSettingsAsync("OnlyOnAnotherDevice");
+                Assert.That(_manager.SelectedSkin, Is.SameAs(skins[0]));
+                Assert.That(_changes, Is.Empty);
+            });
         }
 
         /// <summary>Creates and initializes an enumerator for the editable skin option.</summary>
