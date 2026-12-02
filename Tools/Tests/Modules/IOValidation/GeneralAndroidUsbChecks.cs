@@ -1,17 +1,22 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Json;
 using MajdataPlay.IO;
 using MajdataPlay.IO.AndroidController;
+using MajdataPlay.Settings;
 
-// Generated from Assets/Tests/EditMode/Game/IO/GeneralAndroidUsbTests.cs, which is the source of truth.
+// Generated from Assets/Tests/EditMode/Game/IO/GeneralAndroidUsbTests.cs, which is the source of truth; the
+// language file checks at the end exist only here.
 internal static partial class Program
 {
     /// <summary>
     /// Checks the unified General Android USB profile against the onii-mai and mai_pico descriptor layouts in every input
     /// mode, the wire formats against emulations of the whowechina/mai_pico firmware, the controller type and input mode
-    /// preferences, their live switching on a connected controller.
+    /// preferences, their live switching on a connected controller, and the Android USB setting texts.
     /// </summary>
     static void VerifyGeneralAndroidUsb()
     {
@@ -27,11 +32,14 @@ internal static partial class Program
         General_MaiPicoLedFraming();
         General_BannerReportMatchesFirmware();
         General_PreferencesFilterProfiles();
+        General_SettingMapping();
         Live_InputModeReopensTheBoundController();
         Live_ControllerTypeReleasesAndReselects();
         Live_DaoIgnoresInputMode();
         Live_ChoiceChangedWhileOpening();
         Live_ChoiceChangedBeforeBinding();
+        GeneralSettingTextsAreComplete();
+        GeneralSettingTextsAreBrandFree();
     }
 
     /// <summary>The managed slot of the Test switch.</summary>
@@ -369,6 +377,21 @@ internal static partial class Program
                 AndroidUsbInputMode.Io4).GetHashCode(), "preferences compare by value");
     }
 
+    /// <summary>The settings map to the generic preferred profile identifier and input mode.</summary>
+    static void General_SettingMapping()
+    {
+        Check(GameDeviceManager.ToPreferredProfileId(AndroidUsbControllerProfileOption.Auto) is null
+            && GameDeviceManager.ToPreferredProfileId(AndroidUsbControllerProfileOption.General) == "general"
+            && GameDeviceManager.ToPreferredProfileId(AndroidUsbControllerProfileOption.Dao) == "dao"
+            && GameDeviceManager.ToPreferredProfileId((AndroidUsbControllerProfileOption)7) is null,
+            "Auto, General and Dao select no, the General and the Dao profile");
+        Check(GameDeviceManager.ToInputMode(AndroidUsbInputModeOption.IO4) == AndroidUsbInputMode.Io4
+            && GameDeviceManager.ToInputMode(AndroidUsbInputModeOption.Key1) == AndroidUsbInputMode.Key1
+            && GameDeviceManager.ToInputMode(AndroidUsbInputModeOption.Key2) == AndroidUsbInputMode.Key2
+            && GameDeviceManager.ToInputMode((AndroidUsbInputModeOption)9) == AndroidUsbInputMode.Io4,
+            "IO4, Key1 and Key2 select the matching input mode");
+    }
+
     /// <summary>Switching IO4, Key1 and Key2 live reopens the bound controller with each new plan and re-arms neutrally.</summary>
     static void Live_InputModeReopensTheBoundController()
     {
@@ -601,6 +624,95 @@ internal static partial class Program
     {
         var keyboard = AndroidUsbJson.Property(AndroidUsbJson.Parse(planJson), "keyboard");
         return keyboard is null ? 0 : AndroidUsbJson.Array(keyboard, "keys").Count;
+    }
+
+    /// <summary>The setting names, descriptions and option values of the Android USB controller settings.</summary>
+    static readonly string[] s_androidSettingKeys =
+    {
+        "MAJSETTING_PROPERTY_AndroidUsbControllerEnabled",
+        "MAJSETTING_PROPERTY_AndroidUsbControllerEnabled_DESC",
+        "MAJSETTING_PROPERTY_AndroidUsbControllerProfile",
+        "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_DESC",
+        "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Auto",
+        "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_General",
+        "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Dao",
+        "MAJSETTING_PROPERTY_AndroidUsbInputMode",
+        "MAJSETTING_PROPERTY_AndroidUsbInputMode_DESC",
+        "MAJSETTING_PROPERTY_AndroidUsbInputMode_OPTION_IO4",
+        "MAJSETTING_PROPERTY_AndroidUsbInputMode_OPTION_Key1",
+        "MAJSETTING_PROPERTY_AndroidUsbInputMode_OPTION_Key2",
+        "MAJSETTING_PROPERTY_ExternalDisplayOutput",
+        "MAJSETTING_PROPERTY_ExternalDisplayOutput_DESC",
+        "MAJSETTING_PROPERTY_ExternalDisplayRotation",
+        "MAJSETTING_PROPERTY_ExternalDisplayRotation_DESC",
+        "MAJSETTING_PROPERTY_ExternalDisplayRotation_OPTION_Degrees90",
+        "MAJSETTING_PROPERTY_ExternalDisplayRotation_OPTION_Degrees270",
+    };
+
+    /// <summary>Every bundled language and the template name every Android USB controller setting and option.</summary>
+    static void GeneralSettingTextsAreComplete()
+    {
+        var template = new HashSet<string>();
+        foreach (var key in JsonDocument.Parse(File.ReadAllText(LangPath("template.tpl"))).RootElement.EnumerateArray())
+        {
+            template.Add(key.GetString()!);
+        }
+        foreach (var code in new[] { "en-US", "ja-JP", "zh-CN", "zh-TW" })
+        {
+            var translations = Translations(code);
+            foreach (var key in s_androidSettingKeys)
+            {
+                Check(translations.TryGetValue(key, out var text) && text.Length > 0, $"{code} translates {key}");
+                Check(template.Contains(key), $"the template lists {key}");
+            }
+        }
+    }
+
+    /// <summary>No Android USB controller setting text names a controller brand.</summary>
+    static void GeneralSettingTextsAreBrandFree()
+    {
+        foreach (var code in new[] { "en-US", "ja-JP", "zh-CN", "zh-TW" })
+        {
+            foreach (var pair in Translations(code))
+            {
+                var key = pair.Key;
+                if (!key.StartsWith("MAJSETTING_PROPERTY_AndroidUsb", StringComparison.Ordinal)
+                    && !key.StartsWith("MAJSETTING_PROPERTY_ExternalDisplay", StringComparison.Ordinal)
+                    && !key.StartsWith("MAJSETTING_ANDROID_CONTROLLER", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                var text = pair.Value.ToLowerInvariant().Replace("-", string.Empty).Replace(" ", string.Empty)
+                    .Replace("_", string.Empty);
+                foreach (var brand in new[] { "oniimai", "maimoller", "maipico" })
+                {
+                    Check(!text.Contains(brand), $"{code} {key} names no controller brand ({brand})");
+                }
+            }
+        }
+    }
+
+    /// <summary>Reads the translations of a bundled language.</summary>
+    /// <param name="code">The language code.</param>
+    /// <returns>The translations by key.</returns>
+    static Dictionary<string, string> Translations(string code)
+    {
+        var translations = new Dictionary<string, string>();
+        var root = JsonDocument.Parse(File.ReadAllText(LangPath(code))).RootElement;
+        foreach (var property in root.GetProperty("Translations").EnumerateObject())
+        {
+            translations[property.Name] = property.Value.GetString()!;
+        }
+        return translations;
+    }
+
+    /// <summary>Returns the path of a bundled language file.</summary>
+    /// <param name="name">The file name without the extension.</param>
+    /// <param name="source">The path of this source file, supplied by the compiler.</param>
+    /// <returns>The full path.</returns>
+    static string LangPath(string name, [CallerFilePath] string source = "")
+    {
+        return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../../../../Assets/Resources/Langs", name + ".json"));
     }
 }
 

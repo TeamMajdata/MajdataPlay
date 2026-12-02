@@ -160,8 +160,8 @@ namespace MajdataPlay.IO
 
         /// <summary>
         /// Starts or stops the Android USB controller session to match
-        /// <see cref="IOOptions.AndroidUsbControllerEnabled"/>. Only the Android player has a session; elsewhere this
-        /// does nothing.
+        /// <see cref="IOOptions.AndroidUsbControllerEnabled"/>, and applies the controller type and input mode to a
+        /// running session at once. Only the Android player has a session; elsewhere this does nothing.
         /// </summary>
         internal static void ApplyAndroidUsbControllerSetting()
         {
@@ -170,9 +170,12 @@ namespace MajdataPlay.IO
             {
                 return;
             }
-            if (MajEnv.SystemSettings.IO.AndroidUsbControllerEnabled)
+            var io = MajEnv.SystemSettings.IO;
+            if (io.AndroidUsbControllerEnabled)
             {
                 SetAndroidUsbController(new AndroidUsbBridgeTransport());
+                AndroidUsbController?.Configure(ToPreferredProfileId(io.AndroidUsbControllerProfile),
+                    ToInputMode(io.AndroidUsbInputMode));
             }
             else
             {
@@ -253,6 +256,35 @@ namespace MajdataPlay.IO
                 MajDebug.LogInfo(nameof(GameDeviceManager), "Android USB controller disabled");
             }
             return AndroidUsbController;
+        }
+
+        /// <summary>Returns the profile identifier a controller type setting selects.</summary>
+        /// <param name="option">The controller type setting.</param>
+        /// <returns>
+        /// Null for automatic recognition, otherwise the identifier of the General or Dao profile; an undefined value
+        /// selects automatic recognition.
+        /// </returns>
+        internal static string? ToPreferredProfileId(AndroidUsbControllerProfileOption option)
+        {
+            return option switch
+            {
+                AndroidUsbControllerProfileOption.General => GeneralAndroidUsbProfile.ProfileId,
+                AndroidUsbControllerProfileOption.Dao => DaoAndroidUsbProfile.ProfileId,
+                _ => null,
+            };
+        }
+
+        /// <summary>Returns the controller input mode an input mode setting selects.</summary>
+        /// <param name="option">The input mode setting.</param>
+        /// <returns>The input mode; an undefined value selects the IO4 report.</returns>
+        internal static AndroidUsbInputMode ToInputMode(AndroidUsbInputModeOption option)
+        {
+            return option switch
+            {
+                AndroidUsbInputModeOption.Key1 => AndroidUsbInputMode.Key1,
+                AndroidUsbInputModeOption.Key2 => AndroidUsbInputMode.Key2,
+                _ => AndroidUsbInputMode.Io4,
+            };
         }
 
         /// <summary>Follows the controller session with the Android cabinet lighting; other platforms keep their own rule.</summary>

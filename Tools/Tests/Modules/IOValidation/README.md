@@ -49,7 +49,7 @@ sensor halves, ended/missing pointer history, outer-ring/sensor transitions,
 sensor-only gestures, touchscreen priority over mouse, release/disconnect, and
 one main-thread sample per supplemental device per factory frame.
 
-The onii-mai protocol checks (`GeneralProtocolChecks.cs`) link the pure C# codecs and
+The General protocol checks (`GeneralProtocolChecks.cs`) link the pure C# codecs and
 lighting state machines of `Assets/Scripts/IO/Devices/General/` and port the Java
 `ProtocolTest`, `LedTest`, `LedOutputTest`, `Io4OutputTest`, `CeilingOutputTest` and
 `LightingHeartbeatTest`: all 34 touch sensors, every split point and concatenated or
@@ -61,13 +61,24 @@ The LED and ceiling workers run on a simulated millisecond clock.
 
 The Android USB profile checks (`AndroidUsbProfileChecks.cs`) link
 `Assets/Scripts/IO/Devices/AndroidUsb/` and the vendor profiles and port the Java
-`ControllerProfileRegistryTest`: assembly registration discovery and ordering, onii-mai
-and Maimoller recognition, deterministic selection (current device, ordinal path, denied
+`ControllerProfileRegistryTest`: assembly registration discovery and ordering, General
+(onii-mai) and Dao recognition, deterministic selection (current device, ordinal path, denied
 attachments, one outstanding permission request), the candidate rules, descriptor and
 open-plan JSON, the version-1 binary batch golden vector, and both drivers' per-source
 input merging, expiry, gaps, stale handles, `RESET` versus `AWAIT_NEUTRAL`, center
 clicks and latest-frame output. `Assets/Tests/EditMode/Game/IO/GeneralProtocolTests.cs`
 holds the same cases as NUnit EditMode tests.
+
+The General Android USB checks (`GeneralAndroidUsbChecks.cs`) are generated from
+`Assets/Tests/EditMode/Game/IO/GeneralAndroidUsbTests.cs`, which stays the source of
+truth: the unified General profile against the onii-mai and mai_pico descriptor layouts in
+the IO4, Key1 and Key2 input modes (touch and LED ports, never the command line or AIME
+ports, IO4 versus keyboard routing, the banner-only IO4 board of a keyboard mode), byte-exact
+emulations of the whowechina/mai_pico firmware (`native_to_io4`, `send_touch`,
+`assemble_cmd`, `led_write`, `hid_proc` and the NKRO key maps), the controller type and
+input mode preferences, and their live switching on a connected controller (reopen with
+the new plan, release for another type, reselection). Only here, the bundled language files
+are also checked for complete, brand-free Android USB setting texts.
 
 The Android USB controller checks (`AndroidUsbControllerChecks.cs`) drive the production
 `AndroidUsbControllerDevice` against `FakeJavaUsb`, a simulation of the generic Java

@@ -560,7 +560,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(java.TextFocus, Is.EqualTo(new[] { false, true }));
         }
 
-        /// <summary>Checks the defaults and the Degrees90/Degrees270 mapping of the three IO settings.</summary>
+        /// <summary>Checks the defaults of the Android IO settings and the Degrees90/Degrees270 mapping.</summary>
         [Test]
         public void Settings_DefaultsAndRotationDegrees()
         {
@@ -568,6 +568,13 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(options.AndroidUsbControllerEnabled, Is.EqualTo(SettingDefaults.IO.AndroidUsbControllerEnabled).And.False);
             Assert.That(options.ExternalDisplayOutput, Is.EqualTo(SettingDefaults.IO.ExternalDisplayOutput).And.False);
             Assert.That(options.ExternalDisplayRotation, Is.EqualTo(ExternalDisplayRotationOption.Degrees90));
+            Assert.That(SettingDefaults.IO.ExternalDisplayRotation, Is.EqualTo(ExternalDisplayRotationOption.Degrees90));
+            Assert.That(options.AndroidUsbControllerProfile, Is.EqualTo(AndroidUsbControllerProfileOption.Auto));
+            Assert.That(options.AndroidUsbInputMode, Is.EqualTo(AndroidUsbInputModeOption.IO4));
+            options.AndroidUsbControllerProfile = (AndroidUsbControllerProfileOption)7;
+            options.AndroidUsbInputMode = (AndroidUsbInputModeOption)7;
+            Assert.That(options.AndroidUsbControllerProfile, Is.EqualTo(AndroidUsbControllerProfileOption.Auto));
+            Assert.That(options.AndroidUsbInputMode, Is.EqualTo(AndroidUsbInputModeOption.IO4));
             Assert.That(IOOptions.ToDegrees(ExternalDisplayRotationOption.Degrees90), Is.EqualTo(90));
             Assert.That(IOOptions.ToDegrees(ExternalDisplayRotationOption.Degrees270), Is.EqualTo(270));
             options.ExternalDisplayRotation = (ExternalDisplayRotationOption)7;
@@ -605,6 +612,61 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(written["AndroidUsbControllerEnabled"]!.Value<bool>(), Is.True);
         }
 
+        /// <summary>
+        /// Checks Android settings files for the controller type and input mode: omitted entries keep Auto and IO4 and are
+        /// written with the 90-degree rotation, saved values round-trip by name ignoring case, and unknown values fall
+        /// back to the defaults without failing the file.
+        /// </summary>
+        /// <param name="storedProfile">The stored controller type token.</param>
+        /// <param name="storedMode">The stored input mode token.</param>
+        /// <param name="profile">The expected controller type.</param>
+        /// <param name="mode">The expected input mode.</param>
+        [TestCase("\"General\"", "\"Key1\"", AndroidUsbControllerProfileOption.General, AndroidUsbInputModeOption.Key1)]
+        [TestCase("\"dao\"", "\"key2\"", AndroidUsbControllerProfileOption.Dao, AndroidUsbInputModeOption.Key2)]
+        [TestCase("\"Auto\"", "\"IO4\"", AndroidUsbControllerProfileOption.Auto, AndroidUsbInputModeOption.IO4)]
+        [TestCase("\"Oniimai\"", "\"Key3\"", AndroidUsbControllerProfileOption.Auto, AndroidUsbInputModeOption.IO4)]
+        [TestCase("5", "9", AndroidUsbControllerProfileOption.Auto, AndroidUsbInputModeOption.IO4)]
+        [TestCase("null", "null", AndroidUsbControllerProfileOption.Auto, AndroidUsbInputModeOption.IO4)]
+        public void Settings_AndroidJsonReadsControllerChoicesSafely(string storedProfile, string storedMode,
+                                                                     AndroidUsbControllerProfileOption profile,
+                                                                     AndroidUsbInputModeOption mode)
+        {
+            var android = JsonOptions(SettingPlatform.Android);
+            var defaults = JObject.Parse(JsonConvert.SerializeObject(JsonConvert.DeserializeObject<IOOptions>("{}", android)!,
+                android));
+            Assert.That(defaults["AndroidUsbControllerProfile"]!.Value<string>(), Is.EqualTo("Auto"));
+            Assert.That(defaults["AndroidUsbInputMode"]!.Value<string>(), Is.EqualTo("IO4"));
+            Assert.That(defaults["ExternalDisplayRotation"]!.Value<string>(), Is.EqualTo("Degrees90"));
+
+            var json = "{\"AndroidUsbControllerEnabled\":true,\"AndroidUsbControllerProfile\":" + storedProfile
+                + ",\"AndroidUsbInputMode\":" + storedMode + "}";
+            var read = JsonConvert.DeserializeObject<IOOptions>(json, android)!;
+            Assert.That(read.AndroidUsbControllerProfile, Is.EqualTo(profile));
+            Assert.That(read.AndroidUsbInputMode, Is.EqualTo(mode));
+            var written = JObject.Parse(JsonConvert.SerializeObject(read, android));
+            Assert.That(written["AndroidUsbControllerProfile"]!.Value<string>(), Is.EqualTo(profile.ToString()));
+            Assert.That(written["AndroidUsbInputMode"]!.Value<string>(), Is.EqualTo(mode.ToString()));
+        }
+
+        /// <summary>Checks that the controller type and input mode are shown only while the USB controller is enabled.</summary>
+        [Test]
+        public void Settings_ControllerChoicesVisibleOnlyWhileEnabled()
+        {
+            var options = new IOOptions();
+            foreach (var name in new[] { nameof(IOOptions.AndroidUsbControllerProfile), nameof(IOOptions.AndroidUsbInputMode),
+                nameof(IOOptions.ExternalDisplayOutput) })
+            {
+                var visibility = SettingReflectionCache.GetVisibility(typeof(IOOptions).GetProperty(name)!);
+                options.AndroidUsbControllerEnabled = false;
+                Assert.That(visibility.IsVisible(options), Is.False, name + " while off");
+                options.AndroidUsbControllerEnabled = true;
+                Assert.That(visibility.IsVisible(options), Is.True, name + " while on");
+            }
+            var master = SettingReflectionCache.GetVisibility(typeof(IOOptions).GetProperty(nameof(IOOptions.AndroidUsbControllerEnabled))!);
+            options.AndroidUsbControllerEnabled = false;
+            Assert.That(master.IsVisible(options), Is.True, "the master switch is always shown");
+        }
+
         /// <summary>Checks that desktop and iOS settings files neither read nor write the Android controller options.</summary>
         /// <param name="platform">The non-Android platform.</param>
         [TestCase(SettingPlatform.Windows)]
@@ -613,17 +675,22 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var options = JsonOptions(platform);
             var read = JsonConvert.DeserializeObject<IOOptions>(
-                "{\"AndroidUsbControllerEnabled\":true,\"ExternalDisplayOutput\":true,\"ExternalDisplayRotation\":\"Degrees270\"}",
+                "{\"AndroidUsbControllerEnabled\":true,\"ExternalDisplayOutput\":true,\"ExternalDisplayRotation\":\"Degrees270\","
+                + "\"AndroidUsbControllerProfile\":\"Dao\",\"AndroidUsbInputMode\":\"Key2\"}",
                 options)!;
             Assert.That(read.AndroidUsbControllerEnabled, Is.False);
             Assert.That(read.ExternalDisplayRotation, Is.EqualTo(ExternalDisplayRotationOption.Degrees90));
+            Assert.That(read.AndroidUsbControllerProfile, Is.EqualTo(AndroidUsbControllerProfileOption.Auto));
+            Assert.That(read.AndroidUsbInputMode, Is.EqualTo(AndroidUsbInputModeOption.IO4));
             var written = JObject.Parse(JsonConvert.SerializeObject(new IOOptions(), options));
             Assert.That(written.ContainsKey("AndroidUsbControllerEnabled"), Is.False);
             Assert.That(written.ContainsKey("ExternalDisplayOutput"), Is.False);
             Assert.That(written.ContainsKey("ExternalDisplayRotation"), Is.False);
+            Assert.That(written.ContainsKey("AndroidUsbControllerProfile"), Is.False);
+            Assert.That(written.ContainsKey("AndroidUsbInputMode"), Is.False);
         }
 
-        /// <summary>Checks that the IO menu shows the three options and keeps the nested input device options hidden.</summary>
+        /// <summary>Checks that the IO menu shows the Android options and keeps the nested input device options hidden.</summary>
         [Test]
         public void Settings_IOMenuListsOnlyControllerOptions()
         {
@@ -635,6 +702,8 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(names, Does.Contain(nameof(IOOptions.AndroidUsbControllerEnabled)));
             Assert.That(names, Does.Contain(nameof(IOOptions.ExternalDisplayOutput)));
             Assert.That(names, Does.Contain(nameof(IOOptions.ExternalDisplayRotation)));
+            Assert.That(names, Does.Contain(nameof(IOOptions.AndroidUsbControllerProfile)));
+            Assert.That(names, Does.Contain(nameof(IOOptions.AndroidUsbInputMode)));
             Assert.That(names, Does.Not.Contain(nameof(IOOptions.InputDevice)));
         }
 
@@ -655,18 +724,48 @@ namespace MajdataPlay.Tests.Game.IO
             }
         }
 
-        /// <summary>Gets the localization keys of the three IO settings.</summary>
+        /// <summary>Checks that no Android USB controller setting text of a bundled language names a controller brand.</summary>
+        /// <param name="code">The language code.</param>
+        [TestCase("en-US")]
+        [TestCase("ja-JP")]
+        [TestCase("zh-CN")]
+        [TestCase("zh-TW")]
+        public void Settings_AndroidTextsNameNoControllerBrand(string code)
+        {
+            var translations = Localization.Parse(Resources.Load<TextAsset>("Langs/" + code).text)!.GetTranslations();
+            foreach (var key in SettingKeys())
+            {
+                var text = translations[key].ToLowerInvariant().Replace("-", string.Empty).Replace(" ", string.Empty)
+                    .Replace("_", string.Empty);
+                foreach (var brand in new[] { "oniimai", "maimoller", "maipico" })
+                {
+                    Assert.That(text, Does.Not.Contain(brand), $"{code} {key}");
+                }
+            }
+        }
+
+        /// <summary>Gets the localization keys of the Android IO settings.</summary>
         /// <returns>The keys.</returns>
         private static IEnumerable<string> SettingKeys()
         {
             yield return "MAJSETTING_CATEGORY_IO";
-            foreach (var name in new[] { "AndroidUsbControllerEnabled", "ExternalDisplayOutput", "ExternalDisplayRotation" })
+            foreach (var name in new[] { "AndroidUsbControllerEnabled", "AndroidUsbControllerProfile", "AndroidUsbInputMode",
+                "ExternalDisplayOutput", "ExternalDisplayRotation" })
             {
                 yield return "MAJSETTING_PROPERTY_" + name;
                 yield return "MAJSETTING_PROPERTY_" + name + "_DESC";
             }
             yield return "MAJSETTING_PROPERTY_ExternalDisplayRotation_OPTION_Degrees90";
             yield return "MAJSETTING_PROPERTY_ExternalDisplayRotation_OPTION_Degrees270";
+            foreach (var option in Enum.GetNames(typeof(AndroidUsbControllerProfileOption)))
+            {
+                yield return "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_" + option;
+            }
+            foreach (var option in Enum.GetNames(typeof(AndroidUsbInputModeOption)))
+            {
+                yield return "MAJSETTING_PROPERTY_AndroidUsbInputMode_OPTION_" + option;
+            }
+
             yield return "MAJSETTING_ANDROID_CONTROLLER_OPTION_True";
             yield return "MAJSETTING_ANDROID_CONTROLLER_OPTION_False";
         }

@@ -36,6 +36,8 @@
     <Compile Include="../../../../Assets/Scripts/IO/KeyboardHelper.cs" Link="Production/KeyboardHelper.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/KeyCode.cs" Link="Production/KeyCode.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Enums/ButtonZone.cs" Link="Production/ButtonZone.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/AndroidUsbControllerProfileOption.cs" Link="Production/AndroidUsbControllerProfileOption.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/AndroidUsbInputModeOption.cs" Link="Production/AndroidUsbInputModeOption.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/GameDeviceManager.cs" Link="Production/GameDeviceManager.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/IAndroidUsbControllerTransport.cs" Link="Production/IAndroidUsbControllerTransport.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbControllerDevice.cs" Link="Production/AndroidUsbControllerDevice.cs" />

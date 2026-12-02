@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Text;
 using MajdataPlay.IO;
 using MajdataPlay.IO.AndroidController;
+using MajdataPlay.Settings;
 using NUnit.Framework;
 
 namespace MajdataPlay.Tests.Game.IO
@@ -362,6 +363,22 @@ namespace MajdataPlay.Tests.Game.IO
             Check(AndroidUsbControllerPreferences.Default.Equals(new AndroidUsbControllerPreferences(null, AndroidUsbInputMode.Io4))
                 && !onlyDao.Equals(onlyGeneral) && onlyDao.GetHashCode() == new AndroidUsbControllerPreferences("dao",
                     AndroidUsbInputMode.Io4).GetHashCode(), "preferences compare by value");
+        }
+
+        /// <summary>The settings map to the generic preferred profile identifier and input mode.</summary>
+        [Test]
+        public void General_SettingMapping()
+        {
+            Check(GameDeviceManager.ToPreferredProfileId(AndroidUsbControllerProfileOption.Auto) is null
+                && GameDeviceManager.ToPreferredProfileId(AndroidUsbControllerProfileOption.General) == "general"
+                && GameDeviceManager.ToPreferredProfileId(AndroidUsbControllerProfileOption.Dao) == "dao"
+                && GameDeviceManager.ToPreferredProfileId((AndroidUsbControllerProfileOption)7) is null,
+                "Auto, General and Dao select no, the General and the Dao profile");
+            Check(GameDeviceManager.ToInputMode(AndroidUsbInputModeOption.IO4) == AndroidUsbInputMode.Io4
+                && GameDeviceManager.ToInputMode(AndroidUsbInputModeOption.Key1) == AndroidUsbInputMode.Key1
+                && GameDeviceManager.ToInputMode(AndroidUsbInputModeOption.Key2) == AndroidUsbInputMode.Key2
+                && GameDeviceManager.ToInputMode((AndroidUsbInputModeOption)9) == AndroidUsbInputMode.Io4,
+                "IO4, Key1 and Key2 select the matching input mode");
         }
 
         /// <summary>Switching IO4, Key1 and Key2 live reopens the bound controller with each new plan and re-arms neutrally.</summary>

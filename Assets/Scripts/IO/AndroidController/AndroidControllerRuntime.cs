@@ -10,7 +10,7 @@ using UnityEngine.SceneManagement;
 namespace MajdataPlay.IO.AndroidController
 {
     /// <summary>
-    /// Coordinates the Android USB controller feature from the three settings under <see cref="IOOptions"/>. While the
+    /// Coordinates the Android USB controller feature from the Android settings under <see cref="IOOptions"/>. While the
     /// master switch is off the runtime is dormant: it holds no session, installs no work in the game loop beyond a null
     /// check, never suspends phone scaling and makes no Java call. Switching it on starts the controller device session
     /// (through <see cref="GameDeviceManager"/>), delivers the dashboard text and saved layout, keeps the phone in portrait,
@@ -71,7 +71,7 @@ namespace MajdataPlay.IO.AndroidController
 
         /// <summary>
         /// Applies the current Android USB controller settings: starts or stops the device session and the dashboard, and
-        /// reconfigures external output. Called after a real edit of one of the three options.
+        /// reconfigures external output. Called after a real edit of one of the Android USB controller options.
         /// </summary>
         internal static void ApplySettings()
         {

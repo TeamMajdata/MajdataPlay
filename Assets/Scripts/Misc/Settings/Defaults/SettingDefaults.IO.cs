@@ -22,6 +22,14 @@ namespace MajdataPlay.Settings
 
             /// <summary>The default of <see cref="IOOptions.ExternalDisplayRotation"/>: 90 degrees.</summary>
             public const ExternalDisplayRotationOption ExternalDisplayRotation = ExternalDisplayRotationOption.Degrees90;
+
+            /// <summary>The default of <see cref="IOOptions.AndroidUsbControllerProfile"/>: automatic recognition.</summary>
+            public const AndroidUsbControllerProfileOption AndroidUsbControllerProfile =
+                AndroidUsbControllerProfileOption.Auto;
+
+            /// <summary>The default of <see cref="IOOptions.AndroidUsbInputMode"/>: the IO4 board report.</summary>
+            public const AndroidUsbInputModeOption AndroidUsbInputMode = AndroidUsbInputModeOption.IO4;
+
         }
     }
 }
