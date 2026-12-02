@@ -106,6 +106,14 @@ abstract class UsbChannelLifecycle {
     protected abstract boolean released();
 
     /**
+     * Returns whether the host is resumed and the channel's binding is still its current one, so a resume may open the
+     * channel or resume its output; read without the lock.
+     *
+     * @return False while the host is paused, once it was destroyed, or once another binding replaced this one.
+     */
+    protected abstract boolean resumable();
+
+    /**
      * Queues the opened record of the handle being opened once. Called by {@link #openTransport(long)}.
      *
      * @param opened The handle incarnation.
@@ -176,10 +184,12 @@ abstract class UsbChannelLifecycle {
 
     /**
      * Ends a pause: reopens a paused channel whose handle was closed, or resumes the suspended output. A retired
-     * channel stays closed.
+     * channel stays closed. The host's state is checked again once the lock is held, right before anything opens: a
+     * resume that was queued behind a blocked pause and is overtaken by a newer pause, or whose binding was replaced,
+     * opens nothing and leaves the channel paused, so the next genuine resume opens it once.
      */
     synchronized void resume() {
-        if (ended()) {
+        if (ended() || !resumable()) {
             return;
         }
         if (state.resume() && handle == 0) {

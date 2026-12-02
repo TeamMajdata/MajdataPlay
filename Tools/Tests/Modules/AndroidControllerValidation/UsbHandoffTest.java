@@ -21,8 +21,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * descriptor probe never opens a device another binding owns and runs once it was released; a replacement paused while
  * parked opens nothing until it resumes; and an exception of the open steps releases the device at once. A paused
  * host's probe never opens a device, also not when a release wakes it, and runs once on the resume; a pause during
- * the blocking recheck of a plan opens no channel and writes nothing until the resume; and a probe parked on its
- * device's owner never arms the retry timer, so it never enumerates in a loop.
+ * the blocking recheck of a plan opens no channel and writes nothing until the resume; a probe parked on its
+ * device's owner never arms the retry timer, so it never enumerates in a loop; and a resume queued behind a blocked
+ * pause and overtaken by a newer pause opens nothing while paused, so the genuine resume opens the channel once.
  */
 public final class UsbHandoffTest {
     private static int checks;
@@ -40,10 +41,22 @@ public final class UsbHandoffTest {
 
         final AtomicInteger connections = new AtomicInteger();
         final AtomicInteger closeSteps = new AtomicInteger();
+        /** Every transport open, like the host's {@code openDevice()} call. */
+        final AtomicInteger opens = new AtomicInteger();
+        /** Every CDC line setup, which the host runs right after the device opened. */
+        final AtomicInteger lineSetups = new AtomicInteger();
+        /** Transport opens while the host was paused. */
+        final AtomicInteger opensWhilePaused = new AtomicInteger();
         final List<String> records = Collections.synchronizedList(new ArrayList<>());
         volatile boolean bindingReleased;
         volatile CountDownLatch opening;
         volatile CountDownLatch openGate;
+        /** Whether the host is resumed with this channel's binding current, as the host's UI thread records it. */
+        volatile boolean hostResumed = true;
+        /** Counted down when the pause steps start, or null. */
+        volatile CountDownLatch pauseStarted;
+        /** Blocks the pause steps, like a CDC write that does not complete, until counted down; or null. */
+        volatile CountDownLatch pauseGate;
         private boolean transportOpen;
 
         FakeChannel(boolean optional) {
@@ -74,6 +87,11 @@ public final class UsbHandoffTest {
                     Thread.currentThread().interrupt();
                 }
             }
+            opens.incrementAndGet();
+            if (!hostResumed) {
+                opensWhilePaused.incrementAndGet();
+            }
+            lineSetups.incrementAndGet();
             transportOpen = true;
             connections.incrementAndGet();
             announce(opening);
@@ -96,6 +114,20 @@ public final class UsbHandoffTest {
         protected boolean runSteps(boolean close) {
             if (close && transportOpen) {
                 closeSteps.incrementAndGet();
+            }
+            CountDownLatch started = pauseStarted;
+            CountDownLatch gate = pauseGate;
+            if (!close && gate != null) {
+                pauseGate = null;
+                if (started != null) {
+                    started.countDown();
+                }
+                try {
+                    gate.await(3, TimeUnit.SECONDS);
+                }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
             return true;
         }
@@ -120,6 +152,11 @@ public final class UsbHandoffTest {
         @Override
         protected boolean released() {
             return bindingReleased;
+        }
+
+        @Override
+        protected boolean resumable() {
+            return hostResumed;
         }
 
         /** Starts the host's teardown of the binding: released at once, retired on the I/O thread later. */
@@ -228,6 +265,7 @@ public final class UsbHandoffTest {
         reopenAfterTeardown();
         reopenDuringTeardown();
         resumeAfterTeardown();
+        staleResumeStaysPaused();
         replacementWaitsForRelease();
         parkedClaimEndsWithItsBinding();
         probeWaitsForOwner();
@@ -326,6 +364,56 @@ public final class UsbHandoffTest {
         live.pause();
         live.resume();
         check(live.connections.get() == 1 && live.handle != 0, "a resume reopens a paused channel");
+    }
+
+    private static void staleResumeStaysPaused() throws Exception {
+        // Codex round 5 case: with a CDC write blocked inside the pause steps, the host goes pause, resume, pause, each
+        // queued on its single I/O thread, and then the write is released. The queued resume must open nothing while
+        // the host is paused, and the genuine resume afterwards opens the channel exactly once.
+        FakeChannel channel = new FakeChannel(true);
+        channel.open();
+        check(channel.opens.get() == 1 && channel.connections.get() == 1, "the LED channel is open");
+        ExecutorService io = Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, "UsbHandoffTest-io");
+            thread.setDaemon(true);
+            return thread;
+        });
+        CountDownLatch blocked = new CountDownLatch(1);
+        CountDownLatch writeReleased = new CountDownLatch(1);
+        channel.pauseStarted = blocked;
+        channel.pauseGate = writeReleased;
+        // Like the host's resume(boolean): the UI thread records its state, then queues the channels' transition.
+        channel.hostResumed = false;
+        io.execute(channel::pause);
+        check(blocked.await(3, TimeUnit.SECONDS), "the pause steps wait for the blocked CDC write");
+        channel.hostResumed = true;
+        io.execute(channel::resume);
+        channel.hostResumed = false;
+        io.execute(channel::pause);
+        writeReleased.countDown();
+        drain(io);
+        check(channel.opens.get() == 1 && channel.lineSetups.get() == 1 && channel.opensWhilePaused.get() == 0,
+                "the stale resume opens no device and sets up no line while paused: " + channel.opens.get() + " opens");
+        check(channel.handle == 0 && channel.connections.get() == 0, "the channel stays closed while paused");
+        channel.hostResumed = true;
+        io.execute(channel::resume);
+        drain(io);
+        check(channel.opens.get() == 2 && channel.lineSetups.get() == 2 && channel.opensWhilePaused.get() == 0,
+                "the genuine resume opens the channel once: " + channel.opens.get() + " opens");
+        check(channel.handle != 0 && channel.connections.get() == 1, "and it stays open");
+        io.shutdownNow();
+    }
+
+    /**
+     * Waits until a single-thread executor ran every task queued so far.
+     *
+     * @param io The executor.
+     * @throws InterruptedException The wait was interrupted.
+     */
+    private static void drain(ExecutorService io) throws InterruptedException {
+        CountDownLatch done = new CountDownLatch(1);
+        io.execute(done::countDown);
+        check(done.await(5, TimeUnit.SECONDS), "the I/O thread is free");
     }
 
     private static void replacementWaitsForRelease() throws Exception {

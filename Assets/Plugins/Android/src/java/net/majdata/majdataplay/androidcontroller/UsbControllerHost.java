@@ -275,6 +275,11 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
             return binding.released;
         }
 
+        @Override
+        protected boolean resumable() {
+            return resumed && !destroyed && UsbControllerHost.this.binding == binding;
+        }
+
         /**
          * Opens the transport of the plan's kind, creates its output worker, announces the handle, then starts the
          * reader and writes the startup bytes. The output worker exists and the opened record is queued before any
@@ -734,6 +739,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
             if (current != null) {
                 // An open deferred while paused, also one whose parked claim was released meanwhile, runs now.
                 current.opening.resume();
+                // Each channel rechecks the resumed state and the binding under its lock, so a resume queued behind a
+                // blocked pause and overtaken by a newer pause opens nothing.
                 background(() -> {
                     for (Channel channel : current.channels.values()) {
                         channel.resume();
