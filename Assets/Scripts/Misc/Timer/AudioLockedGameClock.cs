@@ -47,6 +47,11 @@ namespace MajdataPlay.Timer
         /// <summary>Sets how fast the rate may change while the silent pre-roll is settling.</summary>
         private const double PreRollSlewPerSecond = 0.5;
 
+        /// <summary>Sets how long to wait for the first advancing audio position after starting the stream.</summary>
+        private const double PlaybackStartTimeoutSeconds = 0.5;
+        /// <summary>Allows for sampling jitter when validating the first position after a seek.</summary>
+        private const double PlaybackStartToleranceSeconds = 0.025;
+
         readonly double[] _sampleWall = new double[MaxSamples];
         readonly double[] _sampleHeard = new double[MaxSamples];
         int _sampleCount;
@@ -171,6 +176,42 @@ namespace MajdataPlay.Timer
             _sampleCount = 0;
             _sampleHead = 0;
             _initialized = true;
+        }
+
+        /// <summary>Advances the chart through a non-pre-roll start and locks to the first advancing audio position.</summary>
+        /// <param name="wallSeconds">The current timeline time.</param>
+        /// <param name="fallbackSeconds">The chart time of the wall-clock lead-in.</param>
+        /// <param name="playbackStartSeconds">The chart position at which audio was started.</param>
+        /// <param name="playbackStartedAt">The timeline time of the play request, or null during the lead-in.</param>
+        /// <param name="heardSeconds">The currently heard chart position, if available.</param>
+        /// <returns>The game time for the current frame.</returns>
+        internal double TickFromPlaybackStart(double wallSeconds, double fallbackSeconds, double playbackStartSeconds,
+                                             double? playbackStartedAt, double? heardSeconds)
+        {
+            if (_initialized)
+            {
+                return Tick(wallSeconds, heardSeconds.GetValueOrDefault(), heardSeconds.HasValue);
+            }
+
+            if (playbackStartedAt is double startWall)
+            {
+                var elapsed = wallSeconds - startWall;
+                if (heardSeconds is double heard && heard > playbackStartSeconds &&
+                    heard <= playbackStartSeconds + elapsed + PlaybackStartToleranceSeconds)
+                {
+                    Reset(wallSeconds, heard, heard);
+                    return _gameTime;
+                }
+                if (elapsed >= PlaybackStartTimeoutSeconds)
+                {
+                    Reset(wallSeconds, playbackStartSeconds, playbackStartSeconds);
+                    _lastReferenceWall = null;
+                    _hadReferenceOnLastTick = false;
+                    return _gameTime;
+                }
+            }
+
+            return Math.Min(fallbackSeconds, playbackStartSeconds);
         }
 
         /// <summary>Advances the clock to a system time and follows the heard audio position.</summary>

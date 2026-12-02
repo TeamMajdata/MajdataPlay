@@ -194,6 +194,8 @@ namespace MajdataPlay.Scenes.Game
         private AudioSampleWrap? _audioSample = null;
         private bool _hasPreRollMusic;
         private float _preRollSeconds;
+        /// <summary>The timeline time when the non-pre-roll stream started playing.</summary>
+        private double? _musicPlaybackStartedAt;
 
         private BGManager _bgManager;
         private NoteLoader _noteLoader;
@@ -1022,7 +1024,7 @@ namespace MajdataPlay.Scenes.Game
                 : (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
             _gameClock.Clear();
             _musicTimeMap.Clear();
-            _thisFrameSec = -extraTime;
+            _thisFrameSec = _hasPreRollMusic ? -_preRollSeconds : -extraTime;
             _thisFixedUpdateSec = _thisFrameSec;
 
             State = GamePlayStatus.Running;
@@ -1093,6 +1095,7 @@ namespace MajdataPlay.Scenes.Game
             {
                 _audioSample.Volume = 0;
                 _audioSample.CurrentSec = startSec;
+                _musicPlaybackStartedAt = _timer.ElapsedSeconds;
                 _audioSample.Play();
                 _noteAudioManager.SeekAnswerTrack(startSec, PlaybackSpeed);
                 _noteAudioManager.PlayAnswerTrack();
@@ -1449,8 +1452,9 @@ namespace MajdataPlay.Scenes.Game
                             var fallbackTime = (float)(elapsedSeconds - _audioStartTime + _devicePlaybackOffset);
                             var latency = AudioManager.GetOutputLatencySeconds();
                             var heardSampleBefore = InputClock.Now;
-                            var hasHeardPosition = _audioSample.TryGetHeardPosition(out var heardSourceSeconds) &&
-                                                   (_hasPreRollMusic || _thisFrameSec >= 0f);
+                            var heardSourceSeconds = 0d;
+                            var hasHeardPosition = (_hasPreRollMusic || _musicPlaybackStartedAt.HasValue) &&
+                                                   _audioSample.TryGetHeardPosition(out heardSourceSeconds);
                             var heardSampleAfter = InputClock.Now;
                             var heardOutputSeconds = hasHeardPosition ? heardSourceSeconds / playbackSpeed : 0;
                             if (hasHeardPosition && frameInputTicks > 0)
@@ -1463,11 +1467,10 @@ namespace MajdataPlay.Scenes.Game
                                     : Math.Max(0, heardOutputSeconds - sampleDelay);
                             }
 
-                            if (hasHeardPosition && !_gameClock.IsInitialized && !_hasPreRollMusic && heardOutputSeconds < 0.1)
+                            if (!_hasPreRollMusic && _audioSample is (BassAudioSample or BassSimpleAudioSample))
                             {
-                                // Wait until the output has actually advanced before anchoring the clock to it;
-                                // the first reports are still at zero while the device buffer is filling.
-                                _thisFrameSec = fallbackTime;
+                                _thisFrameSec = (float)_gameClock.TickFromPlaybackStart(elapsedSeconds, fallbackTime,
+                                    _audioTrackStartAt, _musicPlaybackStartedAt, hasHeardPosition ? heardOutputSeconds : null);
                             }
                             else if (hasHeardPosition)
                             {

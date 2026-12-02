@@ -27,6 +27,35 @@ namespace MajdataPlay.Tests.Game.Misc.Timer
             Assert.That(Math.Abs(clock.PhaseError), Is.LessThan(0.001));
         }
 
+        /// <summary>Checks that a delayed first audio position establishes the chart clock without the output latency.</summary>
+        [Test]
+        public void TickFromPlaybackStart_WaitsForAudibleProgressAndLocksAtThatPosition()
+        {
+            var clock = new AudioLockedGameClock();
+            Assert.That(clock.TickFromPlaybackStart(-0.020, -0.020, 0, null, null), Is.EqualTo(-0.020));
+            Assert.That(clock.TickFromPlaybackStart(0.016, 0.016, 0, null, null), Is.Zero);
+            Assert.That(clock.TickFromPlaybackStart(0.100, 0.100, 0, 0, 0), Is.Zero);
+            Assert.That(clock.IsInitialized, Is.False);
+
+            Assert.That(clock.TickFromPlaybackStart(0.200, 0.200, 0, 0, 0.100), Is.EqualTo(0.100));
+            Assert.That(clock.TickFromPlaybackStart(0.600, 0.600, 0, 0, 0.500), Is.EqualTo(0.500).Within(1e-9));
+            Assert.That(clock.PhaseError, Is.EqualTo(0).Within(1e-9));
+        }
+
+        /// <summary>Checks that a missing reference falls back continuously from the requested seek position.</summary>
+        [Test]
+        public void TickFromPlaybackStart_TimesOutAtTheSeekPosition()
+        {
+            var clock = new AudioLockedGameClock();
+            Assert.That(clock.TickFromPlaybackStart(10.100, 20.100, 20, 10, 5), Is.EqualTo(20));
+            Assert.That(clock.TickFromPlaybackStart(10.200, 20.200, 20, 10, 35), Is.EqualTo(20));
+            Assert.That(clock.IsInitialized, Is.False);
+
+            Assert.That(clock.TickFromPlaybackStart(10.500, 20.500, 20, 10, null), Is.EqualTo(20));
+            Assert.That(clock.IsInitialized, Is.True);
+            Assert.That(clock.TickFromPlaybackStart(10.550, 20.550, 20, 10, null), Is.EqualTo(20.050).Within(1e-9));
+        }
+
         /// <summary>Checks that normal-rate frames accumulate regression samples instead of never crossing the interval.</summary>
         [Test]
         public void Tick_SamplesAtNormalFrameRate()
