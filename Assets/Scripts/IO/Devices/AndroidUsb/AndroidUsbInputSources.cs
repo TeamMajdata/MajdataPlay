@@ -14,10 +14,14 @@ namespace MajdataPlay.IO
     /// required source was neutral and every source is released: a held source that merely went silent is released by
     /// its expiry but never arms input, because only a fresh neutral report does. An expiring required source's neutral
     /// report arms input only while it is fresh, within <see cref="StaleMs"/> inclusive of the arming time, so a source
-    /// that reported neutral once and then went offline never lets another source arm input. A gap in a source's
-    /// records makes its held state unknown: the first observation after it seeds the held state without counting any
-    /// edge, also when it arrives batches later, and until then the source is released at every batch end. An
-    /// authoritative state that replaces lost events, such as the held keys after a key overflow, is applied with
+    /// that reported neutral once and then went offline never lets another source arm input. The arming time is the
+    /// latest capture or cutoff observed across every source, never the capture time of the report being applied, so a
+    /// report that arrives out of order with an older capture time, such as a touch report captured long before a
+    /// button board report already applied, is judged by how old it is now. Each source keeps the capture time of its
+    /// latest report and of its latest neutral report, neither of which moves back for an older report. A gap in a
+    /// source's records makes its held state unknown: the first observation after it seeds the held state without
+    /// counting any edge, also when it arrives batches later, and until then the source is released at every batch end.
+    /// An authoritative state that replaces lost events, such as the held keys after a key overflow, is applied with
     /// <see cref="Seed"/>, which likewise counts no edge.
     /// </summary>
     internal sealed class AndroidUsbInputSources
@@ -31,8 +35,13 @@ namespace MajdataPlay.IO
         private readonly long[] _touch;
         /// <summary>The held buttons of each source, by managed slot.</summary>
         private readonly int[] _buttons;
-        /// <summary>The capture time of each source's latest report, or -1.</summary>
+        /// <summary>The latest capture time among each source's reports, or -1; an older report never moves it back.</summary>
         private readonly long[] _reportedAt;
+        /// <summary>
+        /// The capture time of the neutral report that made each source's state neutral, valid while
+        /// <see cref="_neutral"/>; a neutral report with an older capture time never moves it back.
+        /// </summary>
+        private readonly long[] _neutralAt;
         /// <summary>Whether each source expired while held and waits for a neutral report.</summary>
         private readonly bool[] _gated;
         /// <summary>
@@ -50,7 +59,10 @@ namespace MajdataPlay.IO
         private readonly bool[] _touchStates = new bool[AndroidControllerFrame.RawTouchCount];
         /// <summary>The button states passed to <see cref="AndroidControllerInputState.Observe"/>.</summary>
         private readonly bool[] _buttonStates = new bool[AndroidControllerFrame.ButtonStateCount];
-        /// <summary>The latest capture or cutoff time observed, against which a release checks freshness when arming.</summary>
+        /// <summary>
+        /// The latest capture or cutoff time observed across every source since the latest reset, against which arming
+        /// checks each neutral report's freshness.
+        /// </summary>
         private long _observedMs = long.MinValue;
         /// <summary>Whether input stays released until every required source reported a neutral state.</summary>
         private bool _awaitNeutral;
@@ -68,6 +80,7 @@ namespace MajdataPlay.IO
             _touch = new long[count];
             _buttons = new int[count];
             _reportedAt = new long[count];
+            _neutralAt = new long[count];
             _gated = new bool[count];
             _neutral = new bool[count];
             _resync = new bool[count];
@@ -167,14 +180,21 @@ namespace MajdataPlay.IO
             }
             _touch[source] = touch;
             _buttons[source] = buttons;
-            _reportedAt[source] = captureMs;
+            _reportedAt[source] = Math.Max(_reportedAt[source], captureMs);
+            if (neutral)
+            {
+                // A neutral report keeps the capture time of a newer neutral report it arrived after.
+                _neutralAt[source] = _neutral[source] ? Math.Max(_neutralAt[source], captureMs) : captureMs;
+            }
             _neutral[source] = neutral;
             _observedMs = Math.Max(_observedMs, captureMs);
             // The first observation after lost records may show a control pressed during the gap or long before it:
             // it seeds the held state, never a click.
             seed |= _resync[source];
             _resync[source] = false;
-            Changed(input, !seed, captureMs);
+            // Arming judges every neutral report against the latest time observed across the sources, also when this
+            // report arrived out of order with an older capture time.
+            Changed(input, !seed, _observedMs);
         }
 
         /// <summary>Releases one source, for example when its channel closed or failed.</summary>
@@ -239,9 +259,9 @@ namespace MajdataPlay.IO
             }
             if (changed)
             {
-                Changed(input, true, cutoffMs);
+                Changed(input, true, _observedMs);
             }
-            TryArm(cutoffMs);
+            TryArm(_observedMs);
             input.EndObservations();
         }
 
@@ -360,7 +380,7 @@ namespace MajdataPlay.IO
         /// Arms input once the latest decoded report of every required source was neutral and is still fresh, and
         /// every source is released; an expiry that released a held source never counts as neutral.
         /// </summary>
-        /// <param name="nowMs">The arming time, such as the capture time of the report or the batch cutoff.</param>
+        /// <param name="nowMs">The arming time: the latest capture or cutoff time observed across every source.</param>
         private void TryArm(long nowMs)
         {
             if (!_awaitNeutral)
@@ -390,7 +410,7 @@ namespace MajdataPlay.IO
             {
                 return false;
             }
-            return !_expires[source] || (_reportedAt[source] >= 0 && nowMs - _reportedAt[source] <= StaleMs);
+            return !_expires[source] || (_reportedAt[source] >= 0 && nowMs - _neutralAt[source] <= StaleMs);
         }
 
     }

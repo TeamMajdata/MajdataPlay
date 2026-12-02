@@ -43,10 +43,13 @@ namespace MajdataPlay.IO
     /// latest desired frame every <see cref="FrameIntervalMs"/>, writing only changed lamps, then the commit, and
     /// records the displayed frame only after every command was acknowledged; a frame not renewed for
     /// <see cref="FreshnessMs"/> is shown black, also when it expires while its commands are being acknowledged, such
-    /// as with slow replies. A staged batch keeps the deadline of its own colors: only a renewal of the same colors
-    /// extends it, never a newer desired frame of other colors. Before each lamp command and before the commit that
-    /// deadline is checked again, and expired colors are never committed: the batch is replaced by the latest fresh
-    /// desired frame, or by black. Every command carries its exact acknowledgement when it is known, so the transport
+    /// as with slow replies. A staged batch keeps the deadline of its own colors: only a renewal that asks for the same
+    /// outputs the batch drives extends it, the eight ring lamps and, when driven, the cabinet light, never a newer
+    /// desired frame of other colors, and never a field the board does not show, such as the level of a disabled
+    /// cabinet light. Before each lamp command and before the commit that deadline is checked again, and expired colors
+    /// are never committed: the batch is replaced by the latest fresh desired frame, or by black. A dark batch, which
+    /// drives every output black, is the safe state and never expires: it finishes its lamps and its commit, however
+    /// slow the replies, unless a fresh frame that lights an output replaces it at its deadline. Every command carries its exact acknowledgement when it is known, so the transport
     /// can tell its reply from the reply of another command. A healthy board is queried every
     /// <see cref="HealthProbeIntervalMs"/>. Each command waits at most <see cref="AckTimeoutMs"/> for its reply, and a
     /// batch whose every command was acknowledged is declared settled to the transport. A
@@ -89,6 +92,8 @@ namespace MajdataPlay.IO
         private readonly int[] _last = new int[OniimaiProtocol.LightingFrameLength];
         /// <summary>The scratch game frame of a render.</summary>
         private readonly int[] _render = new int[OniimaiProtocol.LightingFrameLength];
+        /// <summary>The scratch physical frame of a renewal, compared with the staged outputs.</summary>
+        private readonly int[] _renewal = new int[OniimaiProtocol.LightingFrameLength];
         /// <summary>The command bytes of the batch in flight.</summary>
         private readonly byte[] _commands = new byte[MaxBatchCommands];
         /// <summary>The payloads of the batch in flight, four bytes per command.</summary>
@@ -141,6 +146,8 @@ namespace MajdataPlay.IO
         private long _batchExpiresAt;
         /// <summary>Whether the batch in flight drives the cabinet light.</summary>
         private bool _batchCabinet;
+        /// <summary>Whether the batch in flight drives every output it shows black, so it never expires.</summary>
+        private bool _batchDark;
         /// <summary>Whether the batch in flight includes the health query.</summary>
         private bool _batchProbe;
         /// <summary>The number of consecutive failed connections, which selects the backoff.</summary>
@@ -265,8 +272,9 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Renews the desired game frame; it stays lit for <see cref="FreshnessMs"/>. A renewal of the colors a lit
-        /// batch in flight renders also keeps that batch fresh; a frame of other colors never does.
+        /// Renews the desired game frame; it stays lit for <see cref="FreshnessMs"/>. A renewal that asks for the outputs
+        /// a lit batch in flight drives also keeps that batch fresh, whatever fields the board does not show; a frame
+        /// of other colors never does.
         /// </summary>
         /// <param name="colors">Eight packed ring colors, then the cabinet color; another length is ignored.</param>
         /// <param name="nowMs">The game's renewal time of the frame in the session's monotonic milliseconds.</param>
@@ -279,7 +287,7 @@ namespace MajdataPlay.IO
             colors.CopyTo(_desired);
             _frameAt = nowMs;
             _hasFrame = true;
-            if (_phase == Phase.Busy && _batch == Batch.Render && _batchLit && colors.SequenceEqual(_render))
+            if (_phase == Phase.Busy && _batch == Batch.Render && _batchLit && StagesSameOutputs(colors))
             {
                 _batchExpiresAt = Math.Max(_batchExpiresAt, nowMs + FreshnessMs);
             }
@@ -533,6 +541,53 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
+        /// Returns whether a game frame asks for the very outputs the batch in flight drives: the eight ring lamps and,
+        /// when the batch drives it, the cabinet light, each as the board shows it with the current brightness and
+        /// lamp order. Fields the board does not show, such as the level of a disabled cabinet light, never count.
+        /// </summary>
+        /// <param name="colors">Eight packed ring colors, then the cabinet color.</param>
+        /// <returns>True when the frame renews the staged outputs.</returns>
+        private bool StagesSameOutputs(ReadOnlySpan<int> colors)
+        {
+            OniimaiProtocol.MapRingFrame(colors, _brightness, _rotation, _reverse, _renewal);
+            var ring = OniimaiProtocol.RingLampCount;
+            if (!_renewal.AsSpan(0, ring).SequenceEqual(_pending.AsSpan(0, ring)))
+            {
+                return false;
+            }
+            return !_batchCabinet || _renewal[ring] == _pending[ring];
+        }
+
+        /// <summary>Returns whether the latest desired frame is fresh and lights an output the board shows.</summary>
+        /// <param name="nowMs">The current monotonic time in milliseconds.</param>
+        /// <returns>True for a fresh frame that is not dark with the current brightness and cabinet setting.</returns>
+        private bool DesiresLight(long nowMs)
+        {
+            if (!IsFresh(nowMs))
+            {
+                return false;
+            }
+            OniimaiProtocol.MapRingFrame(_desired, _brightness, _rotation, _reverse, _renewal);
+            return !IsDark(_renewal, _cabinet);
+        }
+
+        /// <summary>Returns whether a physical frame drives every output the board shows black.</summary>
+        /// <param name="physical">Eight physical ring colors, then the cabinet level.</param>
+        /// <param name="cabinet">Whether the cabinet light is driven.</param>
+        /// <returns>True when every ring lamp is black and the cabinet light is off or not driven.</returns>
+        private static bool IsDark(ReadOnlySpan<int> physical, bool cabinet)
+        {
+            for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+            {
+                if (physical[i] != 0)
+                {
+                    return false;
+                }
+            }
+            return !cabinet || physical[OniimaiProtocol.RingLampCount] == 0;
+        }
+
+        /// <summary>
         /// Starts the render batch of the desired frame or of black: the changed lamps, the commit, the cabinet light
         /// and the health query when it is due.
         /// </summary>
@@ -553,6 +608,7 @@ namespace MajdataPlay.IO
             _batchLit = lit;
             // The staged colors expire by their own renewal, whatever frame the game asks for later.
             _batchExpiresAt = _frameAt + FreshnessMs;
+            _batchDark = IsDark(_pending, _cabinet);
             Span<byte> payload = stackalloc byte[OniimaiProtocol.LedColorPayloadLength];
             for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
             {
@@ -623,6 +679,7 @@ namespace MajdataPlay.IO
             _batchChanged = false;
             _batchLit = false;
             _batchCabinet = false;
+            _batchDark = false;
             _batchProbe = false;
         }
 
@@ -647,11 +704,13 @@ namespace MajdataPlay.IO
                 return;
             }
             if (_batch == Batch.Render && _batchLit && _commands[_inFlight] != OniimaiProtocol.LedBoardInfoCommand
-                && nowMs >= _batchExpiresAt)
+                && nowMs >= _batchExpiresAt && (!_batchDark || DesiresLight(nowMs)))
             {
                 // The staged colors expired while their commands were acknowledged, also when a newer frame of other
                 // colors was renewed meanwhile: they are never committed. Lamps written so far may hold them
                 // uncommitted, so every lamp is rendered again from the latest fresh frame, or black, and committed.
+                // A dark batch is the safe state and only a fresh frame that lights an output replaces it, so slow
+                // replies can never keep it from committing black.
                 _hasLast = false;
                 RenderFrame(IsFresh(nowMs), nowMs);
                 return;
@@ -800,9 +859,10 @@ namespace MajdataPlay.IO
     /// <summary>
     /// The IO4 ceiling light output: every <see cref="FrameIntervalMs"/> it writes the mixed ring color of the latest
     /// desired frame, scaled by the brightness, but only when it changed. A frame not renewed for
-    /// <see cref="FreshnessMs"/>, the background and disabled output write black. Each renewal of a followed frame is
-    /// offered once through <see cref="TryTakeRenewal"/>, so the transport can darken the ceiling by the game's renewal
-    /// time on its own while the owner stalls. A failed write keeps input running, is reported as
+    /// <see cref="FreshnessMs"/>, the background and disabled output write black. Each renewal of a followed frame that
+    /// asks for the color last written is offered once through <see cref="TryTakeRenewal"/>, so the transport can darken
+    /// the ceiling by the game's renewal time on its own while the owner stalls; a frame of another color is written
+    /// instead and never renews the old one. A failed write keeps input running, is reported as
     /// <see cref="StateFailed"/> and is retried after <see cref="RetryDelayMs"/>; a new IO4 handle receives the current
     /// color again. Not thread-safe; one owner calls every member.
     /// </summary>
@@ -947,13 +1007,18 @@ namespace MajdataPlay.IO
             State = following ? StateFollowing : StateIdle;
         }
 
-        /// <summary>Takes the renewal time of the followed frame once per renewal.</summary>
+        /// <summary>
+        /// Takes the renewal time of the followed frame once per renewal, only while the frame asks for the very color
+        /// last written: a renewal extends the written color, so a frame of another color, such as black after red, is
+        /// written by the next <see cref="Update"/> with its own renewal time instead of renewing the old color.
+        /// </summary>
         /// <param name="renewedAtMs">Receives the time the frame was last renewed.</param>
-        /// <returns>True when the ceiling follows a frame renewed since the previous call.</returns>
+        /// <returns>True when the ceiling follows a frame of the written color renewed since the previous call.</returns>
         internal bool TryTakeRenewal(out long renewedAtMs)
         {
             renewedAtMs = _frameAt;
-            if (State != StateFollowing || _frameAt == _offeredAt)
+            if (State != StateFollowing || _frameAt == _offeredAt || !_enabled || !_foreground
+                || _last != OniimaiProtocol.ScaleColor(_latest, _brightness))
             {
                 return false;
             }

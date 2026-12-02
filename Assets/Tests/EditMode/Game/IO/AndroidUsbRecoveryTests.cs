@@ -14,13 +14,15 @@ namespace MajdataPlay.Tests.Game.IO
     /// Verifies the session handoff and recovery paths of the Android USB controller on the simulated Java transport: a
     /// binding Java kept for an earlier managed consumer is opened again instead of stranding the new device, the first
     /// onii-mai binding awaits neutral through a bare reset while Dao keeps its behavior, a held touch that only
-    /// expired never arms input, nor does a neutral touch report that went stale, lost records seed the held state
+    /// expired never arms input, nor does a neutral touch report that went stale or arrived out of order with an older
+    /// capture time, lost records seed the held state
     /// without a click, a key overflow, also the golden batch Java writes for it, releases a lost key and seeds a new
     /// one without a click, a failed first open of the LED port is retried and only the ring session reports the lights
     /// connected, also when the LED board is absent, the ring and ceiling expire by the game's renewal time, slow ACKs
     /// never commit an expired frame, also not when a newer frame of other colors was renewed meanwhile, ring commands
     /// carry their exact ACKs and settlements name their latest command, a lit ceiling report carries its game renewal
-    /// time, an output worker whose address was retired by two handle changes is replaced, the output worker stops
+    /// time and only the written color is renewed, a sustained or unrenewed dark ring batch commits under slow ACKs, a
+    /// disabled cabinet level never breaks a ring renewal, an output worker whose address was retired by two handle changes is replaced, the output worker stops
     /// without blocking, the dashboard deadlines are exact and follow every capture, and center clicks saturate at 255.
     /// </summary>
     public class AndroidUsbRecoveryTests
@@ -541,6 +543,299 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(sink.FrameRenewals[0], Is.EqualTo(300), "the lit ceiling frame carries its game renewal time");
         }
 
+
+        /// <summary>
+        /// Codex round 4 case: red is the only color submitted to the IO4 ceiling when black is requested between two
+        /// write checks. The renewal of the black request must never renew the red still shown; black is written by the
+        /// next check with its own renewal time, and only renewals of the written color are offered.
+        /// </summary>
+        [Test]
+        public void Ceiling_RenewsOnlyTheWrittenColor()
+        {
+            var red = new[] { 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0 };
+            var black = new int[OniimaiProtocol.LightingFrameLength];
+            var output = new OniimaiCeilingOutput();
+            var transport = new FakeCeilingTransport();
+            output.SubmitFrame(red, 0);
+            output.Update(1, 0, transport);
+            Assert.That(transport.Writes, Is.EqualTo(1));
+            Assert.That(transport.Rgb, Is.EqualTo(0xFF0000), "red is written");
+            Assert.That(output.TryTakeRenewal(out var redRenewal), Is.True, "the renewal of the written red is offered");
+            Assert.That(redRenewal, Is.EqualTo(0));
+            output.SubmitFrame(black, 10);
+            output.Update(1, 10, transport);
+            Assert.That(transport.Writes, Is.EqualTo(1), "black waits for the next write check");
+            Assert.That(output.TryTakeRenewal(out _), Is.False, "a black request never renews the red still shown");
+            output.Update(1, OniimaiCeilingOutput.FrameIntervalMs, transport);
+            Assert.That(transport.Writes, Is.EqualTo(2));
+            Assert.That(transport.Rgb, Is.EqualTo(0));
+            Assert.That(transport.RenewedAt[1], Is.EqualTo(10), "black is written with its own renewal time");
+            Assert.That(output.TryTakeRenewal(out var blackRenewal), Is.True, "then black's renewal is offered");
+            Assert.That(blackRenewal, Is.EqualTo(10));
+            output.SubmitFrame(black, 20);
+            Assert.That(output.TryTakeRenewal(out var again), Is.True, "a renewal of the written color is offered at once");
+            Assert.That(again, Is.EqualTo(20));
+            output.SubmitFrame(red, 30);
+            Assert.That(output.TryTakeRenewal(out _), Is.False, "a red request never renews the black still shown");
+
+            // The driver forwards no renewal for a color it has not submitted.
+            var driverRig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+            driverRig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 1, 0, Array.Empty<byte>()),
+                DriverRig.Binding, 10);
+            var colors = new Color[8];
+            colors[0] = new Color(1, 0, 0);
+            driverRig.Driver.SetLighting(colors, 0, 300);
+            var sink = new RecordingSink();
+            driverRig.Driver.FlushOutput(1000, sink);
+            Assert.That(sink.Payloads, Has.Count.EqualTo(1));
+            Assert.That(sink.FrameRenewals[0], Is.EqualTo(300), "the driver submits red renewed at 300 ms");
+            driverRig.Driver.SetLighting(new Color[8], 0, 310);
+            driverRig.Driver.FlushOutput(1010, sink);
+            Assert.That(sink.Payloads, Has.Count.EqualTo(1));
+            Assert.That(sink.Renewals, Has.No.Member(310L), "a black request before the next write check emits no renewal of red");
+            driverRig.Driver.FlushOutput(1000 + OniimaiCeilingOutput.FrameIntervalMs, sink);
+            Assert.That(sink.Payloads, Has.Count.EqualTo(2));
+            Assert.That(sink.FrameRenewals[1], Is.EqualTo(310), "black is submitted with its own renewal time");
+        }
+
+        /// <summary>
+        /// Codex round 4 case: with 300 ms ACKs the board shows red, then all eight lamps are requested black for 20
+        /// seconds while only the level of the disabled cabinet light changes. The dark batch must write lamps 0 to 7
+        /// once and commit, instead of restarting at every expiry.
+        /// </summary>
+        [Test]
+        public void RingFrame_SustainedBlackCommitsUnderSlowAcks()
+        {
+            var red = new[] { 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0 };
+            var rig = new LedRig { ReplyDelayMs = 300, Producer = red };
+            rig.Start();
+            Assert.That(rig.RunUntil(() => rig.Session.IsReady, 3000), Is.True, "the slow board handshakes");
+            Assert.That(rig.RunUntil(() => rig.Session.SentFrames > 0, 10000), Is.True);
+            Assert.That(rig.Rgb(7), Is.EqualTo(0xFF0000), "the board shows red");
+            var black = new int[OniimaiProtocol.LightingFrameLength];
+            var from = rig.Transport.Packets.Count;
+            rig.Producer = black;
+            for (var step = 0; step < 200; step++)
+            {
+                // The disabled cabinet brightness changes with every frame; the board never shows it.
+                black[OniimaiProtocol.RingLampCount] = (step % 255 + 1) * 0x010101;
+                rig.Run(100);
+            }
+            var lamps = new int[OniimaiProtocol.RingLampCount];
+            var writes = RingWrites(rig, from, lamps, out var darkCommit);
+            Assert.That(writes, Is.EqualTo(OniimaiProtocol.RingLampCount), "each lamp is written black once");
+            Assert.That(lamps, Is.All.EqualTo(0), "lamps 0 to 7 are all written black");
+            Assert.That(darkCommit, Is.GreaterThan(0), "the dark batch is committed");
+        }
+
+        /// <summary>
+        /// A renewal of the staged ring colors keeps a lit batch fresh with 300 ms ACKs although the level of the
+        /// disabled cabinet light, which the board never shows, changes with every frame: red is committed without a
+        /// restart.
+        /// </summary>
+        [Test]
+        public void RingFrame_DisabledCabinetLevelNeverBreaksRenewal()
+        {
+            var red = new[] { 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0 };
+            var rig = new LedRig { ReplyDelayMs = 300, Producer = red };
+            rig.Start();
+            Assert.That(rig.RunUntil(() => rig.Session.IsReady, 3000), Is.True, "the slow board handshakes");
+            for (var step = 0; step < 60; step++)
+            {
+                red[OniimaiProtocol.RingLampCount] = (step % 255 + 1) * 0x010101;
+                rig.Run(100);
+            }
+            var lamps = new int[OniimaiProtocol.RingLampCount];
+            var writes = RingWrites(rig, 0, lamps, out _);
+            Assert.That(rig.Session.SentFrames, Is.GreaterThan(0), "the renewed red batch is committed");
+            Assert.That(lamps, Is.All.EqualTo(0xFF0000), "it commits red");
+            Assert.That(writes, Is.EqualTo(OniimaiProtocol.RingLampCount), "without restarting");
+        }
+
+        /// <summary>
+        /// A dark ring batch is the safe state: requested once and never renewed, it still finishes all eight lamps and
+        /// its commit with 300 ms ACKs instead of restarting at its deadline; only a fresh frame that lights a lamp
+        /// replaces it at its deadline.
+        /// </summary>
+        [Test]
+        public void RingFrame_DarkBatchFinishesUnlessLitFrameReplacesIt()
+        {
+            var red = new[] { 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0 };
+            var rig = new LedRig { ReplyDelayMs = 300, Producer = red };
+            rig.Start();
+            Assert.That(rig.RunUntil(() => rig.Session.IsReady, 3000), Is.True, "the slow board handshakes");
+            Assert.That(rig.RunUntil(() => rig.Session.SentFrames > 0, 10000), Is.True, "the board shows red");
+            rig.Producer = null;
+            var from = rig.Transport.Packets.Count;
+            rig.Session.SubmitFrame(new int[OniimaiProtocol.LightingFrameLength], rig.Now);
+            rig.Run(6000);
+            var lamps = new int[OniimaiProtocol.RingLampCount];
+            var writes = RingWrites(rig, from, lamps, out var darkCommit);
+            Assert.That(writes, Is.EqualTo(OniimaiProtocol.RingLampCount), "the dark batch finishes without a restart");
+            Assert.That(darkCommit, Is.GreaterThan(0), "and is committed");
+
+            // A fresh green frame requested while a dark batch is staged replaces it at the dark batch's deadline.
+            var lit = new LedRig { ReplyDelayMs = 300, Producer = red };
+            lit.Start();
+            Assert.That(lit.RunUntil(() => lit.Session.IsReady, 3000), Is.True, "the second slow board handshakes");
+            Assert.That(lit.RunUntil(() => lit.Session.SentFrames > 0, 10000), Is.True, "the second board shows red");
+            lit.Producer = null;
+            var litFrom = lit.Transport.Packets.Count;
+            var darkAt = lit.Now;
+            lit.Session.SubmitFrame(new int[OniimaiProtocol.LightingFrameLength], darkAt);
+            lit.Run(400);
+            lit.Producer = new[] { 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0 };
+            lit.Run(6000);
+            var greenAt = -1L;
+            for (var i = litFrom; i < lit.Transport.Packets.Count && greenAt < 0; i++)
+            {
+                var body = OniimaiFixtures.Decode(lit.Transport.Packets[i]);
+                if (body[3] == OniimaiProtocol.LedSetColorCommand && body[6] == 0xFF)
+                {
+                    greenAt = lit.Transport.Times[i];
+                }
+            }
+            RingWrites(lit, litFrom, lamps, out var litDarkCommit);
+            Assert.That(litDarkCommit, Is.EqualTo(-1), "the dark batch replaced by green never commits");
+            Assert.That(greenAt, Is.InRange(darkAt + OniimaiLedSession.FreshnessMs, darkAt + OniimaiLedSession.FreshnessMs + 399),
+                "green replaces it at the dark batch's deadline");
+            for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+            {
+                Assert.That(lit.Rgb(i), Is.EqualTo(0x00FF00), $"lamp {i} ends green");
+            }
+        }
+
+        /// <summary>
+        /// Codex round 4 case: an IO4 neutral report captured at 2000 ms is applied, then a touch neutral report
+        /// captured at 10 ms arrives out of order. Arming judges it against the latest time observed, 2000 ms, so it
+        /// never arms input, and an IO4 press at 2010 ms never clicks while touch is offline. The inclusive 500 ms
+        /// boundary holds both in order and out of order.
+        /// </summary>
+        [Test]
+        public void OniimaiNeutralGate_OutOfOrderNeutralNeverArms()
+        {
+            Assert.That(OutOfOrderClicks(10, false), Is.EqualTo(0), "touch neutral at 10 ms after IO4 neutral at 2000 ms never arms input");
+            Assert.That(OutOfOrderClicks(10, true), Is.EqualTo(0), "nor does it in the batch after the IO4 report");
+            Assert.That(OutOfOrderClicks(1500, false), Is.EqualTo(1), "a touch neutral report 500 ms older than the IO4 report arms input");
+            Assert.That(OutOfOrderClicks(1499, false), Is.EqualTo(0), "one 501 ms older never does");
+            Assert.That(InOrderClicks(1500), Is.EqualTo(1), "in order, IO4 neutral 500 ms after touch neutral arms input");
+            Assert.That(InOrderClicks(1499), Is.EqualTo(0), "in order, 501 ms after never does");
+            // An older report of the same source moves neither its capture time nor its neutral time back.
+            Assert.That(SameSourceOutOfOrderClicks(out var buttonsUntil), Is.EqualTo(0),
+                "an IO4 neutral report captured at 10 ms, after its press at 2000 ms, is no fresh neutral report");
+            Assert.That(buttonsUntil, Is.EqualTo(2000 + AndroidUsbInputSources.StaleMs),
+                "the IO4 source stays valid from its latest capture at 2000 ms");
+        }
+
+        /// <summary>
+        /// Returns the ring lamp writes and the first dark commit in the packets a fake LED board received from an index
+        /// on.
+        /// </summary>
+        /// <param name="rig">The rig.</param>
+        /// <param name="from">The first packet index.</param>
+        /// <param name="lamps">Receives the latest color written to each ring lamp.</param>
+        /// <param name="darkCommitAt">Receives the time of the first commit that shows every ring lamp dark, or -1.</param>
+        /// <returns>The number of lamp writes.</returns>
+        private static int RingWrites(LedRig rig, int from, int[] lamps, out long darkCommitAt)
+        {
+            var writes = 0;
+            darkCommitAt = -1;
+            Array.Fill(lamps, -1);
+            for (var i = from; i < rig.Transport.Packets.Count; i++)
+            {
+                var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
+                if (body[3] == OniimaiProtocol.LedSetColorCommand)
+                {
+                    lamps[body[4]] = (body[5] << 16) | (body[6] << 8) | body[7];
+                    writes++;
+                }
+                else if (body[3] == OniimaiProtocol.LedCommitCommand && darkCommitAt < 0
+                    && Array.TrueForAll(lamps, rgb => rgb == 0))
+                {
+                    darkCommitAt = rig.Transport.Times[i];
+                }
+            }
+            return writes;
+        }
+
+        /// <summary>Delivers IO4 neutral at 2000 ms, then an older touch neutral report, then an IO4 press at 2010 ms.</summary>
+        /// <param name="touchAt">The capture time of the touch neutral report.</param>
+        /// <param name="nextBatch">Whether the touch report comes in the batch after the IO4 report instead of the same one.</param>
+        /// <returns>The number of clicks of the IO4 press.</returns>
+        private static int OutOfOrderClicks(long touchAt, bool nextBatch)
+        {
+            var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+            rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
+                DriverRig.Binding, 0);
+            if (nextBatch)
+            {
+                rig.Apply(DriverRig.Open(), w => w
+                    .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 3, 2000, OniimaiFixtures.Io4Report(0, false)),
+                    DriverRig.Binding, 2000);
+                rig.Apply(DriverRig.Open(), w => w
+                    .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 4, touchAt, OniimaiFixtures.TouchFrame(0)),
+                    DriverRig.Binding, 2000);
+            }
+            else
+            {
+                rig.Apply(DriverRig.Open(), w => w
+                    .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 3, 2000, OniimaiFixtures.Io4Report(0, false))
+                    .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 4, touchAt, OniimaiFixtures.TouchFrame(0)),
+                    DriverRig.Binding, 2000);
+            }
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
+                DriverRig.Binding, 2010);
+            return rig.Input.ButtonClicks[0];
+        }
+
+        /// <summary>
+        /// Delivers touch neutral at 1990 ms, an IO4 press at 2000 ms and then, out of order, an IO4 neutral report captured
+        /// at 10 ms, followed by an IO4 press at 2010 ms.
+        /// </summary>
+        /// <param name="buttonsUntilMs">Receives the IO4 deadline the diagnostics publish after the out-of-order report.</param>
+        /// <returns>The number of clicks of the IO4 press at 2010 ms.</returns>
+        private static int SameSourceOutOfOrderClicks(out long buttonsUntilMs)
+        {
+            var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+            rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
+                DriverRig.Binding, 0);
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, 1990, OniimaiFixtures.TouchFrame(0))
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(1, false))
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 10, OniimaiFixtures.Io4Report(0, false)),
+                DriverRig.Binding, 2000);
+            buttonsUntilMs = rig.Driver.GetDiagnostics(2000).ButtonsUntilMs;
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 6, 2010, OniimaiFixtures.Io4Report(1, false)),
+                DriverRig.Binding, 2010);
+            return rig.Input.ButtonClicks[0];
+        }
+
+        /// <summary>Delivers touch neutral, then IO4 neutral at 2000 ms, then an IO4 press at 2010 ms, all in capture order.</summary>
+        /// <param name="touchAt">The capture time of the touch neutral report.</param>
+        /// <returns>The number of clicks of the IO4 press.</returns>
+        private static int InOrderClicks(long touchAt)
+        {
+            var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+            rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
+                DriverRig.Binding, 0);
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, touchAt, OniimaiFixtures.TouchFrame(0))
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(0, false)),
+                DriverRig.Binding, 2000);
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
+                DriverRig.Binding, 2010);
+            return rig.Input.ButtonClicks[0];
+        }
 
         /// <summary>A failed first open of the LED port is retried on its backoff; the ceiling alone is not the lights.</summary>
         [Test]
