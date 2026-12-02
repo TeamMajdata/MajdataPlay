@@ -4,6 +4,7 @@ using MajdataPlay.Scenes.Game;
 using MajdataPlay.Settings;
 using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.GamePlay.PlayMode.Support;
+using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
 using NUnit.Framework;
 
 #nullable enable
@@ -36,12 +37,17 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         /// <summary>The shortcut controller under test.</summary>
         private FnController _controller = null!;
 
+        /// <summary>The game info installed before the test, restored afterwards.</summary>
+        private GameInfo? _previousGameInfo;
+
         /// <summary>Creates a controller with every combination enabled and a quarter-second frame duration.</summary>
         [SetUp]
         public void SetUp()
         {
             _objects = new TestObjects();
             _settings = new GamePlaySettingsScope();
+            _previousGameInfo = Majdata<GameInfo>.Instance;
+            Majdata<GameInfo>.Free();
             _buttons = GetInputControls("_buttons");
             _sensors = GetInputControls("_sensors");
             _previousButtonStates = CaptureControlStates(_buttons);
@@ -72,6 +78,11 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             RestoreControlStates(_buttons, _previousButtonStates);
             RestoreControlStates(_sensors, _previousSensorStates);
             _settings?.Dispose();
+            Majdata<GameInfo>.Free();
+            if (_previousGameInfo is not null)
+            {
+                Majdata<GameInfo>.Instance = _previousGameInfo;
+            }
         }
 
         /// <summary>Checks the outer and touch mappings for all supported screen rotations.</summary>
@@ -228,6 +239,86 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             AssertPressTimesAreZero();
         }
 
+        /// <summary>Checks that a dan course disables the restart shortcut but keeps the track skip that abandons it.</summary>
+        [Test]
+        public void Initialize_DanCourseDisablesFastRetry()
+        {
+            InstallDanCourse();
+            _settings.UserSettings.Game.TrackSkip = true;
+            _settings.UserSettings.Game.FastRetry = true;
+            _controller.Init(_manager);
+
+            Assert.That(PrivateMember.GetField<bool>(_controller, "_isFastRetryAvailable"), Is.False);
+            Assert.That(PrivateMember.GetField<bool>(_controller, "_isTrackSkipAvailable"), Is.True);
+
+            ArmInput();
+            SetPressedCombination("3456");
+            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
+            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
+
+            SetPressedCombination("2367");
+            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
+            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.TrackSkip));
+        }
+
+        /// <summary>Checks that a dan course leaves the track skip available only while the player setting enables it.</summary>
+        [Test]
+        public void Initialize_DanCourseRespectsTrackSkipSetting()
+        {
+            InstallDanCourse();
+            _settings.UserSettings.Game.TrackSkip = false;
+            _settings.UserSettings.Game.FastRetry = false;
+            _controller.Init(_manager);
+
+            Assert.That(PrivateMember.GetField<bool>(_controller, "_isTrackSkipAvailable"), Is.False);
+
+            ArmInput();
+            SetPressedCombination("2367");
+            for (var i = 0; i < 4; i++)
+            {
+                Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
+            }
+        }
+
+        /// <summary>Checks that a dan course disables the practice shortcut, which would abandon the course silently.</summary>
+        [Test]
+        public void Initialize_DanCourseDisablesFastPractice()
+        {
+            InstallDanCourse();
+            _settings.UserSettings.Game.FastPractice = true;
+            _controller.Init(_manager);
+
+            Assert.That(PrivateMember.GetField<bool>(_controller, "_isFastPracticeAvailable"), Is.False);
+
+            ArmInput();
+            SetPressedCombination("1278");
+            for (var i = 0; i < 4; i++)
+            {
+                Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
+            }
+        }
+
+        /// <summary>Checks that a dan course ignores a sub-screen behavior configured as a restart.</summary>
+        /// <param name="behavior">The configured restart behavior of the sub-screen button.</param>
+        [TestCase(GameplaySubScreenClickBehaviorOption.FastRetry)]
+        [TestCase(GameplaySubScreenClickBehaviorOption.FastRetry_1_Sec_Delay)]
+        public void Initialize_DanCourseIgnoresSubScreenRestart(GameplaySubScreenClickBehaviorOption behavior)
+        {
+            InstallDanCourse();
+            _settings.UserSettings.Game.GameplaySubScreenClickBehavior = behavior;
+            _controller.Init(_manager);
+
+            Assert.That(PrivateMember.GetField<GameplaySubScreenClickBehaviorOption>(_controller, "_gameplaySubScreenClickBehavior"),
+                Is.EqualTo(GameplaySubScreenClickBehaviorOption.None));
+
+            ArmInput();
+            SetPressedButtons(ButtonZone.P1);
+            for (var i = 0; i < 5; i++)
+            {
+                Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
+            }
+        }
+
         /// <summary>Checks combination priority when all outer buttons are pressed together.</summary>
         /// <param name="trackSkip">Whether track skip is enabled.</param>
         /// <param name="fastRetry">Whether fast retry is enabled.</param>
@@ -369,6 +460,15 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
                 Assert.That(buttons[i], Is.EqualTo((ButtonZone)index));
                 Assert.That(sensors[i], Is.EqualTo((SensorArea)index));
             }
+        }
+
+        /// <summary>Installs a dan course as the current game info so the controller can read its mode.</summary>
+        private void InstallDanCourse()
+        {
+            ISongDetail[] songs = { new FakeSongDetail("majtest-fn-dan") };
+            var info = new GameInfo(GameMode.Dan, songs, new[] { ChartLevel.Master });
+            Majdata<GameInfo>.Free();
+            Majdata<GameInfo>.Instance = info;
         }
 
         /// <summary>Enters running gameplay and supplies the released frame required to arm shortcut input.</summary>
