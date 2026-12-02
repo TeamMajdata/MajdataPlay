@@ -28,7 +28,11 @@ import java.util.List;
  * is written, also after a blocking re-arm, so an expired frame is darkened instead of written. The frame in flight
  * keeps its own deadline, which only a renewal of that frame extends: a newer frame accepted meanwhile, such as during
  * a blocking re-arm, never extends it, and supersedes it, so the frame in flight is dropped unwritten after the re-arm
- * and the newer frame is written instead, never after it. An acknowledged command
+ * and the newer frame is written instead, never after it. A latest-frame channel with a refresh interval writes the
+ * frame it wrote last again once the interval passed without another write, for controllers that fall back to their
+ * own lights without regular writes. The refresh starts only after a lit frame was written on this handle since it
+ * opened or resumed, waits while a newer frame or a retry is pending, never writes an expired frame, and ends at once
+ * when a pause or close is requested. An acknowledged command
  * may carry its exact expected reply; the fence before terminal steps completes only with that reply or with the
  * managed worker's settlement of that very command. No Android dependency.
  */
@@ -156,6 +160,8 @@ final class UsbOutputWorker {
     private final List<UsbOpenPlan.Step> closeSteps;
     /** How long a latest frame stays shown without renewal, in milliseconds; zero when frames never expire. */
     private final long frameLifetimeMs;
+    /** How often the frame written last is written again, in milliseconds; zero when frames are written only once. */
+    private final long refreshIntervalMs;
     /** The waiting acknowledged commands. */
     private final ArrayDeque<Command> commands = new ArrayDeque<>();
     /** The worker thread. */
@@ -188,6 +194,10 @@ final class UsbOutputWorker {
     private long retryDelay;
     /** Whether a lit payload may be shown: written, or attempted and possibly partly applied. */
     private boolean lit;
+    /** Whether a lit frame was written since the handle opened or resumed, so the frame written last is refreshed. */
+    private boolean refreshArmed;
+    /** The monotonic time at which the frame written last is written again, or zero. */
+    private long refreshAt;
     /** Whether output is suspended after a pause until {@link #resume()}. */
     private boolean suspended;
     /** Whether {@link #resume()} shows the newest desired latest frame again. */
@@ -241,8 +251,33 @@ final class UsbOutputWorker {
     UsbOutputWorker(String name, int policy, Writer writer, Listener listener, Replies replies, long retryFirstMs,
                     long retryMaxMs, List<UsbOpenPlan.Step> pauseSteps, List<UsbOpenPlan.Step> closeSteps,
                     long frameLifetimeMs) {
+        this(name, policy, writer, listener, replies, retryFirstMs, retryMaxMs, pauseSteps, closeSteps,
+                frameLifetimeMs, 0);
+    }
+
+    /**
+     * Creates and starts a worker.
+     *
+     * @param name The thread name.
+     * @param policy {@link #LATEST_FRAME} or {@link #ACKNOWLEDGED}.
+     * @param writer The device writer.
+     * @param listener The write result receiver.
+     * @param replies The reply matcher of acknowledged terminal steps, or null.
+     * @param retryFirstMs The first retry delay of a latest-frame channel.
+     * @param retryMaxMs The longest retry delay of a latest-frame channel.
+     * @param pauseSteps The steps of a pause.
+     * @param closeSteps The steps of a close.
+     * @param frameLifetimeMs How long a latest frame stays shown without renewal, in milliseconds; zero when frames
+     *                        never expire. An expired frame is darkened with the first pause step.
+     * @param refreshIntervalMs How often a latest-frame channel writes the frame it wrote last again while lit and
+     *                          resumed, in milliseconds; zero when frames are written only once.
+     */
+    UsbOutputWorker(String name, int policy, Writer writer, Listener listener, Replies replies, long retryFirstMs,
+                    long retryMaxMs, List<UsbOpenPlan.Step> pauseSteps, List<UsbOpenPlan.Step> closeSteps,
+                    long frameLifetimeMs, long refreshIntervalMs) {
         this.policy = policy;
         this.frameLifetimeMs = policy == LATEST_FRAME && !pauseSteps.isEmpty() ? Math.max(0, frameLifetimeMs) : 0;
+        this.refreshIntervalMs = policy == LATEST_FRAME ? Math.max(0, refreshIntervalMs) : 0;
         this.writer = writer;
         this.listener = listener;
         this.replies = replies;
@@ -373,6 +408,9 @@ final class UsbOutputWorker {
             }
             commands.clear();
             retryAt = 0;
+            // The terminal steps take precedence: no refresh is written from now on.
+            refreshArmed = false;
+            refreshAt = 0;
             terminalRequested = true;
             terminalSteps = close ? closeSteps : pauseSteps;
             terminalCloses = close;
@@ -461,7 +499,7 @@ final class UsbOutputWorker {
             List<UsbOpenPlan.Step> steps = null;
             boolean closes = false;
             synchronized (this) {
-                while (!stopped && !terminalRequested && !due() && !expiryDue()) {
+                while (!stopped && !terminalRequested && !due() && !expiryDue() && !refreshDue()) {
                     try {
                         long wake = nextWake();
                         if (wake != 0) {
@@ -489,6 +527,8 @@ final class UsbOutputWorker {
                     // dropped unwritten, and lamps that may be lit are darkened like a pause, without suspending
                     // output.
                     expired = true;
+                    refreshArmed = false;
+                    refreshAt = 0;
                     if (pending != null) {
                         listener.completed(pendingOperation, UsbBatch.STATUS_SUPERSEDED, null);
                         pending = null;
@@ -506,10 +546,16 @@ final class UsbOutputWorker {
                     expected = command.expected;
                 }
                 else {
+                    if (pending == null) {
+                        // Only the refresh is due: the frame written last is written again unchanged.
+                        pending = lastWritten;
+                        pendingOperation = 0;
+                    }
                     payload = pending;
                     operation = pendingOperation;
                     pending = null;
                     retryAt = 0;
+                    refreshAt = 0;
                     // The frame takes its own deadline into flight; a newer frame never moves it.
                     inFlight = true;
                     inFlightExpiresAt = expiresAt;
@@ -571,9 +617,47 @@ final class UsbOutputWorker {
     }
 
     /**
+     * Returns whether the frame written last must be written again now. Caller holds the lock.
+     *
+     * @return True when its refresh time came.
+     */
+    private boolean refreshDue() {
+        return refreshWatched() && now() >= refreshAt;
+    }
+
+    /**
+     * Returns whether the frame written last is refreshed. Caller holds the lock.
+     *
+     * @return True for a channel with a refresh interval that wrote a lit frame since the handle opened or resumed,
+     *         while nothing newer is pending or waiting for its retry, no terminal action is requested, the output is
+     *         not suspended and the frame has not expired.
+     */
+    private boolean refreshWatched() {
+        return refreshIntervalMs > 0 && refreshArmed && refreshAt != 0 && lastWritten != null && pending == null
+                && !suspended && !terminalRequested && !expired;
+    }
+
+    /**
+     * Schedules the next refresh after a successful latest-frame write. Caller holds the lock.
+     *
+     * @param payload The payload just written.
+     */
+    private void scheduleRefresh(byte[] payload) {
+        if (refreshIntervalMs <= 0) {
+            return;
+        }
+        // A handle that never showed a lit frame is left alone; once lit, also the game's dark frames are refreshed.
+        if (!isTerminalPayload(payload)) {
+            refreshArmed = true;
+        }
+        refreshAt = refreshArmed ? now() + refreshIntervalMs : 0;
+    }
+
+    /**
      * Returns the next time the worker must wake without a notification. Caller holds the lock.
      *
-     * @return The earlier of a delayed retry and the expiry of the newest frame, or zero when none is due.
+     * @return The earliest of a delayed retry, the expiry of the newest frame and the refresh of the frame written
+     *         last, or zero when none is due.
      */
     private long nextWake() {
         long wake = 0;
@@ -582,6 +666,9 @@ final class UsbOutputWorker {
         }
         if (expiryWatched()) {
             wake = wake == 0 ? expiresAt : Math.min(wake, expiresAt);
+        }
+        if (refreshWatched()) {
+            wake = wake == 0 ? refreshAt : Math.min(wake, refreshAt);
         }
         return wake;
     }
@@ -624,6 +711,7 @@ final class UsbOutputWorker {
                 // Checked after the re-arm, right before the write: the game's deadline passed, so the stale lit frame
                 // is dropped, and lamps that may show an older lit frame are darkened instead.
                 expired = true;
+                refreshArmed = false;
                 listener.completed(operation, UsbBatch.STATUS_SUPERSEDED, null);
                 if (!lit) {
                     return;
@@ -646,6 +734,7 @@ final class UsbOutputWorker {
                     if (isTerminalPayload(payload)) {
                         lit = false;
                     }
+                    scheduleRefresh(payload);
                 }
                 else {
                     lit = true;
@@ -757,6 +846,9 @@ final class UsbOutputWorker {
                 lit = false;
             }
             terminalRequested = false;
+            // A write that finished while the steps were requested may have scheduled a refresh; it never runs.
+            refreshArmed = false;
+            refreshAt = 0;
             terminalsDone++;
             if (closes) {
                 stopped = true;

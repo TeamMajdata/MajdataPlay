@@ -376,6 +376,18 @@ public final class UsbDiscoveryPlanTest {
         check(io4.frameLifetimeMs == 0 && UsbOpenPlan.parse(planJson(0x83, "null").replace("\"retryMaxMs\":2000,",
                 "\"retryMaxMs\":2000,\"frameLifetimeMs\":1000,")).channel(1).frameLifetimeMs == 1000,
                 "the frame lifetime of a latest-frame channel parses");
+        check(io4.refreshIntervalMs == 0 && UsbOpenPlan.parse(planJson(0x83, "null").replace("\"retryMaxMs\":2000,",
+                "\"retryMaxMs\":2000,\"refreshIntervalMs\":400,")).channel(1).refreshIntervalMs == 400,
+                "the refresh interval of a latest-frame channel parses and defaults to none");
+        boolean negative = false;
+        try {
+            UsbOpenPlan.parse(planJson(0x83, "null").replace("\"retryMaxMs\":2000,",
+                    "\"retryMaxMs\":2000,\"refreshIntervalMs\":-1,"));
+        }
+        catch (IllegalArgumentException expected) {
+            negative = true;
+        }
+        check(negative, "a negative refresh interval is rejected");
         check(io4.alternate == 0 && io4.in == 129 && io4.out == 1 && io4.hidInputLength == 64,
                 "the HID channel names its exact alternate, endpoints and report size");
 

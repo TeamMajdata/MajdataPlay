@@ -16,7 +16,8 @@ import java.util.function.Function;
  * coalescing, the failure backoff with a newer frame, prearmed terminal blackout after a lit write, prompt blackout of
  * a pending frame during a backoff, no redundant blackout on a never-lit idle handle, pause and resume with the newest
  * desired frame, frame expiry without renewal, a retry superseded during its re-arm that is never written after the
- * newer frame, and acknowledged commands with terminal steps confirmed by their exact
+ * newer frame, the refresh of the frame written last on a lit and resumed handle, never on a never-lit one and never
+ * after a pause or close, and acknowledged commands with terminal steps confirmed by their exact
  * replies, never by the late reply of a gameplay command.
  */
 public final class UsbOutputWorkerTest {
@@ -157,6 +158,10 @@ public final class UsbOutputWorkerTest {
         agedFrameExpiresByItsRenewal();
         rearmPastDeadlineDarkens();
         newerFrameSupersedesRearmedRetry();
+        refreshKeepsActiveFrame();
+        refreshNeverStartsOnIdleHandle();
+        terminalStepsEndRefresh();
+        refreshNeverWritesExpiredFrame();
         acknowledged();
         staleGameplayAck();
         strayByteNeverFences();
@@ -942,5 +947,166 @@ public final class UsbOutputWorkerTest {
         await(() -> !renewed.writes.isEmpty(), "a color is written after the re-arm");
         check(Arrays.equals(renewed.writes.get(0), frame(98)) && same.lit(), "the renewed red in flight is written");
         same.stop();
+    }
+
+    /** Creates a latest-frame worker with a 250 ms to 4 s retry, a blackout and a refresh interval. */
+    private static UsbOutputWorker refreshing(Device device, Results results, long lifetimeMs, long refreshMs) {
+        return new UsbOutputWorker("dao", UsbOutputWorker.LATEST_FRAME, device, results, null, 250, 4000, blackout(),
+                blackout(), lifetimeMs, refreshMs);
+    }
+
+    /** Returns the milliseconds between two recorded writes. */
+    private static long gapMs(Device device, int first, int second) {
+        return (device.writtenAt.get(second) - device.writtenAt.get(first)) / 1_000_000L;
+    }
+
+    private static void refreshKeepsActiveFrame() throws Exception {
+        // Maimoller case: the controller shows its idle lights about 500 ms after the last LED write, so an unchanged
+        // lit frame is written again every 400 ms without the game submitting it, also while Unity stalls.
+        Device device = new Device();
+        Results results = new Results();
+        UsbOutputWorker worker = refreshing(device, results, 0, 400);
+        check(worker.submit(1, frame(90)), "a lit frame is accepted");
+        await(() -> device.writes.size() == 1, "the lit frame is written");
+        Thread.sleep(1300);
+        int writes = device.writes.size();
+        check(writes >= 3 && writes <= 5, "the unchanged frame is written again every 400 ms: " + writes);
+        boolean same = true;
+        for (int i = 1; i < writes; i++) {
+            same &= Arrays.equals(device.writes.get(i), frame(90));
+            long gap = gapMs(device, i - 1, i);
+            check(gap >= 380 && gap < 800, "a refresh follows the previous write by 400 ms: " + gap + " ms");
+        }
+        check(same, "every refresh writes the frame written last");
+        check(results.has(0, UsbBatch.STATUS_OK), "a refresh reports its result as an internal write");
+
+        // A newer frame is written at once and moves the schedule: the next refresh writes it 400 ms later.
+        int before = device.writes.size();
+        check(worker.submit(2, frame(91)), "a newer frame is accepted");
+        await(() -> device.writes.size() > before && Arrays.equals(device.last(), frame(91)), "the newer frame is written");
+        int newer = device.writes.size() - 1;
+        await(() -> device.writes.size() > newer + 1, "the newer frame is refreshed");
+        check(Arrays.equals(device.writes.get(newer + 1), frame(91)), "the refresh writes the newer frame");
+        long gap = gapMs(device, newer, newer + 1);
+        check(gap >= 380 && gap < 800, "the newer frame moved the refresh schedule: " + gap + " ms");
+        worker.stop();
+
+        // A failed refresh is retried on the backoff like any frame, and the refresh resumes after the retry.
+        Device failing = new Device();
+        Results failed = new Results();
+        UsbOutputWorker retrying = refreshing(failing, failed, 0, 400);
+        retrying.submit(1, frame(92));
+        await(() -> failing.writes.size() == 1, "the lit frame is written");
+        failing.failNext = 1;
+        await(() -> failed.has(0, UsbBatch.STATUS_FAILED), "a refresh fails");
+        await(() -> failing.writes.size() >= 3, "the retried refresh succeeds and the refresh continues");
+        check(Arrays.equals(failing.last(), frame(92)) && failing.rearms >= 1, "the retry re-arms and keeps the frame");
+        retrying.stop();
+
+        // Without a refresh interval an unchanged frame is written once, as before.
+        Device once = new Device();
+        UsbOutputWorker plain = refreshing(once, new Results(), 0, 0);
+        plain.submit(1, frame(93));
+        await(() -> once.writes.size() == 1, "the lit frame is written");
+        Thread.sleep(600);
+        check(once.writes.size() == 1, "a channel without a refresh interval writes an unchanged frame once");
+        plain.stop();
+    }
+
+    private static void refreshNeverStartsOnIdleHandle() throws Exception {
+        // A new handle that never showed a lit frame is never written by the refresh: neither an idle handle nor one
+        // that only received the game's dark frame.
+        Device idle = new Device();
+        UsbOutputWorker untouched = refreshing(idle, new Results(), 0, 400);
+        Thread.sleep(900);
+        check(idle.attempts == 0, "an idle handle receives no refresh write");
+        untouched.stop();
+
+        Device dark = new Device();
+        UsbOutputWorker darkOnly = refreshing(dark, new Results(), 0, 400);
+        check(darkOnly.submit(1, frame(0)), "the game's dark frame is accepted");
+        await(() -> dark.writes.size() == 1, "the dark frame is written");
+        Thread.sleep(900);
+        check(dark.attempts == 1 && !darkOnly.lit(), "a never-lit handle's dark frame is written once");
+        darkOnly.stop();
+
+        // Once lit, the game's later dark frame is kept too, so the controller never falls back to its idle lights.
+        Device lit = new Device();
+        UsbOutputWorker litFirst = refreshing(lit, new Results(), 0, 400);
+        litFirst.submit(1, frame(94));
+        await(() -> lit.writes.size() == 1, "the lit frame is written");
+        litFirst.submit(2, frame(0));
+        await(() -> lit.writes.size() == 2, "the game's dark frame is written");
+        await(() -> lit.writes.size() >= 3, "the game's dark frame is refreshed after a lit frame");
+        check(Arrays.equals(lit.last(), frame(0)) && lastWrite(lit, frame(94)) == 0, "the lit frame never returns");
+        litFirst.stop();
+    }
+
+    private static void terminalStepsEndRefresh() throws Exception {
+        // A pause or close darkens at once and ends the refresh: no frame is written after the blackout.
+        Device device = new Device();
+        Results results = new Results();
+        UsbOutputWorker worker = refreshing(device, results, 0, 400);
+        worker.submit(1, frame(95));
+        await(() -> device.writes.size() >= 2, "the lit frame is refreshed");
+        check(worker.terminate(false, 2000), "the pause finishes");
+        int paused = device.writes.size();
+        check(Arrays.equals(device.last(), frame(0)) && worker.suspended(), "the pause writes the blackout");
+        Thread.sleep(900);
+        check(device.writes.size() == paused, "no refresh is written after the pause: " + device.writes.size());
+
+        // A resume shows the desired frame again, and the refresh starts over from it.
+        worker.resume();
+        await(() -> Arrays.equals(device.last(), frame(95)), "the resume shows the lit frame");
+        int resumed = device.writes.size();
+        await(() -> device.writes.size() > resumed, "the resumed frame is refreshed");
+        check(Arrays.equals(device.last(), frame(95)), "the refresh writes the resumed frame");
+
+        // A close requested right before a refresh is due darkens the lamps, and its blackout stays the last write.
+        Thread.sleep(390);
+        check(worker.terminate(true, 2000), "the close finishes");
+        int closed = device.writes.size();
+        check(Arrays.equals(device.last(), frame(0)), "the close writes the blackout last");
+        Thread.sleep(900);
+        check(device.writes.size() == closed, "no refresh is written after the close");
+        worker.stop();
+
+        // A refresh write that is in flight when the pause is requested finishes first; the blackout follows it and
+        // nothing is written after the blackout.
+        Device gated = new Device();
+        UsbOutputWorker inFlight = refreshing(gated, new Results(), 0, 400);
+        inFlight.submit(1, frame(96));
+        await(() -> gated.writes.size() == 1, "the lit frame is written");
+        gated.gate = new CountDownLatch(1);
+        await(() -> gated.attempts == 2, "a refresh write is in flight");
+        Thread pauser = new Thread(() -> inFlight.terminate(false, 3000));
+        pauser.start();
+        Thread.sleep(30);
+        CountDownLatch release = gated.gate;
+        gated.gate = null;
+        release.countDown();
+        pauser.join(3000);
+        int writes = gated.writes.size();
+        check(writes == 3 && Arrays.equals(gated.last(), frame(0)), "the blackout follows the refresh in flight");
+        Thread.sleep(900);
+        check(gated.writes.size() == writes, "no refresh is written after the blackout");
+        inFlight.stop();
+    }
+
+    private static void refreshNeverWritesExpiredFrame() throws Exception {
+        // With a frame lifetime the refresh keeps the frame only until it expires; then the lamps are darkened and the
+        // expired frame is never written again.
+        Device device = new Device();
+        UsbOutputWorker worker = refreshing(device, new Results(), 1000, 400);
+        long started = System.nanoTime();
+        worker.submit(1, frame(97));
+        await(() -> Arrays.equals(device.last(), frame(0)), "the unrenewed frame is darkened");
+        long elapsed = (System.nanoTime() - started) / 1_000_000L;
+        int darkened = device.writes.size();
+        check(elapsed >= 950 && firstWrite(device, frame(0)) == darkened - 1, "the frame expired after its lifetime");
+        check(darkened >= 2, "the frame was refreshed within its lifetime: " + darkened);
+        Thread.sleep(900);
+        check(device.writes.size() == darkened, "no refresh is written after the expiry");
+        worker.stop();
     }
 }

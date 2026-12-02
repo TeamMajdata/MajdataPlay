@@ -496,6 +496,12 @@ namespace MajdataPlay.IO
         /// when frames never expire.
         /// </summary>
         internal int FrameLifetimeMs { get; set; }
+        /// <summary>
+        /// Gets or sets how often Java writes the last written <see cref="AndroidUsbOutputPolicy.LatestFrame"/> frame
+        /// again while the channel is lit and resumed, in milliseconds, for controllers that fall back to their own
+        /// lights without regular writes; zero when unchanged frames are written only once.
+        /// </summary>
+        internal int RefreshIntervalMs { get; set; }
         /// <summary>Gets or sets the CDC baud rate, or zero.</summary>
         internal int BaudRate { get; set; }
         /// <summary>Gets or sets the CDC data bits.</summary>
@@ -671,6 +677,8 @@ namespace MajdataPlay.IO
             AndroidUsbJson.WriteProperty(builder, "retryFirstMs", channel.OutputRetryFirstMs);
             AndroidUsbJson.WriteProperty(builder, "retryMaxMs", channel.OutputRetryMaxMs);
             AndroidUsbJson.WriteProperty(builder, "frameLifetimeMs", channel.FrameLifetimeMs);
+            AndroidUsbJson.WriteProperty(builder, "refreshIntervalMs", channel.RefreshIntervalMs);
+
             AndroidUsbJson.WriteProperty(builder, "baud", channel.BaudRate);
             AndroidUsbJson.WriteProperty(builder, "dataBits", channel.DataBits);
             AndroidUsbJson.WriteProperty(builder, "stopBits", channel.StopBits);

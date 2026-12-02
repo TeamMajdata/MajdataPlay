@@ -120,6 +120,11 @@ final class UsbOpenPlan {
          * it with the first pause step; zero when frames never expire.
          */
         final int frameLifetimeMs;
+        /**
+         * How often a lit latest frame is written again while the channel is resumed, in milliseconds, for controllers
+         * that fall back to their own lights without regular writes; zero when unchanged frames are written only once.
+         */
+        final int refreshIntervalMs;
         /** The CDC baud rate, or zero. */
         final int baud;
         /** The CDC data bits. */
@@ -168,6 +173,7 @@ final class UsbOpenPlan {
             retryFirstMs = UsbJson.int32(value, "retryFirstMs", 0);
             retryMaxMs = UsbJson.int32(value, "retryMaxMs", 0);
             frameLifetimeMs = UsbJson.int32(value, "frameLifetimeMs", 0);
+            refreshIntervalMs = UsbJson.int32(value, "refreshIntervalMs", 0);
             baud = UsbJson.int32(value, "baud", 0);
             dataBits = UsbJson.int32(value, "dataBits", 8);
             stopBits = UsbJson.int32(value, "stopBits", 1);
@@ -197,6 +203,10 @@ final class UsbOpenPlan {
             if (frameLifetimeMs < 0) {
                 throw new IllegalArgumentException("A frame lifetime cannot be negative");
             }
+            if (refreshIntervalMs < 0) {
+                throw new IllegalArgumentException("A refresh interval cannot be negative");
+            }
+
 
         }
 

@@ -366,7 +366,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                 // confirm its terminal steps.
                 worker = new UsbOutputWorker("AndroidController-Out-" + c.slot, policy, writer, listener(h),
                         replies == null ? null : replies.forHandle(h), c.retryFirstMs, c.retryMaxMs, c.pauseSteps,
-                        c.closeSteps, c.frameLifetimeMs);
+                        c.closeSteps, c.frameLifetimeMs, c.refreshIntervalMs);
+
             }
             announce(h);
             // The reader runs before the startup bytes, so their first reply is never missed.
