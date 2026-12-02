@@ -1,15 +1,12 @@
-using MajdataPlay.Settings;
+using MajdataPlay.Editor;
 using MajdataPlay.IO;
-using MajdataPlay.Utils;
+using MajdataPlay.Numerics;
+using MajdataPlay.Scenes.Game.Notes.Controllers;
+using MajdataPlay.Settings;
 using System;
 using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
-using MajdataPlay.Editor;
 using UnityEngine;
 using Random = System.Random;
-using MajdataPlay.Scenes.View;
-using MajdataPlay.Scenes.Game.Notes.Controllers;
-using MajdataPlay.Numerics;
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
@@ -23,9 +20,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             set
             {
                 if (value.InRange(1, 8))
+                {
                     _startPos = value;
+                }
                 else
+                {
                     throw new ArgumentOutOfRangeException("Start position must be between 1 and 8");
+                }
             }
         }
         public float Timing
@@ -241,7 +242,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             IsUseButtonRingForTouch = ModInfo.ButtonRingForTouch;
 #endif
         }
-        void OnDestroy()
+        private void OnDestroy()
         {
             Active = false;
         }
@@ -251,7 +252,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected virtual void Judge(float currentSec)
         {
             if (IsJudged)
+            {
                 return;
+            }
 
             var diffSec = currentSec - JudgeTimingWithOffset;
             var isFast = diffSec < 0;
@@ -281,7 +284,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected virtual void Autoplay()
         {
             if (IsJudged || !IsAutoplay)
+            {
                 return;
+            }
+
             if (GetTimeSpanToArriveTiming() >= -0.016667f)
             {
                 var autoplayGrade = NoteController.AutoplayGrade;
@@ -345,7 +351,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void ConvertToMAJI(ref JudgeGrade judgeType)
+        private void ConvertToMAJI(ref JudgeGrade judgeType)
         {
             var isFast = (int)judgeType > 7;
             switch (judgeType)
@@ -357,22 +363,37 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 case JudgeGrade.FastGreat2nd:
                 case JudgeGrade.FastGreat3rd:
                     if (isFast)
+                    {
                         judgeType = JudgeGrade.FastGood;
+                    }
                     else
+                    {
                         judgeType = JudgeGrade.LateGood;
+                    }
+
                     break;
                 case JudgeGrade.LatePerfect3rd:
                 case JudgeGrade.FastPerfect3rd:
                     if (isFast)
+                    {
                         judgeType = JudgeGrade.FastGreat;
+                    }
                     else
+                    {
                         judgeType = JudgeGrade.LateGreat;
+                    }
+
                     break;
                 default:
                     if (judgeType > JudgeGrade.Perfect)
+                    {
                         judgeType = JudgeGrade.TooFast;
+                    }
                     else if (judgeType < JudgeGrade.Perfect)
+                    {
                         judgeType = JudgeGrade.Miss;
+                    }
+
                     break;
                 case JudgeGrade.LatePerfect2nd:
                 case JudgeGrade.FastPerfect2nd:
@@ -383,7 +404,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void ConvertToGACHI(ref JudgeGrade judgeType)
+        private void ConvertToGACHI(ref JudgeGrade judgeType)
         {
             var isFast = (int)judgeType > 7;
             switch (judgeType)
@@ -391,22 +412,37 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 case JudgeGrade.LatePerfect3rd:
                 case JudgeGrade.FastPerfect3rd:
                     if (isFast)
+                    {
                         judgeType = JudgeGrade.FastGood;
+                    }
                     else
+                    {
                         judgeType = JudgeGrade.LateGood;
+                    }
+
                     break;
                 case JudgeGrade.LatePerfect2nd:
                 case JudgeGrade.FastPerfect2nd:
                     if (isFast)
+                    {
                         judgeType = JudgeGrade.FastGreat;
+                    }
                     else
+                    {
                         judgeType = JudgeGrade.LateGreat;
+                    }
+
                     break;
                 default:
                     if (judgeType > JudgeGrade.Perfect)
+                    {
                         judgeType = JudgeGrade.TooFast;
+                    }
                     else if (judgeType < JudgeGrade.Perfect)
+                    {
                         judgeType = JudgeGrade.Miss;
+                    }
+
                     break;
                 case JudgeGrade.Perfect:
                 case JudgeGrade.Miss:
@@ -414,7 +450,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void ConvertToGORI(ref JudgeGrade judgeType)
+        private void ConvertToGORI(ref JudgeGrade judgeType)
         {
             switch (judgeType)
             {
@@ -423,35 +459,40 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     return;
                 default:
                     if (judgeType > JudgeGrade.Perfect)
+                    {
                         judgeType = JudgeGrade.TooFast;
+                    }
                     else if (judgeType < JudgeGrade.Perfect)
+                    {
                         judgeType = JudgeGrade.Miss;
+                    }
+
                     break;
             }
         }
         [ReadOnlyField, SerializeField]
-        int _startPos = 1;
+        private int _startPos = 1;
         [ReadOnlyField, SerializeField]
-        float _timing;
+        private float _timing;
         [ReadOnlyField, SerializeField]
-        float _speed = 7;
+        private float _speed = 7;
         [ReadOnlyField, SerializeField]
-        int _sortOrder;
+        private int _sortOrder;
         [ReadOnlyField, SerializeField]
-        bool _isEach = false;
+        private bool _isEach = false;
         [ReadOnlyField, SerializeField]
-        bool _isBreak = false;
+        private bool _isBreak = false;
         [ReadOnlyField, SerializeField]
-        bool _isEX = false;
+        private bool _isEX = false;
         [ReadOnlyField, SerializeField]
-        bool _isMine = false;        
+        private bool _isMine = false;
         [ReadOnlyField, SerializeField]
-        NoteStatus _state = NoteStatus.Start;
+        private NoteStatus _state = NoteStatus.Start;
 
-        Material _breakMaterial;
-        Material _defaultMaterial;
-        Material _holdShineMaterial;
+        private Material _breakMaterial;
+        private Material _defaultMaterial;
+        private Material _holdShineMaterial;
 
-        INoteController _noteController;
+        private INoteController _noteController;
     }
 }
