@@ -7,7 +7,9 @@ package net.majdata.majdataplay.androidcontroller;
  * paused, also one resumed by a release, is deferred without claiming the device and runs again on {@link #resume()}.
  * The host's open steps run only while the binding owns the device; any exception they throw ends the binding through
  * the host's failure path at once, so its device is released, a parked replacement resumes, and the host never stays
- * connecting. No Android dependency.
+ * connecting. The recheck of the plan blocks while it reads the descriptor, so the pause is checked again after it,
+ * before any channel opens or writes its startup bytes: a host paused meanwhile releases the device, opens nothing and
+ * runs the whole open once more on its resume. No Android dependency.
  */
 final class UsbBindingOpen {
     /** The host operations the open needs. */
@@ -34,10 +36,19 @@ final class UsbBindingOpen {
         void later(Runnable task);
 
         /**
-         * Rechecks the plan and opens the binding's channels; reports its own failures. Runs while the binding owns
-         * its device.
+         * Rechecks the plan against the device's current descriptor; blocks while it reads the descriptor. Reports its
+         * own rejection. Runs while the binding owns its device; opens no channel.
          *
+         * @return True when the plan still fits the device; false when it was rejected and the binding ended.
          * @throws RuntimeException Any failure, such as a failed permission query; the open ends the binding then.
+         */
+        boolean revalidate();
+
+        /**
+         * Opens the binding's channels and writes their startup bytes; reports its own failures. Runs while the binding
+         * owns its device and the host is resumed, right after {@link #revalidate()} accepted the plan.
+         *
+         * @throws RuntimeException Any failure; the open ends the binding then.
          */
         void open();
 
@@ -92,6 +103,15 @@ final class UsbBindingOpen {
             return;
         }
         try {
+            if (!host.revalidate()) {
+                return;
+            }
+            if (!host.current() || defer()) {
+                // Paused or replaced while the recheck blocked: nothing of the binding opened, so the device is free
+                // again at once, and a deferred open rechecks the plan again on the resume.
+                ownership.release(device, owner);
+                return;
+            }
             host.open();
         }
         catch (RuntimeException error) {

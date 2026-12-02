@@ -15,7 +15,8 @@ import java.util.function.Function;
  * Checks the generic output worker that replaced the Maimoller, ceiling and LED output classes: latest-frame
  * coalescing, the failure backoff with a newer frame, prearmed terminal blackout after a lit write, prompt blackout of
  * a pending frame during a backoff, no redundant blackout on a never-lit idle handle, pause and resume with the newest
- * desired frame, frame expiry without renewal, and acknowledged commands with terminal steps confirmed by their exact
+ * desired frame, frame expiry without renewal, a retry superseded during its re-arm that is never written after the
+ * newer frame, and acknowledged commands with terminal steps confirmed by their exact
  * replies, never by the late reply of a gameplay command.
  */
 public final class UsbOutputWorkerTest {
@@ -155,6 +156,7 @@ public final class UsbOutputWorkerTest {
         expiryDuringBackoff();
         agedFrameExpiresByItsRenewal();
         rearmPastDeadlineDarkens();
+        newerFrameSupersedesRearmedRetry();
         acknowledged();
         staleGameplayAck();
         strayByteNeverFences();
@@ -872,5 +874,73 @@ public final class UsbOutputWorkerTest {
         check(accepted <= UsbOutputWorker.MAX_COMMANDS + 1, "the command queue is bounded");
         blocked.gate.countDown();
         full.stop();
+    }
+
+    /** Waits until a time after a start, in milliseconds. */
+    private static void sleepUntil(long started, long atMs) throws InterruptedException {
+        Thread.sleep(Math.max(0, atMs - (System.nanoTime() - started) / 1_000_000L));
+    }
+
+    private static void newerFrameSupersedesRearmedRetry() throws Exception {
+        // Codex round 4 case: red was renewed 700 ms before its submission, so it expires 300 ms after it. Its first
+        // write fails, and the retry's HID re-arm blocks from 100 ms to 500 ms. Black is accepted at 333 ms, during the
+        // re-arm. The expired red must never be written after the re-arm, also not although black's later deadline was
+        // accepted meanwhile: black is the only color written.
+        Device device = new Device();
+        device.failNext = 1;
+        device.rearmDelayMs = 400;
+        Results results = new Results();
+        UsbOutputWorker worker = new UsbOutputWorker("ceiling", UsbOutputWorker.LATEST_FRAME, device, results, null,
+                100, 100, blackout(), blackout(), 1000);
+        long started = System.nanoTime();
+        check(worker.submitFrame(1, frame(98), 700), "an aged red frame is accepted");
+        await(() -> results.has(1, UsbBatch.STATUS_FAILED), "its first write fails");
+        await(() -> device.rearms == 1, "its retry re-arms the output");
+        sleepUntil(started, 333);
+        check(device.writes.isEmpty(), "the re-arm still blocks at 333 ms");
+        check(worker.submitFrame(2, frame(0), 0), "black is accepted during the re-arm");
+        await(() -> !device.writes.isEmpty(), "a color is written after the re-arm");
+        Thread.sleep(150);
+        check(firstWrite(device, frame(98)) < 0, "the expired, superseded red is never written");
+        check(device.writes.size() == 1 && Arrays.equals(device.writes.get(0), frame(0)), "black is the only write");
+        check(results.has(1, UsbBatch.STATUS_SUPERSEDED) && results.has(2, UsbBatch.STATUS_OK),
+                "the red retry is superseded and black completes");
+        check(!worker.lit(), "the lamps are dark");
+        worker.stop();
+
+        // A newer lit frame accepted during the re-arm supersedes a red retry that has not expired: red is dropped and
+        // only the newer color is written.
+        Device lit = new Device();
+        lit.failNext = 1;
+        lit.rearmDelayMs = 300;
+        Results litResults = new Results();
+        UsbOutputWorker newer = new UsbOutputWorker("ceiling", UsbOutputWorker.LATEST_FRAME, lit, litResults, null,
+                100, 100, blackout(), blackout(), 1000);
+        long litStarted = System.nanoTime();
+        check(newer.submitFrame(1, frame(98), 0), "a fresh red frame is accepted");
+        await(() -> lit.rearms == 1, "its retry re-arms the output");
+        sleepUntil(litStarted, 250);
+        check(lit.writes.isEmpty() && newer.submitFrame(2, frame(99), 0), "green is accepted during the re-arm");
+        await(() -> !lit.writes.isEmpty(), "a color is written after the re-arm");
+        Thread.sleep(150);
+        check(firstWrite(lit, frame(98)) < 0 && Arrays.equals(lit.writes.get(0), frame(99)) && lit.writes.size() == 1,
+                "the superseded red retry is dropped and green is the only write");
+        check(litResults.has(1, UsbBatch.STATUS_SUPERSEDED), "the red retry is reported superseded");
+        newer.stop();
+
+        // A renewal of the frame in flight itself, during the re-arm, extends its own deadline: it is written.
+        Device renewed = new Device();
+        renewed.failNext = 1;
+        renewed.rearmDelayMs = 400;
+        UsbOutputWorker same = new UsbOutputWorker("ceiling", UsbOutputWorker.LATEST_FRAME, renewed, new Results(),
+                null, 100, 100, blackout(), blackout(), 1000);
+        long renewedStarted = System.nanoTime();
+        check(same.submitFrame(1, frame(98), 700), "an aged red frame is accepted");
+        await(() -> renewed.rearms == 1, "its retry re-arms the output");
+        sleepUntil(renewedStarted, 200);
+        check(renewed.writes.isEmpty() && same.renew(0), "red itself is renewed during the re-arm");
+        await(() -> !renewed.writes.isEmpty(), "a color is written after the re-arm");
+        check(Arrays.equals(renewed.writes.get(0), frame(98)) && same.lit(), "the renewed red in flight is written");
+        same.stop();
     }
 }

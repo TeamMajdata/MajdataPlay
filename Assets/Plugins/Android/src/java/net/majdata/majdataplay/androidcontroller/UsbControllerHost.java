@@ -206,6 +206,11 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         }
 
         @Override
+        public boolean revalidate() {
+            return UsbControllerHost.this.revalidate(next);
+        }
+
+        @Override
         public void open() {
             openChannels(next);
         }
@@ -794,8 +799,10 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      * are read only for permitted candidates and kept for the attachment once complete; an incomplete read, such as a
      * device that could not be opened right after the permission was granted, is published and read again on a
      * bounded backoff. A device a binding of any host owns is never opened for a probe: its latest descriptor is
-     * published, or none before its first probe, and the probe runs once the binding released the device. The open
-     * plan is rechecked against a fresh descriptor before anything opens.
+     * published, or none before its first probe, and the probe runs once the binding released the device. A paused
+     * host opens no device for a probe either, also not when a release wakes a parked probe: the probe runs from the
+     * enumeration of the resume. A parked probe never arms the retry callback, so it never enumerates in a loop. The
+     * open plan is rechecked against a fresh descriptor before anything opens.
      */
     void refresh() {
         if (destroyed) {
@@ -826,10 +833,11 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                         continue;
                     }
                     probed.add(attachment);
-                    // A probe opens the device, so it runs only while no binding of any host owns the device, also
-                    // not one still running its terminal steps; a deferred probe enumerates again on the release.
+                    // A probe opens the device, so it runs only while this host is resumed and no binding of any
+                    // host owns the device, also not one still running its terminal steps; a probe parked on the
+                    // owner enumerates again on the release, one parked on the pause on the resume.
                     UsbDeviceDescriptor full = probes.probe(OWNERSHIP, device.getDeviceName(), prober, attachment,
-                            SystemClock.uptimeMillis(), () -> UsbIo.describe(usb, device), this::refresh);
+                            SystemClock.uptimeMillis(), resumed, () -> UsbIo.describe(usb, device), this::refresh);
                     if (full != null) {
                         candidates.add(full);
                     }
@@ -1027,23 +1035,34 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     }
 
     /**
-     * Rechecks a plan against the device's current descriptor and opens its channels in order, while the binding owns
-     * its device through {@link UsbBindingOpen}: that claim is parked while another binding of any host still owns the
-     * device, such as the binding of a replaced Activity still running its terminal steps, and deferred while this host
-     * is paused. A required input channel that fails rolls back the channels opened so far; an optional output channel
-     * that fails only records its failure. An exception, such as a failed permission query, ends the binding through
-     * {@link UsbBindingOpen}, which releases the device. I/O thread.
+     * Rechecks a plan against the device's current descriptor, which blocks while the descriptor is read, while the
+     * binding owns its device through {@link UsbBindingOpen}. A rejected plan ends the binding. An exception, such as a
+     * failed permission query, ends the binding through {@link UsbBindingOpen}, which releases the device. I/O thread.
      *
      * @param next The binding.
+     * @return True when the plan still fits the device.
      */
-    private void openChannels(Binding next) {
+    private boolean revalidate(Binding next) {
         String invalid = usb.hasPermission(next.device)
                 ? next.plan.validate(UsbIo.describe(usb, next.device)) : "the USB permission is missing";
         if (invalid != null) {
             Log.w(TAG, "Rejected open plan of " + next.plan.profile + ": " + invalid);
             fail(next, ControllerStatus.INPUT_ERROR, invalid);
-            return;
+            return false;
         }
+        return true;
+    }
+
+    /**
+     * Opens the channels of a rechecked plan in order, while the binding owns its device through
+     * {@link UsbBindingOpen}: that claim is parked while another binding of any host still owns the device, such as
+     * the binding of a replaced Activity still running its terminal steps, and the open is deferred while this host is
+     * paused, also when the pause arrived during the blocking recheck. A required input channel that fails rolls back
+     * the channels opened so far; an optional output channel that fails only records its failure. I/O thread.
+     *
+     * @param next The binding.
+     */
+    private void openChannels(Binding next) {
         for (UsbOpenPlan.Channel planned : next.plan.channels) {
             if (binding != next || destroyed) {
                 return;

@@ -19,7 +19,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * binding of another host waits for the device without blocking its I/O thread and opens only after the previous owner
  * released every handle, however long that teardown takes, while a parked claim ends with its own binding. A
  * descriptor probe never opens a device another binding owns and runs once it was released; a replacement paused while
- * parked opens nothing until it resumes; and an exception of the open steps releases the device at once.
+ * parked opens nothing until it resumes; and an exception of the open steps releases the device at once. A paused
+ * host's probe never opens a device, also not when a release wakes it, and runs once on the resume; a pause during
+ * the blocking recheck of a plan opens no channel and writes nothing until the resume; and a probe parked on its
+ * device's owner never arms the retry timer, so it never enumerates in a loop.
  */
 public final class UsbHandoffTest {
     private static int checks;
@@ -138,6 +141,7 @@ public final class UsbHandoffTest {
         });
         final AtomicInteger connections = new AtomicInteger();
         final AtomicInteger writes = new AtomicInteger();
+        final AtomicInteger rechecks = new AtomicInteger();
         final UsbDeviceOwnership ownership;
         final String device;
         final Object owner = new Object();
@@ -147,6 +151,7 @@ public final class UsbHandoffTest {
         volatile CountDownLatch gate;
         volatile RuntimeException failure;
         volatile boolean openedWhilePaused;
+        volatile CountDownLatch rechecking;
 
         FakeHost(UsbDeviceOwnership ownership, String device) {
             this.ownership = ownership;
@@ -169,7 +174,13 @@ public final class UsbHandoffTest {
         }
 
         @Override
-        public void open() {
+        public boolean revalidate() {
+            // Like the host's recheck, which opens the device to read its descriptor and blocks meanwhile.
+            rechecks.incrementAndGet();
+            CountDownLatch started = rechecking;
+            if (started != null) {
+                started.countDown();
+            }
             CountDownLatch blocked = gate;
             if (blocked != null) {
                 try {
@@ -184,6 +195,11 @@ public final class UsbHandoffTest {
                 // Such as a permission query that throws while the plan is rechecked.
                 throw error;
             }
+            return true;
+        }
+
+        @Override
+        public void open() {
             openedWhilePaused |= !resumed;
             connections.incrementAndGet();
             writes.incrementAndGet();
@@ -217,6 +233,9 @@ public final class UsbHandoffTest {
         probeWaitsForOwner();
         pausedReplacementDefersOpen();
         failedRevalidationReleases();
+        pausedProbeWaitsForResume();
+        pauseDuringRecheckDefersOpen();
+        parkedProbeNeverSpins();
         System.out.println("PASS: " + checks + " USB handoff checks");
     }
 
@@ -380,27 +399,27 @@ public final class UsbHandoffTest {
         };
         check(ownership.claim(device, previous, () -> {
         }), "the previous host's binding owns the device during its teardown");
-        check(probes.probe(ownership, device, prober, 9, 1, describer, enumerations::incrementAndGet) == null,
+        check(probes.probe(ownership, device, prober, 9, 1, true, describer, enumerations::incrementAndGet) == null,
                 "nothing is published before the first probe");
-        check(probes.probe(ownership, device, prober, 9, 2, describer, enumerations::incrementAndGet) == null,
+        check(probes.probe(ownership, device, prober, 9, 2, true, describer, enumerations::incrementAndGet) == null,
                 "an enumeration again while the teardown runs publishes nothing either");
         check(opens.get() == 0, "the device is never opened for a probe while another binding owns it");
         check(probes.attempts(9) == 0 && probes.nextRetryDelay(2) == 0, "a deferred probe spends no retry budget");
         check(ownership.parked(device, prober), "the probe waits for the release");
         ownership.release(device, previous);
         check(enumerations.get() == 1, "the release enumerates again once");
-        check(probes.probe(ownership, device, prober, 9, 5300, describer, enumerations::incrementAndGet) == full,
+        check(probes.probe(ownership, device, prober, 9, 5300, true, describer, enumerations::incrementAndGet) == full,
                 "the probe runs once the device is free");
         check(opens.get() == 1 && heldWhileReading.get() && ownership.owner(device) == null,
                 "the probe holds the device while it reads and frees it afterwards");
-        check(probes.probe(ownership, device, prober, 9, 5400, describer, enumerations::incrementAndGet) == full
+        check(probes.probe(ownership, device, prober, 9, 5400, true, describer, enumerations::incrementAndGet) == full
                 && opens.get() == 1, "a complete probe is kept without opening again");
 
         // A binding that claims while a probe reads waits for it instead of opening the device concurrently.
         UsbDescriptorProbes later = new UsbDescriptorProbes();
         Object binding = new Object();
         AtomicInteger bindingResumed = new AtomicInteger();
-        UsbDeviceDescriptor read = later.probe(ownership, device, prober, 10, 0, () -> {
+        UsbDeviceDescriptor read = later.probe(ownership, device, prober, 10, 0, true, () -> {
             check(!ownership.claim(device, binding, bindingResumed::incrementAndGet), "the binding parks");
             return full;
         }, () -> {
@@ -493,5 +512,157 @@ public final class UsbHandoffTest {
         check(ownership.claim(device, later, () -> {
         }) && ownership.claim(device, later, () -> {
         }), "a free device is claimed, also again by its owner");
+    }
+
+    private static void pausedProbeWaitsForResume() {
+        // Codex round 4 case: host B's descriptor probe is parked behind host A's binding, B pauses, then A releases.
+        // The release wakes B's probe, which must not open the device while B is paused; B's resume probes it once.
+        UsbDeviceOwnership ownership = new UsbDeviceOwnership();
+        UsbDescriptorProbes probes = new UsbDescriptorProbes();
+        String device = "/dev/bus/usb/001/012";
+        Object previous = new Object();
+        Object prober = new Object();
+        AtomicBoolean resumed = new AtomicBoolean(true);
+        AtomicLong clock = new AtomicLong(1);
+        AtomicInteger opens = new AtomicInteger();
+        AtomicInteger opensWhilePaused = new AtomicInteger();
+        AtomicInteger enumerations = new AtomicInteger();
+        UsbDeviceDescriptor full = new UsbDeviceDescriptor(device, 0x0CA3, 0x0021, "SEGA", "onii-mai", true,
+                Collections.emptyList(), true);
+        UsbDescriptorProbes.Describer describer = () -> {
+            opens.incrementAndGet();
+            if (!resumed.get()) {
+                opensWhilePaused.incrementAndGet();
+            }
+            return full;
+        };
+        // Like the host's enumeration: every one probes with the host's resumed state at that moment.
+        Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            enumerations.incrementAndGet();
+            probes.probe(ownership, device, prober, 12, clock.get(), resumed.get(), describer, refresh[0]);
+        };
+        check(ownership.claim(device, previous, () -> {
+        }), "host A's binding owns the device during its teardown");
+        refresh[0].run();
+        check(ownership.parked(device, prober) && probes.parked(12) && opens.get() == 0,
+                "host B's probe is parked behind host A");
+        resumed.set(false);
+        clock.set(300);
+        ownership.release(device, previous);
+        check(enumerations.get() == 2, "the release enumerates again once");
+        check(opens.get() == 0 && ownership.owner(device) == null,
+                "the woken probe never opens the device while host B is paused");
+        check(probes.parked(12) && probes.attempts(12) == 0 && probes.nextRetryDelay(300) == 0,
+                "the probe waits for the resume, spends no attempt and arms no retry timer");
+        refresh[0].run();
+        check(opens.get() == 0, "another enumeration while paused, such as a permission reply, opens nothing either");
+        resumed.set(true);
+        clock.set(5000);
+        refresh[0].run();
+        check(opens.get() == 1 && opensWhilePaused.get() == 0 && !probes.parked(12),
+                "the resume's enumeration probes the device once");
+        check(ownership.owner(device) == null, "and frees the device afterwards");
+        refresh[0].run();
+        check(opens.get() == 1, "the complete probe is kept without opening again");
+    }
+
+    private static void pauseDuringRecheckDefersOpen() throws Exception {
+        // Codex round 4 case: host B owns the device and its plan recheck blocks while it reads the descriptor when B
+        // pauses. B must open no channel and write no startup bytes before it resumes, and then open exactly once.
+        UsbDeviceOwnership ownership = new UsbDeviceOwnership();
+        String device = "/dev/bus/usb/001/013";
+        FakeHost b = new FakeHost(ownership, device);
+        b.gate = new CountDownLatch(1);
+        b.rechecking = new CountDownLatch(1);
+        UsbBindingOpen opening = new UsbBindingOpen(ownership, device, b.owner, b);
+        b.later(opening::start);
+        check(b.rechecking.await(3, TimeUnit.SECONDS), "host B rechecks its plan");
+        check(ownership.owner(device) == b.owner, "while it owns the device");
+        b.resumed = false;
+        b.gate.countDown();
+        b.drain();
+        check(b.connections.get() == 0 && b.writes.get() == 0,
+                "a pause during the blocking recheck opens no channel and writes no startup bytes");
+        check(opening.deferred() && ownership.owner(device) == null, "the open waits for the resume, the device free");
+        Thread.sleep(50);
+        check(b.connections.get() == 0 && b.writes.get() == 0, "still nothing opens while paused");
+        b.gate = null;
+        b.resumed = true;
+        opening.resume();
+        b.drain();
+        check(b.rechecks.get() == 2, "the resume rechecks the plan once more");
+        check(b.connections.get() == 1 && b.writes.get() == 1 && !b.openedWhilePaused, "and then opens once");
+        check(ownership.owner(device) == b.owner && !opening.deferred(), "host B owns the device after the resume");
+        opening.resume();
+        b.drain();
+        check(b.connections.get() == 1 && b.rechecks.get() == 2, "a second resume opens nothing again");
+        b.io.shutdown();
+    }
+
+    private static void parkedProbeNeverSpins() {
+        // Codex round 4 case: a descriptor read is incomplete, then a binding holds the device. The overdue probe
+        // must not schedule a 1 ms timer again and again: for one second the host enumerates only on the retry
+        // deadlines of another attachment's incomplete probe, which stay untouched, never opens the held device, and
+        // probes it once the binding released it.
+        UsbDeviceOwnership ownership = new UsbDeviceOwnership();
+        UsbDescriptorProbes probes = new UsbDescriptorProbes();
+        String held = "/dev/bus/usb/001/014";
+        String other = "/dev/bus/usb/001/015";
+        Object prober = new Object();
+        Object binding = new Object();
+        AtomicLong clock = new AtomicLong();
+        AtomicInteger heldOpens = new AtomicInteger();
+        AtomicInteger otherOpens = new AtomicInteger();
+        AtomicInteger enumerations = new AtomicInteger();
+        UsbDeviceDescriptor heldPartial = new UsbDeviceDescriptor(held, 0x0CA3, 0x0021, "SEGA", "onii-mai", true,
+                Collections.emptyList(), false);
+        UsbDeviceDescriptor otherPartial = new UsbDeviceDescriptor(other, 0x0CA3, 0x0021, "SEGA", "onii-mai", true,
+                Collections.emptyList(), false);
+        Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            enumerations.incrementAndGet();
+            probes.probe(ownership, held, prober, 14, clock.get(), true, () -> {
+                heldOpens.incrementAndGet();
+                return heldPartial;
+            }, refresh[0]);
+            probes.probe(ownership, other, prober, 15, clock.get(), true, () -> {
+                otherOpens.incrementAndGet();
+                return otherPartial;
+            }, () -> {
+            });
+        };
+        refresh[0].run();
+        check(heldOpens.get() == 1 && otherOpens.get() == 1, "both first reads are incomplete");
+        check(probes.nextRetryDelay(0) == UsbDescriptorProbes.FIRST_RETRY_MS, "both retry after 250 ms");
+        clock.set(10);
+        check(ownership.claim(held, binding, () -> {
+        }), "a binding holds the device of the first incomplete probe");
+
+        // The host's single probe callback, driven by the retry deadline after each enumeration.
+        long timer = UsbDescriptorProbes.FIRST_RETRY_MS;
+        int before = enumerations.get();
+        while (timer != 0 && timer <= 1250 && enumerations.get() - before <= 50) {
+            clock.set(timer);
+            refresh[0].run();
+            long delay = probes.nextRetryDelay(timer);
+            timer = delay > 0 ? timer + delay : 0;
+        }
+        check(enumerations.get() - before == 2,
+                "one second of the overdue held probe enumerates only on the other probe's deadlines: "
+                        + (enumerations.get() - before));
+        check(heldOpens.get() == 1 && probes.attempts(14) == 1 && probes.parked(14),
+                "the held device is never opened and its probe stays parked without spending attempts");
+        check(otherOpens.get() == 3 && !probes.parked(15) && probes.nextRetryDelay(1250) == 500,
+                "the other attachment keeps its own backoff: 250, 750, then 1750 ms");
+
+        clock.set(1300);
+        int beforeRelease = enumerations.get();
+        ownership.release(held, binding);
+        check(enumerations.get() - beforeRelease == 1, "the release wakes the parked probe with one enumeration");
+        check(heldOpens.get() == 2 && probes.attempts(14) == 2 && !probes.parked(14),
+                "which probes the released device once");
+        check(otherOpens.get() == 3, "without probing the other attachment before its deadline");
+        check(probes.nextRetryDelay(1300) == 450, "the woken probe has a deadline again, 1800 ms, after the other one's 1750 ms");
     }
 }

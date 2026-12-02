@@ -25,7 +25,10 @@ import java.util.List;
  * bounds a lit frame that waits for its retry after a failed write: the worker wakes at the frame's expiry even during
  * the backoff and darkens instead of ever writing the expired frame. A frame submitted with its game renewal time
  * expires by that time, not by its submission, and every lit frame is checked against its expiry again right before it
- * is written, also after a blocking re-arm, so an expired frame is darkened instead of written. An acknowledged command
+ * is written, also after a blocking re-arm, so an expired frame is darkened instead of written. The frame in flight
+ * keeps its own deadline, which only a renewal of that frame extends: a newer frame accepted meanwhile, such as during
+ * a blocking re-arm, never extends it, and supersedes it, so the frame in flight is dropped unwritten after the re-arm
+ * and the newer frame is written instead, never after it. An acknowledged command
  * may carry its exact expected reply; the fence before terminal steps completes only with that reply or with the
  * managed worker's settlement of that very command. No Android dependency.
  */
@@ -173,6 +176,12 @@ final class UsbOutputWorker {
     private long expiresAt;
     /** Whether the newest latest frame expired and was darkened, or dropped unwritten, until the next renewal. */
     private boolean expired;
+    /** Whether a latest frame was taken for its write and is not yet being written, such as during a re-arm. */
+    private boolean inFlight;
+    /** The deadline of the latest frame in flight, extended only by renewals of that frame. */
+    private long inFlightExpiresAt;
+    /** Whether a newer latest frame was accepted while the frame in flight waited for its write. */
+    private boolean inFlightSuperseded;
     /** The time before which a failed latest payload is not retried, or zero. */
     private long retryAt;
     /** The current retry delay. */
@@ -277,6 +286,8 @@ final class UsbOutputWorker {
         if (pending != null) {
             listener.completed(pendingOperation, UsbBatch.STATUS_SUPERSEDED, null);
         }
+        // The frame in flight keeps its own deadline; it is dropped unwritten after a re-arm in favor of this one.
+        inFlightSuperseded |= inFlight;
         pending = payload;
         pendingOperation = operation;
         desired = payload;
@@ -311,7 +322,8 @@ final class UsbOutputWorker {
 
     /**
      * Renews the shown latest frame without writing it: the frame stays shown until its lifetime after the game's
-     * renewal. A frame that expired meanwhile is shown again. Never blocks.
+     * renewal. A frame that expired meanwhile is shown again. A frame in flight is renewed too unless a newer frame
+     * superseded it. Never blocks.
      *
      * @param ageMs How long ago the game renewed the frame, in milliseconds.
      * @return False when the channel's frames do not expire or the worker stopped.
@@ -321,6 +333,9 @@ final class UsbOutputWorker {
             return false;
         }
         long at = now() - Math.max(0, ageMs) + frameLifetimeMs;
+        if (inFlight && !inFlightSuperseded) {
+            inFlightExpiresAt = Math.max(inFlightExpiresAt, at);
+        }
         if (at <= expiresAt) {
             return true;
         }
@@ -495,6 +510,10 @@ final class UsbOutputWorker {
                     operation = pendingOperation;
                     pending = null;
                     retryAt = 0;
+                    // The frame takes its own deadline into flight; a newer frame never moves it.
+                    inFlight = true;
+                    inFlightExpiresAt = expiresAt;
+                    inFlightSuperseded = false;
                     if (!isTerminalPayload(payload)) {
                         lit = true;
                     }
@@ -569,8 +588,9 @@ final class UsbOutputWorker {
 
     /**
      * Writes one payload and reports the result; a failed latest payload is retried on the backoff unless a newer
-     * one replaced it. A lit latest frame whose lifetime ended meanwhile, such as during a blocking re-arm, is never
-     * written: the lamps are darkened with the first pause step instead.
+     * one replaced it. A latest frame superseded by a newer frame during a blocking re-arm is dropped unwritten, so
+     * the newer frame is written next and never after it. A lit latest frame whose own lifetime ended meanwhile is
+     * never written either: the lamps are darkened with the first pause step instead.
      *
      * @param payload The payload.
      * @param operation The operation.
@@ -583,13 +603,24 @@ final class UsbOutputWorker {
         }
         if (needsRearm && !writer.rearm()) {
             synchronized (this) {
+                inFlight = false;
                 listener.completed(operation, UsbBatch.STATUS_FAILED, null);
                 scheduleRetry(payload, operation);
             }
             return;
         }
         synchronized (this) {
-            if (expiredBeforeWrite(payload)) {
+            boolean superseded = inFlightSuperseded;
+            long deadline = inFlightExpiresAt;
+            inFlight = false;
+            inFlightSuperseded = false;
+            if (policy == LATEST_FRAME && superseded) {
+                // Checked after the re-arm, right before the write: a newer frame was accepted meanwhile, so this
+                // one is dropped unwritten and the newer one is written next, never after a stale color.
+                listener.completed(operation, UsbBatch.STATUS_SUPERSEDED, null);
+                return;
+            }
+            if (expiredBeforeWrite(payload, deadline)) {
                 // Checked after the re-arm, right before the write: the game's deadline passed, so the stale lit frame
                 // is dropped, and lamps that may show an older lit frame are darkened instead.
                 expired = true;
@@ -636,13 +667,15 @@ final class UsbOutputWorker {
     }
 
     /**
-     * Returns whether a latest payload about to be written is a lit frame whose lifetime ended. Caller holds the lock.
+     * Returns whether a latest payload about to be written is a lit frame whose own lifetime ended. Caller holds the
+     * lock.
      *
      * @param payload The payload.
+     * @param deadline The payload's own expiry, taken into flight with it and extended only by its renewals.
      * @return True for a lit frame of a channel with a frame lifetime at or after its expiry.
      */
-    private boolean expiredBeforeWrite(byte[] payload) {
-        return policy == LATEST_FRAME && frameLifetimeMs > 0 && expiresAt != 0 && now() >= expiresAt
+    private boolean expiredBeforeWrite(byte[] payload, long deadline) {
+        return policy == LATEST_FRAME && frameLifetimeMs > 0 && deadline != 0 && now() >= deadline
                 && !isTerminalPayload(payload);
     }
 

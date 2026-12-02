@@ -14,8 +14,11 @@ import java.util.Set;
  * several attachments each retry on schedule. A probe opens the device, so {@link #probe} runs it only as the owner of
  * the device in the process-wide {@link UsbDeviceOwnership}: while a binding of any host owns the device, such as the
  * binding of a replaced Activity still running its terminal steps, the device is never opened for a probe, no attempt
- * is counted, and the probe runs once that binding released the device. Called on the I/O thread only. No Android
- * dependency.
+ * is counted, and the probe runs once that binding released the device. A paused host never opens a device for a
+ * probe either: the probe waits for the host's resume, which enumerates again. A probe parked on the device's owner or
+ * on the resume waits for that event alone, never for a retry deadline, so {@link #nextRetryDelay(long)} leaves it out
+ * and an overdue parked probe never makes the host enumerate again and again. Called on the I/O thread only. No
+ * Android dependency.
  */
 final class UsbDescriptorProbes {
     /** Reads the full descriptor of a device; opens the device. */
@@ -45,6 +48,11 @@ final class UsbDescriptorProbes {
         int attempts;
         /** The time from which the next probe may run. */
         long dueAt;
+        /**
+         * Whether the due probe waits for the release of the device by its owner or for the host's resume rather than
+         * for a deadline; the next probe that runs ends it.
+         */
+        boolean parked;
     }
 
     /** The probe state by attachment token. */
@@ -66,31 +74,38 @@ final class UsbDescriptorProbes {
     }
 
     /**
-     * Returns the descriptor to publish for a permitted attachment, probing the device when a probe is due and the
-     * device is free. The probe holds the device's ownership while it reads, so no binding opens the device meanwhile.
-     * While another owner holds the device the probe is deferred: the device is never opened, no attempt is counted,
-     * and {@code resume} runs once the owner released it.
+     * Returns the descriptor to publish for a permitted attachment, probing the device when a probe is due, the host
+     * is resumed and the device is free. The probe holds the device's ownership while it reads, so no binding opens
+     * the device meanwhile. While the host is paused, or another owner holds the device, the probe is parked: the
+     * device is never opened, no attempt is counted, and no retry deadline runs for it. A probe parked on the owner
+     * runs {@code resume} once the owner released the device; a probe parked on the pause runs from the enumeration of
+     * the host's resume.
      *
      * @param ownership The process-wide device ownership.
      * @param device The device path.
      * @param prober The owner that claims the device for probes, one per host.
      * @param attachment The attachment token.
      * @param nowMs The current monotonic time in milliseconds.
+     * @param resumed Whether the host is resumed, so it may open the device; false parks a due probe until the resume.
      * @param describer Reads the descriptor; opens the device.
-     * @param resume Runs once, outside the ownership lock, when a deferred probe may run; it should enumerate again.
-     * @return The kept, probed or latest descriptor; null when the probe was deferred before any probe of the
-     *         attachment completed, so nothing can be published yet.
+     * @param resume Runs once, outside the ownership lock, when a probe parked on the owner may run; it should
+     *               enumerate again.
+     * @return The kept, probed or latest descriptor; null when the probe was parked before any probe of the attachment
+     *         completed, so nothing can be published yet.
      */
     UsbDeviceDescriptor probe(UsbDeviceOwnership ownership, String device, Object prober, long attachment, long nowMs,
-                              Describer describer, Runnable resume) {
+                              boolean resumed, Describer describer, Runnable resume) {
         UsbDeviceDescriptor kept = cached(attachment, nowMs);
         if (kept != null) {
             return kept;
         }
-        if (!ownership.claim(device, prober, resume)) {
-            Probe probe = probes.get(attachment);
-            return probe == null ? null : probe.descriptor;
+        Probe probe = probes.computeIfAbsent(attachment, ignored -> new Probe());
+        // Checked before the claim, so a paused host never takes the device either; the resume enumerates again.
+        if (!resumed || !ownership.claim(device, prober, resume)) {
+            probe.parked = true;
+            return probe.descriptor;
         }
+        probe.parked = false;
         try {
             UsbDeviceDescriptor full = describer.describe();
             record(attachment, full, nowMs);
@@ -138,15 +153,18 @@ final class UsbDescriptorProbes {
 
     /**
      * Returns when the host's single probe callback must run: at the earliest retry deadline of every incomplete
-     * probe, so a probe that settles never leaves another one in its backoff without a callback.
+     * probe, so a probe that settles never leaves another one in its backoff without a callback. A parked probe has no
+     * deadline: the release of its device or the host's resume wakes it, so an overdue parked probe never schedules
+     * an immediate callback again and again.
      *
      * @param nowMs The current monotonic time in milliseconds.
-     * @return The delay until the earliest retry deadline, at least one millisecond; zero when every probe settled.
+     * @return The delay until the earliest retry deadline, at least one millisecond; zero when every probe settled or
+     *         is parked.
      */
     long nextRetryDelay(long nowMs) {
         long earliest = Long.MAX_VALUE;
         for (Probe probe : probes.values()) {
-            if (!probe.settled) {
+            if (!probe.settled && !probe.parked) {
                 earliest = Math.min(earliest, probe.dueAt);
             }
         }
@@ -162,5 +180,16 @@ final class UsbDescriptorProbes {
     int attempts(long attachment) {
         Probe probe = probes.get(attachment);
         return probe == null ? 0 : probe.attempts;
+    }
+
+    /**
+     * Returns whether the due probe of an attachment is parked on its device's owner or on the host's resume.
+     *
+     * @param attachment The attachment token.
+     * @return True while parked.
+     */
+    boolean parked(long attachment) {
+        Probe probe = probes.get(attachment);
+        return probe != null && probe.parked;
     }
 }
