@@ -8,6 +8,7 @@ using SkiaSharp;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
 
@@ -22,6 +23,7 @@ namespace MajdataPlay
         public event OnSkinChangedCallback OnSkinChanged;
 
         public bool IsInited { get; private set; } = false;
+        /// <summary>Gets the active skin or requests a change from the settings menu.</summary>
         public CustomSkin SelectedSkin
         {
             get
@@ -30,54 +32,60 @@ namespace MajdataPlay
             }
             set
             {
-                if(value == _selectedSkin)
+                SelectSkinAsync(value).Forget();
+            }
+        }
+
+        /// <summary>Serializes skin changes while their textures are being loaded.</summary>
+        private readonly SemaphoreSlim _selectionLock = new(1, 1);
+
+        /// <summary>Applies an installed skin without replacing an unavailable account preference.</summary>
+        /// <param name="name">The skin name stored in the active user settings.</param>
+        /// <returns>A task that completes once the selection is ready for the next scene.</returns>
+        internal UniTask ApplySkinFromSettingsAsync(string name)
+        {
+            var skin = Array.Find(_loadedSkinArray, candidate => candidate.Name == name);
+            return skin is null ? UniTask.CompletedTask : SelectSkinAsync(skin);
+        }
+
+        /// <summary>Loads a skin and updates the shared sprites before notifying their consumers.</summary>
+        /// <param name="skin">The installed skin to select.</param>
+        /// <returns>A task that completes once the selected sprites are ready.</returns>
+        /// <exception cref="OperationCanceledException">The manager was destroyed during the switch.</exception>
+        private async UniTask SelectSkinAsync(CustomSkin skin)
+        {
+            var token = destroyCancellationToken;
+            await _selectionLock.WaitAsync(token);
+            try
+            {
+                if (skin == _selectedSkin)
                 {
                     return;
                 }
-                _selectedSkin.UnloadAsync()
-                    .ContinueWith(async () =>
-                    {
-                        await value.LoadAsync();
-                        _tapLines[0] = value.TapLine_Normal;
-                        _tapLines[1] = value.TapLine_Each;
-                        _tapLines[2] = value.TapLine_Break;
 
-                        _starLines[0] = value.TapLine_Slide;
-                        _starLines[1] = value.TapLine_Each;
-                        _starLines[2] = value.TapLine_Break;
+                var previous = _selectedSkin;
+                await previous.UnloadAsync(token);
+                try
+                {
+                    await skin.LoadAsync(token);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    MajDebug.LogWarning(nameof(SkinManager), $"Failed to load skin '{skin.Name}'. Restoring '{previous.Name}'.");
+                    MajDebug.LogException(nameof(SkinManager), e);
+                    await previous.LoadAsync(token);
+                    skin = previous;
+                }
 
-                        _holdEnds[0] = value.HoldEndPoint_Normal;
-                        _holdEnds[1] = value.HoldEndPoint_Each;
-                        _holdEnds[2] = value.HoldEndPoint_Break;
-
-                        _touchHoldFans[0] = value.TouchHold[0];
-                        _touchHoldFans[1] = value.TouchHold[1];
-                        _touchHoldFans[2] = value.TouchHold[2];
-                        _touchHoldFans[3] = value.TouchHold[3];
-
-                        _touchHoldBreakFans[0] = value.TouchHold_Break[0];
-                        _touchHoldBreakFans[1] = value.TouchHold_Break[1];
-                        _touchHoldBreakFans[2] = value.TouchHold_Break[2];
-                        _touchHoldBreakFans[3] = value.TouchHold_Break[3];
-
-                        _touchHoldMineFans[0] = value.TouchHold_Mine[0];
-                        _touchHoldMineFans[1] = value.TouchHold_Mine[1];
-                        _touchHoldMineFans[2] = value.TouchHold_Mine[2];
-                        _touchHoldMineFans[3] = value.TouchHold_Mine[3];
-
-                        _touchHoldBreakMineFans[0] = value.TouchHold_Break_Mine[0];
-                        _touchHoldBreakMineFans[1] = value.TouchHold_Break_Mine[1];
-                        _touchHoldBreakMineFans[2] = value.TouchHold_Break_Mine[2];
-                        _touchHoldBreakMineFans[3] = value.TouchHold_Break_Mine[3];
-
-                        _selectedSkin = value;
-                        if(OnSkinChanged is not null)
-                        {
-                            OnSkinChanged(this, value);
-                        }
-                    }).Forget();
+                SetActiveSkin(skin);
+                OnSkinChanged?.Invoke(this, skin);
+            }
+            finally
+            {
+                _selectionLock.Release();
             }
         }
+
         public CustomSkin[] LoadedSkins
         {
             get
@@ -153,6 +161,14 @@ namespace MajdataPlay
                 await targetSkin.LoadAsync();
             }
             _loadedSkinArray = _loadedSkins.ToArray();
+            SetActiveSkin(targetSkin);
+            IsInited = true;
+        }
+
+        /// <summary>Updates the active skin and the shared sprite arrays used by notes.</summary>
+        /// <param name="targetSkin">The loaded skin that supplies the sprites.</param>
+        private void SetActiveSkin(CustomSkin targetSkin)
+        {
             _selectedSkin = targetSkin;
             _tapLines[0] = targetSkin.TapLine_Normal;
             _tapLines[1] = targetSkin.TapLine_Each;
@@ -185,8 +201,6 @@ namespace MajdataPlay
             _touchHoldBreakMineFans[1] = targetSkin.TouchHold_Break_Mine[1];
             _touchHoldBreakMineFans[2] = targetSkin.TouchHold_Break_Mine[2];
             _touchHoldBreakMineFans[3] = targetSkin.TouchHold_Break_Mine[3];
-
-            IsInited = true;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public JudgeTextSkin GetJudgeTextSkin()

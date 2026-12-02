@@ -105,7 +105,7 @@ namespace MajdataPlay.Settings.Sync
             var result = MajEnv.ReadUserSettings(raw, out var settings);
             if (result is UserSettingReadResult.Ok && settings is not null)
             {
-                MajEnv.ApplyUserSettings(settings, UserSettingSource.Remote, owner);
+                await MajEnv.ApplyUserSettingsAsync(settings, UserSettingSource.Remote, owner);
                 return UserSettingAttachResult.Attached;
             }
 
@@ -131,7 +131,7 @@ namespace MajdataPlay.Settings.Sync
         {
             MajEnv.SetUserSettingSource(UserSettingSource.Switching, null);
             await FlushAsync(s_detachFlushTimeout, token);
-            MajEnv.RestoreLocalUserSettings();
+            await MajEnv.RestoreLocalUserSettingsAsync();
             Reset();
         }
 
