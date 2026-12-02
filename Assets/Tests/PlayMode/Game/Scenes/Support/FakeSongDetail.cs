@@ -108,6 +108,12 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
         /// <summary>Gets or sets the cover returned by <see cref="GetCoverAsync"/>.</summary>
         public Sprite? Cover { get; set; }
 
+        /// <summary>Gets or sets the exception thrown by <see cref="GetCoverAsync"/>; it takes precedence over <see cref="Cover"/>.</summary>
+        public Exception? CoverException { get; set; }
+
+        /// <summary>Gets or sets how long a cover request waits before answering, which keeps it pending while a test rebinds the displayer.</summary>
+        public int CoverLoadDelayMilliseconds { get; set; }
+
         /// <summary>Gets or sets the maidata returned by <see cref="GetMaidataAsync"/>.</summary>
         public SimaiFile? Maidata { get; set; }
 
@@ -156,20 +162,29 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
             return new ValueTask<string>(string.Empty);
         }
 
-        /// <summary>Returns the configured cover.</summary>
+        /// <summary>Returns the configured cover after the configured delay, or fails with the configured exception.</summary>
         /// <param name="isCompressed">Ignored compression flag.</param>
         /// <param name="progress">Ignored progress receiver.</param>
-        /// <param name="token">Cancels the request when already cancelled.</param>
+        /// <param name="token">Cancels the wait and the request when already cancelled.</param>
         /// <returns>The configured cover sprite.</returns>
         /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-        public ValueTask<Sprite> GetCoverAsync(bool isCompressed, INetProgress? progress = null, CancellationToken token = default)
+        /// <exception cref="Exception">The configured cover exception.</exception>
+        public async ValueTask<Sprite> GetCoverAsync(bool isCompressed, INetProgress? progress = null, CancellationToken token = default)
         {
             CoverRequestCount++;
             if (token.IsCancellationRequested)
             {
-                return new ValueTask<Sprite>(Task.FromCanceled<Sprite>(token));
+                throw new OperationCanceledException(token);
             }
-            return new ValueTask<Sprite>(Cover!);
+            if (CoverLoadDelayMilliseconds > 0)
+            {
+                await Task.Delay(CoverLoadDelayMilliseconds, token);
+            }
+            if (CoverException is not null)
+            {
+                throw CoverException;
+            }
+            return Cover!;
         }
 
         /// <summary>Returns the configured audio track.</summary>
