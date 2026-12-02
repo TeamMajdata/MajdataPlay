@@ -349,7 +349,7 @@ namespace MajdataPlay.Scenes.Title
             _flag = false;
             MajInstances.AudioManager.StopSFX("bgm_title.mp3");
             MajInstances.AudioManager.StopSFX("MajdataPlay.wav");
-            MajInstances.SceneSwitcher.SwitchScene("SensorTest");
+            MajInstances.SceneSwitcher.SwitchScene(nameof(MajScenes.Test));
         }
         void NextScene()
         {

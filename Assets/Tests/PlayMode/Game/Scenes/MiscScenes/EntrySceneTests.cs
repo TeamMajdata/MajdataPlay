@@ -14,6 +14,7 @@ using TMPro;
 using Unity.VectorGraphics;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -193,11 +194,43 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         {
             var title = CreateTitle();
             PrivateMember.SetField(title, "_flag", true);
-            ExpectSceneSwitch();
 
-            PrivateMember.Invoke(title, "OnAreaClick", null, Event(true, false, ButtonZone.Test));
+            var switcher = MajInstances.SceneSwitcher;
+            // Leave the transition mask unconfigured so the request reaches the loader synchronously.
+            PrivateMember.SetField(switcher, "_overlayImage", CreateImage("Overlay", _canvas));
+            PrivateMember.SetField(switcher, "_subImage", CreateImage("Sub", _canvas));
+            PrivateMember.SetField(switcher, "_loadingText", CreateText("Loading", _canvas));
 
-            Assert.That(PrivateMember.GetField<bool>(title, "_flag"), Is.False);
+            var previousApi = SceneManagerAPI.overrideAPI;
+            var recorder = new SceneLoadRecorder();
+            try
+            {
+                SceneManagerAPI.overrideAPI = recorder;
+                PrivateMember.Invoke(title, "OnAreaClick", null, Event(true, false, ButtonZone.Test));
+
+                Assert.That(recorder.RequestedScene, Is.EqualTo(nameof(MajScenes.Test)));
+                Assert.That(PrivateMember.GetField<bool>(title, "_flag"), Is.False);
+            }
+            finally
+            {
+                SceneManagerAPI.overrideAPI = previousApi;
+            }
+        }
+
+        /// <summary>Records the scene requested by the title screen while keeping the test scene loaded.</summary>
+        private sealed class SceneLoadRecorder : SceneManagerAPI
+        {
+            /// <summary>Gets the scene name passed to Unity's loader.</summary>
+            public string? RequestedScene { get; private set; }
+
+            /// <inheritdoc/>
+            /// <exception cref="OperationCanceledException">Stops the transition after recording the request.</exception>
+            protected override AsyncOperation LoadSceneAsyncByNameOrIndex(string sceneName, int sceneBuildIndex,
+                LoadSceneParameters parameters, bool mustCompleteNextFrame)
+            {
+                RequestedScene = sceneName;
+                throw new OperationCanceledException();
+            }
         }
 
         /// <summary>Creates an inactive login manager with its controls.</summary>
