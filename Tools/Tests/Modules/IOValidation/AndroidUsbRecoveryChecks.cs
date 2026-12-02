@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using MajdataPlay.IO;
@@ -24,7 +25,8 @@ internal static partial class Program
     /// level never breaks a ring renewal, a fresh lit frame replaces an automatic ring blackout at the next command
     /// boundary, a strictly older report of a snapshot source is ignored, also after its newer report expired, an
     /// output worker whose address was retired by two handle changes is replaced, the output worker stops without
-    /// blocking, the dashboard deadlines are exact and follow every capture, and center clicks saturate at 255.
+    /// blocking, the dashboard deadlines are exact and follow every capture, and center clicks saturate at 255. The
+    /// driven cabinet light follows the game's level with exact ACKs and goes dark on expiry, pause and stop.
     /// </summary>
     static void VerifyAndroidUsbRecovery()
     {
@@ -41,6 +43,8 @@ internal static partial class Program
         AndroidUsbRingSlowAcksNeverCommitExpiredFrame();
         AndroidUsbRingNewerFrameNeverExtendsStagedColors();
         AndroidUsbRingCommandsCarryTheirAcks();
+        AndroidUsbCabinetLightFollowsGameLevel();
+        AndroidUsbCabinetLightBlacksOutWithTheRing();
         AndroidUsbCeilingCarriesRenewalTime();
         AndroidUsbCeilingRenewsOnlyWrittenColor();
         AndroidUsbRingSustainedBlackCommits();
@@ -322,6 +326,7 @@ internal static partial class Program
             worker.Pump(0);
         }
         var commands = 0;
+        var cabinetCommands = 0;
         var lastWrite = -1L;
         var settled = 0;
         foreach (var submit in java.Submits)
@@ -343,12 +348,20 @@ internal static partial class Program
             lastWrite = submit.Operation;
             var body = OniimaiFixtures.Decode(submit.Payload);
             var command = body[3];
-            if (command == OniimaiProtocol.LedSetColorCommand || command == OniimaiProtocol.LedCommitCommand)
+            if (command == OniimaiProtocol.LedSetColorCommand || command == OniimaiProtocol.LedCommitCommand
+                || command == OniimaiProtocol.LedCabinetCommand)
             {
                 Check(submit.Kind == (int)AndroidUsbSubmitKind.Command
                     && OniimaiFixtures.Same(submit.ExpectedReply, OniimaiFixtures.Ack(body[0], command, 1, 1, Array.Empty<byte>())),
                     $"command 0x{command:X2} carries its exact ACK");
-                commands++;
+                if (command == OniimaiProtocol.LedCabinetCommand)
+                {
+                    cabinetCommands++;
+                }
+                else
+                {
+                    commands++;
+                }
             }
             else
             {
@@ -357,6 +370,115 @@ internal static partial class Program
             }
         }
         Check(commands >= 9 && settled > 0, $"the ring frame's lamps and commit were written: {commands}, settled {settled}");
+        Check(cabinetCommands > 0, "the driven cabinet level is written with its exact ACK");
+    }
+
+    /// <summary>
+    /// Oniimai Deluxe hardware feedback: the shipped driver drives the cabinet (FET) light, so the game's cabinet
+    /// brightness reaches the LED board as <c>0x39</c> with that level on all three FET outputs and its exact ACK, even
+    /// while every ring lamp is black, and a frame that the game stops renewing turns it dark with
+    /// <c>0x39 00 00 00</c>.
+    /// </summary>
+    static void AndroidUsbCabinetLightFollowsGameLevel()
+    {
+        var java = new FakeJavaUsb();
+        using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => java.Cutoff, false);
+        var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
+        device.OnPreUpdate();
+        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
+        var led = java.Open(OniimaiAndroidUsbBinding.LedSlot);
+        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        device.OnPreUpdate();
+        var worker = device.AcknowledgedWorker!;
+        for (var i = 0; i < 40; i++)
+        {
+            java.Cutoff += 5;
+            worker.Pump(0);
+        }
+        Check(worker.IsReady, "the LED board is ready");
+
+        var from = java.Submits.Count;
+        device.LedDevice.WriteLeds(new Color[OniimaiProtocol.RingLampCount], 200);
+        var renewedAt = java.Cutoff;
+        device.OnPreUpdate();
+        for (var i = 0; i < 20; i++)
+        {
+            java.Cutoff += 5;
+            worker.Pump(0);
+        }
+        var lit = CabinetLevels(java, led, from);
+        Check(lit.Count == 1 && lit[0] == 200,
+            $"the cabinet level 200 is written once on all three FET outputs: {string.Join(",", lit)}");
+
+        from = java.Submits.Count;
+        java.Cutoff = renewedAt + OniimaiLedSession.FreshnessMs + 100;
+        for (var i = 0; i < 20; i++)
+        {
+            java.Cutoff += 5;
+            worker.Pump(0);
+        }
+        var dark = CabinetLevels(java, led, from);
+        Check(dark.Count == 1 && dark[0] == 0,
+            $"an expired frame switches the cabinet light off: {string.Join(",", dark)}");
+    }
+
+    /// <summary>
+    /// A driven cabinet light goes dark with the ring when the app pauses or the session stops, and resuming restores
+    /// the game's level.
+    /// </summary>
+    static void AndroidUsbCabinetLightBlacksOutWithTheRing()
+    {
+        var red = 0xFF0000;
+        var frame = new[] { red, red, red, red, red, red, red, red, 200 * 0x010101 };
+        var rig = new LedRig { Producer = frame };
+        rig.Session.Configure(100, 0, false, true);
+        rig.Start();
+        Check(rig.RunUntil(() => rig.Last(OniimaiProtocol.LedCabinetCommand)?[4] == 200 && rig.Rgb(0) == red),
+            "the cabinet light shows the game's level");
+        var level = rig.Last(OniimaiProtocol.LedCabinetCommand)!;
+        Check(level[5] == 200 && level[6] == 200, "every FET output receives the level");
+        rig.Session.SetForeground(false);
+        Check(rig.RunUntil(() => rig.Last(OniimaiProtocol.LedCabinetCommand)?[4] == 0 && rig.Rgb(0) == 0),
+            "a pause switches the cabinet light off with the ring");
+        rig.Session.SetForeground(true);
+        Check(rig.RunUntil(() => rig.Last(OniimaiProtocol.LedCabinetCommand)?[4] == 200),
+            "resuming restores the cabinet level");
+        rig.Session.Stop(rig.Now);
+        Check(rig.RunUntil(() => rig.Last(OniimaiProtocol.LedCabinetCommand)?[4] == 0 && rig.Rgb(7) == 0),
+            "stopping switches the cabinet light off with the ring");
+    }
+
+    /// <summary>Returns the levels of the cabinet commands written to the LED handle from a submission index.</summary>
+    /// <param name="java">The simulated Java transport.</param>
+    /// <param name="led">The LED handle.</param>
+    /// <param name="from">The first submission index to read.</param>
+    /// <returns>
+    /// The level of each cabinet command; a command with unequal FET outputs or without its exact ACK fails.
+    /// </returns>
+    static List<int> CabinetLevels(FakeJavaUsb java, long led, int from)
+    {
+        var levels = new List<int>();
+        for (var i = from; i < java.Submits.Count; i++)
+        {
+            var submit = java.Submits[i];
+            if (submit.Handle != led || !submit.IsWrite)
+            {
+                continue;
+            }
+            var body = OniimaiFixtures.Decode(submit.Payload);
+            if (body[3] != OniimaiProtocol.LedCabinetCommand)
+            {
+                continue;
+            }
+            var ack = OniimaiFixtures.Ack(body[0], body[3], 1, 1, Array.Empty<byte>());
+            Check(submit.Kind == (int)AndroidUsbSubmitKind.Command && OniimaiFixtures.Same(submit.ExpectedReply, ack),
+                "a cabinet command carries its exact ACK");
+            Check(body[4] == body[5] && body[5] == body[6], "a cabinet command sets three equal FET outputs");
+            levels.Add(body[4]);
+        }
+        return levels;
     }
 
     /// <summary>

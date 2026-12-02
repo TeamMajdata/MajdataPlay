@@ -228,7 +228,7 @@ internal static partial class Program
         var channels = AndroidUsbJson.Array(plan, "channels");
         Check(AndroidUsbJson.String(plan, "profile") == "oniimai" && channels.Count == 3, "onii-mai opens touch, IO4 and LED");
         Check(AndroidUsbJson.Int32(channels[2], "outputPolicy") == (int)AndroidUsbOutputPolicy.Acknowledged
-            && AndroidUsbJson.Array(channels[2], "close").Count == 9, "the LED channel prearms the acknowledged blackout");
+            && AndroidUsbJson.Array(channels[2], "close").Count == 10, "the LED channel prearms the acknowledged blackout");
         Check(AndroidUsbJson.Property(plan, "keyboard") is null, "IO4 mode routes no key and leaves IF1 unclaimed");
 
         var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);

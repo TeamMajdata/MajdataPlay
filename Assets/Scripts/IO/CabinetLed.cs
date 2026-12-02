@@ -105,8 +105,9 @@ namespace MajdataPlay.IO
         }
 #if UNITY_ANDROID
         /// <summary>
-        /// Enables the cabinet lighting while an Android USB controller session is active. Disabling turns every light
-        /// black, so a later session starts dark until the game sets its lights.
+        /// Enables the cabinet lighting while an Android USB controller session is active. Enabling starts like an
+        /// enabled standalone cabinet, with the ring and the cabinet light white at full brightness until the game sets
+        /// its own lights, because the scenes only set them on their next transition. Disabling turns every light black.
         /// </summary>
         /// <param name="enabled">Whether a controller session is active.</param>
         internal static void SetAndroidUsbControllerEnabled(bool enabled)
@@ -115,14 +116,14 @@ namespace MajdataPlay.IO
             if (enabled)
             {
                 _lastUpdateTime = MajTimeline.UnscaledTime;
-                return;
             }
+            var color = enabled ? Color.white : Color.black;
             for (var i = 0; i < 8; i++)
             {
-                _ledCommFuncs[i].SetColor(Color.black);
+                _ledCommFuncs[i].SetColor(color);
                 _ledRingDevices[i].UpdateFunction = _ledCommFuncs[i];
             }
-            _ledCommFuncs[8].SetColor(Color.black);
+            _ledCommFuncs[8].SetColor(color);
             _cabinetLight.UpdateFunction = _ledCommFuncs[8];
         }
 #endif

@@ -294,7 +294,7 @@ internal static partial class Program
         var last = OniimaiFixtures.Decode(cabinet[9].Packet);
         Check(cabinet.Count == 10 && last[3] == 0x39 && last[4] == 0 && last[5] == 0 && last[6] == 0,
             "an enabled cabinet light is switched off last");
-        Check(!OniimaiAndroidUsbDriver.CabinetLightEnabled, "the shipped profile leaves the cabinet light off");
+        Check(OniimaiAndroidUsbDriver.CabinetLightEnabled, "the shipped profile drives the cabinet light");
         Check(Throws<ArgumentOutOfRangeException>(() => OniimaiProtocol.CreateTerminalBlackout(17, 25, false)),
             "a ring base past 24 is rejected");
     }

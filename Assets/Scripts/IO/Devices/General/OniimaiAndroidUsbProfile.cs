@@ -425,17 +425,19 @@ namespace MajdataPlay.IO
     /// key state replaces it. Every new binding awaits neutral, and a bare reset, such as the one Java sends for a first
     /// attachment, never cancels a pending neutral gate: input arms once the touch stream and, when bound, the IO4 board
     /// reported with everything released.
-
     /// The published center click count saturates at <see cref="MaxCenterClicks"/>, like the controller's own counter.
     /// The ceiling light follows the desired lighting and renews Java's one-second frame lifetime with the game's
-    /// renewal time; the ring lighting is delivered by the acknowledged LED session that
+    /// renewal time; the ring lighting and the cabinet light are delivered by the acknowledged LED session that
     /// <see cref="CreateAcknowledgedSession"/> creates for the managed output worker, which expires a frame by the
     /// game's renewal time, never by the time the worker happened to copy it.
     /// </summary>
     internal sealed class OniimaiAndroidUsbDriver : IAndroidUsbDriver, IOniimaiCeilingTransport, IAndroidUsbAcknowledgedOutputs
     {
-        /// <summary>Whether the cabinet (FET) light is driven; the shipped profile leaves it off.</summary>
-        internal const bool CabinetLightEnabled = false;
+        /// <summary>
+        /// Whether the cabinet (FET) light is driven. The Deluxe cabinet wires it to the <c>15070-04</c> LED board,
+        /// which also acknowledges the level on a Standard controller that leaves the FET outputs unconnected.
+        /// </summary>
+        internal const bool CabinetLightEnabled = true;
         /// <summary>The ring and ceiling brightness in percent.</summary>
         internal const int Brightness = 100;
         /// <summary>The largest center click count published per frame, the saturation of the controller's byte counter.</summary>

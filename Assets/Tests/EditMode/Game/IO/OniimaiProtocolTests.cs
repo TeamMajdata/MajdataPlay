@@ -297,7 +297,7 @@ namespace MajdataPlay.Tests.Game.IO
             var last = OniimaiFixtures.Decode(cabinet[9].Packet);
             Check(cabinet.Count == 10 && last[3] == 0x39 && last[4] == 0 && last[5] == 0 && last[6] == 0,
                 "an enabled cabinet light is switched off last");
-            Check(!OniimaiAndroidUsbDriver.CabinetLightEnabled, "the shipped profile leaves the cabinet light off");
+            Check(OniimaiAndroidUsbDriver.CabinetLightEnabled, "the shipped profile drives the cabinet light");
             Check(Throws<ArgumentOutOfRangeException>(() => OniimaiProtocol.CreateTerminalBlackout(17, 25, false)),
                 "a ring base past 24 is rejected");
         }
@@ -1026,15 +1026,19 @@ namespace MajdataPlay.Tests.Game.IO
             var led = plan.FindChannel(OniimaiAndroidUsbBinding.LedSlot)!;
             Check(led.Kind == AndroidUsbTransferKind.CdcAcm && led.InterfaceId == 5 && led.DataInterfaceId == 6 && led.BaudRate == 115200
                 && !led.IsRequiredInput && led.OutputPolicy == AndroidUsbOutputPolicy.Acknowledged, "LED CDC at 115200 is optional output");
-            var expected = OniimaiProtocol.CreateTerminalBlackout(17, 0, false);
-            var steps = led.CloseSteps.Count == 9 && led.PauseSteps.Count == 9;
-            for (var i = 0; steps && i < 9; i++)
+            var expected = OniimaiProtocol.CreateTerminalBlackout(17, 0, true);
+            var steps = led.CloseSteps.Count == 10 && led.PauseSteps.Count == 10;
+            for (var i = 0; steps && i < 10; i++)
             {
                 steps = OniimaiFixtures.Same(led.CloseSteps[i].Payload, expected[i].Packet)
                     && OniimaiFixtures.Same(led.CloseSteps[i].ExpectedReply!, expected[i].ExpectedReply)
+                    && OniimaiFixtures.Same(led.PauseSteps[i].Payload, expected[i].Packet)
                     && led.CloseSteps[i].DeadlineMs == 700;
             }
-            Check(steps, "the ring blackout is prearmed with its exact ACKs and 700 ms deadlines");
+            Check(steps, "the ring and cabinet blackout is prearmed with its exact ACKs and 700 ms deadlines");
+            var cabinetOff = OniimaiFixtures.Decode(led.CloseSteps[9].Payload);
+            Check(cabinetOff[3] == 0x39 && cabinetOff[4] == 0 && cabinetOff[5] == 0 && cabinetOff[6] == 0,
+                "the prearmed blackout switches the cabinet light off after the ring commit");
 
             var root = AndroidUsbJson.Parse(plan.ToJson());
             var channels = AndroidUsbJson.Array(root, "channels");
@@ -1045,8 +1049,8 @@ namespace MajdataPlay.Tests.Game.IO
                 && AndroidUsbJson.Integer(channels[0], "kind") == 1 && AndroidUsbJson.Boolean(channels[0], "dtr", false),
                 "the plan JSON touch channel");
             var close = AndroidUsbJson.Array(channels[2], "close");
-            Check(close.Count == 9 && AndroidUsbJson.Array(close[8], "reply").Count == expected[8].ExpectedReply.Length
-                && AndroidUsbJson.Integer(close[8], "deadlineMs") == 700, "the plan JSON LED blackout");
+            Check(close.Count == 10 && AndroidUsbJson.Array(close[9], "reply").Count == expected[9].ExpectedReply.Length
+                && AndroidUsbJson.Integer(close[9], "deadlineMs") == 700, "the plan JSON LED blackout");
             Check(AndroidUsbJson.Property(AndroidUsbJson.Array(channels[1], "close")[0], "reply") is null,
                 "the plan JSON ceiling blackout has no reply");
 
