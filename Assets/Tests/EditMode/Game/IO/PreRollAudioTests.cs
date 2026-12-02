@@ -25,9 +25,13 @@ namespace MajdataPlay.Tests.Game.IO
             /// <summary>Gets the track length in frames.</summary>
             public long FrameCount => 10;
 
-            /// <summary>Does nothing.</summary>
+            /// <summary>Gets whether the PCM reader has been released.</summary>
+            public bool Disposed { get; private set; }
+
+            /// <summary>Marks the PCM reader as released.</summary>
             public void Dispose()
             {
+                Disposed = true;
             }
 
             /// <summary>Writes the frame index into the low byte of each frame.</summary>
@@ -185,18 +189,23 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(heard, Is.EqualTo(-1.5).Within(1e-9), "the pre-roll is negative chart time");
         }
 
-        /// <summary>Checks that the played sample is released before the original one.</summary>
+        /// <summary>Checks that disposing a pre-roll releases its playback and reader while leaving the original usable.</summary>
         [Test]
-        public void PreRollSample_DisposesPlaybackThenSource()
+        public void PreRollSample_DisposesOwnedResourcesAndKeepsTheOriginal()
         {
-            var source = new FakeSample();
+            using var source = new FakeSample();
             var playback = new FakeSample();
-            var sample = new PreRollAudioSample(source, playback, 1.0);
+            var reader = new FakeReader();
+            var sample = new PreRollAudioSample(source, playback, 1.0, new PreRollTrackWav(reader, 8000));
 
+            sample.Dispose();
             sample.Dispose();
 
             Assert.That(playback.Disposed, Is.True);
-            Assert.That(source.Disposed, Is.True);
+            Assert.That(reader.Disposed, Is.True);
+            Assert.That(source.Disposed, Is.False);
+            source.Play();
+            Assert.That(source.IsPlaying, Is.True);
         }
     }
 }

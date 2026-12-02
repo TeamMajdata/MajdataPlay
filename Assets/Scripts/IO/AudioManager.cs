@@ -477,7 +477,13 @@ namespace MajdataPlay.IO
             {
                 return null;
             }
-            if (!TryGetEncodedData(sample, out var address, out var length))
+            var encodedData = sample switch
+            {
+                BassAudioSample bass => bass.EncodedData,
+                BassSimpleAudioSample simple => simple.EncodedData,
+                _ => null,
+            };
+            if (encodedData is null)
             {
                 MajDebug.LogWarning($"[PreRoll] The track is not held in memory: {sample.GetType().Name}");
                 return null;
@@ -487,38 +493,42 @@ namespace MajdataPlay.IO
             var frameCountHint = format.IsValid && format.SampleRate > 0
                 ? (long)Math.Round(sample.Length.TotalSeconds * format.SampleRate)
                 : 0;
-            var reader = BassPcmReader.TryCreate(address, length, frameCountHint);
+            var reader = BassPcmReader.TryCreate(encodedData, frameCountHint);
             if (reader is null)
             {
                 return null;
             }
 
-            var preRollFrames = (long)Math.Round(preRollSeconds * reader.SampleRate);
-            var wav = new PreRollTrackWav(reader, preRollFrames);
-            var useMixer = MajEnv.SystemSettings.Audio.Backend is SoundBackendOption.Asio or SoundBackendOption.Wasapi;
-            var playback = BassVirtualTrack.TryCreate(wav, useMixer, useMixer ? GetBassGlobalMixer() : 0,
-                sample.SupportsSpeedChange);
-            if (playback is null)
+            AudioSampleWrap? playback = null;
+            var created = false;
+            try
             {
-                wav.Dispose();
+                var preRollFrames = (long)Math.Round(preRollSeconds * reader.SampleRate);
+                var wav = new PreRollTrackWav(reader, preRollFrames);
+                var useMixer = MajEnv.SystemSettings.Audio.Backend is SoundBackendOption.Asio or SoundBackendOption.Wasapi;
+                playback = BassVirtualTrack.TryCreate(wav, useMixer, useMixer ? GetBassGlobalMixer() : 0,
+                    sample.SupportsSpeedChange);
+                if (playback is null)
+                {
+                    return null;
+                }
+
+                var wrapped = new PreRollAudioSample(sample, playback, wav.PreRollSeconds, wav);
+                created = true;
+                return wrapped;
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogException(e);
                 return null;
             }
-
-            return new PreRollAudioSample(sample, playback, wav.PreRollSeconds, wav);
-        }
-
-        static bool TryGetEncodedData(AudioSampleWrap sample, out IntPtr address, out long length)
-        {
-            switch (sample)
+            finally
             {
-                case BassAudioSample bass:
-                    return bass.TryGetEncodedData(out address, out length);
-                case BassSimpleAudioSample simple:
-                    return simple.TryGetEncodedData(out address, out length);
-                default:
-                    address = IntPtr.Zero;
-                    length = 0;
-                    return false;
+                if (!created)
+                {
+                    playback?.Dispose();
+                    reader.Dispose();
+                }
             }
         }
 

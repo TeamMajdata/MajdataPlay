@@ -10,8 +10,8 @@ namespace MajdataPlay.IO
     /// </summary>
     /// <remarks>
     /// The wrapped sample starts playing at chart time <c>-preRoll</c>; its own position includes the silence, so this class
-    /// subtracts it from every position and adds it to every seek. <see cref="IPcmSource"/> forwards to the original sample,
-    /// which decodes the pinned encoded bytes into a throwaway stream and never touches the played channel.
+    /// subtracts it from every position and adds it to every seek. <see cref="IPcmSource"/> forwards to the borrowed
+    /// original sample without touching the played channel.
     /// </remarks>
     internal sealed class PreRollAudioSample : AudioSampleWrap, IPcmSource
     {
@@ -23,8 +23,8 @@ namespace MajdataPlay.IO
         private bool _disposed;
 
         /// <summary>Wraps a played pre-roll track in the time domain of the original music.</summary>
-        /// <param name="source">The original music sample, kept for its format, length and PCM source.</param>
-        /// <param name="playback">The sample that plays the virtual WAV; its positions include the pre-roll.</param>
+        /// <param name="source">The borrowed original sample, used for its format, length and PCM source.</param>
+        /// <param name="playback">The owned sample that plays the virtual WAV; its positions include the pre-roll.</param>
         /// <param name="preRollSeconds">The length of the prepended silence in seconds.</param>
         /// <param name="pcmLifetime">An optional object that owns the PCM reader and must outlive the played stream.</param>
         /// <param name="lengthOverride">The length to report instead of the source's, for a track that was built with a pre-roll.</param>
@@ -145,7 +145,7 @@ namespace MajdataPlay.IO
             return ((IPcmSource)_source).DecodeInterleavedAsync(sampleRate, channels, token);
         }
 
-        /// <summary>Releases the played track first, then the original sample it was built from.</summary>
+        /// <summary>Releases the played track before releasing the PCM reader that supplies it.</summary>
         public override void Dispose()
         {
             if (_disposed)
@@ -155,7 +155,6 @@ namespace MajdataPlay.IO
             _disposed = true;
             _playback.Dispose();
             _pcmLifetime?.Dispose();
-            _source.Dispose();
         }
 
         /// <inheritdoc/>

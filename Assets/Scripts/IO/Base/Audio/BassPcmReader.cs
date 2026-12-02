@@ -2,19 +2,20 @@ using MajdataPlay.Diagnostics;
 using MajdataPlay.Utils;
 using ManagedBass;
 using System;
+using System.Runtime.InteropServices;
 
 #nullable enable
 namespace MajdataPlay.IO
 {
     /// <summary>Reads interleaved 16-bit PCM from an encoded track through a decode channel it owns.</summary>
     /// <remarks>
-    /// The decode channel is created from the pinned encoded bytes of the track, so it is independent of the channel that
-    /// plays the track and of the throwaway channel the offset analyzer decodes. Reads seek the channel to the requested
-    /// frame and keep a cursor so sequential reads do not seek again.
+    /// The decode channel has its own pin over the encoded bytes, so the song cache can dispose its sample independently.
+    /// Reads seek the channel to the requested frame and keep a cursor so sequential reads do not seek again.
     /// </remarks>
     internal sealed class BassPcmReader : IPcmFrameReader
     {
         private readonly int _decode;
+        private GCHandle _dataPin;
         private long _cursorFrame = -1;
         private byte[] _scratch = Array.Empty<byte>();
         private bool _disposed;
@@ -31,31 +32,33 @@ namespace MajdataPlay.IO
         /// <inheritdoc/>
         public long FrameCount { get; }
 
-        private BassPcmReader(int decode, int sampleRate, int channels, long frameCount)
+        private BassPcmReader(int decode, GCHandle dataPin, int sampleRate, int channels, long frameCount)
         {
             _decode = decode;
+            _dataPin = dataPin;
             SampleRate = sampleRate;
             Channels = channels;
             FrameBytes = channels * sizeof(short);
             FrameCount = frameCount;
         }
 
-        /// <summary>Creates a reader over a pinned encoded track.</summary>
-        /// <param name="address">The address of the pinned encoded bytes.</param>
-        /// <param name="length">The length of the encoded bytes.</param>
+        /// <summary>Creates a reader with its own pin over an encoded track.</summary>
+        /// <param name="encodedData">The encoded bytes to pin for the lifetime of the reader.</param>
         /// <param name="frameCountHint">The known frame count, used when BASS cannot report the decoded length.</param>
         /// <returns>The reader, or null when the track cannot be decoded to 16-bit PCM.</returns>
-        internal static BassPcmReader? TryCreate(IntPtr address, long length, long frameCountHint = 0)
+        internal static BassPcmReader? TryCreate(byte[] encodedData, long frameCountHint = 0)
         {
-            if (address == IntPtr.Zero || length <= 0)
+            if (encodedData.Length == 0)
             {
                 return null;
             }
 
+            var dataPin = default(GCHandle);
             var decode = 0;
             try
             {
-                decode = BassHelper.CreateStream(address, 0, length, BassFlags.Decode | BassFlags.Prescan);
+                dataPin = GCHandle.Alloc(encodedData, GCHandleType.Pinned);
+                decode = BassHelper.CreateStream(dataPin.AddrOfPinnedObject(), 0, encodedData.LongLength, BassFlags.Decode | BassFlags.Prescan);
                 if (decode == 0)
                 {
                     MajDebug.LogWarning(nameof(BassPcmReader), "[PreRoll] Cannot decode the music for the pre-roll track");
@@ -67,7 +70,6 @@ namespace MajdataPlay.IO
                 {
                     // The virtual WAV declares 16-bit PCM; a float source would need a conversion layer.
                     MajDebug.LogWarning(nameof(BassPcmReader), "[PreRoll] The music decodes to float samples");
-                    Bass.StreamFree(decode);
                     return null;
                 }
 
@@ -86,7 +88,6 @@ namespace MajdataPlay.IO
                 if (lengthBytes <= 0)
                 {
                     MajDebug.LogWarning(nameof(BassPcmReader), $"[PreRoll] Cannot measure the decoded music: {Bass.LastError}");
-                    Bass.StreamFree(decode);
                     return null;
                 }
 
@@ -94,20 +95,29 @@ namespace MajdataPlay.IO
                 if (frameCount <= 0)
                 {
                     MajDebug.LogWarning(nameof(BassPcmReader), "[PreRoll] The decoded music has no frames");
-                    Bass.StreamFree(decode);
                     return null;
                 }
 
-                return new BassPcmReader(decode, info.Frequency, info.Channels, frameCount);
+                var reader = new BassPcmReader(decode, dataPin, info.Frequency, info.Channels, frameCount);
+                decode = 0;
+                dataPin = default;
+                return reader;
             }
             catch (Exception e)
             {
                 MajDebug.LogException(e);
+                return null;
+            }
+            finally
+            {
                 if (decode != 0)
                 {
                     Bass.StreamFree(decode);
                 }
-                return null;
+                if (dataPin.IsAllocated)
+                {
+                    dataPin.Free();
+                }
             }
         }
 
@@ -163,7 +173,7 @@ namespace MajdataPlay.IO
             return total;
         }
 
-        /// <summary>Releases the decode channel.</summary>
+        /// <summary>Releases the decode channel before unpinning its encoded bytes.</summary>
         public void Dispose()
         {
             if (_disposed)
@@ -171,10 +181,8 @@ namespace MajdataPlay.IO
                 return;
             }
             _disposed = true;
-            if (_decode != 0)
-            {
-                Bass.StreamFree(_decode);
-            }
+            Bass.StreamFree(_decode);
+            _dataPin.Free();
         }
     }
 }

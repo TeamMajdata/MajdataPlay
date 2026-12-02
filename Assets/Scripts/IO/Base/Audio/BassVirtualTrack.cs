@@ -106,6 +106,10 @@ namespace MajdataPlay.IO
                 MajDebug.LogException(e);
                 // The tempo stream frees its source when it is freed on the mixer path.
                 Bass.StreamFree(stream);
+                if (!useMixer)
+                {
+                    Bass.StreamFree(decode);
+                }
                 return null;
             }
         }

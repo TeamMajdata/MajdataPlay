@@ -221,6 +221,7 @@ namespace MajdataPlay.IO
                 return;
             }
             _isDisposed = true;
+            EncodedData = null;
             Bass.ChannelStop(_stream);
             Bass.ChannelSetPosition(_stream, 0);
             if (_stream != -1)
@@ -236,22 +237,8 @@ namespace MajdataPlay.IO
                 _dataHandle.Free();
             }
         }
-        /// <summary>Gets the pinned encoded bytes of the track, when the sample owns them.</summary>
-        /// <param name="address">Receives the address of the pinned bytes.</param>
-        /// <param name="length">Receives the length of the encoded bytes.</param>
-        /// <returns>True when the sample holds its encoded track in memory.</returns>
-        internal bool TryGetEncodedData(out IntPtr address, out long length)
-        {
-            if (!_isDisposed && _dataHandle.IsAllocated && _dataHandle.Target is byte[] data)
-            {
-                address = _dataHandle.AddrOfPinnedObject();
-                length = data.LongLength;
-                return true;
-            }
-            address = IntPtr.Zero;
-            length = 0;
-            return false;
-        }
+        /// <summary>Gets the encoded track bytes when the sample was loaded into memory.</summary>
+        internal byte[]? EncodedData { get; private set; }
 
         /// <inheritdoc />
         public ValueTask<float[]> DecodeMonoAsync(int sampleRate, CancellationToken token = default)
@@ -357,6 +344,7 @@ namespace MajdataPlay.IO
                 var sample = new BassSimpleAudioSample(stream, gain, handle, speedChange)
                 {
                     CanSeek = true,
+                    EncodedData = data,
                 };
                 sample.Volume = 1;
                 sample._decode = decode;

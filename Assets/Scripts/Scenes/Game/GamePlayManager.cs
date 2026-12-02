@@ -1853,10 +1853,15 @@ namespace MajdataPlay.Scenes.Game
             {
                 _noteAudioManager.Clear();
             }
-            if (_audioSample is not null)
+            var audioSample = _audioSample;
+            _audioSample = null;
+            if (audioSample is PreRollAudioSample preRoll)
             {
-                _audioSample.Stop();
-                _audioSample = null;
+                preRoll.Dispose();
+            }
+            else
+            {
+                audioSample?.Stop();
             }
         }
         private void ClearAllResources()

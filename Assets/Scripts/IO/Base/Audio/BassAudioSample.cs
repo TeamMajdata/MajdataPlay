@@ -290,6 +290,7 @@ namespace MajdataPlay.IO
                 return;
             }
             _isDisposed = true;
+            EncodedData = null;
 
             BassMix.ChannelAddFlag(_decode, BassFlags.MixerChanPause);
             if (_resampler != -1)
@@ -308,22 +309,8 @@ namespace MajdataPlay.IO
                 _dataHandle.Free();
             }
         }
-        /// <summary>Gets the pinned encoded bytes of the track, when the sample owns them.</summary>
-        /// <param name="address">Receives the address of the pinned bytes.</param>
-        /// <param name="length">Receives the length of the encoded bytes.</param>
-        /// <returns>True when the sample holds its encoded track in memory.</returns>
-        internal bool TryGetEncodedData(out IntPtr address, out long length)
-        {
-            if (!_isDisposed && _dataHandle.IsAllocated && _dataHandle.Target is byte[] data)
-            {
-                address = _dataHandle.AddrOfPinnedObject();
-                length = data.LongLength;
-                return true;
-            }
-            address = IntPtr.Zero;
-            length = 0;
-            return false;
-        }
+        /// <summary>Gets the encoded track bytes when the sample was loaded into memory.</summary>
+        internal byte[]? EncodedData { get; private set; }
 
         /// <inheritdoc />
         /// <remarks>
@@ -432,6 +419,7 @@ namespace MajdataPlay.IO
                 var sample = new BassAudioSample(decode, globalMixer, gain, handle, speedChange)
                 {
                     CanSeek = true,
+                    EncodedData = data,
                 };
                 sample.Volume = 1;
 
