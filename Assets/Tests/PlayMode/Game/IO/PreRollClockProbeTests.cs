@@ -3,21 +3,19 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Settings;
+using MajdataPlay.Tests.Game.Notes.PlayMode.Support;
 using MajdataPlay.Timer;
 using NUnit.Framework;
-using UnityEngine;
 using UnityEngine.TestTools;
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.IO.PlayMode
 {
-    /// <summary>
-    /// Plays a real pre-roll track on the BASS backend and probes the audio-locked clock the way the game does, including
-    /// the convergence skip, so the settle time, the phase error and the rate can be measured on a real device.
-    /// </summary>
+    /// <summary>Measures the audio-locked clock against a real BASS pre-roll stream.</summary>
     public class PreRollClockProbeTests
     {
         /// <summary>The sample rate of the generated track.</summary>
@@ -31,47 +29,71 @@ namespace MajdataPlay.Tests.Game.IO.PlayMode
 
         /// <summary>Plays a pre-roll track and checks the clock stays under three milliseconds.</summary>
         /// <returns>The test coroutine.</returns>
+        /// <exception cref="IOException">The temporary WAV fixture could not be created.</exception>
         [UnityTest]
         [Category("AudioDevice")]
         public IEnumerator PreRollStream_KeepsTheClockWithinThreeMilliseconds()
         {
-            var path = Path.Combine(Path.GetTempPath(), "majdataplay-probe-" + Guid.NewGuid().ToString("N") + ".wav");
-            WriteToneWav(path, ProbeSeconds, ProbeSampleRate, 2);
-            var temporary = new TemporaryDirectory();
+            var managerType = typeof(AudioManager);
+            var savedIsInited = PrivateMember.GetStaticField<bool>(managerType, "_isInited");
+            if (Majdata<AudioManager>.Instance != null || savedIsInited)
+            {
+                Assert.Ignore("An AudioManager already owns the process audio state.");
+            }
+
+            using var temporary = new TemporaryDirectory();
             temporary.Directory.CreateDirectory("SFX");
             temporary.Directory.CreateDirectory("Voice");
+            var tone = temporary.Directory.CreateFile("probe.wav");
+            WriteToneWav(tone, ProbeSeconds, ProbeSampleRate, 2);
+
             var savedAssets = MajEnv.AssetsDirectory;
             var savedSystem = MajEnv.SystemSettings;
             var savedUser = MajEnv.UserSettings;
-            var root = new GameObject("AudioManagerProbe");
-            AudioSampleWrap? wrapped = null;
+            var savedMixer = PrivateMember.GetStaticField<int>(managerType, "BassGlobalMixer");
+            var savedOutputStream = PrivateMember.GetStaticField<int>(managerType, "s_bassDeviceOutputStream");
+            var savedMixingMatrix = AudioManager.MixingMatrix;
+            var singleton = SingletonSlot.Capture<AudioManager>();
             try
             {
                 var system = new SystemSetting();
+#if UNITY_STANDALONE_WIN
                 system.Audio.Backend = SoundBackendOption.Wasapi;
+#else
+                system.Audio.Backend = SoundBackendOption.BassSimple;
+#endif
                 var user = new UserSetting();
-                user.Volume.Global = 0f;
+                user.Volume.Global = 1f;
                 PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.SystemSettings), system);
                 PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.UserSettings), user);
                 PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.AssetsDirectory), temporary.Directory);
-                PrivateMember.SetStaticField(typeof(AudioManager), "_isInited", false);
+                PrivateMember.SetStaticField(managerType, "BassGlobalMixer", 0);
+                PrivateMember.SetStaticField(managerType, "s_bassDeviceOutputStream", 0);
+
+                // TestObjects destroys the manager synchronously while the test backend is still selected.
+                using var objects = new TestObjects();
+                var root = objects.Create("AudioManagerProbe");
                 root.SetActive(false);
                 var manager = root.AddComponent<AudioManager>();
                 root.SetActive(true);
-                manager.Init();
-                if (!Majdata<AudioManager>.IsSingleton)
+                if (!TryStartOutput(manager))
                 {
-                    Assert.Ignore("no audio device: BASS was not initialized");
+                    Assert.Ignore($"No usable BASS output for {system.Audio.Backend}.");
                 }
 
-                var music = manager.LoadMusic(path, normalize: false, speedChange: false);
+                using var music = manager.LoadMusic(tone.Location, normalize: true, speedChange: false);
                 Assert.That(music.IsEmpty, Is.False, "the generated track must load");
-                TestContext.Out.WriteLine($"sample={music.GetType().Name} backend={MajEnv.SystemSettings.Audio.Backend} canSeek={music.CanSeek}");
-                wrapped = AudioManager.TryCreatePreRollMusic(music, PreRollSeconds);
+                TestContext.Out.WriteLine($"sample={music.GetType().Name} backend={system.Audio.Backend} canSeek={music.CanSeek}");
+                using var wrapped = AudioManager.TryCreatePreRollMusic(music, PreRollSeconds);
                 Assert.That(wrapped, Is.Not.Null,
-                    $"a pinned track must be able to become a pre-roll track (sample={music.GetType().Name}, backend={MajEnv.SystemSettings.Audio.Backend})");
+                    $"a pinned track must be able to become a pre-roll track (sample={music.GetType().Name}, backend={system.Audio.Backend})");
 
-                wrapped!.CurrentSec = -PreRollSeconds;
+                music.SetVolume(0.1f);
+                wrapped!.SetVolume(0.1f);
+                Assert.That(music.Volume, Is.GreaterThan(0.1f), "the low-level tone gets normalized");
+                Assert.That(wrapped.Volume, Is.EqualTo(music.Volume).Within(1e-5f));
+                wrapped.SetVolume(0f);
+                wrapped.CurrentSec = -PreRollSeconds;
                 wrapped.Play();
 
                 var clock = new AudioLockedGameClock();
@@ -129,31 +151,55 @@ namespace MajdataPlay.Tests.Game.IO.PlayMode
             }
             finally
             {
-                wrapped?.Dispose();
-                root.SetActive(false);
-                UnityEngine.Object.Destroy(root);
-                PrivateMember.SetStaticField(typeof(AudioManager), "_isInited", false);
+                singleton.Restore();
+                PrivateMember.SetStaticField(managerType, "_isInited", savedIsInited);
+                PrivateMember.SetStaticField(managerType, "BassGlobalMixer", savedMixer);
+                PrivateMember.SetStaticField(managerType, "s_bassDeviceOutputStream", savedOutputStream);
+                PrivateMember.SetStaticProperty(managerType, nameof(AudioManager.MixingMatrix), savedMixingMatrix);
                 PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.AssetsDirectory), savedAssets);
                 PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.SystemSettings), savedSystem);
                 PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.UserSettings), savedUser);
-                temporary.Dispose();
-                if (File.Exists(path))
+            }
+        }
+
+        /// <summary>Initializes the probe's audio manager and checks whether it opened a usable BASS output.</summary>
+        /// <param name="manager">The audio manager owned by this probe.</param>
+        /// <returns>Whether the selected BASS backend has an output ready for playback.</returns>
+        private static bool TryStartOutput(AudioManager manager)
+        {
+            // Initialization logs an error for unavailable devices. Drain those logs before restoring the test log policy.
+            MajDebug.FlushLog();
+            var savedIgnore = LogAssert.ignoreFailingMessages;
+            LogAssert.ignoreFailingMessages = true;
+            try
+            {
+                manager.Init();
+                return AudioManager.IsBassOutputReady();
+            }
+            finally
+            {
+                try
                 {
-                    File.Delete(path);
+                    MajDebug.FlushLog();
+                }
+                finally
+                {
+                    LogAssert.ignoreFailingMessages = savedIgnore;
                 }
             }
         }
 
-        /// <summary>Writes a stereo 16-bit PCM WAV tone.</summary>
-        /// <param name="path">The file to write.</param>
+        /// <summary>Writes a 16-bit PCM WAV tone.</summary>
+        /// <param name="file">The existing, empty fixture file.</param>
         /// <param name="seconds">The length in seconds.</param>
         /// <param name="sampleRate">The sample rate in hertz.</param>
         /// <param name="channels">The channel count.</param>
-        private static void WriteToneWav(string path, double seconds, int sampleRate, int channels)
+        /// <exception cref="IOException">The WAV fixture could not be written.</exception>
+        private static void WriteToneWav(StorageFile file, double seconds, int sampleRate, int channels)
         {
             var frames = (int)(seconds * sampleRate);
             var dataBytes = frames * channels * sizeof(short);
-            using var stream = File.Create(path);
+            using var stream = file.OpenWrite();
             using var writer = new BinaryWriter(stream);
             writer.Write(new[] { 'R', 'I', 'F', 'F' });
             writer.Write(36 + dataBytes);

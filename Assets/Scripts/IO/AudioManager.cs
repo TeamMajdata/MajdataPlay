@@ -385,28 +385,48 @@ namespace MajdataPlay.IO
         private void OnDestroy()
         {
             GameManager.OnAppPause -= OnAppPause;
-            if (MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.Wasapi
-                || MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.Asio ||
-                MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.BassSimple)
+            var backend = MajEnv.SystemSettings.Audio.Backend;
+            if (backend is SoundBackendOption.Wasapi or SoundBackendOption.Asio or SoundBackendOption.BassSimple)
             {
                 foreach (var sample in SFXSamples)
                 {
-                    if (sample is not null)
-                    {
-                        sample.Dispose();
-                    }
+                    sample?.Dispose();
                 }
 
-                Bass.StreamFree(BassGlobalMixer);
 #if UNITY_STANDALONE_WIN
-                BassAsio.Stop();
-                BassAsio.Free();
-                BassWasapi.Stop();
-                BassWasapi.Free();
+                try
+                {
+                    if (backend == SoundBackendOption.Asio)
+                    {
+                        BassAsio.Stop();
+                        BassAsio.Free();
+                    }
+                    else if (backend == SoundBackendOption.Wasapi)
+                    {
+                        BassWasapi.Stop();
+                        BassWasapi.Free();
+                    }
+                }
+                catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+                {
+                    MajDebug.LogDebug("Audio", e.Message);
+                }
 #endif
-                Bass.Stop();
-                Bass.Free();
+                try
+                {
+                    if (BassGlobalMixer > 0)
+                    {
+                        Bass.StreamFree(BassGlobalMixer);
+                    }
+                    Bass.Stop();
+                    Bass.Free();
+                }
+                catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+                {
+                    MajDebug.LogDebug("Audio", e.Message);
+                }
                 // Bass.Free released the device output stream with the device.
+                BassGlobalMixer = 0;
                 s_bassDeviceOutputStream = 0;
             }
         }
@@ -847,6 +867,37 @@ namespace MajdataPlay.IO
                 throw;
             }
         }
+        /// <summary>Reports whether the selected BASS backend has a usable audio device and output path.</summary>
+        /// <returns>Whether the backend has initialized a real output.</returns>
+        internal static bool IsBassOutputReady()
+        {
+            try
+            {
+                switch (MajEnv.SystemSettings.Audio.Backend)
+                {
+#if UNITY_STANDALONE_WIN
+                    case SoundBackendOption.Wasapi:
+                        return BassWasapi.IsStarted && BassWasapi.GetInfo(out var wasapi) &&
+                               wasapi.Frequency > 0 && wasapi.Channels > 0 &&
+                               BassGlobalMixer > 0 && Bass.ChannelGetInfo(BassGlobalMixer, out _);
+                    case SoundBackendOption.Asio:
+                        return BassAsio.IsStarted && BassAsio.GetInfo(out var asio) && asio.Outputs > 0 &&
+                               BassAsio.Rate > 0 && BassGlobalMixer > 0 && Bass.ChannelGetInfo(BassGlobalMixer, out _);
+#endif
+                    case SoundBackendOption.BassSimple:
+                        var device = Bass.CurrentDevice;
+                        return device > Bass.NoSoundDevice && Bass.GetDeviceInfo(device, out var bassDevice) &&
+                               bassDevice.IsEnabled && bassDevice.IsInitialized && Bass.GetInfo(out _);
+                    default:
+                        return false;
+                }
+            }
+            catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+            {
+                return false;
+            }
+        }
+
         /// <summary>Gets the audio currently buffered by the active output, in seconds.</summary>
         /// <returns>The output latency in seconds, or zero when the backend cannot report it.</returns>
         /// <remarks>
