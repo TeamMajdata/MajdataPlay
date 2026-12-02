@@ -312,6 +312,9 @@ namespace MajdataPlay.IO
         /// <summary>Gets the encoded track bytes when the sample was loaded into memory.</summary>
         internal byte[]? EncodedData { get; private set; }
 
+        /// <summary>Gets the normalization gain already measured for this sample.</summary>
+        internal double NormalizationGain => _gain;
+
         /// <inheritdoc />
         /// <remarks>
         /// This backend's decode channel is a source of the playback mixer, so it is never rewound:
@@ -365,11 +368,12 @@ namespace MajdataPlay.IO
         /// <param name="decode">The decode channel; the sample frees it when it is disposed.</param>
         /// <param name="globalMixer">The mixer the sample is played through.</param>
         /// <param name="speedChange">Whether the channel was created by the tempo add-on.</param>
+        /// <param name="gain">The normalization gain to apply when setting the volume.</param>
         /// <returns>The sample.</returns>
         /// <exception cref="ArgumentException"><paramref name="decode"/> or <paramref name="globalMixer"/> is zero.</exception>
-        internal static BassAudioSample CreateFromStream(int decode, int globalMixer, bool speedChange)
+        internal static BassAudioSample CreateFromStream(int decode, int globalMixer, bool speedChange, double gain)
         {
-            var sample = new BassAudioSample(decode, globalMixer, 1, default, speedChange)
+            var sample = new BassAudioSample(decode, globalMixer, gain, default, speedChange)
             {
                 CanSeek = true,
             };

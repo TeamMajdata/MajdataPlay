@@ -15,10 +15,11 @@ namespace MajdataPlay.IO
         /// <param name="globalMixer">The global mixer; ignored when <paramref name="useMixer"/> is false.</param>
         /// <param name="tempo">Whether the sample needs the tempo stream the music sample uses.</param>
         /// <param name="preRollFrames">The number of silent frames to prepend to the source.</param>
+        /// <param name="gain">The normalization gain to apply to the playback stream.</param>
         /// <returns>The sample, or null when BASS cannot create the track.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
         internal static AudioSampleWrap? TryCreate(IWavPcmSource source, bool useMixer, int globalMixer, bool tempo,
-            long preRollFrames = 0)
+            long preRollFrames = 0, double gain = 1)
         {
             if (source is null)
             {
@@ -60,7 +61,7 @@ namespace MajdataPlay.IO
                     try
                     {
                         Bass.ChannelSetAttribute(playback, ChannelAttribute.Buffer, 0);
-                        return BassSimpleAudioSample.CreateFromStream(decode, playback, speedChange: false);
+                        return BassSimpleAudioSample.CreateFromStream(decode, playback, speedChange: false, gain: gain);
                     }
                     catch (Exception e)
                     {
@@ -74,7 +75,7 @@ namespace MajdataPlay.IO
                 try
                 {
                     Bass.ChannelSetAttribute(decode, ChannelAttribute.Buffer, 0);
-                    return BassAudioSample.CreateFromStream(decode, globalMixer, speedChange: false);
+                    return BassAudioSample.CreateFromStream(decode, globalMixer, speedChange: false, gain: gain);
                 }
                 catch (Exception e)
                 {
@@ -98,8 +99,8 @@ namespace MajdataPlay.IO
             {
                 Bass.ChannelSetAttribute(stream, ChannelAttribute.Buffer, 0);
                 return useMixer
-                    ? BassAudioSample.CreateFromStream(stream, globalMixer, speedChange: true)
-                    : BassSimpleAudioSample.CreateFromStream(decode, stream, speedChange: true);
+                    ? BassAudioSample.CreateFromStream(stream, globalMixer, speedChange: true, gain: gain)
+                    : BassSimpleAudioSample.CreateFromStream(decode, stream, speedChange: true, gain: gain);
             }
             catch (Exception e)
             {

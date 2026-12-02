@@ -944,7 +944,7 @@ namespace MajdataPlay.Scenes.Game
 
             // Bake the lead-in into the music stream so it starts before chart zero and the clock can lock to it from the
             // first frame. Practice mode seeks into the track and keeps the frame-driven start.
-            var preRollSample = !IsPracticeMode && MathF.Abs(PlaybackSpeed - 1f) < 1e-3f
+            var preRollSample = !IsPracticeMode && PlaybackSpeed == 1f
                 ? AudioManager.TryCreatePreRollMusic(_audioSample!, extraTime + PRE_ROLL_MARGIN_SEC)
                 : null;
             _hasPreRollMusic = preRollSample is not null;
