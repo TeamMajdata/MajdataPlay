@@ -15,13 +15,19 @@ namespace MajdataPlay.IO
     /// and waits with the wakeable <c>waitUsbIo</c> for replies and write results, so a board that acknowledges every
     /// command completes a whole frame between two Unity frames without ever blocking the Unity main thread. Stopping
     /// never waits for the thread: it cancels the command channel at once, so no later call reaches Java, and the
-    /// thread leaves its loop after the Java call in progress and detaches from the JVM. A thread whose binding or
-    /// channel ended leaves at once as well, never idling while attached. Tests run it without a thread through
-    /// <see cref="Pump"/>.
+    /// thread leaves its loop after the Java call in progress and detaches from the JVM. That call is usually the
+    /// <c>waitUsbIo</c> wait of at most <see cref="MaxWaitMs"/>; a synchronous reopen of the channel in progress can
+    /// take longer, up to the USB control-transfer timeout of each CDC setup transfer, one second per transfer. A
+    /// thread whose binding or channel ended, also because Java retired its address after several handle changes, leaves
+    /// at once as well, never idling while attached; its owner then starts a worker for the newest handle. Tests run it
+    /// without a thread through <see cref="Pump"/>.
     /// </summary>
     internal sealed class AndroidUsbAcknowledgedWorker : IDisposable
     {
-        /// <summary>The longest wait of one pump, in milliseconds, which bounds the reaction to a stop request.</summary>
+        /// <summary>
+        /// The longest <c>waitUsbIo</c> wait of one pump, in milliseconds, which bounds the reaction to a stop request
+        /// while the worker waits; a synchronous reopen in progress is bounded by Java's USB transfer timeouts instead.
+        /// </summary>
         internal const int MaxWaitMs = 50;
 
         /// <summary>The Java transport.</summary>
@@ -108,6 +114,11 @@ namespace MajdataPlay.IO
         internal bool IsEnded => _ended;
         /// <summary>Gets whether the worker thread left its loop and detached from the JVM; true at once without a thread.</summary>
         internal bool IsExited => _thread is null || _exited;
+        /// <summary>
+        /// Gets the newest handle the worker knows for its channel, which addresses its Java calls; read it from another
+        /// thread only after <see cref="IsEnded"/> returned true.
+        /// </summary>
+        internal long Address => _channel.Address;
 
         /// <summary>
         /// Runs one iteration: starts the session once, advances it, then waits at most <paramref name="maxWaitMs"/> for
@@ -154,8 +165,10 @@ namespace MajdataPlay.IO
         /// <summary>
         /// Stops the worker without waiting for its thread, so the Unity main thread never blocks: the command channel is
         /// cancelled at once, so no later submission, reopening or failure reaches Java, and the thread leaves after the
-        /// Java call in progress, at most <see cref="MaxWaitMs"/> later, and detaches from the JVM. The session is
-        /// abandoned; Java runs the prearmed terminal steps itself.
+        /// Java call in progress and detaches from the JVM. While the thread waits for records that is at most
+        /// <see cref="MaxWaitMs"/> later; while Java reopens the channel synchronously it can take up to the USB
+        /// control-transfer timeout of one second per CDC setup transfer. The session is abandoned; Java runs the
+        /// prearmed terminal steps itself.
         /// </summary>
         public void Dispose()
         {
@@ -423,6 +436,14 @@ namespace MajdataPlay.IO
                 }
             }
 
+            /// <inheritdoc />
+            public void Settle(long handle)
+            {
+                if (!_cancelled)
+                {
+                    _transport.SubmitUsb(_binding, handle, ++_operation, (int)AndroidUsbSubmitKind.Settled, s_empty);
+                }
+            }
 
             /// <summary>Returns the newest handle a batch announces.</summary>
             /// <param name="records">The batch.</param>

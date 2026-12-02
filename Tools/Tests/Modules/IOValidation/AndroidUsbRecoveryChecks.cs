@@ -12,22 +12,225 @@ internal static partial class Program
     /// <summary>
     /// Checks the session handoff and recovery paths of the Android USB controller: a binding Java kept for an earlier
     /// managed consumer is opened again instead of stranding the new device, the first binding of an onii-mai controller
-    /// awaits neutral through a bare reset while Dao keeps its behavior, lost records seed the held state without a
-    /// click, a key overflow releases a key whose release was lost, a failed first open of the LED port is retried and
-    /// only the ring session reports the lights connected, the ring and ceiling expire by the game's renewal time, the
-    /// output worker stops without blocking, the dashboard deadlines are exact, and center clicks saturate at 255.
+    /// awaits neutral through a bare reset while Dao keeps its behavior, a held touch that only expired never arms
+    /// input, lost records seed the held state without a click, a key overflow, also the golden batch Java writes for
+    /// it, releases a lost key and seeds a new one without a click, a failed first open of the LED port is retried and
+    /// only the ring session reports the lights connected, also when the LED board is absent, the ring and ceiling
+    /// expire by the game's renewal time and slow ACKs never commit an expired frame, an output worker whose address was
+    /// retired by two handle changes is replaced, the output worker stops without blocking, the dashboard deadlines are
+    /// exact and follow every capture, and center clicks saturate at 255.
     /// </summary>
     static void VerifyAndroidUsbRecovery()
     {
         AndroidUsbStrandedBindingReopens();
         AndroidUsbOniimaiFirstBindAwaitsNeutral();
+        AndroidUsbSilentHeldTouchNeverArms();
         AndroidUsbGapSeedsWithoutClick();
         AndroidUsbKeyStateReleasesLostKey();
+        AndroidUsbKeyOverflowGoldenBatch();
         AndroidUsbFailedLedOpenRetries();
+        AndroidUsbOniimaiWithoutLedBoard();
         AndroidUsbLightingExpiresByRenewal();
+        AndroidUsbRingSlowAcksNeverCommitExpiredFrame();
+        AndroidUsbWorkerRecoversAfterTwoHandleChanges();
         AndroidUsbWorkerStopsWithoutBlocking();
         AndroidUsbDiagnosticsDeadlines();
         AndroidUsbCenterClicksSaturate();
+    }
+
+    /// <summary>
+    /// Codex case: a held touch that goes silent is released by its expiry, but an expiry is no neutral report, so an
+    /// IO4 press never clicks before touch reported neutral.
+    /// </summary>
+    static void AndroidUsbSilentHeldTouchNeverArms()
+    {
+        var c1 = 1L << AndroidControllerFrame.RawC1Index;
+        var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+        rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
+            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(c1))
+            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 10, OniimaiFixtures.Io4Report(0, false)),
+            DriverRig.Binding, 10);
+        rig.Apply(DriverRig.Open(), DriverRig.Binding, 511);
+        Check(rig.Driver.GetDiagnostics(511).IsGated, "the expiry released touch but input stays gated");
+        rig.Apply(DriverRig.Open(), w => w
+            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 520, OniimaiFixtures.Io4Report(1, false)),
+            DriverRig.Binding, 520);
+        Check(rig.Input.ButtonClicks[0] == 0 && !rig.Input.ButtonStates[0],
+            "an IO4 press never clicks while touch never reported neutral");
+        rig.Apply(DriverRig.Open(), w => w
+            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 6, 530, OniimaiFixtures.TouchFrame(0))
+            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 7, 530, OniimaiFixtures.Io4Report(0, false)),
+            DriverRig.Binding, 530);
+        rig.Apply(DriverRig.Open(), w => w
+            .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 8, 540, OniimaiFixtures.Io4Report(1, false)),
+            DriverRig.Binding, 540);
+        Check(rig.Input.ButtonClicks[0] == 1, "after touch reported neutral the press clicks");
+    }
+
+    /// <summary>
+    /// Codex case: the 88-byte batch Java writes for a 129-event key overflow, the cross-language golden vector, decodes
+    /// to one key state record that seeds slot 5 held without a click in that batch.
+    /// </summary>
+    static void AndroidUsbKeyOverflowGoldenBatch()
+    {
+        var golden = OniimaiFixtures.FromHex(UsbFixtures.GoldenKeyStateBatchHex);
+        var mask = new byte[4];
+        BinaryPrimitives.WriteInt32LittleEndian(mask, 1 << 5);
+        var flags = AndroidUsbBatchFlags.Reset | AndroidUsbBatchFlags.InputOpen | AndroidUsbBatchFlags.RecordsDropped;
+        var written = new AndroidUsbBatchWriter().Add(AndroidUsbRecordKind.KeyState, 255, 0, 129, 228, mask)
+            .ToArray(flags, 0, 7, 3, 9, 6, 1000);
+        Check(golden.Length == 88 && OniimaiFixtures.Same(written, golden), "the C# writer produces the golden key state batch");
+        Check(AndroidUsbBatchCodec.TryReadHeader(golden, out var header) && header.Flags == flags && header.Attachment == 7
+            && header.BindingGeneration == 3 && header.CutoffMs == 1000 && header.RecordCount == 1, "golden key state header");
+        var offset = AndroidUsbBatchCodec.FirstRecordOffset(golden);
+        Check(AndroidUsbBatchCodec.TryReadRecord(golden, ref offset, out var record) && record.Kind == AndroidUsbRecordKind.KeyState
+            && record.Slot == 255 && record.Sequence == 129 && record.CaptureMs == 228 && record.Payload.Length == 4
+            && BinaryPrimitives.ReadInt32LittleEndian(record.Payload) == 1 << 5, "golden key state record");
+
+        var keyboard = ArmedKeyboard();
+        Check(AndroidUsbBatchDispatcher.Apply(keyboard.Driver, 3, keyboard.Input, golden, out _), "the golden batch applies");
+        Check(keyboard.Input.ButtonStates[5] && !keyboard.Input.ButtonStates[2],
+            "the recovery batch holds slot 5 and releases the lost key");
+        Check(keyboard.Input.ButtonClicks[5] == 0, "slot 5 is seeded without a click");
+    }
+
+    /// <summary>Creates an armed keyboard-mode onii-mai rig that holds key slot 2.</summary>
+    /// <returns>The rig.</returns>
+    static DriverRig ArmedKeyboard()
+    {
+        var keyboard = new DriverRig(new OniimaiAndroidUsbDriver(false, true));
+        keyboard.Apply(DriverRig.Open(), w => w
+            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 0, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 1, OniimaiFixtures.TouchFrame(0))
+            .Add(AndroidUsbRecordKind.KeyEvent, 255, 0, 2, 2, new byte[] { 2, 1 }));
+        return keyboard;
+    }
+
+    /// <summary>
+    /// Codex case: an onii-mai controller without the LED CDC interfaces has only the ceiling HID output, which never
+    /// stands in for the ring lighting.
+    /// </summary>
+    static void AndroidUsbOniimaiWithoutLedBoard()
+    {
+        var java = new FakeJavaUsb();
+        using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+        var interfaces = UsbFixtures.OniimaiInterfaces(true).FindAll(i => i.Id != 5 && i.Id != 6);
+        var attachment = java.Attach(new AndroidUsbDeviceDescriptor(1, "/dev/o", 3235, 33, "SEGA", "onii-mai controller",
+            true, false, interfaces));
+        device.OnPreUpdate();
+        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
+        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        device.OnPreUpdate();
+        Check(device.Driver?.ProfileId == OniimaiAndroidUsbProfile.ProfileId, "the LED-less controller binds as onii-mai");
+        var colors = new Color[8];
+        colors[0] = new Color(1, 0, 0);
+        device.LedDevice.WriteLeds(colors, 0);
+        device.OnPreUpdate();
+        device.OnPreUpdate();
+        Check(java.Writes(io4).Count > 0 && device.AcknowledgedWorker is null && !device.IsLedConnected,
+            "with only the ceiling HID open and no ring worker, the lights are not connected");
+    }
+
+    /// <summary>
+    /// Codex case: with valid 300 ms ACKs a red frame needs more than its one-second lifetime for its eight lamps and
+    /// commit; it is never committed after it expired, and the ring ends dark.
+    /// </summary>
+    static void AndroidUsbRingSlowAcksNeverCommitExpiredFrame()
+    {
+        var rig = new LedRig { ReplyDelayMs = 300 };
+        rig.Start();
+        // The game renews red once, before the handshake ends, then stalls: the first render is red.
+        var red = new[] { 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0 };
+        rig.Session.SubmitFrame(red, rig.Now);
+        var renewed = rig.Now;
+        Check(rig.RunUntil(() => rig.Session.IsReady, 3000), "the slow board handshakes");
+        rig.Run(6000);
+        // The latest color written to each lamp since the last commit, which the commit shows.
+        var pending = new int[32];
+        var redLamps = 0;
+        var staleCommit = -1L;
+        for (var i = 0; i < rig.Transport.Packets.Count; i++)
+        {
+            var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
+            if (body[3] == OniimaiProtocol.LedSetColorCommand)
+            {
+                var rgb = (body[5] << 16) | (body[6] << 8) | body[7];
+                pending[body[4]] = rgb;
+                redLamps += rgb != 0 ? 1 : 0;
+            }
+            else if (body[3] == OniimaiProtocol.LedCommitCommand)
+            {
+                if (Array.Exists(pending, rgb => rgb != 0) && rig.Transport.Times[i] >= renewed + OniimaiLedSession.FreshnessMs)
+                {
+                    staleCommit = rig.Transport.Times[i];
+                }
+            }
+        }
+        Check(redLamps > 0, "the red frame's lamp commands were written");
+        Check(staleCommit == -1, $"the expired red frame is never committed: commit at {staleCommit} ms");
+        var dark = true;
+        for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+        {
+            dark &= rig.Rgb(i) == 0;
+        }
+        Check(dark && rig.Last(OniimaiProtocol.LedCommitCommand) is not null, "the ring ends dark and committed");
+        Check(rig.Transport.SettledHandles.Count > 0, "acknowledged batches are declared settled");
+    }
+
+    /// <summary>
+    /// Codex case: two pause and resume handle changes happen before the LED worker runs again, so Java retired its
+    /// address and the worker ends; the device replaces it from the newest handle, which then drives the ring.
+    /// </summary>
+    static void AndroidUsbWorkerRecoversAfterTwoHandleChanges()
+    {
+        var workerMs = 0L;
+        var java = new FakeJavaUsb();
+        using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => workerMs, false);
+        var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
+        device.OnPreUpdate();
+        var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
+        java.Open(OniimaiAndroidUsbBinding.LedSlot);
+        java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+        java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+        device.OnPreUpdate();
+        var first = device.AcknowledgedWorker!;
+        for (var i = 0; i < 100 && !first.IsReady; i++)
+        {
+            workerMs += 5;
+            first.Pump(0);
+        }
+        Check(first.IsReady, "the first LED handle is ready");
+
+        java.SuspendLed();
+        java.ResumeLed();
+        java.SuspendLed();
+        java.ResumeLed();
+        var third = java.LedHandle;
+        device.OnPreUpdate();
+        first.Pump(0);
+        Check(first.IsEnded, "the worker whose address Java retired ends");
+        device.OnPreUpdate();
+        var replacement = device.AcknowledgedWorker;
+        Check(replacement is not null && !ReferenceEquals(replacement, first), "the ended worker is replaced");
+
+        var red = new Color(1, 0, 0);
+        device.LedDevice.WriteLeds(new[] { red, red, red, red, red, red, red, red }, 0);
+        device.OnPreUpdate();
+        for (var i = 0; i < 100; i++)
+        {
+            workerMs += 5;
+            replacement!.Pump(0);
+        }
+        var commands = java.Commands(third);
+        Check(replacement!.IsReady && commands.Contains(OniimaiProtocol.LedSetColorCommand)
+            && commands.Contains(OniimaiProtocol.LedCommitCommand), "the replacement drives the ring on the third handle");
+        device.OnPreUpdate();
+        Check(device.IsLedConnected && java.Settles > 0, "the lights reconnect; acknowledged batches are declared settled");
     }
 
     /// <summary>A binding with no driver of this device is opened again; it never stays stranded.</summary>
@@ -152,14 +355,13 @@ internal static partial class Program
         Check(rig.Input.ButtonStates[0] && rig.Input.ButtonClicks[0] == 0, "an IO4 gap seeds a held button without a click");
     }
 
-    /// <summary>The authoritative key state after a key overflow releases a key whose release was lost.</summary>
+    /// <summary>
+    /// The authoritative key state after a key overflow releases a key whose release was lost and seeds a key pressed
+    /// meanwhile as held without a click, already in the recovery batch.
+    /// </summary>
     static void AndroidUsbKeyStateReleasesLostKey()
     {
-        var keyboard = new DriverRig(new OniimaiAndroidUsbDriver(false, true));
-        keyboard.Apply(DriverRig.Open(), w => w
-            .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 0, 0, Array.Empty<byte>())
-            .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 1, OniimaiFixtures.TouchFrame(0))
-            .Add(AndroidUsbRecordKind.KeyEvent, 255, 0, 2, 2, new byte[] { 2, 1 }));
+        var keyboard = ArmedKeyboard();
         Check(keyboard.Input.ButtonStates[2], "a key is held");
         var mask = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(mask, 1 << 5);
@@ -167,6 +369,7 @@ internal static partial class Program
             .Add(AndroidUsbRecordKind.KeyState, 255, 0, 3, 3, mask));
         Check(!keyboard.Input.ButtonStates[2] && keyboard.Input.ButtonStates[5],
             "the key state after an overflow releases the key whose key-up was dropped");
+        Check(keyboard.Input.ButtonClicks[5] == 0, "the recovered key is held without a click in the recovery batch");
         keyboard.Apply(DriverRig.Open(), DriverRig.Binding, 2000);
         Check(!keyboard.Input.ButtonStates[2] && keyboard.Input.ButtonStates[5], "two seconds later it is still released");
     }
@@ -332,6 +535,27 @@ internal static partial class Program
         Check(java.Diagnostics.Count == count + 1 && java.LastDiagnostics!.TouchUntil == 2300
             && java.LastDiagnostics.ButtonsUntil == 2000,
             "a newer capture moves the touch deadline before the published one lapses; IO4 keeps its own");
+
+        // Codex case: captures at 1500 and 1600 ms with the same held mask move the deadline from 2000 to 2100 ms, and
+        // the dashboard follows at once, so a later Unity stall cannot expire it early.
+        var moving = new FakeJavaUsb();
+        using var follower = new AndroidUsbControllerDevice(moving, () => 0f, () => false, null, null, false);
+        var bound = moving.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
+        follower.OnPreUpdate();
+        var stream = moving.Bind(bound, OniimaiAndroidUsbBinding.TouchSlot);
+        var board = moving.Open(OniimaiAndroidUsbBinding.Io4Slot);
+        moving.Stream(OniimaiAndroidUsbBinding.TouchSlot, stream, OniimaiFixtures.TouchFrame(0));
+        moving.Hid(OniimaiAndroidUsbBinding.Io4Slot, board, OniimaiFixtures.Io4Report(0, false));
+        follower.OnPreUpdate();
+        moving.Cutoff = 1500;
+        moving.Dashboard = 7;
+        moving.Stream(OniimaiAndroidUsbBinding.TouchSlot, stream, OniimaiFixtures.TouchFrame(1L << 3));
+        follower.OnPreUpdate();
+        Check(moving.LastDiagnostics!.TouchUntil == 2000, "the capture at 1500 ms is published through 2000 ms");
+        moving.Cutoff = 1600;
+        moving.Stream(OniimaiAndroidUsbBinding.TouchSlot, stream, OniimaiFixtures.TouchFrame(1L << 3));
+        follower.OnPreUpdate();
+        Check(moving.LastDiagnostics!.TouchUntil == 2100, "the same mask captured at 1600 ms publishes 2100 ms");
     }
 
     /// <summary>The published center click count saturates at 255.</summary>

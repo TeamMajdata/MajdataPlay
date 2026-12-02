@@ -329,7 +329,9 @@ namespace MajdataPlay.IO
         /// <summary>
         /// Creates the plan: the touch CDC at 9600 baud with <c>{HALT}{RSET}{STAT}</c> after the reader starts and
         /// <c>{HALT}</c> before closing; the IO4 HID input with the 64-byte ceiling output and its blackout report; the
-        /// LED CDC at 115200 baud with the acknowledged ring blackout; and the keyboard routing in keyboard mode.
+        /// LED CDC at 115200 baud with the acknowledged ring blackout; and the keyboard routing in keyboard mode. The
+        /// ring lighting is always declared on the LED board slot, so a controller whose LED CDC interfaces are absent
+        /// never reports its lights connected through the ceiling output alone.
         /// </summary>
         /// <returns>The plan.</returns>
         internal override AndroidUsbOpenPlan CreateOpenPlan()
@@ -378,9 +380,12 @@ namespace MajdataPlay.IO
                 led.CloseSteps = blackout;
                 channels.Add(led);
             }
-            return Keyboard is null
+            var plan = Keyboard is null
                 ? new AndroidUsbOpenPlan(ProfileId, Device.Attachment, channels, -1, Array.Empty<AndroidUsbKeyRoute>())
                 : new AndroidUsbOpenPlan(ProfileId, Device.Attachment, channels, Keyboard.Id, s_keyRoutes);
+            // The ring is lit only by the LED board; the ceiling HID output alone never connects the lights.
+            plan.RingLightingSlot = LedSlot;
+            return plan;
         }
 
         /// <summary>Creates the driver of one opened binding generation.</summary>
@@ -753,8 +758,9 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Consumes the authoritative held keys Java sends after key events were lost: they replace the owned key state,
-        /// so a key whose release was lost is released.
+        /// Consumes the authoritative held keys Java sends after key events were lost: they seed the owned key state
+        /// without counting a click, so a key whose release was lost is released, and a key pressed while its events
+        /// were lost becomes held without a click.
         /// </summary>
         /// <param name="input">The game input.</param>
         /// <param name="record">The record: the 32-bit little-endian mask by managed button slot.</param>
@@ -766,7 +772,7 @@ namespace MajdataPlay.IO
                 return;
             }
             _keys = BinaryPrimitives.ReadInt32LittleEndian(payload) & ((1 << AndroidControllerFrame.ButtonStateCount) - 1);
-            _sources.Report(input, KeySource, 0, _keys, record.CaptureMs);
+            _sources.Seed(input, KeySource, 0, _keys, record.CaptureMs);
         }
 
         /// <summary>Applies the open, close and failure records of a channel and filters retired handles.</summary>
@@ -917,6 +923,13 @@ namespace MajdataPlay.IO
         void IOniimaiLedTransport.Close(long handle)
         {
             _channel.Close(handle);
+        }
+
+        /// <summary>Declares every reply the LED session waited for on a handle received.</summary>
+        /// <param name="handle">The handle.</param>
+        void IOniimaiLedTransport.Settled(long handle)
+        {
+            _channel.Settle(handle);
         }
 
         /// <summary>Publishes the readiness snapshots.</summary>

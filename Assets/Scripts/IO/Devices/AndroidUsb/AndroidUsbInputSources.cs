@@ -10,15 +10,20 @@ namespace MajdataPlay.IO
     /// observed in order, so a tap between two game frames is kept and one source can never release another. An
     /// expiring source that does not report for more than <see cref="StaleMs"/> is released at the batch cutoff; when it
     /// was held, its reports count as released until it reports neutral once, so a stuck stream that resumes cannot
-    /// press a menu. After a reset that awaits neutral, input stays released until every required source reported and
-    /// every source is released. A gap in a source's records makes its held state unknown: the first observation after
-    /// it seeds the held state without counting any edge, also when it arrives batches later, and until then the
-    /// source is released at every batch end.
+    /// press a menu. After a reset that awaits neutral, input stays released until the latest decoded report of every
+    /// required source was neutral and every source is released: a held source that merely went silent is released by
+    /// its expiry but never arms input, because only a fresh neutral report does. A gap in a source's records makes its
+    /// held state unknown: the first observation after it seeds the held state without counting any edge, also when it
+    /// arrives batches later, and until then the source is released at every batch end. An authoritative state that
+    /// replaces lost events, such as the held keys after a key overflow, is applied with <see cref="Seed"/>, which
+    /// likewise counts no edge.
     /// </summary>
     internal sealed class AndroidUsbInputSources
     {
         /// <summary>A source that does not report for longer than this is released, in milliseconds.</summary>
         internal const long StaleMs = 500;
+        /// <summary>The physical touch sensors a report may hold, bits 0 to 33.</summary>
+        internal const long TouchMask = (1L << AndroidControllerFrame.RawTouchCount) - 1;
 
         /// <summary>The held touch sensors of each source.</summary>
         private readonly long[] _touch;
@@ -28,13 +33,16 @@ namespace MajdataPlay.IO
         private readonly long[] _reportedAt;
         /// <summary>Whether each source expired while held and waits for a neutral report.</summary>
         private readonly bool[] _gated;
-        /// <summary>Whether each source reported since the latest reset.</summary>
-        private readonly bool[] _reported;
+        /// <summary>
+        /// Whether each source's latest decoded report since the latest reset, gap or release held nothing; an expiry
+        /// never sets it.
+        /// </summary>
+        private readonly bool[] _neutral;
         /// <summary>Whether each source lost records and its next observation seeds its held state without edges.</summary>
         private readonly bool[] _resync;
         /// <summary>Whether each source expires.</summary>
         private readonly bool[] _expires;
-        /// <summary>Whether each source must report before input arms after a reset that awaits neutral.</summary>
+        /// <summary>Whether each source must report neutral before input arms after a reset that awaits neutral.</summary>
         private readonly bool[] _required;
         /// <summary>The touch states passed to <see cref="AndroidControllerInputState.Observe"/>.</summary>
         private readonly bool[] _touchStates = new bool[AndroidControllerFrame.RawTouchCount];
@@ -57,7 +65,7 @@ namespace MajdataPlay.IO
             _buttons = new int[count];
             _reportedAt = new long[count];
             _gated = new bool[count];
-            _reported = new bool[count];
+            _neutral = new bool[count];
             _resync = new bool[count];
             _expires = new bool[count];
             _required = new bool[count];
@@ -71,7 +79,7 @@ namespace MajdataPlay.IO
         /// <summary>Sets the behavior of one source.</summary>
         /// <param name="source">The source index.</param>
         /// <param name="expires">Whether the source is released after <see cref="StaleMs"/> without a report.</param>
-        /// <param name="required">Whether the source must report before input arms after a reset that awaits neutral.</param>
+        /// <param name="required">Whether the source must report neutral before input arms after a reset that awaits neutral.</param>
         internal void Configure(int source, bool expires, bool required)
         {
             _expires[source] = expires;
@@ -87,7 +95,7 @@ namespace MajdataPlay.IO
             Array.Clear(_buttons, 0, _buttons.Length);
             Array.Fill(_reportedAt, -1L);
             Array.Clear(_gated, 0, _gated.Length);
-            Array.Clear(_reported, 0, _reported.Length);
+            Array.Clear(_neutral, 0, _neutral.Length);
             Array.Clear(_resync, 0, _resync.Length);
             _awaitNeutral = awaitNeutral;
             input.Release();
@@ -100,7 +108,7 @@ namespace MajdataPlay.IO
             input.BeginObservations();
         }
 
-        /// <summary>Applies one report of a source.</summary>
+        /// <summary>Applies one report of a source; a rising control counts as a click.</summary>
         /// <param name="input">The game input.</param>
         /// <param name="source">The source index.</param>
         /// <param name="touch">The held physical touch sensors, bits 0 to 33.</param>
@@ -108,11 +116,41 @@ namespace MajdataPlay.IO
         /// <param name="captureMs">The capture time of the report.</param>
         internal void Report(AndroidControllerInputState input, int source, long touch, int buttons, long captureMs)
         {
-            touch &= OniimaiProtocol.TouchSensorMask;
+            Apply(input, source, touch, buttons, captureMs, false);
+        }
+
+        /// <summary>
+        /// Applies the authoritative state of a source that replaces lost reports, such as the held keys after a key
+        /// overflow: it updates the held state without counting any click, so a control pressed while its events were
+        /// lost becomes held without a click, and one released meanwhile is released.
+        /// </summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="source">The source index.</param>
+        /// <param name="touch">The held physical touch sensors, bits 0 to 33.</param>
+        /// <param name="buttons">The held buttons by managed slot, bits 0 to 11.</param>
+        /// <param name="captureMs">The capture time of the state.</param>
+        internal void Seed(AndroidControllerInputState input, int source, long touch, int buttons, long captureMs)
+        {
+            Apply(input, source, touch, buttons, captureMs, true);
+        }
+
+        /// <summary>Applies one decoded state of a source.</summary>
+        /// <param name="input">The game input.</param>
+        /// <param name="source">The source index.</param>
+        /// <param name="touch">The held physical touch sensors, bits 0 to 33.</param>
+        /// <param name="buttons">The held buttons by managed slot, bits 0 to 11.</param>
+        /// <param name="captureMs">The capture time of the state.</param>
+        /// <param name="seed">Whether the state seeds the held state without counting clicks.</param>
+        private void Apply(AndroidControllerInputState input, int source, long touch, int buttons, long captureMs, bool seed)
+        {
+            touch &= TouchMask;
             buttons &= (1 << AndroidControllerFrame.ButtonStateCount) - 1;
+            // Only a decoded report that holds nothing counts as a fresh neutral observation; a gated report that is
+            // masked to released below does not.
+            var neutral = touch == 0 && buttons == 0;
             if (_gated[source])
             {
-                if (touch == 0 && buttons == 0)
+                if (neutral)
                 {
                     _gated[source] = false;
                 }
@@ -125,10 +163,10 @@ namespace MajdataPlay.IO
             _touch[source] = touch;
             _buttons[source] = buttons;
             _reportedAt[source] = captureMs;
-            _reported[source] = true;
+            _neutral[source] = neutral;
             // The first observation after lost records may show a control pressed during the gap or long before it:
             // it seeds the held state, never a click.
-            var seed = _resync[source];
+            seed |= _resync[source];
             _resync[source] = false;
             Changed(input, !seed);
         }
@@ -144,6 +182,8 @@ namespace MajdataPlay.IO
             _reportedAt[source] = -1;
             _gated[source] = false;
             _resync[source] = false;
+            // A new handle of the source must report neutral itself before it can arm input.
+            _neutral[source] = false;
             if (held)
             {
                 Changed(input);
@@ -158,6 +198,7 @@ namespace MajdataPlay.IO
         internal void MarkGap(int source)
         {
             _resync[source] = true;
+            _neutral[source] = false;
         }
 
         /// <summary>Finishes one batch: lost and stale sources are released, then the frame is completed.</summary>
@@ -180,6 +221,8 @@ namespace MajdataPlay.IO
                 }
                 if (IsStale(i, cutoffMs))
                 {
+                    // The expiry releases a held source for safety, but it is no neutral observation: a source whose
+                    // latest report held a control still has to report neutral before input arms.
                     _gated[i] |= held;
                     _touch[i] = 0;
                     _buttons[i] = 0;
@@ -312,7 +355,10 @@ namespace MajdataPlay.IO
 
         }
 
-        /// <summary>Arms input once every required source reported and every source is released.</summary>
+        /// <summary>
+        /// Arms input once the latest decoded report of every required source was neutral and every source is
+        /// released; an expiry that released a held source never counts as neutral.
+        /// </summary>
         private void TryArm()
         {
             if (!_awaitNeutral)
@@ -321,7 +367,7 @@ namespace MajdataPlay.IO
             }
             for (var i = 0; i < _touch.Length; i++)
             {
-                if ((_required[i] && !_reported[i]) || _touch[i] != 0 || _buttons[i] != 0)
+                if ((_required[i] && !_neutral[i]) || _touch[i] != 0 || _buttons[i] != 0)
                 {
                     return;
                 }

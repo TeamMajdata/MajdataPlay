@@ -199,7 +199,8 @@ namespace MajdataPlay.IO
 
         /// <summary>
         /// Creates the plan: one HID channel whose unnumbered input receives a synthetic zero report ID, with
-        /// latest-frame LED output on a 250 ms to 4 s retry and a prearmed descriptor-sized blackout report.
+        /// latest-frame LED output on a 250 ms to 4 s retry and a prearmed descriptor-sized blackout report. That HID
+        /// output is the ring lighting, so its health is the lights' connection.
         /// </summary>
         /// <returns>The plan.</returns>
         internal override AndroidUsbOpenPlan CreateOpenPlan()
@@ -226,7 +227,10 @@ namespace MajdataPlay.IO
                 channel.PauseSteps = blackout;
                 channel.CloseSteps = blackout;
             }
-            return new AndroidUsbOpenPlan(ProfileId, Device.Attachment, new[] { channel }, -1, Array.Empty<AndroidUsbKeyRoute>());
+            return new AndroidUsbOpenPlan(ProfileId, Device.Attachment, new[] { channel }, -1, Array.Empty<AndroidUsbKeyRoute>())
+            {
+                RingLightingSlot = HidSlot,
+            };
         }
 
         /// <summary>Creates the driver of one opened binding generation.</summary>

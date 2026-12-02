@@ -592,6 +592,8 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
     internal List<long> ReopenTimes { get; } = new();
     /// <summary>Gets or sets the clock recorded with each LED reopen request.</summary>
     internal Func<long>? ReopenClock { get; set; }
+    /// <summary>Gets the number of settled submissions Java accepted.</summary>
+    internal int Settles { get; private set; }
     /// <summary>Gets the latest diagnostics publication.</summary>
     internal Published? LastDiagnostics => Diagnostics.Count == 0 ? null : Diagnostics[Diagnostics.Count - 1];
 
@@ -679,6 +681,18 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
         return handle;
     }
 
+    /// <summary>
+    /// Records a lifecycle event of the LED channel like Java: in the channel's <c>waitUsbIo</c> records and in the
+    /// binding's batch, so the device always learns the newest handle.
+    /// </summary>
+    /// <param name="kind">The lifecycle kind.</param>
+    /// <param name="handle">The handle.</param>
+    private void LedEvent(AndroidUsbRecordKind kind, long handle)
+    {
+        _io.Add(kind, OniimaiAndroidUsbBinding.LedSlot, handle, ++_sequence, Cutoff, Array.Empty<byte>());
+        Record(kind, OniimaiAndroidUsbBinding.LedSlot, handle, Array.Empty<byte>());
+    }
+
     /// <summary>Records a new LED incarnation; only it and the one before it stay addressable, like Java's.</summary>
     /// <param name="handle">The incarnation.</param>
     private void NewLedIncarnation(long handle)
@@ -739,7 +753,7 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
     /// <summary>Closes the LED handle for a pause, as Java does after its pause steps.</summary>
     internal void SuspendLed()
     {
-        _io.Add(AndroidUsbRecordKind.Closed, OniimaiAndroidUsbBinding.LedSlot, LedHandle, ++_sequence, Cutoff, Array.Empty<byte>());
+        LedEvent(AndroidUsbRecordKind.Closed, LedHandle);
         LedHandle = 0;
     }
 
@@ -748,7 +762,7 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
     {
         LedHandle = ++_nextHandle;
         NewLedIncarnation(LedHandle);
-        _io.Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.LedSlot, LedHandle, ++_sequence, Cutoff, Array.Empty<byte>());
+        LedEvent(AndroidUsbRecordKind.Opened, LedHandle);
     }
 
     /// <summary>Returns the payloads written to a handle.</summary>
@@ -839,7 +853,7 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
             }
             if (LedHandle != 0)
             {
-                _io.Add(AndroidUsbRecordKind.Closed, OniimaiAndroidUsbBinding.LedSlot, LedHandle, ++_sequence, Cutoff, Array.Empty<byte>());
+                LedEvent(AndroidUsbRecordKind.Closed, LedHandle);
                 LedHandle = 0;
             }
             var opened = ++_nextHandle;
@@ -847,15 +861,20 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
             if (FailReopens > 0)
             {
                 FailReopens--;
-                _io.Add(AndroidUsbRecordKind.Failed, OniimaiAndroidUsbBinding.LedSlot, opened, ++_sequence, Cutoff, Array.Empty<byte>());
+                LedEvent(AndroidUsbRecordKind.Failed, opened);
                 return false;
             }
             LedHandle = opened;
-            _io.Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.LedSlot, LedHandle, ++_sequence, Cutoff, Array.Empty<byte>());
+            LedEvent(AndroidUsbRecordKind.Opened, LedHandle);
             return true;
         }
         if (kind == (int)AndroidUsbSubmitKind.Renew)
         {
+            return true;
+        }
+        if (kind == (int)AndroidUsbSubmitKind.Settled)
+        {
+            Settles++;
             return true;
         }
         if (handle != LedHandle || LedHandle == 0)
@@ -876,7 +895,8 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
     /// <inheritdoc/>
     public sbyte[]? WaitUsbIo(long binding, long handle, int timeoutMs)
     {
-        if (binding != Binding)
+        // Like Java, only the newest LED incarnation and the one before it address the channel.
+        if (binding != Binding || (handle != _ledNewest && handle != _ledPrevious))
         {
             return null;
         }
@@ -891,7 +911,7 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
         FailedChannels.Add(handle);
         if (handle == LedHandle)
         {
-            _io.Add(AndroidUsbRecordKind.Closed, OniimaiAndroidUsbBinding.LedSlot, handle, ++_sequence, Cutoff, Array.Empty<byte>());
+            LedEvent(AndroidUsbRecordKind.Closed, handle);
             LedHandle = 0;
         }
         return binding == Binding;

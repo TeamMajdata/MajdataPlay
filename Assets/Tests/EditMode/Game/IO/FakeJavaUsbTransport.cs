@@ -154,6 +154,8 @@ namespace MajdataPlay.Tests.Game.IO
         internal List<long> ReopenTimes { get; } = new();
         /// <summary>Gets or sets the clock recorded with each LED reopen request.</summary>
         internal Func<long>? ReopenClock { get; set; }
+        /// <summary>Gets the number of settled submissions Java accepted.</summary>
+        internal int Settles { get; private set; }
         /// <summary>Gets the latest diagnostics publication.</summary>
         internal Published? LastDiagnostics => Diagnostics.Count == 0 ? null : Diagnostics[Diagnostics.Count - 1];
 
@@ -241,6 +243,18 @@ namespace MajdataPlay.Tests.Game.IO
             return handle;
         }
 
+        /// <summary>
+        /// Records a lifecycle event of the LED channel like Java: in the channel's <c>waitUsbIo</c> records and in the
+        /// binding's batch, so the device always learns the newest handle.
+        /// </summary>
+        /// <param name="kind">The lifecycle kind.</param>
+        /// <param name="handle">The handle.</param>
+        private void LedEvent(AndroidUsbRecordKind kind, long handle)
+        {
+            _io.Add(kind, OniimaiAndroidUsbBinding.LedSlot, handle, ++_sequence, Cutoff, Array.Empty<byte>());
+            Record(kind, OniimaiAndroidUsbBinding.LedSlot, handle, Array.Empty<byte>());
+        }
+
         /// <summary>Records a new LED incarnation; only it and the one before it stay addressable, like Java's.</summary>
         /// <param name="handle">The incarnation.</param>
         private void NewLedIncarnation(long handle)
@@ -301,7 +315,7 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>Closes the LED handle for a pause, as Java does after its pause steps.</summary>
         internal void SuspendLed()
         {
-            _io.Add(AndroidUsbRecordKind.Closed, OniimaiAndroidUsbBinding.LedSlot, LedHandle, ++_sequence, Cutoff, Array.Empty<byte>());
+            LedEvent(AndroidUsbRecordKind.Closed, LedHandle);
             LedHandle = 0;
         }
 
@@ -310,7 +324,7 @@ namespace MajdataPlay.Tests.Game.IO
         {
             LedHandle = ++_nextHandle;
             NewLedIncarnation(LedHandle);
-            _io.Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.LedSlot, LedHandle, ++_sequence, Cutoff, Array.Empty<byte>());
+            LedEvent(AndroidUsbRecordKind.Opened, LedHandle);
         }
 
         /// <summary>Returns the payloads written to a handle.</summary>
@@ -406,7 +420,7 @@ namespace MajdataPlay.Tests.Game.IO
                 }
                 if (LedHandle != 0)
                 {
-                    _io.Add(AndroidUsbRecordKind.Closed, OniimaiAndroidUsbBinding.LedSlot, LedHandle, ++_sequence, Cutoff, Array.Empty<byte>());
+                    LedEvent(AndroidUsbRecordKind.Closed, LedHandle);
                     LedHandle = 0;
                 }
                 var opened = ++_nextHandle;
@@ -414,15 +428,20 @@ namespace MajdataPlay.Tests.Game.IO
                 if (FailReopens > 0)
                 {
                     FailReopens--;
-                    _io.Add(AndroidUsbRecordKind.Failed, OniimaiAndroidUsbBinding.LedSlot, opened, ++_sequence, Cutoff, Array.Empty<byte>());
+                    LedEvent(AndroidUsbRecordKind.Failed, opened);
                     return false;
                 }
                 LedHandle = opened;
-                _io.Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.LedSlot, LedHandle, ++_sequence, Cutoff, Array.Empty<byte>());
+                LedEvent(AndroidUsbRecordKind.Opened, LedHandle);
                 return true;
             }
             if (kind == (int)AndroidUsbSubmitKind.Renew)
             {
+                return true;
+            }
+            if (kind == (int)AndroidUsbSubmitKind.Settled)
+            {
+                Settles++;
                 return true;
             }
             if (handle != LedHandle || LedHandle == 0)
@@ -443,7 +462,8 @@ namespace MajdataPlay.Tests.Game.IO
         /// <inheritdoc/>
         public sbyte[]? WaitUsbIo(long binding, long handle, int timeoutMs)
         {
-            if (binding != Binding)
+            // Like Java, only the newest LED incarnation and the one before it address the channel.
+            if (binding != Binding || (handle != _ledNewest && handle != _ledPrevious))
             {
                 return null;
             }
@@ -458,7 +478,7 @@ namespace MajdataPlay.Tests.Game.IO
             FailedChannels.Add(handle);
             if (handle == LedHandle)
             {
-                _io.Add(AndroidUsbRecordKind.Closed, OniimaiAndroidUsbBinding.LedSlot, handle, ++_sequence, Cutoff, Array.Empty<byte>());
+                LedEvent(AndroidUsbRecordKind.Closed, handle);
                 LedHandle = 0;
             }
             return binding == Binding;

@@ -12,7 +12,7 @@ namespace MajdataPlay.IO
     /// </summary>
     internal interface IAndroidUsbControllerProfile
     {
-        /// <summary>Gets the stable profile identifier, such as <c>oniimai</c>.</summary>
+        /// <summary>Gets the stable, lower-case profile identifier that the open plan and the logs name.</summary>
         string Id { get; }
 
         /// <summary>Gets the rules that make a device worth inspecting before its descriptors are read with permission.</summary>

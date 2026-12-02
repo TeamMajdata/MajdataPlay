@@ -438,6 +438,9 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(published.Touch, Is.EqualTo((1L << 34) - 1));
             Assert.That(published.Buttons & (1 << AndroidControllerFrame.P1ButtonIndex), Is.Not.Zero);
             Assert.That(published.Status, Is.EqualTo(AndroidUsbControllerDevice.StatusConnected));
+            // Without a new capture the state and its deadlines are unchanged; a new capture would move the deadline,
+            // which is published.
+            java.BeforePoll = null;
             device.OnPreUpdate();
             Assert.That(java.Diagnostics.Count, Is.EqualTo(1), "unchanged state is not published again");
             java.Dashboard = 8;

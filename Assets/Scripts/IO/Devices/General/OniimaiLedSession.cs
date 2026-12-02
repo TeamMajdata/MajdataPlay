@@ -22,6 +22,13 @@ namespace MajdataPlay.IO
         /// <summary>Closes a handle; its later replies and failures are ignored.</summary>
         /// <param name="handle">The incarnation returned by <see cref="Open"/>.</param>
         void Close(long handle);
+
+        /// <summary>
+        /// Declares that every reply the session waited for on a handle arrived, so no reply of a command written so
+        /// far is outstanding when the transport runs its own terminal steps.
+        /// </summary>
+        /// <param name="handle">The incarnation returned by <see cref="Open"/>.</param>
+        void Settled(long handle);
     }
 
     /// <summary>
@@ -30,8 +37,11 @@ namespace MajdataPlay.IO
     /// requires the <see cref="OniimaiProtocol.LedBoardIdentity"/> board information. While ready it renders the
     /// latest desired frame every <see cref="FrameIntervalMs"/>, writing only changed lamps, then the commit, and
     /// records the displayed frame only after every command was acknowledged; a frame not renewed for
-    /// <see cref="FreshnessMs"/> is shown black, and a healthy board is queried every
-    /// <see cref="HealthProbeIntervalMs"/>. Each command waits at most <see cref="AckTimeoutMs"/> for its reply. A
+    /// <see cref="FreshnessMs"/> is shown black, also when it expires while its commands are being acknowledged, such
+    /// as with slow replies: before each lamp command and before the commit the frame's freshness is checked again, and
+    /// an expired frame is never committed but rendered black instead. A healthy board is queried every
+    /// <see cref="HealthProbeIntervalMs"/>. Each command waits at most <see cref="AckTimeoutMs"/> for its reply, and a
+    /// batch whose every command was acknowledged is declared settled to the transport. A
     /// refusal, a timeout or a read failure retires the handle, ignores late replies and reopens after 1, 2, 4 and then
     /// 8 seconds, without affecting input. In the background the lamps are blacked out once and reopening waits
     /// without touching USB. Stopping blacks out a healthy board before its handle closes. Not thread-safe; one owner
@@ -112,6 +122,8 @@ namespace MajdataPlay.IO
         private long _batchAt;
         /// <summary>Whether the batch in flight changed a lamp, so it ends with the commit.</summary>
         private bool _batchChanged;
+        /// <summary>Whether the batch in flight renders the desired frame, which expires, rather than black.</summary>
+        private bool _batchLit;
         /// <summary>Whether the batch in flight drives the cabinet light.</summary>
         private bool _batchCabinet;
         /// <summary>Whether the batch in flight includes the health query.</summary>
@@ -486,7 +498,26 @@ namespace MajdataPlay.IO
                 _hasLast = false;
                 _blank = false;
             }
-            if (_hasFrame && nowMs - _frameAt < FreshnessMs)
+            RenderFrame(IsFresh(nowMs), nowMs);
+        }
+
+        /// <summary>Returns whether the desired frame is still lit.</summary>
+        /// <param name="nowMs">The current monotonic time in milliseconds.</param>
+        /// <returns>True when a frame was submitted less than <see cref="FreshnessMs"/> ago.</returns>
+        private bool IsFresh(long nowMs)
+        {
+            return _hasFrame && nowMs - _frameAt < FreshnessMs;
+        }
+
+        /// <summary>
+        /// Starts the render batch of the desired frame or of black: the changed lamps, the commit, the cabinet light
+        /// and the health query when it is due.
+        /// </summary>
+        /// <param name="lit">Whether the desired frame is rendered; false renders black.</param>
+        /// <param name="nowMs">The current monotonic time in milliseconds.</param>
+        private void RenderFrame(bool lit, long nowMs)
+        {
+            if (lit)
             {
                 _desired.AsSpan().CopyTo(_render);
             }
@@ -496,6 +527,7 @@ namespace MajdataPlay.IO
             }
             OniimaiProtocol.MapRingFrame(_render, _brightness, _rotation, _reverse, _pending);
             BeginBatch(Batch.Render, nowMs);
+            _batchLit = lit;
             Span<byte> payload = stackalloc byte[OniimaiProtocol.LedColorPayloadLength];
             for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
             {
@@ -564,6 +596,7 @@ namespace MajdataPlay.IO
             _inFlight = 0;
             _batchAt = nowMs;
             _batchChanged = false;
+            _batchLit = false;
             _batchCabinet = false;
             _batchProbe = false;
         }
@@ -588,6 +621,15 @@ namespace MajdataPlay.IO
                 Complete(nowMs);
                 return;
             }
+            if (_batch == Batch.Render && _batchLit && _commands[_inFlight] != OniimaiProtocol.LedBoardInfoCommand
+                && !IsFresh(nowMs))
+            {
+                // The frame expired while its commands were acknowledged: it is never committed. Lamps written so far
+                // may hold it uncommitted, so every lamp is rendered black and committed instead.
+                _hasLast = false;
+                RenderFrame(false, nowMs);
+                return;
+            }
             var payload = _payloads.AsSpan(_inFlight * OniimaiProtocol.LedColorPayloadLength, _payloadLengths[_inFlight]);
             var length = OniimaiProtocol.EncodeLedCommand(_node, _commands[_inFlight], payload, _packet);
             // The reply is expected before the write, so an immediate reply is matched.
@@ -610,6 +652,11 @@ namespace MajdataPlay.IO
         /// <param name="nowMs">The current monotonic time in milliseconds.</param>
         private void Complete(long nowMs)
         {
+            if (_batch != Batch.Terminal && _batchLength > 0 && _handle != 0)
+            {
+                // Every reply of the batch arrived, so the transport's own blackout need not fence one.
+                _transport.Settled(_handle);
+            }
             switch (_batch)
             {
                 case Batch.Identity:

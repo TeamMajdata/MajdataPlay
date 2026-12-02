@@ -267,6 +267,15 @@ internal sealed class FakeLedTransport : IOniimaiLedTransport
         _closed.Add(handle);
     }
 
+    /// <inheritdoc />
+    public void Settled(long handle)
+    {
+        SettledHandles.Add(handle);
+    }
+
+    /// <summary>Gets the handles the session declared settled, in order.</summary>
+    internal List<long> SettledHandles { get; } = new();
+
     /// <summary>Returns whether a handle was closed.</summary>
     /// <param name="handle">The handle.</param>
     /// <returns>True when closed.</returns>
@@ -281,6 +290,8 @@ internal sealed class LedRig
 {
     /// <summary>The next producer submission time.</summary>
     private long _nextSubmit;
+    /// <summary>The replies held back by <see cref="ReplyDelayMs"/>, with their delivery time.</summary>
+    private readonly Queue<(long DueAt, long Handle, byte[] Bytes)> _delayed = new();
 
     /// <summary>Creates a rig at time zero.</summary>
     internal LedRig()
@@ -298,6 +309,8 @@ internal sealed class LedRig
     internal int[]? Producer { get; set; }
     /// <summary>Gets or sets the producer period in milliseconds.</summary>
     internal long ProducerPeriod { get; set; } = 100;
+    /// <summary>Gets or sets how long the board takes to reply to each command, in milliseconds.</summary>
+    internal long ReplyDelayMs { get; set; }
 
     /// <summary>Starts the session.</summary>
     internal void Start()
@@ -379,10 +392,21 @@ internal sealed class LedRig
     /// <summary>Delivers every queued reply, including replies to commands written meanwhile.</summary>
     private void Deliver()
     {
-        while (Transport.Replies.Count > 0)
+        while (Transport.Replies.Count > 0 || (_delayed.Count > 0 && _delayed.Peek().DueAt <= Now))
         {
-            var (handle, bytes) = Transport.Replies.Dequeue();
-            Session.Receive(handle, bytes, Now);
+            if (Transport.Replies.Count > 0)
+            {
+                var (handle, bytes) = Transport.Replies.Dequeue();
+                if (ReplyDelayMs > 0)
+                {
+                    _delayed.Enqueue((Now + ReplyDelayMs, handle, bytes));
+                    continue;
+                }
+                Session.Receive(handle, bytes, Now);
+                continue;
+            }
+            var reply = _delayed.Dequeue();
+            Session.Receive(reply.Handle, reply.Bytes, Now);
         }
     }
 }

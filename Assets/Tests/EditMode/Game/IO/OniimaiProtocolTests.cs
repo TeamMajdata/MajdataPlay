@@ -1663,6 +1663,15 @@ namespace MajdataPlay.Tests.Game.IO
             _closed.Add(handle);
         }
 
+        /// <inheritdoc />
+        public void Settled(long handle)
+        {
+            SettledHandles.Add(handle);
+        }
+
+        /// <summary>Gets the handles the session declared settled, in order.</summary>
+        internal List<long> SettledHandles { get; } = new();
+
         /// <summary>Returns whether a handle was closed.</summary>
         /// <param name="handle">The handle.</param>
         /// <returns>True when closed.</returns>
@@ -1677,6 +1686,8 @@ namespace MajdataPlay.Tests.Game.IO
     {
         /// <summary>The next producer submission time.</summary>
         private long _nextSubmit;
+        /// <summary>The replies held back by <see cref="ReplyDelayMs"/>, with their delivery time.</summary>
+        private readonly Queue<(long DueAt, long Handle, byte[] Bytes)> _delayed = new();
 
         /// <summary>Creates a rig at time zero.</summary>
         internal LedRig()
@@ -1694,6 +1705,8 @@ namespace MajdataPlay.Tests.Game.IO
         internal int[]? Producer { get; set; }
         /// <summary>Gets or sets the producer period in milliseconds.</summary>
         internal long ProducerPeriod { get; set; } = 100;
+        /// <summary>Gets or sets how long the board takes to reply to each command, in milliseconds.</summary>
+        internal long ReplyDelayMs { get; set; }
 
         /// <summary>Starts the session.</summary>
         internal void Start()
@@ -1775,10 +1788,21 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>Delivers every queued reply, including replies to commands written meanwhile.</summary>
         private void Deliver()
         {
-            while (Transport.Replies.Count > 0)
+            while (Transport.Replies.Count > 0 || (_delayed.Count > 0 && _delayed.Peek().DueAt <= Now))
             {
-                var (handle, bytes) = Transport.Replies.Dequeue();
-                Session.Receive(handle, bytes, Now);
+                if (Transport.Replies.Count > 0)
+                {
+                    var (handle, bytes) = Transport.Replies.Dequeue();
+                    if (ReplyDelayMs > 0)
+                    {
+                        _delayed.Enqueue((Now + ReplyDelayMs, handle, bytes));
+                        continue;
+                    }
+                    Session.Receive(handle, bytes, Now);
+                    continue;
+                }
+                var reply = _delayed.Dequeue();
+                Session.Receive(reply.Handle, reply.Bytes, Now);
             }
         }
     }
@@ -1882,6 +1906,19 @@ namespace MajdataPlay.Tests.Game.IO
             + "28 00 00 00 00 00 00 00 29 "
             + "02 01 00 00 12 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 E3 03 00 00 00 00 00 00 02 00 00 00 "
             + "01 02";
+
+        /// <summary>
+        /// The golden version-1 key overflow batch: 129 owned key events overflowed Java's 128-event key queue, so the
+        /// queued events were replaced by one key state record. Flags Reset | InputOpen | RecordsDropped, attachment 7,
+        /// binding 3, dashboard 9, status 6, cutoff 1000, then a key state record of slot 255 with sequence 129,
+        /// capture 228 and the four-byte little-endian held mask of managed button slot 5. Java's batch writer must
+        /// produce the same bytes.
+        /// </summary>
+        internal const string GoldenKeyStateBatchHex =
+            "01 0B 34 00 00 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 "
+            + "09 00 00 00 00 00 00 00 06 00 00 00 E8 03 00 00 00 00 00 00 01 00 00 00 "
+            + "09 FF 00 00 00 00 00 00 00 00 00 00 81 00 00 00 00 00 00 00 E4 00 00 00 00 00 00 00 04 00 00 00 "
+            + "20 00 00 00";
 
         /// <summary>Creates an IN endpoint at address 0x81.</summary>
         /// <param name="type">The transfer type.</param>

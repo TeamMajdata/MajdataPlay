@@ -87,12 +87,18 @@ corresponding NUnit EditMode tests with `FakeJavaUsbTransport.cs`.
 The recovery checks (`AndroidUsbRecoveryChecks.cs`) cover the session handoff and failure
 paths: a binding Java kept for an earlier managed consumer opened again instead of leaving
 the new device without a driver, the first onii-mai binding awaiting neutral through a bare
-`RESET` while Dao keeps its behavior, lost records seeding the held state without a click
-(also across an empty batch), the authoritative key state after a key overflow, a failed
-first open of the LED port retried on its backoff with `IsLedConnected` false while only
-the ceiling HID is open, ring and ceiling lighting expiring by the game's renewal time, an
-output worker that stops in under 10 ms while it blocks in Java and then detaches, exact
-dashboard capture deadlines, and center clicks saturating at 255.
+`RESET` while Dao keeps its behavior, a held touch that only expired never arming input
+before it reports neutral, lost records seeding the held state without a click (also across
+an empty batch), the authoritative key state after a key overflow, including the golden
+88-byte batch Java writes for 129 key events, seeding a key held without a click in the
+recovery batch itself, a failed first open of the LED port retried on its backoff with
+`IsLedConnected` false while only the ceiling HID is open, also for a controller without
+the LED CDC interfaces, ring and ceiling lighting expiring by the game's renewal time, a red
+ring frame never committed after it expired while 300 ms ACKs delay its commands, an output
+worker whose address two pause and resume handle changes retired replaced from the newest
+handle, an output worker that stops in under 10 ms while it blocks in Java and then
+detaches, exact dashboard capture deadlines that follow every capture, and center clicks
+saturating at 255.
 `Assets/Tests/EditMode/Game/IO/AndroidUsbRecoveryTests.cs` holds the NUnit EditMode tests.
 
 

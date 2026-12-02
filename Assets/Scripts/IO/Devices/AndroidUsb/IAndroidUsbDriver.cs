@@ -161,6 +161,13 @@ namespace MajdataPlay.IO
         void Close(long handle);
 
         /// <summary>
+        /// Declares that every reply the session waited for on a handle arrived, so Java's terminal steps need not
+        /// fence the reply of its latest command before they claim the replies.
+        /// </summary>
+        /// <param name="handle">The claimed handle.</param>
+        void Settle(long handle);
+
+        /// <summary>
         /// Converts a time in Java's monotonic milliseconds, such as the batch cutoff at which the game renewed its
         /// lighting, to the worker's clock, using the cutoff of the latest <c>waitUsbIo</c> batch.
         /// </summary>

@@ -13,11 +13,13 @@ namespace MajdataPlay.Tests.Game.IO
     /// <summary>
     /// Verifies the session handoff and recovery paths of the Android USB controller on the simulated Java transport:
     /// a binding Java kept for an earlier managed consumer is opened again instead of stranding the new device, the
-    /// first onii-mai binding awaits neutral through a bare reset while Dao keeps its behavior, lost records seed the
-    /// held state without a click, a key overflow releases a key whose release was lost, a failed first open of the LED
-    /// port is retried and only the ring session reports the lights connected, the ring and ceiling expire by the
-    /// game's renewal time, the output worker stops without blocking, the dashboard deadlines are exact, and center
-    /// clicks saturate at 255.
+    /// first onii-mai binding awaits neutral through a bare reset while Dao keeps its behavior, a held touch that only
+    /// expired never arms input, lost records seed the held state without a click, a key overflow, also the golden
+    /// batch Java writes for it, releases a lost key and seeds a new one without a click, a failed first open of the LED
+    /// port is retried and only the ring session reports the lights connected, also when the LED board is absent, the
+    /// ring and ceiling expire by the game's renewal time and slow ACKs never commit an expired frame, an output worker
+    /// whose address was retired by two handle changes is replaced, the output worker stops without blocking, the
+    /// dashboard deadlines are exact and follow every capture, and center clicks saturate at 255.
     /// </summary>
     public class AndroidUsbRecoveryTests
     {
@@ -118,23 +120,218 @@ namespace MajdataPlay.Tests.Game.IO
                 "the seed survives an empty batch");
         }
 
-        /// <summary>The key state after a key overflow releases a key whose key-up was dropped.</summary>
+        /// <summary>
+        /// The key state after a key overflow releases a key whose key-up was dropped and seeds a key pressed meanwhile
+        /// as held without a click, already in the recovery batch.
+        /// </summary>
         [Test]
         public void KeyState_ReleasesLostKeyUp()
         {
-            var keyboard = new DriverRig(new OniimaiAndroidUsbDriver(false, true));
-            keyboard.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 0, 0, Array.Empty<byte>())
-                .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 1, OniimaiFixtures.TouchFrame(0))
-                .Add(AndroidUsbRecordKind.KeyEvent, 255, 0, 2, 2, new byte[] { 2, 1 }));
+            var keyboard = ArmedKeyboard();
             Assert.That(keyboard.Input.ButtonStates[2], Is.True, "a key is held");
             var mask = new byte[4];
             BinaryPrimitives.WriteInt32LittleEndian(mask, 1 << 5);
             keyboard.Apply(DriverRig.Open(AndroidUsbBatchFlags.RecordsDropped), w => w
                 .Add(AndroidUsbRecordKind.KeyState, 255, 0, 3, 3, mask));
+            Assert.That(!keyboard.Input.ButtonStates[2] && keyboard.Input.ButtonStates[5], Is.True,
+                "the recovery batch releases the lost key and holds the new one");
+            Assert.That(keyboard.Input.ButtonClicks[5], Is.EqualTo(0), "the recovered key never clicks");
             keyboard.Apply(DriverRig.Open(), DriverRig.Binding, 2000);
             Assert.That(!keyboard.Input.ButtonStates[2] && keyboard.Input.ButtonStates[5], Is.True,
-                "the authoritative key state releases the key and holds the new one");
+                "the authoritative key state lasts");
+        }
+
+        /// <summary>
+        /// Codex case: the 88-byte batch Java writes for a 129-event key overflow, the cross-language golden vector,
+        /// decodes to one key state record that seeds slot 5 held without a click in that batch.
+        /// </summary>
+        [Test]
+        public void KeyOverflow_GoldenBatchSeedsWithoutClick()
+        {
+            var golden = OniimaiFixtures.FromHex(UsbFixtures.GoldenKeyStateBatchHex);
+            var mask = new byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(mask, 1 << 5);
+            var flags = AndroidUsbBatchFlags.Reset | AndroidUsbBatchFlags.InputOpen | AndroidUsbBatchFlags.RecordsDropped;
+            var written = new AndroidUsbBatchWriter().Add(AndroidUsbRecordKind.KeyState, 255, 0, 129, 228, mask)
+                .ToArray(flags, 0, 7, 3, 9, 6, 1000);
+            Assert.That(golden, Has.Length.EqualTo(88));
+            Assert.That(OniimaiFixtures.Same(written, golden), Is.True, "the C# writer produces the golden bytes");
+            Assert.That(AndroidUsbBatchCodec.TryReadHeader(golden, out var header), Is.True);
+            Assert.That(header.Flags == flags && header.Attachment == 7 && header.BindingGeneration == 3
+                && header.CutoffMs == 1000 && header.RecordCount == 1, Is.True, "golden header fields");
+            var offset = AndroidUsbBatchCodec.FirstRecordOffset(golden);
+            Assert.That(AndroidUsbBatchCodec.TryReadRecord(golden, ref offset, out var record)
+                && record.Kind == AndroidUsbRecordKind.KeyState && record.Slot == 255 && record.Sequence == 129
+                && record.CaptureMs == 228 && record.Payload.Length == 4
+                && BinaryPrimitives.ReadInt32LittleEndian(record.Payload) == 1 << 5, Is.True, "golden key state record");
+
+            var keyboard = ArmedKeyboard();
+            Assert.That(AndroidUsbBatchDispatcher.Apply(keyboard.Driver, 3, keyboard.Input, golden, out _), Is.True);
+            Assert.That(keyboard.Input.ButtonStates[5] && !keyboard.Input.ButtonStates[2], Is.True,
+                "the recovery batch holds slot 5 and releases the lost key");
+            Assert.That(keyboard.Input.ButtonClicks[5], Is.EqualTo(0), "slot 5 is seeded without a click");
+        }
+
+        /// <summary>
+        /// Codex case: a held touch that goes silent is released by its expiry, but an expiry is no neutral report, so
+        /// an IO4 press never clicks before touch reported neutral.
+        /// </summary>
+        [Test]
+        public void OniimaiNeutralGate_SilentHeldTouchNeverArms()
+        {
+            var c1 = 1L << AndroidControllerFrame.RawC1Index;
+            var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
+            rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(c1))
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 10, OniimaiFixtures.Io4Report(0, false)),
+                DriverRig.Binding, 10);
+            rig.Apply(DriverRig.Open(), DriverRig.Binding, 511);
+            Assert.That(rig.Driver.GetDiagnostics(511).IsGated, Is.True, "the expiry released touch but input stays gated");
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 520, OniimaiFixtures.Io4Report(1, false)),
+                DriverRig.Binding, 520);
+            Assert.That(rig.Input.ButtonClicks[0], Is.EqualTo(0), "no click while touch never reported neutral");
+            Assert.That(rig.Input.ButtonStates[0], Is.False);
+
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 6, 530, OniimaiFixtures.TouchFrame(0))
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 7, 530, OniimaiFixtures.Io4Report(0, false)),
+                DriverRig.Binding, 530);
+            rig.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 8, 540, OniimaiFixtures.Io4Report(1, false)),
+                DriverRig.Binding, 540);
+            Assert.That(rig.Input.ButtonClicks[0], Is.EqualTo(1), "after touch reported neutral the press clicks");
+        }
+
+        /// <summary>
+        /// Codex case: an onii-mai controller without the LED CDC interfaces has only the ceiling HID output, which
+        /// never stands in for the ring lighting.
+        /// </summary>
+        [Test]
+        public void OniimaiWithoutLedBoard_LightsNotConnected()
+        {
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+            var interfaces = UsbFixtures.OniimaiInterfaces(true).FindAll(i => i.Id != 5 && i.Id != 6);
+            var attachment = java.Attach(new AndroidUsbDeviceDescriptor(1, "/dev/o", 3235, 33, "SEGA", "onii-mai controller",
+                true, false, interfaces));
+            device.OnPreUpdate();
+            var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
+            java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+            java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+            device.OnPreUpdate();
+            Assert.That(device.Driver?.ProfileId, Is.EqualTo(OniimaiAndroidUsbProfile.ProfileId));
+            var colors = new Color[8];
+            colors[0] = new Color(1, 0, 0);
+            device.LedDevice.WriteLeds(colors, 0);
+            device.OnPreUpdate();
+            device.OnPreUpdate();
+            Assert.That(java.Writes(io4).Count, Is.GreaterThan(0), "the ceiling HID output is open and written");
+            Assert.That(device.AcknowledgedWorker, Is.Null, "no ring worker exists");
+            Assert.That(device.IsLedConnected, Is.False, "the ceiling alone never connects the ring lights");
+        }
+
+        /// <summary>
+        /// Codex case: two pause and resume handle changes happen before the LED worker runs again, so Java retired its
+        /// address and the worker ends; the device replaces it from the newest handle, which then drives the ring.
+        /// </summary>
+        [Test]
+        public void Worker_RecoversAfterTwoHandleChanges()
+        {
+            var workerMs = 0L;
+            var java = new FakeJavaUsbTransport();
+            using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => workerMs, false);
+            var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
+            device.OnPreUpdate();
+            var touch = java.Bind(attachment, OniimaiAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(OniimaiAndroidUsbBinding.Io4Slot);
+            java.Open(OniimaiAndroidUsbBinding.LedSlot);
+            java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+            java.Hid(OniimaiAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+            device.OnPreUpdate();
+            var first = device.AcknowledgedWorker!;
+            for (var i = 0; i < 100 && !first.IsReady; i++)
+            {
+                workerMs += 5;
+                first.Pump(0);
+            }
+            Assert.That(first.IsReady, Is.True, "the first handle is ready");
+
+            java.SuspendLed();
+            java.ResumeLed();
+            java.SuspendLed();
+            java.ResumeLed();
+            var third = java.LedHandle;
+            device.OnPreUpdate();
+            first.Pump(0);
+            Assert.That(first.IsEnded, Is.True, "the worker's retired address ends it");
+            device.OnPreUpdate();
+            var replacement = device.AcknowledgedWorker;
+            Assert.That(replacement, Is.Not.Null.And.Not.SameAs(first), "the ended worker is replaced");
+
+            var red = new Color(1, 0, 0);
+            device.LedDevice.WriteLeds(new[] { red, red, red, red, red, red, red, red }, 0);
+            device.OnPreUpdate();
+            for (var i = 0; i < 100; i++)
+            {
+                workerMs += 5;
+                replacement!.Pump(0);
+            }
+            Assert.That(replacement!.IsReady, Is.True, "the replacement claims the third handle");
+            Assert.That(java.Commands(third), Has.Member(OniimaiProtocol.LedSetColorCommand)
+                .And.Member(OniimaiProtocol.LedCommitCommand), "the third handle drives the ring");
+            device.OnPreUpdate();
+            Assert.That(device.IsLedConnected, Is.True);
+            Assert.That(java.Settles, Is.GreaterThan(0), "acknowledged batches are declared settled to Java");
+        }
+
+        /// <summary>
+        /// Codex case: with valid 300 ms ACKs a red frame needs more than its one-second lifetime for its eight lamps
+        /// and commit; it is never committed after it expired, and the ring ends dark.
+        /// </summary>
+        [Test]
+        public void RingFrame_SlowAcksNeverCommitExpiredFrame()
+        {
+            var rig = new LedRig { ReplyDelayMs = 300 };
+            rig.Start();
+            // The game renews red once, before the handshake ends, then stalls: the first render is red.
+            var red = new[] { 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0 };
+            rig.Session.SubmitFrame(red, rig.Now);
+            var renewed = rig.Now;
+            Assert.That(rig.RunUntil(() => rig.Session.IsReady, 3000), Is.True, "the slow board handshakes");
+            rig.Run(6000);
+            // The latest color written to each lamp since the last commit, which the commit shows.
+            var pending = new int[32];
+            var redLamps = 0;
+            var staleCommit = -1L;
+            for (var i = 0; i < rig.Transport.Packets.Count; i++)
+            {
+                var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
+                if (body[3] == OniimaiProtocol.LedSetColorCommand)
+                {
+                    var rgb = (body[5] << 16) | (body[6] << 8) | body[7];
+                    pending[body[4]] = rgb;
+                    redLamps += rgb != 0 ? 1 : 0;
+                }
+                else if (body[3] == OniimaiProtocol.LedCommitCommand)
+                {
+                    if (Array.Exists(pending, rgb => rgb != 0) && rig.Transport.Times[i] >= renewed + OniimaiLedSession.FreshnessMs)
+                    {
+                        staleCommit = rig.Transport.Times[i];
+                    }
+                }
+            }
+            Assert.That(redLamps, Is.GreaterThan(0), "the red frame's lamp commands were written");
+            Assert.That(staleCommit, Is.EqualTo(-1), "the expired red frame is never committed");
+            for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+            {
+                Assert.That(rig.Rgb(i), Is.EqualTo(0), $"lamp {i} ends dark");
+            }
+            Assert.That(rig.Last(OniimaiProtocol.LedCommitCommand), Is.Not.Null);
+            Assert.That(rig.Transport.SettledHandles, Is.Not.Empty, "acknowledged batches are declared settled");
         }
 
         /// <summary>A failed first open of the LED port is retried on its backoff; the ceiling alone is not the lights.</summary>
@@ -257,6 +454,26 @@ namespace MajdataPlay.Tests.Game.IO
             java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(1L << 3));
             device.OnPreUpdate();
             Assert.That(java.Diagnostics[java.Diagnostics.Count - 1].TouchUntil, Is.EqualTo(2000));
+
+            // Codex case: a capture at 1600 ms with the same held mask moves the driver's deadline to 2100 ms, and the
+            // dashboard follows at once, so a later Unity stall cannot expire it early.
+            java.Cutoff = 1600;
+            java.Stream(OniimaiAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(1L << 3));
+            device.OnPreUpdate();
+            Assert.That(java.Diagnostics[java.Diagnostics.Count - 1].TouchUntil, Is.EqualTo(2100),
+                "the moved deadline is published");
+        }
+
+        /// <summary>Creates an armed keyboard-mode onii-mai rig that holds key slot 2.</summary>
+        /// <returns>The rig.</returns>
+        private static DriverRig ArmedKeyboard()
+        {
+            var keyboard = new DriverRig(new OniimaiAndroidUsbDriver(false, true));
+            keyboard.Apply(DriverRig.Open(), w => w
+                .Add(AndroidUsbRecordKind.Opened, OniimaiAndroidUsbBinding.TouchSlot, 1, 0, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 1, 1, OniimaiFixtures.TouchFrame(0))
+                .Add(AndroidUsbRecordKind.KeyEvent, 255, 0, 2, 2, new byte[] { 2, 1 }));
+            return keyboard;
         }
 
         /// <summary>256 center taps in one batch publish 255 clicks.</summary>

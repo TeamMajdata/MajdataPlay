@@ -582,6 +582,13 @@ namespace MajdataPlay.IO
         internal int KeyboardInterface { get; }
         /// <summary>Gets the routed keys.</summary>
         internal IReadOnlyList<AndroidUsbKeyRoute> KeyRoutes { get; }
+        /// <summary>
+        /// Gets or sets the slot of the output that shows the ring lighting and so decides whether the lights are
+        /// connected, or -1 when the controller has no ring lighting. A profile declares it even when that output's
+        /// interfaces are absent from the device, so another output, such as a ceiling light, never stands in for it.
+        /// It stays in Unity and is not part of the plan JSON.
+        /// </summary>
+        internal int RingLightingSlot { get; set; } = -1;
 
         /// <summary>Returns the channel of a slot.</summary>
         /// <param name="slot">The managed channel slot.</param>

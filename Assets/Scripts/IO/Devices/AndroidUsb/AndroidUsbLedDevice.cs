@@ -6,8 +6,8 @@ namespace MajdataPlay.IO
 {
     /// <summary>
     /// The lighting view of an <see cref="AndroidUsbControllerDevice"/>. It buffers the eight ring colors and the cabinet
-    /// brightness; the owner delivers the latest frame once per game frame, as Oniimai LED and ceiling output in Java or
-    /// as a Maimoller output report encoded by <see cref="DaoProtocol.EncodeOutput"/>.
+    /// brightness; the owner hands the latest frame to the driver of the active profile, which encodes it for the
+    /// controller's latest-frame or acknowledged lighting outputs.
     /// </summary>
     internal sealed class AndroidUsbLedDevice : ILedDevice
     {
@@ -21,7 +21,10 @@ namespace MajdataPlay.IO
             _owner = owner;
         }
 
-        /// <summary>Gets whether the lighting channel is open and has not failed; independent of the input streams.</summary>
+        /// <summary>
+        /// Gets whether the ring lighting output the plan declares is ready, see
+        /// <see cref="AndroidUsbControllerDevice.IsLedConnected"/>; independent of the input streams.
+        /// </summary>
         public bool IsConnected => _owner.IsLedConnected;
 
         /// <summary>Does nothing: <see cref="GameDeviceManager"/> ticks the owner once for all of its views.</summary>

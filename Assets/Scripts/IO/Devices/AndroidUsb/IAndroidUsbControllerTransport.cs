@@ -13,6 +13,11 @@ namespace MajdataPlay.IO
         /// little-endian renewal time in Java's monotonic milliseconds.
         /// </summary>
         Renew = 3,
+        /// <summary>
+        /// Declares that the managed worker of an acknowledged channel received every reply it waited for on the
+        /// handle, so Java's terminal steps need not fence the reply of its latest command; the payload is empty.
+        /// </summary>
+        Settled = 4,
     }
 
 

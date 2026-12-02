@@ -41,8 +41,8 @@ namespace MajdataPlay.IO
         internal const long DiagnosticsValidityMs = 1000;
         /// <summary>The interval at which unchanged dashboard diagnostics are published again, in milliseconds.</summary>
         internal const long DiagnosticsRefreshMs = 500;
-        /// <summary>How long before a published capture deadline lapses a newer one is published, in milliseconds.</summary>
-        internal const long DiagnosticsDeadlineMarginMs = 250;
+        /// <summary>The number of ring lights the game writes.</summary>
+        internal const int RingLightCount = 8;
         /// <summary>The diagnostics flag of a live touch source.</summary>
         internal const int DiagnosticsTouchFlag = 1;
         /// <summary>The diagnostics flag of a live button source.</summary>
@@ -84,9 +84,11 @@ namespace MajdataPlay.IO
         /// <summary>The backoff of the dashboard diagnostics.</summary>
         private readonly AndroidControllerRetry _diagnosticsRetry = new(FirstRetryDelay, MaxRetryDelay);
         /// <summary>The latest ring colors written by the game.</summary>
-        private readonly Color[] _ledColors = new Color[DaoProtocol.RingLedCount];
+        private readonly Color[] _ledColors = new Color[RingLightCount];
         /// <summary>The handle of each slot of the binding, or zero.</summary>
         private readonly long[] _slotHandles = new long[SlotCount];
+        /// <summary>The newest handle Java reported for each slot of the binding, opened, closed or failed, or zero.</summary>
+        private readonly long[] _slotNewest = new long[SlotCount];
         /// <summary>Whether the latest output write of each latest-frame slot failed.</summary>
         private readonly bool[] _slotOutputFailed = new bool[SlotCount];
         /// <summary>The latest-frame output sink of the main thread.</summary>
@@ -133,9 +135,9 @@ namespace MajdataPlay.IO
         private int _publishedFlags;
         /// <summary>The status of the last published diagnostics.</summary>
         private int _publishedStatus;
-        /// <summary>The touch deadline of the last published diagnostics.</summary>
+        /// <summary>The touch capture deadline of the last published diagnostics, or -1 when the source does not expire.</summary>
         private long _publishedTouchUntil;
-        /// <summary>The button deadline of the last published diagnostics.</summary>
+        /// <summary>The button capture deadline of the last published diagnostics, or -1 when the source does not expire.</summary>
         private long _publishedButtonsUntil;
         /// <summary>The Java time from which unchanged diagnostics are published again.</summary>
         private long _diagnosticsRefreshAt;
@@ -179,8 +181,10 @@ namespace MajdataPlay.IO
         /// <summary>Gets whether the controller reports a live button stream.</summary>
         public bool IsButtonConnected { get; private set; }
         /// <summary>
-        /// Gets whether the controller's lighting is connected: the session of its acknowledged lighting channel is
-        /// ready when the plan has one, otherwise an open latest-frame output has not failed.
+        /// Gets whether the controller's ring lighting is connected: the output the plan declares as its ring lighting
+        /// is ready, which for an acknowledged channel is its session and for a latest-frame output an open handle whose
+        /// last write has not failed. A plan whose declared ring output is absent, or that declares none, is never
+        /// connected, whatever other outputs are open.
         /// </summary>
         public bool IsLedConnected { get; private set; }
         /// <summary>Gets whether any input or lighting channel of the controller is connected.</summary>
@@ -341,6 +345,7 @@ namespace MajdataPlay.IO
                 _input.Release();
             }
             Track(batch, header);
+            RecoverWorker();
             if (driver.TryTakeChannelFailure(out _, out var failedHandle))
             {
                 _transport.FailUsbChannel(_bindingGeneration, failedHandle);
@@ -428,6 +433,7 @@ namespace MajdataPlay.IO
             _driver = null;
             _plan = null;
             Array.Clear(_slotHandles, 0, _slotHandles.Length);
+            Array.Clear(_slotNewest, 0, _slotNewest.Length);
             Array.Clear(_slotOutputFailed, 0, _slotOutputFailed.Length);
             _input.Release();
             _bindingGeneration = header.BindingGeneration;
@@ -469,9 +475,10 @@ namespace MajdataPlay.IO
 
 
         /// <summary>
-        /// Follows the lifecycle and output records of a batch: the handle of each slot, the health of latest-frame
-        /// outputs, and the opening of an acknowledged channel, which starts its output worker. An acknowledged channel
-        /// whose first open failed starts its worker as well, which reopens it on the session's backoff.
+        /// Follows the lifecycle and output records of a batch: the open and newest handle of each slot, the health of
+        /// latest-frame outputs, and the opening of an acknowledged channel, which starts its output worker. An
+        /// acknowledged channel whose first open failed starts its worker as well, which reopens it on the session's
+        /// backoff.
         /// </summary>
         /// <param name="batch">The batch.</param>
         /// <param name="header">The batch header.</param>
@@ -488,11 +495,13 @@ namespace MajdataPlay.IO
                 {
                     case AndroidUsbRecordKind.Opened:
                         _slotHandles[record.Slot] = record.Handle;
+                        _slotNewest[record.Slot] = Math.Max(_slotNewest[record.Slot], record.Handle);
                         _slotOutputFailed[record.Slot] = false;
                         StartWorker(record.Slot, record.Handle, true);
                         break;
                     case AndroidUsbRecordKind.Closed:
                     case AndroidUsbRecordKind.Failed:
+                        _slotNewest[record.Slot] = Math.Max(_slotNewest[record.Slot], record.Handle);
                         if (_slotHandles[record.Slot] == record.Handle)
                         {
                             _slotHandles[record.Slot] = 0;
@@ -521,17 +530,29 @@ namespace MajdataPlay.IO
             }
         }
 
-        /// <summary>Starts the output worker of an acknowledged channel once, when Java opened it or failed to.</summary>
+        /// <summary>
+        /// Starts the output worker of an acknowledged channel when Java opened it or failed to. A running worker
+        /// follows the channel's new handles itself; an ended one is replaced, so a new handle is never stranded behind
+        /// a worker that left.
+        /// </summary>
         /// <param name="slot">The channel slot.</param>
         /// <param name="handle">The handle incarnation Java reported.</param>
-        /// <param name="opened">Whether Java opened the handle; false for a failed open, which the worker retries.</param>
+        /// <param name="opened">Whether Java opened the handle; false for a closed or failed one, which the worker reopens.</param>
         private void StartWorker(int slot, long handle, bool opened)
         {
             var channel = _plan?.FindChannel(slot);
-            if (_worker is not null || channel is null || channel.OutputPolicy != AndroidUsbOutputPolicy.Acknowledged
+            if (channel is null || channel.OutputPolicy != AndroidUsbOutputPolicy.Acknowledged
                 || _driver is not IAndroidUsbAcknowledgedOutputs outputs)
             {
                 return;
+            }
+            if (_worker is not null)
+            {
+                if (!_worker.IsEnded)
+                {
+                    return;
+                }
+                StopWorker();
             }
             try
             {
@@ -548,6 +569,30 @@ namespace MajdataPlay.IO
             }
         }
 
+        /// <summary>
+        /// Replaces an output worker that ended while its binding lives, such as one whose address Java retired after
+        /// several pause and resume handle changes before the worker saw them: the new worker starts from the newest
+        /// handle Java reported for the slot, claiming it when it is open and reopening it otherwise. A worker that
+        /// ended at the newest handle is left alone until Java reports another one.
+        /// </summary>
+        private void RecoverWorker()
+        {
+            var worker = _worker;
+            if (worker is null || !worker.IsEnded)
+            {
+                return;
+            }
+            var slot = worker.Slot;
+            var newest = _slotNewest[slot];
+            if (newest <= worker.Address)
+            {
+                return;
+            }
+            MajDebug.LogWarning(nameof(AndroidUsbControllerDevice),
+                $"Slot {slot} output worker ended at handle {worker.Address}; restarting it for handle {newest}");
+            StartWorker(slot, newest, _slotHandles[slot] == newest);
+        }
+
         /// <summary>Cancels the output worker, if any, without waiting for its thread.</summary>
         private void StopWorker()
         {
@@ -556,34 +601,29 @@ namespace MajdataPlay.IO
             worker?.Dispose();
         }
 
-        /// <summary>Returns whether the lighting of the binding is connected.</summary>
+        /// <summary>Returns whether the ring lighting of the binding is connected.</summary>
         /// <returns>
-        /// The readiness of the acknowledged lighting session when the plan has an acknowledged output channel, also
-        /// while that channel never opened; otherwise the health of an open latest-frame output.
+        /// For the output the plan declares as its ring lighting: the readiness of its acknowledged session, also while
+        /// that channel never opened, or the health of its open latest-frame output; false when the declared output is
+        /// absent from the plan or none is declared.
         /// </returns>
         private bool LightsConnected()
         {
             var plan = _plan;
-            if (plan is null)
+            var ring = plan is null || plan.RingLightingSlot < 0 ? null : plan.FindChannel(plan.RingLightingSlot);
+            if (ring is null)
             {
                 return false;
             }
-            foreach (var channel in plan.Channels)
+            switch (ring.OutputPolicy)
             {
-                if (channel.OutputPolicy == AndroidUsbOutputPolicy.Acknowledged)
-                {
-                    return _worker is not null && _worker.IsReady;
-                }
+                case AndroidUsbOutputPolicy.Acknowledged:
+                    return _worker is not null && _worker.Slot == ring.Slot && _worker.IsReady;
+                case AndroidUsbOutputPolicy.LatestFrame:
+                    return _slotHandles[ring.Slot] != 0 && !_slotOutputFailed[ring.Slot];
+                default:
+                    return false;
             }
-            foreach (var channel in plan.Channels)
-            {
-                if (channel.OutputPolicy == AndroidUsbOutputPolicy.LatestFrame && _slotHandles[channel.Slot] != 0
-                    && !_slotOutputFailed[channel.Slot])
-                {
-                    return true;
-                }
-            }
-            return false;
         }
 
         /// <summary>Returns whether an output channel of the binding failed.</summary>
@@ -644,10 +684,11 @@ namespace MajdataPlay.IO
 
         /// <summary>
         /// Publishes the normalized diagnostics only while Java reports a live external dashboard token: a full
-        /// snapshot for a new token or binding, then every change of the held state, gate, connection, status or lamp
-        /// health, and again before the previous snapshot's validity ends. An expiring source is published with its
-        /// exact deadline, its capture time plus <see cref="AndroidUsbInputSources.StaleMs"/> inclusive, renewed when a
-        /// newer capture moves it and the published one is about to lapse; a source that does not expire is valid for
+        /// snapshot for a new token or binding, then every change of the held state, gate, connection, status, lamp
+        /// health or capture deadline, and again before the previous snapshot's validity ends. An expiring source is
+        /// published with its exact deadline, its capture time plus <see cref="AndroidUsbInputSources.StaleMs"/>
+        /// inclusive, and again whenever a newer capture moves it, so a later Unity stall never expires the dashboard
+        /// before the driver's own deadline; a source that does not expire is valid for
         /// <see cref="DiagnosticsValidityMs"/>.
         /// </summary>
         /// <param name="header">The batch header.</param>
@@ -673,11 +714,11 @@ namespace MajdataPlay.IO
             var binding = _driver is null ? 0 : _bindingGeneration;
             var touchUntil = diagnostics.TouchUntilMs >= 0 ? diagnostics.TouchUntilMs : cutoff + DiagnosticsValidityMs;
             var buttonsUntil = diagnostics.ButtonsUntilMs >= 0 ? diagnostics.ButtonsUntilMs : cutoff + DiagnosticsValidityMs;
+            // A moved capture deadline is a change of its own, also while the held state stays the same.
             var unchanged = token == _publishedToken && binding == _publishedBinding && diagnostics.Touch == _publishedTouch
                 && diagnostics.Buttons == _publishedButtons && flags == _publishedFlags && Status == _publishedStatus
-                && cutoff < _diagnosticsRefreshAt
-                && !DeadlineDue(diagnostics.TouchUntilMs, _publishedTouchUntil, cutoff)
-                && !DeadlineDue(diagnostics.ButtonsUntilMs, _publishedButtonsUntil, cutoff);
+                && diagnostics.TouchUntilMs == _publishedTouchUntil && diagnostics.ButtonsUntilMs == _publishedButtonsUntil
+                && cutoff < _diagnosticsRefreshAt;
             if (unchanged)
             {
                 return;
@@ -692,8 +733,8 @@ namespace MajdataPlay.IO
                 _publishedButtons = diagnostics.Buttons;
                 _publishedFlags = flags;
                 _publishedStatus = Status;
-                _publishedTouchUntil = touchUntil;
-                _publishedButtonsUntil = buttonsUntil;
+                _publishedTouchUntil = diagnostics.TouchUntilMs;
+                _publishedButtonsUntil = diagnostics.ButtonsUntilMs;
                 _diagnosticsRefreshAt = cutoff + DiagnosticsRefreshMs;
                 Succeed(_diagnosticsRetry, "Diagnostics");
             }
@@ -701,16 +742,6 @@ namespace MajdataPlay.IO
             {
                 Fail(_diagnosticsRetry, "Diagnostics", now, e);
             }
-        }
-
-        /// <summary>Returns whether a moved capture deadline must be published because the published one is about to lapse.</summary>
-        /// <param name="deadline">The source's current capture deadline, or -1 when it does not expire.</param>
-        /// <param name="published">The deadline published last.</param>
-        /// <param name="cutoff">The batch cutoff.</param>
-        /// <returns>True when an expiring deadline moved and the published one lapses within <see cref="DiagnosticsDeadlineMarginMs"/>.</returns>
-        private static bool DeadlineDue(long deadline, long published, long cutoff)
-        {
-            return deadline >= 0 && deadline != published && published - cutoff <= DiagnosticsDeadlineMarginMs;
         }
 
         /// <summary>Refines Java's transport status with the driver's neutral gate and the lamp health.</summary>
