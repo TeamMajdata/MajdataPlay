@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Checks the controller-agnostic discovery and plan execution inputs: the candidate rules Unity installs, attachment
@@ -65,6 +66,7 @@ public final class UsbDiscoveryPlanTest {
         catalogue();
         plan();
         probes();
+        staggeredProbes();
         channelState();
         switchTransitions();
         System.out.println("PASS: " + checks + " USB discovery and plan checks");
@@ -77,6 +79,58 @@ public final class UsbDiscoveryPlanTest {
         List<InterfaceDescriptor> interfaces = Collections.singletonList(named(0, 3, 0, null, -1, dao,
                 new EndpointDescriptor(0x81, 3, true, 64), new EndpointDescriptor(0x01, 3, false, 64)));
         return new UsbDeviceDescriptor(path, 0x0E8F, 0x1224, null, null, true, interfaces, complete);
+    }
+
+    /**
+     * Runs one enumeration pass like the host: every attached permitted candidate whose probe is due is probed, gone
+     * attachments are forgotten, and the host's single callback is rescheduled to the earliest retry deadline.
+     *
+     * @return The time of the next callback, or -1 when none is scheduled.
+     */
+    private static long pass(UsbDescriptorProbes probes, Set<Long> attached, long now, Set<Long> complete) {
+        for (long attachment : attached) {
+            if (probes.cached(attachment, now) == null) {
+                probes.record(attachment, maimoller("/dev/" + attachment, complete.contains(attachment)), now);
+            }
+        }
+        probes.retain(attached);
+        long delay = probes.nextRetryDelay(now);
+        return delay == 0 ? -1 : now + delay;
+    }
+
+    private static void staggeredProbes() {
+        // Codex case: incomplete candidates A and B attach 100 ms apart. B's retry succeeds while A is still in its
+        // backoff; the single callback must then follow A's deadline instead of being consumed by B.
+        UsbDescriptorProbes probes = new UsbDescriptorProbes();
+        long a = 11;
+        long b = 12;
+        Set<Long> attached = new HashSet<>();
+        Set<Long> complete = new HashSet<>();
+        attached.add(a);
+        long callback = pass(probes, attached, 0, complete);
+        check(callback == UsbDescriptorProbes.FIRST_RETRY_MS, "A's first retry is scheduled");
+        attached.add(b);
+        callback = pass(probes, attached, 100, complete);
+        check(callback == 250, "B's attach keeps A's earlier deadline: " + callback);
+        callback = pass(probes, attached, callback, complete);
+        check(probes.attempts(a) == 2 && probes.attempts(b) == 1 && callback == 350,
+                "A retries on schedule and the callback moves to B's deadline: " + callback);
+        complete.add(b);
+        callback = pass(probes, attached, callback, complete);
+        check(probes.attempts(b) == 2 && probes.cached(b, Long.MAX_VALUE / 2).complete, "B's retry succeeds");
+        check(callback == 250 + 2 * UsbDescriptorProbes.FIRST_RETRY_MS,
+                "A, still in its backoff with two attempts used, keeps a scheduled callback: " + callback);
+        complete.add(a);
+        callback = pass(probes, attached, callback, complete);
+        check(probes.attempts(a) == 3 && probes.cached(a, Long.MAX_VALUE / 2).complete && callback == -1,
+                "A retries on schedule and settles; no callback is left");
+
+        // A detach of the incomplete candidate cancels its callback.
+        UsbDescriptorProbes detaching = new UsbDescriptorProbes();
+        Set<Long> only = new HashSet<>(Collections.singleton(a));
+        check(pass(detaching, only, 0, Collections.<Long>emptySet()) > 0, "an incomplete probe schedules a callback");
+        only.clear();
+        check(pass(detaching, only, 10, Collections.<Long>emptySet()) == -1, "its detach leaves no callback");
     }
 
     private static void probes() {

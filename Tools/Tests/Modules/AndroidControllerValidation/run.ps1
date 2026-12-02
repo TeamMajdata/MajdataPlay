@@ -17,7 +17,7 @@ $sources = @(
     'ControllerStatus', 'KeyboardState', 'UsbRecovery', 'HidReportQueue', 'HidReportInfo', 'UsbDeviceDescriptor',
     'InterfaceDescriptor', 'EndpointDescriptor', 'UsbJson', 'UsbCandidateRules', 'UsbCatalogue', 'UsbOpenPlan',
     'UsbBatch', 'UsbRecord', 'CdcStreamQueue', 'UsbBatchQueue', 'UsbChannelIo', 'UsbOutputWorker',
-    'UsbChannelState', 'UsbDescriptorProbes', 'SwitchTransitions',
+    'UsbChannelState', 'UsbChannelLifecycle', 'UsbDeviceOwnership', 'UsbDescriptorProbes', 'SwitchTransitions',
 
     'DashboardInputSource', 'DashboardDiagnostics',
     # External display and dashboard logic.
@@ -33,7 +33,7 @@ if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
 
 $tests = @(
     'KeyboardStateTest', 'UsbRecoveryTest', 'HidReportQueueTest', 'HidReportInfoTest', 'CdcStreamQueueTest',
-    'UsbOutputWorkerTest', 'UsbDiscoveryPlanTest', 'UsbBatchGoldenTest', 'DashboardDiagnosticsTest',
+    'UsbOutputWorkerTest', 'UsbHandoffTest', 'UsbDiscoveryPlanTest', 'UsbBatchGoldenTest', 'DashboardDiagnosticsTest',
     'DisplayGeometryTest', 'OutputModeTest', 'SurfaceRetirementTest', 'RouteLifecycleTest', 'ControllerSessionsTest',
     'DisplayHandshakeTest',
     'RenderSessionTest', 'DashboardArtworkTest', 'TextAutoSizeTest', 'UsbAttachAliasTest', 'DashboardBackKeyTest',

@@ -1,23 +1,27 @@
 package net.majdata.majdataplay.androidcontroller;
 
 import java.util.ArrayDeque;
+import java.util.List;
 
 /**
  * The I/O records of one acknowledged output channel, which Unity's managed worker takes with the wakeable
  * {@code waitUsbIo()} call between Unity frames: raw reply chunks, write results, and the opening, closing and failure
  * of the channel's handles. Records keep the handle incarnation they belong to, so late replies of a retired handle
- * are recognizable. While a prearmed terminal step waits for its exact reply, the reply bytes are also collected for
- * it. The replies of the latest managed command are collected as well, so a terminal action first fences them: a
- * delayed reply of a gameplay command can never confirm a terminal step. Readers, the output worker and the UI thread
- * produce; the managed worker consumes. No Android dependency.
+ * are recognizable. The output worker of a handle reaches the reply matching through {@link #forHandle(long)}, which
+ * binds it to that handle: only bytes read from the same handle are fenced or collected, so bytes of a retired handle
+ * never satisfy a fence or confirm a terminal step. While a prearmed terminal step waits for its exact reply, the reply
+ * bytes are also collected for it. The replies of the latest managed command are collected as well, so a terminal
+ * action first fences them: the command's reply counts as complete only once it holds a reply that could confirm a
+ * terminal step, or once the managed worker declared every reply it waited for received. Anything else, such as a
+ * stray byte, never completes it, and a command without a complete reply within the window leaves the ownership of
+ * later replies ambiguous, so a delayed reply of a gameplay command can never confirm a terminal step. Readers, the
+ * output worker, Unity's submissions and the UI thread produce; the managed worker consumes. No Android dependency.
  */
-final class UsbChannelIo implements UsbOutputWorker.Replies {
+final class UsbChannelIo {
     /** The most queued records; later data is counted as a gap. */
     static final int CAPACITY = 1024;
     /** The most reply bytes a terminal step collects. */
     static final int REPLY_CAPACITY = 4096;
-    /** How long the line stays quiet after a reply before the reply of a fenced command counts as complete, in ms. */
-    static final long FENCE_QUIET_MS = 20;
 
     /** The channel slot. */
     private final int slot;
@@ -29,14 +33,16 @@ final class UsbChannelIo implements UsbOutputWorker.Replies {
     private int collectedLength;
     /** Whether a terminal step collects replies. */
     private boolean collecting;
-    /** The bytes received since the latest managed command was written. */
+    /** The handle whose bytes a terminal step collects. */
+    private long collectingHandle;
+    /** The bytes the written handle received since the latest managed command was written. */
     private final byte[] fenced = new byte[REPLY_CAPACITY];
     /** The number of bytes in {@link #fenced}. */
     private int fencedLength;
     /** The time the latest managed command was written, in nanoseconds, or zero while none is outstanding. */
     private long writtenAt;
-    /** The time the latest byte after that write arrived, in nanoseconds. */
-    private long repliedAt;
+    /** The handle the latest managed command was written to. */
+    private long writtenHandle;
     /** The next sequence number. */
     private long nextOrder = 1;
     /** The bytes or records lost since the last take, or zero. */
@@ -56,6 +62,36 @@ final class UsbChannelIo implements UsbOutputWorker.Replies {
     }
 
     /**
+     * Returns the reply matching of one handle's output worker.
+     *
+     * @param handle The handle incarnation the worker writes to.
+     * @return The reply matching bound to the handle.
+     */
+    UsbOutputWorker.Replies forHandle(long handle) {
+        return new UsbOutputWorker.Replies() {
+            @Override
+            public void begin() {
+                UsbChannelIo.this.begin(handle);
+            }
+
+            @Override
+            public void written() {
+                UsbChannelIo.this.written(handle);
+            }
+
+            @Override
+            public boolean fence(List<byte[]> replies, long windowMs) throws InterruptedException {
+                return UsbChannelIo.this.fence(handle, replies, windowMs);
+            }
+
+            @Override
+            public boolean await(byte[] expected, long deadlineMs) throws InterruptedException {
+                return UsbChannelIo.this.await(handle, expected, deadlineMs);
+            }
+        };
+    }
+
+    /**
      * Queues bytes read from a handle.
      *
      * @param handle The handle incarnation.
@@ -69,20 +105,39 @@ final class UsbChannelIo implements UsbOutputWorker.Replies {
             return;
         }
         if (collecting) {
-            int kept = Math.min(length, collected.length - collectedLength);
-            System.arraycopy(data, offset, collected, collectedLength, kept);
-            collectedLength += kept;
+            if (handle == collectingHandle) {
+                int kept = Math.min(length, collected.length - collectedLength);
+                System.arraycopy(data, offset, collected, collectedLength, kept);
+                collectedLength += kept;
+            }
         }
-        else if (writtenAt != 0) {
+        else if (writtenAt != 0 && handle == writtenHandle) {
             int kept = Math.min(length, fenced.length - fencedLength);
             System.arraycopy(data, offset, fenced, fencedLength, kept);
             fencedLength += kept;
-            repliedAt = System.nanoTime();
         }
         byte[] payload = new byte[length];
         System.arraycopy(data, offset, payload, 0, length);
         add(UsbBatch.KIND_STREAM_DATA, handle, captureMs, payload, length);
         notifyAll();
+    }
+
+    /**
+     * Records the managed worker's declaration that every reply it waited for on a handle arrived, such as after a
+     * whole frame was acknowledged: no reply of a command written so far is outstanding, so a terminal action need not
+     * fence one.
+     *
+     * @param handle The handle the managed worker writes to.
+     * @return True when the handle's latest command was outstanding.
+     */
+    synchronized boolean settled(long handle) {
+        if (writtenAt == 0 || handle != writtenHandle) {
+            return false;
+        }
+        writtenAt = 0;
+        fencedLength = 0;
+        notifyAll();
+        return true;
     }
 
     /**
@@ -170,41 +225,62 @@ final class UsbChannelIo implements UsbOutputWorker.Replies {
         notifyAll();
     }
 
-    @Override
-    public synchronized void begin() {
+    /**
+     * Starts collecting the replies of a handle for a terminal step; earlier bytes are forgotten.
+     *
+     * @param handle The handle the step is written to.
+     */
+    private synchronized void begin(long handle) {
         collecting = true;
+        collectingHandle = handle;
         collectedLength = 0;
     }
 
-    @Override
-    public synchronized void written() {
+    /**
+     * Records that a managed command was written to a handle; its replies are collected until the next fence.
+     *
+     * @param handle The handle.
+     */
+    private synchronized void written(long handle) {
         writtenAt = System.nanoTime();
+        writtenHandle = handle;
         fencedLength = 0;
     }
 
-    @Override
-    public synchronized boolean fence(byte[] expected, long windowMs) throws InterruptedException {
+    /**
+     * Waits until the reply of the latest managed command written to a handle is complete, so none of it can confirm a
+     * terminal step, and forgets it. The reply is complete once its bytes hold a reply that could confirm a terminal
+     * step, or once the managed worker declared it received; bytes of another handle and bytes that hold no such reply,
+     * such as a stray byte, never complete it.
+     *
+     * @param handle The handle the terminal steps are written to.
+     * @param replies The replies of the terminal steps.
+     * @param windowMs The longest time a reply may take after its command was written, in milliseconds.
+     * @return True when no command was outstanding or its reply completed; false when no complete reply arrived within
+     *         the window, so a late reply could still be mistaken for a step's.
+     * @throws InterruptedException The wait was interrupted.
+     */
+    private synchronized boolean fence(long handle, List<byte[]> replies, long windowMs) throws InterruptedException {
         if (writtenAt == 0) {
             return true;
         }
+        if (handle != writtenHandle) {
+            // The command went to another incarnation; this handle's own commands are settled.
+            return true;
+        }
         long end = writtenAt + Math.max(0, windowMs) * 1_000_000L;
-        long quiet = FENCE_QUIET_MS * 1_000_000L;
         try {
             while (true) {
-                if (expected != null && contains(fenced, fencedLength, expected)) {
-                    // The command's own reply, identical to the step's, arrived: later ones belong to the step.
+                if (writtenAt == 0 || containsAny(fenced, fencedLength, replies)) {
+                    // The command's own reply arrived, or the managed worker declared it received.
                     return true;
                 }
                 long now = System.nanoTime();
-                if (fencedLength > 0 && now - repliedAt >= quiet) {
-                    return true;
-                }
                 if (closed || now - end >= 0) {
-                    // Without any reply the command may still answer during the step: ownership is ambiguous.
-                    return fencedLength > 0;
+                    // Without a complete reply the command may still answer during a step: ownership is ambiguous.
+                    return false;
                 }
-                long until = fencedLength > 0 ? Math.min(end, repliedAt + quiet) : end;
-                wait(Math.max(1, (until - now) / 1_000_000L));
+                wait(Math.max(1, (end - now) / 1_000_000L));
             }
         }
         finally {
@@ -213,11 +289,19 @@ final class UsbChannelIo implements UsbOutputWorker.Replies {
         }
     }
 
-    @Override
-    public synchronized boolean await(byte[] expected, long deadlineMs) throws InterruptedException {
+    /**
+     * Waits until the collected replies of a handle contain an expected byte sequence.
+     *
+     * @param handle The handle the step was written to.
+     * @param expected The complete expected reply.
+     * @param deadlineMs The longest wait in milliseconds.
+     * @return True when the reply arrived in time.
+     * @throws InterruptedException The wait was interrupted.
+     */
+    private synchronized boolean await(long handle, byte[] expected, long deadlineMs) throws InterruptedException {
         long deadline = System.nanoTime() + Math.max(0, deadlineMs) * 1_000_000L;
         try {
-            while (!contains(collected, collectedLength, expected)) {
+            while (collectingHandle != handle || !contains(collected, collectedLength, expected)) {
                 long left = (deadline - System.nanoTime()) / 1_000_000L;
                 if (left <= 0 || closed) {
                     return false;
@@ -229,6 +313,23 @@ final class UsbChannelIo implements UsbOutputWorker.Replies {
         finally {
             collecting = false;
         }
+    }
+
+    /**
+     * Returns whether bytes contain any of several byte sequences.
+     *
+     * @param buffer The bytes.
+     * @param length The number of valid bytes.
+     * @param sequences The sequences; empty ones never match.
+     * @return True when one is found.
+     */
+    private static boolean containsAny(byte[] buffer, int length, List<byte[]> sequences) {
+        for (byte[] sequence : sequences) {
+            if (sequence.length > 0 && contains(buffer, length, sequence)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -245,7 +346,6 @@ final class UsbChannelIo implements UsbOutputWorker.Replies {
             for (int i = 0; i < expected.length && match; i++) {
                 match = buffer[start + i] == expected[i];
             }
-
             if (match) {
                 return true;
             }

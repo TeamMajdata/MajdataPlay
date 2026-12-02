@@ -198,7 +198,8 @@ public final class AndroidControllerBridge {
      *               channel is closed.
      * @param operation An operation number reported with the result.
      * @param kind 1 writes the payload; 2 opens a new handle of an optional output channel; 3 renews the latest frame
-     *             of a channel whose frames expire, the payload holding the game's 64-bit little-endian renewal uptime.
+     *             of a channel whose frames expire, the payload holding the game's 64-bit little-endian renewal uptime;
+     *             4 records that the managed worker of an acknowledged channel received every reply it waited for.
      * @param payload The payload of kind 1 or 3.
      * @return True when accepted.
      */

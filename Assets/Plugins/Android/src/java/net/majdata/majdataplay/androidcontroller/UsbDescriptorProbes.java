@@ -9,7 +9,9 @@ import java.util.Set;
  * attachment. An incomplete probe, such as when {@code openDevice()} returned null right after the permission was
  * granted or a HID report descriptor could not be read, is published as it is but probed again on a bounded, doubling
  * backoff, so a transient failure never excludes a controller for the lifetime of its attachment. After
- * {@link #MAX_ATTEMPTS} incomplete probes the last one is kept. Called on the I/O thread only. No Android dependency.
+ * {@link #MAX_ATTEMPTS} incomplete probes the last one is kept. Every incomplete probe keeps its own retry deadline,
+ * and {@link #nextRetryDelay(long)} returns the earliest one across all of them, so staggered incomplete probes of
+ * several attachments each retry on schedule. Called on the I/O thread only. No Android dependency.
  */
 final class UsbDescriptorProbes {
     /** The delay before the first repeated probe, in milliseconds. */
@@ -75,12 +77,30 @@ final class UsbDescriptorProbes {
     }
 
     /**
-     * Forgets the probes of attachments that are gone.
+     * Forgets the probes of attachments that are gone or no longer probed, such as a candidate whose permission was
+     * revoked; a later probe of it starts afresh.
      *
-     * @param attached The attachment tokens still attached.
+     * @param attached The attachment tokens still attached and probed.
      */
     void retain(Set<Long> attached) {
         probes.keySet().retainAll(attached);
+    }
+
+    /**
+     * Returns when the host's single probe callback must run: at the earliest retry deadline of every incomplete
+     * probe, so a probe that settles never leaves another one in its backoff without a callback.
+     *
+     * @param nowMs The current monotonic time in milliseconds.
+     * @return The delay until the earliest retry deadline, at least one millisecond; zero when every probe settled.
+     */
+    long nextRetryDelay(long nowMs) {
+        long earliest = Long.MAX_VALUE;
+        for (Probe probe : probes.values()) {
+            if (!probe.settled) {
+                earliest = Math.min(earliest, probe.dueAt);
+            }
+        }
+        return earliest == Long.MAX_VALUE ? 0 : Math.max(1, earliest - nowMs);
     }
 
     /**

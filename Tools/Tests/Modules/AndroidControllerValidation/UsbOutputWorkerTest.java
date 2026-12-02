@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 /**
  * Checks the generic output worker that replaced the Maimoller, ceiling and LED output classes: latest-frame
@@ -37,12 +38,17 @@ public final class UsbOutputWorkerTest {
     /** A device writer that records writes and can fail or block. */
     private static final class Device implements UsbOutputWorker.Writer {
         final List<byte[]> writes = Collections.synchronizedList(new ArrayList<>());
+        final List<Long> writtenAt = Collections.synchronizedList(new ArrayList<>());
         volatile int attempts;
         volatile int rearms;
         volatile boolean fail;
+        volatile int failNext;
         volatile CountDownLatch gate;
         volatile UsbChannelIo replies;
         volatile byte[] reply;
+        volatile Function<byte[], byte[]> answers;
+        volatile long replyHandle = 1;
+        volatile int silentWrite = -1;
 
         @Override
         public byte[] write(byte[] payload) throws IOException {
@@ -56,14 +62,18 @@ public final class UsbOutputWorkerTest {
                     Thread.currentThread().interrupt();
                 }
             }
-            if (fail) {
+            if (fail || failNext > 0) {
+                failNext = Math.max(0, failNext - 1);
                 throw new IOException("write failed");
             }
             writes.add(payload.clone());
+            writtenAt.add(System.nanoTime());
             UsbChannelIo channel = replies;
-            byte[] answer = reply;
-            if (channel != null && answer != null) {
-                channel.data(1, 0, answer, 0, answer.length);
+            Function<byte[], byte[]> board = answers;
+            byte[] answer = board != null ? board.apply(payload) : reply;
+            // The board leaves one chosen write unanswered.
+            if (channel != null && answer != null && writes.size() - 1 != silentWrite) {
+                channel.data(replyHandle, 0, answer, 0, answer.length);
             }
             return null;
         }
@@ -132,8 +142,12 @@ public final class UsbOutputWorkerTest {
         pauseAndResume();
         pauseKeepsNewestFrame();
         frameLifetime();
+        expiryDuringBackoff();
         acknowledged();
         staleGameplayAck();
+        strayByteNeverFences();
+        retiredHandleNeverConfirms();
+        settledCommandNeedsNoFence();
         System.out.println("PASS: " + checks + " USB output worker checks");
     }
 
@@ -250,6 +264,201 @@ public final class UsbOutputWorkerTest {
         plain.stop();
     }
 
+    private static void expiryDuringBackoff() throws Exception {
+        // Codex case with production ceiling timing: a lit write fails at once, its retry waits 2000 ms, and the
+        // frame's lifetime is 1000 ms. The worker must wake at the expiry and darken instead of retrying the stale lit
+        // payload at 2003 ms.
+        Device device = new Device();
+        device.failNext = 1;
+        Results results = new Results();
+        UsbOutputWorker worker = new UsbOutputWorker("ceiling", UsbOutputWorker.LATEST_FRAME, device, results, null,
+                2000, 2000, blackout(), blackout(), 1000);
+        long started = System.nanoTime();
+        check(worker.submit(1, frame(90)), "a lit frame is accepted");
+        await(() -> results.has(1, UsbBatch.STATUS_FAILED), "its first write fails");
+        await(() -> device.writes.size() == 1, "the expired frame is darkened");
+        long darkAt = (device.writtenAt.get(0) - started) / 1_000_000L;
+        check(Arrays.equals(device.writes.get(0), frame(0)), "the first successful write is dark");
+        check(darkAt >= 950 && darkAt < 1500, "dark at the frame's expiry, not at the retry: " + darkAt + " ms");
+        Thread.sleep(Math.max(0, 2300 - (System.nanoTime() - started) / 1_000_000L));
+        check(firstWrite(device, frame(90)) < 0 && device.attempts == 2, "the stale lit payload is never retried");
+        check(!worker.lit(), "the lamps are dark");
+
+        // A renewal shows the frame again once output works.
+        check(worker.renew(0), "a renewal is accepted");
+        await(() -> Arrays.equals(device.last(), frame(90)), "a renewed frame is written");
+        worker.stop();
+
+        // A newer dark frame pending during the backoff is still written, also after the lit frame expired.
+        Device dark = new Device();
+        dark.failNext = 1;
+        UsbOutputWorker darkening = new UsbOutputWorker("ceiling", UsbOutputWorker.LATEST_FRAME, dark, new Results(),
+                null, 300, 300, blackout(), blackout(), 1000);
+        darkening.submit(1, frame(91));
+        await(() -> dark.attempts == 1, "the lit write failed");
+        darkening.submit(2, frame(0));
+        await(() -> dark.writes.size() == 1 && Arrays.equals(dark.last(), frame(0)), "the game's dark frame is written");
+        Thread.sleep(1200);
+        check(firstWrite(dark, frame(91)) < 0, "the failed lit frame never returns");
+        darkening.stop();
+    }
+
+    private static List<UsbOpenPlan.Step> ringBlackout(byte[] colorAck, byte[] commitAck, int deadlineMs) {
+        List<UsbOpenPlan.Step> steps = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            steps.add(new UsbOpenPlan.Step(new byte[]{0x31, (byte) i, 0}, colorAck, deadlineMs));
+        }
+        steps.add(new UsbOpenPlan.Step(new byte[]{0x3C}, commitAck, deadlineMs));
+        return steps;
+    }
+
+    private static void strayByteNeverFences() throws Exception {
+        // Codex case: a gameplay 0x31 command is in flight; one unrelated byte arrives, then 35 ms of silence, then the
+        // command's delayed ACK. The board answers only eight of the nine blackout commands, never step 0. The stray
+        // byte must not complete the fence, so the delayed ACK is fenced and the blackout is reported unconfirmed.
+        byte[] colorAck = {(byte) 0xE0, 1, 2, 0x31};
+        byte[] commitAck = {(byte) 0xE0, 1, 2, 0x3C};
+        List<UsbOpenPlan.Step> steps = ringBlackout(colorAck, commitAck, 300);
+        Device device = new Device();
+        Results results = new Results();
+        UsbChannelIo replies = new UsbChannelIo(2);
+        UsbOutputWorker worker = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, device, results,
+                replies.forHandle(1), 0, 0, steps, steps);
+        check(worker.submit(1, new byte[]{0x31, 5, 1}), "the gameplay command is accepted");
+        await(() -> device.writes.size() == 1, "the gameplay command is written");
+        device.replies = replies;
+        device.answers = payload -> payload[0] == 0x3C ? commitAck : colorAck;
+        // Blackout step 0 is the second write: the board never answers it, but answers the other eight.
+        device.silentWrite = 1;
+        Thread line = new Thread(() -> {
+            try {
+                Thread.sleep(5);
+                replies.data(1, 0, new byte[]{0x55}, 0, 1);
+                Thread.sleep(95);
+                replies.data(1, 0, colorAck, 0, colorAck.length);
+            }
+            catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        line.start();
+        check(worker.terminate(true, 6000), "the terminal action ends");
+        line.join();
+        check(device.writes.size() >= 2 && device.writes.get(1)[0] == 0x31, "blackout step 0 is written");
+        check(!results.confirmed, "a stray byte plus a delayed gameplay ACK never confirms the blackout");
+
+        // The same line with a board that answers all nine steps confirms the blackout: the fence took the gameplay
+        // ACK, and every step is confirmed by its own reply.
+        Device answering = new Device();
+        Results answered = new Results();
+        UsbChannelIo channel = new UsbChannelIo(2);
+        UsbOutputWorker confirming = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, answering, answered,
+                channel.forHandle(1), 0, 0, steps, steps);
+        confirming.submit(1, new byte[]{0x31, 5, 1});
+        await(() -> answering.writes.size() == 1, "the second gameplay command is written");
+        answering.replies = channel;
+        answering.answers = payload -> payload[0] == 0x3C ? commitAck : colorAck;
+        Thread answer = new Thread(() -> {
+            try {
+                Thread.sleep(5);
+                channel.data(1, 0, new byte[]{0x55}, 0, 1);
+                Thread.sleep(95);
+                channel.data(1, 0, colorAck, 0, colorAck.length);
+            }
+            catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        answer.start();
+        check(confirming.terminate(true, 6000), "the terminal action ends");
+        answer.join();
+        check(answered.confirmed && answering.writes.size() == 10, "a board answering all nine steps confirms it");
+    }
+
+    private static void retiredHandleNeverConfirms() throws Exception {
+        // Codex case: bytes of a retired handle must never satisfy the fence or confirm a step. The worker writes to
+        // handle 2; every reply arrives on the retired handle 1.
+        byte[] ack = {(byte) 0xE0, 1, 2, 0x31};
+        List<UsbOpenPlan.Step> steps = Collections.singletonList(new UsbOpenPlan.Step(new byte[]{0x31, 0}, ack, 200));
+        Device device = new Device();
+        Results results = new Results();
+        UsbChannelIo replies = new UsbChannelIo(2);
+        UsbOutputWorker worker = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, device, results,
+                replies.forHandle(2), 0, 0, steps, steps);
+        device.replies = replies;
+        device.reply = ack;
+        // The gameplay command is answered on the worker's own handle, so the fence completes and owns the replies.
+        device.replyHandle = 2;
+        worker.submit(1, new byte[]{0x31, 5});
+        await(() -> device.writes.size() == 1, "the gameplay command is written");
+        device.replyHandle = 1;
+        check(worker.terminate(true, 3000), "the terminal action ends");
+        check(device.writes.size() == 2 && !results.confirmed, "step replies of a retired handle confirm nothing");
+
+        // A gameplay reply on the retired handle never completes the fence either: ownership stays ambiguous.
+        Device stale = new Device();
+        Results staleResults = new Results();
+        UsbChannelIo channelIo = new UsbChannelIo(2);
+        UsbOutputWorker fencing = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, stale, staleResults,
+                channelIo.forHandle(2), 0, 0, steps, steps);
+        stale.replies = channelIo;
+        stale.reply = ack;
+        stale.replyHandle = 1;
+        fencing.submit(1, new byte[]{0x31, 5});
+        await(() -> stale.writes.size() == 1, "the second gameplay command is written");
+        stale.replyHandle = 2;
+        check(fencing.terminate(true, 3000) && !staleResults.confirmed,
+                "a gameplay reply of a retired handle leaves the blackout unconfirmed");
+
+        // The same replies on the worker's own handle confirm the blackout.
+        Device own = new Device();
+        Results ownResults = new Results();
+        UsbChannelIo channel = new UsbChannelIo(2);
+        UsbOutputWorker current = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, own, ownResults,
+                channel.forHandle(2), 0, 0, steps, steps);
+        own.replies = channel;
+        own.reply = ack;
+        own.replyHandle = 2;
+        current.submit(1, new byte[]{0x31, 5});
+        await(() -> own.writes.size() == 1, "the gameplay command is written");
+        check(current.terminate(true, 3000) && ownResults.confirmed, "replies of the worker's handle confirm it");
+    }
+
+    private static void settledCommandNeedsNoFence() throws Exception {
+        // A command whose reply is no terminal reply, such as the board information query, is settled by the managed
+        // worker once it parsed the reply: the blackout then starts at once and is confirmed by its own replies.
+        byte[] ack = {(byte) 0xE0, 1, 2, 0x31};
+        List<UsbOpenPlan.Step> steps = Collections.singletonList(new UsbOpenPlan.Step(new byte[]{0x31, 0}, ack, 400));
+        Device device = new Device();
+        Results results = new Results();
+        UsbChannelIo replies = new UsbChannelIo(2);
+        UsbOutputWorker worker = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, device, results,
+                replies.forHandle(1), 0, 0, steps, steps);
+        worker.submit(1, new byte[]{(byte) 0xF0});
+        await(() -> device.writes.size() == 1, "the query is written");
+        replies.data(1, 0, new byte[]{(byte) 0xE0, 1, 9, (byte) 0xF0, 7, 7}, 0, 6);
+        check(!replies.settled(2), "another handle cannot settle the command");
+        check(replies.settled(1), "the managed worker settles its command");
+        device.replies = replies;
+        device.reply = ack;
+        long started = System.nanoTime();
+        check(worker.terminate(true, 3000) && results.confirmed, "a settled command leaves the blackout confirmed");
+        check(System.nanoTime() - started < 300_000_000L, "without waiting for the fence window");
+
+        // The unsettled query leaves ownership ambiguous after its window: unconfirmed, never falsely confirmed.
+        Device unsettled = new Device();
+        Results ambiguous = new Results();
+        UsbChannelIo channel = new UsbChannelIo(2);
+        UsbOutputWorker open = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, unsettled, ambiguous,
+                channel.forHandle(1), 0, 0, steps, steps);
+        open.submit(1, new byte[]{(byte) 0xF0});
+        await(() -> unsettled.writes.size() == 1, "the second query is written");
+        channel.data(1, 0, new byte[]{(byte) 0xE0, 1, 9, (byte) 0xF0, 7, 7}, 0, 6);
+        unsettled.replies = channel;
+        unsettled.reply = ack;
+        check(open.terminate(true, 3000) && !ambiguous.confirmed, "an unsettled query leaves the blackout unconfirmed");
+    }
+
     private static void staleGameplayAck() throws Exception {
         // Review case: a 0x31 gameplay command is in flight when the blackout starts, and its delayed ACK is identical
         // to the reply of blackout step 0. The board never answers the blackout itself.
@@ -258,8 +467,8 @@ public final class UsbOutputWorkerTest {
         Device device = new Device();
         Results results = new Results();
         UsbChannelIo replies = new UsbChannelIo(2);
-        UsbOutputWorker worker = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, device, results, replies, 0,
-                0, steps, steps);
+        UsbOutputWorker worker = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, device, results,
+                replies.forHandle(1), 0, 0, steps, steps);
         check(worker.submit(1, new byte[]{0x31, 5}), "the gameplay command is accepted");
         await(() -> device.writes.size() == 1, "the gameplay command is written");
         Thread late = new Thread(() -> {
@@ -283,7 +492,7 @@ public final class UsbOutputWorkerTest {
         Results answered = new Results();
         UsbChannelIo channel = new UsbChannelIo(2);
         UsbOutputWorker confirming = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, answering, answered,
-                channel, 0, 0, steps, steps);
+                channel.forHandle(1), 0, 0, steps, steps);
         confirming.submit(1, new byte[]{0x31, 6});
         await(() -> answering.writes.size() == 1, "the second gameplay command is written");
         answering.replies = channel;
@@ -306,8 +515,8 @@ public final class UsbOutputWorkerTest {
         Device ambiguous = new Device();
         Results unsure = new Results();
         UsbChannelIo quiet = new UsbChannelIo(2);
-        UsbOutputWorker silent = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, ambiguous, unsure, quiet, 0,
-                0, steps, steps);
+        UsbOutputWorker silent = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, ambiguous, unsure,
+                quiet.forHandle(1), 0, 0, steps, steps);
         silent.submit(1, new byte[]{0x31, 7});
         await(() -> ambiguous.writes.size() == 1, "the unanswered command is written");
         ambiguous.replies = quiet;
@@ -454,8 +663,8 @@ public final class UsbOutputWorkerTest {
         byte[] ack = {(byte) 0xE0, 1, 2, 3};
         List<UsbOpenPlan.Step> steps = Arrays.asList(new UsbOpenPlan.Step(new byte[]{0x31}, ack, 500),
                 new UsbOpenPlan.Step(new byte[]{0x3C}, ack, 500));
-        UsbOutputWorker worker = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, device, results, replies, 0,
-                0, steps, steps);
+        UsbOutputWorker worker = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, device, results,
+                replies.forHandle(1), 0, 0, steps, steps);
         // The board acknowledges every write at once.
         device.replies = replies;
         device.reply = ack;
@@ -478,7 +687,7 @@ public final class UsbOutputWorkerTest {
         Results silentResults = new Results();
         UsbChannelIo quiet = new UsbChannelIo(2);
         UsbOutputWorker unanswered = new UsbOutputWorker("ack", UsbOutputWorker.ACKNOWLEDGED, silent, silentResults,
-                quiet, 0, 0, steps, steps);
+                quiet.forHandle(1), 0, 0, steps, steps);
         unanswered.submit(1, new byte[]{1});
         await(() -> silent.writes.size() == 1, "the command is written");
         long started = System.nanoTime();

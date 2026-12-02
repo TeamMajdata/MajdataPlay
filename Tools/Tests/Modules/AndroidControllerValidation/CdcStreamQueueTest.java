@@ -1,6 +1,7 @@
 package net.majdata.majdataplay.androidcontroller;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -138,12 +139,31 @@ public final class CdcStreamQueueTest {
         check(UsbBatch.getLong(batch.records.get(2).payload, 0) == 44, "the write result follows");
 
         // A terminal step finds its exact reply across chunk boundaries.
-        io.begin();
+        UsbOutputWorker.Replies replies = io.forHandle(11);
+        replies.begin();
         io.data(11, 6, new byte[]{0x00, (byte) 0xE0, 0x11}, 0, 3);
         io.data(11, 7, new byte[]{0x01, 0x3C}, 0, 2);
-        check(io.await(new byte[]{(byte) 0xE0, 0x11, 0x01, 0x3C}, 100), "a split reply confirms the step");
-        io.begin();
-        check(!io.await(new byte[]{(byte) 0xE0, 0x12}, 30), "a missing reply times out");
+        check(replies.await(new byte[]{(byte) 0xE0, 0x11, 0x01, 0x3C}, 100), "a split reply confirms the step");
+        replies.begin();
+        check(!replies.await(new byte[]{(byte) 0xE0, 0x12}, 30), "a missing reply times out");
+
+        // Bytes of a retired handle never confirm a step of the current handle, nor complete its fence.
+        byte[] ack = {(byte) 0xE0, 0x11, 0x01, 0x31};
+        replies.begin();
+        io.data(10, 8, ack, 0, ack.length);
+        check(!replies.await(ack, 30), "a retired handle's reply confirms nothing");
+        replies.written();
+        io.data(10, 9, ack, 0, ack.length);
+        io.data(11, 9, new byte[]{0x55}, 0, 1);
+        long fenceStarted = System.nanoTime();
+        check(!replies.fence(Collections.singletonList(ack), 60), "a stray byte and retired replies leave it ambiguous");
+        check(System.nanoTime() - fenceStarted >= 50_000_000L, "the fence waited for its window");
+        replies.written();
+        io.data(11, 10, ack, 0, ack.length);
+        check(replies.fence(Collections.singletonList(ack), 1000), "the command's own reply completes the fence");
+        replies.written();
+        check(io.settled(11) && replies.fence(Collections.singletonList(ack), 1000),
+                "a command the managed worker settled needs no fence");
 
         // Closing wakes the waiter and ends the channel once drained.
         io.take(9, 0, 5);
