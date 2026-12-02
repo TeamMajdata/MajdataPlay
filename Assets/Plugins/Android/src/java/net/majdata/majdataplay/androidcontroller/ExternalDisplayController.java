@@ -1200,13 +1200,14 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
                     float.class, float.class, float.class, float.class);
                 layerPosition = SurfaceControl.Transaction.class.getMethod("setPosition", SurfaceControl.class,
                     float.class, float.class);
-                gameLayer = new SurfaceControl.Builder()
+                SurfaceControl.Builder builder = new SurfaceControl.Builder()
                     .setName("MajdataPlay External Display")
                     .setParent(anchor.getSurfaceControl())
                     .setBufferSize(DisplayGeometry.BUFFER_WIDTH, DisplayGeometry.BUFFER_HEIGHT)
-                    .setOpaque(true)
-                    .setHidden(true)
-                    .build();
+                    .setOpaque(true);
+                // setHidden is API 33 and absent from compileSdk 30; below API 33 this falls back to TextureView.
+                SurfaceControl.Builder.class.getMethod("setHidden", boolean.class).invoke(builder, true);
+                gameLayer = builder.build();
                 unitySurface = new Surface(gameLayer);
                 rotate();
                 if (fallbackPending) {

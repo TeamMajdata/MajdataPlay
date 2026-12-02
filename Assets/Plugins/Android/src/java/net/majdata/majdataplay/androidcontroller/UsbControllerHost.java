@@ -44,6 +44,10 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     private static final String TAG = "AndroidControllerUsb";
     /** The permission reply extra that carries the request token of {@link UsbRecovery.PermissionRequests}. */
     private static final String EXTRA_PERMISSION_TOKEN = "net.majdata.majdataplay.androidcontroller.PERMISSION_TOKEN";
+    /** {@code Context.RECEIVER_NOT_EXPORTED} (API 33), which compileSdk 30 does not declare. */
+    private static final int RECEIVER_NOT_EXPORTED = 0x00000004;
+    /** {@code PendingIntent.FLAG_MUTABLE} (API 31), which compileSdk 30 does not declare. */
+    private static final int PENDING_INTENT_FLAG_MUTABLE = 0x02000000;
     /** The selection action that waits. */
     static final int ACTION_WAIT = 0;
     /** The selection action of attached but unsupported candidates. */
@@ -687,7 +691,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
         filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
         if (Build.VERSION.SDK_INT >= 33) {
-            activity.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            activity.registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED);
         }
         else {
             activity.registerReceiver(receiver, filter);
@@ -984,7 +988,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= 31) {
             // UsbManager adds the device and grant extras to the reply.
-            flags |= PendingIntent.FLAG_MUTABLE;
+            flags |= PENDING_INTENT_FLAG_MUTABLE;
         }
         // The token binds the reply to this request of this attachment.
         Intent reply = new Intent(permissionAction).setPackage(activity.getPackageName())
