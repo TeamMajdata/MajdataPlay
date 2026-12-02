@@ -23,7 +23,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * host's probe never opens a device, also not when a release wakes it, and runs once on the resume; a pause during
  * the blocking recheck of a plan opens no channel and writes nothing until the resume; a probe parked on its
  * device's owner never arms the retry timer, so it never enumerates in a loop; and a resume queued behind a blocked
- * pause and overtaken by a newer pause opens nothing while paused, so the genuine resume opens the channel once.
+ * pause and overtaken by a newer pause opens nothing while paused, so the genuine resume opens the channel once. A
+ * managed retry of a failed optional CDC setup that arrives after the host paused, before the pause reached the
+ * channel, opens no device and sets up no line, and the genuine resume opens the channel once.
  */
 public final class UsbHandoffTest {
     private static int checks;
@@ -57,6 +59,8 @@ public final class UsbHandoffTest {
         volatile CountDownLatch pauseStarted;
         /** Blocks the pause steps, like a CDC write that does not complete, until counted down; or null. */
         volatile CountDownLatch pauseGate;
+        /** Fails the CDC line setup of the next open after the device opened, like a rejected control transfer. */
+        volatile boolean failLineSetup;
         private boolean transportOpen;
 
         FakeChannel(boolean optional) {
@@ -92,6 +96,10 @@ public final class UsbHandoffTest {
                 opensWhilePaused.incrementAndGet();
             }
             lineSetups.incrementAndGet();
+            if (failLineSetup) {
+                failLineSetup = false;
+                throw new IOException("the CDC line setup failed");
+            }
             transportOpen = true;
             connections.incrementAndGet();
             announce(opening);
@@ -266,6 +274,7 @@ public final class UsbHandoffTest {
         reopenDuringTeardown();
         resumeAfterTeardown();
         staleResumeStaysPaused();
+        pausedRetryOpensNothing();
         replacementWaitsForRelease();
         parkedClaimEndsWithItsBinding();
         probeWaitsForOwner();
@@ -402,6 +411,55 @@ public final class UsbHandoffTest {
                 "the genuine resume opens the channel once: " + channel.opens.get() + " opens");
         check(channel.handle != 0 && channel.connections.get() == 1, "and it stays open");
         io.shutdownNow();
+    }
+
+    private static void pausedRetryOpensNothing() throws Exception {
+        // Codex round 6 case: an optional CDC setup failed, USB enumeration is blocked, and the host pauses; its UI
+        // thread records the pause before the I/O thread pauses the channel. The managed worker's retry of the failed
+        // handle then arrives through SUBMIT_OPEN and must open no device and set up no line while paused.
+        FakeChannel channel = new FakeChannel(true);
+        channel.failLineSetup = true;
+        boolean failed = false;
+        try {
+            channel.open();
+        }
+        catch (IOException expected) {
+            failed = true;
+        }
+        check(failed && channel.opens.get() == 1 && channel.lineSetups.get() == 1, "the optional CDC setup failed");
+        check(channel.handle == 0 && channel.connections.get() == 0, "and left the channel closed");
+        String last = channel.records.get(channel.records.size() - 1);
+        check(last.startsWith(UsbBatch.KIND_FAILED + ":"), "its failure names the new handle: " + channel.records);
+        long requested = Long.parseLong(last.substring(last.indexOf(':') + 1));
+        int recorded = channel.records.size();
+        channel.hostResumed = false;
+        check(!channel.reopen(requested), "the paused host refuses the managed retry");
+        check(channel.opens.get() == 1 && channel.lineSetups.get() == 1 && channel.opensWhilePaused.get() == 0,
+                "the retry opens no device and sets up no line while paused: " + channel.opens.get() + " opens");
+        check(channel.handle == 0 && channel.connections.get() == 0 && channel.records.size() == recorded,
+                "and announces nothing");
+        // The queued pause reaches the channel, then the genuine resume opens it once.
+        channel.pause();
+        check(!channel.reopen(requested) && channel.opens.get() == 1, "a retry after the pause still opens nothing");
+        channel.hostResumed = true;
+        channel.resume();
+        check(channel.opens.get() == 2 && channel.lineSetups.get() == 2 && channel.opensWhilePaused.get() == 0,
+                "the genuine resume opens the channel once: " + channel.opens.get() + " opens");
+        check(channel.handle != 0 && channel.connections.get() == 1, "and it stays open");
+
+        // The same retry while resumed reopens the failed handle at once.
+        FakeChannel resumed = new FakeChannel(true);
+        resumed.failLineSetup = true;
+        try {
+            resumed.open();
+        }
+        catch (IOException expected) {
+            // The first setup fails by design.
+        }
+        String failure = resumed.records.get(resumed.records.size() - 1);
+        long retry = Long.parseLong(failure.substring(failure.indexOf(':') + 1));
+        check(resumed.reopen(retry) && resumed.opens.get() == 2 && resumed.connections.get() == 1,
+                "a resumed host's retry reopens the channel once");
     }
 
     /**

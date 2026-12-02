@@ -210,7 +210,10 @@ abstract class UsbChannelLifecycle {
      * Reopens an optional output channel for the managed worker, closing its previous handle without steps. Only the
      * newest incarnation, or the one before it while the channel is closed, may ask: a request of a retired handle
      * never closes a newer transport, a paused channel never reopens before its resume, and a retired channel never
-     * reopens. A transport opened while the binding's teardown began is closed again at once.
+     * reopens. The host's state is checked once the lock is held, before the transport is touched: a request that
+     * arrives after the host paused but before the pause reached the channel, such as the retry of a failed optional
+     * CDC setup, opens no device and leaves any open handle to the pause, so the next genuine resume opens the
+     * channel once. A transport opened while the binding's teardown began is closed again at once.
      * <p>
      * The managed worker's thread calls this synchronously, so its exit after a stop can wait here: first for this
      * channel's lock, which a running terminal action holds until its steps ended, for example a pause blackout that
@@ -221,7 +224,7 @@ abstract class UsbChannelLifecycle {
      * @return True when a new handle opened and stays open; its opened record precedes anything else of the handle.
      */
     synchronized boolean reopen(long requested) {
-        if (!optional || ended() || !state.mayReopen(requested)) {
+        if (!optional || ended() || !resumable() || !state.mayReopen(requested)) {
             return false;
         }
         long previous = handle;
