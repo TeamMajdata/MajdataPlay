@@ -330,7 +330,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var track = new FakeAudioSample("answer-track", 1f);
             AnswerSoundEvent[]? received = null;
             var receivedFormat = default(AudioTrackFormat);
-            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange) =>
+            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange, preRollSeconds) =>
             {
                 received = events.ToArray();
                 receivedFormat = format;
@@ -364,7 +364,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var audio = _rig.NoteAudio;
             var music = new FakeAudioSample("track.mp3", 1f);
             AnswerSoundEvent[]? received = null;
-            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange) =>
+            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange, preRollSeconds) =>
             {
                 received = events.ToArray();
                 return Task.FromResult<AudioSampleWrap?>(new FakeAudioSample("answer-track", 1f));
@@ -389,7 +389,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         {
             var audio = _rig.NoteAudio;
             var music = new FakeAudioSample("track.mp3", 1f);
-            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange) =>
+            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange, preRollSeconds) =>
                 Task.FromResult<AudioSampleWrap?>(null);
 
             await audio.GenerateAnswerSFX(Chart(Point(1.0, Note(SimaiNoteType.Tap))), music, 1f, 1f, true);
@@ -407,7 +407,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var music = new FakeAudioSample("track.mp3", 1f);
             var called = false;
             _rig.SystemSettings.Debug.LegacyAnswerSound = true;
-            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange) =>
+            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange, preRollSeconds) =>
             {
                 called = true;
                 return Task.FromResult<AudioSampleWrap?>(new FakeAudioSample("answer-track", 1f));
@@ -428,7 +428,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var audio = _rig.NoteAudio;
             var music = new FakeAudioSample("track.mp3", 1f);
             var called = false;
-            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange) =>
+            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange, preRollSeconds) =>
             {
                 called = true;
                 return Task.FromResult<AudioSampleWrap?>(new FakeAudioSample("answer-track", 1f));
@@ -449,7 +449,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var audio = _rig.NoteAudio;
             var music = new FakeAudioSample("track.mp3", 1f);
             var track = new FakeAudioSample("answer-track", 1f);
-            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange) =>
+            audio.AnswerTrackFactory = (events, format, duration, volume, speedChange, preRollSeconds) =>
                 Task.FromResult<AudioSampleWrap?>(track);
 
             await audio.GenerateAnswerSFX(Chart(Point(1.0, Note(SimaiNoteType.Tap))), music, 1f, 1f, true);
