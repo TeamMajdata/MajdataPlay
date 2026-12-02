@@ -313,22 +313,24 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             get => _noteTimeProvider ??= Majdata<INoteController>.Instance;
         }
 
-        /// <summary>Maps the consumed click onto chart time when timestamp judging is enabled.</summary>
+        /// <summary>Gets the judgment time of a click and checks its window when the press could be mapped.</summary>
         /// <param name="ticks">The timestamp of the consumed click, or zero when unknown.</param>
         /// <param name="fallbackSec">The current frame's chart time.</param>
-        /// <returns>The mapped click time or the frame time.</returns>
-        float GetClickMusicTime(long ticks, float fallbackSec)
+        /// <param name="inputOffsetSec">The input delay to subtract from the chart time.</param>
+        /// <param name="judgeWindow">The window to check for a mapped press, or null to accept any time.</param>
+        /// <param name="seconds">The judgment time after applying the input delay.</param>
+        /// <returns>Whether the click can be judged.</returns>
+        bool TryGetClickJudgeTime(long ticks, float fallbackSec, float inputOffsetSec, in Range<float>? judgeWindow, out float seconds)
         {
-            if (ticks == 0 || !MajEnv.SystemSettings.Debug.InputTimestampJudge)
+            var provider = ticks != 0 && MajEnv.SystemSettings.Debug.InputTimestampJudge ? NoteTimeProvider : null;
+            if (provider is null || !provider.TryGetMusicTimeAt(ticks, out seconds))
             {
-                return fallbackSec;
+                seconds = fallbackSec - inputOffsetSec;
+                return true;
             }
-            var provider = NoteTimeProvider;
-            if (provider is null || !provider.TryGetMusicTimeAt(ticks, out var seconds))
-            {
-                return fallbackSec;
-            }
-            return seconds;
+
+            seconds -= inputOffsetSec;
+            return judgeWindow is not { } range || range.InRange(seconds);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void GameIOUpdate()
@@ -488,16 +490,23 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         /// <returns>Whether a click was consumed.</returns>
         public bool TryUseButtonClickEvent(ButtonZone? zone) => TryConsumeButtonClick(zone, out _);
 
-        /// <summary>Consumes one button click and returns the chart time of that same click.</summary>
+        /// <summary>Consumes the next button click that can be judged in the given window.</summary>
         /// <param name="zone">The requested button.</param>
         /// <param name="fallbackSec">The current frame's chart time.</param>
         /// <param name="musicSec">The consumed click's chart time, or the frame time if unavailable.</param>
-        /// <returns>Whether a click was consumed.</returns>
-        public bool TryUseButtonClickEvent(ButtonZone? zone, float fallbackSec, out float musicSec)
+        /// <param name="judgeWindow">The allowed time range for a mapped click.</param>
+        /// <returns>Whether a click in the window or a fallback click was consumed.</returns>
+        public bool TryUseButtonClickEvent(ButtonZone? zone, float fallbackSec, out float musicSec, Range<float>? judgeWindow = null)
         {
-            var consumed = TryConsumeButtonClick(zone, out var ticks);
-            musicSec = consumed ? GetClickMusicTime(ticks, fallbackSec) : fallbackSec;
-            return consumed;
+            while (TryConsumeButtonClick(zone, out var ticks))
+            {
+                if (TryGetClickJudgeTime(ticks, fallbackSec, 0f, judgeWindow, out musicSec))
+                {
+                    return true;
+                }
+            }
+            musicSec = fallbackSec;
+            return false;
         }
 
         /// <summary>Consumes one button click and retrieves its input-clock timestamp.</summary>
@@ -550,16 +559,25 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         /// <returns>Whether a click was consumed.</returns>
         public bool TryUseSensorClickEvent(SensorArea? area) => TryConsumeSensorClick(area, out _);
 
-        /// <summary>Consumes one sensor click and returns the chart time of that same click.</summary>
+        /// <summary>Consumes the next sensor click that can be judged in the given window.</summary>
         /// <param name="area">The requested sensor.</param>
         /// <param name="fallbackSec">The current frame's chart time.</param>
-        /// <param name="musicSec">The consumed click's chart time, or the frame time if unavailable.</param>
-        /// <returns>Whether a click was consumed.</returns>
-        public bool TryUseSensorClickEvent(SensorArea? area, float fallbackSec, out float musicSec)
+        /// <param name="musicSec">The mapped or fallback time after applying the input delay.</param>
+        /// <param name="inputOffsetSec">The input delay to subtract from the chart time.</param>
+        /// <param name="judgeWindow">The allowed time range for a mapped click.</param>
+        /// <returns>Whether a click in the window or a fallback click was consumed.</returns>
+        public bool TryUseSensorClickEvent(SensorArea? area, float fallbackSec, out float musicSec,
+                                          float inputOffsetSec = 0f, Range<float>? judgeWindow = null)
         {
-            var consumed = TryConsumeSensorClick(area, out var ticks);
-            musicSec = consumed ? GetClickMusicTime(ticks, fallbackSec) : fallbackSec;
-            return consumed;
+            while (TryConsumeSensorClick(area, out var ticks))
+            {
+                if (TryGetClickJudgeTime(ticks, fallbackSec, inputOffsetSec, judgeWindow, out musicSec))
+                {
+                    return true;
+                }
+            }
+            musicSec = fallbackSec - inputOffsetSec;
+            return false;
         }
 
         /// <summary>Consumes one sensor click and retrieves its input-clock timestamp.</summary>

@@ -193,6 +193,43 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         }
 #endif
 
+        /// <summary>Checks that mapped tap and hold presses outside the early window leave the head available.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator TimestampedTapAndHold_RejectPressesBeforeTheWindow()
+        {
+            const float noteTime = 1f;
+            const float frameTime = noteTime - 0.145f;
+            var tap = _rig.SpawnTap(GameplayRig.TapInfo(startPos: 1, timing: noteTime));
+            var hold = _rig.SpawnHold(GameplayRig.HoldInfo(startPos: 2, timing: noteTime));
+            PrivateMember.SetField(hold, "USERSETTING_TOUCHPANEL_OFFSET_SEC", 0.010f);
+            var previousTicks = InputClock.Now;
+            var frameDurationTicks = (long)Math.Round(0.016 * InputClock.Frequency);
+            var frameTicks = previousTicks + frameDurationTicks;
+            var earlyButtonTicks = previousTicks + (long)Math.Round(0.006 * InputClock.Frequency);
+            var earlySensorTicks = previousTicks + (long)Math.Round(0.012 * InputClock.Frequency);
+            _rig.Step(frameTime - 0.016f, previousTicks);
+
+            _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.On, earlyButtonTicks);
+            _rig.SetSensor(SensorArea.A2, SwitchStatus.Off, SwitchStatus.On, earlySensorTicks);
+            _rig.Step(frameTime, frameTicks);
+
+            Assert.That(tap.State, Is.Not.EqualTo(NoteStatus.End));
+            Assert.That(PrivateMember.GetField<bool>(hold, "IsJudged"), Is.False);
+
+            var nextButtonTicks = frameTicks + (long)Math.Round(0.003 * InputClock.Frequency);
+            var nextSensorTicks = frameTicks + (long)Math.Round(0.008 * InputClock.Frequency);
+            _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.On, nextButtonTicks);
+            _rig.SetSensor(SensorArea.A2, SwitchStatus.Off, SwitchStatus.On, nextSensorTicks);
+            _rig.Step(frameTime + 0.016f, frameTicks + frameDurationTicks);
+
+            Assert.That(tap.State, Is.EqualTo(NoteStatus.End));
+            Assert.That(PrivateMember.GetField<bool>(hold, "IsJudged"), Is.True);
+            Assert.That(PrivateMember.GetField<float>(tap, "JudgeDiff"), Is.EqualTo(-142f).Within(0.1f));
+            Assert.That(PrivateMember.GetField<float>(hold, "JudgeDiff"), Is.EqualTo(-147f).Within(0.1f));
+            yield return null;
+        }
+
         /// <summary>Checks that an expired processing frame still misses even if the queued press preceded the deadline.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
