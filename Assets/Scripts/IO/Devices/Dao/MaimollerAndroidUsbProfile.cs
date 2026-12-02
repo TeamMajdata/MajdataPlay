@@ -283,7 +283,7 @@ namespace MajdataPlay.IO
         {
             _outputReportId = outputReportId;
             _output = outputReportId < 0 ? Array.Empty<byte>() : new byte[outputReportLength];
-            _sources.Configure(HidSource, false, true);
+            _sources.Configure(HidSource, false, true, true);
         }
 
         /// <inheritdoc />

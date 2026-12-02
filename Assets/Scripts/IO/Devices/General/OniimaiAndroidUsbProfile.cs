@@ -488,9 +488,10 @@ namespace MajdataPlay.IO
         {
             _hasIo4 = hasIo4;
             _hasKeyboard = hasKeyboard;
-            _sources.Configure(TouchSource, true, true);
-            _sources.Configure(Io4Source, true, hasIo4);
-            _sources.Configure(KeySource, false, false);
+            // Touch frames and IO4 reports are snapshots; the owned key mask accumulates key events in record order.
+            _sources.Configure(TouchSource, true, true, true);
+            _sources.Configure(Io4Source, true, hasIo4, true);
+            _sources.Configure(KeySource, false, false, false);
             _ceiling.Configure(true, Brightness);
         }
 

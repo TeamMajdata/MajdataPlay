@@ -22,8 +22,10 @@ namespace MajdataPlay.Tests.Game.IO
     /// never commit an expired frame, also not when a newer frame of other colors was renewed meanwhile, ring commands
     /// carry their exact ACKs and settlements name their latest command, a lit ceiling report carries its game renewal
     /// time and only the written color is renewed, a sustained or unrenewed dark ring batch commits under slow ACKs, a
-    /// disabled cabinet level never breaks a ring renewal, an output worker whose address was retired by two handle changes is replaced, the output worker stops
-    /// without blocking, the dashboard deadlines are exact and follow every capture, and center clicks saturate at 255.
+    /// disabled cabinet level never breaks a ring renewal, a fresh lit frame replaces an automatic ring blackout at the
+    /// next command boundary, a strictly older report of a snapshot source is ignored, an output worker whose address
+    /// was retired by two handle changes is replaced, the output worker stops without blocking, the dashboard deadlines
+    /// are exact and follow every capture, and center clicks saturate at 255.
     /// </summary>
     public class AndroidUsbRecoveryTests
     {
@@ -707,6 +709,86 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
+        /// Codex round 5 case: with 300 ms ACKs the board shows red, the game stops renewing it, and the automatic
+        /// blackout of the expired red frame begins. Green is then renewed for 2,700 ms. The automatic blackout only
+        /// stands in for a missing frame, so green replaces it at the next command boundary and is committed before
+        /// anything dark is; once green expires as well the ring is blacked out and committed dark.
+        /// </summary>
+        [Test]
+        public void RingFrame_FreshLightReplacesAutomaticBlackout()
+        {
+            var red = new[] { 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0 };
+            var green = new[] { 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0 };
+            var rig = new LedRig { ReplyDelayMs = 300, Producer = red };
+            rig.Start();
+            Assert.That(rig.RunUntil(() => rig.Session.IsReady, 3000), Is.True, "the slow board handshakes");
+            Assert.That(rig.RunUntil(() => rig.Session.SentFrames > 0, 10000), Is.True, "the board shows red");
+            rig.Producer = null;
+            var from = rig.Transport.Packets.Count;
+            Assert.That(rig.RunUntil(() => FirstLampWrite(rig, from, 0) >= 0, 3000), Is.True,
+                "the expired red frame is blacked out automatically");
+            var blackAt = FirstLampWrite(rig, from, 0);
+            rig.Producer = green;
+            rig.Run(2700);
+            rig.Producer = null;
+            rig.Run(8000);
+            var greenAt = FirstLampWrite(rig, from, 0x00FF00);
+            var lamps = new int[OniimaiProtocol.RingLampCount];
+            var firstCommit = FirstCommit(rig, from, lamps);
+            Assert.That(greenAt, Is.InRange(blackAt + 1, blackAt + rig.ReplyDelayMs + 1),
+                "green replaces the automatic blackout at its next command boundary");
+            Assert.That(firstCommit, Is.GreaterThan(greenAt), "the first commit after red follows the green lamps");
+            Assert.That(lamps, Is.All.EqualTo(0x00FF00), "and commits green, not the interrupted blackout");
+            RingWrites(rig, from, lamps, out var darkCommit);
+            Assert.That(darkCommit, Is.GreaterThan(firstCommit), "the ring is committed dark only after green expired");
+            for (var i = 0; i < OniimaiProtocol.RingLampCount; i++)
+            {
+                Assert.That(rig.Rgb(i), Is.EqualTo(0), $"lamp {i} ends dark");
+            }
+        }
+
+        /// <summary>Returns the time of the first ring lamp write of a color from a packet index on.</summary>
+        /// <param name="rig">The rig.</param>
+        /// <param name="from">The first packet index.</param>
+        /// <param name="rgb">The packed color.</param>
+        /// <returns>The write time, or -1.</returns>
+        private static long FirstLampWrite(LedRig rig, int from, int rgb)
+        {
+            for (var i = from; i < rig.Transport.Packets.Count; i++)
+            {
+                var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
+                if (body[3] == OniimaiProtocol.LedSetColorCommand && ((body[5] << 16) | (body[6] << 8) | body[7]) == rgb)
+                {
+                    return rig.Transport.Times[i];
+                }
+            }
+            return -1;
+        }
+
+        /// <summary>Returns the first commit from a packet index on and the lamp colors written before it.</summary>
+        /// <param name="rig">The rig.</param>
+        /// <param name="from">The first packet index.</param>
+        /// <param name="lamps">Receives the latest color written to each ring lamp before the commit, or -1.</param>
+        /// <returns>The commit time, or -1.</returns>
+        private static long FirstCommit(LedRig rig, int from, int[] lamps)
+        {
+            Array.Fill(lamps, -1);
+            for (var i = from; i < rig.Transport.Packets.Count; i++)
+            {
+                var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
+                if (body[3] == OniimaiProtocol.LedSetColorCommand)
+                {
+                    lamps[body[4]] = (body[5] << 16) | (body[6] << 8) | body[7];
+                }
+                else if (body[3] == OniimaiProtocol.LedCommitCommand)
+                {
+                    return rig.Transport.Times[i];
+                }
+            }
+            return -1;
+        }
+
+        /// <summary>
         /// Codex round 4 case: an IO4 neutral report captured at 2000 ms is applied, then a touch neutral report
         /// captured at 10 ms arrives out of order. Arming judges it against the latest time observed, 2000 ms, so it
         /// never arms input, and an IO4 press at 2010 ms never clicks while touch is offline. The inclusive 500 ms
@@ -722,10 +804,53 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(InOrderClicks(1500), Is.EqualTo(1), "in order, IO4 neutral 500 ms after touch neutral arms input");
             Assert.That(InOrderClicks(1499), Is.EqualTo(0), "in order, 501 ms after never does");
             // An older report of the same source moves neither its capture time nor its neutral time back.
-            Assert.That(SameSourceOutOfOrderClicks(out var buttonsUntil), Is.EqualTo(0),
+            Assert.That(SameSourceOutOfOrderClicks(10, out var buttonsUntil), Is.EqualTo(0),
                 "an IO4 neutral report captured at 10 ms, after its press at 2000 ms, is no fresh neutral report");
             Assert.That(buttonsUntil, Is.EqualTo(2000 + AndroidUsbInputSources.StaleMs),
                 "the IO4 source stays valid from its latest capture at 2000 ms");
+        }
+
+        /// <summary>
+        /// Codex round 5 case: touch neutral at 1990 ms, IO4 held at 2000 ms, then an IO4 neutral report captured at
+        /// 1999 ms, and IO4 held at 2010 ms. The strictly older neutral report is ignored entirely, so it neither
+        /// releases IO4 nor arms input, and the press at 2010 ms never clicks. A neutral report captured in the same
+        /// millisecond as the press still applies in order.
+        /// </summary>
+        [Test]
+        public void OniimaiNeutralGate_OlderSameSourceReportIsIgnored()
+        {
+            Assert.That(SameSourceOutOfOrderClicks(1999, out var buttonsUntil), Is.EqualTo(0),
+                "an IO4 neutral report captured 1 ms before the applied press never releases it or arms input");
+            Assert.That(buttonsUntil, Is.EqualTo(2000 + AndroidUsbInputSources.StaleMs),
+                "the IO4 source stays valid from its latest capture at 2000 ms");
+            Assert.That(SameSourceOutOfOrderClicks(2000, out _), Is.EqualTo(1),
+                "a neutral report captured in the same millisecond applies in order, so the later press clicks");
+        }
+
+        /// <summary>
+        /// Only snapshot sources ignore a strictly older report: a source the caller accumulates from events in record
+        /// order, such as owned keys, applies its latest report whatever its capture time, so no key stays held.
+        /// </summary>
+        [Test]
+        public void InputSources_OnlySnapshotsIgnoreOlderReports()
+        {
+            Assert.That(HeldAfterOlderRelease(true), Is.True, "a snapshot source keeps its newer held state");
+            Assert.That(HeldAfterOlderRelease(false), Is.False, "an accumulated source applies the newer release");
+        }
+
+        /// <summary>Holds button 0 of one source at 2000 ms, then reports it released with a capture time of 1999 ms.</summary>
+        /// <param name="snapshots">Whether the source reports snapshots.</param>
+        /// <returns>Whether button 0 is held at the end of the batch.</returns>
+        private static bool HeldAfterOlderRelease(bool snapshots)
+        {
+            var input = new AndroidControllerInputState();
+            var sources = new AndroidUsbInputSources(1, false);
+            sources.Configure(0, false, false, snapshots);
+            sources.Begin(input);
+            sources.Report(input, 0, 0, 1, 2000);
+            sources.Report(input, 0, 0, 0, 1999);
+            sources.End(input, 2000);
+            return input.ButtonStates[0];
         }
 
         /// <summary>
@@ -793,12 +918,13 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
-        /// Delivers touch neutral at 1990 ms, an IO4 press at 2000 ms and then, out of order, an IO4 neutral report captured
-        /// at 10 ms, followed by an IO4 press at 2010 ms.
+        /// Delivers touch neutral at 1990 ms, an IO4 press at 2000 ms and then, out of order, an IO4 neutral report
+        /// captured at or before 2000 ms, followed by an IO4 press at 2010 ms.
         /// </summary>
+        /// <param name="neutralAt">The capture time of the IO4 neutral report.</param>
         /// <param name="buttonsUntilMs">Receives the IO4 deadline the diagnostics publish after the out-of-order report.</param>
         /// <returns>The number of clicks of the IO4 press at 2010 ms.</returns>
-        private static int SameSourceOutOfOrderClicks(out long buttonsUntilMs)
+        private static int SameSourceOutOfOrderClicks(long neutralAt, out long buttonsUntilMs)
         {
             var rig = new DriverRig(new OniimaiAndroidUsbDriver(true, false));
             rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
@@ -808,7 +934,7 @@ namespace MajdataPlay.Tests.Game.IO
             rig.Apply(DriverRig.Open(), w => w
                 .Add(AndroidUsbRecordKind.StreamData, OniimaiAndroidUsbBinding.TouchSlot, 1, 3, 1990, OniimaiFixtures.TouchFrame(0))
                 .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(1, false))
-                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, 10, OniimaiFixtures.Io4Report(0, false)),
+                .Add(AndroidUsbRecordKind.HidReport, OniimaiAndroidUsbBinding.Io4Slot, 2, 5, neutralAt, OniimaiFixtures.Io4Report(0, false)),
                 DriverRig.Binding, 2000);
             buttonsUntilMs = rig.Driver.GetDiagnostics(2000).ButtonsUntilMs;
             rig.Apply(DriverRig.Open(), w => w

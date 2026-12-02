@@ -49,7 +49,9 @@ namespace MajdataPlay.IO
     /// cabinet light. Before each lamp command and before the commit that deadline is checked again, and expired colors
     /// are never committed: the batch is replaced by the latest fresh desired frame, or by black. A dark batch, which
     /// drives every output black, is the safe state and never expires: it finishes its lamps and its commit, however
-    /// slow the replies, unless a fresh frame that lights an output replaces it at its deadline. Every command carries its exact acknowledgement when it is known, so the transport
+    /// slow the replies, unless a fresh frame that lights an output replaces it at its deadline. The automatic blackout
+    /// of an expired frame stands in for a missing frame only: a fresh frame that lights an output replaces it at the
+    /// next command boundary. Every command carries its exact acknowledgement when it is known, so the transport
     /// can tell its reply from the reply of another command. A healthy board is queried every
     /// <see cref="HealthProbeIntervalMs"/>. Each command waits at most <see cref="AckTimeoutMs"/> for its reply, and a
     /// batch whose every command was acknowledged is declared settled to the transport. A
@@ -571,6 +573,25 @@ namespace MajdataPlay.IO
             return !IsDark(_renewal, _cabinet);
         }
 
+        /// <summary>
+        /// Returns whether the render batch in flight is replaced at the current command boundary. An automatic blackout,
+        /// which stands in for a frame that expired or was never submitted, is replaced as soon as a fresh frame lights
+        /// an output. Staged colors are replaced once they expired, also when a newer frame of other colors was renewed
+        /// meanwhile, so they are never committed. A dark batch the game asked for is the safe state and only a fresh
+        /// frame that lights an output replaces it at its deadline, so slow replies can never keep it from committing
+        /// black.
+        /// </summary>
+        /// <param name="nowMs">The current monotonic time in milliseconds.</param>
+        /// <returns>True when the batch must be rendered again from the latest desired frame.</returns>
+        private bool IsSuperseded(long nowMs)
+        {
+            if (!_batchLit)
+            {
+                return DesiresLight(nowMs);
+            }
+            return nowMs >= _batchExpiresAt && (!_batchDark || DesiresLight(nowMs));
+        }
+
         /// <summary>Returns whether a physical frame drives every output the board shows black.</summary>
         /// <param name="physical">Eight physical ring colors, then the cabinet level.</param>
         /// <param name="cabinet">Whether the cabinet light is driven.</param>
@@ -703,14 +724,11 @@ namespace MajdataPlay.IO
                 Complete(nowMs);
                 return;
             }
-            if (_batch == Batch.Render && _batchLit && _commands[_inFlight] != OniimaiProtocol.LedBoardInfoCommand
-                && nowMs >= _batchExpiresAt && (!_batchDark || DesiresLight(nowMs)))
+            if (_batch == Batch.Render && _commands[_inFlight] != OniimaiProtocol.LedBoardInfoCommand
+                && IsSuperseded(nowMs))
             {
-                // The staged colors expired while their commands were acknowledged, also when a newer frame of other
-                // colors was renewed meanwhile: they are never committed. Lamps written so far may hold them
-                // uncommitted, so every lamp is rendered again from the latest fresh frame, or black, and committed.
-                // A dark batch is the safe state and only a fresh frame that lights an output replaces it, so slow
-                // replies can never keep it from committing black.
+                // Lamps written so far may hold the replaced colors uncommitted, so every lamp is rendered again from
+                // the latest fresh frame, or black, and committed.
                 _hasLast = false;
                 RenderFrame(IsFresh(nowMs), nowMs);
                 return;

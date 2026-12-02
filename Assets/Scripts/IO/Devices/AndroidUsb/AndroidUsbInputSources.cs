@@ -18,9 +18,13 @@ namespace MajdataPlay.IO
     /// latest capture or cutoff observed across every source, never the capture time of the report being applied, so a
     /// report that arrives out of order with an older capture time, such as a touch report captured long before a
     /// button board report already applied, is judged by how old it is now. Each source keeps the capture time of its
-    /// latest report and of its latest neutral report, neither of which moves back for an older report. A gap in a
-    /// source's records makes its held state unknown: the first observation after it seeds the held state without
-    /// counting any edge, also when it arrives batches later, and until then the source is released at every batch end.
+    /// latest report and of its latest neutral report, neither of which moves back for an older report. A source whose
+    /// every report is a complete snapshot, such as a touch stream or a button board, ignores a report captured strictly
+    /// before the latest report it applied since its latest reset, release or expiry: the outdated report changes
+    /// neither its held, neutral nor gate state and counts no click, while reports captured in the same millisecond
+    /// apply in order. A gap in a source's records makes its held state unknown: the first observation after it seeds
+    /// the held state without counting any edge, also when it arrives batches later, and until then the source is
+    /// released at every batch end.
     /// An authoritative state that replaces lost events, such as the held keys after a key overflow, is applied with
     /// <see cref="Seed"/>, which likewise counts no edge.
     /// </summary>
@@ -55,6 +59,8 @@ namespace MajdataPlay.IO
         private readonly bool[] _expires;
         /// <summary>Whether each source must report neutral before input arms after a reset that awaits neutral.</summary>
         private readonly bool[] _required;
+        /// <summary>Whether each source's reports are complete snapshots, so one captured before the latest is outdated.</summary>
+        private readonly bool[] _snapshots;
         /// <summary>The touch states passed to <see cref="AndroidControllerInputState.Observe"/>.</summary>
         private readonly bool[] _touchStates = new bool[AndroidControllerFrame.RawTouchCount];
         /// <summary>The button states passed to <see cref="AndroidControllerInputState.Observe"/>.</summary>
@@ -86,6 +92,7 @@ namespace MajdataPlay.IO
             _resync = new bool[count];
             _expires = new bool[count];
             _required = new bool[count];
+            _snapshots = new bool[count];
             Array.Fill(_reportedAt, -1L);
             _awaitNeutral = awaitNeutral;
         }
@@ -97,10 +104,16 @@ namespace MajdataPlay.IO
         /// <param name="source">The source index.</param>
         /// <param name="expires">Whether the source is released after <see cref="StaleMs"/> without a report.</param>
         /// <param name="required">Whether the source must report neutral before input arms after a reset that awaits neutral.</param>
-        internal void Configure(int source, bool expires, bool required)
+        /// <param name="snapshots">
+        /// Whether every report of the source is a complete snapshot of its controls at its capture time, so a report
+        /// captured strictly before the latest applied one is outdated and ignored; false for a state the caller
+        /// accumulates from events in record order, such as owned keys, whose latest report is always the newest state.
+        /// </param>
+        internal void Configure(int source, bool expires, bool required, bool snapshots)
         {
             _expires[source] = expires;
             _required[source] = required;
+            _snapshots[source] = snapshots;
         }
 
         /// <summary>Releases every control and source.</summary>
@@ -161,6 +174,12 @@ namespace MajdataPlay.IO
         /// <param name="seed">Whether the state seeds the held state without counting clicks.</param>
         private void Apply(AndroidControllerInputState input, int source, long touch, int buttons, long captureMs, bool seed)
         {
+            if (_snapshots[source] && _reportedAt[source] >= 0 && captureMs < _reportedAt[source])
+            {
+                // A snapshot captured before the latest one already applied is outdated: it must neither overwrite the
+                // newer held state, release or arm anything, nor create an edge when the newer state returns.
+                return;
+            }
             touch &= TouchMask;
             buttons &= (1 << AndroidControllerFrame.ButtonStateCount) - 1;
             // Only a decoded report that holds nothing counts as a fresh neutral observation; a gated report that is
