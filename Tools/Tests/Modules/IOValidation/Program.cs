@@ -554,13 +554,14 @@ internal static partial class Program
         Span<byte> packet = stackalloc byte[64];
         packet.Fill(255);
         DaoLedOutput.BuildUpdatePacket(packet, 7, colors, 128, .5f);
-        Check(packet[0] == 7 && packet[25] == 64, "Dao report ID and cabinet brightness");
+        Check(packet[0] == 7 && packet[25] == 64 && packet[26] == 64 && packet[27] == 64,
+            "Dao report ID and the circle, body and side brightness");
         for (var i = 0; i < 8; i++)
         {
             Check(packet[1 + i * 3] == (byte)((i + 1) / 8f * 127.5f), $"Dao LED {i + 1} red");
             Check(packet[2 + i * 3] == 63 && packet[3 + i * 3] == 31, $"Dao LED {i + 1} green/blue");
         }
-        for (var i = 26; i < packet.Length; i++) Check(packet[i] == 0, $"Dao padding {i} cleared");
+        for (var i = 28; i < packet.Length; i++) Check(packet[i] == 0, $"Dao padding {i} cleared");
         var output = new DaoLedOutput();
         var stream = new HidSharp.HidStream();
         var device = new HidSharp.HidDevice();

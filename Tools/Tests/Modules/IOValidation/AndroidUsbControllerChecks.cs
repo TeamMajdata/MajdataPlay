@@ -106,11 +106,11 @@ internal static partial class Program
         var clock = 0f;
         using var device = new AndroidUsbControllerDevice(java, () => clock, () => false, null, null, false);
         var maimoller = UsbFixtures.Maimoller("/dev/m", true, 0,
-            UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(false), UsbFixtures.In(3), UsbFixtures.Out(3)));
+            UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(true), UsbFixtures.In(3), UsbFixtures.Out(3)));
         var attachment = java.Attach(maimoller);
         device.OnPreUpdate();
         var handle = java.Bind(attachment, 0);
-        var held = UsbFixtures.DaoReport(0, 0x80, 0x01);
+        var held = UsbFixtures.DaoReport(1, 0x80, 0x01);
         java.Hid(0, handle, held);
         device.OnPreUpdate();
         Check(device.TouchPanel.IsSensorCurrentlyOn(7) && device.ButtonRing.IsButtonCurrentlyOn(0),
@@ -144,14 +144,14 @@ internal static partial class Program
         java.Hid(0, handle, held);
         device.OnPreUpdate();
         Check(!device.TouchPanel.IsSensorCurrentlyOn(7), "focus return ignores a held report until a neutral one");
-        java.Hid(0, handle, UsbFixtures.DaoReport(0, 0, 0));
+        java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0));
         java.Hid(0, handle, held);
         device.OnPreUpdate();
         Check(device.TouchPanel.IsSensorCurrentlyOn(7) && device.TouchPanel.SensorClicks[7] == 1,
             "after a neutral report presses count again");
 
         // Records of a retired handle are ignored.
-        java.Hid(0, handle + 100, UsbFixtures.DaoReport(0, 0, 0));
+        java.Hid(0, handle + 100, UsbFixtures.DaoReport(1, 0, 0));
         device.OnPreUpdate();
         Check(device.TouchPanel.IsSensorCurrentlyOn(7), "a stale handle's report changes nothing");
 
@@ -175,7 +175,7 @@ internal static partial class Program
         Check(!device.TouchPanel.IsSensorCurrentlyOn(7), "a physical reattachment waits for a neutral report");
 
         // Rejected output is retried only after its delay; a write failure reports a lamp error without touching input.
-        java.Hid(0, handle, UsbFixtures.DaoReport(0, 0, 0));
+        java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0));
         java.AcceptWrites = false;
         device.LedDevice.WriteLeds(new Color[8], 10);
         device.OnPreUpdate();

@@ -34,6 +34,10 @@ internal static partial class Program
         AndroidUsbOniimaiDriverOutput();
         AndroidUsbMaimollerDriverInput();
         AndroidUsbMaimollerDriverOutput();
+        AndroidUsbMaimollerCompositeInterfaces();
+        AndroidUsbMaimollerStrayReportId();
+        AndroidUsbMaimollerDriverCabinetBrightness();
+        AndroidUsbMaimollerRefreshContract();
     }
 
     /// <summary>The assembly registrations are discovered once, ordered by priority and identifier, and validated.</summary>
@@ -232,9 +236,15 @@ internal static partial class Program
         Check(!DaoAndroidUsbProfile.TryFindOutputReport(UsbFixtures.Hid(0, null, tiny, UsbFixtures.In(3)), out _),
             "a descriptor without a large output report accepts no LED frame");
         var several = new AndroidUsbHidReportLayout(true, new[] { new AndroidUsbHidReport(1, 7) },
-            new[] { new AndroidUsbHidReport(9, 30), new AndroidUsbHidReport(2, 10), new AndroidUsbHidReport(4, 25) });
+            new[] { new AndroidUsbHidReport(9, 30), new AndroidUsbHidReport(1, 63), new AndroidUsbHidReport(4, 25) });
         Check(DaoAndroidUsbProfile.TryFindOutputReport(UsbFixtures.Hid(0, null, several, UsbFixtures.In(3)), out var report)
-            && report.ReportId == 4, "the lowest output report ID with 25 payload bytes is selected");
+            && report.ReportId == 1 && report.PayloadSize == 63, "output report ID 1 is selected with its descriptor size");
+        var shortOutput = new AndroidUsbHidReportLayout(true, new[] { new AndroidUsbHidReport(1, 7) },
+            new[] { new AndroidUsbHidReport(1, 24), new AndroidUsbHidReport(4, 25) });
+        Check(!DaoAndroidUsbProfile.TryFindOutputReport(UsbFixtures.Hid(0, null, shortOutput, UsbFixtures.In(3)), out _),
+            "only output report ID 1 with 25 payload bytes carries the LED frame");
+        Check(!DaoAndroidUsbProfile.TryFindOutputReport(UsbFixtures.Hid(0, null, unnumbered, UsbFixtures.In(3)), out _),
+            "an unnumbered output report never carries the LED frame");
         var unity = new byte[26];
         unity[1] = 7;
         unity[25] = 9;
@@ -257,8 +267,24 @@ internal static partial class Program
         Check(registry.Match(UsbFixtures.Maimoller("/dev/m", true, UsbFixtures.Hid(0, null, numbered))).Kind
             == AndroidUsbMatchKind.Unsupported, "a HID interface without an interrupt IN endpoint is rejected");
         var second = UsbFixtures.Hid(1, null, unnumbered, UsbFixtures.In(3));
-        Check(registry.Match(UsbFixtures.Maimoller("/dev/m", true, dao, second)).Kind == AndroidUsbMatchKind.Ambiguous,
-            "two compatible HID interfaces are ambiguous");
+        var both = registry.Match(UsbFixtures.Maimoller("/dev/m", true, second, dao));
+        Check(both.Kind == AndroidUsbMatchKind.Match && ReferenceEquals((both.Binding as DaoAndroidUsbBinding)?.Hid, dao),
+            "another HID interface never competes with the gameplay interface 0");
+        Check(registry.Match(UsbFixtures.Maimoller("/dev/m", true, dao, dao)).Kind == AndroidUsbMatchKind.Ambiguous,
+            "a repeated gameplay interface is ambiguous");
+        Check(registry.Match(UsbFixtures.Maimoller("/dev/m", true, UsbFixtures.Hid(1, null, numbered, UsbFixtures.In(3)))).Kind
+            == AndroidUsbMatchKind.Unsupported, "a Dao layout on another interface is not the gameplay interface");
+        Check(registry.Match(UsbFixtures.Maimoller("/dev/m", true, UsbFixtures.Hid(0, null, unnumbered, UsbFixtures.In(3)))).Kind
+            == AndroidUsbMatchKind.Unsupported, "an unnumbered interface 0 is rejected");
+        var otherId = new AndroidUsbHidReportLayout(true, new[] { new AndroidUsbHidReport(2, 7) }, Array.Empty<AndroidUsbHidReport>());
+        Check(registry.Match(UsbFixtures.Maimoller("/dev/m", true, UsbFixtures.Hid(0, null, otherId, UsbFixtures.In(3)))).Kind
+            == AndroidUsbMatchKind.Unsupported, "an interface 0 without input report ID 1 is rejected");
+        var shortInput = new AndroidUsbHidReportLayout(true, new[] { new AndroidUsbHidReport(1, 6) }, Array.Empty<AndroidUsbHidReport>());
+        Check(registry.Match(UsbFixtures.Maimoller("/dev/m", true, UsbFixtures.Hid(0, null, shortInput, UsbFixtures.In(3)))).Kind
+            == AndroidUsbMatchKind.Unsupported, "input report ID 1 needs seven payload bytes");
+        var alternate = new AndroidUsbInterfaceDescriptor(0, 1, 3, 0, 0, null, -1, numbered, new[] { UsbFixtures.In(3) });
+        Check(registry.Match(UsbFixtures.Maimoller("/dev/m", true, alternate)).Kind == AndroidUsbMatchKind.Unsupported,
+            "an alternate setting of interface 0 is not bound");
         Check(registry.Match(UsbFixtures.Device("/dev/x", 0x0E8F, 0x1225, null, null, true,
             new List<AndroidUsbInterfaceDescriptor> { dao })).Kind == AndroidUsbMatchKind.Unsupported, "wrong product ID");
         Check(registry.Match(UsbFixtures.Device("/dev/x", 0x0E8E, 0x1224, null, null, true,
@@ -443,15 +469,19 @@ internal static partial class Program
             && hid.OutputRetryMaxMs == 4000 && hid.OutEndpoint == 0x01, "numbered Maimoller plan");
         Check(hid.CloseSteps.Count == 1 && hid.CloseSteps[0].Payload.Length == 26 && hid.CloseSteps[0].Payload[0] == 1
             && Array.IndexOf(hid.CloseSteps[0].Payload, (byte)1, 1) < 0, "the descriptor-sized blackout report is prearmed");
-        var unnumbered = UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(false), UsbFixtures.In(3));
-        var plain = AndroidUsbProfileRegistry.Shared.Match(UsbFixtures.Maimoller("/dev/m", true, 4, unnumbered)).Binding!.CreateOpenPlan();
-        Check(!plain.Channels[0].HidNumbered && plain.Channels[0].HidOutputReportId == 0 && plain.Channels[0].OutEndpoint == -1,
-            "unnumbered input gets the synthetic zero; output falls back to SET_REPORT");
-        var inputOnly = new AndroidUsbHidReportLayout(false, new[] { new AndroidUsbHidReport(0, 7) }, Array.Empty<AndroidUsbHidReport>());
+        var json = AndroidUsbJson.Array(AndroidUsbJson.Parse(plan.ToJson()), "channels")[0];
+        Check(hid.RefreshIntervalMs == 400 && AndroidUsbJson.Int32(json, "refreshIntervalMs") == 400,
+            "the lit LED frame is refreshed every 400 ms, also in the plan JSON");
+        Check(new AndroidUsbChannelPlan(0, AndroidUsbTransferKind.Hid, 0).RefreshIntervalMs == 0, "channels refresh nothing by default");
+        var noInterruptOut = UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(true), UsbFixtures.In(3));
+        var plain = AndroidUsbProfileRegistry.Shared.Match(UsbFixtures.Maimoller("/dev/m", true, 4, noInterruptOut)).Binding!.CreateOpenPlan();
+        Check(plain.Channels[0].HidNumbered && plain.Channels[0].HidOutputReportId == 1 && plain.Channels[0].OutEndpoint == -1,
+            "without interrupt OUT, output report ID 1 falls back to SET_REPORT");
+        var inputOnly = new AndroidUsbHidReportLayout(true, new[] { new AndroidUsbHidReport(1, 7) }, Array.Empty<AndroidUsbHidReport>());
         var noOutput = AndroidUsbProfileRegistry.Shared.Match(UsbFixtures.Maimoller("/dev/m", true, 5,
             UsbFixtures.Hid(0, null, inputOnly, UsbFixtures.In(3)))).Binding!.CreateOpenPlan();
-        Check(noOutput.Channels[0].OutputPolicy == AndroidUsbOutputPolicy.None && noOutput.Channels[0].CloseSteps.Count == 0,
-            "an input-only Maimoller has no output and no blackout");
+        Check(noOutput.Channels[0].OutputPolicy == AndroidUsbOutputPolicy.None && noOutput.Channels[0].CloseSteps.Count == 0
+            && noOutput.Channels[0].RefreshIntervalMs == 0, "an input-only Maimoller has no output, no blackout and no refresh");
     }
 
     /// <summary>The batch format golden vector, written and read.</summary>
@@ -731,12 +761,13 @@ internal static partial class Program
         Check(sink.Payloads.Count == 0 && driver.IsOutputPending, "no output before the HID handle opened");
         rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 3, 0, 0, Array.Empty<byte>()));
         driver.FlushOutput(1, sink);
-        var encoded = new byte[26];
+        var encoded = new byte[30];
         DaoProtocol.EncodeOutput(encoded, 0, colors, 200, 1f);
         var expected = new byte[30];
         DaoAndroidUsbProfile.SizeOutput(encoded, 1, expected);
         Check(sink.Payloads.Count == 1 && sink.Slots[0] == 0 && sink.Handles[0] == 3 && OniimaiFixtures.Same(sink.Payloads[0], expected)
-            && expected[0] == 1 && expected[7] == 255 && expected[25] == 200, "Maimoller lights use the Dao encoder and the descriptor size");
+            && expected[0] == 1 && expected[7] == 255 && expected[25] == 200 && expected[26] == 200 && expected[27] == 200,
+            "Maimoller lights use the Dao encoder at the descriptor size, with the body and side brightness");
         driver.SetLighting(colors, 200, 2);
         driver.FlushOutput(2, sink);
         Check(sink.Payloads.Count == 1, "unchanged lights are not resubmitted");
@@ -756,5 +787,121 @@ internal static partial class Program
         inputOnly.Driver.SetLighting(colors, 1, 0);
         inputOnly.Driver.FlushOutput(0, sink);
         Check(sink.Payloads.Count == 4, "an input-only Maimoller submits no output");
+    }
+
+    /// <summary>
+    /// The composite Maimoller: the gameplay interface 0 with numbered report ID 1 is bound next to the configuration
+    /// utility's unnumbered 64-byte diagnostic interface 2, which alone is unsupported.
+    /// </summary>
+    static void AndroidUsbMaimollerCompositeInterfaces()
+    {
+        var registry = AndroidUsbProfileRegistry.Shared;
+        var gameplay = UsbFixtures.Hid(0, null, new AndroidUsbHidReportLayout(true, new[] { new AndroidUsbHidReport(1, 7) },
+            new[] { new AndroidUsbHidReport(1, 63) }), UsbFixtures.In(3), UsbFixtures.Out(3));
+        var diagnostic = UsbFixtures.Hid(2, null, new AndroidUsbHidReportLayout(false, new[] { new AndroidUsbHidReport(0, 64) },
+                new[] { new AndroidUsbHidReport(0, 64) }), new AndroidUsbEndpointDescriptor(0x83, 3, 64),
+            new AndroidUsbEndpointDescriptor(0x03, 3, 64));
+        var match = registry.Match(UsbFixtures.Maimoller("/dev/m", true, 6, gameplay, diagnostic));
+        var binding = match.Binding as DaoAndroidUsbBinding;
+        Check(match.Kind == AndroidUsbMatchKind.Match && binding is not null && ReferenceEquals(binding.Hid, gameplay),
+            "interface 0 and the diagnostic interface 2 match interface 0, not ambiguously");
+        Check(binding!.HasOutput && binding.OutputReportId == 1 && binding.OutputReportLength == 64,
+            "LED frames use output report ID 1 with its 64-byte descriptor length");
+        var hid = binding.CreateOpenPlan().Channels[0];
+        Check(hid.InterfaceId == 0 && hid.InEndpoint == 0x81 && hid.OutEndpoint == 0x01 && hid.HidNumbered
+            && hid.HidOutputReportId == 1 && hid.HidOutputReportLength == 64 && hid.CloseSteps[0].Payload.Length == 64,
+            "the plan claims interface 0 with its own endpoints and a 64-byte blackout");
+        Check(registry.Match(UsbFixtures.Maimoller("/dev/m", true, 7, diagnostic, gameplay)).Binding is DaoAndroidUsbBinding reversed
+            && ReferenceEquals(reversed.Hid, gameplay), "the interface order does not matter");
+        Check(registry.Match(UsbFixtures.Maimoller("/dev/m", true, 8, diagnostic)).Kind == AndroidUsbMatchKind.Unsupported,
+            "the diagnostic interface 2 alone is unsupported");
+    }
+
+    /// <summary>Maimoller input: a report of another ID, such as a stray diagnostic report, never changes the held state.</summary>
+    static void AndroidUsbMaimollerStrayReportId()
+    {
+        var rig = new DriverRig(new DaoAndroidUsbDriver(1, 64));
+        var stray = new byte[] { 2, 0x01, 0, 0, 0, 0, 0x01, 0 };
+        rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 3, 0, 0, Array.Empty<byte>())
+            .Add(AndroidUsbRecordKind.HidReport, 0, 3, 1, 1, stray));
+        Check(!rig.Input.TouchStates[0] && rig.Input.TouchClicks[0] == 0 && !rig.Input.ButtonStates[0]
+            && rig.Input.ButtonClicks[0] == 0, "a stray report starting 02 01 sets neither A1 nor a click");
+        var held = UsbFixtures.DaoReport(1, 0x01, 0x01);
+        rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.HidReport, 0, 3, 2, 2, held));
+        Check(rig.Input.TouchStates[0] && rig.Input.TouchClicks[0] == 1 && rig.Input.ButtonStates[0],
+            "report ID 1 presses A1 and the first ring button");
+        rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.HidReport, 0, 3, 3, 3, new byte[] { 2, 0, 0, 0, 0, 0, 0, 0 })
+            .Add(AndroidUsbRecordKind.HidReport, 0, 3, 4, 4, new byte[8]));
+        Check(rig.Input.TouchStates[0] && rig.Input.ButtonStates[0] && rig.Input.TouchClicks[0] == 0,
+            "a neutral report of another ID or an unnumbered one releases nothing");
+        var longReport = new byte[64];
+        longReport[0] = 1;
+        rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.HidReport, 0, 3, 5, 5, longReport));
+        Check(!rig.Input.TouchStates[0] && !rig.Input.ButtonStates[0], "a 64-byte report ID 1 is decoded");
+        rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.InputOpen | AndroidUsbBatchFlags.Reset | AndroidUsbBatchFlags.AwaitNeutral),
+            w => w.Add(AndroidUsbRecordKind.HidReport, 0, 3, 6, 6, held));
+        rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.HidReport, 0, 3, 7, 7, new byte[] { 2, 0, 0, 0, 0, 0, 0, 0 })
+            .Add(AndroidUsbRecordKind.HidReport, 0, 3, 8, 8, held));
+        Check(!rig.Input.TouchStates[0] && rig.Driver.GetDiagnostics(8).IsGated,
+            "a neutral report of another ID never arms the input after a reattach");
+    }
+
+    /// <summary>
+    /// The Maimoller keepalive contract: the plan asks Java to refresh the lit LED frame every 400 ms and prearms the
+    /// blackout that a pause or close writes instead, while Unity submits nothing to a never-lit handle and an unchanged
+    /// frame only once, so the refresh alone keeps the controller from its idle lights.
+    /// </summary>
+    static void AndroidUsbMaimollerRefreshContract()
+    {
+        var dao = UsbFixtures.Hid(0, null, new AndroidUsbHidReportLayout(true, new[] { new AndroidUsbHidReport(1, 7) },
+            new[] { new AndroidUsbHidReport(1, 63) }), UsbFixtures.In(3), UsbFixtures.Out(3));
+        var match = AndroidUsbProfileRegistry.Shared.Match(UsbFixtures.Maimoller("/dev/m", true, 9, dao));
+        var binding = (DaoAndroidUsbBinding)match.Binding!;
+        var hid = binding.CreateOpenPlan().Channels[0];
+        Check(hid.OutputPolicy == AndroidUsbOutputPolicy.LatestFrame && hid.RefreshIntervalMs == 400,
+            "the lit LED frame is refreshed every 400 ms, within the controller's 500 ms idle timeout");
+        foreach (var steps in new[] { hid.PauseSteps, hid.CloseSteps })
+        {
+            var dark = steps[0].Payload;
+            Check(steps.Count == 1 && dark.Length == 64 && dark[0] == 1 && Array.FindIndex(dark, 1, b => b != 0) < 0,
+                "pause and close write the 64-byte blackout");
+        }
+
+        var rig = new DriverRig(binding.CreateDriver());
+        var sink = new RecordingSink();
+        rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 3, 0, 0, Array.Empty<byte>()));
+        rig.Driver.FlushOutput(0, sink);
+        Check(sink.Payloads.Count == 0, "a never-lit handle receives no frame, so Java has nothing to refresh");
+        var colors = new Color[8];
+        colors[0] = new Color(1, 1, 1);
+        for (var frame = 1; frame <= 10; frame++)
+        {
+            rig.Driver.SetLighting(colors, 0x80, frame * 100);
+            rig.Driver.FlushOutput(frame * 100, sink);
+        }
+        Check(sink.Payloads.Count == 1 && sink.Payloads[0].Length == 64 && sink.Payloads[0][27] == 0x80,
+            "an unchanged lit frame is submitted once; Java refreshes it");
+    }
+
+    /// <summary>
+    /// Maimoller output: a 64-byte report drives the circle, body and side brightness, and a 26-byte one only the
+    /// circle brightness, without overflowing.
+    /// </summary>
+    static void AndroidUsbMaimollerDriverCabinetBrightness()
+    {
+        var sink = new RecordingSink();
+        var full = new DriverRig(new DaoAndroidUsbDriver(1, 64));
+        full.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 3, 0, 0, Array.Empty<byte>()));
+        full.Driver.SetLighting(new Color[8], 0x80, 0);
+        full.Driver.FlushOutput(0, sink);
+        var report = sink.Payloads[0];
+        Check(report.Length == 64 && report[0] == 1 && report[25] == 0x80 && report[26] == 0x80 && report[27] == 0x80
+            && Array.IndexOf(report, (byte)0x80, 28) < 0, "a 64-byte report drives the circle, body and side brightness");
+        var compact = new DriverRig(new DaoAndroidUsbDriver(1, 26));
+        compact.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 3, 0, 0, Array.Empty<byte>()));
+        compact.Driver.SetLighting(new Color[8], 0x80, 0);
+        compact.Driver.FlushOutput(0, sink);
+        Check(sink.Payloads.Count == 2 && sink.Payloads[1].Length == 26 && sink.Payloads[1][0] == 1 && sink.Payloads[1][25] == 0x80,
+            "a 26-byte report drives only the circle brightness");
     }
 }

@@ -119,6 +119,8 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(packet[23], Is.EqualTo(255));
             Assert.That(packet[24], Is.EqualTo(127));
             Assert.That(packet[25], Is.EqualTo(200));
+            Assert.That(packet[26], Is.EqualTo(200), "the body light follows the cabinet brightness");
+            Assert.That(packet[27], Is.EqualTo(200), "the side light follows the cabinet brightness");
             Assert.That(packet[29], Is.EqualTo(0), "unused bytes are cleared");
         }
 

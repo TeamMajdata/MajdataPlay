@@ -16,13 +16,19 @@ namespace MajdataPlay.IO
         internal const int SensorCount = 34;
         /// <summary>The number of button slots decoded from an input report, ordered like <see cref="ButtonZone"/>.</summary>
         internal const int ButtonCount = 12;
-        /// <summary>The shortest output report: the report ID, 8 RGB triples and the cabinet brightness.</summary>
+        /// <summary>The shortest output report: the report ID, 8 RGB triples and the circle brightness.</summary>
         internal const int MinOutputReportLength = 26;
+        /// <summary>The shortest output report that also carries the body and side brightness.</summary>
+        internal const int FullCabinetReportLength = 28;
         /// <summary>The number of ring LEDs encoded in an output report.</summary>
         internal const int RingLedCount = 8;
 
-        /// <summary>The output report offset of the cabinet brightness byte.</summary>
-        private const int CabinetBrightnessOffset = 25;
+        /// <summary>The output report offset of the circle brightness byte.</summary>
+        private const int CircleBrightnessOffset = 25;
+        /// <summary>The output report offset of the body brightness byte.</summary>
+        private const int BodyBrightnessOffset = 26;
+        /// <summary>The output report offset of the side brightness byte.</summary>
+        private const int SideBrightnessOffset = 27;
 
         /// <summary>
         /// Decodes one normalized input report. Byte 0 is the report ID (zero for an unnumbered report); the payload
@@ -75,8 +81,10 @@ namespace MajdataPlay.IO
 
         /// <summary>
         /// Encodes one LED output report. The whole buffer is cleared, the report ID is written at index 0, the eight ring
-        /// colors follow as RGB triples at indices 1 to 24, and the cabinet brightness is written at index 25. Every
-        /// channel is scaled by <paramref name="brightness"/> and truncated to a byte; the remaining bytes stay zero.
+        /// colors follow as RGB triples at indices 1 to 24, and the cabinet brightness drives the circle light at index
+        /// 25 and, in a buffer of at least <see cref="FullCabinetReportLength"/> bytes, the body and side lights at
+        /// indices 26 and 27. Every channel is scaled by <paramref name="brightness"/> and truncated to a byte; the
+        /// remaining bytes stay zero.
         /// </summary>
         /// <param name="buffer">The descriptor-sized output report buffer, at least <see cref="MinOutputReportLength"/> bytes.</param>
         /// <param name="reportId">The output report ID, or zero for an unnumbered report.</param>
@@ -108,7 +116,14 @@ namespace MajdataPlay.IO
                 buffer[offset + 1] = (byte)(color.g * 255 * brightness);
                 buffer[offset + 2] = (byte)(color.b * 255 * brightness);
             }
-            buffer[CabinetBrightnessOffset] = (byte)(cabinetBrightness * brightness);
+            var cabinet = (byte)(cabinetBrightness * brightness);
+            buffer[CircleBrightnessOffset] = cabinet;
+            if (buffer.Length >= FullCabinetReportLength)
+            {
+                buffer[BodyBrightnessOffset] = cabinet;
+                buffer[SideBrightnessOffset] = cabinet;
+            }
+
         }
     }
 }

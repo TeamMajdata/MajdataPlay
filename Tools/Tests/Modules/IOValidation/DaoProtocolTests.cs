@@ -132,13 +132,25 @@ internal static partial class Program
         Check(buffer[1] == 255 && buffer[2] == 0 && buffer[3] == 0, "Dao LED 1 is written as R, G, B");
         Check(buffer[5] == 255 && buffer[9] == 255, "Dao LEDs 2 and 3 follow as RGB triples");
         Check(buffer[10] == 254 && buffer[11] == 127 && buffer[12] == 0, "Dao output channels truncate toward zero");
-        Check(buffer[25] == 200, "Dao cabinet brightness is at index 25");
+        Check(buffer[25] == 200, "Dao cabinet brightness drives the circle light at index 25");
+        Check(buffer[26] == 200 && buffer[27] == 200, "Dao cabinet brightness drives the body and side lights at 26 and 27");
         var padded = true;
-        for (var i = 26; i < buffer.Length; i++)
+        for (var i = 28; i < buffer.Length; i++)
         {
             padded &= buffer[i] == 0;
         }
         Check(padded, "Dao output clears every byte after the cabinet brightness");
+
+        var full = new byte[64];
+        DaoProtocol.EncodeOutput(full, 1, new Color[8], 0x80, 1f);
+        Check(full[25] == 0x80 && full[26] == 0x80 && full[27] == 0x80 && full[28] == 0,
+            "Dao 64-byte output writes 80 80 80 at bytes 25 to 27");
+        var compact = new byte[26];
+        DaoProtocol.EncodeOutput(compact, 1, new Color[8], 0x80, 1f);
+        Check(compact[0] == 1 && compact[25] == 0x80, "Dao 26-byte output writes 80 at byte 25 without overflowing");
+        var partial = new byte[27];
+        DaoProtocol.EncodeOutput(partial, 1, new Color[8], 0x80, 1f);
+        Check(partial[25] == 0x80 && partial[26] == 0, "Dao 27-byte output carries only the circle brightness");
 
         var minimal = new byte[26];
         DaoProtocol.EncodeOutput(minimal, 0, colors, 255, .5f);
@@ -149,7 +161,10 @@ internal static partial class Program
             "Dao rejects fewer than 8 ring colors");
     }
 
-    /// <summary>Checks that the shared encoder matches the previous inline standalone encoder over random colors.</summary>
+    /// <summary>
+    /// Checks that the shared encoder matches the previous inline standalone encoder over random colors, extended to
+    /// the body and side brightness in reports of at least 28 bytes.
+    /// </summary>
     static void VerifyDaoProtocolOutputEquivalence()
     {
         var random = new System.Random(3727);
@@ -171,12 +186,20 @@ internal static partial class Program
             actual.AsSpan().CopyTo(expected);
             DaoProtocol.EncodeOutput(actual, reportId, colors, cabinet, brightness);
             LegacyDaoEncode(expected, reportId, colors, cabinet, brightness);
+            // The shared encoder extends the former one: a report with room for them carries the body and side
+            // brightness too.
+            if (length >= DaoProtocol.FullCabinetReportLength)
+            {
+                expected[26] = expected[25];
+                expected[27] = expected[25];
+            }
             if (!actual.AsSpan().SequenceEqual(expected))
             {
                 mismatches++;
             }
         }
-        Check(mismatches == 0, "Dao shared encoder matches the previous standalone encoder for 2000 random frames");
+        Check(mismatches == 0,
+            "Dao shared encoder matches the previous standalone encoder, extended to the body and side lights, for 2000 frames");
     }
 
     /// <summary>The input decoding that <c>DaoCompositeDevice.Parse</c> performed inline before the codec extraction.</summary>

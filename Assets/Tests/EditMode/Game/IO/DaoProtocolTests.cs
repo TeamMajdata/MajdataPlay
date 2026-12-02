@@ -91,11 +91,38 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(buffer[3], Is.EqualTo(0));
             Assert.That(buffer[24], Is.EqualTo(127), "LED 8 blue is the last triple byte");
             Assert.That(buffer[25], Is.EqualTo(100), "the cabinet brightness is scaled");
-            for (var i = 26; i < buffer.Length; i++)
+            Assert.That(buffer[26], Is.EqualTo(100), "the cabinet brightness drives the body light");
+            Assert.That(buffer[27], Is.EqualTo(100), "the cabinet brightness drives the side light");
+            for (var i = 28; i < buffer.Length; i++)
             {
                 Assert.That(buffer[i], Is.Zero, $"padding byte {i}");
             }
             Assert.Throws<ArgumentException>(() => DaoProtocol.EncodeOutput(new byte[25], 0, colors, 0, 1f));
+        }
+
+        /// <summary>
+        /// Checks that the cabinet brightness drives the circle, body and side lights of a 64-byte report and only the
+        /// circle light of a short report, without overflowing it.
+        /// </summary>
+        [Test]
+        public void EncodeOutput_DrivesBodyAndSideWhenTheReportHasRoom()
+        {
+            var colors = new Color[8];
+            var full = new byte[64];
+            DaoProtocol.EncodeOutput(full, 1, colors, 0x80, 1f);
+            Assert.That(full[25], Is.EqualTo(0x80), "circle brightness");
+            Assert.That(full[26], Is.EqualTo(0x80), "body brightness");
+            Assert.That(full[27], Is.EqualTo(0x80), "side brightness");
+            Assert.That(full[28], Is.Zero, "the billboard stays dark");
+
+            var compact = new byte[26];
+            DaoProtocol.EncodeOutput(compact, 1, colors, 0x80, 1f);
+            Assert.That(compact[25], Is.EqualTo(0x80), "a 26-byte report carries only the circle brightness");
+
+            var partial = new byte[27];
+            DaoProtocol.EncodeOutput(partial, 1, colors, 0x80, 1f);
+            Assert.That(partial[25], Is.EqualTo(0x80));
+            Assert.That(partial[26], Is.Zero, "a 27-byte report has no room for the side brightness");
         }
     }
 }

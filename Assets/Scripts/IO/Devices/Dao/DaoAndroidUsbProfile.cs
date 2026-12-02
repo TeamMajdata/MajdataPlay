@@ -34,9 +34,9 @@ namespace MajdataPlay.IO
     /// <summary>
     /// The Dao controller on the Android USB host. Java only transports raw HID reports; the shared
     /// <see cref="DaoProtocol"/> codec decodes input and encodes output exactly as the Windows HidSharp device does.
-    /// A device matches with exactly one compatible HID interface. Its input reports keep the HidSharp report-ID slot,
-    /// which holds a synthetic zero for unnumbered reports, and LED output uses the lowest output report ID that can
-    /// carry a frame, sized to the descriptor.
+    /// The controller is a composite device: interface 0 carries the numbered gameplay reports, while other HID
+    /// interfaces, such as the configuration utility's diagnostic interface, are never bound. Input uses report ID 1,
+    /// and LED output uses output report ID 1, sized to the descriptor, when the interface declares it.
     /// </summary>
     internal sealed class DaoAndroidUsbProfile : IAndroidUsbControllerProfile
     {
@@ -48,6 +48,10 @@ namespace MajdataPlay.IO
         internal const int VendorId = 0x0E8F;
         /// <summary>The default Dao product ID.</summary>
         internal const int ProductId = 0x1224;
+        /// <summary>The interface number of the gameplay HID interface.</summary>
+        internal const int GameplayInterfaceId = 0;
+        /// <summary>The report ID of the gameplay input and LED output reports.</summary>
+        internal const int GameplayReportId = 1;
         /// <summary>The shortest compatible input report payload, excluding the report-ID byte.</summary>
         internal const int MinInputPayload = DaoProtocol.MinInputReportLength - 1;
         /// <summary>The shortest compatible output report payload, excluding the report-ID byte.</summary>
@@ -99,14 +103,20 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Returns whether a HID interface carries Dao input reports: an interrupt IN endpoint and an input report with
-        /// at least <see cref="MinInputPayload"/> payload bytes. Output reports are optional, as for the standalone device.
+        /// Returns whether an interface is the Dao gameplay HID interface: interface <see cref="GameplayInterfaceId"/>
+        /// in alternate setting 0, with an interrupt IN endpoint and a numbered report layout whose input report
+        /// <see cref="GameplayReportId"/> has at least <see cref="MinInputPayload"/> payload bytes. Output reports are
+        /// optional, as for the standalone device.
         /// </summary>
         /// <param name="descriptor">The interface.</param>
-        /// <returns>True for a compatible interface.</returns>
+        /// <returns>True for the gameplay interface.</returns>
         internal static bool IsCompatible(AndroidUsbInterfaceDescriptor descriptor)
         {
-            if (!descriptor.IsHid || descriptor.HidReports is null)
+            if (descriptor.Id != GameplayInterfaceId || descriptor.AlternateSetting != 0)
+            {
+                return false;
+            }
+            if (!descriptor.IsHid || descriptor.HidReports is null || !descriptor.HidReports.IsNumbered)
             {
                 return false;
             }
@@ -116,7 +126,7 @@ namespace MajdataPlay.IO
             }
             foreach (var report in descriptor.HidReports.InputReports)
             {
-                if (report.PayloadSize >= MinInputPayload)
+                if (report.ReportId == GameplayReportId && report.PayloadSize >= MinInputPayload)
                 {
                     return true;
                 }
@@ -124,27 +134,40 @@ namespace MajdataPlay.IO
             return false;
         }
 
-        /// <summary>Returns the output report that can carry a Dao LED frame.</summary>
+        /// <summary>Returns the output report that carries a Dao LED frame.</summary>
         /// <param name="descriptor">The interface.</param>
-        /// <param name="report">Receives the lowest report ID with at least <see cref="MinOutputPayload"/> payload bytes.</param>
+        /// <param name="report">
+        /// Receives output report <see cref="GameplayReportId"/> of a numbered layout when it has at least
+        /// <see cref="MinOutputPayload"/> payload bytes.
+        /// </param>
         /// <returns>True when such a report exists.</returns>
         internal static bool TryFindOutputReport(AndroidUsbInterfaceDescriptor descriptor, out AndroidUsbHidReport report)
         {
             report = default;
-            if (descriptor.HidReports is null)
+            if (descriptor.HidReports is null || !descriptor.HidReports.IsNumbered)
             {
                 return false;
             }
-            var found = false;
             foreach (var candidate in descriptor.HidReports.OutputReports)
             {
-                if (candidate.PayloadSize >= MinOutputPayload && (!found || candidate.ReportId < report.ReportId))
+                if (candidate.ReportId == GameplayReportId && candidate.PayloadSize >= MinOutputPayload)
                 {
                     report = candidate;
-                    found = true;
+                    return true;
                 }
             }
-            return found;
+            return false;
+        }
+
+        /// <summary>Returns whether an input report is a Dao gameplay report that can be decoded.</summary>
+        /// <param name="report">The input report, including the report-ID byte.</param>
+        /// <returns>
+        /// True when the report holds at least <see cref="DaoProtocol.MinInputReportLength"/> bytes and starts with
+        /// report ID <see cref="GameplayReportId"/>.
+        /// </returns>
+        internal static bool IsGameplayInput(ReadOnlySpan<byte> report)
+        {
+            return report.Length >= DaoProtocol.MinInputReportLength && report[0] == GameplayReportId;
         }
 
         /// <summary>
@@ -179,6 +202,11 @@ namespace MajdataPlay.IO
         internal const int MaxOutputRetryMs = 4000;
         /// <summary>The deadline of the terminal blackout write, in milliseconds.</summary>
         internal const int TerminalWriteDeadlineMs = 1000;
+        /// <summary>
+        /// How often Java writes an unchanged lit frame again, in milliseconds: the controller falls back to its idle
+        /// lights after about 500 ms without an LED write.
+        /// </summary>
+        internal const int OutputRefreshIntervalMs = 400;
 
         /// <summary>Creates a binding.</summary>
         /// <param name="device">The device.</param>
@@ -202,9 +230,9 @@ namespace MajdataPlay.IO
         internal int OutputReportLength { get; }
 
         /// <summary>
-        /// Creates the plan: one HID channel whose unnumbered input receives a synthetic zero report ID, with
-        /// latest-frame LED output on a 250 ms to 4 s retry and a prearmed descriptor-sized blackout report. That HID
-        /// output is the ring lighting, so its health is the lights' connection.
+        /// Creates the plan: one HID channel with numbered input and latest-frame LED output on a 250 ms to 4 s retry,
+        /// refreshed every <see cref="OutputRefreshIntervalMs"/> while lit, and a prearmed descriptor-sized blackout
+        /// report. That HID output is the ring lighting, so its health is the lights' connection.
         /// </summary>
         /// <returns>The plan.</returns>
         internal override AndroidUsbOpenPlan CreateOpenPlan()
@@ -228,6 +256,7 @@ namespace MajdataPlay.IO
                 channel.OutputPolicy = AndroidUsbOutputPolicy.LatestFrame;
                 channel.OutputRetryFirstMs = FirstOutputRetryMs;
                 channel.OutputRetryMaxMs = MaxOutputRetryMs;
+                channel.RefreshIntervalMs = OutputRefreshIntervalMs;
                 channel.PauseSteps = blackout;
                 channel.CloseSteps = blackout;
             }
@@ -264,8 +293,8 @@ namespace MajdataPlay.IO
         private readonly bool[] _reportTouch = new bool[DaoProtocol.SensorCount];
         /// <summary>The button states of one decoded report.</summary>
         private readonly bool[] _reportButtons = new bool[DaoProtocol.ButtonCount];
-        /// <summary>The encoded output report before sizing.</summary>
-        private readonly byte[] _encoded = new byte[DaoProtocol.MinOutputReportLength];
+        /// <summary>The encoded output report before sizing, at least as long as the descriptor's output report.</summary>
+        private readonly byte[] _encoded;
         /// <summary>The descriptor-sized output report, or an empty array without output.</summary>
         private readonly byte[] _output;
         /// <summary>The latest ring colors.</summary>
@@ -288,6 +317,8 @@ namespace MajdataPlay.IO
         {
             _outputReportId = outputReportId;
             _output = outputReportId < 0 ? Array.Empty<byte>() : new byte[outputReportLength];
+            // A long report carries the body and side brightness too, so the encoder sees the descriptor's length.
+            _encoded = new byte[Math.Max(DaoProtocol.MinOutputReportLength, _output.Length)];
             _sources.Configure(HidSource, false, true, true);
         }
 
@@ -345,7 +376,8 @@ namespace MajdataPlay.IO
                 _sources.MarkGap(HidSource);
                 return;
             }
-            if (record.Kind != AndroidUsbRecordKind.HidReport
+            // A report of another ID, such as a stray diagnostic report, never changes the held state.
+            if (record.Kind != AndroidUsbRecordKind.HidReport || !DaoAndroidUsbProfile.IsGameplayInput(record.Payload)
                 || !DaoProtocol.TryDecodeInput(record.Payload, _reportTouch, _reportButtons))
             {
                 return;
