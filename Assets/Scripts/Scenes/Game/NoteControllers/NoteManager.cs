@@ -56,26 +56,28 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         readonly SwitchStatus[] _sensorStatusInNextFrame = new SwitchStatus[33];
         readonly SwitchStatus[] _sensorStatusInThisFrame = new SwitchStatus[33];
         readonly SwitchStatus[] _sensorStatusInPreviousFrame = new SwitchStatus[33];
-        
-        readonly bool[] _isBtnClickedInThisFrame = new bool[8];
-        readonly bool[] _isSensorClickedInThisFrame = new bool[33];
 
         INoteTimeProvider? _noteTimeProvider;
 
-#if UNITY_ANDROID || UNITY_IOS
-        readonly int[] _btnClickedCountInThisFrame = new int[8];
-        readonly int[] _btnUsedCountInThisFrame = new int[8];
+        /// <summary>The most recently received real input frame.</summary>
+        private InputClickFrame.View _frameClicks;
 
-        readonly int[] _sensorClickedCountInThisFrame = new int[33];
-        readonly int[] _sensorUsedCountInThisFrame = new int[33];
+        /// <summary>The input frame that was published globally when the chart was cleared.</summary>
+        private InputClickFrame.View _discardedClicks;
 
-        static int _defaultButtonStatusUsage = 0;
-        static int _defaultSensorStatusUsage = 0;
-#else
-        readonly long[] _btnClickTicksInThisFrame = new long[8];
-        readonly long[] _sensorClickTicksInThisFrame = new long[33];
-        readonly bool[] _isBtnUsedInThisFrame = new bool[8];
-        readonly bool[] _isSensorUsedInThisFrame = new bool[33];
+        /// <summary>Prevents cleared input frames from being reused until a fresh one arrives.</summary>
+        private bool _inputCleared;
+
+        /// <summary>The next click to consume for each gameplay button.</summary>
+        private readonly int[] _buttonClickCursors = new int[InputClickFrame.ButtonCount];
+
+        /// <summary>The next click to consume for each logical sensor.</summary>
+        private readonly int[] _sensorClickCursors = new int[InputClickFrame.SensorCount];
+
+        /// <summary>A single simulated click with no device timestamp.</summary>
+        private static readonly IReadOnlyList<long> s_simulatedClick = new long[1];
+
+#if !(UNITY_ANDROID || UNITY_IOS)
         static bool _isUseButtonRingForTouch = false;
 #endif
 
@@ -95,17 +97,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             Array.Fill(_sensorStatusInNextFrame, SwitchStatus.Off);
             Array.Fill(_sensorStatusInThisFrame, SwitchStatus.Off);
             Array.Fill(_sensorStatusInPreviousFrame, SwitchStatus.Off);
-            Array.Fill(_isBtnClickedInThisFrame, false);
-            Array.Fill(_isSensorClickedInThisFrame, false);
-#if UNITY_ANDROID || UNITY_IOS
-            Array.Fill(_btnUsedCountInThisFrame, 0);
-            Array.Fill(_sensorUsedCountInThisFrame, 0);
-#else
-            Array.Clear(_btnClickTicksInThisFrame, 0, _btnClickTicksInThisFrame.Length);
-            Array.Clear(_sensorClickTicksInThisFrame, 0, _sensorClickTicksInThisFrame.Length);
-            Array.Fill(_isBtnUsedInThisFrame, false);
-            Array.Fill(_isSensorUsedInThisFrame, false);
-#endif
             Array.Fill(_noteCurrentIndex, 0);
             Array.Fill(_touchCurrentIndex, 0);
             //InputManager.BindAnyArea(OnAnyAreaTrigger);
@@ -128,40 +119,37 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             Majdata<NoteManager>.Free();
         }
 
-        [Il2CppSetOption(Option.NullChecks, false)]
-        [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+        /// <summary>Reads the published input frame and prepares the note updaters.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnPreUpdate()
         {
+            OnPreUpdate(InputManager.ClicksInThisFrame);
+        }
+
+        /// <summary>Reads an input frame and prepares the note updaters.</summary>
+        /// <param name="clicks">The read-only input frame for real gameplay.</param>
+        [Il2CppSetOption(Option.NullChecks, false)]
+        [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+        internal void OnPreUpdate(InputClickFrame.View clicks)
+        {
             using (UnityProfiler.Create("NoteManager.OnPreUpdate"))
             {
-                for (var i = 0; i < 8; i++)
-                {
-#if UNITY_ANDROID || UNITY_IOS
-                    _btnUsedCountInThisFrame[i] = 0;
-                    _btnClickedCountInThisFrame[i] = 0;
-#else
-                _isBtnUsedInThisFrame[i] = false;
-#endif
-                    _isBtnClickedInThisFrame[i] = false;
-                }
-                for (var i = 0; i < 33; i++)
-                {
-#if UNITY_ANDROID || UNITY_IOS
-                    _sensorUsedCountInThisFrame[i] = 0;
-                    _sensorClickedCountInThisFrame[i] = 0;
-#else
-                _isSensorUsedInThisFrame[i] = false;
-#endif
-                    _isSensorClickedInThisFrame[i] = false;
-                }
-
                 if (USERSETTING_IS_AUTOPLAY)
                 {
+                    Array.Clear(_buttonClickCursors, 0, _buttonClickCursors.Length);
+                    Array.Clear(_sensorClickCursors, 0, _sensorClickCursors.Length);
                     AutoplayIOUpdate();
                 }
                 else
                 {
+                    if (!_frameClicks.IsSameFrame(in clicks) &&
+                        (!_inputCleared || !_discardedClicks.IsSameFrame(in clicks)))
+                    {
+                        _frameClicks = clicks;
+                        _inputCleared = false;
+                        Array.Clear(_buttonClickCursors, 0, _buttonClickCursors.Length);
+                        Array.Clear(_sensorClickCursors, 0, _sensorClickCursors.Length);
+                    }
                     GameIOUpdate();
                 }
                 _tapUpdater.OnPreUpdate();
@@ -282,15 +270,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             Array.Fill(_sensorStatusInNextFrame, SwitchStatus.Off);
             Array.Fill(_sensorStatusInThisFrame, SwitchStatus.Off);
             Array.Fill(_sensorStatusInPreviousFrame, SwitchStatus.Off);
-#if UNITY_ANDROID || UNITY_IOS
-            Array.Fill(_btnUsedCountInThisFrame, 0);
-            Array.Fill(_sensorUsedCountInThisFrame, 0);
-#else
-            Array.Clear(_btnClickTicksInThisFrame, 0, _btnClickTicksInThisFrame.Length);
-            Array.Clear(_sensorClickTicksInThisFrame, 0, _sensorClickTicksInThisFrame.Length);
-            Array.Fill(_isBtnUsedInThisFrame, false);
-            Array.Fill(_isSensorUsedInThisFrame, false);
-#endif
+            _discardedClicks = InputManager.ClicksInThisFrame;
+            _inputCleared = true;
             Array.Fill(_noteCurrentIndex, 0);
             Array.Fill(_touchCurrentIndex, 0);
         }
@@ -332,105 +313,93 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             seconds -= inputOffsetSec;
             return judgeWindow is not { } range || range.InRange(seconds);
         }
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void GameIOUpdate()
+        /// <summary>Updates the held states used by gameplay and slide checks.</summary>
+        private void GameIOUpdate()
         {
-            var previousButtonStatus = InputManager.ButtonStatusInPreviousFrame;
-            var currentButtonStatus = InputManager.ButtonStatusInThisFrame;
+            InputManager.ButtonStatusInPreviousFrame[..InputClickFrame.ButtonCount].CopyTo(_btnStatusInPreviousFrame);
+            InputManager.ButtonStatusInThisFrame[..InputClickFrame.ButtonCount].CopyTo(_btnStatusInThisFrame);
+            InputManager.SensorStatusInPreviousFrame.CopyTo(_sensorStatusInPreviousFrame);
+            InputManager.SensorStatusInThisFrame.CopyTo(_sensorStatusInThisFrame);
 
-            var previousSensorStatus = InputManager.SensorStatusInPreviousFrame;
-            var currentSensorStatus = InputManager.SensorStatusInThisFrame;
-
-#if UNITY_ANDROID || UNITY_IOS
-            for (var i = 0; i < 8; i++)
+#if !(UNITY_ANDROID || UNITY_IOS)
+            if (_isUseButtonRingForTouch)
             {
-                _btnStatusInPreviousFrame[i] = previousButtonStatus[i];
-                _btnStatusInThisFrame[i] = currentButtonStatus[i];
-                var clickCount = InputManager.GetButtonClicks(i).Count;
-                _isBtnClickedInThisFrame[i] = clickCount != 0;
-                _btnClickedCountInThisFrame[i] = clickCount;
-            }
-            for (var i = 0; i < 33; i++)
-            {
-                _sensorStatusInPreviousFrame[i] = previousSensorStatus[i];
-                _sensorStatusInThisFrame[i] = currentSensorStatus[i];
-                var clickCount = InputManager.GetSensorClicks(i).Count;
-                _isSensorClickedInThisFrame[i] = clickCount != 0;
-                _sensorClickedCountInThisFrame[i] = clickCount;
-            }
-#else
-            var buttonClickTicks = InputManager.ButtonClickTicksInThisFrame;
-            var sensorClickTicks = InputManager.SensorClickTicksInThisFrame;
-            for (var i = 0; i < 8; i++)
-            {
-                _btnStatusInPreviousFrame[i] = previousButtonStatus[i];
-                _btnStatusInThisFrame[i] = currentButtonStatus[i];
-                _btnClickTicksInThisFrame[i] = buttonClickTicks[i];
-                _isBtnClickedInThisFrame[i] = _btnStatusInPreviousFrame[i] == SwitchStatus.Off &&
-                                              _btnStatusInThisFrame[i] == SwitchStatus.On;
-            }
-            for (var i = 0; i < 33; i++)
-            {
-                _sensorStatusInPreviousFrame[i] = previousSensorStatus[i];
-                _sensorStatusInThisFrame[i] = currentSensorStatus[i];
-                _sensorClickTicksInThisFrame[i] = sensorClickTicks[i];
-                if (_isUseButtonRingForTouch && i < 8)
+                for (var i = 0; i < InputClickFrame.ButtonCount; i++)
                 {
                     _sensorStatusInThisFrame[i] |= _btnStatusInThisFrame[i];
-                }
-                _isSensorClickedInThisFrame[i] = _sensorStatusInPreviousFrame[i] == SwitchStatus.Off &&
-                                                 _sensorStatusInThisFrame[i] == SwitchStatus.On;
-                if (_isUseButtonRingForTouch && i < 8 && _sensorClickTicksInThisFrame[i] == 0)
-                {
-                    // The sensor edge was produced by merging the button ring, so it inherits the button's press time.
-                    _sensorClickTicksInThisFrame[i] = _btnClickTicksInThisFrame[i];
                 }
             }
 #endif
         }
-        void AutoplayIOUpdate()
+
+        /// <summary>Applies the simulated input prepared during the previous frame.</summary>
+        private void AutoplayIOUpdate()
         {
-            for (var i = 0; i < 8; i++)
+            for (var i = 0; i < InputClickFrame.ButtonCount; i++)
             {
-                var btnState = _btnStatusInNextFrame[i];
-                
                 _btnStatusInPreviousFrame[i] = _btnStatusInThisFrame[i];
-                _btnStatusInThisFrame[i] = btnState;
+                _btnStatusInThisFrame[i] = _btnStatusInNextFrame[i];
                 _btnStatusInNextFrame[i] = SwitchStatus.Off;
-                
-#if UNITY_ANDROID || UNITY_IOS
-                var isClicked = _btnStatusInPreviousFrame[i] == SwitchStatus.Off &&
-                                _btnStatusInThisFrame[i] == SwitchStatus.On;
-                _isBtnClickedInThisFrame[i] |= isClicked;
-                _btnClickedCountInThisFrame[i] += Convert.ToInt32(_isBtnClickedInThisFrame[i]);
-#else
-                _isBtnClickedInThisFrame[i] = _btnStatusInPreviousFrame[i] == SwitchStatus.Off &&
-                                              _btnStatusInThisFrame[i] == SwitchStatus.On;
-#endif
             }
-            for (var i = 0; i < 33; i++)
+            for (var i = 0; i < InputClickFrame.SensorCount; i++)
             {
-                var senState = _sensorStatusInNextFrame[i];
+                var sensorState = _sensorStatusInNextFrame[i];
 #if !(UNITY_ANDROID || UNITY_IOS)
-                if (_isUseButtonRingForTouch && i < 8)
+                if (_isUseButtonRingForTouch && i < InputClickFrame.ButtonCount)
                 {
-                    senState |= _btnStatusInThisFrame[i];
+                    sensorState |= _btnStatusInThisFrame[i];
                 }
 #endif
                 _sensorStatusInPreviousFrame[i] = _sensorStatusInThisFrame[i];
-                _sensorStatusInThisFrame[i] = senState;
+                _sensorStatusInThisFrame[i] = sensorState;
                 _sensorStatusInNextFrame[i] = SwitchStatus.Off;
-
-#if UNITY_ANDROID || UNITY_IOS
-                var isClicked = _sensorStatusInPreviousFrame[i] == SwitchStatus.Off &&
-                                _sensorStatusInThisFrame[i] == SwitchStatus.On;
-                _isSensorClickedInThisFrame[i] |= isClicked;
-                _sensorClickedCountInThisFrame[i] += Convert.ToInt32(isClicked);
-#else
-                _isSensorClickedInThisFrame[i] = _sensorStatusInPreviousFrame[i] == SwitchStatus.Off &&
-                                                 _sensorStatusInThisFrame[i] == SwitchStatus.On;
-#endif
             }
+        }
+
+        /// <summary>Gets the real or simulated button clicks for the current note update.</summary>
+        /// <param name="index">The validated gameplay button index.</param>
+        /// <returns>The click timestamps in consumption order.</returns>
+        private IReadOnlyList<long> GetButtonClicks(int index)
+        {
+            if (USERSETTING_IS_AUTOPLAY)
+            {
+                return GetSimulatedClicks(_btnStatusInPreviousFrame[index], _btnStatusInThisFrame[index]);
+            }
+            return _inputCleared ? Array.Empty<long>() : _frameClicks.GetButtonClicks(index);
+        }
+
+        /// <summary>Gets the real or simulated sensor clicks for the current note update.</summary>
+        /// <param name="index">The validated logical sensor index.</param>
+        /// <returns>The click timestamps in consumption order.</returns>
+        private IReadOnlyList<long> GetSensorClicks(int index)
+        {
+            if (USERSETTING_IS_AUTOPLAY)
+            {
+                return GetSimulatedClicks(_sensorStatusInPreviousFrame[index], _sensorStatusInThisFrame[index]);
+            }
+            return _inputCleared ? Array.Empty<long>() : _frameClicks.GetSensorClicks(index);
+        }
+
+        /// <summary>Represents a simulated press edge as a single undated click.</summary>
+        /// <param name="previous">The simulated state in the previous frame.</param>
+        /// <param name="current">The simulated state in this frame.</param>
+        /// <returns>The simulated click or an empty sequence.</returns>
+        private static IReadOnlyList<long> GetSimulatedClicks(SwitchStatus previous, SwitchStatus current)
+        {
+            return previous == SwitchStatus.Off && current == SwitchStatus.On ? s_simulatedClick : Array.Empty<long>();
+        }
+
+        /// <summary>Checks whether real button clicks may also satisfy a click on the corresponding outer sensor.</summary>
+        /// <param name="index">The logical sensor index.</param>
+        /// <returns>Whether this sensor can fall back to that button's click cursor.</returns>
+        private bool CanUseButtonClicksForSensor(int index)
+        {
+#if UNITY_ANDROID || UNITY_IOS
+            return false;
+#else
+            return !USERSETTING_IS_AUTOPLAY && _isUseButtonRingForTouch && index < InputClickFrame.ButtonCount &&
+                   _sensorStatusInPreviousFrame[index] == SwitchStatus.Off;
+#endif
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool IsCurrentNoteJudgeable(in TapQueueInfo queueInfo)
@@ -529,29 +498,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             }
 
             var index = (int)zone;
-#if UNITY_ANDROID || UNITY_IOS
-            ref var usedCount = ref _btnUsedCountInThisFrame[index];
-            var clicks = InputManager.GetButtonClicks(index);
-            var clickCount = USERSETTING_IS_AUTOPLAY ? _btnClickedCountInThisFrame[index] : clicks.Count;
-            if (usedCount >= clickCount)
-            {
-                return false;
-            }
-            if (!USERSETTING_IS_AUTOPLAY)
-            {
-                ticks = clicks[usedCount];
-            }
-            usedCount++;
-#else
-            ref var isUsed = ref _isBtnUsedInThisFrame[index];
-            if (isUsed)
-            {
-                return false;
-            }
-            isUsed = true;
-            ticks = _btnClickTicksInThisFrame[index];
-#endif
-            return true;
+            return TryConsumeClick(GetButtonClicks(index), ref _buttonClickCursors[index], out ticks);
         }
 
         /// <summary>Consumes one sensor click from the current frame.</summary>
@@ -600,28 +547,29 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             }
 
             var index = (int)area;
-#if UNITY_ANDROID || UNITY_IOS
-            ref var usedCount = ref _sensorUsedCountInThisFrame[index];
-            var clicks = InputManager.GetSensorClicks(index);
-            var clickCount = USERSETTING_IS_AUTOPLAY ? _sensorClickedCountInThisFrame[index] : clicks.Count;
-            if (usedCount >= clickCount)
+            if (TryConsumeClick(GetSensorClicks(index), ref _sensorClickCursors[index], out ticks))
             {
+                return true;
+            }
+            return CanUseButtonClicksForSensor(index) &&
+                   TryConsumeClick(GetButtonClicks(index), ref _buttonClickCursors[index], out ticks);
+        }
+
+        /// <summary>Consumes the next available click without changing the published input.</summary>
+        /// <param name="clicks">The ordered timestamps for the zone.</param>
+        /// <param name="cursor">The index of the next unconsumed timestamp.</param>
+        /// <param name="ticks">The timestamp of the click, or zero when unavailable.</param>
+        /// <returns>Whether a click was consumed.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static bool TryConsumeClick(IReadOnlyList<long> clicks, ref int cursor, out long ticks)
+        {
+            if (cursor >= clicks.Count)
+            {
+                ticks = 0;
                 return false;
             }
-            if (!USERSETTING_IS_AUTOPLAY)
-            {
-                ticks = clicks[usedCount];
-            }
-            usedCount++;
-#else
-            ref var isUsed = ref _isSensorUsedInThisFrame[index];
-            if (isUsed)
-            {
-                return false;
-            }
-            isUsed = true;
-            ticks = _sensorClickTicksInThisFrame[index];
-#endif
+            ticks = clicks[cursor];
+            cursor++;
             return true;
         }
 
@@ -766,11 +714,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 MajDebug.LogWarning(BUTTON_OUT_OF_RANGE);
                 return default;
             }
-            var i = (int)zone;
-
-            return _isBtnClickedInThisFrame[i];
-            //return _btnStatusInPreviousFrame[i] == SwitchStatus.Off &&
-            //       _btnStatusInThisFrame[i] == SwitchStatus.On;
+            return GetButtonClicks((int)zone).Count != 0;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool IsSensorClickedInThisFrame(SensorArea? area)
@@ -785,11 +729,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 MajDebug.LogWarning(SENSOR_OUT_OF_RANGE);
                 return default;
             }
-            var i = (int)area;
-
-            return _isSensorClickedInThisFrame[i];
-            //return _sensorStatusInPreviousFrame[i] == SwitchStatus.Off &&
-            //       _sensorStatusInThisFrame[i] == SwitchStatus.On;
+            var index = (int)area;
+            return GetSensorClicks(index).Count != 0 ||
+                   (CanUseButtonClicksForSensor(index) && GetButtonClicks(index).Count != 0);
         }
 
         public bool SimulateSensorPress(SensorArea? area)

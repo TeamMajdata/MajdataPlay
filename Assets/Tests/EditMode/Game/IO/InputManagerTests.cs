@@ -71,9 +71,11 @@ namespace MajdataPlay.Tests.Game.IO
             InputManager.BindAnyArea(Record);
             InputManager.BindButton(Record, ButtonZone.A2);
             _scope.Device.Buttons[1] = true;
+            _scope.Device.ButtonPressTicks[1] = 1200;
 
             InputManager.OnPreUpdate();
 
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(1), Is.EqualTo(new[] { 1200L }));
             Assert.That(_events, Has.Count.EqualTo(2), "button subscriber and any-area subscriber");
             Assert.That(_events[0].IsButton && _events[0].IsDown && _events[0].BZone == ButtonZone.A2, Is.True);
             Assert.That(InputManager.CheckButtonStatus(ButtonZone.A2, SwitchStatus.On), Is.True);
@@ -89,6 +91,7 @@ namespace MajdataPlay.Tests.Game.IO
 
             InputManager.OnPreUpdate();
             Assert.That(InputManager.IsButtonClickedInThisFrame(ButtonZone.A2), Is.False, "held, not clicked again");
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(1), Is.Empty);
             Assert.That(_events, Has.Count.EqualTo(2), "no event without a transition");
 
             _scope.Device.Buttons[1] = false;
@@ -131,12 +134,19 @@ namespace MajdataPlay.Tests.Game.IO
         {
             InputManager.BindSensor(Record, SensorArea.C);
             InputManager.BindSensor(Record, SensorArea.D1);
+            _scope.Device.Sensors[16] = true;
             _scope.Device.Sensors[17] = true;
             _scope.Device.Sensors[18] = true;
             _scope.Device.Sensors[34] = true;
+            _scope.Device.SensorPressTicks[16] = 1600;
+            _scope.Device.SensorPressTicks[17] = 1500;
+            _scope.Device.SensorPressTicks[18] = 1800;
 
             InputManager.OnPreUpdate();
 
+            var clicks = InputManager.ClicksInThisFrame;
+            Assert.That(clicks.GetSensorClicks((int)SensorArea.C), Is.EqualTo(new[] { 1500L }));
+            Assert.That(clicks.GetSensorClicks((int)SensorArea.D1), Is.EqualTo(new[] { 1800L }));
             Assert.That(InputManager.CheckSensorStatus(SensorArea.C, SwitchStatus.On), Is.True);
             Assert.That(InputManager.CheckSensorStatus(SensorArea.D1, SwitchStatus.On), Is.True);
             Assert.That(InputManager.CheckSensorStatus(SensorArea.E8, SwitchStatus.Off), Is.True, "slot 34 is unused");
@@ -241,19 +251,47 @@ namespace MajdataPlay.Tests.Game.IO
             InputManager.OnPreUpdate();
             Assert.That(InputManager.CheckButtonStatus(ButtonZone.A1, SwitchStatus.Off), Is.True);
             Assert.That(InputManager.CheckSensorStatus(SensorArea.A1, SwitchStatus.Off), Is.True);
+
+            _scope.Device.Buttons[0] = true;
+            _scope.Device.Sensors[0] = true;
+            _scope.Device.ButtonPressTicks[0] = 2100;
+            _scope.Device.SensorPressTicks[0] = 2200;
+            _scope.Clock.Advance(TimeSpan.FromMilliseconds(100));
+            InputManager.OnPreUpdate();
+
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(0), Is.Empty);
+            Assert.That(InputManager.ClicksInThisFrame.GetSensorClicks(0), Is.Empty);
+
+            _scope.Device.ButtonPressTicks[0] = 3100;
+            _scope.Device.SensorPressTicks[0] = 3200;
+            _scope.Clock.Advance(TimeSpan.FromSeconds(2));
+            InputManager.OnPreUpdate();
+
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(0), Is.EqualTo(new[] { 3100L }));
+            Assert.That(InputManager.ClicksInThisFrame.GetSensorClicks(0), Is.EqualTo(new[] { 3200L }));
         }
 
-        /// <summary>Checks that a scene change suppresses held controls until they are released.</summary>
+        /// <summary>Checks that a scene change invalidates gameplay clicks and suppresses held controls until release.</summary>
         [Test]
         public void ResetUIInputForSceneChange_SuppressesHeldControls()
         {
             _scope.Device.Buttons[2] = true;
+            _scope.Device.Sensors[2] = true;
             InputManager.OnPreUpdate();
+            var oldFrame = InputManager.ClicksInThisFrame;
+            Assert.That(oldFrame.GetButtonClicks(2), Has.Count.EqualTo(1));
+            Assert.That(oldFrame.GetSensorClicks(2), Has.Count.EqualTo(1));
 
             InputManager.ResetUIInputForSceneChange();
-            InputManager.OnPreUpdate();
 
+            Assert.That(oldFrame.GetButtonClicks(2), Is.Empty);
+            Assert.That(oldFrame.GetSensorClicks(2), Is.Empty);
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(2), Is.Empty);
+            Assert.That(InputManager.ClicksInThisFrame.GetSensorClicks(2), Is.Empty);
+
+            InputManager.OnPreUpdate();
             Assert.That(InputManager.GetButtonState(ButtonZone.A3).IsPressed, Is.False);
+            Assert.That(InputManager.GetSensorState(SensorArea.A3).IsPressed, Is.False);
         }
 
         /// <summary>Checks the connection state reported from the installed devices.</summary>

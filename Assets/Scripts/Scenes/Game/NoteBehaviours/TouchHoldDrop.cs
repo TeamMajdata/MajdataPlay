@@ -492,16 +492,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
 
 #if !(UNITY_ANDROID || UNITY_IOS)
-            if (IsUseButtonRingForTouch &&
-                NoteManager.IsButtonClickedInThisFrame(_buttonPos) &&
-                NoteManager.TryUseButtonClickEvent(_buttonPos, ThisFrameSec, out var buttonTime))
+            if (IsUseButtonRingForTouch && _buttonPos is { } button)
             {
-                Judge(buttonTime);
+                while (!IsJudged && NoteManager.TryUseButtonClickEvent(button, ThisFrameSec, out var buttonTime))
+                {
+                    Judge(buttonTime);
+                }
             }
-            else
 #endif
-            while (!IsJudged && NoteManager.IsSensorClickedInThisFrame(SensorPos) &&
-                   NoteManager.TryUseSensorClickEvent(SensorPos, ThisFrameSec, out var sensorTime))
+            while (!IsJudged && NoteManager.TryUseSensorClickEvent(SensorPos, ThisFrameSec, out var sensorTime))
             {
                 Judge(sensorTime - USERSETTING_TOUCHPANEL_OFFSET_SEC);
             }

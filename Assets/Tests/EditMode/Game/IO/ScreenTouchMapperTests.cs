@@ -307,6 +307,65 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(clicks[1].Ticks, Is.Zero, "an undated click still has a consumable entry");
         }
 
+        /// <summary>Checks that gameplay receives every new contact while UI sees one aggregate press.</summary>
+        [Test]
+        public void InputManager_SameZonePointersPublishIndividualClicksAndOneUiPress()
+        {
+            using var scope = new InputManagerScope();
+            var screen = GameDeviceManager.ScreenTouchPanel;
+            var mouse = GameDeviceManager.MouseTouchPanel;
+            var originalScreenState = PrivateMember.GetField<PointerInputState>(screen, "_state");
+            var originalMouseState = PrivateMember.GetField<PointerInputState>(mouse, "_state");
+            var devices = PrivateMember.GetStaticField<List<IGameDevice>>(typeof(GameDeviceManager), "_devices");
+            var registeredDevices = devices.ToArray();
+            var state = new PointerInputState();
+            var position = ScreenPoint(-1.5f, 2f);
+            var area = (SensorArea)WrittenSensor;
+            var notifications = new List<InputEventArgs>();
+            InputManager.BindSensor((_, args) => notifications.Add(args), area);
+
+            try
+            {
+                // Keep the scripted snapshots stable while InputManager runs its real merge and publication path.
+                devices.Clear();
+                PrivateMember.SetField(screen, "_state", state);
+                PrivateMember.SetField(mouse, "_state", new PointerInputState());
+                state.BeginFrame();
+                state.AddPointer(1, position, 0f, false, _camera, 5000);
+                state.AddPointer(2, position, 0f, false, _camera, 4000);
+                state.EndFrame();
+
+                InputManager.OnPreUpdate();
+
+                var firstFrame = InputManager.ClicksInThisFrame;
+                Assert.That(firstFrame.GetSensorClicks(WrittenSensor), Is.EqualTo(new[] { 4000L, 5000L }));
+                Assert.That(InputManager.IsSensorPressedInThisFrame(area), Is.True);
+                Assert.That(notifications, Has.Count.EqualTo(1));
+                Assert.That(notifications[0].IsDown, Is.True);
+
+                state.BeginFrame();
+                state.AddPointer(1, position, 0f, false, _camera, 5000);
+                state.AddPointer(2, position, 0f, false, _camera, 4000);
+                state.AddPointer(3, position, 0f, false, _camera, 6000);
+                state.EndFrame();
+
+                InputManager.OnPreUpdate();
+
+                Assert.That(firstFrame.GetSensorClicks(WrittenSensor), Is.Empty);
+                Assert.That(InputManager.ClicksInThisFrame.GetSensorClicks(WrittenSensor), Is.EqualTo(new[] { 6000L }));
+                Assert.That(InputManager.GetSensorState(area).IsPressed, Is.True);
+                Assert.That(InputManager.IsSensorPressedInThisFrame(area), Is.False);
+                Assert.That(notifications, Has.Count.EqualTo(1));
+            }
+            finally
+            {
+                PrivateMember.SetField(screen, "_state", originalScreenState);
+                PrivateMember.SetField(mouse, "_state", originalMouseState);
+                devices.Clear();
+                devices.AddRange(registeredDevices);
+            }
+        }
+
         /// <summary>Verifies that center clicks retain the old count while deduplicating by contact identity.</summary>
         [Test]
         public void MergeCenterClicks_KeepsDistinctContactsWithinTheLargerHalfCount()

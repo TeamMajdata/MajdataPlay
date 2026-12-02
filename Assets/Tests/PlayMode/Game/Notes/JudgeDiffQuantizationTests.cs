@@ -6,6 +6,7 @@ using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Buffers;
 using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Scenes.Game.Notes.Behaviours;
+using MajdataPlay.Settings;
 using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.Notes.PlayMode.Support;
 using NUnit.Framework;
@@ -154,7 +155,6 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
         }
 
-#if UNITY_ANDROID || UNITY_IOS
         /// <summary>Checks that a touch and a touch hold can use a second same-zone click after an early click.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -171,12 +171,10 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var frameTicks = previousTicks + (long)Math.Round(0.016 * InputClock.Frequency);
             _rig.Step(frameTime - 0.016f, previousTicks);
 
-            var sensorClicks = PrivateMember.GetStaticField<List<long>[]>(typeof(InputManager), "_sensorClicksInThisFrame");
             foreach (var area in new[] { SensorArea.C, SensorArea.B1 })
             {
                 _rig.SetSensor(area, SwitchStatus.Off, SwitchStatus.On, earlyTicks);
-                sensorClicks[(int)area].Add(validTicks);
-                sensorClicks[(int)area].Add(laterTicks);
+                _rig.AppendSensorClicks(area, validTicks, laterTicks);
             }
             _rig.Step(frameTime, frameTicks);
 
@@ -190,6 +188,38 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(remainingTime, Is.EqualTo(noteTime - 0.146f).Within(0.0001f));
             Assert.That(_rig.NoteManager.TryUseSensorClickEvent(SensorArea.C), Is.False);
             yield return null;
+        }
+
+#if !(UNITY_ANDROID || UNITY_IOS)
+        /// <summary>Checks that outer touch notes try the next button click when the first one is too early.</summary>
+        [Test]
+        public void TimestampedOuterTouch_UsesTheNextButtonClick()
+        {
+            _rig.Controller.SetMods(AutoplayModeOption.Disable, buttonRingForTouch: true);
+            UnityMessages.Send(_rig.NoteManager, "Start");
+            const float noteTime = 1f;
+            const float frameTime = noteTime - 0.145f;
+            var touch = _rig.SpawnTouch(GameplayRig.TouchInfo(area: SensorArea.A1, timing: noteTime));
+            var hold = _rig.SpawnTouchHold(GameplayRig.TouchHoldInfo(area: SensorArea.A2, timing: noteTime));
+            var previousTicks = InputClock.Now;
+            var earlyTicks = previousTicks + (long)Math.Round(0.008 * InputClock.Frequency);
+            var validTicks = previousTicks + (long)Math.Round(0.014 * InputClock.Frequency);
+            var frameTicks = previousTicks + (long)Math.Round(0.016 * InputClock.Frequency);
+            _rig.Step(frameTime - 0.016f, previousTicks);
+
+            foreach (var zone in new[] { ButtonZone.A1, ButtonZone.A2 })
+            {
+                _rig.SetButton(zone, SwitchStatus.Off, SwitchStatus.On, earlyTicks);
+                _rig.AppendButtonClicks(zone, validTicks);
+            }
+            _rig.Step(frameTime, frameTicks);
+
+            Assert.That(touch.State, Is.EqualTo(NoteStatus.End));
+            Assert.That(PrivateMember.GetField<bool>(hold, "IsJudged"), Is.True);
+            Assert.That(PrivateMember.GetField<float>(touch, "JudgeDiff"), Is.EqualTo(-147f).Within(0.1f));
+            Assert.That(PrivateMember.GetField<float>(hold, "JudgeDiff"), Is.EqualTo(-147f).Within(0.1f));
+            Assert.That(_rig.NoteManager.TryUseSensorClickEvent(SensorArea.A1), Is.False);
+            Assert.That(_rig.NoteManager.TryUseSensorClickEvent(SensorArea.A2), Is.False);
         }
 #endif
 
@@ -219,8 +249,9 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             var nextButtonTicks = frameTicks + (long)Math.Round(0.003 * InputClock.Frequency);
             var nextSensorTicks = frameTicks + (long)Math.Round(0.008 * InputClock.Frequency);
-            _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.On, nextButtonTicks);
-            _rig.SetSensor(SensorArea.A2, SwitchStatus.Off, SwitchStatus.On, nextSensorTicks);
+            // The next sample is still on, but both inputs released and pressed again between samples.
+            _rig.AppendButtonClicks(ButtonZone.A1, nextButtonTicks);
+            _rig.AppendSensorClicks(SensorArea.A2, nextSensorTicks);
             _rig.Step(frameTime + 0.016f, frameTicks + frameDurationTicks);
 
             Assert.That(tap.State, Is.EqualTo(NoteStatus.End));

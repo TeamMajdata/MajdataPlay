@@ -14,31 +14,15 @@ namespace MajdataPlay.IO
 {
     internal static partial class InputManager
     {
+        /// <summary>Merges the device snapshot into pointer input and publishes accepted button state changes.</summary>
+        /// <param name="newStates">The 12 pointer button states to merge in place.</param>
+        /// <param name="newTicks">The 12 pointer press timestamps to merge in place.</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void UpdateButtonState()
+        private static void UpdateButtonState(Span<SwitchStatus> newStates, Span<long> newTicks)
         {
             Profiler.BeginSample("InputManager.OnPreUpdate.UpdateButtonState");
             var buttons = _buttons.Span;
             var now = MajTimeline.UnscaledTime;
-            
-            Span<SwitchStatus> newStates = stackalloc SwitchStatus[12];
-            Span<long> newTicks = stackalloc long[12];
-            newTicks.Clear();
-            Array.Clear(_btnClickTicksInThisFrame, 0, _btnClickTicksInThisFrame.Length);
-
-            while (_buttonRingInputBuffer.TryDequeue(out var report))
-            {
-                var index = report.Index;
-                if (!index.InRange(0, 11))
-                {
-                    continue;
-                }
-                newStates[index] |= report.State;
-                if (report.State == SwitchStatus.On && report.Timestamp != 0)
-                {
-                    newTicks[index] = Earliest(newTicks[index], report.Timestamp);
-                }
-            }
 
 #if UNITY_STANDALONE || UNITY_ANDROID || UNITY_IOS
             for (var i = 0; i < 12; i++)
@@ -82,10 +66,6 @@ namespace MajdataPlay.IO
                 };
                 button.PushEvent(msg);
                 PushEvent(msg);
-                if (oldState == SwitchStatus.Off && newState == SwitchStatus.On)
-                {
-                    _btnClickTicksInThisFrame[i] = newTicks[i];
-                }
             }
             Profiler.EndSample();
         }

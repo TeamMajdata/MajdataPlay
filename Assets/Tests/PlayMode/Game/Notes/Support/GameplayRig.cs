@@ -72,6 +72,28 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <summary>The index of the miss sound request.</summary>
         public const int SfxMiss = 15;
 
+        /// <summary>Stores the trigger records published to the note manager for each test frame.</summary>
+        private readonly InputClickFrame _clickFrame = new();
+
+        /// <summary>The button states from the previous frame.</summary>
+        private readonly SwitchStatus[] _previousButtonStates =
+            PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_btnStatusInPreviousFrame");
+
+        /// <summary>The button states in the current frame.</summary>
+        private readonly SwitchStatus[] _currentButtonStates =
+            PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_btnStatusInThisFrame");
+
+        /// <summary>The sensor states from the previous frame.</summary>
+        private readonly SwitchStatus[] _previousSensorStates =
+            PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInPreviousFrame");
+
+        /// <summary>The sensor states in the current frame.</summary>
+        private readonly SwitchStatus[] _currentSensorStates =
+            PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInThisFrame");
+
+        /// <summary>Whether the current input frame has already been delivered.</summary>
+        private bool _hasDeliveredInputFrame;
+
         /// <summary>Creates the gameplay objects.</summary>
         /// <param name="initializePools">Whether to initialize the note pools with zero capacity right away.</param>
         /// <param name="initializeEffects">Whether to initialize the effect pool for every key and sensor right away.</param>
@@ -80,6 +102,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             Environment = new NoteTestEnvironment();
             try
             {
+                ClearInput();
                 Templates = Objects.Create("Templates").transform;
                 Templates.gameObject.SetActive(false);
 
@@ -363,8 +386,10 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <summary>Runs the frame messages in the order used by the gameplay manager.</summary>
         private void RunFrame()
         {
+            PrepareInputFrame();
+            _hasDeliveredInputFrame = true;
             NoteAudio.OnPreUpdate();
-            NoteManager.OnPreUpdate();
+            NoteManager.OnPreUpdate(_clickFrame.AsReadOnly());
             PoolManager.OnPreUpdate();
             NoteManager.OnUpdate();
             NoteAudio.OnLateUpdate();
@@ -372,89 +397,92 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             EffectPool.OnLateUpdate();
         }
 
-        /// <summary>Writes the raw button state that the next frame reads from the input manager.</summary>
-        /// <param name="zone">The button.</param>
-        /// <param name="previous">The state in the previous frame.</param>
-        /// <param name="current">The state in the current frame.</param>
-        public void SetButton(ButtonZone zone, SwitchStatus previous, SwitchStatus current)
+        /// <summary>Advances the raw input states and discards clicks delivered to the preceding frame.</summary>
+        private void PrepareInputFrame()
         {
-            SetButton(zone, previous, current, 0);
+            if (!_hasDeliveredInputFrame)
+            {
+                return;
+            }
+
+            _currentButtonStates.CopyTo(_previousButtonStates, 0);
+            _currentSensorStates.CopyTo(_previousSensorStates, 0);
+            _clickFrame.Clear();
+            _hasDeliveredInputFrame = false;
         }
 
-        /// <summary>
-        /// Writes the raw button state and the press timestamp that the next frame reads from the input manager.
-        /// </summary>
+        /// <summary>Sets the raw button states and supplies a click for an ordinary press edge.</summary>
         /// <param name="zone">The button.</param>
         /// <param name="previous">The state in the previous frame.</param>
         /// <param name="current">The state in the current frame.</param>
         /// <param name="clickTicks">The <see cref="InputClock"/> timestamp of the press, or zero when unknown.</param>
-        public void SetButton(ButtonZone zone, SwitchStatus previous, SwitchStatus current, long clickTicks)
+        public void SetButton(ButtonZone zone, SwitchStatus previous, SwitchStatus current, long clickTicks = 0)
         {
-            PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_btnStatusInPreviousFrame")[(int)zone] = previous;
-            PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_btnStatusInThisFrame")[(int)zone] = current;
-#if UNITY_ANDROID || UNITY_IOS
-            var clicks = PrivateMember.GetStaticField<List<long>[]>(typeof(InputManager), "_buttonClicksInThisFrame")[(int)zone];
+            PrepareInputFrame();
+            var index = (int)zone;
+            _previousButtonStates[index] = previous;
+            _currentButtonStates[index] = current;
+            if (zone >= ButtonZone.A1 && zone <= ButtonZone.A8)
+            {
+                SetPressEdge(_clickFrame.GetButtonBuffer(index), previous, current, clickTicks);
+            }
+        }
+
+        /// <summary>Sets the raw sensor states and supplies a click for an ordinary press edge.</summary>
+        /// <param name="area">The sensor.</param>
+        /// <param name="previous">The state in the previous frame.</param>
+        /// <param name="current">The state in the current frame.</param>
+        /// <param name="clickTicks">The <see cref="InputClock"/> timestamp of the press, or zero when unknown.</param>
+        public void SetSensor(SensorArea area, SwitchStatus previous, SwitchStatus current, long clickTicks = 0)
+        {
+            PrepareInputFrame();
+            var index = (int)area;
+            _previousSensorStates[index] = previous;
+            _currentSensorStates[index] = current;
+            SetPressEdge(_clickFrame.GetSensorBuffer(index), previous, current, clickTicks);
+        }
+
+        /// <summary>Replaces the clicks for a channel with the press edge implied by its raw states.</summary>
+        /// <param name="clicks">The channel's pending clicks.</param>
+        /// <param name="previous">The state in the previous frame.</param>
+        /// <param name="current">The state in the current frame.</param>
+        /// <param name="clickTicks">The press time, or zero when unknown.</param>
+        private static void SetPressEdge(List<long> clicks, SwitchStatus previous, SwitchStatus current, long clickTicks)
+        {
             clicks.Clear();
             if (previous == SwitchStatus.Off && current == SwitchStatus.On)
             {
                 clicks.Add(clickTicks);
             }
-#else
-            PrivateMember.GetStaticField<long[]>(typeof(InputManager), "_btnClickTicksInThisFrame")[(int)zone] = clickTicks;
-#endif
         }
 
-        /// <summary>Writes the raw sensor state that the next frame reads from the input manager.</summary>
-        /// <param name="area">The sensor.</param>
-        /// <param name="previous">The state in the previous frame.</param>
-        /// <param name="current">The state in the current frame.</param>
-        public void SetSensor(SensorArea area, SwitchStatus previous, SwitchStatus current)
+        /// <summary>Appends clicks for one game button without changing its raw states.</summary>
+        /// <param name="zone">The game button.</param>
+        /// <param name="clickTicks">Additional timestamps in consumption order, with unknown times last.</param>
+        internal void AppendButtonClicks(ButtonZone zone, params long[] clickTicks)
         {
-            SetSensor(area, previous, current, 0);
+            PrepareInputFrame();
+            _clickFrame.GetButtonBuffer((int)zone).AddRange(clickTicks);
         }
 
-        /// <summary>
-        /// Writes the raw sensor state and the press timestamp that the next frame reads from the input manager.
-        /// </summary>
+        /// <summary>Appends clicks for one sensor without changing its raw states.</summary>
         /// <param name="area">The sensor.</param>
-        /// <param name="previous">The state in the previous frame.</param>
-        /// <param name="current">The state in the current frame.</param>
-        /// <param name="clickTicks">The <see cref="InputClock"/> timestamp of the press, or zero when unknown.</param>
-        public void SetSensor(SensorArea area, SwitchStatus previous, SwitchStatus current, long clickTicks)
+        /// <param name="clickTicks">Additional timestamps in consumption order, with unknown times last.</param>
+        internal void AppendSensorClicks(SensorArea area, params long[] clickTicks)
         {
-            PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInPreviousFrame")[(int)area] = previous;
-            PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInThisFrame")[(int)area] = current;
-#if UNITY_ANDROID || UNITY_IOS
-            var clicks = PrivateMember.GetStaticField<List<long>[]>(typeof(InputManager), "_sensorClicksInThisFrame")[(int)area];
-            clicks.Clear();
-            if (previous == SwitchStatus.Off && current == SwitchStatus.On)
-            {
-                clicks.Add(clickTicks);
-            }
-#else
-            PrivateMember.GetStaticField<long[]>(typeof(InputManager), "_sensorClickTicksInThisFrame")[(int)area] = clickTicks;
-#endif
+            PrepareInputFrame();
+            _clickFrame.GetSensorBuffer((int)area).AddRange(clickTicks);
         }
 
-        /// <summary>Releases every button and sensor in the raw input state.</summary>
+        /// <summary>Releases every button and sensor and invalidates clicks from the current input frame.</summary>
         public void ClearInput()
         {
-            Array.Clear(PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_btnStatusInPreviousFrame"), 0, 12);
-            Array.Clear(PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_btnStatusInThisFrame"), 0, 12);
-            Array.Clear(PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInPreviousFrame"), 0, 33);
-            Array.Clear(PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInThisFrame"), 0, 33);
-#if UNITY_ANDROID || UNITY_IOS
-            foreach (var name in new[] { "_buttonClicksInThisFrame", "_sensorClicksInThisFrame" })
-            {
-                foreach (var clicks in PrivateMember.GetStaticField<List<long>[]>(typeof(InputManager), name))
-                {
-                    clicks.Clear();
-                }
-            }
-#else
-            Array.Clear(PrivateMember.GetStaticField<long[]>(typeof(InputManager), "_btnClickTicksInThisFrame"), 0, 12);
-            Array.Clear(PrivateMember.GetStaticField<long[]>(typeof(InputManager), "_sensorClickTicksInThisFrame"), 0, 33);
-#endif
+            _previousButtonStates.AsSpan().Clear();
+            _currentButtonStates.AsSpan().Clear();
+            _previousSensorStates.AsSpan().Clear();
+            _currentSensorStates.AsSpan().Clear();
+            _clickFrame.Clear();
+            _hasDeliveredInputFrame = false;
         }
 
         /// <summary>Sets every key and sensor flag of the note loader.</summary>

@@ -16,32 +16,16 @@ namespace MajdataPlay.IO
 {
     internal static partial class InputManager
     {
+        /// <summary>Merges the device snapshot into pointer input and publishes accepted sensor state changes.</summary>
+        /// <param name="newStates">The 34 physical pointer sensor states to merge and compact in place.</param>
+        /// <param name="newTicks">The 34 physical pointer press timestamps to merge and compact in place.</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void UpdateSensorState()
+        private static void UpdateSensorState(Span<SwitchStatus> newStates, Span<long> newTicks)
         {
             Profiler.BeginSample("InputManager.OnPreUpdate.UpdateSensorState");
             var sensors = _sensors.Span;
             var now = MajTimeline.UnscaledTime;
             var sensorStates = _sensorStates.Span;
-            Span<SwitchStatus> newStates = stackalloc SwitchStatus[34];
-            Span<long> newTicks = stackalloc long[34];
-            newTicks.Clear();
-            Array.Clear(_sensorClickTicksInThisFrame, 0, _sensorClickTicksInThisFrame.Length);
-
-            while (_touchPanelInputBuffer.TryDequeue(out var report))
-            {
-                var index = report.Index;
-                if (!index.InRange(0, 33))
-                {
-                    continue;
-                }
-
-                newStates[index] |= report.State;
-                if (report.State == SwitchStatus.On && report.Timestamp != 0)
-                {
-                    newTicks[index] = Earliest(newTicks[index], report.Timestamp);
-                }
-            }
 
             for (var i = 0; i < 34; i++)
             {
@@ -102,10 +86,6 @@ namespace MajdataPlay.IO
                 };
                 sensor.PushEvent(msg);
                 PushEvent(msg);
-                if (oldState == SwitchStatus.Off && newState == SwitchStatus.On)
-                {
-                    _sensorClickTicksInThisFrame[i] = newTicks[i];
-                }
             }
             Profiler.EndSample();
         }

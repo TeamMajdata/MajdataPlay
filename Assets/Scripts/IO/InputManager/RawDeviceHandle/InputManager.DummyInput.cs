@@ -66,7 +66,15 @@ namespace MajdataPlay.IO
             set => ScreenTouchMapper.SubScreenEdge = value;
         }
 
-        static void UpdatePointerInput()
+        /// <summary>Writes the merged touchscreen and mouse input for the current frame.</summary>
+        /// <param name="buttonStates">Receives all 12 pointer button states.</param>
+        /// <param name="buttonPressTicks">Receives the earliest known press time for each active button, or zero.</param>
+        /// <param name="sensorStates">Receives all 34 physical pointer sensor states.</param>
+        /// <param name="sensorPressTicks">Receives the earliest known press time for each active sensor, or zero.</param>
+        private static void UpdatePointerInput(Span<SwitchStatus> buttonStates,
+            Span<long> buttonPressTicks,
+            Span<SwitchStatus> sensorStates,
+            Span<long> sensorPressTicks)
         {
             using (UnityProfiler.Create("InputManager.UpdatePointerInput"))
             {
@@ -86,61 +94,104 @@ namespace MajdataPlay.IO
 
                 screenPanel.ReadTouchPanel(screenStates, hadOn, hadOff);
                 screenPanel.ReadTouchPanelEdgeTicks(screenPressTicks, releaseTicks);
-                for (var i = 0; i < 34; i++) screenStates[i] |= hadOn[i];
+                for (var i = 0; i < 34; i++)
+                {
+                    screenStates[i] |= hadOn[i];
+                }
                 mousePanel.ReadTouchPanel(mouseStates, hadOn, hadOff);
                 mousePanel.ReadTouchPanelEdgeTicks(mousePressTicks, releaseTicks);
                 for (var i = 0; i < 34; i++)
                 {
                     var state = screenStates[i] || mouseStates[i] || hadOn[i];
-                    _touchPanelInputBuffer.Enqueue(new InputDeviceReport
-                    {
-                        Index = i,
-                        State = state ? SwitchStatus.On : SwitchStatus.Off,
-                        Timestamp = Earliest(screenPressTicks[i], mousePressTicks[i]),
-                    });
+                    sensorStates[i] = state ? SwitchStatus.On : SwitchStatus.Off;
+                    sensorPressTicks[i] = state ? Earliest(screenPressTicks[i], mousePressTicks[i]) : 0;
                 }
 
                 screenButtons.ReadButtons(screenStates, hadOn, hadOff);
                 screenButtons.ReadButtonEdgeTicks(screenPressTicks, releaseTicks);
-                for (var i = 0; i < 12; i++) screenStates[i] |= hadOn[i];
+                for (var i = 0; i < 12; i++)
+                {
+                    screenStates[i] |= hadOn[i];
+                }
                 mouseButtons.ReadButtons(mouseStates, hadOn, hadOff);
                 mouseButtons.ReadButtonEdgeTicks(mousePressTicks, releaseTicks);
                 for (var i = 0; i < 12; i++)
                 {
                     var state = screenStates[i] || mouseStates[i] || hadOn[i];
-                    _buttonRingInputBuffer.Enqueue(new InputDeviceReport
-                    {
-                        Index = i,
-                        State = state ? SwitchStatus.On : SwitchStatus.Off,
-                        Timestamp = Earliest(screenPressTicks[i], mousePressTicks[i]),
-                    });
+                    buttonStates[i] = state ? SwitchStatus.On : SwitchStatus.Off;
+                    buttonPressTicks[i] = state ? Earliest(screenPressTicks[i], mousePressTicks[i]) : 0;
                 }
 
-#if UNITY_ANDROID || UNITY_IOS
-                for (var i = 0; i < 8; i++)
+            }
+        }
+
+        /// <summary>Merges the frame's pointer clicks and supported device presses into the logical gameplay zones.</summary>
+        /// <param name="buttonPressTicks">The first known press timestamps from the merged button states.</param>
+        /// <param name="sensorPressTicks">The first known press timestamps after combining C1 and C2.</param>
+        private static void UpdateGameplayClicks(ReadOnlySpan<long> buttonPressTicks, ReadOnlySpan<long> sensorPressTicks)
+        {
+            var screen = GameDeviceManager.ScreenTouchPanel;
+            var mouse = GameDeviceManager.MouseTouchPanel;
+            for (var i = 0; i < InputClickFrame.ButtonCount; i++)
+            {
+                var clicks = s_clickFrame.GetButtonBuffer(i);
+#if !(UNITY_ANDROID || UNITY_IOS)
+                if (_btnStatusInThisFrame[i] != SwitchStatus.On)
                 {
-                    CopyPointerClickTicks(screen.GetButtonClicks(i), mouse.GetButtonClicks(i), _buttonClicksInThisFrame[i]);
+                    continue;
                 }
-                for (var i = 0; i < 33; i++)
+#endif
+                CopyPointerClickTicks(screen.GetButtonClicks(i), mouse.GetButtonClicks(i), clicks);
+                if (_btnStatusInPreviousFrame[i] == SwitchStatus.Off)
                 {
-                    if (i == 16)
+#if UNITY_ANDROID || UNITY_IOS
+                    if (ButtonRing.IsOn(i) || ButtonRing.IsHadOn(i))
                     {
-                        MergeCenterClicks(screen.GetSensorClicks(16), screen.GetSensorClicks(17),
-                            mouse.GetSensorClicks(16), mouse.GetSensorClicks(17), _sensorClicksInThisFrame[i]);
+                        var ticks = ButtonRing.GetPressTicks(i);
+                        var position = clicks.BinarySearch(ticks, ClickTickComparer);
+                        clicks.Insert(position < 0 ? ~position : position, ticks);
                     }
-                    else
+#else
+                    // A merged hardware/state edge with no pointer record still contributes one click.
+                    if (clicks.Count == 0)
                     {
-                        var physicalIndex = i < 16 ? i : i + 1;
-                        CopyPointerClickTicks(screen.GetSensorClicks(physicalIndex), mouse.GetSensorClicks(physicalIndex),
-                            _sensorClicksInThisFrame[i]);
+                        clicks.Add(buttonPressTicks[i]);
                     }
+#endif
+                }
+            }
+
+            const int TouchPanelCenter = (int)SensorArea.C;
+            for (var i = 0; i < InputClickFrame.SensorCount; i++)
+            {
+#if !(UNITY_ANDROID || UNITY_IOS)
+                if (_sensorStatusInThisFrame[i] != SwitchStatus.On)
+                {
+                    continue;
+                }
+#endif
+                var clicks = s_clickFrame.GetSensorBuffer(i);
+                if (i == TouchPanelCenter)
+                {
+                    MergeCenterClicks(screen.GetSensorClicks(TouchPanelCenter), screen.GetSensorClicks(TouchPanelCenter + 1),
+                        mouse.GetSensorClicks(TouchPanelCenter), mouse.GetSensorClicks(TouchPanelCenter + 1), clicks);
+                }
+                else
+                {
+                    var physicalIndex = i < TouchPanelCenter ? i : i + 1;
+                    CopyPointerClickTicks(screen.GetSensorClicks(physicalIndex), mouse.GetSensorClicks(physicalIndex), clicks);
+                }
+
+#if !(UNITY_ANDROID || UNITY_IOS)
+                if (_sensorStatusInPreviousFrame[i] == SwitchStatus.Off && clicks.Count == 0)
+                {
+                    clicks.Add(sensorPressTicks[i]);
                 }
 #endif
             }
         }
-
         /// <summary>Compares click times while keeping undated clicks after dated clicks.</summary>
-        static readonly IComparer<long> MobileClickTickComparer = Comparer<long>.Create(PointerInputState.CompareClickTicks);
+        private static readonly IComparer<long> ClickTickComparer = Comparer<long>.Create(PointerInputState.CompareClickTicks);
 
         /// <summary>Collects each source's distinct center contacts while retaining the logical center's click limit.</summary>
         /// <param name="screenC1">The screen contacts in physical C1.</param>
@@ -159,7 +210,7 @@ namespace MajdataPlay.IO
             var maxCount = Math.Max(screenC1.Count + mouseC1.Count, screenC2.Count + mouseC2.Count);
             if (destination.Count > 1)
             {
-                destination.Sort(MobileClickTickComparer);
+                destination.Sort(ClickTickComparer);
             }
             if (destination.Count > maxCount)
             {
@@ -197,38 +248,11 @@ namespace MajdataPlay.IO
             }
         }
 
-#if UNITY_ANDROID || UNITY_IOS
-        /// <summary>Creates a reusable click buffer for each logical zone.</summary>
-        /// <param name="count">The number of logical zones.</param>
-        /// <returns>The buffers indexed by zone.</returns>
-        static List<long>[] CreateClickBuffers(int count)
-        {
-            var buffers = new List<long>[count];
-            for (var i = 0; i < buffers.Length; i++)
-            {
-                buffers[i] = new List<long>();
-            }
-            return buffers;
-        }
-
-        /// <summary>Drops the previous frame's mobile clicks.</summary>
-        static void ClearMobileClickBuffers()
-        {
-            foreach (var clicks in _buttonClicksInThisFrame)
-            {
-                clicks.Clear();
-            }
-            foreach (var clicks in _sensorClicksInThisFrame)
-            {
-                clicks.Clear();
-            }
-        }
-
         /// <summary>Copies independent screen and mouse clicks into a logical zone.</summary>
         /// <param name="screenClicks">The clicks sampled from the screen.</param>
         /// <param name="mouseClicks">The clicks sampled from the mouse.</param>
         /// <param name="destination">The cleared buffer receiving the sorted timestamps.</param>
-        static void CopyPointerClickTicks(IReadOnlyList<PointerInputState.Click> screenClicks,
+        private static void CopyPointerClickTicks(IReadOnlyList<PointerInputState.Click> screenClicks,
             IReadOnlyList<PointerInputState.Click> mouseClicks, List<long> destination)
         {
             for (var i = 0; i < screenClicks.Count; i++)
@@ -241,9 +265,8 @@ namespace MajdataPlay.IO
             }
             if (screenClicks.Count > 0 && mouseClicks.Count > 0)
             {
-                destination.Sort(MobileClickTickComparer);
+                destination.Sort(ClickTickComparer);
             }
         }
-#endif
     }
 }
