@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -29,10 +30,20 @@ internal static partial class Program
         VerifyPipeFraming();
         VerifySerialLedPackets();
         VerifyDaoLedPackets();
+        VerifyDaoProtocol();
         VerifyNproProtocol();
         VerifySharedDeviceFactory();
         VerifyPointerDevices();
         VerifySupplementalDeviceFactory();
+        VerifyAndroidUsbController();
+        VerifyAndroidUsbOverflowResync();
+        VerifyAndroidUsbOniimaiSession();
+        VerifyAndroidUsbSnapshotInterop();
+        VerifyOniimaiProtocol();
+        VerifyAndroidUsbProfiles();
+        VerifyGeneralAndroidUsb();
+        VerifyAndroidUsbRecovery();
+        VerifyAndroidUsbUnplugFinalBatch();
         VerifyAudioSampleRingBuffer();
         Console.WriteLine($"IO_VALIDATION_PASSED ({_assertions} assertions)");
     }
@@ -633,13 +644,15 @@ internal static partial class Program
         Span<byte> packet = stackalloc byte[64];
         packet.Fill(255);
         DaoLedOutput.BuildUpdatePacket(packet, 7, colors, 128, .5f);
-        Check(packet[0] == 7 && packet[25] == 64, "Dao report ID and cabinet brightness");
+        Check(packet[0] == 7 && packet[25] == 64 && packet[26] == 64 && packet[27] == 64,
+            "Dao report ID and the circle, body and side brightness");
         for (var i = 0; i < 8; i++)
         {
             Check(packet[1 + i * 3] == (byte)((i + 1) / 8f * 127.5f), $"Dao LED {i + 1} red");
             Check(packet[2 + i * 3] == 63 && packet[3 + i * 3] == 31, $"Dao LED {i + 1} green/blue");
         }
-        for (var i = 26; i < packet.Length; i++) Check(packet[i] == 0, $"Dao padding {i} cleared");
+        Check(packet[28] == 64 && packet[29] == 64 && packet[30] == 64, "Dao billboard white follows the cabinet brightness");
+        for (var i = 31; i < packet.Length; i++) Check(packet[i] == 0, $"Dao padding {i} cleared");
         var output = new DaoLedOutput();
         var stream = new HidSharp.HidStream();
         var device = new HidSharp.HidDevice();
@@ -654,6 +667,37 @@ internal static partial class Program
         output.WriteTo(stream, device);
         Check(stream.Writes.Count == 3, "Dao reconnect replays unchanged colors");
         Check(stream.Writes[0].Length == device.OutputReportLength, "Dao uses output report size");
+
+        // Codex final audit case N5: the selected first output report declares 26 bytes and a later one 64. The write
+        // spans the longest report, but the fields follow the selected report's 26 bytes: no billboard or body bytes
+        // land in its padding.
+        var mixed = new HidSharp.HidDevice
+        {
+            OutputReportLength = 64,
+            OutputReports = new[]
+            {
+                new HidSharp.Report { ReportID = 3, Length = 26 },
+                new HidSharp.Report { ReportID = 4, Length = 64 },
+            },
+        };
+        var mixedOutput = new DaoLedOutput();
+        var mixedStream = new HidSharp.HidStream();
+        mixedOutput.WriteLeds(colors, 128);
+        mixedOutput.WriteTo(mixedStream, mixed);
+        var written = mixedStream.Writes[0];
+        Check(written.Length == 64 && written[0] == 3 && written[25] != 0,
+            "the mixed-length write carries report 3 with its circle brightness");
+        for (var i = 26; i < written.Length; i++)
+        {
+            Check(written[i] == 0, $"Dao mixed-length padding {i} stays zero");
+        }
+        var tooShort = new HidSharp.HidDevice
+        {
+            OutputReportLength = 64,
+            OutputReports = new[] { new HidSharp.Report { ReportID = 3, Length = 20 }, new HidSharp.Report { ReportID = 4, Length = 64 } },
+        };
+        CheckThrows<System.IO.InvalidDataException>(() => new DaoLedOutput().WriteTo(new HidSharp.HidStream(), tooShort),
+            "a selected report shorter than a Dao frame is rejected even beside a longer one");
     }
 
     static void VerifyNproProtocol()

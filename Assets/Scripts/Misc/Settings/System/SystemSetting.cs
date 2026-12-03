@@ -24,7 +24,9 @@ namespace MajdataPlay.Settings
         [HideInSettingUI]
         public NetworkOptions Network { get; init; } = new();
 
+#if !UNITY_ANDROID
         [HideInSettingUI]
+#endif
         public IOOptions IO { get; init; } = new();
     }
 }

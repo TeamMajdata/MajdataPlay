@@ -1,0 +1,84 @@
+package android.hardware.usb;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+public final class UsbDeviceConnection {
+    public int failClaim=-1,throwRelease=-1;public boolean failCoding;
+    public final List<Integer> claims=Collections.synchronizedList(new ArrayList<>()),releases=Collections.synchronizedList(new ArrayList<>());
+    public final AtomicInteger dtrOn=new AtomicInteger(),dtrOff=new AtomicInteger(),coding=new AtomicInteger(),closes=new AtomicInteger(),writes=new AtomicInteger();
+    public volatile CountDownLatch writing,proceed;
+    public final CountDownLatch inputQueued=new CountDownLatch(1),outputQueued=new CountDownLatch(1);
+    public final LinkedBlockingQueue<UsbRequest> completed=new LinkedBlockingQueue<>();
+    public final AtomicInteger outputWrites=new AtomicInteger(),setReports=new AtomicInteger();
+    public volatile UsbRequest input,output;
+    public volatile boolean blockOutput,shortOutput,failOutputQueue;
+    public volatile byte[] lastReport;
+    public int reportType,reportRequest,reportValue,reportIndex,reportTimeout;
+    public final List<Integer> lineStates=new ArrayList<>();
+    public volatile byte[] lineCoding;public volatile int controlLines=-1,lastBulkOut=-1;
+    public final List<Integer> alternates=Collections.synchronizedList(new ArrayList<>());public volatile byte[] raw,reportDescriptor;
+    public boolean setInterface(UsbInterface value){alternates.add(value.getAlternateSetting());return true;}
+    public byte[] getRawDescriptors(){return raw;}
+    /** Interfaces a kernel driver owns: their report descriptors are refused until the interface is claimed, like usbfs. */
+    public final Set<Integer> kernelOwned=Collections.synchronizedSet(new HashSet<>()),claimed=Collections.synchronizedSet(new HashSet<>());
+    /** Report descriptors by interface; an interface without one uses reportDescriptor. */
+    public final Map<Integer,byte[]> reportDescriptors=new ConcurrentHashMap<>();
+    /** The interface of every report descriptor request, in order. */
+    public final List<Integer> descriptorReads=Collections.synchronizedList(new ArrayList<>());
+    /** Bytes withheld from every report descriptor transfer, for a short read; throwClaim makes that claim throw. */
+    public volatile int shortBy;public int throwClaim=-1;
+    public boolean claimInterface(UsbInterface value,boolean force){claims.add(value.getId());if(value.getId()==throwClaim)throw new IllegalStateException("Claim failed");if(value.getId()==failClaim)return false;claimed.add(value.getId());return true;}
+    public boolean releaseInterface(UsbInterface value){releases.add(value.getId());claimed.remove(value.getId());if(value.getId()==throwRelease)throw new IllegalStateException("Release failed");return true;}
+    public int controlTransfer(int type,int request,int value,int index,byte[] data,int length,int timeout){
+        if(type==0x81&&request==6){
+            descriptorReads.add(index);if(kernelOwned.contains(index)&&!claimed.contains(index))return -1;
+            byte[] d=reportDescriptors.getOrDefault(index,reportDescriptor);if(d==null)return -1;
+            int n=Math.max(0,Math.min(length,d.length)-shortBy);System.arraycopy(d,0,data,0,n);return n;
+        }
+        if(request==0x20){coding.incrementAndGet();lineCoding=Arrays.copyOf(data,length);return failCoding?-1:length;}
+        if(request==0x22){lineStates.add(value);controlLines=value;if(value==0)dtrOff.incrementAndGet();else dtrOn.incrementAndGet();}
+        if(request==9){
+            setReports.incrementAndGet();lastReport=Arrays.copyOf(data,length);
+            reportType=type;reportRequest=request;reportValue=value;reportIndex=index;reportTimeout=timeout;
+            blockWrite();if(closes.get()!=0)throw new IllegalStateException("control raced closed fd");
+            return shortOutput?10:length;
+        }
+        return length;
+    }
+    /** Scripted CDC reads: each entry is a result; a negative entry below -1000 sleeps for the timeout and returns -1 like an Android read timeout. An empty script fails at once. */
+    public final LinkedBlockingQueue<Integer> reads=new LinkedBlockingQueue<>();
+    public final AtomicInteger readCalls=new AtomicInteger();
+    public int bulkTransfer(UsbEndpoint endpoint,byte[] data,int length,int timeout){
+        readCalls.incrementAndGet();Integer next=reads.poll();int result=next==null?-1:next;
+        if(result<-1000){try{Thread.sleep(timeout);}catch(InterruptedException e){Thread.currentThread().interrupt();}return -1;}
+        for(int i=0;i<result;i++)data[i]=(byte)(i+1);
+        return result;
+    }
+    /** The bytes of the last bulk or interrupt OUT transfer; failBulkOut makes the next such transfer fail. */
+    public volatile byte[] lastBulk;public volatile boolean failBulkOut;
+    public int bulkTransfer(UsbEndpoint endpoint,byte[] data,int offset,int length,int timeout){
+        writes.incrementAndGet();lastBulkOut=endpoint.getAddress();blockWrite();
+        if(closes.get()!=0)throw new IllegalStateException("write raced closed fd");
+        if(failBulkOut){failBulkOut=false;return -1;}
+        lastBulk=Arrays.copyOfRange(data,offset,offset+length);return length;
+    }
+    private void blockWrite(){CountDownLatch started=writing,go=proceed;
+        if(started!=null){started.countDown();try{if(!go.await(2,TimeUnit.SECONDS))throw new IllegalStateException("test write stalled");}catch(InterruptedException e){throw new IllegalStateException(e);}}
+    }
+    /** Offered once the handle is closed: an untimed wait then returns null, as Android does. */
+    private static final UsbRequest CLOSED=new UsbRequest();
+    public final AtomicInteger untimedWaits=new AtomicInteger(),timedWaits=new AtomicInteger();
+    public UsbRequest requestWait(long timeout)throws TimeoutException{
+        timedWaits.incrementAndGet();
+        try{UsbRequest done=completed.poll(timeout,TimeUnit.MILLISECONDS);if(done==null)throw new TimeoutException();if(done==CLOSED)return null;done.queued=false;done.buffer.position(done.transferred);return done;}
+        catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}
+    }
+    /** API 25 call: blocks until a completion or until the handle closes; like Android's legacy dequeue it sets the buffer position to the transferred length. */
+    public UsbRequest requestWait(){
+        untimedWaits.incrementAndGet();
+        try{UsbRequest done=completed.take();if(done==CLOSED)return null;done.queued=false;done.buffer.position(done.transferred);return done;}
+        catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}
+    }
+    public void deliverInput(byte[] bytes){UsbRequest r=input;if(r==null||!r.queued)throw new IllegalStateException("input not queued");r.buffer.clear();r.buffer.put(bytes);r.transferred=bytes.length;completed.offer(r);}
+    public void close(){closes.incrementAndGet();if(input!=null)input.cancel();if(output!=null)output.cancel();completed.offer(CLOSED);}
+}

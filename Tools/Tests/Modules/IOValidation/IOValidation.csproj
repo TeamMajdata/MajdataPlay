@@ -24,6 +24,7 @@
     <Compile Include="../../../../Assets/Scripts/IO/Devices/Rosen/RosenTouchPanelDevice.cs" Link="Production/RosenTouchPanelDevice.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/Rosen/RosenLedDevice.cs" Link="Production/RosenLedDevice.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/Dao/DaoLedOutput.cs" Link="Production/DaoLedOutput.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/Dao/DaoProtocol.cs" Link="Production/DaoProtocol.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/NPro/NproProtocol.cs" Link="Production/NproProtocol.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/NPro/NproReportFramer.cs" Link="Production/NproReportFramer.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Devices/LedOutputState.cs" Link="Production/LedOutputState.cs" />
@@ -38,7 +39,30 @@
     <Compile Include="../../../../Assets/Scripts/IO/KeyboardHelper.cs" Link="Production/KeyboardHelper.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/KeyCode.cs" Link="Production/KeyCode.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Enums/ButtonZone.cs" Link="Production/ButtonZone.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/AndroidUsbControllerProfileOption.cs" Link="Production/AndroidUsbControllerProfileOption.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/AndroidUsbInputModeOption.cs" Link="Production/AndroidUsbInputModeOption.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Devices/GameDeviceManager.cs" Link="Production/GameDeviceManager.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/IAndroidUsbControllerTransport.cs" Link="Production/IAndroidUsbControllerTransport.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbControllerDevice.cs" Link="Production/AndroidUsbControllerDevice.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbButtonRingDevice.cs" Link="Production/AndroidUsbButtonRingDevice.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbTouchPanelDevice.cs" Link="Production/AndroidUsbTouchPanelDevice.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbLedDevice.cs" Link="Production/AndroidUsbLedDevice.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbJson.cs" Link="Production/AndroidUsbJson.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbDescriptorModels.cs" Link="Production/AndroidUsbDescriptorModels.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbProfileAttribute.cs" Link="Production/AndroidUsbProfileAttribute.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/IAndroidUsbControllerProfile.cs" Link="Production/IAndroidUsbControllerProfile.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbProfileRegistry.cs" Link="Production/AndroidUsbProfileRegistry.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbBatchCodec.cs" Link="Production/AndroidUsbBatchCodec.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/IAndroidUsbDriver.cs" Link="Production/IAndroidUsbDriver.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbInputSources.cs" Link="Production/AndroidUsbInputSources.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/AndroidUsb/AndroidUsbAcknowledgedWorker.cs" Link="Production/AndroidUsbAcknowledgedWorker.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/General/GeneralProtocol.cs" Link="Production/GeneralProtocol.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/General/GeneralLedSession.cs" Link="Production/GeneralLedSession.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/General/GeneralAndroidUsbProfile.cs" Link="Production/GeneralAndroidUsbProfile.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Devices/Dao/DaoAndroidUsbProfile.cs" Link="Production/DaoAndroidUsbProfile.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/AndroidController/AndroidControllerFrame.cs" Link="Production/AndroidControllerFrame.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/AndroidController/AndroidControllerInputState.cs" Link="Production/AndroidControllerInputState.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/AndroidController/AndroidControllerRetry.cs" Link="Production/AndroidControllerRetry.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/PipePacket.cs" Link="Production/PipePacket.cs" />
     <Compile Include="../../../../Assets/Plugins/MajdataPlay/Buffers/SpanBuffer.cs" Link="Production/SpanBuffer.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AudioSampleRingBuffer.cs" Link="Production/AudioSampleRingBuffer.cs" />

@@ -176,3 +176,9 @@ out.log
 /Tools/Tests/FFmpegValidation/obj
 /Runtime
 machine_description.json.bak
+
+# Independent Android USB controller validation (FrameMerge C# harness and Java tests); outputs stay module-local.
+!/Tools/Tests/Modules/AndroidControllerValidation/FrameMerge/FrameMerge.csproj
+/Tools/Tests/Modules/AndroidControllerValidation/.work/
+/Tools/Tests/Modules/AndroidControllerValidation/FrameMerge/bin/
+/Tools/Tests/Modules/AndroidControllerValidation/FrameMerge/obj/

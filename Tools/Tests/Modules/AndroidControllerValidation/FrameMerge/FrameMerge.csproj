@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RestoreSources>$(MSBuildThisFileDirectory)</RestoreSources>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="FrameChecks.cs" />
+    <Compile Include="StatsRetentionChecks.cs" />
+    <Compile Include="../../../../../Assets/Scripts/IO/AndroidController/AndroidControllerFrame.cs" Link="Production/AndroidControllerFrame.cs" />
+    <Compile Include="../../../../../Assets/Scripts/IO/AndroidController/AndroidControllerInputState.cs" Link="Production/AndroidControllerInputState.cs" />
+    <Compile Include="../../../../../Assets/Scripts/IO/AndroidController/DashboardStatsRetention.cs" Link="Production/DashboardStatsRetention.cs" />
+  </ItemGroup>
+</Project>

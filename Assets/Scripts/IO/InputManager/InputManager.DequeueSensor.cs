@@ -27,15 +27,24 @@ namespace MajdataPlay.IO
             var now = MajTimeline.UnscaledTime;
             var sensorStates = _sensorStates.Span;
 
+#if UNITY_STANDALONE
+            var readPanel = true;
+#elif UNITY_ANDROID
+            // The Android player only binds a touch panel during a USB controller session.
+            var readPanel = TouchPanel.HasDevice;
+#endif
             for (var i = 0; i < 34; i++)
             {
-#if UNITY_STANDALONE
-                var state = TouchPanel.IsOn(i) || TouchPanel.IsHadOn(i);
-                newStates[i] |= state ? SwitchStatus.On : SwitchStatus.Off;
-                var pressTicks = TouchPanel.GetPressTicks(i);
-                if (pressTicks != 0)
+#if UNITY_STANDALONE || UNITY_ANDROID
+                if (readPanel)
                 {
-                    newTicks[i] = Earliest(newTicks[i], pressTicks);
+                    var state = TouchPanel.IsOn(i) || TouchPanel.IsHadOn(i);
+                    newStates[i] |= state ? SwitchStatus.On : SwitchStatus.Off;
+                    var pressTicks = TouchPanel.GetPressTicks(i);
+                    if (pressTicks != 0)
+                    {
+                        newTicks[i] = Earliest(newTicks[i], pressTicks);
+                    }
                 }
 #endif
                 sensorStates[i] = newStates[i] is SwitchStatus.On;

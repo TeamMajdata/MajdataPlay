@@ -153,6 +153,11 @@ namespace MajdataPlay.Scenes.Game
         private long _lostDXScore = 0;
 
         private long _combo = 0; // Combo
+
+        /// <summary>Gets the current combo, for an external dashboard.</summary>
+        internal long CurrentCombo => _combo;
+        /// <summary>Gets the DX score still reachable after deductions, for an external dashboard.</summary>
+        internal long RemainingDxScore => _totalDXScore + _lostDXScore;
         private long _pCombo = 0; // Perfect Combo
         private long _cPCombo = 0; // Critical Perfect
 

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A primary dashboard action. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="@drawable/android_controller_dashboard_action_primary"
+    android:clickable="true"
+    android:focusable="true"
+    android:fontFamily="?attr/dashboardFontFamily"
+    android:gravity="center"
+    android:minHeight="?attr/dashboardTouchTarget"
+    android:paddingStart="?attr/dashboardTilePadding"
+    android:paddingEnd="?attr/dashboardTilePadding"
+    android:singleLine="true"
+    android:textColor="?attr/dashboardHighlight"
+    android:textSize="?attr/dashboardActionTextSize" />

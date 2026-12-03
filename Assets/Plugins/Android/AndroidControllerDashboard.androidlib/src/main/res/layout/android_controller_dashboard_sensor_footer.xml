@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The summary line under the sensor widget. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="?attr/dashboardFooterHeight"
+    android:background="@drawable/android_controller_dashboard_chip"
+    android:ellipsize="end"
+    android:fontFamily="?attr/dashboardFontFamily"
+    android:gravity="center"
+    android:includeFontPadding="false"
+    android:singleLine="true"
+    android:textColor="?attr/dashboardMuted"
+    android:textSize="?attr/dashboardHintTextSize" />
