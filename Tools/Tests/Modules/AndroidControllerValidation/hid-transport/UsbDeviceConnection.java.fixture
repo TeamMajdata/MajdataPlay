@@ -42,9 +42,13 @@ public final class UsbDeviceConnection {
         for(int i=0;i<result;i++)data[i]=(byte)(i+1);
         return result;
     }
+    /** The bytes of the last bulk or interrupt OUT transfer; failBulkOut makes the next such transfer fail. */
+    public volatile byte[] lastBulk;public volatile boolean failBulkOut;
     public int bulkTransfer(UsbEndpoint endpoint,byte[] data,int offset,int length,int timeout){
         writes.incrementAndGet();lastBulkOut=endpoint.getAddress();blockWrite();
-        if(closes.get()!=0)throw new IllegalStateException("write raced closed fd");return length;
+        if(closes.get()!=0)throw new IllegalStateException("write raced closed fd");
+        if(failBulkOut){failBulkOut=false;return -1;}
+        lastBulk=Arrays.copyOfRange(data,offset,offset+length);return length;
     }
     private void blockWrite(){CountDownLatch started=writing,go=proceed;
         if(started!=null){started.countDown();try{if(!go.await(2,TimeUnit.SECONDS))throw new IllegalStateException("test write stalled");}catch(InterruptedException e){throw new IllegalStateException(e);}}

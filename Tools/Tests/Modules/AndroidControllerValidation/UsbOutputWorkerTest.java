@@ -17,8 +17,9 @@ import java.util.function.Function;
  * a pending frame during a backoff, no redundant blackout on a never-lit idle handle, pause and resume with the newest
  * desired frame, frame expiry without renewal, a retry superseded during its re-arm that is never written after the
  * newer frame, the refresh of the frame written last on a lit and resumed handle, never on a never-lit one and never
- * after a pause or close, and acknowledged commands with terminal steps confirmed by their exact
- * replies, never by the late reply of a gameplay command.
+ * after a pause or close, a resumed game-dark frame refreshed again, no write between a pause or close accepted during
+ * a re-arm and its blackout, dark refreshes ending at the frame's expiry, and acknowledged commands with terminal
+ * steps confirmed by their exact replies, never by the late reply of a gameplay command.
  */
 public final class UsbOutputWorkerTest {
     private static int checks;
@@ -162,6 +163,9 @@ public final class UsbOutputWorkerTest {
         refreshNeverStartsOnIdleHandle();
         terminalStepsEndRefresh();
         refreshNeverWritesExpiredFrame();
+        resumeKeepsGameDarkRefreshed();
+        terminalDuringRearmDropsLitWrite();
+        darkRefreshEndsAtExpiry();
         acknowledged();
         staleGameplayAck();
         strayByteNeverFences();
@@ -1107,6 +1111,88 @@ public final class UsbOutputWorkerTest {
         check(darkened >= 2, "the frame was refreshed within its lifetime: " + darkened);
         Thread.sleep(900);
         check(device.writes.size() == darkened, "no refresh is written after the expiry");
+        worker.stop();
+    }
+
+    private static void resumeKeepsGameDarkRefreshed() throws Exception {
+        // Codex round 12 case: lit, then the game's explicit dark frame, then pause and resume on the same handle. The
+        // resume writes the game's dark frame again and refreshes it every 400 ms, so the controller never falls back
+        // to its own idle lights.
+        Device device = new Device();
+        UsbOutputWorker worker = refreshing(device, new Results(), 0, 400);
+        check(worker.submit(1, frame(90)), "a lit frame is accepted");
+        await(() -> device.writes.size() == 1, "the lit frame is written");
+        check(worker.submit(2, frame(0)), "the game's dark frame is accepted");
+        await(() -> device.writes.size() == 2, "the game's dark frame is written");
+        check(worker.terminate(false, 2000) && worker.suspended(), "the pause finishes");
+        int paused = device.writes.size();
+        worker.resume();
+        Thread.sleep(1250);
+        int resumed = device.writes.size() - paused;
+        check(resumed >= 3 && resumed <= 5, "the resume writes the game's dark frame and refreshes it: " + resumed);
+        boolean dark = true;
+        for (int i = paused; i < device.writes.size(); i++) {
+            dark &= Arrays.equals(device.writes.get(i), frame(0));
+        }
+        check(dark && lastWrite(device, frame(90)) == 0, "only the game's dark frame is written after the resume");
+        worker.stop();
+
+        // A handle that never showed a lit frame is still left alone across a pause and resume.
+        Device idle = new Device();
+        UsbOutputWorker darkOnly = refreshing(idle, new Results(), 0, 400);
+        check(darkOnly.submit(1, frame(0)), "the game's dark frame is accepted");
+        await(() -> idle.writes.size() == 1, "the dark frame is written");
+        check(darkOnly.terminate(false, 2000), "the pause finishes");
+        darkOnly.resume();
+        Thread.sleep(900);
+        check(idle.attempts == 1, "a never-lit handle is not written after a resume: " + idle.attempts);
+        darkOnly.stop();
+    }
+
+    private static void terminalDuringRearmDropsLitWrite() throws Exception {
+        // Codex round 12 case: a lit frame's write fails and its retry blocks in the re-arm. A pause, then a close,
+        // accepted during the re-arm drops the lit retry: the blackout is the only write after the request.
+        for (boolean close : new boolean[]{false, true}) {
+            Device device = new Device();
+            device.failNext = 1;
+            device.rearmDelayMs = 400;
+            Results results = new Results();
+            UsbOutputWorker worker = refreshing(device, results, 0, 400);
+            check(worker.submit(1, frame(90)), "a lit frame is accepted");
+            await(() -> results.has(1, UsbBatch.STATUS_FAILED), "its first write fails");
+            await(() -> device.rearms == 1, "its retry blocks in the re-arm");
+            check(device.writes.isEmpty(), "nothing is written before the terminal request");
+            check(worker.terminate(close, 3000), (close ? "the close" : "the pause") + " finishes");
+            check(device.writes.size() == 1 && Arrays.equals(device.writes.get(0), frame(0)),
+                    "the blackout is the only write after the " + (close ? "close" : "pause") + ": "
+                            + device.writes.size());
+            check(firstWrite(device, frame(90)) < 0 && results.has(1, UsbBatch.STATUS_SUPERSEDED),
+                    "the lit retry is dropped unwritten");
+            Thread.sleep(500);
+            check(device.writes.size() == 1, "nothing is written after the blackout");
+            worker.stop();
+        }
+    }
+
+    private static void darkRefreshEndsAtExpiry() throws Exception {
+        // Codex round 12 case: on a channel with a frame lifetime, the game's dark frame after a lit one is refreshed
+        // only until its lifetime ends; a renewal resumes the refresh.
+        Device device = new Device();
+        UsbOutputWorker worker = refreshing(device, new Results(), 1000, 400);
+        long started = System.nanoTime();
+        check(worker.submit(1, frame(90)), "a lit frame is accepted");
+        await(() -> device.writes.size() == 1, "the lit frame is written");
+        check(worker.submit(2, frame(0)), "the game's dark frame is accepted");
+        await(() -> device.writes.size() == 2, "the game's dark frame is written");
+        sleepUntil(started, 1300);
+        int expired = device.writes.size();
+        check(expired >= 3, "the dark frame is refreshed within its lifetime: " + expired);
+        Thread.sleep(1200);
+        check(device.writes.size() == expired, "no dark refresh is written after the expiry: "
+                + (device.writes.size() - expired));
+        check(worker.renew(0), "the game renews its dark frame");
+        await(() -> device.writes.size() > expired, "the renewed dark frame is refreshed again");
+        check(Arrays.equals(device.last(), frame(0)) && lastWrite(device, frame(90)) == 0, "only dark is refreshed");
         worker.stop();
     }
 }

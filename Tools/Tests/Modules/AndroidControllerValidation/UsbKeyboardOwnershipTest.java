@@ -1,11 +1,15 @@
 package net.majdata.majdataplay.androidcontroller;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * Checks that only the bound attachment's keyboard presses game buttons: an unselected controller with the same vendor
- * and product IDs never sets a button of the bound one, while a single attached controller keeps its keys.
+ * and product IDs never sets a button of the bound one, while a single attached controller keeps its keys. A newly
+ * attached identical controller presses no button while its enumeration is still queued, and its attachment releases
+ * every button the bound controller held, so none stays held once its key-up is no longer routed.
  */
 public final class UsbKeyboardOwnershipTest {
     /** The number of passed checks. */
@@ -106,6 +110,90 @@ public final class UsbKeyboardOwnershipTest {
         check(!UsbKeyboardOwnership.owns(VENDOR, PRODUCT, true, false, "/dev/bus/usb/001/004", attached,
             device -> device.vendor, device -> device.product),
             "an identical controller never owns the keys of a bound attachment that is no longer attached");
+        hotPluggedDuplicate();
         System.out.println("UsbKeyboardOwnership: " + checks + " checks passed");
+    }
+
+    /** The bound attachment's path. */
+    private static final String BOUND = "/dev/bus/usb/001/004";
+    /** The path of the identical controller attached later. */
+    private static final String DUPLICATE = "/dev/bus/usb/001/005";
+
+    /**
+     * Creates the keyboard ownership of a binding to {@link #BOUND} that routes {@link #KEY_A1} to A1.
+     *
+     * @param live The USB devices attached right now, which the ownership reads.
+     * @param events Receives each button change as the slot, negated plus one for a release.
+     * @return The ownership.
+     */
+    private static UsbKeyboardOwnership<Device> bind(Map<String, Device> live, List<Integer> events) {
+        // Like UsbManager.getDeviceList(), every read returns a new map of the devices attached right then.
+        return new UsbKeyboardOwnership<>(BOUND, new KeyboardState(new int[]{KEY_A1}, new int[]{0}),
+                () -> new LinkedHashMap<>(live),
+                device -> device.vendor, device -> device.product, (slot, down) -> events.add(down ? slot : -slot - 1));
+    }
+
+    /**
+     * Routes one A1 key event of a keyboard with the identical controllers' IDs.
+     *
+     * @param owner The binding's keyboard ownership.
+     * @param inputDevice The Android input device ID of the event.
+     * @param down Whether this is a key-down.
+     * @return True when the key was consumed as a game button.
+     */
+    private static boolean key(UsbKeyboardOwnership<Device> owner, int inputDevice, boolean down) {
+        return owner.route(VENDOR, PRODUCT, true, false, inputDevice, KEY_A1, down, 0, false);
+    }
+
+    /** Codex round 12 case: an identical controller is attached while the bound one is in use. */
+    private static void hotPluggedDuplicate() {
+        // 001/004 is bound; 001/005 is attached, but the host's enumeration that would list it is still queued.
+        Map<String, Device> enumerated = new LinkedHashMap<>();
+        enumerated.put(BOUND, new Device(VENDOR, PRODUCT));
+        Map<String, Device> live = new LinkedHashMap<>(enumerated);
+        List<Integer> events = new ArrayList<>();
+        UsbKeyboardOwnership<Device> owner = bind(live, events);
+        check(key(owner, 7, true) && owner.router().mask() == 1 && events.equals(List.of(0)),
+            "the single attached controller presses A1");
+        check(key(owner, 7, false) && owner.router().mask() == 0 && events.equals(List.of(0, -1)),
+            "its key-up releases A1");
+        events.clear();
+
+        live.put(DUPLICATE, new Device(VENDOR, PRODUCT));
+        check(UsbKeyboardOwnership.owns(VENDOR, PRODUCT, true, false, BOUND, enumerated, device -> device.vendor,
+            device -> device.product), "the queued enumeration alone would still route the duplicate's keys");
+        check(!key(owner, 8, true), "a key-down from 001/005 is not consumed");
+        check(owner.router().mask() == 0 && events.isEmpty(), "a key-down from 001/005 presses no A1: " + events);
+        check(!key(owner, 8, false) && owner.router().mask() == 0 && events.isEmpty(),
+            "its key-up changes nothing");
+
+        // A1 is held on 001/004 when 001/005 attaches: the attach releases it at once.
+        live.remove(DUPLICATE);
+        check(owner.recheck(), "the detach of 001/005 makes the bound keyboard distinct again");
+        check(key(owner, 7, true) && owner.router().mask() == 1 && events.equals(List.of(0)),
+            "001/004 holds A1");
+        live.put(DUPLICATE, new Device(VENDOR, PRODUCT));
+        check(!owner.recheck(), "the attach of 001/005 makes the bound keyboard ambiguous");
+        check(owner.router().mask() == 0 && events.equals(List.of(0, -1)), "the held A1 is released at once");
+        check(!key(owner, 7, false) && owner.router().mask() == 0 && events.equals(List.of(0, -1)),
+            "the later key-up of 001/004 changes nothing");
+
+        // Without a recheck, such as before the attach broadcast arrives, the next key-down releases the held A1.
+        live.remove(DUPLICATE);
+        owner.recheck();
+        events.clear();
+        check(key(owner, 7, true) && events.equals(List.of(0)), "001/004 holds A1 again");
+        live.put(DUPLICATE, new Device(VENDOR, PRODUCT));
+        check(!key(owner, 8, true), "a key-down from 001/005 is not consumed");
+        check(owner.router().mask() == 0 && events.equals(List.of(0, -1)),
+            "the first key-down after the attach releases the held A1: " + events);
+
+        // A failed read of the attached devices routes no key.
+        UsbKeyboardOwnership<Device> failing = new UsbKeyboardOwnership<>(BOUND,
+            new KeyboardState(new int[]{KEY_A1}, new int[]{0}), () -> {
+                throw new IllegalStateException("binder failed");
+            }, device -> device.vendor, device -> device.product, (slot, down) -> events.add(slot));
+        check(!failing.route(VENDOR, PRODUCT, true, false, 7, KEY_A1, true, 0, false)
+            && failing.router().mask() == 0, "a failed read of the attached devices routes no key");
     }
 }

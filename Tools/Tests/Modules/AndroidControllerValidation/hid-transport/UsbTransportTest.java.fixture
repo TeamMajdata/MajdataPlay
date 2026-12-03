@@ -30,6 +30,7 @@ public final class UsbTransportTest {
         cdcReadTests();
         cdcSettingsTests();
         selectionTests();
+        outputOnlyTests();
         describeTests();
         System.out.println("PASS: "+checks+" real HID transport checks (API "+api+")");
     }
@@ -69,6 +70,65 @@ public final class UsbTransportTest {
         check(UsbIo.Hid.readCapacity(0,16)==64&&UsbIo.Hid.readCapacity(64,64)==64&&UsbIo.Hid.readCapacity(7,64)==64
                 &&UsbIo.Hid.readCapacity(100,64)==128&&UsbIo.Hid.readCapacity(8,8)==8,"reads are sized from the report length");
         check(errors.isEmpty(),"selection reported no reader failure: "+errors);
+    }
+    /** Waits up to three seconds for a condition. */
+    private static boolean eventually(java.util.function.BooleanSupplier condition)throws InterruptedException{
+        long end=System.currentTimeMillis()+3000;while(!condition.getAsBoolean()&&System.currentTimeMillis()<end)Thread.sleep(2);return condition.getAsBoolean();
+    }
+    /**
+     * Codex round 12 case: in Key1, Key2 and the IO4 fallback the banner interface is output-only HID. It claims no IN
+     * endpoint and runs no reader, so no input report reaches Unity and no input failure can strand the lit banner;
+     * its 64-byte 0x10 writes, one-second expiry and pause and close blackouts run on the output worker alone.
+     */
+    private static void outputOnlyTests()throws Exception{
+        UsbDeviceConnection conn=new UsbDeviceConnection();
+        // The joystick IF0 still has its interrupt IN endpoint, but the plan names none.
+        UsbInterface intf=new UsbInterface(0,3,new UsbEndpoint(128,3,0x81),new UsbEndpoint(0,3,0x01));
+        UsbIo.Hid h=new UsbIo.Hid(new UsbManager(conn),new UsbIo.Port(new UsbDevice(intf),intf,"banner"),new UsbIo.HidSelection(0,-1,0x01,0),false);
+        check(h.outputOnly()&&h.inAddress()==-1&&h.outAddress()==0x01&&h.readCapacity()==0,"the banner claims no IN endpoint");
+        try{h.start((bytes,length)->{},message->{});throw new AssertionError("an output-only handle started a reader");}catch(IOException expected){checks++;}
+        UsbOutputWorker.Writer writer=new UsbOutputWorker.Writer(){
+            @Override public byte[] write(byte[] payload)throws IOException{h.write(payload,true);return null;}
+            @Override public boolean rearm(){return h.resetOutput();}
+        };
+        List<long[]> completions=Collections.synchronizedList(new ArrayList<>());
+        UsbOutputWorker.Listener listener=new UsbOutputWorker.Listener(){
+            @Override public void completed(long operation,int status,byte[] returned){completions.add(new long[]{operation,status});}
+            @Override public void terminal(boolean confirmed,String detail){}
+        };
+        List<UsbOpenPlan.Step> blackout=Collections.singletonList(new UsbOpenPlan.Step(ceiling(0),null,1000));
+        UsbOutputWorker worker=new UsbOutputWorker("banner",UsbOutputWorker.LATEST_FRAME,writer,listener,null,2000,2000,blackout,blackout,1000);
+        long started=System.nanoTime();
+        check(worker.submit(1,ceiling(0xFF0000)),"the lit banner is accepted");
+        check(eventually(()->conn.writes.get()==1),"the lit banner is written");
+        check(Arrays.equals(conn.lastBulk,ceiling(0xFF0000))&&conn.lastBulk.length==64&&conn.lastBulk[0]==0x10&&conn.lastBulkOut==0x01,
+                "the 64-byte 0x10 report goes to interrupt OUT 0x01");
+        check(eventually(()->conn.writes.get()==2)&&Arrays.equals(conn.lastBulk,ceiling(0)),"the unrenewed banner is darkened");
+        long expiredMs=(System.nanoTime()-started)/1_000_000L;
+        check(expiredMs>=950,"the banner expired one second after its renewal: "+expiredMs+" ms");
+        check(worker.submit(2,ceiling(0x00FF00))&&eventually(()->conn.writes.get()==3),"a renewed lit banner is written");
+        check(worker.terminate(false,2000)&&conn.writes.get()==4&&Arrays.equals(conn.lastBulk,ceiling(0)),"the pause blacks out the banner");
+        worker.resume();
+        check(eventually(()->conn.writes.get()==5)&&Arrays.equals(conn.lastBulk,ceiling(0x00FF00)),"the resume shows the banner again");
+        // A failed write is re-armed without any reader and retried.
+        conn.failBulkOut=true;
+        check(worker.submit(3,ceiling(0x0000FF))&&eventually(()->completions.stream().anyMatch(c->c[0]==3&&c[1]==UsbBatch.STATUS_FAILED)),
+                "a failed banner write is reported");
+        check(h.resetOutput(),"an output-only handle re-arms without a reader");
+        check(worker.terminate(true,3000)&&Arrays.equals(conn.lastBulk,ceiling(0)),"the close blacks out the banner last");
+        h.close();
+        check(conn.input==null&&conn.inputQueued.getCount()==1&&conn.timedWaits.get()==0&&conn.untimedWaits.get()==0,
+                "no IN request is ever queued or waited for, so no input report reaches Unity");
+        check(conn.outputWrites.get()==0&&conn.closes.get()==1,"output never waits for a request completion; the handle closes");
+
+        // Without an OUT endpoint the output-only banner writes through SET_REPORT.
+        UsbDeviceConnection control=new UsbDeviceConnection();
+        UsbInterface inOnly=new UsbInterface(0,3,new UsbEndpoint(128,3,0x81));
+        UsbIo.Hid c=new UsbIo.Hid(new UsbManager(control),new UsbIo.Port(new UsbDevice(inOnly),inOnly,"banner"),new UsbIo.HidSelection(0,-1,-1,0),false);
+        c.write(ceiling(0xFF0000),true);
+        check(control.setReports.get()==1&&control.reportValue==0x210&&control.input==null&&control.timedWaits.get()==0
+                &&control.untimedWaits.get()==0,"an output-only banner without OUT endpoint uses SET_REPORT and reads nothing");
+        c.close();
     }
     /** Descriptor probes: a device that cannot be opened is incomplete; the shallow snapshot carries the product. */
     private static void describeTests(){

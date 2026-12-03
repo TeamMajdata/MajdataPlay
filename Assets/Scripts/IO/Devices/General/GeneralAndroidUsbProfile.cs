@@ -491,10 +491,11 @@ namespace MajdataPlay.IO
         /// <summary>
         /// Creates the plan: the touch CDC at 9600 baud with <c>{HALT}{RSET}{STAT}</c> after the reader starts and
         /// <c>{HALT}</c> before closing; the IO4 HID input with the 64-byte ceiling output and its blackout report, as
-        /// optional output only while the keyboard supplies the buttons; the LED CDC at 115200 baud with the acknowledged
-        /// ring blackout; and the keyboard routing of a keyboard input mode. The ring lighting is always declared on the
-        /// LED board slot, so a controller whose LED CDC interfaces are absent never reports its lights connected
-        /// through the ceiling output alone.
+        /// optional output-only HID without an IN endpoint while the keyboard supplies the buttons, so its output
+        /// never depends on its input; the LED CDC at 115200 baud with the acknowledged ring blackout; and the keyboard
+        /// routing of a keyboard input mode. The ring lighting is always declared on the LED board slot, so a
+        /// controller whose LED CDC interfaces are absent never reports its lights connected through the ceiling output
+        /// alone.
         /// </summary>
         /// <returns>The plan.</returns>
         internal override AndroidUsbOpenPlan CreateOpenPlan()
@@ -512,14 +513,17 @@ namespace MajdataPlay.IO
                 var dark = new byte[GeneralProtocol.CeilingReportLength];
                 GeneralProtocol.EncodeCeilingReport(0, dark);
                 var blackout = new[] { new AndroidUsbTerminalStep(dark, null, TerminalWriteDeadlineMs) };
+                // While the keyboard supplies the buttons, the IO4 board only carries the ceiling light: its channel is
+                // output-only, so Java claims no IN endpoint, runs no reader and forwards no input report.
+                var bannerOnly = Keyboard is not null;
+                var in4 = Io4.FindEndpoint(AndroidUsbEndpointDescriptor.TypeInterrupt, true)!;
                 channels.Add(new AndroidUsbChannelPlan(Io4Slot, AndroidUsbTransferKind.Hid, Io4.Id)
                 {
-                    InEndpoint = Io4.FindEndpoint(AndroidUsbEndpointDescriptor.TypeInterrupt, true)!.Address,
+                    InEndpoint = bannerOnly ? -1 : in4.Address,
                     OutEndpoint = out4 is null ? -1 : out4.Address,
-                    // While the keyboard supplies the buttons, the IO4 board only carries the ceiling light.
-                    IsRequiredInput = Keyboard is null,
+                    IsRequiredInput = !bannerOnly,
                     HidNumbered = true,
-                    HidInputReportLength = GeneralProtocol.Io4ReportLength,
+                    HidInputReportLength = bannerOnly ? 0 : GeneralProtocol.Io4ReportLength,
                     HidOutputReportId = GeneralProtocol.CeilingReportId,
                     HidOutputReportLength = GeneralProtocol.CeilingReportLength,
                     OutputPolicy = AndroidUsbOutputPolicy.LatestFrame,

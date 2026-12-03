@@ -122,7 +122,7 @@ final class UsbIo {
     static final class HidSelection {
         /** The alternate setting. */
         final int alternate;
-        /** The interrupt IN endpoint address. */
+        /** The interrupt IN endpoint address, or -1 for an output-only channel that claims no IN endpoint. */
         final int in;
         /** The interrupt OUT endpoint address, or -1 when output uses SET_REPORT. */
         final int out;
@@ -133,7 +133,7 @@ final class UsbIo {
          * Creates a selection.
          *
          * @param alternate The alternate setting.
-         * @param in The interrupt IN endpoint address.
+         * @param in The interrupt IN endpoint address, or -1 for an output-only channel.
          * @param out The interrupt OUT endpoint address, or -1.
          * @param inputLength The longest input report including the report-ID slot, or zero.
          */
@@ -684,9 +684,13 @@ final class UsbIo {
      * A HID interface with an interrupt IN reader and output through interrupt OUT or SET_REPORT. One reader thread
      * drains every completion of this handle, so an output completion never steals an input report. On API 26 and
      * later the reader waits with a timeout; on API 25 it uses the untimed request API and is unblocked by
-     * cancellation and closing the handle.
+     * cancellation and closing the handle. An output-only handle, whose plan names no IN endpoint, claims no IN
+     * endpoint and runs no reader: it writes interrupt OUT with a bounded synchronous transfer, or SET_REPORT, so its
+     * output never depends on input.
      */
     static final class Hid implements AutoCloseable {
+        /** The longest synchronous interrupt OUT transfer of an output-only handle, in milliseconds. */
+        static final int OUTPUT_ONLY_TIMEOUT_MS = 500;
         /** The device handle. */
         private final UsbDeviceConnection conn;
         /** The claimed interface. */
@@ -722,7 +726,9 @@ final class UsbIo {
         private volatile Output pendingOutput;
         /** Whether received reports get a leading zero report-ID slot. */
         private final boolean prependReportId;
-        /** The claimed interrupt IN endpoint. */
+        /** Whether the plan names no IN endpoint, so the handle reads nothing and writes without a reader. */
+        private final boolean outputOnly;
+        /** The claimed interrupt IN endpoint, or null for an output-only handle. */
         private UsbEndpoint inEndpoint;
         /** The size of each input transfer in bytes. */
         private int readCapacity;
@@ -779,7 +785,8 @@ final class UsbIo {
 
         /**
          * Opens and claims the HID interface of a plan, without starting its reader: the caller announces the handle
-         * first and then calls {@link #start(Bytes, Failure)}.
+         * first and then calls {@link #start(Bytes, Failure)}. A selection without an IN endpoint opens an output-only
+         * handle, which needs an interrupt OUT endpoint or SET_REPORT and never starts a reader.
          *
          * @param manager Android's USB manager.
          * @param port The HID interface.
@@ -791,6 +798,7 @@ final class UsbIo {
          */
         Hid(UsbManager manager, Port port, HidSelection selection, boolean prependReportId) throws IOException {
             this.prependReportId = prependReportId;
+            outputOnly = selection != null && selection.in < 0;
             if (!manager.hasPermission(port.device)) {
                 throw new IOException("USB permission missing");
             }
@@ -830,22 +838,29 @@ final class UsbIo {
                         outEndpoint = endpoint;
                     }
                 }
-                if (inEndpoint == null || !request.initialize(conn, inEndpoint)) {
+                if (outputOnly) {
+                    // An output-only handle never claims or queues the IN endpoint.
+                    inEndpoint = null;
+                }
+                else if (inEndpoint == null || !request.initialize(conn, inEndpoint)) {
                     throw new IOException("HID interrupt IN endpoint missing");
                 }
                 if (selection != null && selection.out >= 0 && outEndpoint == null) {
                     throw new IOException("HID interrupt OUT endpoint " + selection.out + " missing");
                 }
                 // A missing OUT endpoint uses the standard HID SET_REPORT path. Failure to initialize an existing
-                // endpoint does not guess another transport.
+                // endpoint does not guess another transport. An output-only handle has no reader to drain request
+                // completions, so it writes its OUT endpoint with bounded synchronous transfers instead.
                 if (outEndpoint != null) {
                     outputEndpoint = outEndpoint;
-                    interruptOutput = outputRequest.initialize(conn, outEndpoint);
+                    interruptOutput = outputOnly || outputRequest.initialize(conn, outEndpoint);
                     outputUnavailable = !interruptOutput;
                     outputFailed = outputUnavailable;
                 }
-                int wireLength = selection == null ? 0 : selection.inputLength - (prependReportId ? 1 : 0);
-                readCapacity = readCapacity(wireLength, inEndpoint.getMaxPacketSize());
+                if (!outputOnly) {
+                    int wireLength = selection == null ? 0 : selection.inputLength - (prependReportId ? 1 : 0);
+                    readCapacity = readCapacity(wireLength, inEndpoint.getMaxPacketSize());
+                }
             }
             catch (Exception error) {
                 close();
@@ -858,12 +873,15 @@ final class UsbIo {
          *
          * @param listener Receives input reports on the reader thread.
          * @param failure Receives a reader failure while the handle is open.
-         * @throws IOException The handle is already closed or its reader runs.
+         * @throws IOException The handle is already closed, its reader runs, or it is output-only.
          */
         void start(Bytes listener, Failure failure) throws IOException {
             synchronized (submissionLock) {
                 if (!open || closed.get() || reader != null) {
                     throw new IOException("HID handle is closed or already reading");
+                }
+                if (outputOnly) {
+                    throw new IOException("HID handle is output-only");
                 }
                 final int capacity = readCapacity;
                 reader = new Thread(() -> read(capacity, listener, failure), "AndroidController-HID");
@@ -891,10 +909,19 @@ final class UsbIo {
         /**
          * Returns the address of the claimed interrupt IN endpoint.
          *
-         * @return The address.
+         * @return The address, or -1 for an output-only handle.
          */
         int inAddress() {
-            return inEndpoint.getAddress();
+            return inEndpoint == null ? -1 : inEndpoint.getAddress();
+        }
+
+        /**
+         * Returns whether the handle is output-only: it claims no IN endpoint and runs no reader.
+         *
+         * @return True when the plan named no IN endpoint.
+         */
+        boolean outputOnly() {
+            return outputOnly;
         }
 
         /**
@@ -909,7 +936,7 @@ final class UsbIo {
         /**
          * Returns the size of each input transfer.
          *
-         * @return The size in bytes.
+         * @return The size in bytes; zero for an output-only handle.
          */
         int readCapacity() {
             return readCapacity;
@@ -1081,6 +1108,10 @@ final class UsbIo {
                 }
                 return;
             }
+            if (outputOnly) {
+                writeOutputOnly(wire);
+                return;
+            }
             Output output = new Output(wire);
             try {
                 synchronized (submissionLock) {
@@ -1119,9 +1150,39 @@ final class UsbIo {
         }
 
         /**
+         * Writes one interrupt OUT report of an output-only handle with a bounded synchronous transfer, which needs no
+         * reader to complete. A failure disables further writes until {@link #resetOutput()}.
+         *
+         * @param wire The wire bytes.
+         * @throws IOException The handle is closed, or the transfer failed or was incomplete.
+         */
+        private void writeOutputOnly(byte[] wire) throws IOException {
+            int sent;
+            synchronized (submissionLock) {
+                if (!open || closed.get()) {
+                    throw new IOException("HID handle is closed");
+                }
+                try {
+                    sent = conn.bulkTransfer(outputEndpoint, wire, 0, wire.length, OUTPUT_ONLY_TIMEOUT_MS);
+                }
+                catch (RuntimeException error) {
+                    outputFailed = true;
+                    throw new IOException("HID interrupt OUT failed", error);
+                }
+            }
+            if (sent != wire.length) {
+                outputFailed = true;
+                throw new IOException("HID interrupt OUT incomplete: " + sent + " of " + wire.length + " bytes");
+            }
+            if (!open) {
+                throw new IOException("HID output canceled");
+            }
+        }
+
+        /**
          * Re-arms output after a failure, so a caller can retry on its own backoff without reopening input. An
-         * interrupt OUT channel gets a fresh request; the failed one is retired, never reused. Blocking: call from the
-         * output worker.
+         * interrupt OUT channel gets a fresh request; the failed one is retired, never reused. An output-only handle
+         * only allows its synchronous writes again. Blocking: call from the output worker.
          *
          * @return True when output may be written again; false when the handle is closed, its reader ended or its OUT
          *         endpoint can never be used.
@@ -1134,7 +1195,8 @@ final class UsbIo {
                 if (!outputFailed) {
                     return true;
                 }
-                if (interruptOutput) {
+                if (interruptOutput && !outputOnly) {
+
                     UsbRequest fresh = new UsbRequest();
                     if (!fresh.initialize(conn, outputEndpoint)) {
                         return false;

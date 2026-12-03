@@ -128,8 +128,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     private volatile Map<String, UsbDevice> attached = Collections.emptyMap();
     /** The current binding, or null. */
     private volatile Binding binding;
-    /** The keyboard router of the current binding, or null when its plan routes no key. */
-    private volatile KeyboardState keyboard;
+    /** The keyboard ownership and router of the current binding, or null when its plan routes no key. */
+    private volatile UsbKeyboardOwnership<UsbDevice> keyboard;
     /** Whether the Activity is resumed. */
     private volatile boolean resumed;
     /** Whether {@link #destroy()} ran. */
@@ -160,8 +160,6 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         final Map<Long, Channel> handles = new ConcurrentHashMap<>();
         /** Whether the binding's teardown began; no channel of it opens from then on. */
         volatile boolean released;
-        /** Whether keys of an input device that cannot be told apart from another attachment were reported. */
-        boolean keyboardAmbiguityLogged;
         /** The ordered open under the device ownership, deferred while the host is paused. */
         final UsbBindingOpen opening;
 
@@ -324,7 +322,9 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                     UsbIo.Hid hid = new UsbIo.Hid(usb, new UsbIo.Port(device, c.interfaceId, true, name),
                             new UsbIo.HidSelection(c.alternate, c.in, c.out, c.hidInputLength), !c.hidNumbered);
                     transport = hid;
-                    startReader = () -> {
+                    // An output-only channel, such as a banner light whose interface's input the plan does not use,
+                    // runs no reader: no input report reaches Unity and its output never depends on input.
+                    startReader = hid.outputOnly() ? startReader : () -> {
                         try {
                             hid.start((data, length) -> queue.hidReport(binding.generation, c.slot, h,
                                     SystemClock.uptimeMillis(), data, length), message -> failed(h, message));
@@ -667,6 +667,9 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                 detached(name);
             }
             else if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(action)) {
+                // Checked before the queued enumeration: an identical controller attached now presses no button and
+                // releases every held one at once.
+                recheckKeyboard();
                 refresh();
             }
             else if (permissionAction.equals(action)) {
@@ -791,10 +794,11 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      */
     void textInputFocused(boolean value) {
         textFocused = value;
-        KeyboardState router = keyboard;
-        if (!value || router == null) {
+        UsbKeyboardOwnership<UsbDevice> owner = keyboard;
+        if (!value || owner == null) {
             return;
         }
+        KeyboardState router = owner.router();
         synchronized (router) {
             int before = router.mask();
             router.muteHeld();
@@ -1022,7 +1026,9 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
             queue.status(ControllerStatus.CONNECTING);
         }
         clearKeys();
-        keyboard = plan.keyboardInterface >= 0 ? new KeyboardState(plan.keyCodes, plan.keySlots) : null;
+        keyboard = plan.keyboardInterface >= 0 ? new UsbKeyboardOwnership<>(path,
+                new KeyboardState(plan.keyCodes, plan.keySlots), this::liveDevices, UsbDevice::getVendorId,
+                UsbDevice::getProductId, (slot, down) -> queue.key(slot, down, SystemClock.uptimeMillis())) : null;
         background(next.opening::start);
     }
 
@@ -1301,112 +1307,81 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
             keyboard = null;
             release(current);
         }
+        else {
+            recheckKeyboard();
+        }
         refresh();
     }
 
     /**
      * Routes a key from the bound controller's keyboard synchronously. Keys of other devices, unrouted keys, and any
-     * key while a Unity text field has focus keep reaching Unity.
+     * key while a Unity text field has focus keep reaching Unity. An input device only names vendor and product IDs,
+     * so while another attached USB device shares the bound attachment's IDs, no key is routed and every held key is
+     * released; a key press is checked against the USB devices attached right now, not the latest enumeration.
      *
      * @param event The key event.
      * @return True when the key became a game button.
      */
     boolean handleKey(KeyEvent event) {
         Binding current = binding;
-        KeyboardState router = keyboard;
-        if (destroyed || current == null || router == null) {
+        UsbKeyboardOwnership<UsbDevice> owner = keyboard;
+        if (destroyed || current == null || owner == null) {
             return false;
         }
         InputDevice device = event.getDevice();
-        if (device == null || !ownKeyboard(device, current)) {
-
-            return false;
-        }
         int action = event.getAction();
-        if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) {
+        if (device == null || (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)) {
             return false;
         }
-        synchronized (router) {
-            int before = router.mask();
-            boolean consumed = router.route(event.getDeviceId(), event.getKeyCode(), action == KeyEvent.ACTION_DOWN,
-                    event.getRepeatCount(), true, textFocused);
-            emitKeys(before, router.mask());
-            return consumed;
-        }
+        boolean hasKeyboard = device.getKeyboardType() != InputDevice.KEYBOARD_TYPE_NONE;
+        return owner.route(device.getVendorId(), device.getProductId(), hasKeyboard, device.isVirtual(),
+                event.getDeviceId(), event.getKeyCode(), action == KeyEvent.ACTION_DOWN, event.getRepeatCount(),
+                textFocused);
     }
 
     /**
-     * Queues the owned key changes between two masks.
+     * Reads the attached USB devices right now for the keyboard ownership.
      *
-     * @param before The previous mask.
-     * @param after The new mask.
+     * @return The attached USB devices by path.
      */
-    private void emitKeys(int before, int after) {
-        int changed = before ^ after;
-        if (changed == 0) {
-            return;
-        }
-        long now = SystemClock.uptimeMillis();
-        for (int slot = 0; slot < 32; slot++) {
-            if ((changed & (1 << slot)) != 0) {
-                queue.key(slot, (after & (1 << slot)) != 0, now);
-            }
-        }
+    private Map<String, UsbDevice> liveDevices() {
+        return usb.getDeviceList();
     }
 
     /**
-     * Returns whether an input device is the bound attachment's keyboard. An input device only names vendor and
-     * product IDs, so while another attached USB device shares the bound attachment's IDs, its keys are not routed:
-     * they could come from the unselected controller.
-     *
-     * @param device The input device.
-     * @param current The binding.
-     * @return True when the input device is a keyboard with the IDs of the bound attachment, which is the only attached
-     *         USB device with those IDs.
+     * Checks the keyboard ownership again after a USB or input device change; every held key is released at once when
+     * the bound attachment's keyboard can no longer be told apart. UI thread.
      */
-    private boolean ownKeyboard(InputDevice device, Binding current) {
-        Map<String, UsbDevice> devices = attached;
-        boolean keyboard = device.getKeyboardType() != InputDevice.KEYBOARD_TYPE_NONE;
-        if (UsbKeyboardOwnership.owns(device.getVendorId(), device.getProductId(), keyboard, device.isVirtual(),
-                current.path, devices, UsbDevice::getVendorId, UsbDevice::getProductId)) {
-            return true;
+    private void recheckKeyboard() {
+        UsbKeyboardOwnership<UsbDevice> owner = keyboard;
+        if (!destroyed && owner != null) {
+            owner.recheck();
         }
-        if (keyboard && !current.keyboardAmbiguityLogged && device.getVendorId() == current.device.getVendorId()
-                && device.getProductId() == current.device.getProductId()) {
-            current.keyboardAmbiguityLogged = true;
-            int others = UsbKeyboardOwnership.identical(current.path, devices, UsbDevice::getVendorId,
-                    UsbDevice::getProductId);
-            Log.w(TAG, "Ignoring keys of " + device.getName() + ": " + others
-                    + " other attached USB device(s) share the IDs of " + current.path);
-        }
-        return false;
     }
 
     /** Releases every held controller key. */
     private void clearKeys() {
-        KeyboardState router = keyboard;
-        if (router == null) {
-            return;
-        }
-        synchronized (router) {
-            int before = router.mask();
-            router.clear();
-            emitKeys(before, 0);
+        UsbKeyboardOwnership<UsbDevice> owner = keyboard;
+        if (owner != null) {
+            owner.release();
         }
     }
 
     @Override
     public void onInputDeviceAdded(int deviceId) {
+        recheckKeyboard();
     }
 
     @Override
     public void onInputDeviceChanged(int deviceId) {
         clearKeys();
+        recheckKeyboard();
     }
 
     @Override
     public void onInputDeviceRemoved(int deviceId) {
         clearKeys();
+        recheckKeyboard();
     }
 
     /**

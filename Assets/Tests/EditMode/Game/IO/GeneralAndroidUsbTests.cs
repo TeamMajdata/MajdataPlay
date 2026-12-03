@@ -58,6 +58,7 @@ namespace MajdataPlay.Tests.Game.IO
                 && io4.HidInputReportLength == 64 && io4.HidOutputReportId == 0x10 && io4.HidOutputReportLength == 64
                 && io4.OutputPolicy == AndroidUsbOutputPolicy.LatestFrame && io4.FrameLifetimeMs == 1000
                 && io4.CloseSteps.Count == 1 && io4.PauseSteps.Count == 1, "IO4 input with the 64-byte banner output");
+            Check(io4.InEndpoint >= 0, "the IO4 mode reads the IO4 board's interrupt IN endpoint");
             var dark = io4.CloseSteps[0].Payload;
             Check(dark.Length == 64 && dark[0] == 0x10 && dark[1] == 0x41 && dark[2] == 0xFC && dark[4] == 0 && dark[6] == 0
                 && dark[8] == 0, "the banner blackout report is prearmed");
@@ -101,6 +102,8 @@ namespace MajdataPlay.Tests.Game.IO
             var io4 = keyedPlan.FindChannel(GeneralAndroidUsbBinding.Io4Slot)!;
             Check(keyed.Io4!.Id == 0 && keyed.Keyboard!.Id == 1 && keyedPlan.KeyboardInterface == 1 && !io4.IsRequiredInput
                 && io4.HidOutputReportId == 0x10, "a keyboard mode keeps the IO4 board for the banner only");
+            Check(io4.InEndpoint == -1 && io4.HidInputReportLength == 0 && io4.OutEndpoint >= 0,
+                "the banner-only IO4 board is output-only HID: no IN endpoint is claimed or read");
             Check(!string.Equals(keyedPlan.ToJson(), Bind(io4Firmware, AndroidUsbInputMode.Io4).CreateOpenPlan().ToJson(),
                 StringComparison.Ordinal), "the input mode changes the plan");
         }
@@ -124,6 +127,16 @@ namespace MajdataPlay.Tests.Game.IO
                     && banner.HidOutputReportLength == 64 && banner.OutputPolicy == AndroidUsbOutputPolicy.LatestFrame
                     && banner.FrameLifetimeMs == 1000, $"{mode}: the joystick opens as output-only banner HID");
                 Check(banner!.PauseSteps.Count == 1 && banner.CloseSteps.Count == 1, $"{mode}: pause and close black it out");
+                // Codex round 12 case: the banner never depends on the joystick's interrupt IN, so Java runs no reader
+                // and forwards no IF0 input report.
+                Check(banner.InEndpoint == -1 && banner.HidInputReportLength == 0 && banner.OutEndpoint >= 0,
+                    $"{mode}: the banner claims no IN endpoint and writes its OUT endpoint");
+                var json = binding.CreateOpenPlan().ToJson();
+                var bannerHead = "\"slot\":1,\"kind\":2,\"interface\":0,\"alternate\":0,\"dataInterface\":-1,"
+                    + "\"in\":-1,";
+                Check(json.IndexOf(bannerHead, StringComparison.Ordinal) >= 0
+                    && json.IndexOf("\"hidInputLength\":0,", StringComparison.Ordinal) >= 0,
+                    $"{mode}: the plan JSON names no IN endpoint or input report for the banner");
                 foreach (var dark in new[] { banner.PauseSteps[0].Payload, banner.CloseSteps[0].Payload })
                 {
                     Check(dark.Length == 64 && dark[0] == 0x10 && dark[1] == 0x41 && dark[2] == 0xFC && dark[4] == 0

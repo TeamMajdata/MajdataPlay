@@ -393,6 +393,18 @@ public final class UsbDiscoveryPlanTest {
 
         check(plan.validate(oniimai("/dev/a", true, "x")) == null, "the plan matches the current descriptor");
 
+        // Codex round 12 case: the banner of a key mode is output-only HID; it names no IN endpoint or input report.
+        UsbOpenPlan.Channel banner = UsbOpenPlan.parse(planJson(0x83, "null")
+                .replace("\"in\":129,", "\"in\":-1,").replace("\"hidInputLength\":64", "\"hidInputLength\":0"))
+                .channel(1);
+        check(banner.in == -1 && banner.out == 1 && banner.hidInputLength == 0 && !banner.batchInput(),
+                "an output-only HID channel claims no IN endpoint and publishes no input");
+        check(UsbOpenPlan.parse(planJson(0x83, "null").replace("\"in\":129,", "\"in\":-1,"))
+                .validate(oniimai("/dev/a", true, "x")) == null, "an output-only HID channel is executable");
+        check(UsbOpenPlan.parse(planJson(0x83, "null").replace("\"in\":129,", "\"in\":-1,")
+                .replace("\"outputPolicy\":1", "\"outputPolicy\":0")).validate(oniimai("/dev/a", true, "x")) != null,
+                "a HID channel with neither input nor output is rejected");
+
         UsbOpenPlan keyed = UsbOpenPlan.parse(planJson(0x83,
                 "{\"interface\":1,\"keys\":[{\"keyCode\":51,\"slot\":0},{\"keyCode\":155,\"slot\":9}]}"));
         check(keyed.keyboardInterface == 1 && keyed.keyCodes[1] == 155 && keyed.keySlots[1] == 9,

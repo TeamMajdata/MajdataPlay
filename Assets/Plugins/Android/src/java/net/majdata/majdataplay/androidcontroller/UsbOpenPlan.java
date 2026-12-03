@@ -322,8 +322,9 @@ final class UsbOpenPlan {
             if (channel.kind == KIND_CDC_ACM && (channel.in < 0 || channel.out < 0 || channel.dataInterface < 0)) {
                 return "CDC slot " + channel.slot + " misses its data interface or endpoints";
             }
-            if (channel.kind == KIND_HID && channel.in < 0) {
-                return "HID slot " + channel.slot + " misses its IN endpoint";
+            // A HID channel without an IN endpoint is output-only: it must carry output, which needs no reader.
+            if (channel.kind == KIND_HID && channel.in < 0 && channel.outputPolicy == OUTPUT_NONE) {
+                return "HID slot " + channel.slot + " has neither an IN endpoint nor output";
             }
         }
         if (keyboardInterface >= 0 && claimed.contains(keyboardInterface)) {

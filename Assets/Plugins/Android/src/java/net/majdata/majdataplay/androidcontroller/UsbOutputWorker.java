@@ -31,8 +31,10 @@ import java.util.List;
  * and the newer frame is written instead, never after it. A latest-frame channel with a refresh interval writes the
  * frame it wrote last again once the interval passed without another write, for controllers that fall back to their
  * own lights without regular writes. The refresh starts only after a lit frame was written on this handle since it
- * opened or resumed, waits while a newer frame or a retry is pending, never writes an expired frame, and ends at once
- * when a pause or close is requested. An acknowledged command
+ * opened, waits while a newer frame or a retry is pending, never writes a frame past its lifetime, also not the game's
+ * dark frame, and ends at once when a pause or close is requested. A resume of such a handle shows the game's newest
+ * frame again, also an unchanged dark one, and refreshes it. A pause or close accepted while a write waits for its
+ * re-arm drops that write, so nothing is written between the request and the terminal steps. An acknowledged command
  * may carry its exact expected reply; the fence before terminal steps completes only with that reply or with the
  * managed worker's settlement of that very command. No Android dependency.
  */
@@ -196,6 +198,11 @@ final class UsbOutputWorker {
     private boolean lit;
     /** Whether a lit frame was written since the handle opened or resumed, so the frame written last is refreshed. */
     private boolean refreshArmed;
+    /**
+     * Whether a lit frame was written since the handle opened, kept across pauses, so a resume of a refreshed channel
+     * shows and refreshes the game's newest frame again, also a dark one.
+     */
+    private boolean shownLit;
     /** The monotonic time at which the frame written last is written again, or zero. */
     private long refreshAt;
     /** Whether output is suspended after a pause until {@link #resume()}. */
@@ -436,14 +443,16 @@ final class UsbOutputWorker {
 
     /**
      * Ends a pause: output is accepted again, and the newest latest frame the game asked for, also an explicit dark
-     * one queued behind a lit write, is written so the lamps show what the game wants. An expired frame stays dark
-     * until it is renewed.
+     * one queued behind a lit write, is written so the lamps show what the game wants. On a refreshed channel that
+     * showed a lit frame since it opened, that frame is refreshed again, also the game's unchanged dark frame, so the
+     * controller never falls back to its own lights. An expired frame stays dark until it is renewed.
      */
     synchronized void resume() {
         if (stopped || !suspended) {
             return;
         }
         suspended = false;
+        refreshArmed = keepsAlive();
         boolean stale = frameLifetimeMs > 0 && now() >= expiresAt;
         if (restore && pending == null && desired != null) {
             if (stale) {
@@ -630,11 +639,20 @@ final class UsbOutputWorker {
      *
      * @return True for a channel with a refresh interval that wrote a lit frame since the handle opened or resumed,
      *         while nothing newer is pending or waiting for its retry, no terminal action is requested, the output is
-     *         not suspended and the frame has not expired.
+     *         not suspended and the newest frame, lit or dark, is within its lifetime.
      */
     private boolean refreshWatched() {
         return refreshIntervalMs > 0 && refreshArmed && refreshAt != 0 && lastWritten != null && pending == null
-                && !suspended && !terminalRequested && !expired;
+                && !suspended && !terminalRequested && !expired && (frameLifetimeMs <= 0 || now() < expiresAt);
+    }
+
+    /**
+     * Returns whether the refresh keeps the game's frame shown after a resume. Caller holds the lock.
+     *
+     * @return True for a latest-frame channel with a refresh interval that wrote a lit frame since it opened.
+     */
+    private boolean keepsAlive() {
+        return policy == LATEST_FRAME && refreshIntervalMs > 0 && shownLit;
     }
 
     /**
@@ -649,6 +667,7 @@ final class UsbOutputWorker {
         // A handle that never showed a lit frame is left alone; once lit, also the game's dark frames are refreshed.
         if (!isTerminalPayload(payload)) {
             refreshArmed = true;
+            shownLit = true;
         }
         refreshAt = refreshArmed ? now() + refreshIntervalMs : 0;
     }
@@ -677,7 +696,8 @@ final class UsbOutputWorker {
      * Writes one payload and reports the result; a failed latest payload is retried on the backoff unless a newer
      * one replaced it. A latest frame superseded by a newer frame during a blocking re-arm is dropped unwritten, so
      * the newer frame is written next and never after it. A lit latest frame whose own lifetime ended meanwhile is
-     * never written either: the lamps are darkened with the first pause step instead.
+     * never written either: the lamps are darkened with the first pause step instead. A payload whose re-arm outlasted
+     * the acceptance of a pause or close is dropped unwritten, so the terminal steps are the next write.
      *
      * @param payload The payload.
      * @param operation The operation.
@@ -701,6 +721,12 @@ final class UsbOutputWorker {
             long deadline = inFlightExpiresAt;
             inFlight = false;
             inFlightSuperseded = false;
+            if (terminalRequested || stopped) {
+                // Checked after the re-arm, right before the write: a pause or close accepted meanwhile takes
+                // precedence, so this payload is dropped unwritten and the terminal steps follow it directly.
+                listener.completed(operation, UsbBatch.STATUS_SUPERSEDED, null);
+                return;
+            }
             if (policy == LATEST_FRAME && superseded) {
                 // Checked after the re-arm, right before the write: a newer frame was accepted meanwhile, so this
                 // one is dropped unwritten and the newer one is written next, never after a stale color.
@@ -856,8 +882,10 @@ final class UsbOutputWorker {
             else {
                 suspended = true;
                 // The newest frame the game asked for returns on resume, also an explicit dark frame that was
-                // dropped with the pending payload behind a lit write; an unchanged dark handle stays as it is.
-                restore = policy == LATEST_FRAME && desired != null && (needed || !Arrays.equals(desired, lastWritten));
+                // dropped with the pending payload behind a lit write; an unchanged dark handle stays as it is unless
+                // its refresh keeps the game's frame shown.
+                restore = policy == LATEST_FRAME && desired != null
+                        && (needed || !Arrays.equals(desired, lastWritten) || keepsAlive());
             }
 
             listener.terminal(confirmed, detail);
