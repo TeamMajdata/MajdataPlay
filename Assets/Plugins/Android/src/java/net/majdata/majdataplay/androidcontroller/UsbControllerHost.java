@@ -42,6 +42,8 @@ import java.util.concurrent.atomic.AtomicLong;
 final class UsbControllerHost implements InputManager.InputDeviceListener {
     /** The log tag. */
     private static final String TAG = "AndroidControllerUsb";
+    /** Logs the diagnostic line of every forced HID report probe. */
+    private static final UsbIo.ProbeLog PROBE_LOG = message -> Log.i(TAG, message);
     /** The permission reply extra that carries the request token of {@link UsbRecovery.PermissionRequests}. */
     private static final String EXTRA_PERMISSION_TOKEN = "net.majdata.majdataplay.androidcontroller.PERMISSION_TOKEN";
     /** {@code Context.RECEIVER_NOT_EXPORTED} (API 33), which compileSdk 30 does not declare. */
@@ -851,11 +853,14 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
                         continue;
                     }
                     probed.add(attachment);
+                    // Only an exact-device rule may let the probe claim a HID interface the kernel driver owns.
+                    Set<Integer> forced = rules.forcedProbeInterfaces(shallow);
                     // A probe opens the device, so it runs only while this host is resumed and no binding of any
                     // host owns the device, also not one still running its terminal steps; a probe parked on the
                     // owner enumerates again on the release, one parked on the pause on the resume.
                     UsbDeviceDescriptor full = probes.probe(OWNERSHIP, device.getDeviceName(), prober, attachment,
-                            SystemClock.uptimeMillis(), resumed, () -> UsbIo.describe(usb, device), this::refresh);
+                            SystemClock.uptimeMillis(), resumed, () -> UsbIo.describe(usb, device, forced, PROBE_LOG),
+                            this::refresh);
                     if (full != null) {
                         candidates.add(full);
                     }
@@ -1086,15 +1091,25 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
 
     /**
      * Rechecks a plan against the device's current descriptor, which blocks while the descriptor is read, while the
-     * binding owns its device through {@link UsbBindingOpen}. A rejected plan ends the binding. An exception, such as a
-     * failed permission query, ends the binding through {@link UsbBindingOpen}, which releases the device. I/O thread.
+     * binding owns its device through {@link UsbBindingOpen}. The descriptor is read under the same forced HID probe
+     * policy as discovery, so a planned HID layout is checked against the device's current report descriptor; an
+     * unreadable required layout fails like any transient open failure and is retried. A rejected plan ends the
+     * binding. An exception, such as a failed permission query, ends the binding through {@link UsbBindingOpen}, which
+     * releases the device. I/O thread.
      *
      * @param next The binding.
      * @return True when the plan still fits the device.
      */
     private boolean revalidate(Binding next) {
-        String invalid = usb.hasPermission(next.device)
-                ? next.plan.validate(UsbIo.describe(usb, next.device)) : "the USB permission is missing";
+        String invalid;
+        if (usb.hasPermission(next.device)) {
+            Set<Integer> forced = AndroidControllerBridge.candidateRules().forcedProbeInterfaces(
+                    UsbIo.shallow(next.device));
+            invalid = next.plan.validate(UsbIo.describe(usb, next.device, forced, PROBE_LOG), forced);
+        }
+        else {
+            invalid = "the USB permission is missing";
+        }
         if (invalid != null) {
             Log.w(TAG, "Rejected open plan of " + next.plan.profile + ": " + invalid);
             fail(next, ControllerStatus.INPUT_ERROR, invalid);

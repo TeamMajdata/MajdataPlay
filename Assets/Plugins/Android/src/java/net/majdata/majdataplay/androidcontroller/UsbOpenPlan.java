@@ -310,6 +310,20 @@ final class UsbOpenPlan {
      * @return Null when the plan is executable, otherwise the reason.
      */
     String validate(UsbDeviceDescriptor device) {
+        return validate(device, Collections.<Integer>emptySet());
+    }
+
+    /**
+     * Rechecks the plan like {@link #validate(UsbDeviceDescriptor)}, and also checks that the current report layout of
+     * every planned HID interface whose layout the device's forced probe policy requires still carries the planned
+     * report numbering, input length and output report. A required layout that could not be read fails the check.
+     *
+     * @param device The current descriptor of the attachment.
+     * @param requiredLayouts The HID interfaces whose report layouts are required, see
+     *                        {@link UsbCandidateRules#forcedProbeInterfaces}.
+     * @return Null when the plan is executable, otherwise the reason.
+     */
+    String validate(UsbDeviceDescriptor device, Set<Integer> requiredLayouts) {
         Set<Integer> claimed = new HashSet<>();
         Set<Integer> endpoints = new HashSet<>();
         for (Channel channel : channels) {
@@ -336,6 +350,13 @@ final class UsbOpenPlan {
             // A HID channel without an IN endpoint is output-only: it must carry output, which needs no reader.
             if (channel.kind == KIND_HID && channel.in < 0 && channel.outputPolicy == OUTPUT_NONE) {
                 return "HID slot " + channel.slot + " has neither an IN endpoint nor output";
+            }
+            // Report layouts are read for alternate setting 0 only.
+            if (channel.kind == KIND_HID && channel.alternate == 0 && requiredLayouts.contains(channel.interfaceId)) {
+                String layout = layoutMismatch(channel, owned.get(0).hidReports);
+                if (layout != null) {
+                    return layout;
+                }
             }
         }
         if (keyboardInterface >= 0 && claimed.contains(keyboardInterface)) {
@@ -399,6 +420,34 @@ final class UsbOpenPlan {
             }
         }
         return false;
+    }
+
+    /**
+     * Checks a HID channel against the current report layout of its interface.
+     *
+     * @param channel The HID channel.
+     * @param reports The current layout, or null when it could not be read.
+     * @return Null when the layout still carries the planned reports, otherwise the reason.
+     */
+    private static String layoutMismatch(Channel channel, HidReportInfo reports) {
+        String prefix = "the HID report layout of interface " + channel.interfaceId;
+        if (reports == null) {
+            return prefix + " is unavailable";
+        }
+        if (reports.numbered != channel.hidNumbered) {
+            return prefix + " changed its report numbering";
+        }
+        if (channel.in >= 0 && channel.hidInputLength > 0 && reports.maxInputReportLength() != channel.hidInputLength) {
+            return prefix + " changed its input length to " + reports.maxInputReportLength();
+        }
+        if (channel.hidOutputId >= 0) {
+            Integer size = reports.outputSizes.get(reports.numbered ? channel.hidOutputId : 0);
+            if (size == null || size + 1 != channel.hidOutputLength) {
+                return prefix + " no longer has output report " + channel.hidOutputId + " of "
+                    + channel.hidOutputLength + " bytes";
+            }
+        }
+        return null;
     }
 
     /**

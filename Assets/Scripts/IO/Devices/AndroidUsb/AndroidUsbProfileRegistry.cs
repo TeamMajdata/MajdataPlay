@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using System.Text;
 
@@ -502,7 +503,23 @@ namespace MajdataPlay.IO
                         }
                         AndroidUsbJson.WriteString(builder, rule.NamePrefixes[i]);
                     }
-                    builder.Append("]}");
+                    builder.Append(']');
+                    // Optional, so the rules of every other profile stay byte-identical for older readers.
+                    if (rule.HidProbeInterfaces.Count > 0)
+                    {
+                        AndroidUsbJson.WriteName(builder, "hidProbeInterfaces", false);
+                        builder.Append('[');
+                        for (var i = 0; i < rule.HidProbeInterfaces.Count; i++)
+                        {
+                            if (i > 0)
+                            {
+                                builder.Append(',');
+                            }
+                            builder.Append(rule.HidProbeInterfaces[i].ToString(CultureInfo.InvariantCulture));
+                        }
+                        builder.Append(']');
+                    }
+                    builder.Append('}');
                 }
             }
             builder.Append("]}");

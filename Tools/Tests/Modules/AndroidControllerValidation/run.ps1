@@ -37,7 +37,7 @@ $tests = @(
     'KeyboardStateTest', 'UsbKeyboardOwnershipTest', 'UsbRecoveryTest', 'HidReportQueueTest', 'HidReportInfoTest', 'CdcStreamQueueTest',
     'UsbOutputWorkerTest', 'UsbHandoffTest', 'UsbDiscoveryPlanTest', 'UsbBatchGoldenTest', 'DashboardDiagnosticsTest',
     'DisplayGeometryTest', 'OutputModeTest', 'SurfaceRetirementTest', 'RouteLifecycleTest', 'ControllerSessionsTest',
-    'DisplayHandshakeTest',
+    'DisplayHandshakeTest', 'UsbForcedProbeTest',
     'RenderSessionTest', 'PhoneSurfaceReturnTest', 'PhoneReturnRetryTest', 'DashboardArtworkTest', 'TextAutoSizeTest', 'UsbAttachAliasTest', 'DashboardBackKeyTest',
     'DashboardLayoutTest', 'WidgetFieldsTest', 'DashboardTextCatalogTest', 'DashboardLayoutStoreTest', 'DashboardThemeResourceTest'
 ) | ForEach-Object { "net.majdata.majdataplay.androidcontroller.$_" }

@@ -32,6 +32,7 @@ public final class UsbTransportTest {
         selectionTests();
         outputOnlyTests();
         describeTests();
+        forcedProbeTests();
         System.out.println("PASS: "+checks+" real HID transport checks (API "+api+")");
     }
     /** The plan's exact HID selection: alternate setting, endpoints and report size; nothing reads before start(). */
@@ -149,6 +150,113 @@ public final class UsbTransportTest {
         UsbDeviceDescriptor shallow=UsbIo.shallow(device);
         check(!shallow.permitted&&"Test device".equals(shallow.product)&&shallow.manufacturer==null,
                 "the shallow snapshot carries the product string for name-prefix discovery");
+    }
+
+    /** The exact 123-byte bus capture of the three-interface controller: IF0 advertises 63 report bytes, IF1 and IF2 29. */
+    private static final int[] CAPTURED_RAW={
+        0x12,0x01,0x10,0x01,0x00,0x00,0x00,0x08,0x8F,0x0E,0x24,0x12,0x00,0x01,0x01,0x02,0x00,0x01,
+        0x09,0x02,0x69,0x00,0x03,0x01,0x00,0x80,0xFA,
+        0x09,0x04,0x00,0x00,0x02,0x03,0x00,0x00,0x03,0x09,0x21,0x01,0x01,0x00,0x01,0x22,0x3F,0x00,
+        0x07,0x05,0x84,0x03,0x40,0x00,0x01,0x07,0x05,0x03,0x03,0x40,0x00,0x01,
+        0x09,0x04,0x01,0x00,0x02,0x03,0x00,0x00,0x04,0x09,0x21,0x01,0x01,0x00,0x01,0x22,0x1D,0x00,
+        0x07,0x05,0x81,0x03,0x40,0x00,0x01,0x07,0x05,0x02,0x03,0x40,0x00,0x01,
+        0x09,0x04,0x02,0x00,0x02,0x03,0x00,0x00,0x00,0x09,0x21,0x01,0x01,0x00,0x01,0x22,0x1D,0x00,
+        0x07,0x05,0x85,0x03,0x40,0x00,0x01,0x07,0x05,0x06,0x03,0x40,0x00,0x01};
+    /** Returns the captured configuration as bytes. */
+    private static byte[] capturedRaw(){byte[] b=new byte[CAPTURED_RAW.length];for(int i=0;i<b.length;i++)b[i]=(byte)CAPTURED_RAW[i];return b;}
+    /**
+     * A synthetic 63-byte report descriptor in the advertised length, labelled as such: numbered input ID 1 of 7 bytes
+     * and output ID 1 of 25 bytes, padded with usages. The real items come from the live device's diagnostic line.
+     */
+    private static byte[] synthetic63(){
+        int[] head={0x06,0x00,0xFF,0x09,0x01,0xA1,0x01,0x85,0x01,0x75,0x08,0x95,0x07,0x15,0x00,0x26,0xFF,0x00,0x09,0x01,0x81,0x02,
+            0x95,0x19,0x09,0x02,0x91,0x02};
+        byte[] d=new byte[63];int n=0;for(int v:head)d[n++]=(byte)v;while(n<62){d[n++]=0x09;d[n++]=0x03;}d[62]=(byte)0xC0;return d;
+    }
+    /** The three HID interfaces of the capture, each with an interrupt IN and OUT endpoint. */
+    private static UsbDevice capturedDevice(){
+        return new UsbDevice(new UsbInterface(0,3,new UsbEndpoint(128,3,0x84),new UsbEndpoint(0,3,0x03)),
+            new UsbInterface(1,3,new UsbEndpoint(128,3,0x81),new UsbEndpoint(0,3,0x02)),
+            new UsbInterface(2,3,new UsbEndpoint(128,3,0x85),new UsbEndpoint(0,3,0x06)));
+    }
+    /** A connection whose kernel HID driver owns every interface of the capture. */
+    private static UsbDeviceConnection kernelBound(){
+        UsbDeviceConnection c=new UsbDeviceConnection();c.raw=capturedRaw();c.kernelOwned.addAll(Arrays.asList(0,1,2));
+        c.reportDescriptors.put(0,synthetic63());return c;
+    }
+    /**
+     * The scoped forced probe: only the required interface is claimed, read once more and released before the single
+     * close; its siblings keep their shallow metadata, and every failure stage keeps the probe incomplete.
+     */
+    private static void forcedProbeTests(){
+        Set<Integer> required=Collections.singleton(0);
+        // The unchanged policy reproduces the field failure: every read is refused, nothing is claimed.
+        UsbDeviceConnection legacy=kernelBound();
+        UsbDeviceDescriptor before=UsbIo.describe(new UsbManager(legacy),capturedDevice());
+        check(!before.complete&&before.interfaces.get(0).hidReports==null&&legacy.claims.isEmpty()
+                &&legacy.descriptorReads.equals(Arrays.asList(0,1,2)),"without the policy the kernel-owned layout stays unreadable");
+        // The scoped probe claims IF0 alone, reads 63 bytes, releases and closes once.
+        UsbDeviceConnection conn=kernelBound();List<String> lines=new ArrayList<>();
+        UsbDeviceDescriptor probed=UsbIo.describe(new UsbManager(conn),capturedDevice(),required,lines::add);
+        InterfaceDescriptor if0=probed.interfaces.get(0);
+        check(probed.complete&&if0.hidReports!=null&&if0.hidReports.numbered&&if0.hidReports.inputSizes.get(1)==7
+                &&if0.hidReports.outputSizes.get(1)==25,"the claimed read yields the numbered IF0 layout");
+        check(probed.interfaces.get(1).hidReports==null&&probed.interfaces.get(2).hidReports==null
+                &&probed.interfaces.get(1).endpoints.size()==2&&probed.interfaces.get(2).endpoints.size()==2,
+                "IF1 and IF2 keep their shallow metadata without a layout");
+        check(conn.claims.equals(Arrays.asList(0))&&conn.releases.equals(Arrays.asList(0))&&conn.claimed.isEmpty()
+                &&conn.closes.get()==1,"exactly IF0 is claimed and released, then the connection closes once");
+        check(conn.descriptorReads.equals(Arrays.asList(0,0)),"only IF0 is read: unclaimed, then claimed: "+conn.descriptorReads);
+        check(lines.size()==1,"one diagnostic line per forced probe: "+lines);
+        String line=lines.get(0);
+        check(line.contains("/test/composite IF0/alt0 advertised=63 unclaimed=-1 claim=claimed released=true claimedRead=63 result=parsed")
+                &&line.contains("layout=numbered in{1=7} out{1=25} feature{}")&&line.contains("descriptor=06 00 FF 09 01 A1 01 85 01")
+                &&line.endsWith("09 03 C0"),"the line names every stage, the layout and the bytes: "+line);
+        // An unclaimed read that already succeeds claims nothing.
+        UsbDeviceConnection free=kernelBound();free.kernelOwned.clear();lines.clear();
+        check(UsbIo.describe(new UsbManager(free),capturedDevice(),required,lines::add).complete&&free.claims.isEmpty()
+                &&lines.get(0).contains("unclaimed=63 claim=not needed result=parsed"),"a readable layout is never claimed");
+        // A refused claim, and a claim that throws, stay incomplete and release nothing.
+        UsbDeviceConnection refused=kernelBound();refused.failClaim=0;lines.clear();
+        UsbDeviceDescriptor busy=UsbIo.describe(new UsbManager(refused),capturedDevice(),required,lines::add);
+        check(!busy.complete&&busy.interfaces.get(0).hidReports==null&&refused.releases.isEmpty()&&refused.closes.get()==1
+                &&lines.get(0).contains("claim=refused result=unreadable"),"a refused claim is an incomplete probe: "+lines);
+        UsbDeviceConnection throwing=kernelBound();throwing.throwClaim=0;lines.clear();
+        check(!UsbIo.describe(new UsbManager(throwing),capturedDevice(),required,lines::add).complete&&throwing.releases.isEmpty()
+                &&throwing.closes.get()==1&&lines.get(0).contains("claim=threw IllegalStateException"),"a throwing claim still closes");
+        // A release that throws still closes the connection and keeps the read layout.
+        UsbDeviceConnection stuck=kernelBound();stuck.throwRelease=0;lines.clear();
+        UsbDeviceDescriptor kept=UsbIo.describe(new UsbManager(stuck),capturedDevice(),required,lines::add);
+        check(kept.complete&&kept.interfaces.get(0).hidReports!=null&&stuck.closes.get()==1&&lines.get(0).contains("released=false"),
+                "a failed release still closes the connection once");
+        // A positive read shorter than the advertised length is incomplete, never a layout.
+        UsbDeviceConnection shortRead=kernelBound();shortRead.shortBy=20;lines.clear();
+        UsbDeviceDescriptor partial=UsbIo.describe(new UsbManager(shortRead),capturedDevice(),required,lines::add);
+        check(!partial.complete&&partial.interfaces.get(0).hidReports==null&&shortRead.releases.equals(Arrays.asList(0))
+                &&lines.get(0).contains("claimedRead=43 result=short"),"a short read is incomplete: "+lines);
+        // A complete but malformed descriptor settles without a layout: probing again would not change it.
+        UsbDeviceConnection garbage=kernelBound();byte[] bad=new byte[63];bad[62]=(byte)0x85;garbage.reportDescriptors.put(0,bad);lines.clear();
+        UsbDeviceDescriptor malformed=UsbIo.describe(new UsbManager(garbage),capturedDevice(),required,lines::add);
+        check(malformed.complete&&malformed.interfaces.get(0).hidReports==null&&lines.get(0).contains("result=malformed"),
+                "a malformed descriptor is reported apart from a busy read: "+lines);
+        // An interface without an interrupt IN endpoint, or repeated at alternate setting 0, is never claimed.
+        UsbDeviceConnection outOnly=kernelBound();lines.clear();
+        UsbDevice noIn=new UsbDevice(new UsbInterface(0,3,new UsbEndpoint(0,3,0x03)));
+        check(!UsbIo.describe(new UsbManager(outOnly),noIn,required,lines::add).complete&&outOnly.claims.isEmpty()
+                &&lines.get(0).contains("claim=ineligible"),"an interface without interrupt IN is never claimed");
+        UsbDeviceConnection repeated=kernelBound();lines.clear();
+        UsbDevice twice=new UsbDevice(new UsbInterface(0,3,new UsbEndpoint(128,3,0x84)),new UsbInterface(0,3,new UsbEndpoint(128,3,0x86)));
+        UsbIo.describe(new UsbManager(repeated),twice,required,lines::add);
+        check(repeated.claims.isEmpty()&&lines.size()==2&&lines.get(0).contains("claim=ineligible"),"a repeated interface is never claimed");
+        // A policy naming an interface the device lacks claims nothing and leaves the device's other layouts unread.
+        UsbDeviceConnection absent=kernelBound();lines.clear();
+        UsbDeviceDescriptor none=UsbIo.describe(new UsbManager(absent),capturedDevice(),Collections.singleton(9),lines::add);
+        check(none.complete&&absent.claims.isEmpty()&&absent.descriptorReads.isEmpty()&&lines.isEmpty(),
+                "only the named interfaces are read or claimed");
+        // No permission or no connection: nothing is read or claimed.
+        check(!UsbIo.describe(new UsbManager(null),capturedDevice(),required,lines::add).complete&&lines.isEmpty(),
+                "a device that cannot be opened is probed again later");
+        check(UsbIo.ReportProbe.hex(new byte[]{0,(byte)0xAB,0x7F}).equals("00 AB 7F"),"descriptor bytes are logged as hex");
     }
 
     /** Returns whether received bytes start with the delivered report, as each API path reports them. */

@@ -14,9 +14,12 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -171,16 +174,47 @@ final class UsbIo {
                 safe(device::getProductName), false, interfaces);
     }
 
+    /** Receives the diagnostic line of each forced HID report probe. */
+    interface ProbeLog {
+        /**
+         * Accepts one diagnostic line.
+         *
+         * @param message The line, naming the device, interface, every transfer result and the descriptor bytes.
+         */
+        void line(String message);
+    }
+
     /**
      * Snapshots one attached device. Strings and HID report descriptors are read only with the USB permission; the
      * device is opened briefly for that and closed again. A permitted device that cannot be opened, or whose raw or
-     * HID report descriptors cannot be read, yields a snapshot marked incomplete, which the caller probes again.
+     * HID report descriptors cannot be read, yields a snapshot marked incomplete, which the caller probes again. No
+     * interface is claimed.
      *
      * @param manager Android's USB manager.
      * @param device The device.
      * @return The snapshot.
      */
     static UsbDeviceDescriptor describe(UsbManager manager, UsbDevice device) {
+        return describe(manager, device, Collections.<Integer>emptySet(), null);
+    }
+
+    /**
+     * Snapshots one attached device like {@link #describe(UsbManager, UsbDevice)}, under the forced HID probe policy
+     * of its candidate rules. With an empty policy every HID report descriptor is read without a claim. Otherwise only
+     * the named interfaces' report descriptors are read and decide completeness; every other HID interface keeps its
+     * shallow metadata without a layout and never makes the snapshot incomplete. A named interface whose unclaimed
+     * read fails, such as because the kernel's HID driver owns it, is claimed on the same connection when it is the
+     * device's unique alternate setting 0 HID interface with an interrupt IN endpoint, read once more and released
+     * before the connection closes. Nothing else is ever claimed.
+     *
+     * @param manager Android's USB manager.
+     * @param device The device.
+     * @param forcedProbe The HID interfaces whose report descriptors are required, see
+     *                    {@link UsbCandidateRules#forcedProbeInterfaces}; empty for the unclaimed policy.
+     * @param log Receives one diagnostic line per forced probe, or null.
+     * @return The snapshot.
+     */
+    static UsbDeviceDescriptor describe(UsbManager manager, UsbDevice device, Set<Integer> forcedProbe, ProbeLog log) {
         boolean permitted = manager.hasPermission(device);
         UsbDeviceConnection connection = permitted ? manager.openDevice(device) : null;
         boolean complete = !permitted || connection != null;
@@ -201,10 +235,24 @@ final class UsbIo {
                 HidReportInfo reports = null;
                 if (connection != null && descriptor.getInterfaceClass() == InterfaceDescriptor.CLASS_HID
                         && descriptor.getAlternateSetting() == 0) {
-                    reports = readReports(connection, descriptor.getId(), reportLengths.get(descriptor.getId()));
-                    if (reports == null) {
-                        complete = false;
+                    if (forcedProbe.isEmpty()) {
+                        reports = readReports(connection, descriptor.getId(), reportLengths.get(descriptor.getId()));
+                        if (reports == null) {
+                            complete = false;
+                        }
                     }
+                    else if (forcedProbe.contains(descriptor.getId())) {
+                        ReportProbe probe = ReportProbe.run(connection, device, descriptor,
+                                reportLengths.get(descriptor.getId()));
+                        reports = probe.reports;
+                        if (!probe.settled) {
+                            complete = false;
+                        }
+                        if (log != null) {
+                            log.line(probe.describe(device.getDeviceName()));
+                        }
+                    }
+                    // Any other HID interface of a forced-probe device keeps its shallow metadata.
                 }
                 List<EndpointDescriptor> endpoints = new ArrayList<>();
                 for (int e = 0; e < descriptor.getEndpointCount(); e++) {
@@ -332,14 +380,233 @@ final class UsbIo {
      * @return The report layout, or null when unavailable.
      */
     private static HidReportInfo readReports(UsbDeviceConnection connection, int interfaceId, Integer length) {
-        int size = length == null || length <= 0 ? 1024 : Math.min(length, 4096);
-        byte[] buffer = new byte[size];
-        int count = connection.controlTransfer(0x81, GET_DESCRIPTOR, REPORT_DESCRIPTOR << 8, interfaceId, buffer,
-                buffer.length, 500);
+        byte[] buffer = new byte[reportBufferSize(length)];
+        int count = readReportDescriptor(connection, interfaceId, buffer);
         if (count <= 0) {
             return null;
         }
         return HidReportInfo.parse(Arrays.copyOf(buffer, count));
+    }
+
+    /**
+     * Returns the buffer size of a HID report descriptor read.
+     *
+     * @param length The descriptor length from the HID class descriptor, or null.
+     * @return The advertised length up to 4096 bytes, or 1024 bytes when unknown.
+     */
+    private static int reportBufferSize(Integer length) {
+        return length == null || length <= 0 ? 1024 : Math.min(length, 4096);
+    }
+
+    /**
+     * Requests an interface's HID report descriptor with {@code GET_DESCRIPTOR(REPORT)}.
+     *
+     * @param connection The open device.
+     * @param interfaceId The interface number.
+     * @param buffer Receives the descriptor.
+     * @return The transferred byte count, or a negative value when the transfer failed.
+     */
+    private static int readReportDescriptor(UsbDeviceConnection connection, int interfaceId, byte[] buffer) {
+        return connection.controlTransfer(0x81, GET_DESCRIPTOR, REPORT_DESCRIPTOR << 8, interfaceId, buffer,
+                buffer.length, 500);
+    }
+
+    /**
+     * One forced HID report probe of a required interface: the unclaimed read and, when it fails, the scoped claim,
+     * the second read and the release. Records every stage for its single diagnostic line.
+     */
+    static final class ReportProbe {
+        /** The interface number. */
+        final int interfaceId;
+        /** The alternate setting. */
+        final int alternate;
+        /** The descriptor length the HID class descriptor advertises, or -1 when unknown. */
+        final int advertised;
+        /** The result of the unclaimed read: the byte count, or a negative value. */
+        int unclaimed;
+        /**
+         * The claim stage: {@code not needed}, {@code ineligible} for an interface that is not the unique alternate
+         * setting 0 HID interface with an interrupt IN endpoint, {@code claimed}, {@code refused} or {@code threw}.
+         */
+        String claim = "not needed";
+        /** The result of the read after the claim, or {@link Integer#MIN_VALUE} when none ran. */
+        int claimedRead = Integer.MIN_VALUE;
+        /** Whether a successful claim was released again; null when nothing was claimed. */
+        Boolean released;
+        /** The descriptor bytes read, or null. */
+        byte[] bytes;
+        /** The parsed layout, or null. */
+        HidReportInfo reports;
+        /**
+         * Whether the probe is final: true for a complete descriptor, also a malformed one, which a repeated probe
+         * would not change; false for an unreadable descriptor or a short read, which the caller probes again.
+         */
+        boolean settled;
+        /** The outcome: {@code parsed}, {@code malformed}, {@code short} or {@code unreadable}. */
+        String result = "unreadable";
+
+        /**
+         * Creates a probe record.
+         *
+         * @param interfaceId The interface number.
+         * @param alternate The alternate setting.
+         * @param advertised The advertised descriptor length, or -1.
+         */
+        private ReportProbe(int interfaceId, int alternate, int advertised) {
+            this.interfaceId = interfaceId;
+            this.alternate = alternate;
+            this.advertised = advertised;
+        }
+
+        /**
+         * Reads a required interface's report descriptor, claiming the interface for one more read when the unclaimed
+         * read fails and the interface is eligible. A claim is released before this returns, also when the read or
+         * the release throws; the caller closes the connection afterwards.
+         *
+         * @param connection The open device.
+         * @param device The device.
+         * @param intf The interface.
+         * @param length The descriptor length from the HID class descriptor, or null.
+         * @return The probe record.
+         */
+        static ReportProbe run(UsbDeviceConnection connection, UsbDevice device, UsbInterface intf, Integer length) {
+            ReportProbe probe = new ReportProbe(intf.getId(), intf.getAlternateSetting(),
+                    length == null || length <= 0 ? -1 : length);
+            byte[] buffer = new byte[reportBufferSize(length)];
+            probe.unclaimed = readReportDescriptor(connection, intf.getId(), buffer);
+            int count = probe.unclaimed;
+            if (count <= 0) {
+                count = probe.claimAndRead(connection, device, intf, buffer);
+            }
+            if (count <= 0) {
+                return probe;
+            }
+            probe.bytes = Arrays.copyOf(buffer, count);
+            if (probe.advertised > 0 && count < Math.min(probe.advertised, buffer.length)) {
+                // A positive read shorter than the advertised descriptor is incomplete, not a layout.
+                probe.result = "short";
+                return probe;
+            }
+            probe.settled = true;
+            probe.reports = HidReportInfo.parse(probe.bytes);
+            probe.result = probe.reports == null ? "malformed" : "parsed";
+            return probe;
+        }
+
+        /**
+         * Claims the exact interface, reads its report descriptor once more and releases it again.
+         *
+         * @param connection The open device.
+         * @param device The device.
+         * @param intf The interface.
+         * @param buffer Receives the descriptor.
+         * @return The transferred byte count, or a negative value.
+         */
+        private int claimAndRead(UsbDeviceConnection connection, UsbDevice device, UsbInterface intf, byte[] buffer) {
+            if (!eligible(device, intf)) {
+                claim = "ineligible";
+                return -1;
+            }
+            boolean claimed = false;
+            try {
+                claimed = connection.claimInterface(intf, true);
+                claim = claimed ? "claimed" : "refused";
+                if (claimed) {
+                    claimedRead = readReportDescriptor(connection, intf.getId(), buffer);
+                }
+                return claimed ? claimedRead : -1;
+            }
+            catch (RuntimeException error) {
+                claim = "threw " + error.getClass().getSimpleName();
+                return -1;
+            }
+            finally {
+                if (claimed) {
+                    try {
+                        released = connection.releaseInterface(intf);
+                    }
+                    catch (RuntimeException error) {
+                        released = false;
+                    }
+                }
+            }
+        }
+
+        /**
+         * Returns whether an interface may be claimed for a probe: the device's only interface with its number in
+         * alternate setting 0, of the HID class, with an interrupt IN endpoint.
+         *
+         * @param device The device.
+         * @param intf The interface.
+         * @return True when eligible.
+         */
+        static boolean eligible(UsbDevice device, UsbInterface intf) {
+            if (intf.getAlternateSetting() != 0 || intf.getInterfaceClass() != InterfaceDescriptor.CLASS_HID) {
+                return false;
+            }
+            int matches = 0;
+            for (int n = 0; n < device.getInterfaceCount(); n++) {
+                UsbInterface candidate = device.getInterface(n);
+                if (candidate.getId() == intf.getId() && candidate.getAlternateSetting() == 0) {
+                    matches++;
+                }
+            }
+            if (matches != 1) {
+                return false;
+            }
+            for (int e = 0; e < intf.getEndpointCount(); e++) {
+                UsbEndpoint endpoint = intf.getEndpoint(e);
+                if (endpoint.getType() == UsbConstants.USB_ENDPOINT_XFER_INT
+                        && endpoint.getDirection() == UsbConstants.USB_DIR_IN) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Returns the probe's single diagnostic line.
+         *
+         * @param deviceName The device path, which identifies the attachment.
+         * @return The line with every stage, the descriptor bytes in hex and the parsed report IDs and sizes.
+         */
+        String describe(String deviceName) {
+            StringBuilder line = new StringBuilder(160 + (bytes == null ? 0 : bytes.length * 3));
+            line.append("HID report probe ").append(deviceName).append(" IF").append(interfaceId).append("/alt")
+                    .append(alternate).append(" advertised=").append(advertised).append(" unclaimed=").append(unclaimed)
+                    .append(" claim=").append(claim);
+            if (released != null) {
+                line.append(" released=").append(released);
+            }
+            if (claimedRead != Integer.MIN_VALUE) {
+                line.append(" claimedRead=").append(claimedRead);
+            }
+            line.append(" result=").append(result);
+            if (reports != null) {
+                line.append(" layout=").append(reports.describe());
+            }
+            if (bytes != null) {
+                line.append(" descriptor=").append(hex(bytes));
+            }
+            return line.toString();
+        }
+
+        /**
+         * Formats bytes as space-separated upper-case hex.
+         *
+         * @param data The bytes.
+         * @return The hex string.
+         */
+        static String hex(byte[] data) {
+            StringBuilder text = new StringBuilder(data.length * 3);
+            for (int i = 0; i < data.length; i++) {
+                if (i > 0) {
+                    text.append(' ');
+                }
+                text.append(String.format(Locale.ROOT, "%02X", data[i] & 0xff));
+            }
+            return text.toString();
+        }
     }
 
     /**

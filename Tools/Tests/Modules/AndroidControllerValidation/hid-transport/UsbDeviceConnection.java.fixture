@@ -19,10 +19,22 @@ public final class UsbDeviceConnection {
     public final List<Integer> alternates=Collections.synchronizedList(new ArrayList<>());public volatile byte[] raw,reportDescriptor;
     public boolean setInterface(UsbInterface value){alternates.add(value.getAlternateSetting());return true;}
     public byte[] getRawDescriptors(){return raw;}
-    public boolean claimInterface(UsbInterface value,boolean force){claims.add(value.getId());return value.getId()!=failClaim;}
-    public boolean releaseInterface(UsbInterface value){releases.add(value.getId());if(value.getId()==throwRelease)throw new IllegalStateException("Release failed");return true;}
+    /** Interfaces a kernel driver owns: their report descriptors are refused until the interface is claimed, like usbfs. */
+    public final Set<Integer> kernelOwned=Collections.synchronizedSet(new HashSet<>()),claimed=Collections.synchronizedSet(new HashSet<>());
+    /** Report descriptors by interface; an interface without one uses reportDescriptor. */
+    public final Map<Integer,byte[]> reportDescriptors=new ConcurrentHashMap<>();
+    /** The interface of every report descriptor request, in order. */
+    public final List<Integer> descriptorReads=Collections.synchronizedList(new ArrayList<>());
+    /** Bytes withheld from every report descriptor transfer, for a short read; throwClaim makes that claim throw. */
+    public volatile int shortBy;public int throwClaim=-1;
+    public boolean claimInterface(UsbInterface value,boolean force){claims.add(value.getId());if(value.getId()==throwClaim)throw new IllegalStateException("Claim failed");if(value.getId()==failClaim)return false;claimed.add(value.getId());return true;}
+    public boolean releaseInterface(UsbInterface value){releases.add(value.getId());claimed.remove(value.getId());if(value.getId()==throwRelease)throw new IllegalStateException("Release failed");return true;}
     public int controlTransfer(int type,int request,int value,int index,byte[] data,int length,int timeout){
-        if(type==0x81&&request==6){byte[] d=reportDescriptor;if(d==null)return -1;System.arraycopy(d,0,data,0,d.length);return d.length;}
+        if(type==0x81&&request==6){
+            descriptorReads.add(index);if(kernelOwned.contains(index)&&!claimed.contains(index))return -1;
+            byte[] d=reportDescriptors.getOrDefault(index,reportDescriptor);if(d==null)return -1;
+            int n=Math.max(0,Math.min(length,d.length)-shortBy);System.arraycopy(d,0,data,0,n);return n;
+        }
         if(request==0x20){coding.incrementAndGet();lineCoding=Arrays.copyOf(data,length);return failCoding?-1:length;}
         if(request==0x22){lineStates.add(value);controlLines=value;if(value==0)dtrOff.incrementAndGet();else dtrOn.incrementAndGet();}
         if(request==9){

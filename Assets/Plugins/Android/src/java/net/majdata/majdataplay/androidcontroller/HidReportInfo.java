@@ -14,6 +14,8 @@ final class HidReportInfo {
     final Map<Integer, Integer> inputSizes;
     /** The output report payload sizes in bytes, keyed by report ID (zero when unnumbered). */
     final Map<Integer, Integer> outputSizes;
+    /** The feature report payload sizes in bytes, keyed by report ID (zero when unnumbered); for diagnostics. */
+    final Map<Integer, Integer> featureSizes;
 
     /**
      * Creates a report layout.
@@ -21,11 +23,25 @@ final class HidReportInfo {
      * @param numbered Whether report IDs are declared.
      * @param inputSizes The input payload sizes by report ID.
      * @param outputSizes The output payload sizes by report ID.
+     * @param featureSizes The feature payload sizes by report ID.
      */
-    private HidReportInfo(boolean numbered, Map<Integer, Integer> inputSizes, Map<Integer, Integer> outputSizes) {
+    private HidReportInfo(boolean numbered, Map<Integer, Integer> inputSizes, Map<Integer, Integer> outputSizes,
+                          Map<Integer, Integer> featureSizes) {
         this.numbered = numbered;
         this.inputSizes = inputSizes;
         this.outputSizes = outputSizes;
+        this.featureSizes = featureSizes;
+    }
+
+    /**
+     * Describes the layout for diagnostics, such as {@code numbered in{1:7} out{1:25} feature{}}: every report ID with
+     * its payload size in bytes, excluding the report-ID byte.
+     *
+     * @return The description.
+     */
+    String describe() {
+        return (numbered ? "numbered" : "unnumbered") + " in" + inputSizes + " out" + outputSizes
+            + " feature" + featureSizes;
     }
 
     /**
@@ -69,7 +85,7 @@ final class HidReportInfo {
 
     /**
      * Parses the short items of a HID report descriptor. Global Report Size, Report Count and Report ID items, with
-     * Push and Pop, determine the bit length of each Input and Output report; long items are skipped.
+     * Push and Pop, determine the bit length of each Input, Output and Feature report; long items are skipped.
      *
      * @param descriptor The report descriptor bytes.
      * @return The layout, or null when the descriptor is malformed or declares no reports.
@@ -80,6 +96,7 @@ final class HidReportInfo {
         }
         Map<Integer, Integer> inputBits = new TreeMap<>();
         Map<Integer, Integer> outputBits = new TreeMap<>();
+        Map<Integer, Integer> featureBits = new TreeMap<>();
         int[] stack = new int[3 * 8];
         int depth = 0;
         int reportSize = 0;
@@ -140,12 +157,15 @@ final class HidReportInfo {
             else if (tag == 0x90) {
                 outputBits.merge(reportId, reportSize * reportCount, Integer::sum);
             }
+            else if (tag == 0xb0) {
+                featureBits.merge(reportId, reportSize * reportCount, Integer::sum);
+            }
             position += 1 + size;
         }
         if (inputBits.isEmpty() && outputBits.isEmpty()) {
             return null;
         }
-        return new HidReportInfo(numbered, toBytes(inputBits), toBytes(outputBits));
+        return new HidReportInfo(numbered, toBytes(inputBits), toBytes(outputBits), toBytes(featureBits));
     }
 
     /**

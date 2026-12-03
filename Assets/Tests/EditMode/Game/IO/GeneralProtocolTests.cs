@@ -971,13 +971,33 @@ namespace MajdataPlay.Tests.Game.IO
             Check(json == "{\"version\":1,\"rules\":["
                 + "{\"profile\":\"general\",\"vendorId\":3235,\"productId\":33,\"names\":[]},"
                 + "{\"profile\":\"general\",\"vendorId\":-1,\"productId\":-1,\"names\":[\"onii-mai \",\"oniimai \"]},"
-                + "{\"profile\":\"dao\",\"vendorId\":3727,\"productId\":4644,\"names\":[]}]}", "candidate rules JSON");
+                + "{\"profile\":\"dao\",\"vendorId\":3727,\"productId\":4644,\"names\":[],\"hidProbeInterfaces\":[0]}]}",
+                "candidate rules JSON: only the exact Dao rule may claim its gameplay interface for a report probe");
             var parsed = AndroidUsbJson.Parse(json);
             Check(AndroidUsbJson.Array(parsed, "rules").Count == 3, "candidate rules JSON parses");
             var named = UsbFixtures.Device("/dev/n", 1, 2, null, "  ONIIMAI Pad", false, new List<AndroidUsbInterfaceDescriptor>());
             Check(AndroidUsbProfileRegistry.Shared.IsCandidate(named), "a named product is a candidate whatever its IDs");
             Check(Throws<ArgumentException>(() => new AndroidUsbCandidateRule(-1, -1, Array.Empty<string>())),
                 "a rule without constraint is rejected");
+            var probe = AndroidUsbCandidateRule.ForDeviceWithHidProbe(0x0E8F, 0x1224, 2, 0, 2);
+            Check(probe.HidProbeInterfaces.Count == 2 && probe.HidProbeInterfaces[0] == 0 && probe.HidProbeInterfaces[1] == 2,
+                "forced HID probe interfaces are sorted and deduplicated");
+            Check(AndroidUsbCandidateRule.ForDevice(1, 2).HidProbeInterfaces.Count == 0
+                && AndroidUsbCandidateRule.ForNames("pad").HidProbeInterfaces.Count == 0, "ordinary rules force no probe");
+            Check(Throws<ArgumentException>(() => new AndroidUsbCandidateRule(-1, -1, new[] { "pad" }, new[] { 0 }))
+                && Throws<ArgumentException>(() => new AndroidUsbCandidateRule(0x0E8F, -1, Array.Empty<string>(), new[] { 0 }))
+                && Throws<ArgumentException>(() => new AndroidUsbCandidateRule(-1, 0x1224, Array.Empty<string>(), new[] { 0 })),
+                "only an exact vendor and product ID may force a HID report probe");
+            Check(Throws<ArgumentOutOfRangeException>(() => AndroidUsbCandidateRule.ForDeviceWithHidProbe(1, 2, -1))
+                && Throws<ArgumentOutOfRangeException>(() => AndroidUsbCandidateRule.ForDeviceWithHidProbe(1, 2, 256))
+                && AndroidUsbCandidateRule.ForDeviceWithHidProbe(1, 2, 255).HidProbeInterfaces[0] == 255,
+                "forced HID probe interfaces are USB interface numbers");
+            Check(Throws<ArgumentNullException>(() => new AndroidUsbCandidateRule(1, 2, Array.Empty<string>(), null!)),
+                "forced HID probe interfaces are required");
+            var dao = new DaoAndroidUsbProfile().CandidateRules;
+            Check(dao.Count == 1 && dao[0].VendorId == DaoAndroidUsbProfile.VendorId && dao[0].ProductId == DaoAndroidUsbProfile.ProductId
+                && dao[0].HidProbeInterfaces.Count == 1 && dao[0].HidProbeInterfaces[0] == DaoAndroidUsbProfile.GameplayInterfaceId,
+                "the Dao rule forces the report probe of its gameplay interface only");
         }
 
         /// <summary>Descriptor snapshots parse from Java's JSON, keep nullable strings and reject malformed documents.</summary>
@@ -1457,6 +1477,34 @@ namespace MajdataPlay.Tests.Game.IO
                 && ReferenceEquals(reversed.Hid, gameplay), "the interface order does not matter");
             Check(registry.Match(UsbFixtures.Maimoller("/dev/m", true, 8, diagnostic)).Kind == AndroidUsbMatchKind.Unsupported,
                 "the diagnostic interface 2 alone is unsupported");
+        }
+
+        /// <summary>
+        /// The layout the controller reported on Android 17 after the scoped report-descriptor claim (2026-12-03): numbered
+        /// Input, Output and Feature report ID 1 with 63 payload bytes on IF0, endpoints 0x84 and 0x03; IF1 and IF2 are
+        /// published without a layout, as the forced probe leaves them.
+        /// </summary>
+        [Test]
+        public void AndroidUsbMaimollerCapturedLayout()
+        {
+            var gameplay = UsbFixtures.Hid(0, "SkyStar", new AndroidUsbHidReportLayout(true, new[] { new AndroidUsbHidReport(1, 63) },
+                    new[] { new AndroidUsbHidReport(1, 63) }), new AndroidUsbEndpointDescriptor(0x84, 3, 64),
+                new AndroidUsbEndpointDescriptor(0x03, 3, 64));
+            var second = UsbFixtures.Hid(1, "Sky Star", null, new AndroidUsbEndpointDescriptor(0x81, 3, 64),
+                new AndroidUsbEndpointDescriptor(0x02, 3, 64));
+            var third = UsbFixtures.Hid(2, null, null, new AndroidUsbEndpointDescriptor(0x85, 3, 64),
+                new AndroidUsbEndpointDescriptor(0x06, 3, 64));
+            var device = UsbFixtures.Maimoller("/dev/bus/usb/001/003", true, 9, gameplay, second, third);
+            var match = AndroidUsbProfileRegistry.Shared.Match(device);
+            var binding = match.Binding as DaoAndroidUsbBinding;
+            Check(match.Kind == AndroidUsbMatchKind.Match && binding is not null && ReferenceEquals(binding.Hid, gameplay),
+                "the captured IF0 layout binds; the shallow IF1 and IF2 never compete");
+            Check(binding!.HasOutput && binding.OutputReportId == 1 && binding.OutputReportLength == 64,
+                "LED frames use the captured 64-byte output report ID 1");
+            var hid = binding.CreateOpenPlan().Channels[0];
+            Check(hid.InterfaceId == 0 && hid.InEndpoint == 0x84 && hid.OutEndpoint == 0x03 && hid.HidNumbered
+                && hid.HidInputReportLength == 64 && hid.HidOutputReportId == 1 && hid.HidOutputReportLength == 64,
+                "the plan reads 64-byte input from 0x84 and writes 64-byte output to 0x03");
         }
 
         /// <summary>Maimoller input: a report of another ID, such as a stray diagnostic report, never changes the held state.</summary>

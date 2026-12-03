@@ -53,17 +53,41 @@ namespace MajdataPlay.IO
     /// <summary>
     /// One candidate rule: a device is a candidate when every constraint the rule sets holds, and a profile's rules
     /// are alternatives. A vendor/product pair must match exactly; a name prefix matches the normalized product string
-    /// or any normalized interface string.
+    /// or any normalized interface string. A rule for an exact vendor and product ID may also name the HID interfaces
+    /// whose report descriptors Java may read by briefly claiming them, for a controller whose kernel HID driver
+    /// owns the interface the profile matches on.
     /// </summary>
     internal sealed class AndroidUsbCandidateRule
     {
-        /// <summary>Creates a rule.</summary>
+        /// <summary>The largest USB interface number.</summary>
+        internal const int MaxInterfaceId = 255;
+
+        /// <summary>Creates a rule without forced HID report probes.</summary>
         /// <param name="vendorId">The exact USB vendor ID, or -1 for any.</param>
         /// <param name="productId">The exact USB product ID, or -1 for any.</param>
         /// <param name="namePrefixes">Normalized name prefixes, of which one must match; empty for no name constraint.</param>
         /// <exception cref="ArgumentNullException"><paramref name="namePrefixes"/> is null.</exception>
         /// <exception cref="ArgumentException">The rule sets no constraint.</exception>
         internal AndroidUsbCandidateRule(int vendorId, int productId, IEnumerable<string> namePrefixes)
+            : this(vendorId, productId, namePrefixes, Array.Empty<int>())
+        {
+        }
+
+        /// <summary>Creates a rule.</summary>
+        /// <param name="vendorId">The exact USB vendor ID, or -1 for any.</param>
+        /// <param name="productId">The exact USB product ID, or -1 for any.</param>
+        /// <param name="namePrefixes">Normalized name prefixes, of which one must match; empty for no name constraint.</param>
+        /// <param name="hidProbeInterfaces">
+        /// The HID interfaces whose report descriptors Java may read by briefly claiming them; duplicates are removed.
+        /// Only a rule with an exact vendor and product ID may name any.
+        /// </param>
+        /// <exception cref="ArgumentNullException"><paramref name="namePrefixes"/> or <paramref name="hidProbeInterfaces"/> is null.</exception>
+        /// <exception cref="ArgumentException">
+        /// The rule sets no constraint, or it names HID probe interfaces without an exact vendor and product ID.
+        /// </exception>
+        /// <exception cref="ArgumentOutOfRangeException">A HID probe interface is outside 0 to <see cref="MaxInterfaceId"/>.</exception>
+        internal AndroidUsbCandidateRule(int vendorId, int productId, IEnumerable<string> namePrefixes,
+            IEnumerable<int> hidProbeInterfaces)
         {
             VendorId = vendorId;
             ProductId = productId;
@@ -72,6 +96,21 @@ namespace MajdataPlay.IO
             {
                 throw new ArgumentException("A candidate rule must constrain the device.");
             }
+            var probes = new SortedSet<int>();
+            foreach (var id in hidProbeInterfaces ?? throw new ArgumentNullException(nameof(hidProbeInterfaces)))
+            {
+                if (id < 0 || id > MaxInterfaceId)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(hidProbeInterfaces), id, "A USB interface number is 0 to 255.");
+                }
+                probes.Add(id);
+            }
+            if (probes.Count > 0 && (vendorId < 0 || productId < 0))
+            {
+                throw new ArgumentException("Only a rule for an exact vendor and product ID may force HID report probes.",
+                    nameof(hidProbeInterfaces));
+            }
+            HidProbeInterfaces = new List<int>(probes);
         }
 
         /// <summary>Gets the exact USB vendor ID, or -1 for any.</summary>
@@ -80,6 +119,11 @@ namespace MajdataPlay.IO
         internal int ProductId { get; }
         /// <summary>Gets the normalized name prefixes, of which one must match; empty for no name constraint.</summary>
         internal IReadOnlyList<string> NamePrefixes { get; }
+        /// <summary>
+        /// Gets the HID interfaces, in ascending order, whose report descriptors Java may read by briefly claiming
+        /// them; empty for a rule that never claims an interface for a probe.
+        /// </summary>
+        internal IReadOnlyList<int> HidProbeInterfaces { get; }
 
         /// <summary>Creates a rule for an exact vendor and product ID.</summary>
         /// <param name="vendorId">The USB vendor ID.</param>
@@ -88,6 +132,23 @@ namespace MajdataPlay.IO
         internal static AndroidUsbCandidateRule ForDevice(int vendorId, int productId)
         {
             return new AndroidUsbCandidateRule(vendorId, productId, Array.Empty<string>());
+        }
+
+        /// <summary>
+        /// Creates a rule for an exact vendor and product ID whose listed HID interfaces Java may claim briefly to read
+        /// their report descriptors, because the kernel's HID driver owns them. Java reads only these report
+        /// descriptors of the device, and only these decide whether its descriptor snapshot is complete.
+        /// </summary>
+        /// <param name="vendorId">The USB vendor ID.</param>
+        /// <param name="productId">The USB product ID.</param>
+        /// <param name="hidProbeInterfaces">The HID interface numbers, 0 to <see cref="MaxInterfaceId"/>.</param>
+        /// <returns>The rule.</returns>
+        /// <exception cref="ArgumentException">The vendor or product ID is not exact.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">An interface number is outside 0 to <see cref="MaxInterfaceId"/>.</exception>
+        internal static AndroidUsbCandidateRule ForDeviceWithHidProbe(int vendorId, int productId,
+            params int[] hidProbeInterfaces)
+        {
+            return new AndroidUsbCandidateRule(vendorId, productId, Array.Empty<string>(), hidProbeInterfaces);
         }
 
         /// <summary>Creates a rule for normalized product or interface name prefixes.</summary>

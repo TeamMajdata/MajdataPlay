@@ -57,10 +57,14 @@ namespace MajdataPlay.IO
         /// <summary>The shortest compatible output report payload, excluding the report-ID byte.</summary>
         internal const int MinOutputPayload = DaoProtocol.MinOutputReportLength - 1;
 
-        /// <summary>The candidate rule: the Dao vendor and product ID.</summary>
+        /// <summary>
+        /// The candidate rule: the Dao vendor and product ID. The kernel HID driver owns the gameplay interface, so its
+        /// report descriptor is read by briefly claiming that interface; the other HID interfaces keep their shallow
+        /// metadata and are never claimed for a probe.
+        /// </summary>
         private static readonly AndroidUsbCandidateRule[] s_rules =
         {
-            AndroidUsbCandidateRule.ForDevice(VendorId, ProductId),
+            AndroidUsbCandidateRule.ForDeviceWithHidProbe(VendorId, ProductId, GameplayInterfaceId),
         };
 
         /// <inheritdoc />
