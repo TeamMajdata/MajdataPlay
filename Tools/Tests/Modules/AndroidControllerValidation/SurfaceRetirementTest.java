@@ -72,7 +72,7 @@ public final class SurfaceRetirementTest {
                 // displayChanged(0, null) posts the detach (J0) to this player's Looper and returns true.
                 player.displayChanged(() -> log.add(name + " detach ran"));
                 return true;
-            }, epoch -> PlayerFence.confirm(player, ui::post, () -> alive, () -> {
+            }, () -> false, epoch -> PlayerFence.confirm(player, ui::post, () -> alive, () -> {
                 confirmed++;
                 log.add(name + " confirmed");
                 acknowledge(epoch);
@@ -87,7 +87,7 @@ public final class SurfaceRetirementTest {
         List<Throwable> errors = new ArrayList<>();
         Player player = new Player();
         List<Long> confirmations = new ArrayList<>();
-        SurfaceRetirement r = new SurfaceRetirement(player::detach, confirmations::add, errors::add);
+        SurfaceRetirement r = new SurfaceRetirement(player::detach, () -> false, confirmations::add, errors::add);
         long start = r.epoch();
         check(r.pending() == 0 && r.tick(0, true) == -1, "starts empty and idle");
 
@@ -205,12 +205,12 @@ public final class SurfaceRetirementTest {
 
         // A throwing detach is reported and treated as refused.
         errors.clear();
-        SurfaceRetirement broken = new SurfaceRetirement(() -> { throw new IllegalStateException("player gone"); }, epoch -> {}, errors::add);
+        SurfaceRetirement broken = new SurfaceRetirement(() -> { throw new IllegalStateException("player gone"); }, () -> false, epoch -> {}, errors::add);
         check(!broken.requestDetach(0) && broken.detachPending() && errors.size() == 1, "a throwing detach counts as refused");
 
         // A release callback may retire again without corrupting the pending list.
         released.clear();
-        SurfaceRetirement nested = new SurfaceRetirement(() -> true, epoch -> {}, errors::add);
+        SurfaceRetirement nested = new SurfaceRetirement(() -> true, () -> false, epoch -> {}, errors::add);
         nested.requestDetach(0);
         nested.retire(() -> { released.add("outer"); nested.retire(() -> released.add("inner")); });
         check(nested.acknowledge(nested.epoch()) == 1 && nested.pending() == 1, "re-entrant retire is kept");
@@ -218,19 +218,19 @@ public final class SurfaceRetirementTest {
         check(nested.acknowledge(nested.epoch()) == 1 && released.equals(List.of("outer", "inner")), "and released later");
 
         // A recreated Activity gets a new tracker that inherits no epoch and never reuses one.
-        SurfaceRetirement recreated = new SurfaceRetirement(() -> true, epoch -> {}, errors::add);
+        SurfaceRetirement recreated = new SurfaceRetirement(() -> true, () -> false, epoch -> {}, errors::add);
         check(recreated.epoch() == SurfaceRetirement.NONE, "a new tracker starts without an epoch");
         check(recreated.routeChanged(0) > nested.epoch(), "epochs are process-wide");
 
         // Review case B3: a replacement controller with no route change is asked to acknowledge epochs while the
         // replaced Activity's controller still holds a retired surface its own player may render into.
         released.clear(); errors.clear();
-        SurfaceRetirement old = new SurfaceRetirement(() -> true, epoch -> {}, errors::add);
+        SurfaceRetirement old = new SurfaceRetirement(() -> true, () -> false, epoch -> {}, errors::add);
         old.routeChanged(0);
         check(old.requestDetach(1), "the old player queued the detach");
         long oldEpoch = old.epoch();
         old.retire(() -> released.add("old monitor"));
-        SurfaceRetirement successor = new SurfaceRetirement(() -> true, epoch -> {}, errors::add);
+        SurfaceRetirement successor = new SurfaceRetirement(() -> true, () -> false, epoch -> {}, errors::add);
         // The successor's own epoch, the old controller's epoch, or any later epoch confirms nothing on the
         // successor, and the old tracker is never handed them.
         check(successor.epoch() == SurfaceRetirement.NONE && successor.epoch() != oldEpoch,
@@ -250,7 +250,8 @@ public final class SurfaceRetirementTest {
 
         playerBoundFence(errors);
         delayedFenceKeepsPhoneRendering(errors);
-        refusedRollbackWaitsForNextRoute(errors);
+        refusedRollbackRetriesRebind(errors);
+        refusedRollbackReleasedByLaterRoute(errors);
         System.out.println("SurfaceRetirement: " + checks + " checks passed");
     }
 
@@ -300,29 +301,76 @@ public final class SurfaceRetirementTest {
     }
 
     /**
-     * A hand-off rollback that the player refused keeps its surface until the next accepted route change: no
-     * acknowledgement of an earlier epoch, no reconfirmation timer and no refused-detach retry releases it, and the
-     * engine shutdown still does.
+     * Review case M1: a hand-off rollback that the player refused keeps its surface and retries the phone rebind,
+     * never a detach, until the player queues it; only the acknowledgement of that change releases the surface. An
+     * earlier epoch never releases it, a replacement surface supersedes the retry, and the engine shutdown still
+     * releases a waiting one.
      */
-    private static void refusedRollbackWaitsForNextRoute(List<Throwable> errors) {
+    private static void refusedRollbackRetriesRebind(List<Throwable> errors) {
         List<String> released = new ArrayList<>();
         List<Long> fences = new ArrayList<>();
         List<Throwable> failures = new ArrayList<>();
         int[] detaches = {0};
-        SurfaceRetirement retirement = new SurfaceRetirement(() -> { detaches[0]++; return true; }, fences::add, failures::add);
+        int[] rebinds = {0};
+        boolean[] accepts = {false};
+        SurfaceRetirement retirement = new SurfaceRetirement(() -> { detaches[0]++; return true; },
+                () -> { rebinds[0]++; return accepts[0]; }, fences::add, failures::add);
         long earlier = retirement.routeChanged(0);
-        retirement.retireUntilNextRoute(() -> released.add("rolled back"));
+        retirement.retireRefusedRollback(() -> released.add("rolled back"));
         check(retirement.acknowledge(earlier) == 0 && released.isEmpty(), "an earlier epoch never releases a refused rollback");
-        for (long t = 0; t < 60_000; t += 500) retirement.tick(t, true);
-        check(released.isEmpty() && detaches[0] == 0 && retirement.reconfirmations() == 0,
-                "no timer retries a detach or reconfirms for it");
-        check(retirement.nextDelay(0) == -1, "nothing waits for a tick");
-        long next = retirement.routeChanged(60_000);
-        check(retirement.acknowledge(next) == 1 && released.equals(List.of("rolled back")),
+        check(retirement.detachPending() && retirement.nextDelay(0) == SurfaceRetirement.DETACH_RETRY_MS,
+                "the refused rollback is retried, so its route keeps ticking");
+        for (long t = 500; t <= 10_000; t += 500) retirement.tick(t, true);
+        check(rebinds[0] == 20 && detaches[0] == 0 && released.isEmpty() && retirement.reconfirmations() == 0,
+                "every retry rebinds the phone, never detaches, and releases nothing while refused");
+        accepts[0] = true;
+        int confirmations = fences.size();
+        retirement.tick(10_500, true);
+        check(!retirement.detachPending() && fences.size() == confirmations + 1 && released.isEmpty(),
+                "the accepted rebind publishes an epoch and waits for its confirmation");
+        check(retirement.acknowledge(fences.get(fences.size() - 1)) == 1 && released.equals(List.of("rolled back")),
+                "its acknowledgement releases the surface once");
+        check(retirement.nextDelay(11_000) == -1, "nothing waits afterwards");
+
+        accepts[0] = false;
+        retirement.retireRefusedRollback(() -> released.add("replaced"));
+        retirement.replacementRequested();
+        check(!retirement.detachPending() && retirement.nextDelay(12_000) == -1,
+                "a replacement surface cancels the retry");
+        long next = retirement.routeChanged(12_000);
+        check(retirement.acknowledge(next) == 1 && released.get(released.size() - 1).equals("replaced"),
                 "the next accepted route change releases it once acknowledged");
-        retirement.retireUntilNextRoute(() -> released.add("shutdown"));
-        check(retirement.releaseAll() == 1 && released.get(released.size() - 1).equals("shutdown"),
-                "the engine shutdown releases a waiting one");
+        retirement.retireRefusedRollback(() -> released.add("shutdown"));
+        check(retirement.releaseAll() == 1 && released.get(released.size() - 1).equals("shutdown")
+                && !retirement.detachPending(), "the engine shutdown releases a waiting one and ends the retry");
+        check(failures.isEmpty(), "no callback failed");
+        errors.addAll(failures);
+    }
+
+    /**
+     * Review case M1: another tracker of the same player, such as the session of a re-enable, confirms a route. Only an
+     * epoch published after the refusal releases the surface and ends the retry; an earlier epoch, the tracker's own
+     * epoch and {@link SurfaceRetirement#NONE} release nothing, and a surface retired afterwards keeps waiting.
+     */
+    private static void refusedRollbackReleasedByLaterRoute(List<Throwable> errors) {
+        List<String> released = new ArrayList<>();
+        List<Throwable> failures = new ArrayList<>();
+        SurfaceRetirement other = new SurfaceRetirement(() -> true, () -> true, epoch -> {}, failures::add);
+        SurfaceRetirement old = new SurfaceRetirement(() -> false, () -> false, epoch -> {}, failures::add);
+        long own = old.routeChanged(0);
+        long before = other.routeChanged(0);
+        old.retireRefusedRollback(() -> released.add("refused"));
+        check(old.routeConfirmedElsewhere(before) == 0 && old.routeConfirmedElsewhere(own) == 0
+                && old.routeConfirmedElsewhere(SurfaceRetirement.NONE) == 0 && released.isEmpty() && old.detachPending(),
+                "an epoch published before the refusal, its own epoch or none releases nothing");
+        long later = other.routeChanged(1);
+        check(old.routeConfirmedElsewhere(later) == 1 && released.equals(List.of("refused")),
+                "a later route of the shared player releases the surface");
+        check(!old.detachPending() && old.pending() == 0 && old.nextDelay(1) == -1, "and ends the retry");
+        old.retireRefusedRollback(() -> released.add("after"));
+        check(old.routeConfirmedElsewhere(later) == 0 && old.detachPending() && old.pending() == 1,
+                "a surface retired after that route keeps waiting");
+        check(old.releaseAll() == 1, "the engine shutdown releases it");
         check(failures.isEmpty(), "no callback failed");
         errors.addAll(failures);
     }
@@ -339,7 +387,7 @@ public final class SurfaceRetirementTest {
         UnityPhone unity = new UnityPhone(ui);
         int[] hdmiReleases = {0};
         SurfaceRetirement[] holder = new SurfaceRetirement[1];
-        SurfaceRetirement retirement = new SurfaceRetirement(unity::detach,
+        SurfaceRetirement retirement = new SurfaceRetirement(unity::detach, () -> false,
                 epoch -> PlayerFence.confirm(unity.player, ui::post, () -> true, () -> holder[0].acknowledge(epoch)),
                 errors::add);
         holder[0] = retirement;
@@ -495,7 +543,7 @@ public final class SurfaceRetirementTest {
 
         // A confirmation that fails to start is reported; the surface stays until a later confirmation or shutdown.
         errors.clear(); released.clear();
-        SurfaceRetirement failing = new SurfaceRetirement(() -> true,
+        SurfaceRetirement failing = new SurfaceRetirement(() -> true, () -> false,
                 epoch -> { throw new IllegalStateException("no player"); }, errors::add);
         check(failing.requestDetach(0) && errors.size() == 1, "a failing confirmation start is reported, not thrown");
         failing.retire(() -> released.add("unconfirmed"));

@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     public static partial class OutputManager

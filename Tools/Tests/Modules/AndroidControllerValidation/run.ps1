@@ -18,15 +18,15 @@ $sources = @(
     'InterfaceDescriptor', 'EndpointDescriptor', 'UsbJson', 'UsbCandidateRules', 'UsbCatalogue', 'UsbOpenPlan',
     'UsbBatch', 'UsbRecord', 'CdcStreamQueue', 'UsbBatchQueue', 'UsbChannelIo', 'UsbOutputWorker',
     'UsbChannelState', 'UsbChannelLifecycle', 'UsbDeviceOwnership', 'UsbBindingOpen', 'UsbDescriptorProbes',
-    'UsbKeyboardOwnership',
+    'UsbKeyboardOwnership', 'UsbBindingSlot',
     'SwitchTransitions',
 
     'DashboardInputSource', 'DashboardDiagnostics',
     # External display and dashboard logic.
     'DisplayGeometry', 'OutputMode', 'SurfaceRetirement', 'PlayerFence', 'RouteLifecycle', 'RetiringSessions',
     'ControllerSessions', 'DisplayHandshake', 'RenderSession', 'PhoneSurfaceReturn', 'PhoneReturnRetry', 'PhoneContentReveal',
-    'PlayerDisplayAccess', 'ExternalHandoff',
-    'TransitionFade', 'PhoneRequest', 'DashboardArtwork', 'TextAutoSize', 'UsbAttachAlias', 'DashboardBackKey', 'DashboardLayout',
+    'PlayerDisplayAccess', 'ExternalHandoff', 'FirstFrameProbe',
+    'TransitionFade', 'InsetsPlacement', 'PhoneRequest', 'DashboardArtwork', 'TextAutoSize', 'UsbAttachAlias', 'DashboardBackKey', 'DashboardLayout',
     'WidgetFields', 'DashboardTextCatalog', 'FlatJson', 'DashboardLayoutStore'
 ) | ForEach-Object { "$src/$_.java" }
 $sources += "$app/SurfaceHolderTracker.java"
@@ -36,10 +36,10 @@ $files = @($sources) + @(Get-ChildItem $PSScriptRoot -Filter '*.java' -Recurse |
 if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
 
 $tests = @(
-    'KeyboardStateTest', 'UsbKeyboardOwnershipTest', 'UsbRecoveryTest', 'HidReportQueueTest', 'HidReportInfoTest', 'CdcStreamQueueTest',
+    'KeyboardStateTest', 'UsbKeyboardOwnershipTest', 'UsbBindingSlotTest', 'UsbRecoveryTest', 'HidReportQueueTest', 'HidReportInfoTest', 'CdcStreamQueueTest',
     'UsbOutputWorkerTest', 'UsbHandoffTest', 'UsbDiscoveryPlanTest', 'UsbBatchGoldenTest', 'DashboardDiagnosticsTest',
     'DisplayGeometryTest', 'OutputModeTest', 'SurfaceRetirementTest', 'RouteLifecycleTest', 'ControllerSessionsTest',
-    'DisplayHandshakeTest', 'UsbForcedProbeTest', 'PhoneContentRevealTest', 'PlayerDisplayAccessTest', 'ExternalHandoffTest', 'TransitionFadeTest', 'PhoneRequestTest',
+    'DisplayHandshakeTest', 'UsbForcedProbeTest', 'PhoneContentRevealTest', 'PlayerDisplayAccessTest', 'ExternalHandoffTest', 'TransitionFadeTest', 'InsetsPlacementTest', 'PhoneRequestTest',
     'RenderSessionTest', 'PhoneSurfaceReturnTest', 'PhoneReturnRetryTest', 'DashboardArtworkTest', 'TextAutoSizeTest', 'UsbAttachAliasTest', 'DashboardBackKeyTest',
     'DashboardLayoutTest', 'WidgetFieldsTest', 'DashboardTextCatalogTest', 'DashboardLayoutStoreTest', 'DashboardThemeResourceTest'
 ) | ForEach-Object { "net.majdata.majdataplay.androidcontroller.$_" }

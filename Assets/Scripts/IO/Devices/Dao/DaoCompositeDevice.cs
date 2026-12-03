@@ -3,6 +3,7 @@ using System;
 using System.Threading;
 using UnityEngine;
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     /// <summary>A single Maimoller connection supplies buttons, touch and optionally LEDs.</summary>

@@ -17,8 +17,9 @@ import java.util.Set;
  * is counted, and the probe runs once that binding released the device. A paused host never opens a device for a
  * probe either: the probe waits for the host's resume, which enumerates again. A probe parked on the device's owner or
  * on the resume waits for that event alone, never for a retry deadline, so {@link #nextRetryDelay(long)} leaves it out
- * and an overdue parked probe never makes the host enumerate again and again. Called on the I/O thread only. No
- * Android dependency.
+ * and an overdue parked probe never makes the host enumerate again and again. A kept descriptor that the open plan's
+ * recheck found outdated is replaced by that recheck's complete read ({@link #recheck}), so the next selection sees
+ * the current layout instead of the stale one. Called on the I/O thread only. No Android dependency.
  */
 final class UsbDescriptorProbes {
     /** Reads the full descriptor of a device; opens the device. */
@@ -139,6 +140,30 @@ final class UsbDescriptorProbes {
         long delay = Math.min(MAX_RETRY_MS, FIRST_RETRY_MS << Math.min(probe.attempts - 1, 16));
         probe.dueAt = nowMs + delay;
         return delay;
+    }
+
+    /**
+     * Rechecks an open plan against the descriptor its binding just read while it owned the device, see
+     * {@link UsbOpenPlan#validate(UsbDeviceDescriptor, Set)}. When the plan is rejected and that read is complete, the
+     * device's layout changed while it stayed attached: the read replaces the attachment's kept descriptor, so the
+     * next enumeration publishes it and the managed side plans for the current layout instead of selecting the kept
+     * one again, without opening the device for another probe. An incomplete read proves no lasting change and
+     * replaces nothing; it fails like any transient open failure.
+     *
+     * @param plan The open plan.
+     * @param fresh The descriptor read by the plan's binding.
+     * @param requiredLayouts The HID interfaces whose report layouts are required.
+     * @return Null when the plan is executable, otherwise the reason.
+     */
+    String recheck(UsbOpenPlan plan, UsbDeviceDescriptor fresh, Set<Integer> requiredLayouts) {
+        String invalid = plan.validate(fresh, requiredLayouts);
+        Probe probe = probes.get(plan.attachment);
+        if (invalid != null && fresh.complete && probe != null) {
+            probe.descriptor = fresh;
+            probe.settled = true;
+            probe.parked = false;
+        }
+        return invalid;
     }
 
     /**

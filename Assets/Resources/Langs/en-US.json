@@ -53,7 +53,7 @@
     "MAJSETTING_PROPERTY_AndroidUsbControllerEnabled": "USB Controller",
     "MAJSETTING_PROPERTY_AndroidUsbControllerEnabled_DESC": "Use a supported USB controller for the buttons, touch panel and lights. Connect it through a USB OTG adapter.",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile": "Controller Type",
-    "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_DESC": "The type of USB controller to use. Auto recognizes the controller from its USB descriptors; General and Dao use only that type. Changes apply at once.",
+    "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_DESC": "The type of USB controller to use. Auto recognizes the controller from its USB descriptors; choosing a type uses only controllers of that type. Changes apply at once.",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Auto": "Auto",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Dao": "Dao",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_General": "General",

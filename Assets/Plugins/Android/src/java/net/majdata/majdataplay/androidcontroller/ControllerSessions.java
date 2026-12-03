@@ -73,6 +73,16 @@ final class ControllerSessions<S> {
     }
 
     /**
+     * Returns the stopped sessions of an Activity that still wait, without removing them.
+     *
+     * @param owner The Activity.
+     * @return A snapshot of those sessions, in the order they were retired.
+     */
+    synchronized List<S> retiringOf(Object owner) {
+        return retiring.of(owner);
+    }
+
+    /**
      * Returns whether a stopped session still waits.
      *
      * @param session The session.

@@ -63,6 +63,15 @@ interface DisplayRoute {
     void confirmRoute(Runnable onConfirmed);
 
     /**
+     * Reports that the owning player confirmed a route epoch this controller published, so the stopped sessions of
+     * the same Activity, which share that player, release the surfaces Unity left before it, see
+     * {@link ExternalDisplayController#routeConfirmedElsewhere(long)}.
+     *
+     * @param epoch The confirmed epoch.
+     */
+    void routeApplied(long epoch);
+
+    /**
      * Returns the owning player's phone {@link SurfaceView}, which receives the game while the phone owns it.
      *
      * @return The view, or null when the player has none.

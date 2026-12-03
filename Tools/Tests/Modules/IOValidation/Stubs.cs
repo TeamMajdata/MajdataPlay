@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 
 // Only external services/transports are replaced. Parsers, snapshots, and encoders
 // are linked directly from the game sources in IOValidation.csproj.
+#nullable enable
 namespace UnityEngine
 {
     public struct Color
@@ -63,11 +64,23 @@ namespace HidSharp
     {
         public int OutputReportLength { get; set; } = 64;
         public byte ReportId { get; set; } = 7;
+        /// <summary>The declared output reports; empty for one report <see cref="ReportId"/> of <see cref="OutputReportLength"/> bytes.</summary>
+        public Report[] OutputReports { get; set; } = Array.Empty<Report>();
         public int GetMaxOutputReportLength() => OutputReportLength;
-        public Descriptor GetReportDescriptor() => new() { OutputReports = new[] { new Report { ReportID = ReportId } } };
+        public Descriptor GetReportDescriptor() => new()
+        {
+            OutputReports = OutputReports.Length > 0
+                ? OutputReports
+                : new[] { new Report { ReportID = ReportId, Length = OutputReportLength } },
+        };
     }
     public sealed class Descriptor { public Report[] OutputReports { get; set; } = Array.Empty<Report>(); }
-    public sealed class Report { public byte ReportID { get; set; } }
+    public sealed class Report
+    {
+        public byte ReportID { get; set; }
+        /// <summary>The report length including the report ID byte, like HidSharp's <c>Report.Length</c>.</summary>
+        public int Length { get; set; }
+    }
 }
 
 namespace UnityEngine.InputSystem.Controls

@@ -9,6 +9,8 @@ import java.util.List;
  * fence and the first external buffer arrived, in either order; a refused or failed submission, a timeout, a
  * duplicate tap, a phone holder change, a cancellation, a stale acknowledgement and a replaced player or view never
  * remove it or commit; a rollback queues the still-attached phone holder again, or detaches the window without one.
+ * The first buffer is only ever the successful copy of the submitted surface that {@link FirstFrameProbe} requests: a
+ * texture update after a resize or a visibility change, without a producer buffer, never counts.
  */
 public final class ExternalHandoffTest {
     /** The number of passed checks. */
@@ -177,6 +179,85 @@ public final class ExternalHandoffTest {
         }
     }
 
+    /** The submitted surface as {@link FirstFrameProbe} sees it: a copy succeeds once the producer queued a buffer. */
+    private static final class Copies implements FirstFrameProbe.Port {
+        /** The hand-off whose submission is probed. */
+        final Rig rig;
+        /** The probe under test. */
+        final FirstFrameProbe probe = new FirstFrameProbe(this);
+        /** Whether Unity queued a buffer on the submitted surface. */
+        boolean bufferQueued;
+        /** Whether copies fail for another reason than a missing buffer. */
+        boolean copiesFail;
+        /** The submissions of the copies in flight. */
+        final List<Long> inFlight = new ArrayList<>();
+        /** The scheduled retries. */
+        final List<Runnable> scheduled = new ArrayList<>();
+        /** The reported copy failures. */
+        int failures;
+
+        /**
+         * Creates the copier of a rig's submission.
+         *
+         * @param rig The rig.
+         */
+        Copies(Rig rig) {
+            this.rig = rig;
+        }
+
+        @Override
+        public boolean current(long ticket) {
+            return ticket == rig.handoff.ticket();
+        }
+
+        @Override
+        public void copy(long ticket) {
+            inFlight.add(ticket);
+        }
+
+        @Override
+        public void schedule(Runnable task, long delayMs) {
+            scheduled.add(task);
+        }
+
+        @Override
+        public void cancel(Runnable task) {
+            scheduled.remove(task);
+        }
+
+        @Override
+        public void presented(long ticket) {
+            rig.handoff.framePresented(ticket);
+        }
+
+        @Override
+        public boolean failed(long ticket, Throwable error) {
+            failures++;
+            // The TextureView fallback keeps waiting; the hand-off timeout rolls it back.
+            return true;
+        }
+
+        /** Completes every copy in flight against the surface's current content. */
+        void completeCopies() {
+            List<Long> due = new ArrayList<>(inFlight);
+            inFlight.clear();
+            for (long ticket : due) {
+                FirstFrameProbe.Copy outcome = copiesFail ? FirstFrameProbe.Copy.FAILED
+                    : bufferQueued ? FirstFrameProbe.Copy.COPIED : FirstFrameProbe.Copy.NO_DATA;
+                probe.copied(ticket, outcome);
+            }
+        }
+
+        /** Runs the scheduled retries once. */
+        void runScheduled() {
+            List<Runnable> due = new ArrayList<>(scheduled);
+            scheduled.clear();
+            for (Runnable task : due) {
+                task.run();
+            }
+        }
+    }
+
     /**
      * Runs the checks.
      *
@@ -197,6 +278,8 @@ public final class ExternalHandoffTest {
         refusedRollback();
         neverAttachedPhoneView();
         failedRemoval();
+        textureUpdateWithoutBuffer();
+        frameProbeLifecycle();
         System.out.println("PASS: " + checks + " external hand-off checks");
     }
 
@@ -427,5 +510,81 @@ public final class ExternalHandoffTest {
         check(rig.handoff.rollback() == ExternalHandoff.ROLLBACK_QUEUED
             && rig.player.queued.get(rig.player.queued.size() - 1) == rig.phoneSurface && rig.phoneAttached(),
             "the rollback queues the attached phone holder");
+    }
+
+    /**
+     * Review case B1: on the TextureView fallback, Android reports a texture update on a resize or when the view
+     * becomes visible without testing for a producer buffer. That update and UnityMain's route confirmation both arrive
+     * before Unity queued any buffer; the phone view must stay attached until a copy finds the actual buffer.
+     */
+    private static void textureUpdateWithoutBuffer() {
+        Rig rig = new Rig();
+        Copies copies = new Copies(rig);
+        long ticket = rig.handoff.submit(external(), 0);
+        copies.probe.await(ticket);
+        check(copies.inFlight.size() == 1 && copies.inFlight.get(0) == ticket,
+            "the probe copies the submitted surface at once");
+        copies.completeCopies();
+        check(copies.scheduled.size() == 1, "a surface without a buffer is copied again later");
+        // The resize or visibility update before any producer buffer only asks for an earlier copy.
+        copies.probe.hint();
+        check(copies.inFlight.size() == 1 && copies.scheduled.isEmpty(), "a texture update requests one copy at once");
+        copies.probe.hint();
+        check(copies.inFlight.size() == 1, "only one copy is in flight at a time");
+        copies.completeCopies();
+        rig.runFences();
+        check(rig.acknowledged.isEmpty() && rig.phoneAttached(),
+            "a texture update and the route confirmation without a buffer never acknowledge the submission");
+        check(rig.handoff.commit(ticket) != null && rig.phoneAttached() && rig.detaches == 0,
+            "the phone view is not removed before Unity's first buffer");
+        for (int i = 0; i < 10; i++) {
+            copies.probe.hint();
+            copies.runScheduled();
+            copies.completeCopies();
+        }
+        check(rig.acknowledged.isEmpty() && rig.phoneAttached(), "repeated updates without a buffer change nothing");
+        copies.bufferQueued = true;
+        copies.runScheduled();
+        copies.completeCopies();
+        check(rig.acknowledged.size() == 1 && rig.acknowledged.get(0) == ticket,
+            "the copy of Unity's actual buffer completes the acknowledgement");
+        check(rig.handoff.commit(ticket) == null && rig.detaches == 1, "only then is the phone view removed");
+        check(copies.inFlight.isEmpty() && copies.scheduled.isEmpty() && copies.probe.ticket() == ExternalHandoff.NONE,
+            "the probe stops once it found the buffer");
+        copies.probe.hint();
+        check(copies.inFlight.isEmpty(), "a later texture update copies nothing");
+    }
+
+    /** The probe ignores stale copies, keeps waiting through copy failures and stops with its submission. */
+    private static void frameProbeLifecycle() {
+        Rig rig = new Rig();
+        Copies copies = new Copies(rig);
+        long first = rig.handoff.submit(external(), 0);
+        copies.probe.await(first);
+        copies.bufferQueued = true;
+        rig.handoff.rollback();
+        long second = rig.handoff.submit(external(), 100);
+        copies.probe.await(second);
+        check(copies.inFlight.size() == 1 && copies.inFlight.get(0) == first,
+            "the first submission's copy is still in flight");
+        copies.completeCopies();
+        check(rig.acknowledged.isEmpty() && copies.inFlight.size() == 1 && copies.inFlight.get(0) == second,
+            "a copy of the rolled-back submission proves nothing; the current one is copied on its own");
+        copies.bufferQueued = false;
+        copies.copiesFail = true;
+        copies.completeCopies();
+        check(copies.failures == 1 && copies.scheduled.size() == 1 && rig.phoneAttached(),
+            "a failed copy keeps the phone view attached and copies again");
+        copies.copiesFail = false;
+        copies.probe.stop();
+        copies.runScheduled();
+        check(copies.inFlight.isEmpty() && copies.scheduled.isEmpty(), "a stopped probe copies nothing");
+        copies.bufferQueued = true;
+        rig.runFences();
+        check(rig.acknowledged.isEmpty(), "without a copy the route confirmation alone acknowledges nothing");
+        copies.probe.await(second);
+        copies.completeCopies();
+        check(rig.acknowledged.size() == 1 && rig.acknowledged.get(0) == second,
+            "a new wait for the current submission finds its buffer");
     }
 }

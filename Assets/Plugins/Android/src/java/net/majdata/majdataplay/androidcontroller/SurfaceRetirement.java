@@ -6,6 +6,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
+import java.util.function.Predicate;
 
 /**
  * Keeps former external surfaces alive until Unity provably no longer renders into them. No Android dependencies.
@@ -25,7 +26,13 @@ import java.util.function.LongConsumer;
  * Pausing releases nothing: Unity's {@code onPause()} may defer the pause until {@code onStop()} or return after a
  * timeout, so a returned {@code super.onPause()} does not prove that the player stopped rendering. A detach Unity
  * refused is retried with a bounded backoff until Unity accepts it, a replacement supersedes it or the engine shuts
- * down. Neither path releases a surface by itself.
+ * down. Neither path releases a surface by itself. The rollback of a hand-off Unity refused is retried the same way,
+ * through its own phone rebind instead of a detach.
+ *
+ * <p>Several trackers of one Activity share its player, such as a session stopped by an opt-out and the session of a
+ * later re-enable. That player runs their changes in the order they were queued, so a newer tracker's acknowledged
+ * epoch also proves that Unity left every surface an older tracker retired before that epoch was published
+ * ({@link #routeConfirmedElsewhere(long)}).
  *
  * <p>A detach Unity accepted is never issued again. A second {@code displayChanged(0, null)} finds Unity's phone
  * {@code SurfaceView} already back in the window, so Unity skips re-adding it and still recreates its graphics state
@@ -63,23 +70,38 @@ final class SurfaceRetirement {
     private static final int PUBLISHED_LIMIT = 64;
     /** Route epochs are process-wide so no two trackers, and no recreated Activity, ever publish the same value. */
     private static final AtomicLong EPOCHS = new AtomicLong(NONE);
+    /** No refused change is retried. */
+    private static final int RETRY_NONE = 0;
+    /** A detach Unity refused is retried. */
+    private static final int RETRY_DETACH = 1;
+    /** The phone rebind of a hand-off rollback Unity refused is retried. */
+    private static final int RETRY_REBIND = 2;
 
     private static final class Entry {
         long epoch;
+        /** The newest epoch any tracker had published when the surface was retired. */
+        final long retiredAfter;
         final Runnable release;
-        Entry(long epoch, Runnable release) { this.epoch = epoch; this.release = release; }
+        Entry(long epoch, long retiredAfter, Runnable release) {
+            this.epoch = epoch;
+            this.retiredAfter = retiredAfter;
+            this.release = release;
+        }
     }
 
     private final ArrayList<Entry> pending = new ArrayList<>();
     /** Epochs this tracker published and Unity has not acknowledged yet, oldest first. */
     private final ArrayDeque<Long> published = new ArrayDeque<>();
     private final BooleanSupplier detach;
+    private final BooleanSupplier rebind;
     private final LongConsumer confirm;
     private final Consumer<Throwable> onError;
     /** The last epoch this tracker published; a new tracker never inherits another tracker's epoch. */
     private volatile long epoch = NONE;
-    /** True while Unity refused the last detach and no replacement surface superseded it. */
-    private boolean detachPending;
+    /** The refused change that is retried until Unity accepts it or a replacement surface supersedes it. */
+    private int retry = RETRY_NONE;
+    /** The newest epoch any tracker had published when the retried change was requested. */
+    private long retryRequestedAfter;
     private int detachAttempts;
     /** The time the last confirmation was started, for an accepted route change or again for it, or -1. */
     private long confirmedFrom = -1;
@@ -88,13 +110,18 @@ final class SurfaceRetirement {
 
     /**
      * @param detach Asks Unity to move its output back to the phone; returns whether the change was queued.
+     * @param rebind Queues the attached phone holder again, or detaches the window without one, like the rollback of
+     *               a hand-off that was not committed, without touching the phone view; returns whether the change
+     *               was queued.
      * @param confirm Starts the owning player's confirmation of a newly published epoch; its completion calls
      *                {@link #acknowledge(long)} with that epoch.
-     * @param onError Reports an exception thrown by a release callback, by {@code detach} or by {@code confirm};
-     *                never rethrown.
+     * @param onError Reports an exception thrown by a release callback, by {@code detach}, by {@code rebind} or by
+     *                {@code confirm}; never rethrown.
      */
-    SurfaceRetirement(BooleanSupplier detach, LongConsumer confirm, Consumer<Throwable> onError) {
+    SurfaceRetirement(BooleanSupplier detach, BooleanSupplier rebind, LongConsumer confirm,
+            Consumer<Throwable> onError) {
         this.detach = detach;
+        this.rebind = rebind;
         this.confirm = confirm;
         this.onError = onError;
     }
@@ -106,8 +133,8 @@ final class SurfaceRetirement {
     long epoch() { return epoch; }
     /** Returns the number of surfaces still waiting for release. */
     int pending() { return pending.size(); }
-    /** Returns whether Unity refused the last detach and it is still being retried. */
-    boolean detachPending() { return detachPending; }
+    /** Returns whether Unity refused the last detach, or a hand-off rollback, and it is still being retried. */
+    boolean detachPending() { return retry != RETRY_NONE; }
     /** Returns how often the confirmation of an unacknowledged epoch was started again. */
     int reconfirmations() { return reconfirmations; }
 
@@ -148,26 +175,40 @@ final class SurfaceRetirement {
      */
     boolean requestDetach(long now) {
         detachAttempts = 0;
-        return attemptDetach(now);
+        retryRequestedAfter = EPOCHS.get();
+        return attempt(RETRY_DETACH, now);
     }
 
-    /** Cancels a refused detach because a new surface request supersedes it. */
-    void replacementRequested() { detachPending = false; }
+    /** Cancels a refused detach, or a refused rollback, because a new surface request supersedes it. */
+    void replacementRequested() { retry = RETRY_NONE; }
 
     /**
      * Keeps a surface Unity may still reference. It waits for the epoch of the detach that was just accepted, or,
      * while the detach is refused, for the next accepted route change.
      * @param release Releases the surface and its window; runs at most once.
      */
-    void retire(Runnable release) { pending.add(new Entry(detachPending ? UNQUEUED : epoch, release)); }
+    void retire(Runnable release) {
+        pending.add(new Entry(retry != RETRY_NONE ? UNQUEUED : epoch, EPOCHS.get(), release));
+    }
 
     /**
-     * Keeps a surface Unity may still reference after it refused a change away from it without a detach to retry,
-     * such as the rollback of a hand-off while the engine shuts down. It waits for the next accepted route change, or
-     * for {@link #releaseAll()}; no acknowledgement of an earlier epoch releases it.
+     * Keeps a surface Unity may still reference after it refused the rollback of a hand-off away from it. The phone
+     * rebind is retried like a refused detach, unless a refused detach is already retried, which moves Unity away
+     * too. The surface waits for the acknowledgement of the accepted retry or of the next accepted route change, for a
+     * later route another tracker of the same player confirmed ({@link #routeConfirmedElsewhere(long)}), or for
+     * {@link #releaseAll()}; no acknowledgement of an earlier epoch releases it.
      * @param release Releases the surface and its window; runs at most once.
      */
-    void retireUntilNextRoute(Runnable release) { pending.add(new Entry(UNQUEUED, release)); }
+    void retireRefusedRollback(Runnable release) {
+        long latest = EPOCHS.get();
+        pending.add(new Entry(UNQUEUED, latest, release));
+        if (retry == RETRY_NONE) {
+            retry = RETRY_REBIND;
+            detachAttempts = 1;
+        }
+        // Only a route published after this refusal proves that Unity left this surface too.
+        retryRequestedAfter = latest;
+    }
 
     /**
      * Releases every surface retired at or before an epoch the owning player has applied. An epoch this tracker did
@@ -178,7 +219,25 @@ final class SurfaceRetirement {
     int acknowledge(long applied) {
         if (!published.contains(applied)) return 0;
         while (!published.isEmpty() && published.peekFirst() <= applied) published.removeFirst();
-        return release(applied);
+        return release(e -> e.epoch <= applied);
+    }
+
+    /**
+     * Accepts an epoch that another tracker of the same player published and that player confirmed, such as the
+     * route of the session that replaced this one after an opt-out and a re-enable. The player ran every change queued
+     * before that epoch was published, so Unity left every surface this tracker retired before it: those are released,
+     * and a refused change requested before it is no longer retried. A surface retired afterwards keeps waiting. An
+     * epoch this tracker published goes through {@link #acknowledge(long)} instead.
+     * @param applied The epoch the shared player confirmed for another tracker.
+     * @return The number of released surfaces.
+     */
+    int routeConfirmedElsewhere(long applied) {
+        if (applied == NONE || published.contains(applied)) return 0;
+        if (retry != RETRY_NONE && retryRequestedAfter < applied) retry = RETRY_NONE;
+        while (!published.isEmpty() && published.peekFirst() < applied) published.removeFirst();
+        // Epochs grow process-wide: a refused change's surface was retired after retiredAfter was published, and an
+        // accepted one's change was queued when its own epoch was published.
+        return release(e -> (e.epoch == UNQUEUED ? e.retiredAfter : e.epoch) < applied);
     }
 
     /**
@@ -187,8 +246,8 @@ final class SurfaceRetirement {
      * @return The number of released surfaces.
      */
     int releaseAll() {
-        detachPending = false;
-        return release(UNQUEUED);
+        retry = RETRY_NONE;
+        return release(e -> true);
     }
 
     /**
@@ -199,8 +258,8 @@ final class SurfaceRetirement {
      * @return The delay before the next call in milliseconds, or -1 when nothing waits for one.
      */
     long tick(long now, boolean reconfirm) {
-        if (detachPending) {
-            attemptDetach(now);
+        if (retry != RETRY_NONE) {
+            attempt(retry, now);
         } else if (reconfirm && awaitingAcknowledgement() && now - confirmedFrom >= ACK_TIMEOUT_MS) {
             // The newest epoch confirms every older one, so one fence covers every waiting surface; older fences that
             // are still outstanding stay valid and need no replacement.
@@ -216,7 +275,7 @@ final class SurfaceRetirement {
      * @return The delay in milliseconds, or -1 when nothing waits for a tick.
      */
     long nextDelay(long now) {
-        if (detachPending) return detachAttempts < DETACH_FAST_ATTEMPTS ? DETACH_RETRY_MS : DETACH_RETRY_MAX_MS;
+        if (retry != RETRY_NONE) return detachAttempts < DETACH_FAST_ATTEMPTS ? DETACH_RETRY_MS : DETACH_RETRY_MAX_MS;
         if (!awaitingAcknowledgement()) return -1;
         long due = confirmedFrom + ACK_TIMEOUT_MS - now;
         return due > 0 ? due : ACK_TIMEOUT_MS;
@@ -228,25 +287,31 @@ final class SurfaceRetirement {
         return false;
     }
 
-    private boolean attemptDetach(long now) {
+    /**
+     * Asks Unity to move away from the retired surfaces, and retries a refusal from {@link #tick(long, boolean)}.
+     * @param kind {@link #RETRY_DETACH} or {@link #RETRY_REBIND}.
+     * @param now The current uptime in milliseconds.
+     * @return True when Unity queued the change and a new epoch was published.
+     */
+    private boolean attempt(int kind, long now) {
         boolean queued;
-        try { queued = detach.getAsBoolean(); }
+        try { queued = (kind == RETRY_REBIND ? rebind : detach).getAsBoolean(); }
         catch (RuntimeException error) { onError.accept(error); queued = false; }
         if (queued) {
-            detachPending = false;
+            retry = RETRY_NONE;
             routeChanged(now);
         } else {
-            detachPending = true;
+            retry = kind;
             detachAttempts++;
         }
         return queued;
     }
 
-    private int release(long appliedEpoch) {
+    private int release(Predicate<Entry> applied) {
         ArrayList<Runnable> due = new ArrayList<>();
         for (int i = pending.size() - 1; i >= 0; i--) {
             Entry e = pending.get(i);
-            if (e.epoch <= appliedEpoch) { due.add(0, e.release); pending.remove(i); }
+            if (applied.test(e)) { due.add(0, e.release); pending.remove(i); }
         }
         // Remove first so a release callback that retires or acknowledges again sees consistent state. Each
         // callback runs on its own: a failing one never keeps the others alive or escapes to the UI thread.

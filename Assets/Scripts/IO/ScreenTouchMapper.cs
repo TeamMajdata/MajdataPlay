@@ -7,6 +7,7 @@ using MajdataPlay.UnsafeKit;
 using UnityEngine;
 using UnityEngine.InputSystem.EnhancedTouch;
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     /// <summary>Shared screen geometry and touch-radius mapping, updated on Unity's main thread.</summary>

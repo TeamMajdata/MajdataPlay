@@ -85,13 +85,17 @@ namespace MajdataPlay.IO
 
         /// <summary>
         /// Encodes one LED output report. The whole buffer is cleared, the report ID is written at index 0, the eight ring
-        /// colors follow as RGB triples at indices 1 to 24, and the cabinet brightness drives the circle light at index
-        /// 25 and, in a buffer of at least <see cref="FullCabinetReportLength"/> bytes, the body and side lights at
-        /// indices 26 and 27. In a buffer of at least <see cref="BillboardReportLength"/> bytes it also drives the
-        /// billboard (top light) RGB triple at indices 28 to 30 as white, since the controller's white cabinet light
-        /// follows that channel rather than the brightness bytes alone. Every channel is scaled by
-        /// <paramref name="brightness"/> and truncated to a byte; the remaining bytes, including the indicator byte at
-        /// index 31, stay zero.
+        /// colors follow as RGB triples at indices 1 to 24, and two independent cabinet field groups carry the cabinet
+        /// brightness:
+        /// <list type="bullet">
+        /// <item>the circle, body and side brightness bytes at indices 25, 26 and 27; the body and side bytes only in a
+        /// buffer of at least <see cref="FullCabinetReportLength"/> bytes;</item>
+        /// <item>the billboard RGB triple at indices 28 to 30, set to white, only in a buffer of at least
+        /// <see cref="BillboardReportLength"/> bytes.</item>
+        /// </list>
+        /// Both groups are written together; which lamp each one drives on a given controller is not assumed here. Every
+        /// channel is scaled by <paramref name="brightness"/> and truncated to a byte; the remaining bytes, including the
+        /// indicator byte at index 31, stay zero.
         /// </summary>
         /// <param name="buffer">The descriptor-sized output report buffer, at least <see cref="MinOutputReportLength"/> bytes.</param>
         /// <param name="reportId">The output report ID, or zero for an unnumbered report.</param>

@@ -548,6 +548,15 @@ final class UsbOutputWorker {
                         operation = 0;
                     }
                 }
+                else if (staleDarkRetry()) {
+                    // A refresh of the dark frame the lamps already show failed, and its retry came after the frame's
+                    // lifetime ended without renewal, when no refresh would run either: it is dropped unwritten.
+                    expired = true;
+                    refreshArmed = false;
+                    listener.completed(pendingOperation, UsbBatch.STATUS_SUPERSEDED, null);
+                    pending = null;
+                    retryAt = 0;
+                }
                 else if (policy == ACKNOWLEDGED) {
                     Command command = commands.pollFirst();
                     payload = command.payload;
@@ -623,6 +632,19 @@ final class UsbOutputWorker {
             return false;
         }
         return pending != null ? !isTerminalPayload(pending) : lit;
+    }
+
+    /**
+     * Returns whether the pending payload only retries a dark frame the lamps already show after its lifetime ended.
+     * Caller holds the lock.
+     *
+     * @return True for a channel with a frame lifetime whose pending terminal payload equals the frame written last
+     *         while no lit frame may be shown, at or after the newest frame's expiry. A blackout that darkens lamps
+     *         which may still be lit is never such a retry, so it is retried until written.
+     */
+    private boolean staleDarkRetry() {
+        return pending != null && !lit && frameLifetimeMs > 0 && expiresAt != 0 && now() >= expiresAt
+                && isTerminalPayload(pending) && Arrays.equals(pending, lastWritten);
     }
 
     /**

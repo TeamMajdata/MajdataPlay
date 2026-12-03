@@ -236,14 +236,15 @@ final class UsbIo {
                 if (connection != null && descriptor.getInterfaceClass() == InterfaceDescriptor.CLASS_HID
                         && descriptor.getAlternateSetting() == 0) {
                     if (forcedProbe.isEmpty()) {
-                        reports = readReports(connection, descriptor.getId(), reportLengths.get(descriptor.getId()));
+                        reports = readReports(connection, descriptor.getId(),
+                                reportLengths.get(interfaceKey(descriptor.getId(), descriptor.getAlternateSetting())));
                         if (reports == null) {
                             complete = false;
                         }
                     }
                     else if (forcedProbe.contains(descriptor.getId())) {
                         ReportProbe probe = ReportProbe.run(connection, device, descriptor,
-                                reportLengths.get(descriptor.getId()));
+                                reportLengths.get(interfaceKey(descriptor.getId(), descriptor.getAlternateSetting())));
                         reports = probe.reports;
                         if (!probe.settled) {
                             complete = false;
@@ -308,7 +309,8 @@ final class UsbIo {
      * @param connection The open device.
      * @param names Receives interface strings by interface number.
      * @param unions Receives the CDC data interface by control interface number.
-     * @param reportLengths Receives the HID report descriptor length by interface number.
+     * @param reportLengths Receives the HID report descriptor length by interface number and alternate setting, see
+     *                      {@link #interfaceKey(int, int)}, so a later alternate setting never replaces another one's.
      * @return False when the raw descriptors could not be read.
      */
     private static boolean parseRawDescriptors(UsbDeviceConnection connection, Map<Integer, String> names,
@@ -321,6 +323,7 @@ final class UsbIo {
         int count = connection.controlTransfer(0x80, GET_DESCRIPTOR, 0x300, 0, languages, languages.length, 300);
         int language = count >= 4 ? u16(languages, 2) : 0x0409;
         int current = -1;
+        int alternate = 0;
         for (int position = 0; position + 2 <= raw.length; ) {
             int length = u(raw[position]);
             int type = u(raw[position + 1]);
@@ -329,6 +332,7 @@ final class UsbIo {
             }
             if (type == 4 && length >= 9) {
                 current = u(raw[position + 2]);
+                alternate = u(raw[position + 3]);
                 int index = u(raw[position + 8]);
                 String name = readString(connection, index, language);
                 if (name != null && !names.containsKey(current)) {
@@ -340,11 +344,22 @@ final class UsbIo {
                 unions.put(current, u(raw[position + 4]));
             }
             else if (type == HID_DESCRIPTOR && length >= 9 && u(raw[position + 6]) == REPORT_DESCRIPTOR) {
-                reportLengths.put(current, u16(raw, position + 7));
+                reportLengths.put(interfaceKey(current, alternate), u16(raw, position + 7));
             }
             position += length;
         }
         return true;
+    }
+
+    /**
+     * Returns the key of an interface's alternate setting in the raw descriptor maps.
+     *
+     * @param id The interface number, 0 to 255.
+     * @param alternate The alternate setting, 0 to 255.
+     * @return The key.
+     */
+    private static int interfaceKey(int id, int alternate) {
+        return id << 8 | alternate;
     }
 
     /**

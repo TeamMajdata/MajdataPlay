@@ -19,6 +19,7 @@ namespace MajdataPlay.IO
         readonly long _refreshTicks;
         HidSharp.HidDevice? _reportDevice;
         byte[] _packet = Array.Empty<byte>();
+        int _reportLength;
         byte _reportId;
         byte _lastCabinetBrightness;
         bool _forceUpdate = true;
@@ -53,13 +54,18 @@ namespace MajdataPlay.IO
             }
             if (!ReferenceEquals(_reportDevice, device))
             {
-                var reportLength = device.GetMaxOutputReportLength();
+                // A write spans the device's longest output report, while the fields follow the declared length of the
+                // selected report, so a shorter report's bytes past its own length stay zero padding.
+                var transferLength = device.GetMaxOutputReportLength();
+                var report = device.GetReportDescriptor().OutputReports.FirstOrDefault();
+                var reportLength = report is null ? transferLength : Math.Min(report.Length, transferLength);
                 if (reportLength < DaoProtocol.MinOutputReportLength)
                 {
                     throw new InvalidDataException($"Dao LED output report is too short: {reportLength}.");
                 }
-                _packet = new byte[reportLength];
-                _reportId = device.GetReportDescriptor().OutputReports.FirstOrDefault()?.ReportID ?? 0;
+                _packet = new byte[transferLength];
+                _reportLength = reportLength;
+                _reportId = report?.ReportID ?? 0;
                 _reportDevice = device;
                 _forceUpdate = true;
             }
@@ -73,7 +79,8 @@ namespace MajdataPlay.IO
             }
             if (needUpdate)
             {
-                stream.Write(BuildUpdatePacket(_packet, _reportId, colors, cabinetBrightness, _brightness));
+                BuildUpdatePacket(_packet.AsSpan(0, _reportLength), _reportId, colors, cabinetBrightness, _brightness);
+                stream.Write((ReadOnlySpan<byte>)_packet);
                 colors.CopyTo(_lastColors);
                 _lastCabinetBrightness = cabinetBrightness;
                 _forceUpdate = false;

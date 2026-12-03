@@ -114,6 +114,24 @@ final class RouteLifecycle {
     }
 
     /**
+     * Releases the surfaces a stopped owner retired before another session of the same Activity published a route
+     * change that their shared player confirmed, see {@link SurfaceRetirement#routeConfirmedElsewhere(long)}. A live
+     * owner ignores it: its render session follows its own changes only.
+     *
+     * @param epoch The epoch the shared player confirmed for the other session.
+     * @param now The current uptime in milliseconds.
+     * @return The number of released surfaces; zero while live or after {@link #destroy()}.
+     */
+    int routeConfirmedElsewhere(long epoch, long now) {
+        if (!stopped || destroyed) {
+            return 0;
+        }
+        int released = retirement.routeConfirmedElsewhere(epoch);
+        settle(now);
+        return released;
+    }
+
+    /**
      * Retries a refused detach, or starts the confirmation of an unacknowledged change again; an accepted detach is
      * never issued again.
      *

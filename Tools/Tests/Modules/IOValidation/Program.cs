@@ -577,6 +577,37 @@ internal static partial class Program
         output.WriteTo(stream, device);
         Check(stream.Writes.Count == 3, "Dao reconnect replays unchanged colors");
         Check(stream.Writes[0].Length == device.OutputReportLength, "Dao uses output report size");
+
+        // Codex final audit case N5: the selected first output report declares 26 bytes and a later one 64. The write
+        // spans the longest report, but the fields follow the selected report's 26 bytes: no billboard or body bytes
+        // land in its padding.
+        var mixed = new HidSharp.HidDevice
+        {
+            OutputReportLength = 64,
+            OutputReports = new[]
+            {
+                new HidSharp.Report { ReportID = 3, Length = 26 },
+                new HidSharp.Report { ReportID = 4, Length = 64 },
+            },
+        };
+        var mixedOutput = new DaoLedOutput();
+        var mixedStream = new HidSharp.HidStream();
+        mixedOutput.WriteLeds(colors, 128);
+        mixedOutput.WriteTo(mixedStream, mixed);
+        var written = mixedStream.Writes[0];
+        Check(written.Length == 64 && written[0] == 3 && written[25] != 0,
+            "the mixed-length write carries report 3 with its circle brightness");
+        for (var i = 26; i < written.Length; i++)
+        {
+            Check(written[i] == 0, $"Dao mixed-length padding {i} stays zero");
+        }
+        var tooShort = new HidSharp.HidDevice
+        {
+            OutputReportLength = 64,
+            OutputReports = new[] { new HidSharp.Report { ReportID = 3, Length = 20 }, new HidSharp.Report { ReportID = 4, Length = 64 } },
+        };
+        CheckThrows<System.IO.InvalidDataException>(() => new DaoLedOutput().WriteTo(new HidSharp.HidStream(), tooShort),
+            "a selected report shorter than a Dao frame is rejected even beside a longer one");
     }
 
     static void VerifyNproProtocol()

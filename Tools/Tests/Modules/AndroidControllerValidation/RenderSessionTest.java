@@ -38,7 +38,7 @@ public final class RenderSessionTest {
         SurfaceRetirement retirement = new SurfaceRetirement(() -> {
             session.detach(accepts[0]);
             return accepts[0];
-        }, epoch -> { }, error -> {
+        }, () -> false, epoch -> { }, error -> {
             throw new AssertionError(error);
         });
         check(!retirement.requestDetach(1000), "Unity refuses the detach");

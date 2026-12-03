@@ -235,7 +235,8 @@ namespace MajdataPlay.IO
         internal int OutputReportLength { get; }
 
         /// <summary>
-        /// Creates the plan: one HID channel with numbered input and latest-frame LED output on a 250 ms to 4 s retry,
+        /// Creates the plan: one HID channel with numbered gameplay input report <see cref="DaoAndroidUsbProfile.GameplayReportId"/>,
+        /// which Java rechecks before opening, and latest-frame LED output on a 250 ms to 4 s retry,
         /// refreshed every <see cref="OutputRefreshIntervalMs"/> while lit, and a prearmed descriptor-sized blackout
         /// report. That HID output is the ring lighting, so its health is the lights' connection.
         /// </summary>
@@ -250,6 +251,8 @@ namespace MajdataPlay.IO
                 OutEndpoint = output is null ? -1 : output.Address,
                 HidNumbered = layout.IsNumbered,
                 HidInputReportLength = layout.MaxInputReportLength,
+                HidInputReportId = DaoAndroidUsbProfile.GameplayReportId,
+                HidInputMinPayload = DaoAndroidUsbProfile.MinInputPayload,
             };
             if (HasOutput)
             {
@@ -454,8 +457,9 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Logs the leading bytes of this binding's first output report that lights anything, once, so the bytes sent
-        /// to the controller can be checked on a device.
+        /// Logs the leading bytes of this binding's first encoded output report that lights anything, once, so the
+        /// encoded bytes can be checked on a device. It runs when the report is encoded, before it is submitted to Java,
+        /// so it does not prove that the controller received the report.
         /// </summary>
         private void LogFirstLitReport()
         {
@@ -475,7 +479,7 @@ namespace MajdataPlay.IO
             _litReportLogged = true;
             var count = Math.Min(LoggedReportBytes, _output.Length);
             MajDebug.LogInfo(nameof(DaoAndroidUsbDriver),
-                $"First lit output report (bytes 0..{count - 1} of {_output.Length}): {BitConverter.ToString(_output, 0, count)}");
+                $"First encoded lit output report (bytes 0..{count - 1} of {_output.Length}): {BitConverter.ToString(_output, 0, count)}");
         }
 
         /// <summary>Copies the descriptor-sized lighting report.</summary>

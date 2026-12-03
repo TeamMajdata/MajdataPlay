@@ -1,6 +1,7 @@
 package net.majdata.majdataplay.androidcontroller;
 
 import java.util.ArrayDeque;
+import java.util.function.LongConsumer;
 
 /**
  * Checks the live stop of an external route while its Activity keeps running: the owning player's {@link PlayerFence}
@@ -38,6 +39,8 @@ public final class RouteLifecycleTest {
         boolean accepts = true;
         /** The number of detach requests. */
         int detaches;
+        /** The number of phone rebinds, which retry a refused hand-off rollback. */
+        int rebinds;
         /** True while a job runs on the main thread. */
         private boolean onMainThread;
 
@@ -62,6 +65,20 @@ public final class RouteLifecycleTest {
          */
         boolean detach() {
             detaches++;
+            if (accepts) {
+                looper.add(() -> {
+                });
+            }
+            return accepts;
+        }
+
+        /**
+         * Queues the phone holder again, like the rollback of a hand-off that was not committed.
+         *
+         * @return Whether the change was queued.
+         */
+        boolean rebind() {
+            rebinds++;
             if (accepts) {
                 looper.add(() -> {
                 });
@@ -100,7 +117,7 @@ public final class RouteLifecycleTest {
     /** One display controller of a session: its retirement, lifecycle, player and UI thread. */
     private static final class Route {
         /** The owning player. */
-        final EnginePlayer player = new EnginePlayer();
+        final EnginePlayer player;
         /** The UI thread queue. */
         final ArrayDeque<Runnable> ui = new ArrayDeque<>();
         /** Whether the owning Activity still runs. */
@@ -115,15 +132,28 @@ public final class RouteLifecycleTest {
         int released;
         /** The current uptime. */
         long now = 1000;
+        /** Receives every epoch the player confirmed, like the delegate's {@code routeApplied}. */
+        LongConsumer onRouteApplied = epoch -> {
+        };
 
-        /** Creates the route of one session. */
+        /** Creates the route of one session with its own player. */
         Route() {
+            this(new EnginePlayer());
+        }
+
+        /**
+         * Creates the route of one session.
+         *
+         * @param player The owning player, shared by the sessions of one Activity.
+         */
+        Route(EnginePlayer player) {
+            this.player = player;
             // The detach supplier of ExternalDisplayController: displaySurface(null), then the session follows it.
             retirement = new SurfaceRetirement(() -> {
                 boolean queued = player.detach();
                 session.detach(queued);
                 return queued;
-            }, this::confirm, error -> {
+            }, player::rebind, this::confirm, error -> {
                 throw new AssertionError(error);
             });
             lifecycle = new RouteLifecycle(retirement);
@@ -138,6 +168,7 @@ public final class RouteLifecycleTest {
             PlayerFence.confirm(player, ui::add, () -> alive, () -> {
                 if (lifecycle.retiring()) {
                     lifecycle.acknowledge(epoch, now);
+                    onRouteApplied.accept(epoch);
                 }
             });
         }
@@ -370,6 +401,58 @@ public final class RouteLifecycleTest {
         returning.session.phoneReady();
         check(displaySession(retiring, usbOnlyLive) == RenderSession.NONE, "the phone owns the output once confirmed");
         retiring.remove(returning);
+
+        // Review case M1: a hand-off rollback is refused, the user switches the feature off and on again, and the
+        // replacement session of the same Activity confirms a route on the shared player. The old session retries
+        // nothing over the replacement's route, and the confirmed route releases its surface and drains it.
+        EnginePlayer shared = new EnginePlayer();
+        Route oldOwner = new Route(shared);
+        shared.accepts = false;
+        oldOwner.retirement.retireRefusedRollback(() -> oldOwner.released++);
+        boolean[] replacementClaims = {false};
+        int[] oldDrained = {0};
+        retiring.add(oldOwner, activity);
+        oldOwner.lifecycle.stop(() -> RouteLifecycle.routeFree(activity, activity, replacementClaims[0]), () -> {
+            oldDrained[0]++;
+            retiring.remove(oldOwner);
+        });
+        check(!oldOwner.lifecycle.settle(oldOwner.now) && oldOwner.lifecycle.nextDelay(oldOwner.now) >= 0,
+            "a refused rollback keeps the stopped session waiting and ticking");
+        Route replacement = new Route(shared);
+        replacement.onRouteApplied = epoch -> oldOwner.lifecycle.routeConfirmedElsewhere(epoch, oldOwner.now);
+        replacementClaims[0] = true;
+        shared.accepts = true;
+        oldOwner.now += SurfaceRetirement.DETACH_RETRY_MS;
+        check(oldOwner.lifecycle.tick(oldOwner.now, true) == RouteLifecycle.BLOCKED_RECHECK_MS && shared.rebinds == 0,
+            "the stopped session never rebinds the phone over the replacement's route");
+        replacement.bind();
+        check(oldOwner.released == 0 && retiring.contains(oldOwner),
+            "the old surface stays until the shared player confirmed the replacement's route");
+        replacement.pump();
+        check(oldOwner.released == 1 && oldDrained[0] == 1 && !retiring.contains(oldOwner),
+            "the confirmed replacement route releases the old surface and drains the old session");
+        check(!oldOwner.retirement.detachPending() && oldOwner.retirement.pending() == 0
+            && oldOwner.lifecycle.nextDelay(oldOwner.now) == -1 && shared.rebinds == 0 && shared.detaches == 0,
+            "nothing waits or retries afterwards");
+        check(replacement.lifecycle.routeConfirmedElsewhere(oldOwner.retirement.epoch() + 1, replacement.now) == 0,
+            "a live session ignores routes of other sessions");
+
+        // Without a replacement, the stopped session retries the refused rollback itself and drains.
+        EnginePlayer alone = new EnginePlayer();
+        Route lonely = new Route(alone);
+        alone.accepts = false;
+        lonely.retirement.retireRefusedRollback(() -> lonely.released++);
+        int[] lonelyDrained = {0};
+        lonely.lifecycle.stop(() -> true, () -> lonelyDrained[0]++);
+        lonely.now += SurfaceRetirement.DETACH_RETRY_MS;
+        check(lonely.lifecycle.tick(lonely.now, true) >= 0 && alone.rebinds == 1 && lonely.released == 0,
+            "a refused rebind is retried while the session is stopped");
+        alone.accepts = true;
+        lonely.now += SurfaceRetirement.DETACH_RETRY_MS;
+        lonely.lifecycle.tick(lonely.now, true);
+        lonely.pump();
+        check(alone.rebinds == 2 && alone.detaches == 0 && lonely.released == 1 && lonelyDrained[0] == 1,
+            "the accepted rebind's acknowledgement releases the surface and drains the session");
 
         // The engine shutdown: acknowledgements are ignored and finishDestroy releases after super.onDestroy().
         Route destroyed = new Route();

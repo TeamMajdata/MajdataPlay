@@ -522,6 +522,13 @@ namespace MajdataPlay.IO
         internal bool HidNumbered { get; set; }
         /// <summary>Gets or sets the longest HID input report on the wire, including the report-ID slot, or zero.</summary>
         internal int HidInputReportLength { get; set; }
+        /// <summary>
+        /// Gets or sets the HID input report ID the driver consumes, zero when unnumbered, or -1 when the driver takes
+        /// every input report. Java rejects the plan before opening when a required layout no longer declares it.
+        /// </summary>
+        internal int HidInputReportId { get; set; } = -1;
+        /// <summary>Gets or sets the fewest payload bytes, without the report-ID slot, that <see cref="HidInputReportId"/> must declare.</summary>
+        internal int HidInputMinPayload { get; set; }
         /// <summary>Gets or sets the HID output report ID, or -1 without HID output.</summary>
         internal int HidOutputReportId { get; set; } = -1;
         /// <summary>Gets or sets the HID output report length including the report-ID slot, or zero.</summary>
@@ -707,6 +714,8 @@ namespace MajdataPlay.IO
             AndroidUsbJson.WriteBytes(builder, "closing", channel.ClosingBytes);
             AndroidUsbJson.WriteProperty(builder, "hidNumbered", channel.HidNumbered);
             AndroidUsbJson.WriteProperty(builder, "hidInputLength", channel.HidInputReportLength);
+            AndroidUsbJson.WriteProperty(builder, "hidInputId", channel.HidInputReportId);
+            AndroidUsbJson.WriteProperty(builder, "hidInputMinPayload", channel.HidInputMinPayload);
             AndroidUsbJson.WriteProperty(builder, "hidOutputId", channel.HidOutputReportId);
             AndroidUsbJson.WriteProperty(builder, "hidOutputLength", channel.HidOutputReportLength);
             WriteSteps(builder, "pause", channel.PauseSteps);

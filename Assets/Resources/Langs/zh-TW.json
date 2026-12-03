@@ -59,7 +59,7 @@
     "MAJSETTING_PROPERTY_AndroidUsbControllerEnabled": "USB 控制器",
     "MAJSETTING_PROPERTY_AndroidUsbControllerEnabled_DESC": "使用支援的 USB 控制器操作按鍵、觸控面板與燈光。請透過 USB OTG 轉接頭連接。",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile": "控制器類型",
-    "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_DESC": "要使用的 USB 控制器類型。自動會依 USB 描述元辨識控制器；General 與 Dao 只使用該類型。變更會立即生效。",
+    "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_DESC": "要使用的 USB 控制器類型。自動會依 USB 描述元辨識控制器；選擇某一類型時只使用該類型的控制器。變更會立即生效。",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Auto": "自動",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Dao": "Dao",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_General": "General",

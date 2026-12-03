@@ -9,8 +9,9 @@ import java.util.Set;
 /**
  * Checks the forced HID report probe policy of the candidate rules and the open plan's recheck of a required HID
  * layout: only a rule with an exact vendor and product ID may let the probe claim an interface, the interface numbers
- * are validated and deduplicated, and a plan whose required layout is unavailable or changed is rejected before
- * anything opens.
+ * are validated and deduplicated, and a plan whose required layout is unavailable or changed, also when only the
+ * gameplay input report ID changed, is rejected before anything opens. A layout that changed while the device stayed
+ * attached replaces the kept descriptor, so the next selection plans for it and converges.
  */
 public final class UsbForcedProbeTest {
     /** The number of passed checks. */
@@ -83,9 +84,26 @@ public final class UsbForcedProbeTest {
      * @return The plan.
      */
     private static UsbOpenPlan plan(boolean numbered, int inputLength, int outputId, int outputLength) {
+        return plan(numbered, inputLength, outputId, outputLength, -1, 0);
+    }
+
+    /**
+     * Returns the plan of the gameplay HID channel with the input report its driver consumes.
+     *
+     * @param numbered Whether the planned reports are numbered.
+     * @param inputLength The planned input length including the report-ID slot.
+     * @param outputId The planned output report ID, or -1.
+     * @param outputLength The planned output length including the report-ID slot.
+     * @param inputId The consumed input report ID, or -1 for any.
+     * @param inputMinPayload The fewest payload bytes of the consumed input report.
+     * @return The plan.
+     */
+    private static UsbOpenPlan plan(boolean numbered, int inputLength, int outputId, int outputLength, int inputId,
+            int inputMinPayload) {
         return UsbOpenPlan.parse("{\"version\":1,\"profile\":\"b\",\"attachment\":7,\"planId\":3,\"channels\":[{"
             + "\"slot\":0,\"kind\":2,\"interface\":0,\"in\":132,\"out\":3,\"outputPolicy\":" + (outputId >= 0 ? 1 : 0)
-            + ",\"hidNumbered\":" + numbered + ",\"hidInputLength\":" + inputLength + ",\"hidOutputId\":" + outputId
+            + ",\"hidNumbered\":" + numbered + ",\"hidInputLength\":" + inputLength + ",\"hidInputId\":" + inputId
+            + ",\"hidInputMinPayload\":" + inputMinPayload + ",\"hidOutputId\":" + outputId
             + ",\"hidOutputLength\":" + outputLength + "}]}");
     }
 
@@ -98,6 +116,8 @@ public final class UsbForcedProbeTest {
         rules();
         validation();
         captured();
+        inputReportSubstitution();
+        changedLayoutConverges();
         System.out.println("PASS: " + checks + " forced HID probe policy checks");
     }
 
@@ -162,6 +182,111 @@ public final class UsbForcedProbeTest {
         check("numbered in{1=63} out{1=63} feature{1=63}".equals(layout.describe()), "the diagnostic layout text");
         check(plan(true, 64, 1, 64).validate(device(3727, 4644, layout), Collections.singleton(0)) == null,
             "the plan of the captured layout rechecks cleanly");
+    }
+
+    /**
+     * Review case M3: only the input report ID of the captured layout changes from 1 to 2, keeping its 63-byte payload,
+     * while the output and feature reports stay ID 1. The longest input report is unchanged, so only the planned
+     * gameplay input report rejects the plan before anything opens; the managed driver would drop every ID 2 report.
+     */
+    private static void inputReportSubstitution() {
+        byte[] bytes = new byte[CAPTURED_IF0.length];
+        for (int i = 0; i < bytes.length; i++) {
+            bytes[i] = (byte) CAPTURED_IF0[i];
+        }
+        HidReportInfo original = HidReportInfo.parse(bytes);
+        check(bytes[10] == (byte) 0x85 && bytes[11] == 1, "the first report ID item numbers the input report");
+        bytes[11] = 2;
+        HidReportInfo substituted = HidReportInfo.parse(bytes);
+        check("numbered in{2=63} out{1=63} feature{1=63}".equals(substituted.describe())
+            && substituted.maxInputReportLength() == original.maxInputReportLength(),
+            "the substituted layout keeps the input length: " + substituted.describe());
+        Set<Integer> required = Collections.singleton(0);
+        UsbOpenPlan gameplay = plan(true, 64, 1, 64, 1, 7);
+        check(gameplay.channels.get(0).hidInputId == 1 && gameplay.channels.get(0).hidInputMinPayload == 7,
+            "the plan carries the consumed input report ID and its minimum payload");
+        check(gameplay.validate(device(3727, 4644, original), required) == null,
+            "the captured layout carries gameplay input report 1");
+        String rejected = gameplay.validate(device(3727, 4644, substituted), required);
+        check(rejected != null && rejected.contains("no longer has input report 1"),
+            "a same-length input report ID 2 is rejected before opening: " + rejected);
+        String shorter = plan(true, 64, 1, 64, 1, 64).validate(device(3727, 4644, original), required);
+        check(shorter != null && shorter.contains("of at least 64 payload bytes"),
+            "an input report shorter than the driver needs is rejected: " + shorter);
+        check(plan(true, 64, 1, 64).validate(device(3727, 4644, substituted), required) == null,
+            "a plan that names no input report keeps the length-only check");
+        check(rejects(() -> plan(true, 64, 1, 64, 256, 7)) && rejects(() -> plan(true, 64, 1, 64, 1, -1)),
+            "an input report ID above 255 or a negative payload is malformed");
+    }
+
+    /**
+     * Returns a numbered layout with input report ID 1 of a payload size and a 63-byte output report ID 1.
+     *
+     * @param inputPayload The input payload size.
+     * @return The layout.
+     */
+    private static HidReportInfo layout(int inputPayload) {
+        return HidReportInfo.parse(new byte[]{(byte) 0x85, 1, 0x75, 8, (byte) 0x95, (byte) inputPayload, (byte) 0x81, 2,
+            (byte) 0x95, 63, (byte) 0x91, 2});
+    }
+
+    /**
+     * Returns the plan the managed side computes for a published descriptor: input report 1 at its current length.
+     *
+     * @param published The published descriptor.
+     * @return The plan.
+     */
+    private static UsbOpenPlan planFor(UsbDeviceDescriptor published) {
+        return plan(true, published.interfaces.get(0).hidReports.maxInputReportLength(), 1, 64, 1, 7);
+    }
+
+    /**
+     * Review case M4: while the controller stays attached, its longest input report changes from 64 to 32 bytes. The
+     * binding's recheck reads the new layout and rejects the plan; every later selection must see 32 bytes and plan
+     * for them without opening the device for another probe, instead of selecting the kept 64-byte descriptor again.
+     */
+    private static void changedLayoutConverges() {
+        UsbDeviceOwnership ownership = new UsbDeviceOwnership();
+        UsbDescriptorProbes probes = new UsbDescriptorProbes();
+        Object prober = new Object();
+        Set<Integer> required = Collections.singleton(0);
+        // The attachment token of every plan of this fixture.
+        long attachment = 7;
+        UsbDeviceDescriptor[] current = {device(3727, 4644, layout(63))};
+        int[] reads = {0};
+        UsbDescriptorProbes.Describer describer = () -> {
+            reads[0]++;
+            return current[0];
+        };
+        UsbDeviceDescriptor published = probes.probe(ownership, current[0].deviceName, prober, attachment, 0, true,
+            describer, () -> { });
+        check(published.interfaces.get(0).hidReports.maxInputReportLength() == 64 && reads[0] == 1,
+            "the first probe publishes and keeps the 64-byte layout");
+        UsbOpenPlan first = planFor(published);
+        current[0] = device(3727, 4644, layout(31));
+        String rejected = probes.recheck(first, describer.describe(), required);
+        check(rejected != null && rejected.contains("input length to 32"), "the recheck rejects the stale plan: " + rejected);
+        UsbDeviceDescriptor seen = null;
+        for (long now = 60_000; now <= 180_000; now += 60_000) {
+            seen = probes.probe(ownership, current[0].deviceName, prober, attachment, now, true, describer, () -> { });
+            check(seen.interfaces.get(0).hidReports.maxInputReportLength() == 32,
+                "every later selection sees the changed 32-byte layout");
+        }
+        check(reads[0] == 2, "no further probe opens the device for it");
+        UsbOpenPlan second = planFor(seen);
+        check(second.channels.get(0).hidInputLength == 32
+            && probes.recheck(second, describer.describe(), required) == null,
+            "the plan for the current layout passes its recheck, so the binding converges");
+        UsbDeviceDescriptor unreadable = new UsbDeviceDescriptor(current[0].deviceName, 3727, 4644, null, "Controller",
+            true, device(3727, 4644, null).interfaces, false);
+        String transientFailure = probes.recheck(second, unreadable, required);
+        check(transientFailure != null && transientFailure.contains("unavailable")
+            && probes.probe(ownership, current[0].deviceName, prober, attachment, 240_000, true, describer, () -> { })
+            .interfaces.get(0).hidReports.maxInputReportLength() == 32 && reads[0] == 3,
+            "an incomplete read rejects the plan but replaces nothing");
+        UsbDescriptorProbes untracked = new UsbDescriptorProbes();
+        check(untracked.recheck(second, device(3727, 4644, layout(15)), required) != null
+            && untracked.cached(attachment, 0) == null, "an attachment without a kept descriptor is only rechecked");
     }
 
     /** The open plan's recheck of a required HID layout before anything opens. */

@@ -152,6 +152,13 @@ final class UsbOpenPlan {
         final boolean hidNumbered;
         /** The longest HID input report on the wire, including the report-ID slot. */
         final int hidInputLength;
+        /**
+         * The HID input report ID the managed driver consumes, zero when unnumbered, or -1 when the driver takes every
+         * input report.
+         */
+        final int hidInputId;
+        /** The fewest payload bytes, without the report-ID slot, that input report {@link #hidInputId} must declare. */
+        final int hidInputMinPayload;
         /** The HID output report ID, or -1. */
         final int hidOutputId;
         /** The HID output report length including the report-ID slot. */
@@ -191,6 +198,8 @@ final class UsbOpenPlan {
             closing = orEmpty(UsbJson.bytes(value, "closing"));
             hidNumbered = UsbJson.bool(value, "hidNumbered", false);
             hidInputLength = UsbJson.int32(value, "hidInputLength", 0);
+            hidInputId = UsbJson.int32(value, "hidInputId", -1);
+            hidInputMinPayload = UsbJson.int32(value, "hidInputMinPayload", 0);
             hidOutputId = UsbJson.int32(value, "hidOutputId", -1);
             hidOutputLength = UsbJson.int32(value, "hidOutputLength", 0);
             pauseSteps = steps(value, "pause");
@@ -213,8 +222,12 @@ final class UsbOpenPlan {
             if (refreshIntervalMs < 0) {
                 throw new IllegalArgumentException("A refresh interval cannot be negative");
             }
-
-
+            if (hidInputId < -1 || hidInputId > 255) {
+                throw new IllegalArgumentException("A HID input report ID must be -1 to 255");
+            }
+            if (hidInputMinPayload < 0) {
+                throw new IllegalArgumentException("A HID input payload cannot be negative");
+            }
         }
 
         /**
@@ -316,7 +329,8 @@ final class UsbOpenPlan {
     /**
      * Rechecks the plan like {@link #validate(UsbDeviceDescriptor)}, and also checks that the current report layout of
      * every planned HID interface whose layout the device's forced probe policy requires still carries the planned
-     * report numbering, input length and output report. A required layout that could not be read fails the check.
+     * report numbering, the input report the managed driver consumes, the input length and the output report. A
+     * required layout that could not be read fails the check.
      *
      * @param device The current descriptor of the attachment.
      * @param requiredLayouts The HID interfaces whose report layouts are required, see
@@ -436,6 +450,14 @@ final class UsbOpenPlan {
         }
         if (reports.numbered != channel.hidNumbered) {
             return prefix + " changed its report numbering";
+        }
+        if (channel.in >= 0 && channel.hidInputId >= 0) {
+            // Same-length layouts may still number the gameplay input differently; the driver drops other IDs.
+            Integer size = reports.inputSizes.get(reports.numbered ? channel.hidInputId : 0);
+            if (size == null || size < channel.hidInputMinPayload) {
+                return prefix + " no longer has input report " + channel.hidInputId + " of at least "
+                    + channel.hidInputMinPayload + " payload bytes";
+            }
         }
         if (channel.in >= 0 && channel.hidInputLength > 0 && reports.maxInputReportLength() != channel.hidInputLength) {
             return prefix + " changed its input length to " + reports.maxInputReportLength();

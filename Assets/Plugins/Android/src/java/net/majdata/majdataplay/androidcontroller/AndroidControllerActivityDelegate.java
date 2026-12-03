@@ -136,6 +136,15 @@ public final class AndroidControllerActivityDelegate {
             }
 
             @Override
+            public void routeApplied(long epoch) {
+                for (AndroidControllerActivityDelegate stopped : sessions.retiringOf(activity)) {
+                    if (stopped != AndroidControllerActivityDelegate.this) {
+                        stopped.display.routeConfirmedElsewhere(epoch);
+                    }
+                }
+            }
+
+            @Override
             public SurfaceView phoneSurfaceView() {
                 return player == null ? null : ((UnityPlayer) player).getSurfaceView();
             }

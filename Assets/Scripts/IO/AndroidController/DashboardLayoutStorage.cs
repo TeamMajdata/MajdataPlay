@@ -59,7 +59,7 @@ namespace MajdataPlay.IO.AndroidController
         /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
         /// <exception cref="UnauthorizedAccessException">Creating, writing or replacing the file was denied.</exception>
         /// <exception cref="NotSupportedException">The storage backend cannot create, move or replace the file.</exception>
-        /// <exception cref="System.IO.IOException">The file could not be created, written or replaced.</exception>
+        /// <exception cref="Exception">An I/O failure: the storage backend could not create, write or replace the file.</exception>
         public void Save(string json)
         {
             if (json is null)

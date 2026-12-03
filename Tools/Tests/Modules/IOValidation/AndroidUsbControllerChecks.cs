@@ -415,7 +415,7 @@ internal static partial class Program
             "\"kind\":", "\"interface\":", "\"alternate\":", "\"dataInterface\":", "\"in\":", "\"out\":", "\"requiredInput\":",
             "\"outputPolicy\":", "\"retryFirstMs\":", "\"retryMaxMs\":", "\"baud\":", "\"dataBits\":", "\"stopBits\":",
             "\"parity\":", "\"dtr\":", "\"rts\":", "\"startup\":[", "\"closing\":[", "\"hidNumbered\":", "\"hidInputLength\":",
-            "\"hidOutputId\":", "\"hidOutputLength\":", "\"pause\":[", "\"close\":[", "\"payload\":[", "\"reply\":",
+            "\"hidInputId\":", "\"hidInputMinPayload\":", "\"hidOutputId\":", "\"hidOutputLength\":", "\"pause\":[", "\"close\":[", "\"payload\":[", "\"reply\":",
             "\"deadlineMs\":", "\"keyboard\":" })
         {
             Check(plan.Contains(member), "the open plan carries the member Java reads: " + member);

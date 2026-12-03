@@ -128,10 +128,12 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     private final Object bindingLock = new Object();
     /** The attached devices by path, from the latest enumeration. */
     private volatile Map<String, UsbDevice> attached = Collections.emptyMap();
-    /** The current binding, or null. */
-    private volatile Binding binding;
-    /** The keyboard ownership and router of the current binding, or null when its plan routes no key. */
-    private volatile UsbKeyboardOwnership<UsbDevice> keyboard;
+    /**
+     * The current binding with its keyboard ownership and router, which is null when its plan routes no key; both are
+     * published and retired together under {@link #bindingLock}.
+     */
+    private final UsbBindingSlot<Binding, UsbKeyboardOwnership<UsbDevice>> bindingSlot =
+        new UsbBindingSlot<>(bindingLock);
     /** Whether the Activity is resumed. */
     private volatile boolean resumed;
     /** Whether {@link #destroy()} ran. */
@@ -198,7 +200,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
 
         @Override
         public boolean current() {
-            return binding == next && !destroyed;
+            return bindingSlot.binding() == next && !destroyed;
         }
 
         @Override
@@ -283,7 +285,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
 
         @Override
         protected boolean resumable() {
-            return resumed && !destroyed && UsbControllerHost.this.binding == binding;
+            return resumed && !destroyed && bindingSlot.binding() == binding;
         }
 
         /**
@@ -746,7 +748,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         }
         resumed = value;
         queue.foreground(foreground.resumed(value));
-        Binding current = binding;
+        Binding current = bindingSlot.binding();
         if (value) {
             if (current != null) {
                 // An open deferred while paused, also one whose parked claim was released meanwhile, runs now.
@@ -796,7 +798,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      */
     void textInputFocused(boolean value) {
         textFocused = value;
-        UsbKeyboardOwnership<UsbDevice> owner = keyboard;
+        UsbKeyboardOwnership<UsbDevice> owner = bindingSlot.keyboard();
         if (!value || owner == null) {
             return;
         }
@@ -958,7 +960,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         if (destroyed || !resumed || revision != catalogue.revision()) {
             return;
         }
-        Binding current = binding;
+        Binding current = bindingSlot.binding();
         if (current != null) {
             // Opening the bound attachment again comes from a managed consumer without a driver for its generation,
             // such as a new device instance: a new generation replays every opened record for it.
@@ -1025,16 +1027,17 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     private void connect(UsbOpenPlan plan, String path, UsbDevice device) {
         cancelRetry();
         Binding next = new Binding(NEXT_BINDING.incrementAndGet(), plan, path, device);
+        UsbKeyboardOwnership<UsbDevice> owner = plan.keyboardInterface >= 0 ? new UsbKeyboardOwnership<>(path,
+                new KeyboardState(plan.keyCodes, plan.keySlots), this::liveDevices, UsbDevice::getVendorId,
+                UsbDevice::getProductId, (key, down) -> queue.key(key, down, SystemClock.uptimeMillis())) : null;
+        clearKeys();
         synchronized (bindingLock) {
-            binding = next;
+            // The keyboard owner belongs to this binding: only the retirement of this binding removes it.
+            bindingSlot.publish(next, owner);
             // Every batch of the generation names the plan that created it, also across a transient unbind.
             queue.bind(next.generation, plan.attachment, plan.planId);
             queue.status(ControllerStatus.CONNECTING);
         }
-        clearKeys();
-        keyboard = plan.keyboardInterface >= 0 ? new UsbKeyboardOwnership<>(path,
-                new KeyboardState(plan.keyCodes, plan.keySlots), this::liveDevices, UsbDevice::getVendorId,
-                UsbDevice::getProductId, (slot, down) -> queue.key(slot, down, SystemClock.uptimeMillis())) : null;
         background(next.opening::start);
     }
 
@@ -1047,13 +1050,11 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      */
     private void rebind(Binding current, UsbOpenPlan plan) {
         synchronized (bindingLock) {
-            if (binding != current) {
+            if (!bindingSlot.retire(current)) {
                 return;
             }
-            binding = null;
             queue.unbind();
         }
-        keyboard = null;
         Log.i(TAG, "Rebinding " + plan.profile + " for a new managed consumer");
         release(current);
         String path = catalogue.path(plan.attachment);
@@ -1076,14 +1077,12 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
     private void unbind(Binding current, int status) {
         cancelRetry();
         synchronized (bindingLock) {
-            if (binding != current) {
+            if (!bindingSlot.retire(current)) {
                 return;
             }
-            binding = null;
             queue.unbind();
             queue.status(status);
         }
-        keyboard = null;
         Log.i(TAG, "Releasing " + current.plan.profile + ": Unity no longer selects it");
         release(current);
         refresh();
@@ -1094,7 +1093,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      * binding owns its device through {@link UsbBindingOpen}. The descriptor is read under the same forced HID probe
      * policy as discovery, so a planned HID layout is checked against the device's current report descriptor; an
      * unreadable required layout fails like any transient open failure and is retried. A rejected plan ends the
-     * binding. An exception, such as a failed permission query, ends the binding through {@link UsbBindingOpen}, which
+     * binding, and a complete read that rejected it replaces the attachment's kept descriptor, so the retry's selection
+     * plans for the changed layout, see {@link UsbDescriptorProbes#recheck}. An exception, such as a failed permission query, ends the binding through {@link UsbBindingOpen}, which
      * releases the device. I/O thread.
      *
      * @param next The binding.
@@ -1105,7 +1105,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         if (usb.hasPermission(next.device)) {
             Set<Integer> forced = AndroidControllerBridge.candidateRules().forcedProbeInterfaces(
                     UsbIo.shallow(next.device));
-            invalid = next.plan.validate(UsbIo.describe(usb, next.device, forced, PROBE_LOG), forced);
+            invalid = probes.recheck(next.plan, UsbIo.describe(usb, next.device, forced, PROBE_LOG), forced);
         }
         else {
             invalid = "the USB permission is missing";
@@ -1129,7 +1129,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      */
     private void openChannels(Binding next) {
         for (UsbOpenPlan.Channel planned : next.plan.channels) {
-            if (binding != next || destroyed) {
+            if (bindingSlot.binding() != next || destroyed) {
                 return;
             }
             Channel channel = new Channel(next, planned);
@@ -1146,7 +1146,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
             }
         }
         synchronized (bindingLock) {
-            if (binding != next || destroyed) {
+            if (bindingSlot.binding() != next || destroyed) {
                 return;
             }
             queue.status(ControllerStatus.CONNECTED);
@@ -1164,7 +1164,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      * @param message A diagnostic message.
      */
     private void channelFailed(Channel channel, long h, String message) {
-        if (binding != channel.binding || channel.handle != h) {
+        if (bindingSlot.binding() != channel.binding || channel.handle != h) {
             return;
         }
         if (channel.plan.requiredInput) {
@@ -1185,14 +1185,14 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      */
     private void fail(Binding failed, int status, String message) {
         synchronized (bindingLock) {
-            if (binding != failed) {
+            // A delayed failure of a replaced binding fails this check, so it never touches the replacement or its
+            // keyboard owner.
+            if (!bindingSlot.retire(failed)) {
                 return;
             }
-            binding = null;
             queue.unbind();
             queue.status(status);
         }
-        keyboard = null;
         Log.w(TAG, "Controller input failed: " + message);
         release(failed);
         if (!destroyed) {
@@ -1310,17 +1310,15 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         else {
             denied.retainAll(live);
         }
-        Binding current = binding;
+        Binding current = bindingSlot.binding();
         if (current != null && UsbRecovery.affects(name, Collections.singleton(current.path), live)) {
             cancelRetry();
             synchronized (bindingLock) {
-                if (binding == current) {
-                    binding = null;
+                if (bindingSlot.retire(current)) {
                     queue.unbind();
                     queue.status(ControllerStatus.DISCONNECTED);
                 }
             }
-            keyboard = null;
             release(current);
         }
         else {
@@ -1339,9 +1337,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      * @return True when the key became a game button.
      */
     boolean handleKey(KeyEvent event) {
-        Binding current = binding;
-        UsbKeyboardOwnership<UsbDevice> owner = keyboard;
-        if (destroyed || current == null || owner == null) {
+        UsbKeyboardOwnership<UsbDevice> owner = bindingSlot.keyboard();
+        if (destroyed || owner == null) {
             return false;
         }
         InputDevice device = event.getDevice();
@@ -1369,7 +1366,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      * the bound attachment's keyboard can no longer be told apart. UI thread.
      */
     private void recheckKeyboard() {
-        UsbKeyboardOwnership<UsbDevice> owner = keyboard;
+        UsbKeyboardOwnership<UsbDevice> owner = bindingSlot.keyboard();
         if (!destroyed && owner != null) {
             owner.recheck();
         }
@@ -1377,7 +1374,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
 
     /** Releases every held controller key. */
     private void clearKeys() {
-        UsbKeyboardOwnership<UsbDevice> owner = keyboard;
+        UsbKeyboardOwnership<UsbDevice> owner = bindingSlot.keyboard();
         if (owner != null) {
             owner.release();
         }
@@ -1430,7 +1427,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      * @return True when accepted.
      */
     boolean submit(long generation, long handle, long operation, int kind, byte[] payload) {
-        Binding current = binding;
+        Binding current = bindingSlot.binding();
         if (destroyed || current == null || current.generation != generation) {
             return false;
         }
@@ -1465,7 +1462,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      * @return The records as a batch, or null when the binding or channel is gone.
      */
     byte[] waitIo(long generation, long handle, int timeoutMs) {
-        Binding current = binding;
+        Binding current = bindingSlot.binding();
         if (current == null || current.generation != generation) {
             return null;
         }
@@ -1485,7 +1482,7 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
      * @return True when the handle was current.
      */
     boolean failChannel(long generation, long handle) {
-        Binding current = binding;
+        Binding current = bindingSlot.binding();
         if (current == null || current.generation != generation) {
             return false;
         }
@@ -1530,11 +1527,10 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         destroyed = true;
         Binding current;
         synchronized (bindingLock) {
-            current = binding;
-            binding = null;
+            current = bindingSlot.binding();
+            bindingSlot.retire(current);
             queue.unbind();
         }
-        keyboard = null;
         cancelRetry();
         main.removeCallbacks(probeRefresh);
         try {

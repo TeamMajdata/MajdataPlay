@@ -56,16 +56,27 @@ final class RetiringSessions<S> {
      * @return The sessions of that Activity, in the order they were added.
      */
     synchronized List<S> finish(Object owner) {
-        ArrayList<S> finished = new ArrayList<>();
-        for (int i = 0; i < sessions.size(); i++) {
-            if (owners.get(i) == owner) {
-                finished.add(sessions.get(i));
-            }
-        }
+        List<S> finished = of(owner);
         for (S session : finished) {
             remove(session);
         }
         return finished;
+    }
+
+    /**
+     * Returns the waiting sessions of an Activity without removing them.
+     *
+     * @param owner The Activity.
+     * @return A snapshot of those sessions, in the order they were added.
+     */
+    synchronized List<S> of(Object owner) {
+        ArrayList<S> owned = new ArrayList<>();
+        for (int i = 0; i < sessions.size(); i++) {
+            if (owners.get(i) == owner) {
+                owned.add(sessions.get(i));
+            }
+        }
+        return owned;
     }
 
     /**

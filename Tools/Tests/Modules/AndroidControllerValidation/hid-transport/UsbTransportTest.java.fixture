@@ -33,6 +33,7 @@ public final class UsbTransportTest {
         outputOnlyTests();
         describeTests();
         forcedProbeTests();
+        alternateLengthTests();
         System.out.println("PASS: "+checks+" real HID transport checks (API "+api+")");
     }
     /** The plan's exact HID selection: alternate setting, endpoints and report size; nothing reads before start(). */
@@ -257,6 +258,35 @@ public final class UsbTransportTest {
         check(!UsbIo.describe(new UsbManager(null),capturedDevice(),required,lines::add).complete&&lines.isEmpty(),
                 "a device that cannot be opened is probed again later");
         check(UsbIo.ReportProbe.hex(new byte[]{0,(byte)0xAB,0x7F}).equals("00 AB 7F"),"descriptor bytes are logged as hex");
+    }
+
+    /** IF0 with alternate setting 0 advertising 63 report bytes, then alternate setting 1 advertising 20. */
+    private static final int[] ALTERNATE_RAW={
+        0x12,0x01,0x10,0x01,0x00,0x00,0x00,0x08,0x8F,0x0E,0x24,0x12,0x00,0x01,0x01,0x02,0x00,0x01,
+        0x09,0x02,0x3B,0x00,0x01,0x01,0x00,0x80,0xFA,
+        0x09,0x04,0x00,0x00,0x02,0x03,0x00,0x00,0x00,0x09,0x21,0x01,0x01,0x00,0x01,0x22,0x3F,0x00,
+        0x07,0x05,0x84,0x03,0x40,0x00,0x01,0x07,0x05,0x03,0x03,0x40,0x00,0x01,
+        0x09,0x04,0x00,0x01,0x01,0x03,0x00,0x00,0x00,0x09,0x21,0x01,0x01,0x00,0x01,0x22,0x14,0x00,
+        0x07,0x05,0x87,0x03,0x40,0x00,0x01};
+    /**
+     * Codex final audit case N2: the HID report descriptor length belongs to its alternate setting, so alternate 1's
+     * 20 bytes never shorten the read of alternate 0's 63-byte layout, in the forced probe or the plain read.
+     */
+    private static void alternateLengthTests(){
+        byte[] raw=new byte[ALTERNATE_RAW.length];for(int i=0;i<raw.length;i++)raw[i]=(byte)ALTERNATE_RAW[i];
+        UsbDevice device=new UsbDevice(new UsbInterface(0,0,3,new UsbEndpoint(128,3,0x84),new UsbEndpoint(0,3,0x03)),
+            new UsbInterface(0,1,3,new UsbEndpoint(128,3,0x87)));
+        UsbDeviceConnection forced=kernelBound();forced.raw=raw;List<String> lines=new ArrayList<>();
+        UsbDeviceDescriptor probed=UsbIo.describe(new UsbManager(forced),device,Collections.singleton(0),lines::add);
+        check(lines.size()==1&&lines.get(0).contains("IF0/alt0 advertised=63")&&lines.get(0).contains("claimedRead=63 result=parsed"),
+                "the forced probe reads alternate 0's own 63 bytes: "+lines);
+        check(probed.complete&&probed.interfaces.get(0).hidReports!=null&&probed.interfaces.get(0).hidReports.inputSizes.get(1)==7
+                &&forced.claims.equals(Arrays.asList(0))&&forced.releases.equals(Arrays.asList(0)),
+                "alternate 0's layout is parsed with one claim and one release of IF0");
+        UsbDeviceConnection plain=new UsbDeviceConnection();plain.raw=raw;plain.reportDescriptors.put(0,synthetic63());
+        UsbDeviceDescriptor read=UsbIo.describe(new UsbManager(plain),device);
+        check(read.complete&&read.interfaces.get(0).hidReports!=null&&read.interfaces.get(0).hidReports.inputSizes.get(1)==7
+                &&read.interfaces.get(1).hidReports==null,"the plain read also uses alternate 0's length");
     }
 
     /** Returns whether received bytes start with the delivered report, as each API path reports them. */

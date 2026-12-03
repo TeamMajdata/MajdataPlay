@@ -166,6 +166,7 @@ public final class UsbOutputWorkerTest {
         resumeKeepsGameDarkRefreshed();
         terminalDuringRearmDropsLitWrite();
         darkRefreshEndsAtExpiry();
+        darkRefreshRetryEndsAtExpiry();
         acknowledged();
         staleGameplayAck();
         strayByteNeverFences();
@@ -1194,5 +1195,41 @@ public final class UsbOutputWorkerTest {
         await(() -> device.writes.size() > expired, "the renewed dark frame is refreshed again");
         check(Arrays.equals(device.last(), frame(0)) && lastWrite(device, frame(90)) == 0, "only dark is refreshed");
         worker.stop();
+    }
+
+    private static void darkRefreshRetryEndsAtExpiry() throws Exception {
+        // Codex final audit case N1: a 600 ms lifetime, a 150 ms refresh and a 900 ms retry delay. After the game's
+        // dark frame was written, its next refresh fails; the retry is due after the dark frame's lifetime ended
+        // without renewal, so it is dropped unwritten instead of writing dark 900 ms later.
+        Device device = new Device();
+        Results results = new Results();
+        UsbOutputWorker worker = new UsbOutputWorker("dao", UsbOutputWorker.LATEST_FRAME, device, results, null, 900,
+                4000, blackout(), blackout(), 600, 150);
+        check(worker.submit(1, frame(90)), "a lit frame is accepted");
+        await(() -> device.writes.size() == 1, "the lit frame is written");
+        long submitted = System.nanoTime();
+        check(worker.submit(2, frame(0)), "the game's dark frame is accepted");
+        await(() -> device.writes.size() == 2, "the game's dark frame is written");
+        device.failNext = 1;
+        await(() -> device.attempts == 3, "the next dark refresh is attempted");
+        check(device.writes.size() == 2 && results.has(0, UsbBatch.STATUS_FAILED), "the dark refresh failed");
+        sleepUntil(submitted, 1500);
+        check(device.attempts == 3 && device.writes.size() == 2,
+                "no dark write follows the lifetime's end, also not the failed refresh's retry: " + device.attempts);
+        check(results.has(0, UsbBatch.STATUS_SUPERSEDED) && !worker.lit(), "the expired retry is dropped; lamps stay dark");
+        worker.stop();
+
+        // A blackout that darkens a lit frame whose lifetime ended is mandatory: its failed write is still retried.
+        Device lit = new Device();
+        UsbOutputWorker darkening = new UsbOutputWorker("dao", UsbOutputWorker.LATEST_FRAME, lit, new Results(), null,
+                900, 4000, blackout(), blackout(), 600, 0);
+        check(darkening.submit(1, frame(91)), "a lit frame is accepted");
+        await(() -> lit.writes.size() == 1, "the lit frame is written");
+        lit.failNext = 1;
+        await(() -> lit.attempts == 2, "the expiry blackout is attempted and fails");
+        check(darkening.lit(), "the lamps may still be lit");
+        await(() -> lit.writes.size() == 2, "the blackout is retried after the lifetime ended");
+        check(Arrays.equals(lit.last(), frame(0)) && !darkening.lit(), "the retried blackout darkens the lamps");
+        darkening.stop();
     }
 }

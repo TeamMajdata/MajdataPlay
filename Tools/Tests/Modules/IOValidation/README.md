@@ -101,7 +101,8 @@ the new device without a driver, the first onii-mai binding awaiting neutral thr
 `RESET` while Dao keeps its behavior, a held touch that only expired never arming input
 before it reports neutral, lost records seeding the held state without a click (also across
 an empty batch), the authoritative key state after a key overflow, including the golden
-88-byte batch Java writes for 129 key events, seeding a key held without a click in the
+96-byte batch Java writes for 129 key events (the 60-byte batch header, a 32-byte record
+header and a 4-byte key mask), seeding a key held without a click in the
 recovery batch itself, a failed first open of the LED port retried on its backoff with
 `IsLedConnected` false while only the ceiling HID is open, also for a controller without
 the LED CDC interfaces, ring and ceiling lighting expiring by the game's renewal time, a red

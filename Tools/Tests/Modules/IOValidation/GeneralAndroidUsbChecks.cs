@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using MajdataPlay.IO;
 using MajdataPlay.IO.AndroidController;
 using MajdataPlay.Settings;
@@ -48,6 +49,7 @@ internal static partial class Program
         Live_ChoiceChangedBeforeBinding();
         GeneralSettingTextsAreComplete();
         GeneralSettingTextsAreBrandFree();
+        GeneralSettingDescriptionsAreGeneric();
     }
 
     /// <summary>The managed slot of the Test switch.</summary>
@@ -1037,6 +1039,44 @@ internal static partial class Program
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// No Android USB or external display setting description names a controller profile or brand: only the option
+    /// labels name the profiles, so a description stays correct when profiles are added or renamed.
+    /// </summary>
+    static void GeneralSettingDescriptionsAreGeneric()
+    {
+        var profiles = new[] { "general", "dao" };
+        var brands = new[] { "oniimai", "maimoller", "maipico" };
+        var descriptions = 0;
+        foreach (var code in new[] { "en-US", "ja-JP", "zh-CN", "zh-TW" })
+        {
+            foreach (var pair in Translations(code))
+            {
+                var key = pair.Key;
+                if (!key.EndsWith("_DESC", StringComparison.Ordinal)
+                    || (!key.StartsWith("MAJSETTING_PROPERTY_AndroidUsb", StringComparison.Ordinal)
+                        && !key.StartsWith("MAJSETTING_PROPERTY_ExternalDisplay", StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+                descriptions++;
+                var text = pair.Value.ToLowerInvariant();
+                foreach (var profile in profiles)
+                {
+                    // A profile name only counts as a whole word, so ordinary words that contain it stay allowed.
+                    Check(!Regex.IsMatch(text, $"(?<![a-z]){profile}(?![a-z])"), $"{code} {key} names no controller profile ({profile})");
+                }
+                // Separators are dropped so "mai_pico" or "Oni-imai" still match.
+                var compact = Regex.Replace(text, "[-_ ]", string.Empty);
+                foreach (var brand in brands)
+                {
+                    Check(!compact.Contains(brand, StringComparison.Ordinal), $"{code} {key} names no controller brand ({brand})");
+                }
+            }
+        }
+        Check(descriptions == 4 * 5, $"every locale describes the five Android setting descriptions ({descriptions})");
     }
 
     /// <summary>Reads the translations of a bundled language.</summary>

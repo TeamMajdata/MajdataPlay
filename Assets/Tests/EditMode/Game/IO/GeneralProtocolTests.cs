@@ -1127,6 +1127,12 @@ namespace MajdataPlay.Tests.Game.IO
             Check(hid.RefreshIntervalMs == 400 && AndroidUsbJson.Int32(json, "refreshIntervalMs") == 400,
                 "the lit LED frame is refreshed every 400 ms, also in the plan JSON");
             Check(new AndroidUsbChannelPlan(0, AndroidUsbTransferKind.Hid, 0).RefreshIntervalMs == 0, "channels refresh nothing by default");
+            Check(hid.HidInputReportId == 1 && hid.HidInputMinPayload == DaoAndroidUsbProfile.MinInputPayload
+                && AndroidUsbJson.Int32(json, "hidInputId") == 1
+                && AndroidUsbJson.Int32(json, "hidInputMinPayload") == DaoAndroidUsbProfile.MinInputPayload,
+                "the plan names gameplay input report 1 and its minimum payload, also in the plan JSON");
+            Check(new AndroidUsbChannelPlan(0, AndroidUsbTransferKind.Hid, 0).HidInputReportId == -1,
+                "channels require no input report ID by default");
             var noInterruptOut = UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(true), UsbFixtures.In(3));
             var plain = AndroidUsbProfileRegistry.Shared.Match(UsbFixtures.Maimoller("/dev/m", true, 4, noInterruptOut)).Binding!.CreateOpenPlan();
             Check(plain.Channels[0].HidNumbered && plain.Channels[0].HidOutputReportId == 1 && plain.Channels[0].OutEndpoint == -1,
