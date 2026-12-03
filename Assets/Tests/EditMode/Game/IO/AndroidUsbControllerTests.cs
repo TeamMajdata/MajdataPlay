@@ -687,6 +687,41 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
+        /// Checks Codex's sign-off v2 scenario of a controller that is bound, reports a gap and then A1 held, and is
+        /// unbound again before Unity polls, while the fallback ring stays selected: the report after the gap only
+        /// restores the held state, so the controller accepts no click. A fallback A1 press in the same poll keeps its
+        /// one click, and without it the final report adds none.
+        /// </summary>
+        /// <param name="fallbackPressed">Whether the fallback ring presses A1 in the poll of the final batch.</param>
+        /// <param name="expectedClicks">The expected gameplay clicks of A1 in that frame.</param>
+        [TestCase(true, 1)]
+        [TestCase(false, 0)]
+        public void Facade_FinalUsbGapRecoveryReportKeepsOnlyTheFallbackClick(bool fallbackPressed, int expectedClicks)
+        {
+            using var scope = new InputManagerScope();
+            _facades.BindButtonRing(scope.Device);
+            var java = new FakeJavaUsbTransport();
+            var device = GameDeviceManager.SetAndroidUsbController(java)!;
+            var attachment = java.Attach(MaimollerDevice());
+            InputManager.OnPreUpdate();
+            InputManager.OnPreUpdate();
+            Assert.That(device.IsButtonConnected, Is.False, "the fallback is the source");
+
+            var handle = java.Bind(attachment, DaoAndroidUsbBinding.HidSlot);
+            java.Gap(0, handle, 600);
+            java.Hid(0, handle, DaoReport(0, 0x01));
+            java.Unbind();
+            scope.Device.Buttons[0] = fallbackPressed;
+            InputManager.OnPreUpdate();
+            Assert.That(device.ButtonRing.HoldsFinalPresses, Is.True);
+            Assert.That(device.ButtonRing.ButtonClicks[0], Is.Zero, "the report after the gap is no click");
+            Assert.That(MergedEdgeClicks(0), Is.EqualTo(expectedClicks));
+#if UNITY_ANDROID
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(0).Count, Is.EqualTo(expectedClicks));
+#endif
+        }
+
+        /// <summary>
         /// Checks Codex's sign-off scenario of a switch to the controller ring whose first A1 report is already held,
         /// after which A1 is released and tapped once in the same batch: the press held before the release continued
         /// one held across the handover, so only the fresh tap counts, with one click although the controller counted two.

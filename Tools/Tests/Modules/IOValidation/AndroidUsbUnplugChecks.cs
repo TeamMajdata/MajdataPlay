@@ -215,6 +215,23 @@ internal static partial class Program
         replanned.OnPreUpdate();
         Check(replanned.Driver is not null && replanned.BindingGeneration == java.Binding
             && !replanned.HoldsFinalPresses, "bind-unbind: the replacement binding's frame holds no final presses");
+
+        // Codex's sign-off v2 check: the final batch reports a gap and then A1 held. The report after the gap only
+        // restores the held state, so the final frame has A1 on without an accepted click, which the facade must not
+        // turn into a click nor use to remove a click of the fallback ring.
+        java = new FakeJavaUsb();
+        using var recovered = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+        var recoveredAttachment = java.Attach(UsbFixtures.Maimoller("/dev/m", true, 0,
+            UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(true), UsbFixtures.In(3), UsbFixtures.Out(3))));
+        recovered.OnPreUpdate();
+        var recoveredHandle = java.Bind(recoveredAttachment, 0);
+        java.Gap(0, recoveredHandle, 600);
+        java.Hid(0, recoveredHandle, UsbFixtures.DaoReport(1, 0, 0x01));
+        java.Unbind();
+        recovered.OnPreUpdate();
+        Check(!recovered.IsButtonConnected && recovered.ButtonRing.HoldsFinalPresses && recovered.Input.ButtonHadOn[0]
+            && recovered.ButtonRing.ButtonClicks[0] == 0,
+            "bind-unbind: a final report after a gap holds A1 on without an accepted click");
     }
 
     /// <summary>

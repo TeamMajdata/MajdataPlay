@@ -58,6 +58,11 @@ namespace MajdataPlay.IO
             static readonly bool[] _handedOverButtons = new bool[12];
             /// <summary>The buttons whose press in this frame <see cref="_replacedController"/> published.</summary>
             static readonly bool[] _controllerHandedOverButtons = new bool[12];
+            /// <summary>
+            /// The buttons of <see cref="_controllerHandedOverButtons"/> that another ring also pressed in this frame, such
+            /// as the selected fallback ring, whose edge click stays because it is not the controller's own.
+            /// </summary>
+            static readonly bool[] _sharedEdgeButtons = new bool[12];
             /// <summary>The held states read from the replaced ring.</summary>
             static readonly bool[] _replacedStates = new bool[12];
             /// <summary>Whether each button of the replaced ring was on during its final frame.</summary>
@@ -113,7 +118,8 @@ namespace MajdataPlay.IO
             /// which hold the pointer clicks, by count: the larger count wins and the controller's clicks are undated.
             /// The controller is the source, whose presses the handover gate removed are skipped and of whose buttons the
             /// gate opened in this frame only the presses after a release count, or a ring whose final presses this frame
-            /// publishes, which still count by its own count. Does nothing otherwise.
+            /// publishes, which still count by its own count but keep the edge click of a press another ring also had,
+            /// such as the selected fallback ring. Does nothing otherwise.
             /// </summary>
             /// <param name="index">The button index, 0 to 7.</param>
             /// <param name="hasEdgeClick">
@@ -135,7 +141,8 @@ namespace MajdataPlay.IO
                 }
                 else if (_replacedController is not null && _controllerHandedOverButtons[index])
                 {
-                    _replacedController.MergeClicks(index, hasEdgeClick, false, clicks);
+                    // A press another ring also had keeps its edge click; the controller only pads the count.
+                    _replacedController.MergeClicks(index, hasEdgeClick && !_sharedEdgeButtons[index], false, clicks);
                 }
             }
 
@@ -267,6 +274,7 @@ namespace MajdataPlay.IO
             {
                 Array.Clear(_handedOverButtons, 0, _handedOverButtons.Length);
                 Array.Clear(_controllerHandedOverButtons, 0, _controllerHandedOverButtons.Length);
+                Array.Clear(_sharedEdgeButtons, 0, _sharedEdgeButtons.Length);
                 var replaced = _replaced;
                 _replaced = null;
                 _replacedController = null;
@@ -300,8 +308,13 @@ namespace MajdataPlay.IO
                     {
                         continue;
                     }
+                    if (controller is not null)
+                    {
+                        _controllerHandedOverButtons[i] = true;
+                        // The selected ring or a ring published before this one pressed the button too.
+                        _sharedEdgeButtons[i] |= _buttonStates[i] || _isBtnHadOn[i];
+                    }
                     _handedOverButtons[i] = true;
-                    _controllerHandedOverButtons[i] |= controller is not null;
                     _isBtnHadOn[i] = true;
                     _isBtnHadOff[i] = true;
                     _firstOnTicks[i] = Earliest(_firstOnTicks[i], _replacedOnTicks[i]);
