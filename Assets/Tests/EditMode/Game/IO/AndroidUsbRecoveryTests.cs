@@ -151,7 +151,7 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
-        /// Codex case: the 88-byte batch Java writes for a 129-event key overflow, the cross-language golden vector,
+        /// Codex case: the 96-byte batch Java writes for a 129-event key overflow, the cross-language golden vector,
         /// decodes to one key state record that seeds slot 5 held without a click in that batch.
         /// </summary>
         [Test]
@@ -163,7 +163,7 @@ namespace MajdataPlay.Tests.Game.IO
             var flags = AndroidUsbBatchFlags.Reset | AndroidUsbBatchFlags.InputOpen | AndroidUsbBatchFlags.RecordsDropped;
             var written = new AndroidUsbBatchWriter().Add(AndroidUsbRecordKind.KeyState, 255, 0, 129, 228, mask)
                 .ToArray(flags, 0, 7, 3, 9, 6, 1000);
-            Assert.That(golden, Has.Length.EqualTo(88));
+            Assert.That(golden, Has.Length.EqualTo(96));
             Assert.That(OniimaiFixtures.Same(written, golden), Is.True, "the C# writer produces the golden bytes");
             Assert.That(AndroidUsbBatchCodec.TryReadHeader(golden, out var header), Is.True);
             Assert.That(header.Flags == flags && header.Attachment == 7 && header.BindingGeneration == 3

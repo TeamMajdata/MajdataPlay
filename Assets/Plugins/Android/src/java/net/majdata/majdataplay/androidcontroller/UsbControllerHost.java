@@ -1022,7 +1022,8 @@ final class UsbControllerHost implements InputManager.InputDeviceListener {
         Binding next = new Binding(NEXT_BINDING.incrementAndGet(), plan, path, device);
         synchronized (bindingLock) {
             binding = next;
-            queue.bind(next.generation, plan.attachment);
+            // Every batch of the generation names the plan that created it, also across a transient unbind.
+            queue.bind(next.generation, plan.attachment, plan.planId);
             queue.status(ControllerStatus.CONNECTING);
         }
         clearKeys();

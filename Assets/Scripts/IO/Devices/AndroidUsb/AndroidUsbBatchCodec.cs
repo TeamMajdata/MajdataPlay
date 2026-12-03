@@ -59,9 +59,12 @@ namespace MajdataPlay.IO
         /// <param name="transportStatus">The Java transport status code.</param>
         /// <param name="cutoffMs">The monotonic time up to which the records were captured.</param>
         /// <param name="recordCount">The number of records that follow.</param>
+        /// <param name="bindingPlanId">
+        /// The plan ID of the open plan that created <paramref name="bindingGeneration"/>, or zero.
+        /// </param>
         internal AndroidUsbBatchHeader(AndroidUsbBatchFlags flags, long catalogueRevision, long attachment,
                                        long bindingGeneration, long dashboardToken, int transportStatus, long cutoffMs,
-                                       int recordCount)
+                                       int recordCount, long bindingPlanId)
         {
             Flags = flags;
             CatalogueRevision = catalogueRevision;
@@ -71,6 +74,7 @@ namespace MajdataPlay.IO
             TransportStatus = transportStatus;
             CutoffMs = cutoffMs;
             RecordCount = recordCount;
+            BindingPlanId = bindingPlanId;
         }
 
         /// <summary>Gets the batch flags.</summary>
@@ -89,6 +93,11 @@ namespace MajdataPlay.IO
         internal long CutoffMs { get; }
         /// <summary>Gets the number of records that follow.</summary>
         internal int RecordCount { get; }
+        /// <summary>
+        /// Gets the plan ID of the open plan that created <see cref="BindingGeneration"/>, or zero for no binding or
+        /// one without a plan ID: the selection attributes every generation to the exact plan Java opened.
+        /// </summary>
+        internal long BindingPlanId { get; }
     }
 
     /// <summary>One batch record; its payload refers to the batch buffer.</summary>
@@ -133,7 +142,7 @@ namespace MajdataPlay.IO
     /// <item><term>Header, <see cref="HeaderLength"/> bytes</term><description>
     /// 0 version (u8), 1 flags (u8), 2 header length (u16), 4 catalogue revision (i64), 12 attachment (i64),
     /// 20 binding generation (i64), 28 dashboard token (i64), 36 transport status (i32), 40 cutoff ms (i64),
-    /// 48 record count (u32).</description></item>
+    /// 48 record count (u32), 52 binding plan ID (i64).</description></item>
     /// <item><term>Record, <see cref="RecordHeaderLength"/> bytes then the payload</term><description>
     /// 0 kind (u8), 1 channel slot (u8), 2 reserved zero (u16), 4 handle incarnation (i64), 12 sequence (i64),
     /// 20 capture ms (i64), 28 payload length (u32), 32 payload.</description></item>
@@ -144,7 +153,7 @@ namespace MajdataPlay.IO
         /// <summary>The batch format version.</summary>
         internal const byte Version = 1;
         /// <summary>The length of the batch header.</summary>
-        internal const int HeaderLength = 52;
+        internal const int HeaderLength = 60;
         /// <summary>The length of a record header.</summary>
         internal const int RecordHeaderLength = 32;
 
@@ -176,7 +185,8 @@ namespace MajdataPlay.IO
                 BinaryPrimitives.ReadInt64LittleEndian(batch.Slice(28)),
                 BinaryPrimitives.ReadInt32LittleEndian(batch.Slice(36)),
                 BinaryPrimitives.ReadInt64LittleEndian(batch.Slice(40)),
-                (int)count);
+                (int)count,
+                BinaryPrimitives.ReadInt64LittleEndian(batch.Slice(52)));
             return true;
         }
 
@@ -223,7 +233,7 @@ namespace MajdataPlay.IO
         {
             if (destination.Length < HeaderLength)
             {
-                throw new ArgumentException("The batch header needs 52 bytes.", nameof(destination));
+                throw new ArgumentException($"The batch header needs {HeaderLength} bytes.", nameof(destination));
             }
             destination.Slice(0, HeaderLength).Clear();
             destination[0] = Version;
@@ -236,6 +246,7 @@ namespace MajdataPlay.IO
             BinaryPrimitives.WriteInt32LittleEndian(destination.Slice(36), header.TransportStatus);
             BinaryPrimitives.WriteInt64LittleEndian(destination.Slice(40), header.CutoffMs);
             BinaryPrimitives.WriteUInt32LittleEndian(destination.Slice(48), (uint)header.RecordCount);
+            BinaryPrimitives.WriteInt64LittleEndian(destination.Slice(52), header.BindingPlanId);
         }
 
         /// <summary>Writes one record.</summary>
@@ -313,13 +324,14 @@ namespace MajdataPlay.IO
         /// <param name="dashboardToken">The dashboard token.</param>
         /// <param name="transportStatus">The transport status code.</param>
         /// <param name="cutoffMs">The cutoff time in milliseconds.</param>
+        /// <param name="bindingPlanId">The plan ID of the plan that created the binding generation, or zero.</param>
         /// <returns>The encoded batch.</returns>
         internal byte[] ToArray(AndroidUsbBatchFlags flags, long catalogueRevision, long attachment, long bindingGeneration,
-                                long dashboardToken, int transportStatus, long cutoffMs)
+                                long dashboardToken, int transportStatus, long cutoffMs, long bindingPlanId = 0)
         {
             var batch = new byte[AndroidUsbBatchCodec.HeaderLength + _length];
             var header = new AndroidUsbBatchHeader(flags, catalogueRevision, attachment, bindingGeneration, dashboardToken,
-                transportStatus, cutoffMs, _count);
+                transportStatus, cutoffMs, _count, bindingPlanId);
             AndroidUsbBatchCodec.WriteHeader(batch, header);
             _records.AsSpan(0, _length).CopyTo(batch.AsSpan(AndroidUsbBatchCodec.HeaderLength));
             return batch;

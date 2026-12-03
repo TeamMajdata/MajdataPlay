@@ -42,6 +42,8 @@ internal static partial class Program
         Live_ChoiceChangedWhileOpening();
         Live_DroppedInputModeChangeIsRetried();
         Live_RapidInputModeChangesFollowTheirBindings();
+        Live_TransientUnbindKeepsTheKey1Binding();
+        Live_LateBindingKeepsItsOwnPlan();
         Live_InheritedExcludedBindingIsReleased();
         Live_ChoiceChangedBeforeBinding();
         GeneralSettingTextsAreComplete();
@@ -723,6 +725,103 @@ internal static partial class Program
         device.OnPreUpdate();
         Check(java.Selections.Count == selections + 1 && device.BindingGeneration == java.Binding,
             "the Key2 binding settles the choices");
+    }
+
+    /// <summary>
+    /// Codex round 12 case: Java unbinds IO4 and reports generation zero before it publishes the Key1 binding. Key2
+    /// chosen in that window waits for the Key1 plan in flight; the Key1 binding gets the Key1 driver under its own
+    /// plan ID, never Key2's, and Key2 then reopens it and, after Java dropped Key2, is sent again with every fresh
+    /// catalogue revision.
+    /// </summary>
+    static void Live_TransientUnbindKeepsTheKey1Binding()
+    {
+        var java = new FakeJavaUsb();
+        using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+        var descriptor = MaiPicoFixtures.Device("/dev/mp", true, true);
+        var (attachment, _, _) = BindGeneral(java, device, descriptor);
+        device.Configure(null, AndroidUsbInputMode.Key1);
+        device.OnPreUpdate();
+        var key1Plan = FakeJavaUsb.PlanIdOf(Last(java).Json);
+        Check(Keys(Last(java).Json) == 12 && key1Plan > 0, "Key1 reopens the bound attachment under its plan ID");
+        var selections = java.Selections.Count;
+
+        // Java released IO4 and reports no binding until it publishes the Key1 generation.
+        java.Unbind();
+        device.Configure(null, AndroidUsbInputMode.Key2);
+        device.OnPreUpdate();
+        device.OnPreUpdate();
+        Check(java.Selections.Count == selections && device.Driver is null,
+            "Key2 waits for the Key1 plan in flight across the transient generation zero");
+
+        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot, false, key1Plan);
+        device.OnPreUpdate();
+        var key1Binding = java.Binding;
+        Check(device.Driver is not null && device.BindingGeneration == key1Binding
+            && device.BoundPlanId == key1Plan, "the native Key1 binding gets the Key1 plan's driver, not Key2's");
+        device.OnPreUpdate();
+        var key2 = Last(java);
+        Check(java.Selections.Count == selections + 1 && key2.Action == (int)AndroidUsbSelectionAction.Open
+            && key2.Attachment == attachment && Keys(key2.Json) == 11 && key2.Json.Contains("\"keyCode\":152")
+            && FakeJavaUsb.PlanIdOf(key2.Json) > key1Plan, "Key2 then reopens the Key1 binding");
+
+        for (var i = 1; i <= 3; i++)
+        {
+            // Java dropped the Key2 request and enumerated again: Key1 stays bound.
+            java.Publish(FakeJavaUsb.WithAttachment(descriptor, attachment));
+            device.OnPreUpdate();
+            Check(java.Selections.Count == selections + 1 + i && Last(java).Revision == java.Revision
+                && Keys(Last(java).Json) == 11, $"fresh revision {i} sends the dropped Key2 plan again");
+            Check(device.BindingGeneration == key1Binding && device.BoundPlanId == key1Plan,
+                $"revision {i} keeps the Key1 driver of the Key1 binding");
+        }
+
+        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        device.OnPreUpdate();
+        device.OnPreUpdate();
+        var key2Plan = FakeJavaUsb.PlanIdOf(Last(java).Json);
+        Check(device.BindingGeneration == java.Binding && device.BoundPlanId == key2Plan
+            && java.Selections.Count == selections + 4, "the Key2 binding settles the choices");
+    }
+
+    /// <summary>
+    /// Codex round 12 case: a fresh catalogue revision during the transient unbind gives up the Key1 plan and sends
+    /// Key2, but Java applied Key1 after all and dropped Key2. The late Key1 binding gets the Key1 driver under its
+    /// plan ID, never Key2's; Key2 waits while its revision is the latest and is sent again with the next one.
+    /// </summary>
+    static void Live_LateBindingKeepsItsOwnPlan()
+    {
+        var java = new FakeJavaUsb();
+        using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+        var descriptor = MaiPicoFixtures.Device("/dev/mp", true, true);
+        var (attachment, _, _) = BindGeneral(java, device, descriptor);
+        device.Configure(null, AndroidUsbInputMode.Key1);
+        device.OnPreUpdate();
+        var key1Plan = FakeJavaUsb.PlanIdOf(Last(java).Json);
+        var selections = java.Selections.Count;
+
+        java.Unbind();
+        device.Configure(null, AndroidUsbInputMode.Key2);
+        java.Publish(FakeJavaUsb.WithAttachment(descriptor, attachment));
+        device.OnPreUpdate();
+        var key2Plan = FakeJavaUsb.PlanIdOf(Last(java).Json);
+        Check(java.Selections.Count == selections + 1 && Keys(Last(java).Json) == 11 && key2Plan > key1Plan,
+            "the fresh revision gives the Key1 plan up and sends Key2");
+
+        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot, false, key1Plan);
+        device.OnPreUpdate();
+        Check(device.Driver is not null && device.BindingGeneration == java.Binding
+            && device.BoundPlanId == key1Plan, "the late Key1 binding gets the Key1 driver, not Key2's");
+        device.OnPreUpdate();
+        Check(java.Selections.Count == selections + 1, "Key2 waits while its revision is the latest");
+
+        java.Publish(FakeJavaUsb.WithAttachment(descriptor, attachment));
+        device.OnPreUpdate();
+        Check(java.Selections.Count == selections + 2 && Keys(Last(java).Json) == 11
+            && FakeJavaUsb.PlanIdOf(Last(java).Json) > key2Plan, "Java dropped Key2: it is sent again");
+        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        device.OnPreUpdate();
+        var resent = FakeJavaUsb.PlanIdOf(Last(java).Json);
+        Check(device.BoundPlanId == resent, "the Key2 binding gets the Key2 driver");
     }
 
     /// <summary>

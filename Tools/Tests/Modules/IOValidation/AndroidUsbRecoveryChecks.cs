@@ -123,8 +123,8 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// Codex case: the 88-byte batch Java writes for a 129-event key overflow, the cross-language golden vector, decodes
-    /// to one key state record that seeds slot 5 held without a click in that batch.
+    /// Codex case: the 96-byte batch Java writes for a 129-event key overflow, the cross-language golden vector,
+    /// decodes to one key state record that seeds slot 5 held without a click in that batch.
     /// </summary>
     static void AndroidUsbKeyOverflowGoldenBatch()
     {
@@ -134,9 +134,10 @@ internal static partial class Program
         var flags = AndroidUsbBatchFlags.Reset | AndroidUsbBatchFlags.InputOpen | AndroidUsbBatchFlags.RecordsDropped;
         var written = new AndroidUsbBatchWriter().Add(AndroidUsbRecordKind.KeyState, 255, 0, 129, 228, mask)
             .ToArray(flags, 0, 7, 3, 9, 6, 1000);
-        Check(golden.Length == 88 && OniimaiFixtures.Same(written, golden), "the C# writer produces the golden key state batch");
+        Check(golden.Length == 96 && OniimaiFixtures.Same(written, golden), "the C# writer produces the golden key state batch");
         Check(AndroidUsbBatchCodec.TryReadHeader(golden, out var header) && header.Flags == flags && header.Attachment == 7
-            && header.BindingGeneration == 3 && header.CutoffMs == 1000 && header.RecordCount == 1, "golden key state header");
+            && header.BindingGeneration == 3 && header.CutoffMs == 1000 && header.RecordCount == 1
+            && header.BindingPlanId == 0, "golden key state header");
         var offset = AndroidUsbBatchCodec.FirstRecordOffset(golden);
         Check(AndroidUsbBatchCodec.TryReadRecord(golden, ref offset, out var record) && record.Kind == AndroidUsbRecordKind.KeyState
             && record.Slot == 255 && record.Sequence == 129 && record.CaptureMs == 228 && record.Payload.Length == 4

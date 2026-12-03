@@ -7,7 +7,8 @@ package net.majdata.majdataplay.androidcontroller;
  *
  * <p>Header, {@link #HEADER_LENGTH} bytes: 0 version (u8), 1 flags (u8), 2 header length (u16), 4 catalogue revision
  * (i64), 12 attachment (i64), 20 binding generation (i64), 28 dashboard token (i64), 36 transport status (i32), 40
- * cutoff ms (i64), 48 record count (u32). Record, {@link #RECORD_HEADER_LENGTH} bytes then the payload: 0 kind (u8),
+ * cutoff ms (i64), 48 record count (u32), 52 binding plan ID (i64): the plan ID Unity gave the open plan that created
+ * the binding generation, or zero, so Unity attributes every generation to the exact plan Java opened. Record, {@link #RECORD_HEADER_LENGTH} bytes then the payload: 0 kind (u8),
  * 1 channel slot (u8), 2 reserved zero (u16), 4 handle incarnation (i64), 12 sequence (i64), 20 capture ms (i64), 28
  * payload length (u32), 32 payload.
  */
@@ -15,7 +16,7 @@ final class UsbBatch {
     /** The batch format version. */
     static final int VERSION = 1;
     /** The length of the batch header. */
-    static final int HEADER_LENGTH = 52;
+    static final int HEADER_LENGTH = 60;
     /** The length of a record header. */
     static final int RECORD_HEADER_LENGTH = 32;
 
@@ -72,9 +73,10 @@ final class UsbBatch {
      * @param status The transport status code.
      * @param cutoffMs The monotonic capture cutoff.
      * @param count The number of records that follow.
+     * @param plan The plan ID of the open plan that created the binding generation, or zero.
      */
     static void writeHeader(byte[] batch, int flags, long revision, long attachment, long binding, long dashboard,
-                            int status, long cutoffMs, int count) {
+                            int status, long cutoffMs, int count, long plan) {
         batch[0] = (byte) VERSION;
         batch[1] = (byte) flags;
         putShort(batch, 2, HEADER_LENGTH);
@@ -85,6 +87,7 @@ final class UsbBatch {
         putInt(batch, 36, status);
         putLong(batch, 40, cutoffMs);
         putInt(batch, 48, count);
+        putLong(batch, 52, plan);
     }
 
     /**

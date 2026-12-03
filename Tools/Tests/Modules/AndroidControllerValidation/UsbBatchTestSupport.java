@@ -14,6 +14,7 @@ final class UsbBatchTestSupport {
         long revision;
         long attachment;
         long binding;
+        long plan;
         long dashboard;
         int status;
         long cutoff;
@@ -49,6 +50,7 @@ final class UsbBatchTestSupport {
         result.dashboard = UsbBatch.getLong(batch, 28);
         result.status = UsbBatch.getInt(batch, 36);
         result.cutoff = UsbBatch.getLong(batch, 40);
+        result.plan = headerLength >= 60 ? UsbBatch.getLong(batch, 52) : 0;
         int count = UsbBatch.getInt(batch, 48);
         int offset = headerLength;
         for (int i = 0; i < count; i++) {

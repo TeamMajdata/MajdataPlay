@@ -129,6 +129,8 @@ namespace MajdataPlay.Tests.Game.IO
         private long _ledNewest;
         /// <summary>The LED incarnation before <see cref="_ledNewest"/>.</summary>
         private long _ledPrevious;
+        /// <summary>The plan ID of the newest open plan Java accepted, by attachment.</summary>
+        private readonly Dictionary<long, long> _acceptedPlans = new();
 
         /// <summary>Gets the session switch calls.</summary>
         internal List<(bool Enabled, string? Rules)> EnableCalls { get; } = new();
@@ -150,6 +152,8 @@ namespace MajdataPlay.Tests.Game.IO
         internal long Attachment { get; private set; }
         /// <summary>Gets the binding generation.</summary>
         internal long Binding { get; private set; }
+        /// <summary>Gets the plan ID Java reports for the binding generation, or zero.</summary>
+        internal long BindingPlan { get; private set; }
         /// <summary>Gets or sets the dashboard token.</summary>
         internal long Dashboard { get; set; }
         /// <summary>Gets or sets the capture cutoff.</summary>
@@ -213,10 +217,16 @@ namespace MajdataPlay.Tests.Game.IO
         /// <param name="attachment">The attachment.</param>
         /// <param name="slot">The first channel slot.</param>
         /// <param name="reattached">Whether this is a physical reattachment.</param>
+        /// <param name="planId">
+        /// The plan ID of the plan Java binds, or -1 for the newest open plan it accepted for the attachment, zero
+        /// without one.
+        /// </param>
         /// <returns>The handle of the first channel.</returns>
-        internal long Bind(long attachment, int slot, bool reattached = false)
+        internal long Bind(long attachment, int slot, bool reattached = false, long planId = -1)
         {
             Binding = ++_nextBinding + 100;
+            var newest = _acceptedPlans.TryGetValue(attachment, out var accepted) ? accepted : 0;
+            BindingPlan = planId >= 0 ? planId : newest;
             Attachment = attachment;
             _records = new AndroidUsbBatchWriter();
             _flags |= AndroidUsbBatchFlags.Reset | (reattached ? AndroidUsbBatchFlags.AwaitNeutral : 0);
@@ -227,6 +237,7 @@ namespace MajdataPlay.Tests.Game.IO
         internal void Unbind()
         {
             Binding = 0;
+            BindingPlan = 0;
             Attachment = 0;
             LedHandle = 0;
             _records = new AndroidUsbBatchWriter();
@@ -399,7 +410,7 @@ namespace MajdataPlay.Tests.Game.IO
             var flags = _flags | (InputOpen ? AndroidUsbBatchFlags.InputOpen : 0);
             _flags = AndroidUsbBatchFlags.None;
             var batch = _records.ToArray(flags, Revision, Attachment, Binding, Dashboard,
-                Binding == 0 ? 0 : AndroidUsbControllerDevice.StatusConnected, Cutoff);
+                Binding == 0 ? 0 : AndroidUsbControllerDevice.StatusConnected, Cutoff, BindingPlan);
             _records = new AndroidUsbBatchWriter();
             Cutoff += 16;
             return ToSigned(batch);
@@ -415,7 +426,36 @@ namespace MajdataPlay.Tests.Game.IO
         public bool SelectUsb(long revision, long attachment, int action, string planJson)
         {
             Selections.Add(new Selection(revision, attachment, action, planJson));
-            return revision == Revision;
+            if (revision != Revision)
+            {
+                return false;
+            }
+            if (action == (int)AndroidUsbSelectionAction.Open)
+            {
+                _acceptedPlans[attachment] = PlanIdOf(planJson);
+            }
+            return true;
+        }
+
+        /// <summary>Reads the plan ID of a plan JSON as Java parses it.</summary>
+        /// <param name="planJson">The plan JSON.</param>
+        /// <returns>The plan ID, or zero when the plan names none.</returns>
+        internal static long PlanIdOf(string planJson)
+        {
+            const string name = "\"planId\":";
+            var start = planJson.IndexOf(name, StringComparison.Ordinal);
+            if (start < 0)
+            {
+                return 0;
+            }
+            start += name.Length;
+            var end = start;
+            while (end < planJson.Length && char.IsDigit(planJson[end]))
+            {
+                end++;
+            }
+            var digits = planJson.Substring(start, end - start);
+            return long.Parse(digits, System.Globalization.CultureInfo.InvariantCulture);
         }
 
         /// <inheritdoc/>

@@ -39,6 +39,11 @@ final class UsbOpenPlan {
     final String profile;
     /** The attachment token the plan was computed for. */
     final long attachment;
+    /**
+     * The plan ID Unity gave this plan, unique and increasing within the process, or zero; every batch of the binding
+     * generation the plan creates names it, so Unity never attributes a generation to another plan.
+     */
+    final long planId;
     /** The channels in opening order. */
     final List<Channel> channels;
     /** The keyboard interface whose key events are routed, or -1. */
@@ -53,15 +58,17 @@ final class UsbOpenPlan {
      *
      * @param profile The profile identifier.
      * @param attachment The attachment token.
+     * @param planId The plan ID Unity gave the plan, or zero.
      * @param channels The channels.
      * @param keyboardInterface The keyboard interface, or -1.
      * @param keyCodes The routed key codes.
      * @param keySlots The button slot of each key code.
      */
-    private UsbOpenPlan(String profile, long attachment, List<Channel> channels, int keyboardInterface, int[] keyCodes,
-                        int[] keySlots) {
+    private UsbOpenPlan(String profile, long attachment, long planId, List<Channel> channels, int keyboardInterface,
+                        int[] keyCodes, int[] keySlots) {
         this.profile = profile;
         this.attachment = attachment;
+        this.planId = planId;
         this.channels = Collections.unmodifiableList(new ArrayList<>(channels));
         this.keyboardInterface = keyboardInterface;
         this.keyCodes = keyCodes;
@@ -286,8 +293,12 @@ final class UsbOpenPlan {
                 }
             }
         }
-        return new UsbOpenPlan(UsbJson.string(root, "profile"), UsbJson.integer(root, "attachment", 0), channels,
-                keyboardInterface, codes, slotsOfKeys);
+        long planId = UsbJson.integer(root, "planId", 0);
+        if (planId < 0) {
+            throw new IllegalArgumentException("A plan ID cannot be negative");
+        }
+        return new UsbOpenPlan(UsbJson.string(root, "profile"), UsbJson.integer(root, "attachment", 0), planId,
+                channels, keyboardInterface, codes, slotsOfKeys);
     }
 
     /**

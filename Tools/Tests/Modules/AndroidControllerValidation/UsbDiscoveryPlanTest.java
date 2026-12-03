@@ -361,6 +361,17 @@ public final class UsbDiscoveryPlanTest {
     private static void plan() {
         UsbOpenPlan plan = UsbOpenPlan.parse(planJson(0x83, "null"));
         check("general".equals(plan.profile) && plan.attachment == 1 && plan.channels.size() == 2, "the plan parses");
+        // Codex round 12 case: the plan ID Unity gave the plan is kept, so the binding's batches can name it.
+        check(plan.planId == 0 && UsbOpenPlan.parse(planJson(0x83, "null").replace("\"attachment\":1,",
+                "\"attachment\":1,\"planId\":42,")).planId == 42, "the plan ID parses and defaults to none");
+        boolean negativePlan = false;
+        try {
+            UsbOpenPlan.parse(planJson(0x83, "null").replace("\"attachment\":1,", "\"attachment\":1,\"planId\":-3,"));
+        }
+        catch (IllegalArgumentException expected) {
+            negativePlan = true;
+        }
+        check(negativePlan, "a negative plan ID is rejected");
         UsbOpenPlan.Channel touch = plan.channel(0);
         check(touch.kind == UsbOpenPlan.KIND_CDC_ACM && touch.baud == 9600 && touch.dataInterface == 3 && touch.dtr
                 && touch.rts && touch.requiredInput && touch.batchInput(), "the touch CDC channel");

@@ -48,13 +48,13 @@ public final class UsbBatchGoldenTest {
     public static void main(String[] args) throws Exception {
         String project = args.length > 0 ? args[0] : ".";
         byte[] expected = golden(project, "GoldenBatchHex");
-        check(expected.length == 52 + 32 + 9 + 32 + 2, "the golden vector holds a header and two records");
+        check(expected.length == 60 + 32 + 9 + 32 + 2, "the golden vector holds a header and two records");
 
-        // The C# vector: revision 0x0102030405060708, attachment 7, binding 3, dashboard 9, status 6 and cutoff 1000,
-        // with a touch frame on slot 0 and an IO4 report on slot 1 in arrival order.
+        // The C# vector: revision 0x0102030405060708, attachment 7, binding 3 of plan 5, dashboard 9, status 6 and
+        // cutoff 1000, with a touch frame on slot 0 and an IO4 report on slot 1 in arrival order.
         UsbBatchQueue queue = new UsbBatchQueue();
         queue.catalogue(0x0102030405060708L);
-        queue.bind(3, 7);
+        queue.bind(3, 7, 5);
         queue.status(ControllerStatus.CONNECTED);
         byte[] reader = new byte[64];
         byte[] touch = {0x28, 0, 0, 0, 0, 0, 0, 0, 0x29};
@@ -68,13 +68,17 @@ public final class UsbBatchGoldenTest {
         // The decoded fields agree with the vector's documented meaning.
         UsbBatchTestSupport.Batch batch = UsbBatchTestSupport.decode(actual);
         check(batch.flags == (UsbBatch.FLAG_RESET | UsbBatch.FLAG_INPUT_OPEN), "reset plus open ingress");
+        check(batch.binding == 3 && batch.plan == 5, "the binding names the plan that created it");
         check(batch.records.size() == 2 && batch.records.get(0).kind == UsbBatch.KIND_STREAM_DATA
                 && batch.records.get(1).kind == UsbBatch.KIND_HID_REPORT, "stream then report, in arrival order");
 
         // The flags are delivered once; the next batch has no records.
         batch = UsbBatchTestSupport.decode(queue.drain(1001, 9));
-        check(batch.flags == UsbBatch.FLAG_INPUT_OPEN && batch.records.isEmpty() && batch.binding == 3,
-                "the next batch keeps the binding without the reset");
+        check(batch.flags == UsbBatch.FLAG_INPUT_OPEN && batch.records.isEmpty() && batch.binding == 3
+                && batch.plan == 5, "the next batch keeps the binding and its plan without the reset");
+        queue.unbind();
+        batch = UsbBatchTestSupport.decode(queue.drain(1002, 9));
+        check(batch.binding == 0 && batch.plan == 0, "an unbind reports neither a binding nor a plan");
         keyOverflow(project);
         System.out.println("PASS: " + checks + " cross-language batch checks");
     }
@@ -88,7 +92,7 @@ public final class UsbBatchGoldenTest {
      */
     private static void keyOverflow(String project) throws Exception {
         byte[] expected = golden(project, "GoldenKeyStateBatchHex");
-        check(expected.length == 52 + 32 + 4, "the key state vector holds a header and one four-byte record");
+        check(expected.length == 60 + 32 + 4, "the key state vector holds a header and one four-byte record");
         UsbBatchQueue queue = new UsbBatchQueue();
         queue.bind(3, 7);
         queue.status(ControllerStatus.CONNECTED);

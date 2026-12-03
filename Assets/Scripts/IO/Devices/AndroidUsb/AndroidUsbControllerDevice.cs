@@ -1,8 +1,10 @@
 #nullable enable
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO.AndroidController;
 using UnityEngine;
@@ -58,6 +60,14 @@ namespace MajdataPlay.IO
         private const float MaxRetryDelay = 30f;
         /// <summary>The number of managed channel slots.</summary>
         private const int SlotCount = 256;
+        /// <summary>The most sent plans kept for attributing a late binding generation.</summary>
+        private const int SentPlanHistory = 8;
+
+        /// <summary>
+        /// The last plan ID given to a sent plan. Plan IDs are unique within the process, so no device instance ever
+        /// claims a binding generation that a plan of another instance created.
+        /// </summary>
+        private static long s_lastPlanId;
 
         /// <summary>The Java transport.</summary>
         private readonly IAndroidUsbControllerTransport _transport;
@@ -101,25 +111,25 @@ namespace MajdataPlay.IO
         private AndroidUsbOpenPlan? _plan;
         /// <summary>The acknowledged output worker of the current binding, or null.</summary>
         private AndroidUsbAcknowledgedWorker? _worker;
-        /// <summary>The binding Java was asked to open, until its generation appears in a batch.</summary>
-        private AndroidUsbControllerBinding? _pendingBinding;
-        /// <summary>The plan of <see cref="_pendingBinding"/>.</summary>
-        private AndroidUsbOpenPlan? _pendingPlan;
-        /// <summary>The binding generation Java reported when the pending plan was sent; the plan binds only a later one.</summary>
-        private long _pendingAfter;
         /// <summary>
-        /// The catalogue revision the pending plan was sent for. Java applies a selection only while that revision is
-        /// the latest, so a newer revision without a newer binding means Java dropped the plan.
+        /// The open plans sent to Java whose binding generation has not arrived, oldest first, at most
+        /// <see cref="SentPlanHistory"/>. Java names the plan ID of every generation it opens, so a plan Java applied
+        /// late, also one already given up as dropped, still gets its own driver, never the driver of a newer plan.
         /// </summary>
-        private long _pendingRevision;
+        private readonly List<SentPlan> _sentPlans = new();
+        /// <summary>
+        /// The newest sent plan that may still bind, or null once it bound or Java dropped it. While it waits, no other
+        /// plan is sent, also across the transient generation zero between an unbind and Java's next binding.
+        /// </summary>
+        private SentPlan? _pending;
         /// <summary>The user's controller choices that the next selection applies.</summary>
         private AndroidUsbControllerPreferences _preferences = AndroidUsbControllerPreferences.Default;
-        /// <summary>The preferences <see cref="_pendingPlan"/> was created with.</summary>
-        private AndroidUsbControllerPreferences _pendingPreferences = AndroidUsbControllerPreferences.Default;
         /// <summary>The preferences the plan of <see cref="_driver"/> was created with.</summary>
         private AndroidUsbControllerPreferences _boundPreferences = AndroidUsbControllerPreferences.Default;
         /// <summary>The binding generation of <see cref="_driver"/>, or zero.</summary>
         private long _bindingGeneration;
+        /// <summary>The plan ID of the plan of <see cref="_driver"/>, or zero.</summary>
+        private long _boundPlanId;
         /// <summary>The catalogue revision last selected from.</summary>
         private long _selectedRevision;
         /// <summary>The latest cabinet brightness written by the game.</summary>
@@ -206,6 +216,8 @@ namespace MajdataPlay.IO
         internal IAndroidUsbDriver? Driver => _driver;
         /// <summary>Gets the binding generation of the current driver, or zero.</summary>
         internal long BindingGeneration => _bindingGeneration;
+        /// <summary>Gets the plan ID of the current driver's plan, as Java reported it, or zero.</summary>
+        internal long BoundPlanId => _boundPlanId;
         /// <summary>Gets the acknowledged output worker of the current binding, or null.</summary>
         internal AndroidUsbAcknowledgedWorker? AcknowledgedWorker => _worker;
         /// <summary>Gets the controller status of the latest batch, refined by the driver's gate and lamp health.</summary>
@@ -455,14 +467,8 @@ namespace MajdataPlay.IO
                             // The new choices leave the plan, and so the driver, unchanged: nothing reopens.
                             _boundPreferences = preferences;
                         }
-                        else if (_transport.SelectUsb(revision, attachment, (int)selection.Action, planJson))
+                        else if (Send(revision, attachment, selection.Binding!, plan, preferences, header))
                         {
-                            // Only the binding generation Java opens for this plan applies its choices.
-                            _pendingBinding = selection.Binding;
-                            _pendingPlan = plan;
-                            _pendingPreferences = preferences;
-                            _pendingAfter = header.BindingGeneration;
-                            _pendingRevision = revision;
                             MajDebug.LogInfo(nameof(AndroidUsbControllerDevice), stranded
                                 ? $"Reopening {selection.Binding.ProfileId} bound as {header.BindingGeneration} without a driver"
                                 : outdated
@@ -485,31 +491,60 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
+        /// Sends an open plan to Java under a new plan ID and records it, so the binding generation Java opens for it,
+        /// which names the same plan ID, applies exactly this plan and its choices.
+        /// </summary>
+        /// <param name="revision">The catalogue revision selected from.</param>
+        /// <param name="attachment">The attachment token of the device.</param>
+        /// <param name="binding">The verified binding the plan was created from.</param>
+        /// <param name="plan">The plan.</param>
+        /// <param name="preferences">The choices the plan was created with.</param>
+        /// <param name="header">The batch header the selection was made for.</param>
+        /// <returns>True when Java accepted the plan for the revision.</returns>
+        private bool Send(long revision, long attachment, AndroidUsbControllerBinding binding, AndroidUsbOpenPlan plan,
+                          AndroidUsbControllerPreferences preferences, in AndroidUsbBatchHeader header)
+        {
+            var planId = Interlocked.Increment(ref s_lastPlanId);
+            if (!_transport.SelectUsb(revision, attachment, (int)AndroidUsbSelectionAction.Open, plan.ToJson(planId)))
+            {
+                return false;
+            }
+            var sent = new SentPlan(planId, binding, plan, preferences, header.BindingGeneration, revision);
+            if (_sentPlans.Count == SentPlanHistory)
+            {
+                _sentPlans.RemoveAt(0);
+            }
+            _sentPlans.Add(sent);
+            _pending = sent;
+            return true;
+        }
+
+        /// <summary>
         /// Settles the pending plan before a selection: Java applies a selection only while its catalogue revision is
         /// the latest and the Activity is resumed, and a resume enumerates again. A plan whose binding has not arrived
         /// therefore either still waits on Java's UI thread, while its revision is the latest, or was dropped, once a
-        /// newer revision exists. A waiting plan blocks another one, which Java would bind under a generation this
-        /// device attributes to the first; a dropped plan is forgotten, so the selection sends it again.
+        /// newer revision exists. A waiting plan blocks another one, also while Java transiently reports no binding
+        /// between an unbind and its next generation, so Java opens the plans one at a time; a dropped plan no longer
+        /// blocks, so the selection sends it again, but it stays recorded, so a late binding of it still gets its own
+        /// driver.
         /// </summary>
         /// <param name="header">The batch header.</param>
         /// <returns>False while the pending plan may still bind; true when the selection may proceed.</returns>
         private bool ResolvePendingPlan(in AndroidUsbBatchHeader header)
         {
-            var pending = _pendingBinding;
-            if (pending is null || header.BindingGeneration != _pendingAfter)
+            var pending = _pending;
+            if (pending is null || header.BindingPlanId == pending.PlanId)
             {
                 return true;
             }
-            if (header.CatalogueRevision == _pendingRevision)
+            if (header.CatalogueRevision == pending.Revision)
             {
                 return false;
             }
             MajDebug.LogWarning(nameof(AndroidUsbControllerDevice),
-                $"Java did not apply the {pending.ProfileId} plan of revision {_pendingRevision}; selecting again");
-            _pendingBinding = null;
-            _pendingPlan = null;
-            _pendingAfter = 0;
-            _pendingRevision = 0;
+                $"Java did not apply the {pending.Binding.ProfileId} plan {pending.PlanId} of revision "
+                + $"{pending.Revision}; selecting again");
+            _pending = null;
             return true;
         }
 
@@ -539,16 +574,16 @@ namespace MajdataPlay.IO
         /// <returns>True when a plan for the attachment and the choices awaits its binding.</returns>
         private bool AwaitsReplan(long attachment, AndroidUsbControllerPreferences preferences)
         {
-            return _pendingBinding is not null && _pendingBinding.Device.Attachment == attachment
-                && _pendingPreferences.Equals(preferences);
+            return _pending is not null && _pending.Binding.Device.Attachment == attachment
+                && _pending.Preferences.Equals(preferences);
         }
 
         /// <summary>
-        /// Follows the binding generation of a batch: the generation Java opened for the pending plan creates a new
-        /// driver; any other generation, including none, leaves no driver. Input is released either way, and the
-        /// previous output worker is cancelled without waiting for its thread. A generation without a pending plan
-        /// selects again at once, which opens the bound attachment again for this device, and so does a driver whose
-        /// plan predates the user's latest choices.
+        /// Follows the binding generation of a batch: a generation whose plan ID names a plan this device sent creates
+        /// that plan's driver, whichever plan was sent after it; any other generation, including none, leaves no
+        /// driver. Input is released either way, and the previous output worker is cancelled without waiting for its
+        /// thread. A generation of no plan of this device selects again at once, which opens the bound attachment again
+        /// for this device, and so does a driver whose plan predates the user's latest choices.
         /// </summary>
         /// <param name="header">The batch header.</param>
         private void Bind(in AndroidUsbBatchHeader header)
@@ -561,25 +596,38 @@ namespace MajdataPlay.IO
             Array.Clear(_slotOutputFailed, 0, _slotOutputFailed.Length);
             _input.Release();
             _bindingGeneration = header.BindingGeneration;
-            var pending = _pendingBinding;
-            if (header.BindingGeneration == 0 || header.BindingGeneration == _pendingAfter)
+            _boundPlanId = 0;
+            if (header.BindingGeneration == 0)
             {
-                // No binding, or the stranded generation the pending plan replaces: Java's next generation binds it.
+                // No binding, also the transient one between an unbind and Java's next generation.
                 return;
             }
-            if (pending is null || pending.Device.Attachment != header.Attachment)
+            var index = FindSentPlan(header);
+            if (index < 0)
             {
+                if (_pending is not null && header.BindingGeneration == _pending.After)
+                {
+                    // The stranded generation the pending plan replaces: Java's next generation binds it.
+                    return;
+                }
                 // No plan of this device belongs to the generation: select again instead of waiting for a driver.
                 _selectedRevision = 0;
                 MajDebug.LogWarning(nameof(AndroidUsbControllerDevice),
-                    $"Binding {header.BindingGeneration} has no driver; selecting again");
+                    $"Binding {header.BindingGeneration} of plan {header.BindingPlanId} has no driver; selecting "
+                    + "again");
                 return;
             }
-            _driver = pending.CreateDriver();
-            _plan = _pendingPlan;
-            _boundPreferences = _pendingPreferences;
-            _pendingBinding = null;
-            _pendingPlan = null;
+            var sent = _sentPlans[index];
+            // Java opens plans in the order they were sent, so no plan sent before this one binds any more.
+            _sentPlans.RemoveRange(0, index + 1);
+            if (_pending == sent)
+            {
+                _pending = null;
+            }
+            _driver = sent.Binding.CreateDriver();
+            _plan = sent.Plan;
+            _boundPlanId = sent.PlanId;
+            _boundPreferences = sent.Preferences;
             if (!_boundPreferences.Equals(_preferences))
             {
                 // The user changed the choices while this plan was being opened: check it against them at once.
@@ -588,19 +636,42 @@ namespace MajdataPlay.IO
             _sink.Reset();
             // A new binding receives the current lights even when the game did not change them.
             _lightingChanged = _hasLighting;
-            MajDebug.LogInfo(nameof(AndroidUsbControllerDevice), $"Bound {_driver.ProfileId} as binding {_bindingGeneration}");
+            MajDebug.LogInfo(nameof(AndroidUsbControllerDevice),
+                $"Bound {_driver.ProfileId} plan {_boundPlanId} as binding {_bindingGeneration}");
         }
 
-        /// <summary>Returns whether a batch's binding is the one Java opened for this device's pending plan.</summary>
+        /// <summary>Returns whether a batch's binding is one Java opened for a plan this device sent.</summary>
         /// <param name="header">The batch header.</param>
         /// <returns>
-        /// True when the pending plan's attachment is bound under a generation this device has not bound yet and that
-        /// the plan does not replace.
+        /// True when the binding's plan ID names a sent plan of the bound attachment and this device has not bound the
+        /// generation yet.
         /// </returns>
         private bool AwaitsBinding(in AndroidUsbBatchHeader header)
         {
-            return _pendingBinding is not null && _pendingBinding.Device.Attachment == header.Attachment
-                && header.BindingGeneration != _bindingGeneration && header.BindingGeneration != _pendingAfter;
+            return header.BindingGeneration != 0 && header.BindingGeneration != _bindingGeneration
+                && FindSentPlan(header) >= 0;
+        }
+
+        /// <summary>Finds the sent plan that created a batch's binding generation.</summary>
+        /// <param name="header">The batch header.</param>
+        /// <returns>
+        /// The index in <see cref="_sentPlans"/> of the plan whose plan ID the header names for its attachment, or -1.
+        /// </returns>
+        private int FindSentPlan(in AndroidUsbBatchHeader header)
+        {
+            if (header.BindingPlanId == 0)
+            {
+                return -1;
+            }
+            for (var i = 0; i < _sentPlans.Count; i++)
+            {
+                var sent = _sentPlans[i];
+                if (sent.PlanId == header.BindingPlanId && sent.Binding.Device.Attachment == header.Attachment)
+                {
+                    return i;
+                }
+            }
+            return -1;
         }
 
 
@@ -945,6 +1016,47 @@ namespace MajdataPlay.IO
         {
             var delay = retry.Fail(now);
             MajDebug.LogWarning(nameof(AndroidUsbControllerDevice), $"{name} failed, retry in {delay:0.#}s: {error.Message}");
+        }
+
+        /// <summary>One open plan sent to Java under its plan ID, kept until its generation arrives.</summary>
+        private sealed class SentPlan
+        {
+            /// <summary>Creates a sent plan.</summary>
+            /// <param name="planId">The plan ID Java reports for the binding generation it opens for the plan.</param>
+            /// <param name="binding">The verified binding the plan was created from.</param>
+            /// <param name="plan">The plan.</param>
+            /// <param name="preferences">The choices the plan was created with.</param>
+            /// <param name="after">The binding generation Java reported when the plan was sent.</param>
+            /// <param name="revision">The catalogue revision the plan was sent for.</param>
+            internal SentPlan(long planId, AndroidUsbControllerBinding binding, AndroidUsbOpenPlan plan,
+                              AndroidUsbControllerPreferences preferences, long after, long revision)
+            {
+                PlanId = planId;
+                Binding = binding;
+                Plan = plan;
+                Preferences = preferences;
+                After = after;
+                Revision = revision;
+            }
+
+            /// <summary>Gets the plan ID Java reports for the binding generation it opens for the plan.</summary>
+            internal long PlanId { get; }
+            /// <summary>Gets the verified binding the plan was created from, which creates the driver.</summary>
+            internal AndroidUsbControllerBinding Binding { get; }
+            /// <summary>Gets the plan.</summary>
+            internal AndroidUsbOpenPlan Plan { get; }
+            /// <summary>Gets the choices the plan was created with.</summary>
+            internal AndroidUsbControllerPreferences Preferences { get; }
+            /// <summary>
+            /// Gets the binding generation Java reported when the plan was sent: a stranded generation the plan
+            /// replaces, never one the plan created.
+            /// </summary>
+            internal long After { get; }
+            /// <summary>
+            /// Gets the catalogue revision the plan was sent for. Java applies a selection only while that revision is
+            /// the latest, so a newer revision without the plan's binding means Java dropped the plan.
+            /// </summary>
+            internal long Revision { get; }
         }
 
         /// <summary>

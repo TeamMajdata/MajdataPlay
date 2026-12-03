@@ -490,13 +490,13 @@ internal static partial class Program
         var batch = new AndroidUsbBatchWriter()
             .Add(AndroidUsbRecordKind.StreamData, 0, 0x11, 1, 990, new byte[] { 0x28, 0, 0, 0, 0, 0, 0, 0, 0x29 })
             .Add(AndroidUsbRecordKind.HidReport, 1, 0x12, 2, 995, new byte[] { 1, 2 })
-            .ToArray(AndroidUsbBatchFlags.Reset | AndroidUsbBatchFlags.InputOpen, 0x0102030405060708, 7, 3, 9, 6, 1000);
+            .ToArray(AndroidUsbBatchFlags.Reset | AndroidUsbBatchFlags.InputOpen, 0x0102030405060708, 7, 3, 9, 6, 1000, 5);
         Check(OniimaiFixtures.Same(batch, OniimaiFixtures.FromHex(UsbFixtures.GoldenBatchHex)), "the batch matches the golden vector");
         Check(AndroidUsbBatchCodec.TryReadHeader(OniimaiFixtures.FromHex(UsbFixtures.GoldenBatchHex), out var header),
             "the golden header reads");
         Check(header.Flags == (AndroidUsbBatchFlags.Reset | AndroidUsbBatchFlags.InputOpen) && header.CatalogueRevision == 0x0102030405060708
             && header.Attachment == 7 && header.BindingGeneration == 3 && header.DashboardToken == 9 && header.TransportStatus == 6
-            && header.CutoffMs == 1000 && header.RecordCount == 2, "golden header fields");
+            && header.CutoffMs == 1000 && header.RecordCount == 2 && header.BindingPlanId == 5, "golden header fields");
         var offset = AndroidUsbBatchCodec.FirstRecordOffset(batch);
         Check(AndroidUsbBatchCodec.TryReadRecord(batch, ref offset, out var first) && first.Kind == AndroidUsbRecordKind.StreamData
             && first.Slot == 0 && first.Handle == 0x11 && first.Sequence == 1 && first.CaptureMs == 990 && first.Payload.Length == 9

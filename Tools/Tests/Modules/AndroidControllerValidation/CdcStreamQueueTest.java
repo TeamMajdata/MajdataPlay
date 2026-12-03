@@ -36,7 +36,7 @@ public final class CdcStreamQueueTest {
         check(!ring.offer(3, 0, 5, 102, reader, 0, 5), "a chunk that does not fit is refused whole");
         check(ring.offer(4, 0, 5, 103, new byte[0], 0, 0) && ring.chunks() == 2, "empty chunks are ignored");
         byte[] batch = new byte[UsbBatch.HEADER_LENGTH + 2 * UsbBatch.RECORD_HEADER_LENGTH + 4];
-        UsbBatch.writeHeader(batch, 0, 0, 0, 0, 0, 0, 0, 2);
+        UsbBatch.writeHeader(batch, 0, 0, 0, 0, 0, 0, 0, 2, 0);
         int offset = ring.writeOldest(batch, UsbBatch.HEADER_LENGTH);
         offset = ring.writeOldest(batch, offset);
         check(offset == batch.length && ring.isEmpty(), "both chunks are written exactly");
@@ -54,7 +54,7 @@ public final class CdcStreamQueueTest {
         wrap.writeOldest(skip, UsbBatch.HEADER_LENGTH);
         check(wrap.offer(2, 0, 1, 0, new byte[]{10, 11, 12, 13, 14}, 0, 5), "a chunk wraps around the ring end");
         byte[] wrapped = new byte[UsbBatch.HEADER_LENGTH + UsbBatch.RECORD_HEADER_LENGTH + 5];
-        UsbBatch.writeHeader(wrapped, 0, 0, 0, 0, 0, 0, 0, 1);
+        UsbBatch.writeHeader(wrapped, 0, 0, 0, 0, 0, 0, 0, 1, 0);
         wrap.writeOldest(wrapped, UsbBatch.HEADER_LENGTH);
         check(Arrays.equals(UsbBatchTestSupport.decode(wrapped).records.get(0).payload, new byte[]{10, 11, 12, 13, 14}),
                 "a wrapped chunk is reassembled in order");

@@ -1125,13 +1125,13 @@ namespace MajdataPlay.Tests.Game.IO
             var batch = new AndroidUsbBatchWriter()
                 .Add(AndroidUsbRecordKind.StreamData, 0, 0x11, 1, 990, new byte[] { 0x28, 0, 0, 0, 0, 0, 0, 0, 0x29 })
                 .Add(AndroidUsbRecordKind.HidReport, 1, 0x12, 2, 995, new byte[] { 1, 2 })
-                .ToArray(AndroidUsbBatchFlags.Reset | AndroidUsbBatchFlags.InputOpen, 0x0102030405060708, 7, 3, 9, 6, 1000);
+                .ToArray(AndroidUsbBatchFlags.Reset | AndroidUsbBatchFlags.InputOpen, 0x0102030405060708, 7, 3, 9, 6, 1000, 5);
             Check(OniimaiFixtures.Same(batch, OniimaiFixtures.FromHex(UsbFixtures.GoldenBatchHex)), "the batch matches the golden vector");
             Check(AndroidUsbBatchCodec.TryReadHeader(OniimaiFixtures.FromHex(UsbFixtures.GoldenBatchHex), out var header),
                 "the golden header reads");
             Check(header.Flags == (AndroidUsbBatchFlags.Reset | AndroidUsbBatchFlags.InputOpen) && header.CatalogueRevision == 0x0102030405060708
                 && header.Attachment == 7 && header.BindingGeneration == 3 && header.DashboardToken == 9 && header.TransportStatus == 6
-                && header.CutoffMs == 1000 && header.RecordCount == 2, "golden header fields");
+                && header.CutoffMs == 1000 && header.RecordCount == 2 && header.BindingPlanId == 5, "golden header fields");
             var offset = AndroidUsbBatchCodec.FirstRecordOffset(batch);
             Check(AndroidUsbBatchCodec.TryReadRecord(batch, ref offset, out var first) && first.Kind == AndroidUsbRecordKind.StreamData
                 && first.Slot == 0 && first.Handle == 0x11 && first.Sequence == 1 && first.CaptureMs == 990 && first.Payload.Length == 9
@@ -2054,12 +2054,12 @@ namespace MajdataPlay.Tests.Game.IO
     {
         /// <summary>
         /// The golden version-1 batch: flags Reset | InputOpen, revision 0x0102030405060708, attachment 7, binding 3,
-        /// dashboard 9, status 6, cutoff 1000, then a 9-byte stream record of slot 0 and a 2-byte HID record of slot 1.
-        /// Java's batch writer must produce the same bytes.
+        /// dashboard 9, status 6, cutoff 1000, binding plan 5, then a 9-byte stream record of slot 0 and a 2-byte HID
+        /// record of slot 1. Java's batch writer must produce the same bytes.
         /// </summary>
         internal const string GoldenBatchHex =
-            "01 0A 34 00 08 07 06 05 04 03 02 01 07 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 "
-            + "09 00 00 00 00 00 00 00 06 00 00 00 E8 03 00 00 00 00 00 00 02 00 00 00 "
+            "01 0A 3C 00 08 07 06 05 04 03 02 01 07 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 "
+            + "09 00 00 00 00 00 00 00 06 00 00 00 E8 03 00 00 00 00 00 00 02 00 00 00 05 00 00 00 00 00 00 00 "
             + "01 00 00 00 11 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 DE 03 00 00 00 00 00 00 09 00 00 00 "
             + "28 00 00 00 00 00 00 00 29 "
             + "02 01 00 00 12 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 E3 03 00 00 00 00 00 00 02 00 00 00 "
@@ -2068,13 +2068,13 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>
         /// The golden version-1 key overflow batch: 129 owned key events overflowed Java's 128-event key queue, so the
         /// queued events were replaced by one key state record. Flags Reset | InputOpen | RecordsDropped, attachment 7,
-        /// binding 3, dashboard 9, status 6, cutoff 1000, then a key state record of slot 255 with sequence 129,
-        /// capture 228 and the four-byte little-endian held mask of managed button slot 5. Java's batch writer must
-        /// produce the same bytes.
+        /// binding 3, dashboard 9, status 6, cutoff 1000, no binding plan, then a key state record of slot 255 with
+        /// sequence 129, capture 228 and the four-byte little-endian held mask of managed button slot 5. Java's batch
+        /// writer must produce the same bytes.
         /// </summary>
         internal const string GoldenKeyStateBatchHex =
-            "01 0B 34 00 00 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 "
-            + "09 00 00 00 00 00 00 00 06 00 00 00 E8 03 00 00 00 00 00 00 01 00 00 00 "
+            "01 0B 3C 00 00 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 "
+            + "09 00 00 00 00 00 00 00 06 00 00 00 E8 03 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 "
             + "09 FF 00 00 00 00 00 00 00 00 00 00 81 00 00 00 00 00 00 00 E4 00 00 00 00 00 00 00 04 00 00 00 "
             + "20 00 00 00";
 

@@ -297,7 +297,7 @@ final class UsbChannelIo {
         }
         byte[] batch = new byte[size];
         UsbBatch.writeHeader(batch, gap == null ? 0 : UsbBatch.FLAG_RECORDS_DROPPED, 0, 0, binding, 0, 0, cutoffMs,
-                count);
+                count, 0);
         int offset = UsbBatch.HEADER_LENGTH;
         while (!records.isEmpty()) {
             offset = UsbBatch.writeRecord(batch, offset, records.pollFirst());

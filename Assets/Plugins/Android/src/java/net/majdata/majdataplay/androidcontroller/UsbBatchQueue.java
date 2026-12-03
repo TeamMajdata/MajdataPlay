@@ -50,6 +50,8 @@ final class UsbBatchQueue {
     private long previousAttachment;
     /** The binding generation, or zero. */
     private long binding;
+    /** The plan ID of the open plan that created the binding generation, or zero. */
+    private long plan;
     /** The owned keys held as Unity will see them after the queued key records, by managed button slot. */
     private int keyMask;
     /** The transport status code. */
@@ -106,9 +108,24 @@ final class UsbBatchQueue {
      * @param device The attachment token.
      */
     synchronized void bind(long generation, long device) {
+        bind(generation, device, 0);
+    }
+
+    /**
+     * Starts a binding generation of an open plan: drops everything queued for the previous one and releases every
+     * held control. Every batch names the plan's ID with the generation, so Unity attributes the generation to the
+     * exact plan that created it. A physical reattachment, a different attachment than the previous binding's, also
+     * waits for a neutral report.
+     *
+     * @param generation The binding generation; not zero.
+     * @param device The attachment token.
+     * @param planId The plan ID Unity gave the open plan, or zero.
+     */
+    synchronized void bind(long generation, long device, long planId) {
         clearInput();
         events.clear();
         binding = generation;
+        plan = planId;
         boolean reattached = previousAttachment != 0 && previousAttachment != device;
         attachment = device;
         previousAttachment = device;
@@ -120,6 +137,7 @@ final class UsbBatchQueue {
         clearInput();
         events.clear();
         binding = 0;
+        plan = 0;
         attachment = 0;
         flags |= UsbBatch.FLAG_RESET;
     }
@@ -330,7 +348,8 @@ final class UsbBatchQueue {
         count += events.size() + keys.size() + gaps.size() + hid.size();
         byte[] batch = new byte[size];
         int batchFlags = flags | (inputOpen ? UsbBatch.FLAG_INPUT_OPEN : 0);
-        UsbBatch.writeHeader(batch, batchFlags, revision, attachment, binding, dashboardToken, status, cutoffMs, count);
+        UsbBatch.writeHeader(batch, batchFlags, revision, attachment, binding, dashboardToken, status, cutoffMs, count,
+                plan);
         int offset = UsbBatch.HEADER_LENGTH;
         int gapIndex = 0;
         while (true) {

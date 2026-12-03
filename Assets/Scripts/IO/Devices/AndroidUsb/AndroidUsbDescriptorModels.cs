@@ -611,15 +611,33 @@ namespace MajdataPlay.IO
             return null;
         }
 
-        /// <summary>Serializes the plan for <c>selectUsb</c>; byte arrays are written as arrays of unsigned integers.</summary>
+        /// <summary>
+        /// Serializes the plan's content without a plan ID; byte arrays are written as arrays of unsigned integers. Two
+        /// plans with the same content serialize alike.
+        /// </summary>
         /// <returns>The plan JSON.</returns>
         internal string ToJson()
+        {
+            return ToJson(0);
+        }
+
+        /// <summary>
+        /// Serializes the plan for <c>selectUsb</c>; byte arrays are written as arrays of unsigned integers. Java names
+        /// the plan ID in every batch of the binding generation the plan creates.
+        /// </summary>
+        /// <param name="planId">The plan ID that identifies this request, or zero to leave it out.</param>
+        /// <returns>The plan JSON.</returns>
+        internal string ToJson(long planId)
         {
             var builder = new StringBuilder(512);
             builder.Append('{');
             AndroidUsbJson.WriteProperty(builder, "version", Version, true);
             AndroidUsbJson.WriteProperty(builder, "profile", ProfileId);
             AndroidUsbJson.WriteProperty(builder, "attachment", Attachment);
+            if (planId != 0)
+            {
+                AndroidUsbJson.WriteProperty(builder, "planId", planId);
+            }
             AndroidUsbJson.WriteName(builder, "channels", false);
             builder.Append('[');
             for (var i = 0; i < Channels.Count; i++)
