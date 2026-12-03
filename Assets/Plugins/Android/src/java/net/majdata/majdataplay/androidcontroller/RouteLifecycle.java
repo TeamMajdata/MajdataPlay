@@ -1,6 +1,7 @@
 package net.majdata.majdataplay.androidcontroller;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.LongConsumer;
 
 /**
  * Separates a live stop of the external route from the engine shutdown of its Activity. No Android dependencies.
@@ -11,6 +12,10 @@ import java.util.function.BooleanSupplier;
  * once nothing waits any more the owner reports itself drained exactly once. A <em>destroyed</em> owner, whose Activity
  * is being destroyed, ignores acknowledgements and retries; its surfaces wait for {@link #finishDestroy()} after the
  * engine shut down.
+ *
+ * <p>Every route the shared player confirmed for this owner is passed on to the stopped owners of the same Activity
+ * ({@link #routeConfirmedElsewhere(long, long)}): a fence acknowledgement, and a committed hand-off, whose route the
+ * player already confirmed before the commit, so a lost post-commit fence never strands them.
  *
  * <p>UI thread only.
  */
@@ -23,6 +28,8 @@ final class RouteLifecycle {
 
     /** The surfaces of this owner that wait for release. */
     private final SurfaceRetirement retirement;
+    /** Passes a route the shared player confirmed for this owner on to the stopped owners of the same Activity. */
+    private final LongConsumer routeApplied;
     /** Whether the route was stopped while the Activity keeps running. */
     private boolean stopped;
     /** Whether the Activity's engine is shutting down. */
@@ -36,9 +43,12 @@ final class RouteLifecycle {
      * Creates a live lifecycle.
      *
      * @param retirement The surfaces of this owner that wait for release.
+     * @param routeApplied Passes an epoch of this owner that the shared player confirmed on to the stopped owners of
+     *                     the same Activity, which release the surfaces they retired before it.
      */
-    RouteLifecycle(SurfaceRetirement retirement) {
+    RouteLifecycle(SurfaceRetirement retirement, LongConsumer routeApplied) {
         this.retirement = retirement;
+        this.routeApplied = routeApplied;
     }
 
     /**
@@ -98,7 +108,8 @@ final class RouteLifecycle {
     }
 
     /**
-     * Releases the surfaces the owning player confirmed it no longer renders into.
+     * Releases the surfaces the owning player confirmed it no longer renders into, and passes the epoch on to the
+     * stopped owners of the same Activity.
      *
      * @param epoch The acknowledged route epoch.
      * @param now The current uptime in milliseconds.
@@ -110,7 +121,27 @@ final class RouteLifecycle {
         }
         int released = retirement.acknowledge(epoch);
         settle(now);
+        routeApplied.accept(epoch);
         return released;
+    }
+
+    /**
+     * Publishes the route of a committed hand-off. The owning player already confirmed it before the commit: its
+     * UnityMain Looper ran the submitted change and the external surface received a game frame. That change was queued
+     * after every surface a stopped owner of the same Activity retired, since a stopped owner retires nothing new and
+     * issues no change while this owner claims the route from the submission on. Unity therefore left those surfaces
+     * already, and the new epoch is passed on to the stopped owners at once instead of waiting for its fence, which
+     * only releases this owner's own surfaces.
+     *
+     * @param now The current uptime in milliseconds.
+     * @return The new epoch.
+     */
+    long handOffCommitted(long now) {
+        long epoch = retirement.routeChanged(now);
+        if (!destroyed) {
+            routeApplied.accept(epoch);
+        }
+        return epoch;
     }
 
     /**

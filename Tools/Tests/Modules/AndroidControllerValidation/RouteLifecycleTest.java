@@ -135,6 +135,8 @@ public final class RouteLifecycleTest {
         /** Receives every epoch the player confirmed, like the delegate's {@code routeApplied}. */
         LongConsumer onRouteApplied = epoch -> {
         };
+        /** Whether the player drops the fences of this route, like a lost acknowledgement. */
+        boolean dropFences;
 
         /** Creates the route of one session with its own player. */
         Route() {
@@ -156,7 +158,7 @@ public final class RouteLifecycleTest {
             }, player::rebind, this::confirm, error -> {
                 throw new AssertionError(error);
             });
-            lifecycle = new RouteLifecycle(retirement);
+            lifecycle = new RouteLifecycle(retirement, epoch -> onRouteApplied.accept(epoch));
         }
 
         /**
@@ -165,10 +167,12 @@ public final class RouteLifecycleTest {
          * @param epoch The published epoch.
          */
         private void confirm(long epoch) {
+            if (dropFences) {
+                return;
+            }
             PlayerFence.confirm(player, ui::add, () -> alive, () -> {
                 if (lifecycle.retiring()) {
                     lifecycle.acknowledge(epoch, now);
-                    onRouteApplied.accept(epoch);
                 }
             });
         }
@@ -177,6 +181,16 @@ public final class RouteLifecycleTest {
         void bind() {
             retirement.replacementRequested();
             retirement.routeChanged(now);
+            session.bound();
+        }
+
+        /**
+         * Commits a two-phase hand-off as {@code commitHandoff} does, after the owning player confirmed its route and
+         * the first external frame.
+         */
+        void commitHandOff() {
+            retirement.replacementRequested();
+            lifecycle.handOffCommitted(now);
             session.bound();
         }
 
@@ -436,6 +450,43 @@ public final class RouteLifecycleTest {
             "nothing waits or retries afterwards");
         check(replacement.lifecycle.routeConfirmedElsewhere(oldOwner.retirement.epoch() + 1, replacement.now) == 0,
             "a live session ignores routes of other sessions");
+
+        // Review case M1 (final sign-off): the replacement commits a two-phase hand-off, whose route and first frame
+        // the shared player confirmed before the commit, and the post-commit fence that would notify the stopped
+        // session is lost. The replacement's own retirement waits for nothing, so no fence is ever started again; the
+        // commit itself passes the confirmed route on, and the old session drains without another route switch.
+        EnginePlayer handOffPlayer = new EnginePlayer();
+        Route strandedOwner = new Route(handOffPlayer);
+        handOffPlayer.accepts = false;
+        strandedOwner.retirement.retireRefusedRollback(() -> strandedOwner.released++);
+        boolean[] handOffClaims = {false};
+        int[] strandedDrained = {0};
+        retiring.add(strandedOwner, activity);
+        strandedOwner.lifecycle.stop(() -> RouteLifecycle.routeFree(activity, activity, handOffClaims[0]), () -> {
+            strandedDrained[0]++;
+            retiring.remove(strandedOwner);
+        });
+        Route committing = new Route(handOffPlayer);
+        committing.onRouteApplied = epoch -> strandedOwner.lifecycle.routeConfirmedElsewhere(epoch,
+            strandedOwner.now);
+        // The submission claims the route; the player accepted it and confirmed the route and the first frame.
+        handOffClaims[0] = true;
+        handOffPlayer.accepts = true;
+        committing.dropFences = true;
+        committing.commitHandOff();
+        committing.pump();
+        check(strandedOwner.released == 1 && strandedDrained[0] == 1 && !retiring.contains(strandedOwner),
+            "the committed hand-off releases the stopped session's surface without its post-commit fence");
+        for (int i = 0; i < 20; i++) {
+            strandedOwner.now += SurfaceRetirement.ACK_TIMEOUT_MS;
+            check(strandedOwner.lifecycle.tick(strandedOwner.now, true) == -1,
+                "the drained stopped session polls nothing for 60 s");
+        }
+        check(strandedOwner.retirement.pending() == 0 && !strandedOwner.retirement.detachPending()
+            && committing.retirement.pending() == 0 && committing.lifecycle.nextDelay(committing.now) == -1,
+            "nothing waits on either session");
+        check(handOffPlayer.detaches == 0 && handOffPlayer.rebinds == 0,
+            "the old session drained without another route switch");
 
         // Without a replacement, the stopped session retries the refused rollback itself and drains.
         EnginePlayer alone = new EnginePlayer();

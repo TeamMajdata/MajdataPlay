@@ -167,6 +167,7 @@ public final class UsbOutputWorkerTest {
         terminalDuringRearmDropsLitWrite();
         darkRefreshEndsAtExpiry();
         darkRefreshRetryEndsAtExpiry();
+        darkRefreshRearmEndsAtExpiry();
         acknowledged();
         staleGameplayAck();
         strayByteNeverFences();
@@ -1211,8 +1212,9 @@ public final class UsbOutputWorkerTest {
         check(worker.submit(2, frame(0)), "the game's dark frame is accepted");
         await(() -> device.writes.size() == 2, "the game's dark frame is written");
         device.failNext = 1;
-        await(() -> device.attempts == 3, "the next dark refresh is attempted");
-        check(device.writes.size() == 2 && results.has(0, UsbBatch.STATUS_FAILED), "the dark refresh failed");
+        // The attempt is counted before its failure is reported, so the report itself is awaited.
+        await(() -> results.has(0, UsbBatch.STATUS_FAILED), "the next dark refresh is attempted and fails");
+        check(device.attempts == 3 && device.writes.size() == 2, "the dark refresh failed");
         sleepUntil(submitted, 1500);
         check(device.attempts == 3 && device.writes.size() == 2,
                 "no dark write follows the lifetime's end, also not the failed refresh's retry: " + device.attempts);
@@ -1230,6 +1232,59 @@ public final class UsbOutputWorkerTest {
         check(darkening.lit(), "the lamps may still be lit");
         await(() -> lit.writes.size() == 2, "the blackout is retried after the lifetime ended");
         check(Arrays.equals(lit.last(), frame(0)) && !darkening.lit(), "the retried blackout darkens the lamps");
+        darkening.stop();
+    }
+
+    private static void darkRefreshRearmEndsAtExpiry() throws Exception {
+        // Codex final sign-off case N1: a 600 ms lifetime, a 150 ms refresh, a 100 ms retry and a 600 ms blocking
+        // re-arm. The refresh of the game's dark frame fails at 150 ms; its retry starts at 250 ms, before the expiry,
+        // but the re-arm ends at about 850 ms, after it. Without a renewal that already-applied dark frame is dropped
+        // unwritten instead of being written again at 859 ms.
+        Device device = new Device();
+        Results results = new Results();
+        UsbOutputWorker worker = new UsbOutputWorker("dao", UsbOutputWorker.LATEST_FRAME, device, results, null, 100,
+                4000, blackout(), blackout(), 600, 150);
+        check(worker.submit(1, frame(90)), "a lit frame is accepted");
+        await(() -> device.writes.size() == 1, "the lit frame is written");
+        device.rearmDelayMs = 600;
+        long submitted = System.nanoTime();
+        check(worker.submit(2, frame(0)), "the game's dark frame is accepted");
+        await(() -> device.writes.size() == 2, "the game's dark frame is written");
+        check(!worker.lit(), "the lamps are dark");
+        device.failNext = 1;
+        // The attempt is counted before its failure is reported, so the report itself is awaited.
+        await(() -> results.has(0, UsbBatch.STATUS_FAILED), "the next dark refresh is attempted and fails");
+        check(device.attempts == 3 && device.writes.size() == 2, "the dark refresh failed");
+        await(() -> device.rearms == 1, "the retry starts its re-arm");
+        long retriedAt = (System.nanoTime() - submitted) / 1_000_000L;
+        check(retriedAt < 600, "the retry started before the expiry: " + retriedAt + " ms");
+        await(() -> results.has(0, UsbBatch.STATUS_SUPERSEDED), "the re-armed dark refresh is settled");
+        long settledAt = (System.nanoTime() - submitted) / 1_000_000L;
+        check(settledAt >= 600, "the re-arm ended after the expiry: " + settledAt + " ms");
+        sleepUntil(submitted, 1500);
+        check(device.attempts == 3 && device.writes.size() == 2,
+                "the already-applied dark frame is not written again after the re-arm: " + device.attempts);
+        check(device.rearms == 1 && !worker.lit(), "nothing else is attempted; the lamps stay dark");
+        worker.stop();
+
+        // A blackout after a lit frame is mandatory: its failed write is retried, and written also when the re-arm
+        // ends after the dark frame's lifetime, because the lamps may still be lit.
+        Device lamps = new Device();
+        UsbOutputWorker darkening = new UsbOutputWorker("dao", UsbOutputWorker.LATEST_FRAME, lamps, new Results(), null,
+                100, 4000, blackout(), blackout(), 600, 150);
+        check(darkening.submit(1, frame(91)), "a lit frame is accepted");
+        await(() -> lamps.writes.size() == 1, "the lit frame is written");
+        lamps.rearmDelayMs = 600;
+        lamps.failNext = 1;
+        long darkened = System.nanoTime();
+        check(darkening.submit(2, frame(0)), "the game's dark frame is accepted");
+        await(() -> lamps.attempts == 2, "the blackout is attempted and fails");
+        check(darkening.lit(), "the lamps may still be lit");
+        await(() -> lamps.writes.size() == 2, "the blackout is retried after the re-arm");
+        long blackoutAt = (lamps.writtenAt.get(1) - darkened) / 1_000_000L;
+        check(Arrays.equals(lamps.last(), frame(0)) && blackoutAt >= 600 && !darkening.lit(),
+                "the mandatory blackout is written after the lifetime ended: " + blackoutAt + " ms");
+        check(lamps.rearms == 1, "the blackout re-armed the output once");
         darkening.stop();
     }
 }

@@ -227,7 +227,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         this.input = input;
         retirement = new SurfaceRetirement(this::detachSurface, this::rebindPhone, this::confirmRoute,
             error -> Log.e(TAG, "External surface retirement failed", error));
-        lifecycle = new RouteLifecycle(retirement);
+        // Stopped sessions of this Activity share the player: Unity also left the surfaces they retired before.
+        lifecycle = new RouteLifecycle(retirement, route::routeApplied);
         phoneReturn = new PhoneSurfaceReturn<>(phoneSurfaces, this::confirmPhone, new PhoneReturnLog());
         handoff = new ExternalHandoff(new HandoffPort(), new ExternalHandoff.Listener() {
             @Override
@@ -568,7 +569,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     }
 
     /**
-     * Releases the surfaces Unity stopped using once the owning player applied {@code epoch}. UI thread.
+     * Releases the surfaces Unity stopped using once the owning player applied {@code epoch}; the lifecycle passes the
+     * epoch on to the stopped sessions of this Activity. UI thread.
      *
      * @param epoch The acknowledged route epoch.
      */
@@ -576,8 +578,6 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         int released = lifecycle.acknowledge(epoch, SystemClock.uptimeMillis());
         Log.i(TAG, "Route fence acknowledged (epoch " + epoch + "); released " + released + " surface(s)");
         scheduleRetirement();
-        // Stopped sessions of this Activity share the player: Unity also left the surfaces they retired before.
-        route.routeApplied(epoch);
     }
 
     /**
@@ -1022,7 +1022,9 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         // Unity recorded the override; restore() must clear it.
         overrideRequested = true;
         bound = true;
-        long epoch = retirement.routeChanged(SystemClock.uptimeMillis());
+        // The player already confirmed this route, so stopped sessions of this Activity release their surfaces now
+        // instead of waiting for the epoch's fence.
+        long epoch = lifecycle.handOffCommitted(SystemClock.uptimeMillis());
         if (returning) {
             Log.i(TAG, "External surface committed while returning to the phone; phone confirmation cancelled");
         }

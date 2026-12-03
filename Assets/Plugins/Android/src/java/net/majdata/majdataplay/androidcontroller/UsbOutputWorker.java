@@ -25,9 +25,11 @@ import java.util.List;
  * bounds a lit frame that waits for its retry after a failed write: the worker wakes at the frame's expiry even during
  * the backoff and darkens instead of ever writing the expired frame. A frame submitted with its game renewal time
  * expires by that time, not by its submission, and every lit frame is checked against its expiry again right before it
- * is written, also after a blocking re-arm, so an expired frame is darkened instead of written. The frame in flight
- * keeps its own deadline, which only a renewal of that frame extends: a newer frame accepted meanwhile, such as during
- * a blocking re-arm, never extends it, and supersedes it, so the frame in flight is dropped unwritten after the re-arm
+ * is written, also after a blocking re-arm, so an expired frame is darkened instead of written. An optional refresh of
+ * the dark frame the lamps already show is checked the same way and dropped unwritten once its lifetime ended, while a
+ * blackout of lamps that may still be lit is always written. The frame in flight keeps its own deadline, which only a
+ * renewal of that frame extends: a newer frame accepted meanwhile, such as during a blocking re-arm, never extends it,
+ * and supersedes it, so the frame in flight is dropped unwritten after the re-arm
  * and the newer frame is written instead, never after it. A latest-frame channel with a refresh interval writes the
  * frame it wrote last again once the interval passed without another write, for controllers that fall back to their
  * own lights without regular writes. The refresh starts only after a lit frame was written on this handle since it
@@ -643,8 +645,22 @@ final class UsbOutputWorker {
      *         which may still be lit is never such a retry, so it is retried until written.
      */
     private boolean staleDarkRetry() {
-        return pending != null && !lit && frameLifetimeMs > 0 && expiresAt != 0 && now() >= expiresAt
-                && isTerminalPayload(pending) && Arrays.equals(pending, lastWritten);
+        return staleDarkFrame(pending, expiresAt);
+    }
+
+    /**
+     * Returns whether a payload only shows again the dark frame the lamps already show, after its lifetime ended.
+     * Caller holds the lock.
+     *
+     * @param payload The payload, or null.
+     * @param deadline The expiry the payload is checked against.
+     * @return True for a channel with a frame lifetime whose terminal payload equals the frame written last while no
+     *         lit frame may be shown, at or after the deadline. A blackout that darkens lamps which may still be lit
+     *         is never such a frame, so it is written until it succeeds.
+     */
+    private boolean staleDarkFrame(byte[] payload, long deadline) {
+        return payload != null && !lit && frameLifetimeMs > 0 && deadline != 0 && now() >= deadline
+                && isTerminalPayload(payload) && Arrays.equals(payload, lastWritten);
     }
 
     /**
@@ -766,6 +782,16 @@ final class UsbOutputWorker {
                 }
                 payload = pauseSteps.get(0).payload;
                 operation = 0;
+            }
+            else if (policy == LATEST_FRAME && staleDarkFrame(payload, deadline)) {
+                // Checked after the re-arm, right before the write: an optional refresh, or its retry, of the dark
+                // frame the lamps already show outlived the game's deadline without renewal, when no refresh would run
+                // either, so it is dropped unwritten.
+                expired = true;
+                refreshArmed = false;
+                refreshAt = 0;
+                listener.completed(operation, UsbBatch.STATUS_SUPERSEDED, null);
+                return;
             }
         }
         if (policy == ACKNOWLEDGED && replies != null) {
