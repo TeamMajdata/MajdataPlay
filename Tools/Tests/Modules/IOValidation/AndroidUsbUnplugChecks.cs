@@ -16,6 +16,8 @@ internal static partial class Program
         VerifyDaoHeldAtUnplug();
         VerifyGeneralTapBeforeUnplug();
         VerifyPressesAfterRelease();
+        VerifyBindTapUnbindBeforeAPoll();
+        VerifyClicksAfterRelease();
     }
 
     /// <summary>Binds a Maimoller and drains one neutral report.</summary>
@@ -54,10 +56,12 @@ internal static partial class Program
             && !device.TouchPanel.IsSensorCurrentlyOn(7), "unplug: nothing is held after the final batch");
         Check(device.BindingGeneration == generation && !device.IsButtonConnected && !device.IsTouchConnected
             && !device.IsLedConnected, "unplug: the ended binding's driver applied it and reports disconnected");
+        Check(device.HoldsFinalPresses && device.ButtonRing.HoldsFinalPresses,
+            "unplug: the frame holds the ended binding's final presses");
 
         device.OnPreUpdate();
         Check(device.Driver is null && device.BindingGeneration == 0, "unplug: the next batch drops the driver");
-        Check(device.ButtonRing.ButtonClicks[0] == 0 && !device.Input.ButtonHadOn[0],
+        Check(device.ButtonRing.ButtonClicks[0] == 0 && !device.Input.ButtonHadOn[0] && !device.HoldsFinalPresses,
             "unplug: the final tap is published once");
     }
 
@@ -163,5 +167,81 @@ internal static partial class Program
             Check(device.ButtonRing.ButtonClicks[2] == 1 && !device.ButtonRing.IsButtonCurrentlyOn(2)
                 && device.ButtonRing.IsPressedAfterRelease(2), "a tap after the gate armed is a press after a release");
         }
+    }
+
+    /// <summary>
+    /// Codex's sign-off check: a Maimoller bound, reporting A1 neutral, pressed and released, and unbound before Unity
+    /// polls. The ring was never connected, yet the frame holds the tap as the ended binding's final presses, once,
+    /// also when the next batch names a replacement binding.
+    /// </summary>
+    static void VerifyBindTapUnbindBeforeAPoll()
+    {
+        var java = new FakeJavaUsb();
+        using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+        var attachment = java.Attach(UsbFixtures.Maimoller("/dev/m", true, 0,
+            UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(true), UsbFixtures.In(3), UsbFixtures.Out(3))));
+        device.OnPreUpdate();
+        Check(!device.IsButtonConnected && !device.HoldsFinalPresses, "bind-unbind: the ring is not connected yet");
+
+        var handle = java.Bind(attachment, 0);
+        java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0));
+        java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0x01));
+        java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0));
+        java.Unbind();
+        device.OnPreUpdate();
+        Check(!device.IsButtonConnected && device.ButtonRing.HoldsFinalPresses && device.ButtonRing.ButtonClicks[0] == 1
+            && device.Input.ButtonHadOn[0] && !device.ButtonRing.IsButtonCurrentlyOn(0),
+            "bind-unbind: the final batch holds the tap of a ring that was never connected");
+
+        device.OnPreUpdate();
+        Check(!device.ButtonRing.HoldsFinalPresses && device.ButtonRing.ButtonClicks[0] == 0,
+            "bind-unbind: the final tap is held for one frame only");
+
+        // The batch after a final batch may already name the replacement generation of a plan sent before the unbind,
+        // whose driver binds without releasing the input: the final presses still end with their frame.
+        java = new FakeJavaUsb();
+        using var replanned = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+        var (general, _, io4) = BindGeneral(java, replanned, MaiPicoFixtures.Device("/dev/mp", true, true));
+        replanned.Configure(null, AndroidUsbInputMode.Key1);
+        replanned.OnPreUpdate();
+        var key1Plan = FakeJavaUsb.PlanIdOf(Last(java).Json);
+        java.Hid(1, io4, MaiPicoFixtures.Io4Report(1));
+        java.Hid(1, io4, MaiPicoFixtures.Io4Report(0));
+        java.Unbind();
+        java.Bind(general, GeneralAndroidUsbBinding.TouchSlot, false, key1Plan);
+        replanned.OnPreUpdate();
+        Check(replanned.HoldsFinalPresses && replanned.ButtonRing.ButtonClicks[0] == 1,
+            "bind-unbind: the IO4 binding's final tap counts before its replacement binds");
+        replanned.OnPreUpdate();
+        Check(replanned.Driver is not null && replanned.BindingGeneration == java.Binding
+            && !replanned.HoldsFinalPresses, "bind-unbind: the replacement binding's frame holds no final presses");
+    }
+
+    /// <summary>
+    /// Codex's sign-off check: the first A1 report of a new Maimoller binding is already held, then A1 is released and
+    /// tapped once in the same batch. The controller counts both presses, but only the tap follows a release it saw.
+    /// </summary>
+    static void VerifyClicksAfterRelease()
+    {
+        var java = new FakeJavaUsb();
+        using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
+        var attachment = java.Attach(UsbFixtures.Maimoller("/dev/m", true, 0,
+            UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(true), UsbFixtures.In(3), UsbFixtures.Out(3))));
+        device.OnPreUpdate();
+        var handle = java.Bind(attachment, 0);
+        java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0x01));
+        java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0));
+        java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0x01));
+        java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0));
+        device.OnPreUpdate();
+        Check(device.ButtonRing.ButtonClicks[0] == 2 && device.Input.ButtonClicksAfterRelease[0] == 1
+            && device.ButtonRing.IsPressedAfterRelease(0),
+            "held-then-tap: two clicks, of which only the tap follows a seen release");
+
+        java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0x01));
+        java.Hid(0, handle, UsbFixtures.DaoReport(1, 0, 0));
+        device.OnPreUpdate();
+        Check(device.ButtonRing.ButtonClicks[0] == 1 && device.Input.ButtonClicksAfterRelease[0] == 1,
+            "held-then-tap: afterwards every tap follows a seen release");
     }
 }

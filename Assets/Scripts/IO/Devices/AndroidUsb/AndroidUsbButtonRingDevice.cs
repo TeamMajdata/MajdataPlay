@@ -27,6 +27,12 @@ namespace MajdataPlay.IO
         /// <summary>Gets the A1 to A8 click counts of the current frame, including presses released before it.</summary>
         public ReadOnlySpan<int> ButtonClicks => _owner.Input.ButtonClicks;
 
+        /// <summary>
+        /// Gets whether the current frame holds the final presses of a binding that ended before Unity polled it, which
+        /// count once although the ring reports disconnected.
+        /// </summary>
+        public bool HoldsFinalPresses => _owner.HoldsFinalPresses;
+
         /// <summary>Does nothing: <see cref="GameDeviceManager"/> ticks the owner once for all of its views.</summary>
         public void OnPreUpdate()
         {
@@ -63,11 +69,16 @@ namespace MajdataPlay.IO
         /// Whether <paramref name="clicks"/> also holds the undated click derived from this ring's press edge, which
         /// the controller's own count replaces.
         /// </param>
+        /// <param name="afterReleaseOnly">
+        /// Whether only the presses that followed a release the controller saw count, as when the handover gate opened
+        /// the button in this frame and a press seen first continued one held across the handover.
+        /// </param>
         /// <param name="clicks">The button's gameplay clicks of the frame.</param>
         /// <exception cref="IndexOutOfRangeException"><paramref name="index"/> is not one of A1 to A8.</exception>
-        public void MergeClicks(int index, bool hasEdgeClick, List<long> clicks)
+        public void MergeClicks(int index, bool hasEdgeClick, bool afterReleaseOnly, List<long> clicks)
         {
-            AndroidControllerFrame.MergeClicks(ButtonClicks[index], hasEdgeClick, clicks);
+            var controllerClicks = afterReleaseOnly ? _owner.Input.ButtonClicksAfterRelease[index] : ButtonClicks[index];
+            AndroidControllerFrame.MergeClicks(controllerClicks, hasEdgeClick, clicks);
         }
 
         /// <summary>

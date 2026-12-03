@@ -210,6 +210,11 @@ namespace MajdataPlay.IO
         public bool IsLedConnected { get; private set; }
         /// <summary>Gets whether any input or lighting channel of the controller is connected.</summary>
         public bool IsConnected => IsTouchConnected || IsButtonConnected || IsLedConnected;
+        /// <summary>
+        /// Gets whether the input of the current game frame holds the final presses of a binding Java already ended, such
+        /// as by an unplug: the controller reports disconnected, yet those presses count once, in this frame only.
+        /// </summary>
+        public bool HoldsFinalPresses { get; private set; }
         /// <summary>Gets the input of the current game frame.</summary>
         internal AndroidControllerInputState Input => _input;
         /// <summary>Gets the driver of the current binding generation, or null.</summary>
@@ -256,6 +261,7 @@ namespace MajdataPlay.IO
             {
                 return;
             }
+            HoldsFinalPresses = false;
             var now = _clock();
             if (!StartSession(now) || !_inputRetry.IsReady(now))
             {
@@ -397,6 +403,7 @@ namespace MajdataPlay.IO
                 IsTouchConnected = false;
                 IsButtonConnected = false;
                 IsLedConnected = false;
+                HoldsFinalPresses = true;
                 Status = header.TransportStatus;
                 return;
             }
@@ -1005,6 +1012,7 @@ namespace MajdataPlay.IO
             _input.Release();
             IsTouchConnected = false;
             IsButtonConnected = false;
+            HoldsFinalPresses = false;
         }
 
         /// <summary>Clears a backoff and logs a recovery.</summary>

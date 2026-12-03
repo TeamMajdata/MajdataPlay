@@ -214,6 +214,55 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
+        /// Checks the clicks after a seen release, which a handover counts: a press held in the first report, then
+        /// released and tapped once, is two clicks of which one follows the release; a tap after a neutral report is one
+        /// of each; a press held throughout is a click but none after a release; Java's edges all follow a release.
+        /// </summary>
+        [Test]
+        public void InputState_ClicksAfterRelease_SkipAPressSeenFirst()
+        {
+            var state = new AndroidControllerInputState();
+            var touch = new bool[AndroidControllerFrame.RawTouchCount];
+            var buttons = new bool[AndroidControllerFrame.ButtonStateCount];
+            state.BeginObservations();
+            foreach (var a1 in new[] { true, false, true, false })
+            {
+                buttons[0] = a1;
+                state.Observe(touch, buttons);
+            }
+            state.EndObservations();
+            Assert.That(state.ButtonClicks[0], Is.EqualTo(2), "every press is a click");
+            Assert.That(state.ButtonClicksAfterRelease[0], Is.EqualTo(1), "only the tap after the release follows one");
+
+            state.BeginObservations();
+            buttons[0] = true;
+            state.Observe(touch, buttons);
+            buttons[0] = false;
+            state.Observe(touch, buttons);
+            state.EndObservations();
+            Assert.That(state.ButtonClicks[0], Is.EqualTo(1));
+            Assert.That(state.ButtonClicksAfterRelease[0], Is.EqualTo(1), "a tap after a seen release counts in both");
+
+            state.Release();
+            state.BeginObservations();
+            buttons[1] = true;
+            state.Observe(touch, buttons);
+            state.EndObservations();
+            Assert.That(state.ButtonClicks[1], Is.EqualTo(1));
+            Assert.That(state.ButtonClicksAfterRelease[1], Is.Zero, "a press held throughout follows no release");
+
+            state.BeginObservations();
+            state.EndObservations();
+            Assert.That(state.ButtonClicksAfterRelease[0], Is.Zero, "the count lasts for its frame only");
+
+            var frame = new long[AndroidControllerFrame.FrameLength];
+            frame[AndroidControllerFrame.ButtonEdgesIndex] = 1L << 2;
+            Assert.That(state.ApplyFrame(frame), Is.True);
+            Assert.That(state.ButtonClicks[2] == 1 && state.ButtonClicksAfterRelease[2] == 1, Is.True,
+                "a Java edge follows a release Java saw");
+        }
+
+        /// <summary>
         /// Checks the Oniimai center fold between two Unity polls: Java latches C1 and C2 once each, so its center press
         /// count decides; C1, release, C2 is two clicks of C, sliding C1, C1+C2, C2 is one, and a frame without the
         /// count keeps the folded edges.

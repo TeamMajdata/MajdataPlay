@@ -34,6 +34,8 @@ namespace MajdataPlay.IO.AndroidController
         private readonly bool[] _buttonReleaseSeen = new bool[AndroidControllerFrame.ButtonStateCount];
         /// <summary>Whether each button was pressed during the frame after it had been seen released.</summary>
         private readonly bool[] _buttonPressedAfterRelease = new bool[AndroidControllerFrame.ButtonStateCount];
+        /// <summary>The A1 to A8 clicks of the frame that followed a seen release, see <see cref="_buttonReleaseSeen"/>.</summary>
+        private readonly int[] _buttonClicksAfterRelease = new int[AndroidControllerFrame.ButtonClickCount];
         /// <summary>Whether <see cref="Observe"/> ran since <see cref="BeginObservations"/>.</summary>
         private bool _observed;
 
@@ -66,6 +68,13 @@ namespace MajdataPlay.IO.AndroidController
         /// <see cref="AndroidControllerFrame.ButtonStateCount"/> entries.
         /// </summary>
         public ReadOnlySpan<bool> ButtonPressedAfterRelease => _buttonPressedAfterRelease;
+        /// <summary>
+        /// Gets the A1 to A8 clicks of the frame that followed a release the controller saw, by an observation or a
+        /// neutral state the driver confirmed, since the latest <see cref="Release"/>: <see cref="ButtonClicks"/> without
+        /// a press seen first, such as one held while the controller connected. Outside the first presses after a reset
+        /// both counts are equal. <see cref="AndroidControllerFrame.ButtonClickCount"/> entries.
+        /// </summary>
+        public ReadOnlySpan<int> ButtonClicksAfterRelease => _buttonClicksAfterRelease;
 
         /// <summary>Releases every control: nothing is held or clicked and every control was off during the frame.</summary>
         public void Release()
@@ -78,6 +87,7 @@ namespace MajdataPlay.IO.AndroidController
             Array.Clear(_buttonClicks, 0, _buttonClicks.Length);
             Array.Clear(_buttonReleaseSeen, 0, _buttonReleaseSeen.Length);
             Array.Clear(_buttonPressedAfterRelease, 0, _buttonPressedAfterRelease.Length);
+            Array.Clear(_buttonClicksAfterRelease, 0, _buttonClicksAfterRelease.Length);
             Array.Fill(_touchHadOff, true);
             Array.Fill(_buttonHadOff, true);
             _observed = false;
@@ -163,6 +173,7 @@ namespace MajdataPlay.IO.AndroidController
                 if (i < AndroidControllerFrame.ButtonClickCount)
                 {
                     _buttonClicks[i] = edge ? 1 : 0;
+                    _buttonClicksAfterRelease[i] = edge ? 1 : 0;
                 }
             }
             return true;
@@ -178,6 +189,7 @@ namespace MajdataPlay.IO.AndroidController
             Array.Clear(_buttonHadOn, 0, _buttonHadOn.Length);
             Array.Clear(_buttonHadOff, 0, _buttonHadOff.Length);
             Array.Clear(_buttonPressedAfterRelease, 0, _buttonPressedAfterRelease.Length);
+            Array.Clear(_buttonClicksAfterRelease, 0, _buttonClicksAfterRelease.Length);
             _observed = false;
         }
 
@@ -235,6 +247,10 @@ namespace MajdataPlay.IO.AndroidController
                 if (countEdges && buttons[i] && !_buttonStates[i] && _buttonReleaseSeen[i])
                 {
                     _buttonPressedAfterRelease[i] = true;
+                    if (i < AndroidControllerFrame.ButtonClickCount)
+                    {
+                        _buttonClicksAfterRelease[i]++;
+                    }
                 }
                 if (!buttons[i])
                 {

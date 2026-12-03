@@ -602,6 +602,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(device.IsButtonConnected, Is.True, "the controller ring takes over in this frame");
             Assert.That(InputManager.IsButtonClickedInThisFrame(ButtonZone.A1), Is.True,
                 "a tap after the fresh neutral report counts in the frame of the handover");
+            Assert.That(MergedEdgeClicks(0), Is.EqualTo(1), "the merge keeps one click");
 #if UNITY_ANDROID
             Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(0).Count, Is.EqualTo(1), "one tap, one click");
 #endif
@@ -645,6 +646,98 @@ namespace MajdataPlay.Tests.Game.IO
             java.Hid(0, handle, DaoReport(0, 0x02));
             InputManager.OnPreUpdate();
             Assert.That(InputManager.IsButtonClickedInThisFrame(ButtonZone.A2), Is.True, "a fresh A2 press counts");
+        }
+
+        /// <summary>
+        /// Checks Codex's sign-off scenario of a controller that is bound, reports A1 neutral, pressed and released, and
+        /// is unbound again before Unity polls, while the fallback ring stays selected on both sides of the poll: no
+        /// handover replaces the controller ring, yet its final tap counts once, with one click.
+        /// </summary>
+        [Test]
+        public void Facade_FinalUsbTapCountsWhileTheFallbackStaysSelected()
+        {
+            using var scope = new InputManagerScope();
+            _facades.BindButtonRing(scope.Device);
+            var java = new FakeJavaUsbTransport();
+            var device = GameDeviceManager.SetAndroidUsbController(java)!;
+            var attachment = java.Attach(MaimollerDevice());
+            InputManager.OnPreUpdate();
+            InputManager.OnPreUpdate();
+            Assert.That(device.IsButtonConnected, Is.False, "the fallback is the source");
+
+            var handle = java.Bind(attachment, DaoAndroidUsbBinding.HidSlot);
+            java.Hid(0, handle, DaoReport(0, 0));
+            java.Hid(0, handle, DaoReport(0, 0x01));
+            java.Hid(0, handle, DaoReport(0, 0));
+            java.Unbind();
+            InputManager.OnPreUpdate();
+            Assert.That(device.IsButtonConnected, Is.False, "the fallback stays selected in the frame of the final batch");
+            Assert.That(device.ButtonRing.HoldsFinalPresses, Is.True);
+            Assert.That(InputManager.IsButtonClickedInThisFrame(ButtonZone.A1), Is.True,
+                "the final tap of a controller ring that was never selected counts");
+            Assert.That(MergedEdgeClicks(0), Is.EqualTo(1), "the merge keeps one click");
+#if UNITY_ANDROID
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(0).Count, Is.EqualTo(1), "one tap, one click");
+#endif
+
+            InputManager.OnPreUpdate();
+            Assert.That(device.ButtonRing.HoldsFinalPresses, Is.False);
+            Assert.That(InputManager.IsButtonClickedInThisFrame(ButtonZone.A1), Is.False, "the tap is published once");
+            Assert.That(InputManager.CheckButtonStatus(ButtonZone.A1, SwitchStatus.On), Is.False);
+        }
+
+        /// <summary>
+        /// Checks Codex's sign-off scenario of a switch to the controller ring whose first A1 report is already held,
+        /// after which A1 is released and tapped once in the same batch: the press held before the release continued
+        /// one held across the handover, so only the fresh tap counts, with one click although the controller counted two.
+        /// </summary>
+        [Test]
+        public void Facade_HeldThenFreshTapOnTheSwitchToUsbCountsOnce()
+        {
+            using var scope = new InputManagerScope();
+            _facades.BindButtonRing(scope.Device);
+            var java = new FakeJavaUsbTransport();
+            var device = GameDeviceManager.SetAndroidUsbController(java)!;
+            var attachment = java.Attach(MaimollerDevice());
+            InputManager.OnPreUpdate();
+            InputManager.OnPreUpdate();
+            Assert.That(device.IsButtonConnected, Is.False, "the fallback is the source");
+
+            var handle = java.Bind(attachment, DaoAndroidUsbBinding.HidSlot);
+            java.Hid(0, handle, DaoReport(0, 0x01));
+            java.Hid(0, handle, DaoReport(0, 0));
+            java.Hid(0, handle, DaoReport(0, 0x01));
+            java.Hid(0, handle, DaoReport(0, 0));
+            InputManager.OnPreUpdate();
+            Assert.That(device.IsButtonConnected, Is.True, "the controller ring takes over in this frame");
+            Assert.That(device.ButtonRing.ButtonClicks[0], Is.EqualTo(2), "the controller counted both presses");
+            Assert.That(InputManager.IsButtonClickedInThisFrame(ButtonZone.A1), Is.True, "the fresh tap counts");
+            Assert.That(MergedEdgeClicks(0), Is.EqualTo(1), "the held press before the release adds no click");
+#if UNITY_ANDROID
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(0).Count, Is.EqualTo(1), "one fresh tap, one click");
+#endif
+
+            InputManager.OnPreUpdate();
+            Assert.That(InputManager.CheckButtonStatus(ButtonZone.A1, SwitchStatus.On), Is.False, "the tap is released");
+            java.Hid(0, handle, DaoReport(0, 0x01));
+            java.Hid(0, handle, DaoReport(0, 0));
+            java.Hid(0, handle, DaoReport(0, 0x01));
+            java.Hid(0, handle, DaoReport(0, 0));
+            InputManager.OnPreUpdate();
+            Assert.That(MergedEdgeClicks(0), Is.EqualTo(2), "outside the handover every tap counts");
+        }
+
+        /// <summary>
+        /// Returns how many gameplay clicks the button ring facade's Android USB merge makes of one undated edge click of
+        /// a button in this frame. The input path runs the merge in Android players only; this runs it on any target.
+        /// </summary>
+        /// <param name="index">The button index, 0 to 7.</param>
+        /// <returns>The merged click count.</returns>
+        private static int MergedEdgeClicks(int index)
+        {
+            var clicks = new List<long> { 0L };
+            PrivateMember.InvokeStatic(InputManagerScope.ButtonRingType, "MergeControllerClicks", index, true, clicks);
+            return clicks.Count;
         }
 
         /// <summary>
