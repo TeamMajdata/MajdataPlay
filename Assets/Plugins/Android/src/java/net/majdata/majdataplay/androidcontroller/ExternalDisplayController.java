@@ -20,6 +20,7 @@ import android.text.TextUtils;
 import android.view.Display;
 import android.view.DisplayCutout;
 import android.view.Gravity;
+import android.view.PixelCopy;
 import android.view.Surface;
 import android.view.SurfaceControl;
 import android.view.SurfaceHolder;
@@ -83,6 +84,16 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private static final int SWITCH_BUTTON_MIN_DP = 48;
     /** The localization key suffix of the switch-to-external button. */
     private static final String SWITCH_TO_EXTERNAL = "SWITCH_TO_EXTERNAL";
+    /** The consecutive hand-offs a phone holder change may invalidate before the route fails. */
+    private static final int HANDOFF_INVALIDATIONS = 3;
+    /** The interval between checks for Unity's first buffer on the direct external surface, in milliseconds. */
+    private static final long FRAME_PROBE_MS = 16;
+    /** {@link #restore()}: Unity never referenced the external surface. */
+    private static final int UNREFERENCED = 0;
+    /** {@link #restore()}: Unity may reference the external surface until it acknowledges the change just queued. */
+    private static final int REFERENCED = 1;
+    /** {@link #restore()}: Unity refused the change away from the surface; it waits for a later route or shutdown. */
+    private static final int REFERENCED_UNTIL_NEXT_ROUTE = 2;
 
     /** The owning Activity. */
     private final Activity activity;
@@ -106,6 +117,31 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private final PhoneSurfaceReturn<SurfaceHolder> phoneReturn;
     /** Starts one more phone confirmation while one stays unanswered, also after a live stop. */
     private final PhoneReturnRetry phoneRetry;
+    /** The owning Activity's phone surface. */
+    private final PhoneSurfaces phoneSurfaces = new PhoneSurfaces();
+    /** Hands an external surface over in two phases: submitted while the phone view stays attached, then committed. */
+    private final ExternalHandoff handoff;
+    /** Reports every callback of the phone holder while a hand-off is outstanding. */
+    private final SurfaceHolder.Callback phoneWatch = new SurfaceHolder.Callback() {
+        @Override
+        public void surfaceCreated(SurfaceHolder holder) {
+            handoff.phoneHolderChanged();
+        }
+
+        @Override
+        public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+            handoff.phoneHolderChanged();
+        }
+
+        @Override
+        public void surfaceDestroyed(SurfaceHolder holder) {
+            handoff.phoneHolderChanged();
+        }
+    };
+    /** Rolls back a hand-off whose acknowledgements did not arrive in time. */
+    private final Runnable handoffTimeout = this::handoffExpired;
+    /** The consecutive hand-offs that a phone holder change invalidated. */
+    private int handoffInvalidations;
     /** The {@code displaySurface(null)} calls of this controller, for diagnostics. */
     private int detachCalls;
     /** The drained callback of a live stop, deferred while the output still returns to the phone, or null. */
@@ -188,7 +224,20 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         retirement = new SurfaceRetirement(this::detachSurface, this::confirmRoute,
             error -> Log.e(TAG, "External surface retirement failed", error));
         lifecycle = new RouteLifecycle(retirement);
-        phoneReturn = new PhoneSurfaceReturn<>(new PhoneSurfaces(), this::confirmPhone, new PhoneReturnLog());
+        phoneReturn = new PhoneSurfaceReturn<>(phoneSurfaces, this::confirmPhone, new PhoneReturnLog());
+        handoff = new ExternalHandoff(new HandoffPort(), new ExternalHandoff.Listener() {
+            @Override
+            public void acknowledged(long ticket) {
+                // Commits outside the fence or frame callback that delivered the last acknowledgement.
+                main.post(() -> commitHandoff(ticket));
+            }
+
+            @Override
+            public void invalidated(long ticket) {
+                // Rolls back once the holder callback returned: a destroyed phone surface is no longer valid then.
+                main.post(() -> handoffInvalidated(ticket));
+            }
+        });
         phoneRetry = new PhoneReturnRetry(phoneReturn, new PhoneReturnRetry.Timer() {
             @Override
             public void schedule(Runnable task, long delayMs) {
@@ -325,10 +374,11 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      * Returns whether this controller requested or holds an external surface on its player, so a detach of another
      * session of the same Activity would move its output. UI thread.
      *
-     * @return True from the surface request until the detach of that surface was issued.
+     * @return True from the surface submission until the detach of that surface, or the rollback of a submission that
+     *         was not committed, was issued.
      */
     boolean routeClaimed() {
-        return overrideRequested || bound;
+        return overrideRequested || bound || handoff.pending();
     }
 
     /**
@@ -607,12 +657,13 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             return;
         }
         Display display = presentationDisplay();
-        if (output && display != null && !route.canRevealPhoneContent()) {
-            // Without the removal of Unity's preserved picture the phone could not show the game again on return.
+        if (output && display != null && !routeAvailable()) {
+            // Without the removal of Unity's preserved picture the phone could not show the game again on return, and
+            // without the two-phase hand-off the phone view would be removed while Unity may still render into it.
             routeFailure = ControllerStatus.DISPLAY_ROUTE_FAILED;
         }
         boolean wanted = output && resumed && blocked == 0 && !phoneRequest.requested() && display != null
-            && route.canRevealPhoneContent();
+            && routeAvailable();
         if (!wanted) {
             handshake.clear();
             closeMonitor();
@@ -724,7 +775,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private void refreshSwitchButton() {
         Display display = presentationDisplay();
         boolean visible = PhoneRequest.showSwitchButton(lifecycle.live(), resumed, output, blocked,
-            phoneRequest.requested(), display != null && route.canRevealPhoneContent(), renderSession.current(),
+            phoneRequest.requested(), display != null && routeAvailable(), renderSession.current(),
             routeClaimed() || monitor != null || handshake.pending() != 0, text.has(SWITCH_TO_EXTERNAL));
         if (!visible) {
             removeSwitchButton();
@@ -856,45 +907,173 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     }
 
     /**
-     * Hands an external surface to Unity's primary window.
+     * Returns whether the owning player supports an external route that can return to the phone cleanly.
+     *
+     * @return True when the preserved phone picture can be removed and the two-phase hand-off is available.
+     */
+    private boolean routeAvailable() {
+        return route.canRevealPhoneContent() && route.canHandOff();
+    }
+
+    /**
+     * Submits an external surface to Unity's primary window while the phone view stays attached, see
+     * {@link ExternalHandoff}. The candidate stays published and the render session unchanged until
+     * {@link #commitHandoff(long)}.
      *
      * @param surface The external surface.
-     * @return False while Unity's native player is not initialized yet; the caller retries.
+     * @return The submission's ticket, or {@link ExternalHandoff#NONE} while Unity's native player is not initialized
+     *         yet; the caller retries.
      */
-    private boolean bind(Surface surface) {
-        // A new surface request supersedes a detach Unity refused earlier.
-        retirement.replacementRequested();
-        // Unity records the override even when it cannot apply it yet; restore() must clear it.
-        overrideRequested = true;
-        if (!route.displaySurface(surface)) {
-            return false;
+    private long submit(Surface surface) {
+        long ticket = handoff.submit(surface, SystemClock.uptimeMillis());
+        if (ticket == ExternalHandoff.NONE) {
+            return ticket;
         }
-        retirement.routeChanged(SystemClock.uptimeMillis());
-        bound = true;
-        if (phoneReturn.waiting()) {
-            // The new external surface owns the output; the phone surface is no longer awaited.
-            Log.i(TAG, "External surface bound while returning to the phone; phone confirmation cancelled");
+        // The submitted surface supersedes a detach Unity refused earlier: Unity moves away from that surface too, and
+        // the epoch of this hand-off's commit or rollback confirms it.
+        retirement.replacementRequested();
+        main.removeCallbacks(handoffTimeout);
+        main.postDelayed(handoffTimeout, ExternalHandoff.TIMEOUT_MS);
+        return ticket;
+    }
+
+    /**
+     * Commits an acknowledged hand-off once its owner still wants it: the phone view is removed, and the render
+     * session is published before the candidate disappears, the dashboard shows and the arrival fade plays. UI thread.
+     *
+     * @param ticket The acknowledged submission.
+     */
+    private void commitHandoff(long ticket) {
+        if (ticket != handoff.ticket() || handoff.invalidated()) {
+            // Stale, or rolled back by the invalidation that is already posted.
+            return;
+        }
+        Monitor owner = monitor;
+        if (owner != null && owner.fallbackPending) {
+            // The posted TextureView fallback rolls this direct submission back.
+            return;
+        }
+        String failure = null;
+        if (!lifecycle.live() || !resumed || activity.isFinishing() || activity.isDestroyed()) {
+            failure = "the route is no longer wanted";
+        }
+        else if (owner == null || owner.unitySurface == null || owner.unitySurface != handoff.surface()
+            || !owner.unitySurface.isValid()) {
+            failure = "the external surface is gone";
+        }
+        boolean returning = phoneReturn.waiting();
+        if (failure == null) {
+            // The phone view's removal destroys the holder a phone return waits for; the external surface owns the
+            // output from here.
             endPhoneReturn();
+            failure = handoff.commit(ticket);
+        }
+        if (failure != null) {
+            Log.e(TAG, "External surface not committed (" + handoff.describe() + "): " + failure);
+            if (returning && renderSession.returning() && !phoneReturn.waiting()) {
+                phoneReturn.begin();
+            }
+            routeFailure = ControllerStatus.DISPLAY_ROUTE_FAILED;
+            closeMonitor();
+            updateStatus(presentationDisplay());
+            return;
+        }
+        main.removeCallbacks(handoffTimeout);
+        handoffInvalidations = 0;
+        // Unity recorded the override; restore() must clear it.
+        overrideRequested = true;
+        bound = true;
+        long epoch = retirement.routeChanged(SystemClock.uptimeMillis());
+        if (returning) {
+            Log.i(TAG, "External surface committed while returning to the phone; phone confirmation cancelled");
         }
         phoneFade.cancel();
-        renderSession.bound();
+        long session = renderSession.bound();
         active = true;
         switchPending = PhoneRequest.NO_DISPLAY;
         // The render session now tells Unity about the route; publish it before the candidate disappears.
         handshake.bound();
         showDashboard();
         updateStatus(presentationDisplay());
-        return true;
+        Log.i(TAG, "Unity attached to " + (owner.direct ? "direct portrait surface" : "fallback portrait texture")
+            + " 1080x1920: phone view removed after route and first frame were confirmed (ticket " + ticket
+            + ", session " + session + ", epoch " + epoch + ")");
+        owner.committed();
     }
 
     /**
-     * Moves Unity's output back to the phone.
+     * Rolls back a hand-off that a phone holder callback invalidated: Unity's own holder callback already queued the
+     * phone surface again, so the external target is retired and a fresh one requested. Repeated invalidations fail
+     * the route. UI thread.
      *
-     * @return True when Unity may still render into the external surface until it acknowledges the detach.
+     * @param ticket The invalidated submission.
      */
-    private boolean restore() {
-        boolean referenced = bound;
+    private void handoffInvalidated(long ticket) {
+        if (ticket != handoff.ticket()) {
+            return;
+        }
+        handoffInvalidations++;
+        Log.w(TAG, "Phone holder changed during the external hand-off (" + handoff.describe() + ", "
+            + handoffInvalidations + " in a row); rolling back");
+        boolean failed = handoffInvalidations >= HANDOFF_INVALIDATIONS;
+        if (failed) {
+            handoffInvalidations = 0;
+            routeFailure = ControllerStatus.DISPLAY_ROUTE_FAILED;
+        }
+        closeMonitor();
+        updateStatus(presentationDisplay());
+        if (!failed) {
+            // A new candidate and a fresh external target; the former one may hold buffers of this attempt.
+            main.post(this::reconcile);
+        }
+    }
+
+    /**
+     * Rolls back a hand-off whose acknowledgements did not arrive in time. A direct surface whose first frame could
+     * not be observed falls back to the TextureView route; otherwise the route fails. UI thread.
+     */
+    private void handoffExpired() {
+        if (!handoff.pending()) {
+            return;
+        }
+        if (!handoff.expired(SystemClock.uptimeMillis())) {
+            main.postDelayed(handoffTimeout, ExternalHandoff.TIMEOUT_MS);
+            return;
+        }
+        Log.e(TAG, "External hand-off timed out (" + handoff.describe() + ")");
+        Monitor owner = monitor;
+        if (owner != null && owner.direct && !owner.fallbackPending) {
+            owner.fallbackToTexture(new IllegalStateException("external hand-off timed out"));
+            return;
+        }
+        routeFailure = ControllerStatus.DISPLAY_ROUTE_FAILED;
+        closeMonitor();
+        updateStatus(presentationDisplay());
+    }
+
+    /**
+     * Moves Unity's output back to the phone: rolls back a hand-off that was not committed while the phone view stays
+     * attached, or detaches a committed surface.
+     *
+     * @return {@link #UNREFERENCED}, {@link #REFERENCED} when Unity may still render into the external surface until
+     *         it acknowledges the change, or {@link #REFERENCED_UNTIL_NEXT_ROUTE} when Unity refused to leave it.
+     */
+    private int restore() {
+        int referenced = bound ? REFERENCED : UNREFERENCED;
         bound = false;
+        main.removeCallbacks(handoffTimeout);
+        int rollback = handoff.rollback();
+        if (rollback == ExternalHandoff.ROLLBACK_QUEUED) {
+            // The phone view never left: Unity renders into the queued phone holder, or into the phone holder its own
+            // callback rebinds, and the route fence of this epoch proves it left the external surface.
+            long epoch = retirement.routeChanged(SystemClock.uptimeMillis());
+            Log.i(TAG, "External hand-off rolled back; phone view kept (epoch " + epoch + ")");
+            referenced = REFERENCED;
+        }
+        else if (rollback == ExternalHandoff.ROLLBACK_REFUSED) {
+            Log.w(TAG, "External hand-off rollback refused; the surface waits for the next route or engine shutdown");
+            referenced = REFERENCED_UNTIL_NEXT_ROUTE;
+        }
         if (overrideRequested) {
             // displayChanged only queues the detach (or times out waiting); it cannot confirm it. A refused detach
             // publishes no epoch and keeps the render session, since Unity may still render into the external
@@ -1019,15 +1198,15 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         // A bind still in progress is abandoned, so Unity stops waiting for it.
         handshake.closed();
         // Detach Unity's producer before releasing either consumer route.
-        boolean referenced = restore();
+        int referenced = restore();
         if (old == null) {
             return;
         }
         // Keep the window and its surface until Unity provably stopped rendering into them. During destruction the
         // engine still runs, so finishDestroy() releases them after it has shut down.
-        if (referenced) {
+        if (referenced != UNREFERENCED) {
             old.retain();
-            retire(old::finishRetirement);
+            retire(old::finishRetirement, referenced);
         }
         else {
             old.finishRetirement();
@@ -1038,9 +1217,15 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      * Keeps a former surface until Unity acknowledges a later route of this display, or the engine shuts down.
      *
      * @param release Releases the surface.
+     * @param referenced {@link #REFERENCED}, or {@link #REFERENCED_UNTIL_NEXT_ROUTE} when Unity refused to leave it.
      */
-    private void retire(Runnable release) {
-        retirement.retire(release);
+    private void retire(Runnable release, int referenced) {
+        if (referenced == REFERENCED_UNTIL_NEXT_ROUTE) {
+            retirement.retireUntilNextRoute(release);
+        }
+        else {
+            retirement.retire(release);
+        }
         scheduleRetirement();
     }
 
@@ -1065,7 +1250,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             || activity.isChangingConfigurations()) {
             return;
         }
-        long delay = lifecycle.tick(SystemClock.uptimeMillis(), resumed && !bound && !overrideRequested);
+        long delay = lifecycle.tick(SystemClock.uptimeMillis(),
+            resumed && !bound && !overrideRequested && !handoff.pending());
         if (delay >= 0) {
             main.postDelayed(retirementTick, delay);
         }
@@ -1295,6 +1481,51 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         }
     }
 
+    /** The owning player's display operations for {@link ExternalHandoff}. */
+    private final class HandoffPort implements ExternalHandoff.Port {
+        @Override
+        public boolean submit(Object surface) {
+            return route.submitSurface((Surface) surface);
+        }
+
+        @Override
+        public void confirmRoute(Runnable onConfirmed) {
+            route.confirmRoute(onConfirmed);
+        }
+
+        @Override
+        public Object phoneHolder() {
+            SurfaceView view = route.phoneSurfaceView();
+            return view == null ? null : view.getHolder();
+        }
+
+        @Override
+        public void watchPhone(Object holder, boolean watch) {
+            if (watch) {
+                ((SurfaceHolder) holder).addCallback(phoneWatch);
+            }
+            else {
+                ((SurfaceHolder) holder).removeCallback(phoneWatch);
+            }
+        }
+
+        @Override
+        public String commit() {
+            return route.commitSurface();
+        }
+
+        @Override
+        public Object validPhoneSurface() {
+            SurfaceHolder holder = phoneSurfaces.find();
+            return holder != null && phoneSurfaces.valid(holder) ? holder.getSurface() : null;
+        }
+
+        @Override
+        public boolean rebindPhone(Object phoneSurface) {
+            return route.rebindPhone((Surface) phoneSurface);
+        }
+    }
+
     /**
      * Releases a former Unity surface and its child layer.
      *
@@ -1351,6 +1582,14 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         private int bindAttempts;
         /** Retries handing the surface to a starting player. */
         private final Runnable bindRetry = this::attachUnity;
+        /** The submission whose first buffer this window waits for, or {@link ExternalHandoff#NONE}. */
+        private long frameTicket = ExternalHandoff.NONE;
+        /** Copies the direct layer's latest buffer again. */
+        private final Runnable frameProbe = this::probeFrame;
+        /** Whether a copy of the direct layer is in flight. */
+        private boolean probing;
+        /** The one-pixel destination of the direct layer copies, or null before the first one. */
+        private Bitmap probeBitmap;
         /** The applied surface width. */
         private int appliedWidth;
         /** The applied surface height. */
@@ -1726,16 +1965,18 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
                 }
                 try {
                     fade.cancel();
-                    boolean referenced = restore();
+                    stopFrameProbe();
+                    // A submitted direct surface is rolled back while the phone view stays attached.
+                    int referenced = restore();
                     direct = false;
                     anchor.getHolder().removeCallback(this);
-                    if (referenced) {
+                    if (referenced != UNREFERENCED) {
                         // Unity may still draw into the direct layer; keep it until the detach is confirmed.
                         Surface former = unitySurface;
                         SurfaceControl layer = gameLayer;
                         unitySurface = null;
                         gameLayer = null;
-                        retire(() -> releaseLayer(former, layer));
+                        retire(() -> releaseLayer(former, layer), referenced);
                     }
                     releaseSurface();
                     root.removeView(anchor);
@@ -1824,20 +2065,23 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         }
 
         /**
-         * Hands this window's surface to Unity. A cold-booted player may not be initialized while the monitor is already
-         * attached, so this keeps retrying while this window stays current.
+         * Submits this window's surface to Unity while the phone view stays attached, see {@link ExternalHandoff}. A
+         * cold-booted player may not be initialized while the monitor is already attached, so this keeps retrying while
+         * this window stays current. A submission that is still outstanding is not repeated.
          */
         private void attachUnity() {
             main.removeCallbacks(bindRetry);
-            if (monitor != this || !lifecycle.live() || !resumed || bound || (direct && fallbackPending)
-                || unitySurface == null || !unitySurface.isValid()) {
+            if (monitor != this || !lifecycle.live() || !resumed || bound || handoff.pending()
+                || (direct && fallbackPending) || unitySurface == null || !unitySurface.isValid()) {
                 return;
             }
             try {
-                if (bind(unitySurface)) {
+                long ticket = submit(unitySurface);
+                if (ticket != ExternalHandoff.NONE) {
                     bindAttempts = 0;
-                    Log.i(TAG, "Unity attached to " + (direct ? "direct portrait surface" : "fallback portrait texture") + " 1080x1920");
-                    playFade();
+                    Log.i(TAG, "Unity surface submitted to " + (direct ? "direct portrait surface" : "fallback portrait texture")
+                        + " 1080x1920 (ticket " + ticket + "); phone view kept until the route and first frame are confirmed");
+                    awaitFirstFrame(ticket);
                     return;
                 }
             }
@@ -1867,6 +2111,83 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         }
 
         /**
+         * Waits for Unity's first buffer on this window's freshly submitted surface: the TextureView reports it through
+         * {@link #onSurfaceTextureUpdated}, while the direct layer is copied one pixel at a time until a copy
+         * succeeds. The black anchor and the transition layer are separate surfaces, so only Unity's own buffer counts.
+         *
+         * @param ticket The submission.
+         */
+        private void awaitFirstFrame(long ticket) {
+            stopFrameProbe();
+            frameTicket = ticket;
+            if (direct) {
+                probeFrame();
+            }
+        }
+
+        /** Requests one copy of the direct layer's latest buffer; only one copy is outstanding at a time. */
+        private void probeFrame() {
+            long ticket = frameTicket;
+            if (ticket == ExternalHandoff.NONE || ticket != handoff.ticket() || monitor != this || !direct
+                || fallbackPending || probing) {
+                return;
+            }
+            Surface surface = unitySurface;
+            if (surface == null || !surface.isValid()) {
+                return;
+            }
+            if (probeBitmap == null) {
+                probeBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+            }
+            probing = true;
+            try {
+                PixelCopy.request(surface, probeBitmap, result -> frameProbed(ticket, result), main);
+            }
+            catch (RuntimeException error) {
+                probing = false;
+                fallbackToTexture(error);
+            }
+        }
+
+        /**
+         * Accepts the result of a copy of the direct layer: a copied buffer acknowledges the submission, a layer
+         * without one is copied again, and any other failure falls back to the TextureView route.
+         *
+         * @param ticket The submission the copy was requested for.
+         * @param result The {@link PixelCopy} result.
+         */
+        private void frameProbed(long ticket, int result) {
+            probing = false;
+            if (ticket != frameTicket || ticket != handoff.ticket() || monitor != this) {
+                return;
+            }
+            if (result == PixelCopy.SUCCESS) {
+                frameTicket = ExternalHandoff.NONE;
+                Log.i(TAG, "First external game frame presented (direct surface, ticket " + ticket + ")");
+                handoff.framePresented(ticket);
+                return;
+            }
+            if (result == PixelCopy.ERROR_SOURCE_NO_DATA) {
+                main.postDelayed(frameProbe, FRAME_PROBE_MS);
+                return;
+            }
+            fallbackToTexture(new IllegalStateException("external surface copy failed: " + result));
+        }
+
+        /** Stops waiting for Unity's first buffer; a copy still in flight is ignored. */
+        private void stopFrameProbe() {
+            frameTicket = ExternalHandoff.NONE;
+            main.removeCallbacks(frameProbe);
+        }
+
+        /** Follows the commit of this window's surface: the game now owns this window. */
+        void committed() {
+            stopFrameProbe();
+            bindAttempts = 0;
+            playFade();
+        }
+
+        /**
          * Plays the arrival fade over this window: a layer above the game layer on the direct route, whose anchor sits
          * above the window, otherwise a drawable in the window's overlay. Skipped when animations are off or the window
          * has no usable size.
@@ -1884,6 +2205,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         void retain() {
             retained = true;
             main.removeCallbacks(bindRetry);
+            stopFrameProbe();
         }
 
         /** Releases Unity's former surface and closes this window once Unity no longer renders into it. */
@@ -1891,6 +2213,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             retained = false;
             fade.cancel();
             main.removeCallbacks(bindRetry);
+            stopFrameProbe();
             releaseSurface();
             if (heldTexture != null) {
                 heldTexture.release();
@@ -1950,6 +2273,12 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             if (!firstFrame) {
                 firstFrame = true;
                 Log.i(TAG, "First external game frame presented");
+            }
+            long ticket = frameTicket;
+            if (!direct && ticket != ExternalHandoff.NONE && monitor == this) {
+                // Unity is the only producer of this window's fresh texture: any update is its buffer.
+                frameTicket = ExternalHandoff.NONE;
+                handoff.framePresented(ticket);
             }
         }
     }

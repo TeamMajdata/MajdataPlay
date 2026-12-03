@@ -162,6 +162,14 @@ final class SurfaceRetirement {
     void retire(Runnable release) { pending.add(new Entry(detachPending ? UNQUEUED : epoch, release)); }
 
     /**
+     * Keeps a surface Unity may still reference after it refused a change away from it without a detach to retry,
+     * such as the rollback of a hand-off while the engine shuts down. It waits for the next accepted route change, or
+     * for {@link #releaseAll()}; no acknowledgement of an earlier epoch releases it.
+     * @param release Releases the surface and its window; runs at most once.
+     */
+    void retireUntilNextRoute(Runnable release) { pending.add(new Entry(UNQUEUED, release)); }
+
+    /**
      * Releases every surface retired at or before an epoch the owning player has applied. An epoch this tracker did
      * not publish, such as one of a replaced Activity's tracker or {@link #NONE}, confirms nothing and releases nothing.
      * @param applied The epoch the owning player confirmed.

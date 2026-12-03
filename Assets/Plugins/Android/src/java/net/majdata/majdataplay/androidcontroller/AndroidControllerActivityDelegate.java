@@ -9,6 +9,8 @@ import android.util.Log;
 import android.view.KeyEvent;
 import android.view.Surface;
 import android.view.SurfaceView;
+import android.view.View;
+import android.widget.FrameLayout;
 
 import com.unity3d.player.UnityPlayer;
 import com.unity3d.player.UnityPlayerForActivityOrService;
@@ -34,6 +36,9 @@ public final class AndroidControllerActivityDelegate {
     private static final ControllerSessions<AndroidControllerActivityDelegate> sessions = new ControllerSessions<>();
     /** Removes the preserved phone content of a Unity player; resolved once for the bundled Unity player class. */
     private static final PhoneContentReveal PHONE_CONTENT = new PhoneContentReveal(UnityPlayerForActivityOrService.class);
+    /** Submits and commits an external surface in two phases; resolved once for the bundled Unity player class. */
+    private static final PlayerDisplayAccess DISPLAY_ACCESS =
+        new PlayerDisplayAccess(UnityPlayerForActivityOrService.class, Surface.class);
 
     /** The owning Activity. */
     final MajdataPlayActivity activity;
@@ -69,6 +74,63 @@ public final class AndroidControllerActivityDelegate {
             }
 
             @Override
+            public boolean canHandOff() {
+                return player != null && DISPLAY_ACCESS.available();
+            }
+
+            @Override
+            public boolean submitSurface(Surface surface) {
+                return DISPLAY_ACCESS.submit(ownedPlayer(), surface);
+            }
+
+            @Override
+            public String commitSurface() {
+                if (player == null || activity.getUnityPlayerConnection() != player) {
+                    return "the owning Unity player was replaced";
+                }
+                // The same hierarchy change as Unity's own K0, on the owning player's frame layout and phone root.
+                FrameLayout frame = ((UnityPlayer) player).getFrameLayout();
+                View phoneRoot = ((UnityPlayer) player).getView();
+                if (phoneRoot == null) {
+                    return "the player has no phone view";
+                }
+                return DISPLAY_ACCESS.commit(player, new PlayerDisplayAccess.PhoneRoot() {
+                    @Override
+                    public Object frame() {
+                        return frame;
+                    }
+
+                    @Override
+                    public Object parent() {
+                        return phoneRoot.getParent();
+                    }
+
+                    @Override
+                    public void detach() {
+                        frame.removeView(phoneRoot);
+                    }
+                });
+            }
+
+            @Override
+            public boolean rebindPhone(Surface phoneSurface) {
+                return DISPLAY_ACCESS.submit(ownedPlayer(), phoneSurface);
+            }
+
+            /**
+             * Returns the player this Activity created while it still owns the Activity.
+             *
+             * @return The player.
+             * @throws IllegalStateException The Activity has no player or replaced it.
+             */
+            private UnityPlayerForActivityOrService ownedPlayer() {
+                if (player == null || activity.getUnityPlayerConnection() != player) {
+                    throw new IllegalStateException("the owning Unity player was replaced");
+                }
+                return player;
+            }
+
+            @Override
             public void confirmRoute(Runnable onConfirmed) {
                 activity.confirmDisplayRoute(onConfirmed);
             }
@@ -93,6 +155,9 @@ public final class AndroidControllerActivityDelegate {
         }, usb.diagnostics());
         if (!PHONE_CONTENT.available()) {
             Log.w(TAG, "External display output unavailable: " + PHONE_CONTENT.unavailableReason());
+        }
+        if (!DISPLAY_ACCESS.available()) {
+            Log.w(TAG, "External display output unavailable: " + DISPLAY_ACCESS.unavailableReason());
         }
         AndroidControllerBridge.replay(this);
     }

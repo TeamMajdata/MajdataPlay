@@ -17,6 +17,43 @@ interface DisplayRoute {
     boolean displaySurface(Surface surface);
 
     /**
+     * Returns whether an external surface can be handed over in two phases, see {@link ExternalHandoff}. The public
+     * one-step change removes the phone view while Unity may still render into it, so without the two-phase change the
+     * game stays on the phone.
+     *
+     * @return True when {@link #submitSurface}, {@link #commitSurface()} and {@link #rebindPhone} are available.
+     */
+    boolean canHandOff();
+
+    /**
+     * Queues an external surface for the owning player's primary window while its phone view stays attached and its
+     * phone surface callbacks stay effective, see {@link PlayerDisplayAccess#submit}.
+     *
+     * @param surface The external surface.
+     * @return True when the owning player queued the change; false while its native player is not initialized yet.
+     * @throws IllegalStateException The owning player was replaced or cannot take the change.
+     */
+    boolean submitSurface(Surface surface);
+
+    /**
+     * Commits a submitted external surface: sets the owning player's override and removes its phone view, see
+     * {@link PlayerDisplayAccess#commit}.
+     *
+     * @return Null when committed, otherwise why nothing was changed.
+     */
+    String commitSurface();
+
+    /**
+     * Queues the phone surface for the owning player's primary window, or detaches the window, without touching its
+     * phone view; rolls back a submitted surface that was not committed.
+     *
+     * @param phoneSurface The valid phone surface, or null to detach until the player's own holder callback rebinds it.
+     * @return True when the owning player queued the change.
+     * @throws IllegalStateException The owning player was replaced or cannot take the change.
+     */
+    boolean rebindPhone(Surface phoneSurface);
+
+    /**
      * Confirms that the owning player ran the surface change it queued, using the two-stage UnityMain Looper fence of
      * {@link PlayerFence}.
      *

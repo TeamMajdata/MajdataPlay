@@ -250,6 +250,7 @@ public final class SurfaceRetirementTest {
 
         playerBoundFence(errors);
         delayedFenceKeepsPhoneRendering(errors);
+        refusedRollbackWaitsForNextRoute(errors);
         System.out.println("SurfaceRetirement: " + checks + " checks passed");
     }
 
@@ -296,6 +297,34 @@ public final class SurfaceRetirementTest {
         void settleWithoutFrames() {
             while (player.loopOnce() || !ui.jobs.isEmpty()) ui.drain();
         }
+    }
+
+    /**
+     * A hand-off rollback that the player refused keeps its surface until the next accepted route change: no
+     * acknowledgement of an earlier epoch, no reconfirmation timer and no refused-detach retry releases it, and the
+     * engine shutdown still does.
+     */
+    private static void refusedRollbackWaitsForNextRoute(List<Throwable> errors) {
+        List<String> released = new ArrayList<>();
+        List<Long> fences = new ArrayList<>();
+        List<Throwable> failures = new ArrayList<>();
+        int[] detaches = {0};
+        SurfaceRetirement retirement = new SurfaceRetirement(() -> { detaches[0]++; return true; }, fences::add, failures::add);
+        long earlier = retirement.routeChanged(0);
+        retirement.retireUntilNextRoute(() -> released.add("rolled back"));
+        check(retirement.acknowledge(earlier) == 0 && released.isEmpty(), "an earlier epoch never releases a refused rollback");
+        for (long t = 0; t < 60_000; t += 500) retirement.tick(t, true);
+        check(released.isEmpty() && detaches[0] == 0 && retirement.reconfirmations() == 0,
+                "no timer retries a detach or reconfirms for it");
+        check(retirement.nextDelay(0) == -1, "nothing waits for a tick");
+        long next = retirement.routeChanged(60_000);
+        check(retirement.acknowledge(next) == 1 && released.equals(List.of("rolled back")),
+                "the next accepted route change releases it once acknowledged");
+        retirement.retireUntilNextRoute(() -> released.add("shutdown"));
+        check(retirement.releaseAll() == 1 && released.get(released.size() - 1).equals("shutdown"),
+                "the engine shutdown releases a waiting one");
+        check(failures.isEmpty(), "no callback failed");
+        errors.addAll(failures);
     }
 
     /**
