@@ -93,7 +93,10 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(buffer[25], Is.EqualTo(100), "the cabinet brightness is scaled");
             Assert.That(buffer[26], Is.EqualTo(100), "the cabinet brightness drives the body light");
             Assert.That(buffer[27], Is.EqualTo(100), "the cabinet brightness drives the side light");
-            for (var i = 28; i < buffer.Length; i++)
+            Assert.That(buffer[28], Is.EqualTo(100), "the cabinet brightness drives the billboard red");
+            Assert.That(buffer[29], Is.EqualTo(100), "the cabinet brightness drives the billboard green");
+            Assert.That(buffer[30], Is.EqualTo(100), "the cabinet brightness drives the billboard blue");
+            for (var i = 31; i < buffer.Length; i++)
             {
                 Assert.That(buffer[i], Is.Zero, $"padding byte {i}");
             }
@@ -101,8 +104,8 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
-        /// Checks that the cabinet brightness drives the circle, body and side lights of a 64-byte report and only the
-        /// circle light of a short report, without overflowing it.
+        /// Checks that the cabinet brightness drives the circle, body and side lights and the white billboard of a
+        /// 64-byte report, and only the circle light of a short report, without overflowing it.
         /// </summary>
         [Test]
         public void EncodeOutput_DrivesBodyAndSideWhenTheReportHasRoom()
@@ -113,7 +116,10 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(full[25], Is.EqualTo(0x80), "circle brightness");
             Assert.That(full[26], Is.EqualTo(0x80), "body brightness");
             Assert.That(full[27], Is.EqualTo(0x80), "side brightness");
-            Assert.That(full[28], Is.Zero, "the billboard stays dark");
+            Assert.That(full[28], Is.EqualTo(0x80), "billboard red");
+            Assert.That(full[29], Is.EqualTo(0x80), "billboard green");
+            Assert.That(full[30], Is.EqualTo(0x80), "billboard blue");
+            Assert.That(full[31], Is.Zero, "the indicator byte stays clear");
 
             var compact = new byte[26];
             DaoProtocol.EncodeOutput(compact, 1, colors, 0x80, 1f);
@@ -123,6 +129,35 @@ namespace MajdataPlay.Tests.Game.IO
             DaoProtocol.EncodeOutput(partial, 1, colors, 0x80, 1f);
             Assert.That(partial[25], Is.EqualTo(0x80));
             Assert.That(partial[26], Is.Zero, "a 27-byte report has no room for the side brightness");
+        }
+
+        /// <summary>
+        /// Checks that the white billboard follows the cabinet brightness and the brightness factor only in a report
+        /// with room for the whole RGB triple, and stays dark with the cabinet light off.
+        /// </summary>
+        [Test]
+        public void EncodeOutput_DrivesTheBillboardWhiteWhenTheReportHasRoom()
+        {
+            var colors = new Color[8];
+            var noBillboard = new byte[30];
+            DaoProtocol.EncodeOutput(noBillboard, 1, colors, 0xFF, 1f);
+            Assert.That(noBillboard[27], Is.EqualTo(0xFF), "a 30-byte report still carries the side brightness");
+            Assert.That(noBillboard[28], Is.Zero, "a 30-byte report has no room for the whole billboard triple");
+            Assert.That(noBillboard[29], Is.Zero);
+
+            var exact = new byte[31];
+            DaoProtocol.EncodeOutput(exact, 1, colors, 200, .5f);
+            Assert.That(exact[28], Is.EqualTo(100), "the billboard is scaled like the other cabinet lights");
+            Assert.That(exact[29], Is.EqualTo(100));
+            Assert.That(exact[30], Is.EqualTo(100));
+
+            var dark = new byte[64];
+            dark.AsSpan().Fill(0xAA);
+            DaoProtocol.EncodeOutput(dark, 1, colors, 0, 1f);
+            for (var i = 25; i < dark.Length; i++)
+            {
+                Assert.That(dark[i], Is.Zero, $"byte {i} is dark with the cabinet light off");
+            }
         }
     }
 }

@@ -561,7 +561,8 @@ internal static partial class Program
             Check(packet[1 + i * 3] == (byte)((i + 1) / 8f * 127.5f), $"Dao LED {i + 1} red");
             Check(packet[2 + i * 3] == 63 && packet[3 + i * 3] == 31, $"Dao LED {i + 1} green/blue");
         }
-        for (var i = 28; i < packet.Length; i++) Check(packet[i] == 0, $"Dao padding {i} cleared");
+        Check(packet[28] == 64 && packet[29] == 64 && packet[30] == 64, "Dao billboard white follows the cabinet brightness");
+        for (var i = 31; i < packet.Length; i++) Check(packet[i] == 0, $"Dao padding {i} cleared");
         var output = new DaoLedOutput();
         var stream = new HidSharp.HidStream();
         var device = new HidSharp.HidDevice();

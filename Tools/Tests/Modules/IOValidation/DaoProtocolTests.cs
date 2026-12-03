@@ -134,17 +134,23 @@ internal static partial class Program
         Check(buffer[10] == 254 && buffer[11] == 127 && buffer[12] == 0, "Dao output channels truncate toward zero");
         Check(buffer[25] == 200, "Dao cabinet brightness drives the circle light at index 25");
         Check(buffer[26] == 200 && buffer[27] == 200, "Dao cabinet brightness drives the body and side lights at 26 and 27");
+        Check(buffer[28] == 200 && buffer[29] == 200 && buffer[30] == 200,
+            "Dao cabinet brightness drives the billboard white at 28 to 30");
         var padded = true;
-        for (var i = 28; i < buffer.Length; i++)
+        for (var i = 31; i < buffer.Length; i++)
         {
             padded &= buffer[i] == 0;
         }
-        Check(padded, "Dao output clears every byte after the cabinet brightness");
+        Check(padded, "Dao output clears every byte after the billboard, including the indicators at 31");
 
         var full = new byte[64];
         DaoProtocol.EncodeOutput(full, 1, new Color[8], 0x80, 1f);
-        Check(full[25] == 0x80 && full[26] == 0x80 && full[27] == 0x80 && full[28] == 0,
-            "Dao 64-byte output writes 80 80 80 at bytes 25 to 27");
+        Check(full[25] == 0x80 && full[26] == 0x80 && full[27] == 0x80 && full[28] == 0x80 && full[29] == 0x80
+            && full[30] == 0x80 && full[31] == 0, "Dao 64-byte output writes 80 at bytes 25 to 30 and clears 31");
+        var noBillboard = new byte[30];
+        DaoProtocol.EncodeOutput(noBillboard, 1, new Color[8], 0x80, 1f);
+        Check(noBillboard[27] == 0x80 && noBillboard[28] == 0 && noBillboard[29] == 0,
+            "Dao 30-byte output has no room for the whole billboard triple");
         var compact = new byte[26];
         DaoProtocol.EncodeOutput(compact, 1, new Color[8], 0x80, 1f);
         Check(compact[0] == 1 && compact[25] == 0x80, "Dao 26-byte output writes 80 at byte 25 without overflowing");
@@ -193,13 +199,20 @@ internal static partial class Program
                 expected[26] = expected[25];
                 expected[27] = expected[25];
             }
+            // A report with room for the whole triple also carries the white billboard.
+            if (length >= DaoProtocol.BillboardReportLength)
+            {
+                expected[28] = expected[25];
+                expected[29] = expected[25];
+                expected[30] = expected[25];
+            }
             if (!actual.AsSpan().SequenceEqual(expected))
             {
                 mismatches++;
             }
         }
         Check(mismatches == 0,
-            "Dao shared encoder matches the previous standalone encoder, extended to the body and side lights, for 2000 frames");
+            "Dao shared encoder matches the previous standalone encoder, extended to the body, side and billboard lights, for 2000 frames");
     }
 
     /// <summary>The input decoding that <c>DaoCompositeDevice.Parse</c> performed inline before the codec extraction.</summary>

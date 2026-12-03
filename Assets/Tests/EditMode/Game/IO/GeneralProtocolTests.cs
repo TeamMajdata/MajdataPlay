@@ -1576,8 +1576,8 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
-        /// Maimoller output: a 64-byte report drives the circle, body and side brightness, and a 26-byte one only the
-        /// circle brightness, without overflowing.
+        /// Maimoller output: a 64-byte report drives the circle, body and side brightness and the white billboard, and a
+        /// 26-byte one only the circle brightness, without overflowing.
         /// </summary>
         [Test]
         public void AndroidUsbMaimollerDriverCabinetBrightness()
@@ -1589,7 +1589,8 @@ namespace MajdataPlay.Tests.Game.IO
             full.Driver.FlushOutput(0, sink);
             var report = sink.Payloads[0];
             Check(report.Length == 64 && report[0] == 1 && report[25] == 0x80 && report[26] == 0x80 && report[27] == 0x80
-                && Array.IndexOf(report, (byte)0x80, 28) < 0, "a 64-byte report drives the circle, body and side brightness");
+                && report[28] == 0x80 && report[29] == 0x80 && report[30] == 0x80 && Array.IndexOf(report, (byte)0x80, 31) < 0,
+                "a 64-byte report drives the circle, body and side brightness and the white billboard");
             var compact = new DriverRig(new DaoAndroidUsbDriver(1, 26));
             compact.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.Opened, 0, 3, 0, 0, Array.Empty<byte>()));
             compact.Driver.SetLighting(new Color[8], 0x80, 0);

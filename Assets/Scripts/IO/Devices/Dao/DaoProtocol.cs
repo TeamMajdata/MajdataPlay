@@ -20,6 +20,8 @@ namespace MajdataPlay.IO
         internal const int MinOutputReportLength = 26;
         /// <summary>The shortest output report that also carries the body and side brightness.</summary>
         internal const int FullCabinetReportLength = 28;
+        /// <summary>The shortest output report that also carries the billboard (top light) RGB color.</summary>
+        internal const int BillboardReportLength = 31;
         /// <summary>The number of ring LEDs encoded in an output report.</summary>
         internal const int RingLedCount = 8;
 
@@ -29,6 +31,8 @@ namespace MajdataPlay.IO
         private const int BodyBrightnessOffset = 26;
         /// <summary>The output report offset of the side brightness byte.</summary>
         private const int SideBrightnessOffset = 27;
+        /// <summary>The output report offset of the billboard (top light) RGB triple.</summary>
+        private const int BillboardOffset = 28;
 
         /// <summary>
         /// Decodes one normalized input report. Byte 0 is the report ID (zero for an unnumbered report); the payload
@@ -83,8 +87,11 @@ namespace MajdataPlay.IO
         /// Encodes one LED output report. The whole buffer is cleared, the report ID is written at index 0, the eight ring
         /// colors follow as RGB triples at indices 1 to 24, and the cabinet brightness drives the circle light at index
         /// 25 and, in a buffer of at least <see cref="FullCabinetReportLength"/> bytes, the body and side lights at
-        /// indices 26 and 27. Every channel is scaled by <paramref name="brightness"/> and truncated to a byte; the
-        /// remaining bytes stay zero.
+        /// indices 26 and 27. In a buffer of at least <see cref="BillboardReportLength"/> bytes it also drives the
+        /// billboard (top light) RGB triple at indices 28 to 30 as white, since the controller's white cabinet light
+        /// follows that channel rather than the brightness bytes alone. Every channel is scaled by
+        /// <paramref name="brightness"/> and truncated to a byte; the remaining bytes, including the indicator byte at
+        /// index 31, stay zero.
         /// </summary>
         /// <param name="buffer">The descriptor-sized output report buffer, at least <see cref="MinOutputReportLength"/> bytes.</param>
         /// <param name="reportId">The output report ID, or zero for an unnumbered report.</param>
@@ -123,7 +130,12 @@ namespace MajdataPlay.IO
                 buffer[BodyBrightnessOffset] = cabinet;
                 buffer[SideBrightnessOffset] = cabinet;
             }
-
+            if (buffer.Length >= BillboardReportLength)
+            {
+                buffer[BillboardOffset] = cabinet;
+                buffer[BillboardOffset + 1] = cabinet;
+                buffer[BillboardOffset + 2] = cabinet;
+            }
         }
     }
 }

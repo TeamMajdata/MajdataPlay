@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 using MajdataPlay.IO.AndroidController;
 using UnityEngine;
@@ -313,6 +314,11 @@ namespace MajdataPlay.IO
         private bool _outputPending;
         /// <summary>The current handle of the HID channel, or zero.</summary>
         private long _handle;
+        /// <summary>Whether this driver logged its first output report that lights anything.</summary>
+        private bool _litReportLogged;
+
+        /// <summary>The leading output report bytes logged once: the report ID, the ring colors and the cabinet lights.</summary>
+        private const int LoggedReportBytes = 32;
 
         /// <summary>Creates a released driver.</summary>
         /// <param name="outputReportId">The LED output report ID, zero when unnumbered, or -1 without output.</param>
@@ -444,6 +450,32 @@ namespace MajdataPlay.IO
             DaoProtocol.EncodeOutput(_encoded, 0, _colors, _cabinet, 1f);
             DaoAndroidUsbProfile.SizeOutput(_encoded, _outputReportId, _output);
             _outputPending = true;
+            LogFirstLitReport();
+        }
+
+        /// <summary>
+        /// Logs the leading bytes of this binding's first output report that lights anything, once, so the bytes sent
+        /// to the controller can be checked on a device.
+        /// </summary>
+        private void LogFirstLitReport()
+        {
+            if (_litReportLogged || _output.Length <= 1)
+            {
+                return;
+            }
+            var lit = false;
+            for (var i = 1; i < _output.Length && !lit; i++)
+            {
+                lit = _output[i] != 0;
+            }
+            if (!lit)
+            {
+                return;
+            }
+            _litReportLogged = true;
+            var count = Math.Min(LoggedReportBytes, _output.Length);
+            MajDebug.LogInfo(nameof(DaoAndroidUsbDriver),
+                $"First lit output report (bytes 0..{count - 1} of {_output.Length}): {BitConverter.ToString(_output, 0, count)}");
         }
 
         /// <summary>Copies the descriptor-sized lighting report.</summary>
