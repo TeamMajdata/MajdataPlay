@@ -41,6 +41,13 @@ public final class DashboardTextCatalogTest {
         check("Connected \u2713".equals(catalog.status(ControllerStatus.CONNECTED)), "Status codes resolve through their key");
         check(Locale.JAPAN.equals(catalog.locale()), "The language tag selects the formatting locale");
         check(!catalog.isEmpty(), "A delivered catalog is not empty");
+        check(catalog.has("DASHBOARD") && !catalog.has("SAVE") && !DashboardTextCatalog.EMPTY.has("DASHBOARD"),
+            "Only delivered keys are present, so an unlabelled control can wait for its text");
+        DashboardTextCatalog switching = DashboardTextCatalog.parse("zh-TW",
+            "{\"MAJTEXT_ANDROID_CONTROLLER_SWITCH_TO_EXTERNAL\":\"\\u5207\\u63db\\u5230\\u5916\\u63a5\\u986f\\u793a\\u5668\"}");
+        check(switching.has("SWITCH_TO_EXTERNAL")
+            && "切換到外接顯示器".equals(switching.get("SWITCH_TO_EXTERNAL")),
+            "The switch-to-external label decodes from the delivered catalog");
 
         for (String malformed : new String[]{null, "", "[]", "{", "{\"a\":}", "{\"a\":\"b\"", "{\"a\":{\"b\":\"c\"}}",
             "{\"a\":\"\\x\"}", "{\"a\":\"\\u12\"}", "{\"a\":\"b\"} trailing", "{\"a\" \"b\"}", "{\"a\":nope}"}) {

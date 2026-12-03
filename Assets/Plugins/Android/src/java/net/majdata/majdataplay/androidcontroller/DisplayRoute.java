@@ -1,6 +1,7 @@
 package net.majdata.majdataplay.androidcontroller;
 
 import android.view.Surface;
+import android.view.SurfaceView;
 
 /**
  * Moves the owning Activity's Unity player between the phone and an external surface. Implemented by the Activity
@@ -23,4 +24,26 @@ interface DisplayRoute {
      *                    owning Activity is finishing or destroyed.
      */
     void confirmRoute(Runnable onConfirmed);
+
+    /**
+     * Returns the owning player's phone {@link SurfaceView}, which receives the game while the phone owns it.
+     *
+     * @return The view, or null when the player has none.
+     */
+    SurfaceView phoneSurfaceView();
+
+    /**
+     * Returns whether the owning player's preserved phone content can be removed, see {@link PhoneContentReveal}. An
+     * external surface is only used when it can, since the phone would otherwise keep an old picture on return.
+     *
+     * @return True when the removal is available.
+     */
+    boolean canRevealPhoneContent();
+
+    /**
+     * Removes the preserved phone content of the owning player, see {@link PhoneContentReveal}.
+     *
+     * @return Null when the player accepted the removal, otherwise why it failed.
+     */
+    String revealPhoneContent();
 }

@@ -39,6 +39,7 @@ namespace MajdataPlay.IO.AndroidController
             ("WIDGET_GRAPH", 0), ("WIDGET_GRAPH_DESC", 0), ("WIDGET_SENSORS", 0), ("WIDGET_SENSORS_DESC", 0),
             ("WIDGET_CONNECTION", 0), ("WIDGET_CONNECTION_DESC", 0), ("WIDGET_CLOCK", 0), ("WIDGET_CLOCK_DESC", 0),
             ("DASHBOARD", 0), ("EDIT_DASHBOARD", 0), ("EDIT", 0), ("SAVE", 0), ("CANCEL", 0), ("SWITCH_TO_PHONE", 0),
+            ("SWITCH_TO_EXTERNAL", 0),
             ("ADD_WIDGET", 0), ("ARRANGE", 0), ("EDIT_HINT", 0), ("VIEW_HINT", 0), ("EMPTY_HINT", 0), ("SAVED", 0),
             ("FINISH_EDITING", 0), ("SAVE_AND_FINISH", 0), ("DISCARD", 0), ("CONTINUE_EDITING", 0), ("PACK_GRID", 0),
             ("ALL_SMALL", 0), ("DEFAULT_LAYOUT", 0), ("PLAY_LAYOUT", 0), ("INPUT_LAYOUT", 0), ("CLEAR_LAYOUT", 0),

@@ -24,7 +24,8 @@ $sources = @(
     'DashboardInputSource', 'DashboardDiagnostics',
     # External display and dashboard logic.
     'DisplayGeometry', 'OutputMode', 'SurfaceRetirement', 'PlayerFence', 'RouteLifecycle', 'RetiringSessions',
-    'ControllerSessions', 'DisplayHandshake', 'RenderSession', 'PhoneSurfaceReturn', 'PhoneReturnRetry', 'DashboardArtwork', 'TextAutoSize', 'UsbAttachAlias', 'DashboardBackKey', 'DashboardLayout',
+    'ControllerSessions', 'DisplayHandshake', 'RenderSession', 'PhoneSurfaceReturn', 'PhoneReturnRetry', 'PhoneContentReveal',
+    'TransitionFade', 'PhoneRequest', 'DashboardArtwork', 'TextAutoSize', 'UsbAttachAlias', 'DashboardBackKey', 'DashboardLayout',
     'WidgetFields', 'DashboardTextCatalog', 'FlatJson', 'DashboardLayoutStore'
 ) | ForEach-Object { "$src/$_.java" }
 $sources += "$app/SurfaceHolderTracker.java"
@@ -37,7 +38,7 @@ $tests = @(
     'KeyboardStateTest', 'UsbKeyboardOwnershipTest', 'UsbRecoveryTest', 'HidReportQueueTest', 'HidReportInfoTest', 'CdcStreamQueueTest',
     'UsbOutputWorkerTest', 'UsbHandoffTest', 'UsbDiscoveryPlanTest', 'UsbBatchGoldenTest', 'DashboardDiagnosticsTest',
     'DisplayGeometryTest', 'OutputModeTest', 'SurfaceRetirementTest', 'RouteLifecycleTest', 'ControllerSessionsTest',
-    'DisplayHandshakeTest', 'UsbForcedProbeTest',
+    'DisplayHandshakeTest', 'UsbForcedProbeTest', 'PhoneContentRevealTest', 'TransitionFadeTest', 'PhoneRequestTest',
     'RenderSessionTest', 'PhoneSurfaceReturnTest', 'PhoneReturnRetryTest', 'DashboardArtworkTest', 'TextAutoSizeTest', 'UsbAttachAliasTest', 'DashboardBackKeyTest',
     'DashboardLayoutTest', 'WidgetFieldsTest', 'DashboardTextCatalogTest', 'DashboardLayoutStoreTest', 'DashboardThemeResourceTest'
 ) | ForEach-Object { "net.majdata.majdataplay.androidcontroller.$_" }

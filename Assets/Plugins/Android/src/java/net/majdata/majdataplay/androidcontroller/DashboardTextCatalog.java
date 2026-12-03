@@ -63,6 +63,16 @@ final class DashboardTextCatalog {
     }
 
     /**
+     * Returns whether Unity delivered the text of a dashboard key, so a control labelled with it can be shown.
+     *
+     * @param suffix The key suffix after {@link #PREFIX}.
+     * @return True when the catalog holds the key.
+     */
+    boolean has(String suffix) {
+        return strings.containsKey(PREFIX + suffix);
+    }
+
+    /**
      * Returns the text of a status code.
      *
      * @param status A {@link ControllerStatus} code.

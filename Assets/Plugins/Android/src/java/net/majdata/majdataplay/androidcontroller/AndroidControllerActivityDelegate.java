@@ -8,6 +8,10 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.Surface;
+import android.view.SurfaceView;
+
+import com.unity3d.player.UnityPlayer;
+import com.unity3d.player.UnityPlayerForActivityOrService;
 
 import java.util.function.Consumer;
 
@@ -28,6 +32,8 @@ public final class AndroidControllerActivityDelegate {
      * reads their display state.
      */
     private static final ControllerSessions<AndroidControllerActivityDelegate> sessions = new ControllerSessions<>();
+    /** Removes the preserved phone content of a Unity player; resolved once for the bundled Unity player class. */
+    private static final PhoneContentReveal PHONE_CONTENT = new PhoneContentReveal(UnityPlayerForActivityOrService.class);
 
     /** The owning Activity. */
     final MajdataPlayActivity activity;
@@ -54,6 +60,8 @@ public final class AndroidControllerActivityDelegate {
     private AndroidControllerActivityDelegate(MajdataPlayActivity activity) {
         this.activity = activity;
         usb = new UsbControllerHost(activity, main);
+        // The player this Activity created; it never changes for the Activity's lifetime.
+        UnityPlayerForActivityOrService player = activity.getUnityPlayerConnection();
         display = new ExternalDisplayController(activity, main, new DisplayRoute() {
             @Override
             public boolean displaySurface(Surface surface) {
@@ -64,7 +72,28 @@ public final class AndroidControllerActivityDelegate {
             public void confirmRoute(Runnable onConfirmed) {
                 activity.confirmDisplayRoute(onConfirmed);
             }
+
+            @Override
+            public SurfaceView phoneSurfaceView() {
+                return player == null ? null : ((UnityPlayer) player).getSurfaceView();
+            }
+
+            @Override
+            public boolean canRevealPhoneContent() {
+                return player != null && PHONE_CONTENT.available();
+            }
+
+            @Override
+            public String revealPhoneContent() {
+                if (player == null || activity.getUnityPlayerConnection() != player) {
+                    return "the owning Unity player was replaced";
+                }
+                return PHONE_CONTENT.reveal(player);
+            }
         }, usb.diagnostics());
+        if (!PHONE_CONTENT.available()) {
+            Log.w(TAG, "External display output unavailable: " + PHONE_CONTENT.unavailableReason());
+        }
         AndroidControllerBridge.replay(this);
     }
 

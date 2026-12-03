@@ -15,7 +15,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.util.Log;
+import android.graphics.Insets;
+import android.text.TextUtils;
 import android.view.Display;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.SurfaceControl;
@@ -26,6 +29,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -50,7 +54,11 @@ import net.majdata.majdataplay.androidcontroller.dashboard.R;
  *
  * <p>An accepted detach is issued exactly once ({@link SurfaceRetirement}). The render session then reads
  * {@link RenderSession#RETURNING} until {@link PhoneSurfaceReturn} confirmed that the owning player renders into its
- * phone surface again, and only then {@link RenderSession#NONE}. Logcat tag {@value #TAG} traces every step.
+ * phone surface again and the player's preserved picture of the old phone frame was removed
+ * ({@link PhoneContentReveal}), and only then {@link RenderSession#NONE}. Logcat tag {@value #TAG} traces every step.
+ *
+ * <p>The window that receives the game plays one short {@link TransitionFade}. While the user keeps the game on the
+ * phone with an external display attached, the phone shows a compact button that moves it back to that display.
  */
 final class ExternalDisplayController implements DisplayManager.DisplayListener, DashboardView.Source {
     /** The log tag. */
@@ -67,6 +75,14 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private static final int MAX_RENDER_SIDE = 16384;
     /** The delay before checking that a requested display mode was applied. */
     private static final long MODE_CHECK_MS = 5000;
+    /** The confirmations of one phone return whose preserved-content removal may fail before the return gives up. */
+    private static final int REVEAL_ATTEMPTS = 3;
+    /** The margin of the switch-to-external button inside the system bars, cutout and gesture insets, in dp. */
+    private static final int SWITCH_BUTTON_MARGIN_DP = 12;
+    /** The smallest touch target of the switch-to-external button, in dp. */
+    private static final int SWITCH_BUTTON_MIN_DP = 48;
+    /** The localization key suffix of the switch-to-external button. */
+    private static final String SWITCH_TO_EXTERNAL = "SWITCH_TO_EXTERNAL";
 
     /** The owning Activity. */
     private final Activity activity;
@@ -132,8 +148,19 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private int blocked;
     /** The last route failure shown on the phone, or 0. */
     private int routeFailure;
-    /** Whether the user returned the game to the phone until the display or settings change. */
-    private boolean phoneRequested;
+    /** The user's choice to keep the game on the phone, with the display it was made for. */
+    private final PhoneRequest phoneRequest = new PhoneRequest();
+    /** The phone button that moves the game back to the external display, or null while hidden. */
+    private TextView switchButton;
+    /** Reapplies the switch button's insets after a layout pass, outside that pass. */
+    private final View.OnLayoutChangeListener switchButtonLayout =
+        (v, l, t, r, b, ol, ot, or, ob) -> v.post(this::placeSwitchButton);
+    /** The display the switch button moved the game to while its bind is outstanding, or {@link PhoneRequest#NO_DISPLAY}. */
+    private int switchPending = PhoneRequest.NO_DISPLAY;
+    /** The confirmations of the current phone return whose preserved-content removal failed. */
+    private int revealFailures;
+    /** The fade of the phone window when the game returns to it. */
+    private final TransitionFade phoneFade;
     /** Whether the owning Activity is resumed. */
     private boolean resumed;
     /** Whether Unity recorded a surface override that {@link #restore()} must clear. */
@@ -173,6 +200,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
                 main.removeCallbacks(task);
             }
         }, () -> lifecycle.retiring() && !activity.isFinishing() && !activity.isDestroyed());
+        phoneFade = new TransitionFade(TransitionEffects.animator(), TransitionEffects.timer(main));
         displays = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
         displays.registerDisplayListener(this, main);
     }
@@ -187,7 +215,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      */
     void configure(boolean enabled, int rotationDegrees, int rate, int blockedStatus) {
         if (output != enabled) {
-            phoneRequested = false;
+            phoneRequest.clear();
+            switchPending = PhoneRequest.NO_DISPLAY;
         }
         output = enabled;
         rotation = rotationDegrees == 270 ? 270 : 90;
@@ -216,6 +245,10 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
      */
     void resume(boolean value) {
         resumed = value;
+        if (!value) {
+            // No effect waits for a paused window; the resume recomputes the route.
+            phoneFade.cancel();
+        }
         reconcile();
         // A fence started while the player was paused may only run now; a destroyed surface reports its return.
         phoneRetry.resume(value);
@@ -223,12 +256,14 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
 
     /** Re-applies text and dimensions after a configuration change. UI thread. */
     void configurationChanged() {
+        phoneFade.cancel();
         if (dashboard != null) {
             removeDashboard();
             theme = null;
             showDashboard();
         }
         refreshBanner();
+        refreshSwitchButton();
     }
 
     /**
@@ -242,6 +277,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             dashboard.refreshText();
         }
         refreshBanner();
+        refreshSwitchButton();
     }
 
     /**
@@ -488,6 +524,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         }
         main.removeCallbacks(retirementTick);
         endPhoneReturn();
+        phoneFade.cancel();
         int released = lifecycle.finishDestroy();
         if (released > 0) {
             Log.i(TAG, "Released " + released + " retired external surface(s) after engine shutdown");
@@ -507,6 +544,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         main.removeCallbacks(retirementTick);
         // The engine shuts down: no phone surface of this Activity can be confirmed any more.
         endPhoneReturn();
+        phoneFade.cancel();
         stopDrained = null;
     }
 
@@ -543,6 +581,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         closeMonitor();
         removeDashboard();
         removeBanner();
+        removeSwitchButton();
+        phoneFade.cancel();
         SurfaceRefreshRate.endReacquire(activity);
         status = 0;
     }
@@ -567,7 +607,12 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             return;
         }
         Display display = presentationDisplay();
-        boolean wanted = output && resumed && blocked == 0 && !phoneRequested && display != null;
+        if (output && display != null && !route.canRevealPhoneContent()) {
+            // Without the removal of Unity's preserved picture the phone could not show the game again on return.
+            routeFailure = ControllerStatus.DISPLAY_ROUTE_FAILED;
+        }
+        boolean wanted = output && resumed && blocked == 0 && !phoneRequest.requested() && display != null
+            && route.canRevealPhoneContent();
         if (!wanted) {
             handshake.clear();
             closeMonitor();
@@ -633,7 +678,14 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         else {
             status = ControllerStatus.WAITING_FOR_DISPLAY;
         }
+        if (switchPending != PhoneRequest.NO_DISPLAY && !active && routeFailure != 0 && display != null) {
+            // The button's switch failed while its display is still attached: offer the button again.
+            Log.i(TAG, "Switch to external display failed (status " + routeFailure + "); keeping the game on the phone");
+            phoneRequest.request(display.getDisplayId());
+            switchPending = PhoneRequest.NO_DISPLAY;
+        }
         refreshBanner();
+        refreshSwitchButton();
     }
 
     /** Shows the status banner while a renderer block or a route failure keeps the game on the phone. */
@@ -662,6 +714,133 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             ((ViewGroup) banner.getParent()).removeView(banner);
         }
         banner = null;
+    }
+
+    /**
+     * Shows, relabels or hides the phone's switch-to-external button for the current state, see
+     * {@link PhoneRequest#showSwitchButton}. Idempotent; called after every route, display, settings, text, lifecycle
+     * and configuration change. UI thread.
+     */
+    private void refreshSwitchButton() {
+        Display display = presentationDisplay();
+        boolean visible = PhoneRequest.showSwitchButton(lifecycle.live(), resumed, output, blocked,
+            phoneRequest.requested(), display != null && route.canRevealPhoneContent(), renderSession.current(),
+            routeClaimed() || monitor != null || handshake.pending() != 0, text.has(SWITCH_TO_EXTERNAL));
+        if (!visible) {
+            removeSwitchButton();
+            return;
+        }
+        String label = text.get(SWITCH_TO_EXTERNAL);
+        if (switchButton == null) {
+            View content = activity.findViewById(android.R.id.content);
+            if (!(content instanceof ViewGroup)) {
+                return;
+            }
+            // The button joins without taking the focus from the game.
+            View focused = activity.getCurrentFocus();
+            switchButton = DashboardUi.action(theme(), (ViewGroup) content, true, label, this::switchToExternal);
+            switchButton.setEllipsize(TextUtils.TruncateAt.END);
+            switchButton.setMinWidth(dp(SWITCH_BUTTON_MIN_DP));
+            switchButton.setMinHeight(dp(SWITCH_BUTTON_MIN_DP));
+            switchButton.setFocusableInTouchMode(false);
+            // A wrap-content child is hit-tested alone, so every touch outside it still reaches the game.
+            activity.addContentView(switchButton,
+                new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
+            switchButton.addOnLayoutChangeListener(switchButtonLayout);
+            if (focused != null && activity.getCurrentFocus() != focused) {
+                focused.requestFocus();
+            }
+            Log.i(TAG, "Switch to external display button shown (display " + display.getDisplayId() + ")");
+        }
+        DashboardUi.setText(switchButton, label);
+        switchButton.setContentDescription(label);
+        placeSwitchButton();
+    }
+
+    /**
+     * Places the switch button at the top end of the phone window, inside the system bars, the display cutout and the
+     * mandatory gesture insets, and bounds its width so it never covers most of the playfield.
+     */
+    private void placeSwitchButton() {
+        TextView button = switchButton;
+        if (button == null || !(button.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
+            return;
+        }
+        View content = activity.findViewById(android.R.id.content);
+        View decor = activity.getWindow() == null ? null : activity.getWindow().getDecorView();
+        boolean rtl = decor != null && decor.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        int top = 0;
+        int end = 0;
+        WindowInsets insets = decor == null ? null : decor.getRootWindowInsets();
+        if (insets != null) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                    | WindowInsets.Type.mandatorySystemGestures());
+                top = safe.top;
+                end = rtl ? safe.left : safe.right;
+            }
+            else {
+                top = insets.getSystemWindowInsetTop();
+                end = rtl ? insets.getSystemWindowInsetLeft() : insets.getSystemWindowInsetRight();
+                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                    DisplayCutout cutout = insets.getDisplayCutout();
+                    top = Math.max(top, cutout.getSafeInsetTop());
+                    end = Math.max(end, rtl ? cutout.getSafeInsetLeft() : cutout.getSafeInsetRight());
+                }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    Insets gestures = insets.getMandatorySystemGestureInsets();
+                    top = Math.max(top, gestures.top);
+                    end = Math.max(end, rtl ? gestures.left : gestures.right);
+                }
+            }
+        }
+        if (content != null && decor != null && content.isLaidOut()) {
+            // Insets the content view already sits inside are not applied twice.
+            int[] position = new int[2];
+            content.getLocationInWindow(position);
+            int contentEnd = rtl ? position[0] : decor.getWidth() - position[0] - content.getWidth();
+            top = Math.max(0, top - position[1]);
+            end = Math.max(0, end - contentEnd);
+        }
+        int margin = dp(SWITCH_BUTTON_MARGIN_DP);
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) button.getLayoutParams();
+        int maxWidth = content == null || content.getWidth() <= 0
+            ? Integer.MAX_VALUE : Math.max(dp(SWITCH_BUTTON_MIN_DP), content.getWidth() * 3 / 5 - end - margin);
+        if (button.getMaxWidth() != maxWidth) {
+            button.setMaxWidth(maxWidth);
+        }
+        if (params.topMargin != top + margin || params.getMarginEnd() != end + margin) {
+            params.topMargin = top + margin;
+            params.setMarginEnd(end + margin);
+            button.setLayoutParams(params);
+        }
+    }
+
+    /** Removes the switch-to-external button. */
+    private void removeSwitchButton() {
+        TextView button = switchButton;
+        if (button == null) {
+            return;
+        }
+        switchButton = null;
+        button.removeOnLayoutChangeListener(switchButtonLayout);
+        boolean focused = button.hasFocus();
+        if (button.getParent() instanceof ViewGroup) {
+            ((ViewGroup) button.getParent()).removeView(button);
+        }
+        if (focused) {
+            restoreGameFocus();
+        }
+    }
+
+    /**
+     * Converts density-independent pixels to pixels for the phone window.
+     *
+     * @param value The value in dp.
+     * @return The value in pixels.
+     */
+    private int dp(int value) {
+        return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }
 
     /**
@@ -697,8 +876,10 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             Log.i(TAG, "External surface bound while returning to the phone; phone confirmation cancelled");
             endPhoneReturn();
         }
+        phoneFade.cancel();
         renderSession.bound();
         active = true;
+        switchPending = PhoneRequest.NO_DISPLAY;
         // The render session now tells Unity about the route; publish it before the candidate disappears.
         handshake.bound();
         showDashboard();
@@ -743,7 +924,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         renderSession.detach(queued);
         if (queued) {
             // Unity re-adds its phone SurfaceView now; its holder must be confirmed before the session reads zero.
-            Log.i(TAG, "Display session -> " + RenderSession.RETURNING + " (returning to the phone)");
+            Log.i(TAG, "Display session external -> " + RenderSession.RETURNING + " (returning to the phone)");
+            revealFailures = 0;
             phoneReturn.begin();
         }
         return queued;
@@ -765,17 +947,48 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     }
 
     /**
-     * Hands the output to the phone once the owning player confirmed its phone surface: the render session moves from
-     * {@link RenderSession#RETURNING} to zero. UI thread.
+     * Hands the output to the phone once the owning player confirmed its phone surface. The player's preserved picture
+     * of the old phone frame is removed first, on the UI thread at this confirmed holder generation, since the route
+     * change never resumes the Activity that would otherwise remove it; only then does the render session move from
+     * {@link RenderSession#RETURNING} to zero. A failed removal confirms the current holder again, up to
+     * {@link #REVEAL_ATTEMPTS} times, and then hands the output over with a route failure. UI thread.
      *
-     * @param generation The confirmed generation, for diagnostics.
+     * @param generation The confirmed generation.
      */
     private void phoneReturned(long generation) {
         phoneRetry.cancel();
+        if (renderSession.current() != RenderSession.RETURNING) {
+            finishStopIfReturned();
+            return;
+        }
+        String failure = activity.isFinishing() || activity.isDestroyed()
+            ? "the owning Activity is finishing" : route.revealPhoneContent();
+        if (failure != null) {
+            revealFailures++;
+            Log.w(TAG, "Preserved phone content not removed (generation " + generation + ", epoch "
+                + retirement.epoch() + ", attempt " + revealFailures + "): " + failure);
+            if (revealFailures < REVEAL_ATTEMPTS && lifecycle.retiring() && !activity.isFinishing()
+                && !activity.isDestroyed()) {
+                // Confirms the current holder again in a new generation; a superseded one never reveals.
+                phoneReturn.begin();
+                return;
+            }
+            Log.e(TAG, "Preserved phone content could not be removed; the phone may show an old picture");
+            routeFailure = ControllerStatus.DISPLAY_ROUTE_FAILED;
+        }
+        else {
+            Log.i(TAG, "Preserved phone content removed (generation " + generation + ")");
+        }
+        revealFailures = 0;
         if (renderSession.phoneReady()) {
             Log.i(TAG, "Display session " + RenderSession.RETURNING + " -> 0: phone surface confirmed (generation "
                 + generation + ")");
+            if (lifecycle.live() && resumed) {
+                View content = activity.findViewById(android.R.id.content);
+                phoneFade.play(TransitionEffects.enabled(), () -> TransitionEffects.overlay(content));
+            }
         }
+        updateStatus(presentationDisplay());
         finishStopIfReturned();
     }
 
@@ -799,6 +1012,10 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
     private void closeMonitor() {
         Monitor old = monitor;
         monitor = null;
+        if (old != null) {
+            // The window's effect never outlives its window or its anchor layer.
+            old.fade.cancel();
+        }
         // A bind still in progress is abandoned, so Unity stops waiting for it.
         handshake.closed();
         // Detach Unity's producer before releasing either consumer route.
@@ -895,17 +1112,42 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         Log.i(TAG, "Game view focus restored: " + focused);
     }
 
-    /** Returns the game to the phone until the presentation display or the output setting changes. */
+    /** Returns the game to the phone until its presentation display is removed, the output setting changes or the user switches back. */
     private void switchToPhone() {
         Log.i(TAG, "Show game on phone requested: bound=" + bound + " session=" + renderSession.current()
             + " epoch=" + retirement.epoch());
-        phoneRequested = true;
+        Display display = monitor != null ? monitor.getDisplay() : presentationDisplay();
+        phoneRequest.request(display == null ? PhoneRequest.NO_DISPLAY : display.getDisplayId());
+        switchPending = PhoneRequest.NO_DISPLAY;
+        reconcile();
+    }
+
+    /**
+     * Moves the game from the phone back to the external display, when the switch button is still eligible; a
+     * repeated click of a button that is already hidden does nothing. The handshake with Unity, the bind and its
+     * failure handling are the same as for an attached display. UI thread.
+     */
+    private void switchToExternal() {
+        Display display = presentationDisplay();
+        if (switchButton == null || !phoneRequest.requested() || display == null || renderSession.current() != 0
+            || routeClaimed()) {
+            refreshSwitchButton();
+            return;
+        }
+        Log.i(TAG, "Switch to external display requested: display=" + display.getDisplayId() + " session="
+            + renderSession.current() + " epoch=" + retirement.epoch());
+        switchButton.setEnabled(false);
+        removeSwitchButton();
+        phoneRequest.clear();
+        switchPending = display.getDisplayId();
+        routeFailure = 0;
         reconcile();
     }
 
     @Override
     public void onDisplayAdded(int displayId) {
-        phoneRequested = false;
+        // An unrelated display, such as a virtual one, keeps the user's choice; a missed removal of its own ends it.
+        phoneRequest.displayGone(displays.getDisplay(phoneRequest.displayId()) != null);
         reconcile();
     }
 
@@ -915,7 +1157,10 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             rejectedRateDisplay = -1;
             rejectedRate = 0;
         }
-        phoneRequested = false;
+        phoneRequest.displayRemoved(displayId);
+        if (switchPending == displayId) {
+            switchPending = PhoneRequest.NO_DISPLAY;
+        }
         reconcile();
     }
 
@@ -963,8 +1208,18 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         @Override
         public SurfaceHolder find() {
             Window window = activity.getWindow();
-            SurfaceView view = window == null ? null : findSurfaceView(window.getDecorView());
-            return view == null || !view.isAttachedToWindow() ? null : view.getHolder();
+            if (window == null) {
+                return null;
+            }
+            // The owning player's own view; the first SurfaceView of the window only when the player has none.
+            SurfaceView view = route.phoneSurfaceView();
+            if (view == null) {
+                view = findSurfaceView(window.getDecorView());
+            }
+            if (view == null || !view.isAttachedToWindow() || view.getRootView() != window.getDecorView()) {
+                return null;
+            }
+            return view.getHolder();
         }
 
         @Override
@@ -1126,6 +1381,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         private String lastGeometry = "";
         /** Keeps the window fullscreen. */
         private ExternalDisplayWindow fullscreen;
+        /** The fade of this window when the game arrives on it. */
+        final TransitionFade fade = new TransitionFade(TransitionEffects.animator(), TransitionEffects.timer(main));
 
         /**
          * Creates the window.
@@ -1468,6 +1725,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
                     return;
                 }
                 try {
+                    fade.cancel();
                     boolean referenced = restore();
                     direct = false;
                     anchor.getHolder().removeCallback(this);
@@ -1523,6 +1781,8 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
 
         @Override
         public void surfaceDestroyed(SurfaceHolder holder) {
+            // The effect layer is a child of this anchor.
+            fade.cancel();
             if (monitor == this) {
                 closeMonitor();
                 main.post(ExternalDisplayController.this::reconcile);
@@ -1577,6 +1837,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
                 if (bind(unitySurface)) {
                     bindAttempts = 0;
                     Log.i(TAG, "Unity attached to " + (direct ? "direct portrait surface" : "fallback portrait texture") + " 1080x1920");
+                    playFade();
                     return;
                 }
             }
@@ -1605,6 +1866,20 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
             main.postDelayed(bindRetry, BIND_RETRY_MS);
         }
 
+        /**
+         * Plays the arrival fade over this window: a layer above the game layer on the direct route, whose anchor sits
+         * above the window, otherwise a drawable in the window's overlay. Skipped when animations are off or the window
+         * has no usable size.
+         */
+        private void playFade() {
+            boolean played = fade.play(TransitionEffects.enabled(), () -> direct
+                ? TransitionEffects.layer(anchor == null ? null : anchor.getSurfaceControl(), anchorWidth, anchorHeight)
+                : TransitionEffects.overlay(root));
+            if (played) {
+                Log.i(TAG, "External display transition started");
+            }
+        }
+
         /** Marks this window as retired: its surfaces stay valid until {@link #finishRetirement()}. */
         void retain() {
             retained = true;
@@ -1614,6 +1889,7 @@ final class ExternalDisplayController implements DisplayManager.DisplayListener,
         /** Releases Unity's former surface and closes this window once Unity no longer renders into it. */
         void finishRetirement() {
             retained = false;
+            fade.cancel();
             main.removeCallbacks(bindRetry);
             releaseSurface();
             if (heldTexture != null) {
