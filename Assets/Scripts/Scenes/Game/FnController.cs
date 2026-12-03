@@ -70,10 +70,19 @@ namespace MajdataPlay.Scenes.Game
             _gpManager = gpManager;
             var userSettings = MajEnv.UserSettings;
             var systemSettings = MajEnv.SystemSettings;
+            // A dan course is one continuous attempt: restarting the current track would keep its HP and recorded
+            // results, and starting a practice session would silently abandon the course, so both are unavailable
+            // there. Leaving the course still follows the player's track skip setting like every other mode.
+            var isDanMode = Majdata<GameInfo>.Instance?.IsDanMode ?? false;
             _isTrackSkipAvailable = userSettings.Game.TrackSkip;
-            _isFastRetryAvailable = userSettings.Game.FastRetry;
-            _isFastPracticeAvailable = userSettings.Game.FastPractice;
-            _gameplaySubScreenClickBehavior = userSettings.Game.GameplaySubScreenClickBehavior;
+            _isFastRetryAvailable = !isDanMode && userSettings.Game.FastRetry;
+            _isFastPracticeAvailable = !isDanMode && userSettings.Game.FastPractice;
+            var subScreenBehavior = userSettings.Game.GameplaySubScreenClickBehavior;
+            if (isDanMode && subScreenBehavior is GameplaySubScreenClickBehaviorOption.FastRetry or GameplaySubScreenClickBehaviorOption.FastRetry_1_Sec_Delay)
+            {
+                subScreenBehavior = GameplaySubScreenClickBehaviorOption.None;
+            }
+            _gameplaySubScreenClickBehavior = subScreenBehavior;
             _isFnKeyInputArmed = false;
             ResetFnKeyPressTimes();
 

@@ -1,4 +1,6 @@
 ﻿using Cysharp.Threading.Tasks;
+using MajdataPlay.Diagnostics;
+using MajdataPlay.Drawing;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Settings;
 using System;
@@ -48,6 +50,24 @@ namespace MajdataPlay.Scenes.TotalResult
         [FormerlySerializedAs("loadingIndicator")]
         GameObject _loadingIndicator;
 
+        /// <summary>Delays an uncached cover request, matching the settle delay the song list waits before loading.</summary>
+        private const int CoverLoadDelayMilliseconds = 250;
+
+        /// <summary>Cancels the cover request of a replaced binding or of this destroyed displayer.</summary>
+        private CancellationTokenSource _cts = new();
+
+        /// <summary>Cancels a cover request that outlives this displayer.</summary>
+        void OnDestroy()
+        {
+            _cts.Cancel();
+            _cts.Dispose();
+        }
+
+        /// <summary>Binds one song's result and loads its compressed cover the way the song list does.</summary>
+        /// <param name="songDetail">The song represented by this row.</param>
+        /// <param name="level">The chart level the dan course plays for that song.</param>
+        /// <param name="result">The round result, or null when the round has no result.</param>
+        /// <param name="token">Cancels the cover request with the owning scene.</param>
         public void SetSongDetail(ISongDetail songDetail, ChartLevel level, GameResult? result, CancellationToken token = default)
         {
             _levelColorDisplayer.color = RuntimeDatabase.DifficultyColors[(int)level];
@@ -81,18 +101,55 @@ namespace MajdataPlay.Scenes.TotalResult
             {
                 _achievementDisplayer.text = $"---.----%";
             }
-            SetCoverAsync(songDetail, token).Forget();
+            // The shared empty sprite keeps the image transparent instead of showing the default white quad
+            // while the cover is requested, and stays visible when the request fails.
+            _coverDisplayer.sprite = SpriteLoader.EmptySprite;
+            _cts.Cancel();
+            _cts.Dispose();
+            _cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            LoadCoverAsync(songDetail, _cts.Token).Forget();
         }
 
-        async UniTask SetCoverAsync(ISongDetail songDetail, CancellationToken token = default)
+        /// <summary>
+        /// Loads the compressed cover away from the main thread and publishes it only while this row still owns the
+        /// request, so a replaced binding or a destroyed displayer leaves the placeholder and hides the indicator.
+        /// </summary>
+        /// <param name="songDetail">The song whose compressed cover is requested.</param>
+        /// <param name="token">Cancels a replaced binding or a destroyed displayer.</param>
+        /// <returns>The asynchronous cover publication.</returns>
+        async UniTask LoadCoverAsync(ISongDetail songDetail, CancellationToken token = default)
         {
-            await UniTask.SwitchToMainThread(token);
-            _coverDisplayer.sprite = null!;
             _loadingIndicator.SetActive(true);
-            var cover = await songDetail.GetCoverAsync(true, token: token);
-            await UniTask.SwitchToMainThread(token);
-            _coverDisplayer.sprite = cover;
-            _loadingIndicator.SetActive(false);
+            try
+            {
+                if (!songDetail.IsCompressedCoverLoaded)
+                {
+                    await Task.Delay(CoverLoadDelayMilliseconds, token);
+                }
+                var cover = await songDetail.GetCoverAsync(true, token: token);
+                if (token.IsCancellationRequested)
+                {
+                    return;
+                }
+                await UniTask.SwitchToMainThread();
+                token.ThrowIfCancellationRequested();
+                _coverDisplayer.sprite = cover;
+            }
+            catch (OperationCanceledException)
+            {
+                // Leaving the scene or rebinding this row cancels the request; the placeholder stays.
+            }
+            catch (Exception exception)
+            {
+                MajDebug.LogError(nameof(DanSongCoverDisplayer), $"Failed to load the cover of '{songDetail.Hash}': {exception}");
+            }
+            finally
+            {
+                if (!token.IsCancellationRequested && _loadingIndicator != null)
+                {
+                    _loadingIndicator.SetActive(false);
+                }
+            }
         }
     }
 }
