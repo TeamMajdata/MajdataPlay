@@ -27,6 +27,13 @@ namespace MajdataPlay.IO.AndroidController
         private readonly bool[] _buttonHadOff = new bool[AndroidControllerFrame.ButtonStateCount];
         /// <summary>The A1 to A8 click counts of the frame.</summary>
         private readonly int[] _buttonClicks = new int[AndroidControllerFrame.ButtonClickCount];
+        /// <summary>
+        /// Whether each button was seen released since the latest <see cref="Release"/>: by an observation, or by a
+        /// neutral state the driver confirmed with <see cref="ConfirmButtonsReleased"/>.
+        /// </summary>
+        private readonly bool[] _buttonReleaseSeen = new bool[AndroidControllerFrame.ButtonStateCount];
+        /// <summary>Whether each button was pressed during the frame after it had been seen released.</summary>
+        private readonly bool[] _buttonPressedAfterRelease = new bool[AndroidControllerFrame.ButtonStateCount];
         /// <summary>Whether <see cref="Observe"/> ran since <see cref="BeginObservations"/>.</summary>
         private bool _observed;
 
@@ -52,6 +59,13 @@ namespace MajdataPlay.IO.AndroidController
         public ReadOnlySpan<bool> ButtonHadOff => _buttonHadOff;
         /// <summary>Gets the A1 to A8 click counts of the frame, <see cref="AndroidControllerFrame.ButtonClickCount"/> entries.</summary>
         public ReadOnlySpan<int> ButtonClicks => _buttonClicks;
+        /// <summary>
+        /// Gets whether each button was pressed during the frame after it had been seen released, by an observation or a
+        /// neutral state the driver confirmed, since the latest <see cref="Release"/>. A press seen first, such as one
+        /// held while the controller connected, is no such press even though it may count as a click.
+        /// <see cref="AndroidControllerFrame.ButtonStateCount"/> entries.
+        /// </summary>
+        public ReadOnlySpan<bool> ButtonPressedAfterRelease => _buttonPressedAfterRelease;
 
         /// <summary>Releases every control: nothing is held or clicked and every control was off during the frame.</summary>
         public void Release()
@@ -62,9 +76,46 @@ namespace MajdataPlay.IO.AndroidController
             Array.Clear(_buttonStates, 0, _buttonStates.Length);
             Array.Clear(_buttonHadOn, 0, _buttonHadOn.Length);
             Array.Clear(_buttonClicks, 0, _buttonClicks.Length);
+            Array.Clear(_buttonReleaseSeen, 0, _buttonReleaseSeen.Length);
+            Array.Clear(_buttonPressedAfterRelease, 0, _buttonPressedAfterRelease.Length);
             Array.Fill(_touchHadOff, true);
             Array.Fill(_buttonHadOff, true);
             _observed = false;
+        }
+
+        /// <summary>
+        /// Releases every held control but keeps what the frame observed: a control released here was on and is off
+        /// during the frame, and its clicks still count. Used when the controller is gone right after its final reports,
+        /// so a tap completed before an unplug is kept while nothing stays held.
+        /// </summary>
+        public void ReleaseHeld()
+        {
+            for (var i = 0; i < _touchStates.Length; i++)
+            {
+                if (_touchStates[i])
+                {
+                    _touchStates[i] = false;
+                    _touchHadOff[i] = true;
+                }
+            }
+            for (var i = 0; i < _buttonStates.Length; i++)
+            {
+                if (_buttonStates[i])
+                {
+                    _buttonStates[i] = false;
+                    _buttonHadOff[i] = true;
+                }
+            }
+            ClearUnusedTouchSlot();
+        }
+
+        /// <summary>
+        /// Records that every button was confirmed released, as when a driver's neutral gate armed on a neutral report
+        /// while the input stayed released, so a later press counts as a press after a release.
+        /// </summary>
+        public void ConfirmButtonsReleased()
+        {
+            Array.Fill(_buttonReleaseSeen, true);
         }
 
         /// <summary>
@@ -107,6 +158,8 @@ namespace MajdataPlay.IO.AndroidController
                 var held = bit >= 0 && (heldButtons & (1L << bit)) != 0;
                 var edge = bit >= 0 && (buttonEdges & (1L << bit)) != 0;
                 ApplyControl(_buttonStates, _buttonHadOn, _buttonHadOff, i, held, edge);
+                // Java derives its edges from the state it tracked itself, so every edge follows a release it saw.
+                _buttonPressedAfterRelease[i] = edge;
                 if (i < AndroidControllerFrame.ButtonClickCount)
                 {
                     _buttonClicks[i] = edge ? 1 : 0;
@@ -124,6 +177,7 @@ namespace MajdataPlay.IO.AndroidController
             Array.Clear(_touchHadOff, 0, _touchHadOff.Length);
             Array.Clear(_buttonHadOn, 0, _buttonHadOn.Length);
             Array.Clear(_buttonHadOff, 0, _buttonHadOff.Length);
+            Array.Clear(_buttonPressedAfterRelease, 0, _buttonPressedAfterRelease.Length);
             _observed = false;
         }
 
@@ -177,6 +231,14 @@ namespace MajdataPlay.IO.AndroidController
                 if (countEdges && i < AndroidControllerFrame.ButtonClickCount && buttons[i] && !_buttonStates[i])
                 {
                     _buttonClicks[i]++;
+                }
+                if (countEdges && buttons[i] && !_buttonStates[i] && _buttonReleaseSeen[i])
+                {
+                    _buttonPressedAfterRelease[i] = true;
+                }
+                if (!buttons[i])
+                {
+                    _buttonReleaseSeen[i] = true;
                 }
                 ObserveControl(_buttonStates, _buttonHadOn, _buttonHadOff, i, buttons[i]);
             }

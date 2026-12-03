@@ -296,7 +296,7 @@ namespace MajdataPlay.IO
             {
                 Changed(input, true, _observedMs);
             }
-            TryArm(_observedMs);
+            TryArm(input, _observedMs);
             input.EndObservations();
         }
 
@@ -389,7 +389,7 @@ namespace MajdataPlay.IO
             if (_awaitNeutral)
             {
                 // The report that arms input holds nothing, so it creates no edge.
-                TryArm(nowMs);
+                TryArm(input, nowMs);
                 return;
             }
             var touch = 0L;
@@ -413,10 +413,12 @@ namespace MajdataPlay.IO
 
         /// <summary>
         /// Arms input once the latest decoded report of every required source was neutral and is still fresh, and
-        /// every source is released; an expiry that released a held source never counts as neutral.
+        /// every source is released; an expiry that released a held source never counts as neutral. Arming confirms
+        /// to the game input that every button was released, so a press after it is a press after a release.
         /// </summary>
+        /// <param name="input">The game input.</param>
         /// <param name="nowMs">The arming time: the latest capture or cutoff time observed across every source.</param>
-        private void TryArm(long nowMs)
+        private void TryArm(AndroidControllerInputState input, long nowMs)
         {
             if (!_awaitNeutral)
             {
@@ -430,6 +432,7 @@ namespace MajdataPlay.IO
                 }
             }
             _awaitNeutral = false;
+            input.ConfirmButtonsReleased();
         }
 
         /// <summary>

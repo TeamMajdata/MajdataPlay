@@ -103,12 +103,16 @@ public final class HidReportQueueTest {
         check(completions == UsbBatchQueue.EVENT_CAPACITY && gap && failed,
                 "completions beyond the capacity become a gap; a lifecycle record is never dropped");
 
-        // A lost binding drops stale reports and releases the held state.
+        // A lost binding delivers its accepted reports once more in its final batch, then releases the held state.
         queue.hidReport(5, 0, 7, 50, new byte[]{7}, 1);
         queue.unbind();
         batch = drain(queue);
+        check(batch.records.size() == 1 && batch.binding == 5 && (batch.flags & UsbBatch.FLAG_UNBOUND) != 0,
+                "the final batch of a lost binding keeps its accepted report");
+        queue.hidReport(5, 0, 7, 51, new byte[]{8}, 1);
+        batch = drain(queue);
         check(batch.records.isEmpty() && batch.binding == 0 && (batch.flags & UsbBatch.FLAG_RESET) != 0,
-                "a lost binding releases the held state");
+                "a lost binding releases the held state and accepts nothing more");
 
         // A same-attachment rebind is a bare reset; a physical reattachment also awaits neutral.
         queue.bind(6, 11);

@@ -113,6 +113,14 @@ detaches, exact dashboard capture deadlines that follow every capture, and cente
 saturating at 255.
 `Assets/Tests/EditMode/Game/IO/AndroidUsbRecoveryTests.cs` holds the NUnit EditMode tests.
 
+The unplug checks (`AndroidUsbUnplugChecks.cs`) cover the final batch Java delivers for a
+binding that ended before Unity polled: a complete A1 tap queued right before a Maimoller
+unplug still counts once while nothing stays held and the ended binding reports
+disconnected, a press held at the unplug is counted and released in the same frame, a
+reattachment afterwards keeps its own neutral gate, the onii-mai's final touch and IO4 taps,
+and which presses the controller saw after a release (a press after a neutral report, also
+one the neutral gate armed on in the same batch) versus a press it saw first.
+
 
 Expected result: `IO_VALIDATION_PASSED` with an assertion count. Physical device
 discovery, native USB/HID/serial driver cancellation, mobile keyboard/gamepad

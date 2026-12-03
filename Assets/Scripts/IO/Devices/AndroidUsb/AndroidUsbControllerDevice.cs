@@ -389,6 +389,17 @@ namespace MajdataPlay.IO
             {
                 _input.Release();
             }
+            if ((header.Flags & AndroidUsbBatchFlags.Unbound) != 0)
+            {
+                // The final batch of a binding Java already ended, such as by an unplug: its presses count in this
+                // frame and nothing stays held. The ended binding takes no output, and the next batch, which names no
+                // binding or another one, drops its driver.
+                IsTouchConnected = false;
+                IsButtonConnected = false;
+                IsLedConnected = false;
+                Status = header.TransportStatus;
+                return;
+            }
             Track(batch, header);
             RecoverWorker();
             if (driver.TryTakeChannelFailure(out _, out var failedHandle))

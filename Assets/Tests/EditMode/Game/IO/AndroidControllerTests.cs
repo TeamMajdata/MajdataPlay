@@ -145,6 +145,75 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
+        /// Checks the release after a controller's final reports: a tap and a held press of the frame keep their clicks and
+        /// observed-on flags while nothing stays held, as when the controller is unplugged right after them.
+        /// </summary>
+        [Test]
+        public void InputState_ReleaseHeld_KeepsTheFramesPresses()
+        {
+            var state = new AndroidControllerInputState();
+            var touch = new bool[AndroidControllerFrame.RawTouchCount];
+            var buttons = new bool[AndroidControllerFrame.ButtonStateCount];
+            state.BeginObservations();
+            buttons[0] = true;
+            state.Observe(touch, buttons);
+            buttons[0] = false;
+            buttons[1] = true;
+            touch[5] = true;
+            state.Observe(touch, buttons);
+            state.EndObservations();
+            state.ReleaseHeld();
+            Assert.That(state.ButtonClicks[0], Is.EqualTo(1), "a tap of the final reports still counts");
+            Assert.That(state.ButtonClicks[1], Is.EqualTo(1), "so does a press held at the end");
+            Assert.That(state.TouchClicks[5], Is.EqualTo(1));
+            Assert.That(state.ButtonHadOn[1] && state.ButtonHadOff[1] && state.TouchHadOn[5] && state.TouchHadOff[5],
+                Is.True, "a released control was on and is off during the frame");
+            Assert.That(state.ButtonStates[1] || state.TouchStates[5], Is.False, "nothing stays held");
+        }
+
+        /// <summary>
+        /// Checks which presses follow a release the controller saw: a press seen first after a reset is none, a press
+        /// after an observed or confirmed release is one, and the flag lasts for its frame only.
+        /// </summary>
+        [Test]
+        public void InputState_PressedAfterRelease_NeedsASeenRelease()
+        {
+            var state = new AndroidControllerInputState();
+            var touch = new bool[AndroidControllerFrame.RawTouchCount];
+            var buttons = new bool[AndroidControllerFrame.ButtonStateCount];
+            state.BeginObservations();
+            buttons[0] = true;
+            buttons[1] = true;
+            state.Observe(touch, buttons);
+            state.EndObservations();
+            Assert.That(state.ButtonClicks[0], Is.EqualTo(1));
+            Assert.That(state.ButtonPressedAfterRelease[0] || state.ButtonPressedAfterRelease[1], Is.False,
+                "presses seen first follow no seen release");
+
+            state.BeginObservations();
+            buttons[0] = false;
+            state.Observe(touch, buttons);
+            buttons[0] = true;
+            state.Observe(touch, buttons);
+            state.EndObservations();
+            Assert.That(state.ButtonPressedAfterRelease[0], Is.True, "a press after an observed release");
+            Assert.That(state.ButtonPressedAfterRelease[1], Is.False, "B, held since it was first seen, is none");
+
+            state.BeginObservations();
+            state.EndObservations();
+            Assert.That(state.ButtonPressedAfterRelease[0], Is.False, "the flag lasts for its frame only");
+
+            state.Release();
+            state.ConfirmButtonsReleased();
+            state.BeginObservations();
+            Array.Clear(buttons, 0, buttons.Length);
+            buttons[1] = true;
+            state.Observe(touch, buttons);
+            state.EndObservations();
+            Assert.That(state.ButtonPressedAfterRelease[1], Is.True, "a press after a confirmed neutral state");
+        }
+
+        /// <summary>
         /// Checks the Oniimai center fold between two Unity polls: Java latches C1 and C2 once each, so its center press
         /// count decides; C1, release, C2 is two clicks of C, sliding C1, C1+C2, C2 is one, and a frame without the
         /// count keeps the folded edges.

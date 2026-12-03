@@ -255,9 +255,10 @@ namespace MajdataPlay.IO
     {
         /// <summary>
         /// Applies a batch: a reset flag, or closed gameplay ingress, releases every control first and may await a
-        /// neutral state; then every record is consumed in order and the frame is finished at the batch cutoff. A batch
-        /// of another binding generation is not applied, so a quarter-second status poll can never select the wrong
-        /// codec; the caller then releases input and rebinds.
+        /// neutral state; then every record is consumed in order and the frame is finished at the batch cutoff. The
+        /// final batch of an ended binding (<see cref="AndroidUsbBatchFlags.Unbound"/>) then releases every held control
+        /// while its presses still count. A batch of another binding generation is not applied, so a quarter-second
+        /// status poll can never select the wrong codec; the caller then releases input and rebinds.
         /// </summary>
         /// <param name="driver">The driver of the expected binding.</param>
         /// <param name="bindingGeneration">The binding generation the driver was created for.</param>
@@ -307,6 +308,11 @@ namespace MajdataPlay.IO
                 driver.Consume(input, record);
             }
             driver.EndBatch(input, header.CutoffMs);
+            if ((flags & AndroidUsbBatchFlags.Unbound) != 0)
+            {
+                // The binding ended after these records: their presses still count, nothing stays held.
+                input.ReleaseHeld();
+            }
             return true;
         }
     }

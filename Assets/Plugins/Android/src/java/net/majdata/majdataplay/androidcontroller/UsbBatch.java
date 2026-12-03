@@ -50,6 +50,11 @@ final class UsbBatch {
     static final int FLAG_AWAIT_NEUTRAL = 4;
     /** Gameplay ingress is open: the Activity is resumed and focused. */
     static final int FLAG_INPUT_OPEN = 8;
+    /**
+     * The final batch of a binding that already ended, such as by an unplug: its records are the ones the binding
+     * accepted before it ended, and every control they leave held is released after them.
+     */
+    static final int FLAG_UNBOUND = 16;
 
     /** The status of a successful output operation. */
     static final int STATUS_OK = 0;

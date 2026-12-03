@@ -43,6 +43,7 @@ internal static partial class Program
         VerifyAndroidUsbProfiles();
         VerifyGeneralAndroidUsb();
         VerifyAndroidUsbRecovery();
+        VerifyAndroidUsbUnplugFinalBatch();
         VerifyAudioSampleRingBuffer();
         Console.WriteLine($"IO_VALIDATION_PASSED ({_assertions} assertions)");
     }

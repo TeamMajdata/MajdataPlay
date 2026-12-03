@@ -70,6 +70,18 @@ namespace MajdataPlay.IO
             AndroidControllerFrame.MergeClicks(ButtonClicks[index], hasEdgeClick, clicks);
         }
 
+        /// <summary>
+        /// Returns whether a button was pressed in the current frame after the controller had seen it released, by a
+        /// report or a confirmed neutral state, unlike a press it saw first, such as one held while it connected.
+        /// </summary>
+        /// <param name="index">The button index, 0 to 11.</param>
+        /// <returns>True for such a press; false for an index outside the ring.</returns>
+        public bool IsPressedAfterRelease(int index)
+        {
+            var pressed = _owner.Input.ButtonPressedAfterRelease;
+            return index >= 0 && index < pressed.Length && pressed[index];
+        }
+
         /// <summary>Reads the held state of the latest controller frame.</summary>
         /// <param name="index">The button index, 0 to 11.</param>
         /// <returns>True when the button is held; false for an index outside the ring.</returns>

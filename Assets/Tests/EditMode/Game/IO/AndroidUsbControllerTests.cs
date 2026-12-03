@@ -529,6 +529,125 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
+        /// Checks the handover from the Android USB controller ring to the fallback ring when the controller is unplugged
+        /// right after a complete A1 tap that Unity had not polled yet: the final batch still applies the tap, the facade
+        /// publishes the replaced ring's final press once although the fallback is the source of that frame, and a
+        /// fallback key held across the handover stays gated until it is released.
+        /// </summary>
+        [Test]
+        public void Facade_FinalUsbTapCountsWhenTheFallbackTakesOver()
+        {
+            using var scope = new InputManagerScope();
+            var mobile = scope.Device;
+            _facades.BindButtonRing(mobile);
+            var java = new FakeJavaUsbTransport();
+            var device = GameDeviceManager.SetAndroidUsbController(java)!;
+            var attachment = java.Attach(MaimollerDevice());
+            InputManager.OnPreUpdate();
+            var handle = java.Bind(attachment, DaoAndroidUsbBinding.HidSlot);
+            java.Hid(0, handle, DaoReport(0, 0));
+            InputManager.OnPreUpdate();
+            InputManager.OnPreUpdate();
+            Assert.That(device.IsButtonConnected, Is.True, "the controller ring is the source");
+            mobile.Buttons[1] = true;
+            InputManager.OnPreUpdate();
+            Assert.That(InputManager.CheckButtonStatus(ButtonZone.A2, SwitchStatus.On), Is.False);
+
+            java.Hid(0, handle, DaoReport(0, 0x01));
+            java.Hid(0, handle, DaoReport(0, 0));
+            java.Unbind();
+            InputManager.OnPreUpdate();
+            Assert.That(device.IsButtonConnected, Is.False, "the fallback takes over in the frame of the final batch");
+            Assert.That(InputManager.IsButtonClickedInThisFrame(ButtonZone.A1), Is.True,
+                "the final USB tap counts once although the source switched");
+#if UNITY_ANDROID
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(0).Count, Is.EqualTo(1), "one tap, one click");
+#endif
+            Assert.That(InputManager.CheckButtonStatus(ButtonZone.A2, SwitchStatus.On), Is.False,
+                "a fallback key held across the handover is gated");
+
+            InputManager.OnPreUpdate();
+            Assert.That(InputManager.CheckButtonStatus(ButtonZone.A1, SwitchStatus.On), Is.False, "the tap is published once");
+            Assert.That(InputManager.CheckButtonStatus(ButtonZone.A2, SwitchStatus.On), Is.False);
+            mobile.Buttons[1] = false;
+            InputManager.OnPreUpdate();
+            mobile.Buttons[1] = true;
+            InputManager.OnPreUpdate();
+            Assert.That(InputManager.IsButtonClickedInThisFrame(ButtonZone.A2), Is.True, "a fresh fallback press counts");
+        }
+
+        /// <summary>
+        /// Checks the handover from the fallback ring to the Android USB controller ring when the controller's first live
+        /// batch holds a fresh neutral report followed by a complete A1 tap: the tap after the confirmed neutral counts
+        /// once in the frame of the handover, with the controller's click.
+        /// </summary>
+        [Test]
+        public void Facade_TapAfterFreshNeutralCountsOnTheSwitchToUsb()
+        {
+            using var scope = new InputManagerScope();
+            var mobile = scope.Device;
+            _facades.BindButtonRing(mobile);
+            var java = new FakeJavaUsbTransport();
+            var device = GameDeviceManager.SetAndroidUsbController(java)!;
+            var attachment = java.Attach(MaimollerDevice());
+            InputManager.OnPreUpdate();
+            InputManager.OnPreUpdate();
+            Assert.That(device.IsButtonConnected, Is.False, "the fallback is the source");
+
+            var handle = java.Bind(attachment, DaoAndroidUsbBinding.HidSlot);
+            java.Hid(0, handle, DaoReport(0, 0));
+            java.Hid(0, handle, DaoReport(0, 0x01));
+            java.Hid(0, handle, DaoReport(0, 0));
+            InputManager.OnPreUpdate();
+            Assert.That(device.IsButtonConnected, Is.True, "the controller ring takes over in this frame");
+            Assert.That(InputManager.IsButtonClickedInThisFrame(ButtonZone.A1), Is.True,
+                "a tap after the fresh neutral report counts in the frame of the handover");
+#if UNITY_ANDROID
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(0).Count, Is.EqualTo(1), "one tap, one click");
+#endif
+            InputManager.OnPreUpdate();
+            Assert.That(InputManager.CheckButtonStatus(ButtonZone.A1, SwitchStatus.On), Is.False, "the tap is released");
+        }
+
+        /// <summary>
+        /// Checks that a controller button held while the controller took over from the fallback ring stays gated until
+        /// it is released, while another button that the controller saw released and then pressed in the same batch
+        /// counts.
+        /// </summary>
+        [Test]
+        public void Facade_UsbButtonHeldAcrossTheSwitchIsGated()
+        {
+            using var scope = new InputManagerScope();
+            _facades.BindButtonRing(scope.Device);
+            var java = new FakeJavaUsbTransport();
+            var device = GameDeviceManager.SetAndroidUsbController(java)!;
+            var attachment = java.Attach(MaimollerDevice());
+            InputManager.OnPreUpdate();
+
+            var handle = java.Bind(attachment, DaoAndroidUsbBinding.HidSlot);
+            java.Hid(0, handle, DaoReport(0, 0x02));
+            java.Hid(0, handle, DaoReport(0, 0x03));
+            java.Hid(0, handle, DaoReport(0, 0x02));
+            InputManager.OnPreUpdate();
+            Assert.That(device.IsButtonConnected, Is.True);
+            Assert.That(InputManager.CheckButtonStatus(ButtonZone.A2, SwitchStatus.On), Is.False,
+                "A2, held while the controller connected, is gated");
+            Assert.That(InputManager.IsButtonClickedInThisFrame(ButtonZone.A1), Is.True,
+                "A1, seen released before its press, counts");
+#if UNITY_ANDROID
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(1), Is.Empty, "the held A2 adds no click");
+#endif
+            InputManager.OnPreUpdate();
+            Assert.That(InputManager.CheckButtonStatus(ButtonZone.A2, SwitchStatus.On), Is.False, "A2 stays gated while held");
+
+            java.Hid(0, handle, DaoReport(0, 0));
+            InputManager.OnPreUpdate();
+            java.Hid(0, handle, DaoReport(0, 0x02));
+            InputManager.OnPreUpdate();
+            Assert.That(InputManager.IsButtonClickedInThisFrame(ButtonZone.A2), Is.True, "a fresh A2 press counts");
+        }
+
+        /// <summary>
         /// Checks that a facade that was never initialized keeps an injected device while a controller session is
         /// switched on and off, so fixtures that inject fakes are independent of the order in which tests run.
         /// </summary>
@@ -912,7 +1031,8 @@ namespace MajdataPlay.Tests.Game.IO
             public FacadeSnapshot()
             {
                 var ledType = typeof(OutputManager).GetNestedType("LedDevice", BindingFlags.NonPublic);
-                Capture(InputManagerScope.ButtonRingType, "_device", "_fallback", "_usingFallback", "_followsRepublish", "_awaitNeutral");
+                Capture(InputManagerScope.ButtonRingType, "_device", "_fallback", "_usingFallback", "_followsRepublish", "_awaitNeutral",
+                    "_replaced", "_replacedController");
                 Capture(InputManagerScope.TouchPanelType, "_device", "_followsRepublish");
                 Capture(ledType, "_device", "_followsRepublish");
                 Capture(typeof(GameDeviceManager), nameof(GameDeviceManager.DevicesRepublished), "_initialized",

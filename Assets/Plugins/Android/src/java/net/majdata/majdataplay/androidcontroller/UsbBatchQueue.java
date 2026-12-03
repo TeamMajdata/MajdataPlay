@@ -9,8 +9,10 @@ import java.util.List;
  * preallocated 4 KiB CDC stream ring, owned key events, and lifecycle and output completion records with their own
  * capacity. Records of every queue are merged in arrival order. Ingress is gated: data arriving while the Activity is
  * not resumed and focused, or for another binding generation, is discarded. The header flags every moment the held
- * state must be released (a new binding, a reattachment, a lost binding, focus changes) and every lost record. Readers
- * and the UI thread produce, the Unity thread drains; every member is synchronized. No Android dependency.
+ * state must be released (a new binding, a reattachment, a lost binding, focus changes) and every lost record. The
+ * records a binding accepted before it ended are drained once more as its final batch, so a tap completed right before
+ * an unplug still reaches Unity. Readers and the UI thread produce, the Unity thread drains; every member is
+ * synchronized. No Android dependency.
  */
 final class UsbBatchQueue {
     /** The capacity of lifecycle and output completion records. */
@@ -20,22 +22,25 @@ final class UsbBatchQueue {
     /** The record slot of owned key events, which belong to no USB channel. */
     static final int KEY_SLOT = 255;
 
-    /** The HID input reports. */
-    private final HidReportQueue hid;
-    /** The CDC stream chunks. */
-    private final CdcStreamQueue cdc;
-    /** The lifecycle and output completion records. */
-    private final ArrayDeque<UsbRecord> events = new ArrayDeque<>();
-    /** The owned key events. */
-    private final ArrayDeque<UsbRecord> keys = new ArrayDeque<>();
     /** The reports lost by the latest HID overflow; reused. */
     private final List<UsbRecord> lost = new ArrayList<>();
-    /** The pending gap of each slot: its arrival order, or zero when none. */
-    private final long[] gapOrders = new long[256];
-    /** The handle of each slot's pending gap. */
-    private final long[] gapHandles = new long[256];
-    /** The lost records or bytes of each slot's pending gap. */
-    private final long[] gapCounts = new long[256];
+    /** The records queued for the current binding. */
+    private Backlog live;
+    /**
+     * The records of the binding the latest {@link #unbind()} ended, waiting for their final drain while
+     * {@link #retiring}; otherwise empty and ready to become {@link #live} at the next retirement.
+     */
+    private Backlog retired;
+    /** Whether {@link #retired} holds the final records of an ended binding that Unity has not drained yet. */
+    private boolean retiring;
+    /** The flags of the ended binding's final batch, without {@link UsbBatch#FLAG_INPUT_OPEN}. */
+    private int retiredFlags;
+    /** The attachment of the ended binding. */
+    private long retiredAttachment;
+    /** The binding generation of the ended binding. */
+    private long retiredBinding;
+    /** The plan ID of the ended binding. */
+    private long retiredPlan;
     /** The next arrival order; also the sequence number of the next record. */
     private long nextOrder = 1;
     /** The flags of the next batch, without {@link UsbBatch#FLAG_INPUT_OPEN}. */
@@ -69,8 +74,8 @@ final class UsbBatchQueue {
      * @param cdcCapacity The CDC ring capacity in bytes.
      */
     UsbBatchQueue(int hidCapacity, int cdcCapacity) {
-        hid = new HidReportQueue(hidCapacity);
-        cdc = new CdcStreamQueue(cdcCapacity);
+        live = new Backlog(hidCapacity, cdcCapacity);
+        retired = new Backlog(hidCapacity, cdcCapacity);
     }
 
     /**
@@ -101,8 +106,9 @@ final class UsbBatchQueue {
     }
 
     /**
-     * Starts a binding generation: drops everything queued for the previous one and releases every held control. A
-     * physical reattachment, a different attachment than the previous binding's, also waits for a neutral report.
+     * Starts a binding generation: drops everything queued for the previous one and releases every held control. The
+     * final records of a binding that already ended stay for their own drain. A physical reattachment, a different
+     * attachment than the previous binding's, also waits for a neutral report.
      *
      * @param generation The binding generation; not zero.
      * @param device The attachment token.
@@ -113,9 +119,10 @@ final class UsbBatchQueue {
 
     /**
      * Starts a binding generation of an open plan: drops everything queued for the previous one and releases every
-     * held control. Every batch names the plan's ID with the generation, so Unity attributes the generation to the
-     * exact plan that created it. A physical reattachment, a different attachment than the previous binding's, also
-     * waits for a neutral report.
+     * held control. The final records of a binding that already ended stay for their own drain, which comes first.
+     * Every batch names the plan's ID with the generation, so Unity attributes the generation to the exact plan that
+     * created it. A physical reattachment, a different attachment than the previous binding's, also waits for a
+     * neutral report.
      *
      * @param generation The binding generation; not zero.
      * @param device The attachment token.
@@ -123,7 +130,7 @@ final class UsbBatchQueue {
      */
     synchronized void bind(long generation, long device, long planId) {
         clearInput();
-        events.clear();
+        live.events.clear();
         binding = generation;
         plan = planId;
         boolean reattached = previousAttachment != 0 && previousAttachment != device;
@@ -132,10 +139,30 @@ final class UsbBatchQueue {
         flags |= UsbBatch.FLAG_RESET | (reattached ? UsbBatch.FLAG_AWAIT_NEUTRAL : 0);
     }
 
-    /** Ends the binding after a detach, a failure or a stop: drops its data and releases every held control. */
+    /**
+     * Ends the binding after a detach, a failure or a stop and releases every held control. The input records the
+     * binding accepted before it ended, with its lifecycle and completion records, stay queued for one final drain
+     * under the binding's generation, flagged {@link UsbBatch#FLAG_UNBOUND}, so Unity still applies a tap completed
+     * right before an unplug and then releases what those records leave held. Only one ended binding waits at a time:
+     * while its final batch is undrained, a later binding that ends drops its records as before. The batch after the
+     * final one, which names no binding or the replacement generation, keeps its own reset and neutral gate.
+     */
     synchronized void unbind() {
+        if (binding != 0 && inputOpen && !retiring && live.hasInput()) {
+            Backlog ended = live;
+            live = retired;
+            retired = ended;
+            retiring = true;
+            retiredFlags = flags;
+            retiredAttachment = attachment;
+            retiredBinding = binding;
+            retiredPlan = plan;
+            // The lost records belong to the ended binding's final batch; the reset and neutral gate flags stay for
+            // whatever binding comes next.
+            flags &= ~UsbBatch.FLAG_RECORDS_DROPPED;
+        }
         clearInput();
-        events.clear();
+        live.events.clear();
         binding = 0;
         plan = 0;
         attachment = 0;
@@ -172,6 +199,10 @@ final class UsbBatchQueue {
         }
         inputOpen = value;
         clearInput();
+        if (!value) {
+            // Leaving drops the final records of an ended binding as well: no queued input survives a pause.
+            dropRetired();
+        }
         flags |= value ? UsbBatch.FLAG_RESET | UsbBatch.FLAG_AWAIT_NEUTRAL : UsbBatch.FLAG_RESET;
     }
 
@@ -193,7 +224,7 @@ final class UsbBatchQueue {
         if (payload == null) {
             return;
         }
-        hid.offer(new UsbRecord(nextOrder++, UsbBatch.KIND_HID_REPORT, slot, handle, captureMs, payload), lost);
+        live.hid.offer(new UsbRecord(nextOrder++, UsbBatch.KIND_HID_REPORT, slot, handle, captureMs, payload), lost);
         if (!lost.isEmpty()) {
             for (UsbRecord dropped : lost) {
                 gap(dropped.slot, dropped.handle, dropped.order, 1);
@@ -220,7 +251,7 @@ final class UsbBatchQueue {
             return;
         }
         long order = nextOrder++;
-        if (gapOrders[slot] != 0 || !cdc.offer(order, slot, handle, captureMs, data, offset, length)) {
+        if (live.gapOrders[slot] != 0 || !live.cdc.offer(order, slot, handle, captureMs, data, offset, length)) {
             gap(slot, handle, order, length);
         }
     }
@@ -239,16 +270,16 @@ final class UsbBatchQueue {
         }
         int bit = 1 << buttonSlot;
         keyMask = down ? keyMask | bit : keyMask & ~bit;
-        if (keys.size() >= KEY_CAPACITY) {
+        if (live.keys.size() >= KEY_CAPACITY) {
             // A dropped key-up must never leave a key held: the queued events are replaced by the authoritative
             // mask, which already includes this change.
-            keys.clear();
-            keys.addLast(new UsbRecord(nextOrder++, UsbBatch.KIND_KEY_STATE, KEY_SLOT, 0, captureMs,
+            live.keys.clear();
+            live.keys.addLast(new UsbRecord(nextOrder++, UsbBatch.KIND_KEY_STATE, KEY_SLOT, 0, captureMs,
                     UsbBatch.count(keyMask & 0xFFFFFFFFL)));
             flags |= UsbBatch.FLAG_RECORDS_DROPPED;
             return;
         }
-        keys.addLast(new UsbRecord(nextOrder++, UsbBatch.KIND_KEY_EVENT, KEY_SLOT, 0, captureMs,
+        live.keys.addLast(new UsbRecord(nextOrder++, UsbBatch.KIND_KEY_EVENT, KEY_SLOT, 0, captureMs,
                 new byte[]{(byte) buttonSlot, (byte) (down ? 1 : 0)}));
     }
 
@@ -261,13 +292,13 @@ final class UsbBatchQueue {
      */
     synchronized void keyMuted(int buttonSlot, long captureMs) {
         UsbRecord last = null;
-        for (UsbRecord record : keys) {
+        for (UsbRecord record : live.keys) {
             if (record.kind == UsbBatch.KIND_KEY_EVENT && record.payload[0] == (byte) buttonSlot) {
                 last = record;
             }
         }
         if (last != null && last.payload[1] == 1) {
-            keys.removeLastOccurrence(last);
+            live.keys.removeLastOccurrence(last);
             keyMask &= ~(1 << buttonSlot);
             return;
         }
@@ -287,7 +318,7 @@ final class UsbBatchQueue {
         if (generation == 0 || generation != binding) {
             return;
         }
-        events.addLast(new UsbRecord(nextOrder++, kind, slot, handle, captureMs, new byte[0]));
+        live.events.addLast(new UsbRecord(nextOrder++, kind, slot, handle, captureMs, new byte[0]));
     }
 
     /**
@@ -307,77 +338,33 @@ final class UsbBatchQueue {
         if (generation == 0 || generation != binding) {
             return;
         }
-        if (events.size() >= EVENT_CAPACITY) {
+        if (live.events.size() >= EVENT_CAPACITY) {
             gap(slot, handle, nextOrder++, 1);
             return;
         }
-        events.addLast(new UsbRecord(nextOrder++, UsbBatch.KIND_OUTPUT_COMPLETED, slot, handle, captureMs,
+        live.events.addLast(new UsbRecord(nextOrder++, UsbBatch.KIND_OUTPUT_COMPLETED, slot, handle, captureMs,
                 UsbBatch.completion(operation, result, returned)));
     }
 
     /**
-     * Takes everything queued as one batch, oldest record first. The flags are delivered once.
+     * Takes everything queued as one batch, oldest record first. The flags are delivered once. The final batch of an
+     * ended binding comes first and alone: it names that binding and no catalogue revision, so it selects nothing, and
+     * the next drain takes the records and flags queued since.
      *
      * @param cutoffMs The monotonic time up to which the records were captured.
      * @param dashboardToken The diagnostic token of the live external dashboard, or zero.
      * @return The encoded batch.
      */
     synchronized byte[] drain(long cutoffMs, long dashboardToken) {
-        List<UsbRecord> gaps = new ArrayList<>();
-        for (int slot = 0; slot < gapOrders.length; slot++) {
-            if (gapOrders[slot] != 0) {
-                gaps.add(new UsbRecord(gapOrders[slot], UsbBatch.KIND_GAP, slot, gapHandles[slot], cutoffMs,
-                        UsbBatch.count(gapCounts[slot])));
-                gapOrders[slot] = 0;
-                gapCounts[slot] = 0;
-            }
+        if (retiring) {
+            retiring = false;
+            // The ended binding accepted these records while ingress was open; a pause since would have dropped them.
+            int finalFlags = retiredFlags | UsbBatch.FLAG_UNBOUND | UsbBatch.FLAG_INPUT_OPEN;
+            return retired.encode(cutoffMs, finalFlags, 0, retiredAttachment, retiredBinding, dashboardToken, status,
+                    retiredPlan);
         }
-        gaps.sort((left, right) -> Long.compare(left.order, right.order));
-        int size = UsbBatch.HEADER_LENGTH + cdc.size() + cdc.chunks() * UsbBatch.RECORD_HEADER_LENGTH;
-        int count = cdc.chunks();
-        for (UsbRecord record : events) {
-            size += record.length();
-        }
-        for (UsbRecord record : keys) {
-            size += record.length();
-        }
-        for (UsbRecord record : gaps) {
-            size += record.length();
-        }
-        size += hid.encodedLength();
-        count += events.size() + keys.size() + gaps.size() + hid.size();
-        byte[] batch = new byte[size];
         int batchFlags = flags | (inputOpen ? UsbBatch.FLAG_INPUT_OPEN : 0);
-        UsbBatch.writeHeader(batch, batchFlags, revision, attachment, binding, dashboardToken, status, cutoffMs, count,
-                plan);
-        int offset = UsbBatch.HEADER_LENGTH;
-        int gapIndex = 0;
-        while (true) {
-            long hidOrder = hid.peek() == null ? Long.MAX_VALUE : hid.peek().order;
-            long cdcOrder = cdc.peekOrder();
-            long eventOrder = events.isEmpty() ? Long.MAX_VALUE : events.peekFirst().order;
-            long keyOrder = keys.isEmpty() ? Long.MAX_VALUE : keys.peekFirst().order;
-            long gapOrder = gapIndex < gaps.size() ? gaps.get(gapIndex).order : Long.MAX_VALUE;
-            long next = Math.min(Math.min(hidOrder, cdcOrder), Math.min(Math.min(eventOrder, keyOrder), gapOrder));
-            if (next == Long.MAX_VALUE) {
-                break;
-            }
-            if (next == gapOrder) {
-                offset = UsbBatch.writeRecord(batch, offset, gaps.get(gapIndex++));
-            }
-            else if (next == hidOrder) {
-                offset = UsbBatch.writeRecord(batch, offset, hid.poll());
-            }
-            else if (next == cdcOrder) {
-                offset = cdc.writeOldest(batch, offset);
-            }
-            else if (next == eventOrder) {
-                offset = UsbBatch.writeRecord(batch, offset, events.pollFirst());
-            }
-            else {
-                offset = UsbBatch.writeRecord(batch, offset, keys.pollFirst());
-            }
-        }
+        byte[] batch = live.encode(cutoffMs, batchFlags, revision, attachment, binding, dashboardToken, status, plan);
         flags = 0;
         return batch;
     }
@@ -401,25 +388,159 @@ final class UsbBatchQueue {
      * @param amount The lost records or bytes.
      */
     private void gap(int slot, long handle, long order, long amount) {
-        if (gapOrders[slot] == 0) {
-            gapOrders[slot] = order;
-            gapHandles[slot] = handle;
+        if (live.gapOrders[slot] == 0) {
+            live.gapOrders[slot] = order;
+            live.gapHandles[slot] = handle;
         }
-        gapCounts[slot] += amount;
+        live.gapCounts[slot] += amount;
         flags |= UsbBatch.FLAG_RECORDS_DROPPED;
     }
 
-    /** Drops queued input and pending gaps; lifecycle and completion records stay. */
+    /** Drops queued input and pending gaps of the current binding; lifecycle and completion records stay. */
     private void clearInput() {
-        hid.clear();
-        cdc.clear();
-        keys.clear();
+        live.clearInput();
         // Every reset releases the owned keys in Unity as well.
         keyMask = 0;
+    }
 
-        for (int slot = 0; slot < gapOrders.length; slot++) {
-            gapOrders[slot] = 0;
-            gapCounts[slot] = 0;
+    /** Drops the undrained final records of an ended binding. */
+    private void dropRetired() {
+        if (retiring) {
+            retired.clearInput();
+            retired.events.clear();
+            retiring = false;
+        }
+    }
+
+    /**
+     * The records queued for one binding: HID reports, stream chunks, lifecycle and output completion records, owned
+     * key events and the pending gap of each slot. The owning queue synchronizes every access.
+     */
+    private static final class Backlog {
+        /** The HID input reports. */
+        final HidReportQueue hid;
+        /** The CDC stream chunks. */
+        final CdcStreamQueue cdc;
+        /** The lifecycle and output completion records. */
+        final ArrayDeque<UsbRecord> events = new ArrayDeque<>();
+        /** The owned key events. */
+        final ArrayDeque<UsbRecord> keys = new ArrayDeque<>();
+        /** The pending gap of each slot: its arrival order, or zero when none. */
+        final long[] gapOrders = new long[256];
+        /** The handle of each slot's pending gap. */
+        final long[] gapHandles = new long[256];
+        /** The lost records or bytes of each slot's pending gap. */
+        final long[] gapCounts = new long[256];
+
+        /**
+         * Creates an empty backlog.
+         *
+         * @param hidCapacity The HID FIFO capacity in reports.
+         * @param cdcCapacity The CDC ring capacity in bytes.
+         */
+        Backlog(int hidCapacity, int cdcCapacity) {
+            hid = new HidReportQueue(hidCapacity);
+            cdc = new CdcStreamQueue(cdcCapacity);
+        }
+
+        /**
+         * Returns whether input is queued: a HID report, a stream chunk, an owned key record or a pending gap.
+         *
+         * @return True when a drain would deliver an input record.
+         */
+        boolean hasInput() {
+            if (hid.size() > 0 || !cdc.isEmpty() || !keys.isEmpty()) {
+                return true;
+            }
+            for (long order : gapOrders) {
+                if (order != 0) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** Drops queued input and pending gaps; lifecycle and completion records stay. */
+        void clearInput() {
+            hid.clear();
+            cdc.clear();
+            keys.clear();
+            for (int slot = 0; slot < gapOrders.length; slot++) {
+                gapOrders[slot] = 0;
+                gapCounts[slot] = 0;
+            }
+        }
+
+        /**
+         * Takes every queued record as one batch, oldest record first, and leaves the backlog empty.
+         *
+         * @param cutoffMs The monotonic time up to which the records were captured.
+         * @param flags The batch flags.
+         * @param revision The catalogue revision.
+         * @param attachment The attachment of the binding.
+         * @param binding The binding generation.
+         * @param dashboardToken The diagnostic token of the live external dashboard, or zero.
+         * @param status The transport status code.
+         * @param plan The plan ID of the binding.
+         * @return The encoded batch.
+         */
+        byte[] encode(long cutoffMs, int flags, long revision, long attachment, long binding, long dashboardToken,
+                      int status, long plan) {
+            List<UsbRecord> gaps = new ArrayList<>();
+            for (int slot = 0; slot < gapOrders.length; slot++) {
+                if (gapOrders[slot] != 0) {
+                    gaps.add(new UsbRecord(gapOrders[slot], UsbBatch.KIND_GAP, slot, gapHandles[slot], cutoffMs,
+                            UsbBatch.count(gapCounts[slot])));
+                    gapOrders[slot] = 0;
+                    gapCounts[slot] = 0;
+                }
+            }
+            gaps.sort((left, right) -> Long.compare(left.order, right.order));
+            int size = UsbBatch.HEADER_LENGTH + cdc.size() + cdc.chunks() * UsbBatch.RECORD_HEADER_LENGTH;
+            int count = cdc.chunks();
+            for (UsbRecord record : events) {
+                size += record.length();
+            }
+            for (UsbRecord record : keys) {
+                size += record.length();
+            }
+            for (UsbRecord record : gaps) {
+                size += record.length();
+            }
+            size += hid.encodedLength();
+            count += events.size() + keys.size() + gaps.size() + hid.size();
+            byte[] batch = new byte[size];
+            UsbBatch.writeHeader(batch, flags, revision, attachment, binding, dashboardToken, status, cutoffMs, count,
+                    plan);
+            int offset = UsbBatch.HEADER_LENGTH;
+            int gapIndex = 0;
+            while (true) {
+                long hidOrder = hid.peek() == null ? Long.MAX_VALUE : hid.peek().order;
+                long cdcOrder = cdc.peekOrder();
+                long eventOrder = events.isEmpty() ? Long.MAX_VALUE : events.peekFirst().order;
+                long keyOrder = keys.isEmpty() ? Long.MAX_VALUE : keys.peekFirst().order;
+                long gapOrder = gapIndex < gaps.size() ? gaps.get(gapIndex).order : Long.MAX_VALUE;
+                long next = Math.min(Math.min(hidOrder, cdcOrder), Math.min(Math.min(eventOrder, keyOrder), gapOrder));
+                if (next == Long.MAX_VALUE) {
+                    break;
+                }
+                if (next == gapOrder) {
+                    offset = UsbBatch.writeRecord(batch, offset, gaps.get(gapIndex++));
+                }
+                else if (next == hidOrder) {
+                    offset = UsbBatch.writeRecord(batch, offset, hid.poll());
+                }
+                else if (next == cdcOrder) {
+                    offset = cdc.writeOldest(batch, offset);
+                }
+                else if (next == eventOrder) {
+                    offset = UsbBatch.writeRecord(batch, offset, events.pollFirst());
+                }
+                else {
+                    offset = UsbBatch.writeRecord(batch, offset, keys.pollFirst());
+                }
+            }
+            return batch;
         }
     }
 }

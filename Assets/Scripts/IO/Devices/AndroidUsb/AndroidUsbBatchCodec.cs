@@ -45,6 +45,11 @@ namespace MajdataPlay.IO
         AwaitNeutral = 4,
         /// <summary>Gameplay ingress is open: the Activity is resumed and focused.</summary>
         InputOpen = 8,
+        /// <summary>
+        /// The final batch of a binding that already ended, such as by an unplug: its records are the ones the binding
+        /// accepted before it ended, and every control they leave held is released after them.
+        /// </summary>
+        Unbound = 16,
     }
 
     /// <summary>The header of one batch drained by <c>pollUsb()</c>.</summary>

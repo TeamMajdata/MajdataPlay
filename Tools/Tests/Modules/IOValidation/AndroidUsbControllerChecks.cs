@@ -579,6 +579,18 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
     private AndroidUsbBatchWriter _io = new();
     /// <summary>The pending batch flags.</summary>
     private AndroidUsbBatchFlags _flags;
+    /// <summary>Whether <see cref="_records"/> holds an input record: a report, stream bytes, a key or a gap.</summary>
+    private bool _recordsHaveInput;
+    /// <summary>The records of the binding the latest <see cref="Unbind"/> ended, kept for one final batch, or null.</summary>
+    private AndroidUsbBatchWriter? _finalRecords;
+    /// <summary>The flags of the ended binding's final batch.</summary>
+    private AndroidUsbBatchFlags _finalFlags;
+    /// <summary>The attachment of the ended binding.</summary>
+    private long _finalAttachment;
+    /// <summary>The generation of the ended binding.</summary>
+    private long _finalBinding;
+    /// <summary>The plan ID of the ended binding.</summary>
+    private long _finalPlan;
     /// <summary>The snapshots by revision.</summary>
     private readonly Dictionary<long, string> _snapshots = new();
     /// <summary>The next record sequence.</summary>
@@ -683,18 +695,32 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
         BindingPlan = planId >= 0 ? planId : newest;
         Attachment = attachment;
         _records = new AndroidUsbBatchWriter();
+        _recordsHaveInput = false;
         _flags |= AndroidUsbBatchFlags.Reset | (reattached ? AndroidUsbBatchFlags.AwaitNeutral : 0);
         return Open(slot);
     }
 
-    /// <summary>Ends the binding.</summary>
+    /// <summary>
+    /// Ends the binding. Like Java, the input records the binding accepted before it ended, with its other records, stay
+    /// for one final batch of its generation flagged <see cref="AndroidUsbBatchFlags.Unbound"/>; one ended binding at a time.
+    /// </summary>
     internal void Unbind()
     {
+        if (Binding != 0 && InputOpen && _finalRecords is null && _recordsHaveInput)
+        {
+            _finalRecords = _records;
+            _finalFlags = _flags;
+            _finalAttachment = Attachment;
+            _finalBinding = Binding;
+            _finalPlan = BindingPlan;
+            _flags &= ~AndroidUsbBatchFlags.RecordsDropped;
+        }
         Binding = 0;
         BindingPlan = 0;
         Attachment = 0;
         LedHandle = 0;
         _records = new AndroidUsbBatchWriter();
+        _recordsHaveInput = false;
         _flags |= AndroidUsbBatchFlags.Reset;
     }
 
@@ -856,11 +882,16 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
     public sbyte[]? PollUsb()
     {
         Polls++;
+        if (TakeFinalBatch() is { } final)
+        {
+            return final;
+        }
         var flags = _flags | (InputOpen ? AndroidUsbBatchFlags.InputOpen : 0);
         _flags = AndroidUsbBatchFlags.None;
         var batch = _records.ToArray(flags, Revision, Attachment, Binding, Dashboard,
             Binding == 0 ? 0 : AndroidUsbControllerDevice.StatusConnected, Cutoff, BindingPlan);
         _records = new AndroidUsbBatchWriter();
+        _recordsHaveInput = false;
         Cutoff += 16;
         return ToSigned(batch);
     }
@@ -1143,6 +1174,27 @@ internal sealed class FakeJavaUsb : IAndroidUsbControllerTransport
     private void Record(AndroidUsbRecordKind kind, int slot, long handle, byte[] payload)
     {
         _records.Add(kind, slot, handle, ++_sequence, Cutoff, payload);
+        _recordsHaveInput |= kind is AndroidUsbRecordKind.HidReport or AndroidUsbRecordKind.StreamData
+            or AndroidUsbRecordKind.KeyEvent or AndroidUsbRecordKind.KeyState or AndroidUsbRecordKind.Gap;
+    }
+
+    /// <summary>
+    /// Takes the final batch of the binding the latest <see cref="Unbind"/> ended, like Java: it names that binding and no
+    /// catalogue revision; a closed gameplay ingress has dropped it.
+    /// </summary>
+    /// <returns>The final batch, or null when none waits.</returns>
+    private sbyte[]? TakeFinalBatch()
+    {
+        var records = _finalRecords;
+        _finalRecords = null;
+        if (records is null || !InputOpen)
+        {
+            return null;
+        }
+        var flags = _finalFlags | AndroidUsbBatchFlags.Unbound | AndroidUsbBatchFlags.InputOpen;
+        var batch = records.ToArray(flags, 0, _finalAttachment, _finalBinding, Dashboard, 0, Cutoff, _finalPlan);
+        Cutoff += 16;
+        return ToSigned(batch);
     }
 
     /// <summary>Converts bytes to the wrapper's signed bytes.</summary>

@@ -17,13 +17,20 @@ namespace MajdataPlay.IO
             static bool _usingFallback;
             /// <summary>Whether <see cref="Init"/> subscribed to <see cref="GameDeviceManager.DevicesRepublished"/>.</summary>
             static bool _followsRepublish;
-            /// <summary>Whether the newly selected ring must report every button released before it counts.</summary>
+            /// <summary>Whether a button of the newly selected ring is still gated, see <see cref="_gatedButtons"/>.</summary>
             static bool _awaitNeutral;
+            /// <summary>The ring replaced since the previous frame, whose final presses the next frame publishes, or null.</summary>
+            static IButtonRingDevice? _replaced;
+            /// <summary>The Android USB controller ring replaced in this frame, whose final presses it publishes, or null.</summary>
+            static AndroidUsbButtonRingDevice? _replacedController;
             public static bool IsConnected => _device?.IsConnected ?? false;
             /// <summary>Gets whether the Android USB controller ring is the connected source of this frame.</summary>
             public static bool IsControllerConnected => Source is AndroidUsbButtonRingDevice controller && controller.IsConnected;
-            /// <summary>Gets whether this frame's clicks come from the Android USB controller instead of state changes.</summary>
-            public static bool UsesControllerClicks => Source is AndroidUsbButtonRingDevice;
+            /// <summary>
+            /// Gets whether this frame's clicks come from the Android USB controller instead of state changes: it is the
+            /// source, or the source it replaced in this frame publishes its final presses.
+            /// </summary>
+            public static bool UsesControllerClicks => Source is AndroidUsbButtonRingDevice || _replacedController is not null;
             /// <summary>Gets the ring read in the current frame: <see cref="_device"/> or <see cref="_fallback"/>.</summary>
             static IButtonRingDevice? Source => _usingFallback ? _fallback : _device;
             static readonly bool[] _buttonStates = new bool[12];
@@ -31,6 +38,26 @@ namespace MajdataPlay.IO
             static readonly bool[] _isBtnHadOff = new bool[12];
             static readonly long[] _firstOnTicks = new long[12];
             static readonly long[] _firstOffTicks = new long[12];
+
+            /// <summary>
+            /// The buttons of the newly selected ring that count only once that ring saw them released, or pressed after
+            /// a release, so a control held across the handover never presses.
+            /// </summary>
+            static readonly bool[] _gatedButtons = new bool[12];
+            /// <summary>The buttons whose input of this frame the handover gate removed.</summary>
+            static readonly bool[] _suppressedButtons = new bool[12];
+            /// <summary>The buttons whose press in this frame the replaced ring published.</summary>
+            static readonly bool[] _handedOverButtons = new bool[12];
+            /// <summary>The held states read from the replaced ring.</summary>
+            static readonly bool[] _replacedStates = new bool[12];
+            /// <summary>Whether each button of the replaced ring was on during its final frame.</summary>
+            static readonly bool[] _replacedHadOn = new bool[12];
+            /// <summary>Whether each button of the replaced ring was off during its final frame.</summary>
+            static readonly bool[] _replacedHadOff = new bool[12];
+            /// <summary>The press times read from the replaced ring.</summary>
+            static readonly long[] _replacedOnTicks = new long[12];
+            /// <summary>The release times read from the replaced ring.</summary>
+            static readonly long[] _replacedOffTicks = new long[12];
 
             /// <summary>Tracks game keys suppressed by a text field until their release.</summary>
             static readonly bool[] _textInputSuppressedKeys = new bool[8];
@@ -48,7 +75,11 @@ namespace MajdataPlay.IO
                 }
             }
 
-            /// <summary>Reads the frame snapshot and suppresses keyboard game keys consumed by text input.</summary>
+            /// <summary>
+            /// Reads the frame snapshot, gates the buttons a newly selected ring held across the handover, suppresses
+            /// keyboard game keys consumed by text input, and publishes the final presses of a ring replaced since the
+            /// previous frame.
+            /// </summary>
             public static void OnPreUpdate()
             {
                 var previous = Source;
@@ -57,37 +88,42 @@ namespace MajdataPlay.IO
                 var source = Source;
                 source?.ReadButtons(_buttonStates, _isBtnHadOn, _isBtnHadOff);
                 source?.ReadButtonEdgeTicks(_firstOnTicks, _firstOffTicks);
+                Array.Clear(_suppressedButtons, 0, _suppressedButtons.Length);
                 if (_awaitNeutral)
                 {
-                    ApplyNeutralGate();
+                    ApplyNeutralGate(source);
                 }
-#if UNITY_STANDALONE
-                FilterTextInputKeys(source is KeyboardButtonRingDevice);
-#elif UNITY_ANDROID
-                FilterTextInputKeys(source is AndroidKeyboardButtonRingDevice);
-#elif UNITY_IOS
-                FilterTextInputKeys(source is IOSKeyboardButtonRingDevice);
-#endif
+                FilterTextInputKeys(IsKeyboard(source));
+                PublishReplacedPresses();
             }
 
             /// <summary>
             /// Merges the Android USB controller's clicks of one button in this frame into the button's gameplay clicks,
             /// which hold the pointer clicks, by count: the larger count wins and the controller's clicks are undated.
-            /// Does nothing while another ring is the source or a handover is gated.
+            /// The controller is the source, whose presses the handover gate removed are skipped, or the source it
+            /// replaced in this frame, whose final presses still count by its own count. Does nothing otherwise.
             /// </summary>
             /// <param name="index">The button index, 0 to 7.</param>
             /// <param name="hasEdgeClick">
-            /// Whether <paramref name="clicks"/> also holds the undated click derived from this ring's press edge, which
+            /// Whether <paramref name="clicks"/> also holds the undated click derived from the ring's press edge, which
             /// the controller's own count replaces.
             /// </param>
             /// <param name="clicks">The button's gameplay clicks of the frame.</param>
             public static void MergeControllerClicks(int index, bool hasEdgeClick, List<long> clicks)
             {
-                if (_awaitNeutral || Source is not AndroidUsbButtonRingDevice controller)
+                if (Source is AndroidUsbButtonRingDevice controller)
                 {
-                    return;
+                    if (_suppressedButtons[index])
+                    {
+                        return;
+                    }
+                    // A final press of the replaced ring keeps its own edge click; the controller only pads the count.
+                    controller.MergeClicks(index, hasEdgeClick && !_handedOverButtons[index], clicks);
                 }
-                controller.MergeClicks(index, hasEdgeClick, clicks);
+                else if (_replacedController is not null && _handedOverButtons[index])
+                {
+                    _replacedController.MergeClicks(index, hasEdgeClick, clicks);
+                }
             }
 
             /// <summary>
@@ -106,7 +142,8 @@ namespace MajdataPlay.IO
 
             /// <summary>
             /// Starts a handover when the ring of this frame differs from <paramref name="previous"/>: the old ring's
-            /// frame is forgotten and the new ring must report every button released before it counts.
+            /// frame is forgotten, its final presses are published once by the next frame, and each button of the new
+            /// ring counts only once that ring saw it released or pressed after a release.
             /// </summary>
             /// <param name="previous">The ring read before the current selection.</param>
             static void HandOver(IButtonRingDevice? previous)
@@ -117,6 +154,8 @@ namespace MajdataPlay.IO
                     return;
                 }
                 _awaitNeutral = previous is not null && source is not null;
+                Array.Fill(_gatedButtons, _awaitNeutral);
+                _replaced = previous;
                 ReleaseFrame();
             }
 
@@ -140,18 +179,122 @@ namespace MajdataPlay.IO
                 }
             }
 
-            /// <summary>Keeps the frame released until the newly selected ring reports every button released once.</summary>
-            static void ApplyNeutralGate()
+            /// <summary>
+            /// Keeps each gated button of the newly selected ring released until that ring saw it released or pressed
+            /// after a release: a control held continuously across the handover never presses, while a tap the ring
+            /// completed after a confirmed release, also within the frame of the handover, counts.
+            /// </summary>
+            /// <param name="source">The ring read in this frame.</param>
+            static void ApplyNeutralGate(IButtonRingDevice? source)
             {
-                for (var i = 0; i < _buttonStates.Length; i++)
+                var gated = false;
+                for (var i = 0; i < _gatedButtons.Length; i++)
                 {
-                    if (_buttonStates[i] || _isBtnHadOn[i])
+                    if (!_gatedButtons[i])
                     {
-                        ReleaseFrame();
-                        return;
+                        continue;
                     }
+                    if (IsPressedAfterRelease(source, i))
+                    {
+                        _gatedButtons[i] = false;
+                        continue;
+                    }
+                    var held = _buttonStates[i];
+                    if (held || _isBtnHadOn[i])
+                    {
+                        // Held across the handover: this frame's on part continues a press the previous ring had.
+                        SuppressButton(i);
+                    }
+                    // A button released now was seen released, so its next press counts.
+                    _gatedButtons[i] = held;
+                    gated |= held;
                 }
-                _awaitNeutral = false;
+                _awaitNeutral = gated;
+            }
+
+            /// <summary>Returns whether the ring saw a button pressed in this frame after it had been released.</summary>
+            /// <param name="source">The ring read in this frame.</param>
+            /// <param name="index">The button index.</param>
+            /// <returns>
+            /// True for a press the Android USB controller saw after a release it observed or confirmed, or for a press
+            /// another ring dated or saw after a released sample within the frame; false for a control held throughout.
+            /// </returns>
+            static bool IsPressedAfterRelease(IButtonRingDevice? source, int index)
+            {
+                if (source is AndroidUsbButtonRingDevice controller)
+                {
+                    // The controller is polled without edge times; it tracks which presses followed a release.
+                    return controller.IsPressedAfterRelease(index);
+                }
+                return _firstOnTicks[index] != 0 || (_buttonStates[index] && _isBtnHadOff[index]);
+            }
+
+            /// <summary>Removes one button's input of this frame.</summary>
+            /// <param name="index">The button index.</param>
+            static void SuppressButton(int index)
+            {
+                _buttonStates[index] = false;
+                _isBtnHadOn[index] = false;
+                _isBtnHadOff[index] = true;
+                _firstOnTicks[index] = 0;
+                _firstOffTicks[index] = 0;
+                _suppressedButtons[index] = true;
+            }
+
+            /// <summary>
+            /// Publishes the final presses of the ring replaced since the previous frame once, completed in this frame: a
+            /// tap it latched right before the handover, such as one an unplugged controller delivered with its final
+            /// batch, still counts, while nothing it held stays held. Keyboard keys a text field consumed stay inactive.
+            /// </summary>
+            static void PublishReplacedPresses()
+            {
+                Array.Clear(_handedOverButtons, 0, _handedOverButtons.Length);
+                var replaced = _replaced;
+                _replaced = null;
+                _replacedController = replaced as AndroidUsbButtonRingDevice;
+                if (replaced is null)
+                {
+                    return;
+                }
+                replaced.ReadButtons(_replacedStates, _replacedHadOn, _replacedHadOff);
+                replaced.ReadButtonEdgeTicks(_replacedOnTicks, _replacedOffTicks);
+                var keyboard = IsKeyboard(replaced);
+                for (var i = 0; i < _replacedHadOn.Length; i++)
+                {
+                    if (!_replacedHadOn[i] || (keyboard && IsConsumedByText(i)))
+                    {
+                        continue;
+                    }
+                    _handedOverButtons[i] = true;
+                    _isBtnHadOn[i] = true;
+                    _isBtnHadOff[i] = true;
+                    _firstOnTicks[i] = Earliest(_firstOnTicks[i], _replacedOnTicks[i]);
+                }
+            }
+
+            /// <summary>Returns whether a ring is the keyboard ring of this platform, whose game keys text input consumes.</summary>
+            /// <param name="device">The ring.</param>
+            /// <returns>True for the platform's keyboard ring.</returns>
+            static bool IsKeyboard(IButtonRingDevice? device)
+            {
+#if UNITY_STANDALONE
+                return device is KeyboardButtonRingDevice;
+#elif UNITY_ANDROID
+                return device is AndroidKeyboardButtonRingDevice;
+#elif UNITY_IOS
+                return device is IOSKeyboardButtonRingDevice;
+#else
+                return false;
+#endif
+            }
+
+            /// <summary>Returns whether a keyboard game key belongs to a text field now or until its release.</summary>
+            /// <param name="index">The button index.</param>
+            /// <returns>True while a text field takes the key.</returns>
+            static bool IsConsumedByText(int index)
+            {
+                return index < _textInputSuppressedKeys.Length
+                    && (SuppressKeyboardGameButtons || _textInputSuppressedKeys[index]);
             }
             /// <summary>Keeps keyboard game keys inactive until release after a text field consumes them.</summary>
             /// <param name="isKeyboard">Whether the current device supplies keyboard input.</param>

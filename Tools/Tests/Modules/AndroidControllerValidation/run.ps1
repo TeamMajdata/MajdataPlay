@@ -37,7 +37,8 @@ if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
 
 $tests = @(
     'KeyboardStateTest', 'UsbKeyboardOwnershipTest', 'UsbBindingSlotTest', 'UsbRecoveryTest', 'HidReportQueueTest', 'HidReportInfoTest', 'CdcStreamQueueTest',
-    'UsbOutputWorkerTest', 'UsbHandoffTest', 'UsbDiscoveryPlanTest', 'UsbBatchGoldenTest', 'DashboardDiagnosticsTest',
+    'UsbOutputWorkerTest', 'UsbHandoffTest', 'UsbDiscoveryPlanTest', 'UsbBatchGoldenTest', 'UsbBatchUnbindTest',
+    'DashboardDiagnosticsTest',
     'DisplayGeometryTest', 'OutputModeTest', 'SurfaceRetirementTest', 'RouteLifecycleTest', 'ControllerSessionsTest',
     'DisplayHandshakeTest', 'UsbForcedProbeTest', 'PhoneContentRevealTest', 'PlayerDisplayAccessTest', 'ExternalHandoffTest', 'TransitionFadeTest', 'InsetsPlacementTest', 'PhoneRequestTest',
     'RenderSessionTest', 'PhoneSurfaceReturnTest', 'PhoneReturnRetryTest', 'DashboardArtworkTest', 'TextAutoSizeTest', 'UsbAttachAliasTest', 'DashboardBackKeyTest',
