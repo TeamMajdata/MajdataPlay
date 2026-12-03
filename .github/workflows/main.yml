@@ -1,7 +1,7 @@
 name: Build Project
 run-name: MajdataPlay build
 
-# RhythmHub launcher (sparkbarry/MajdataHub): dev publishes the Windows and macOS players to its nightly
+# RhythmHub launcher (sparkbarry/RhythmHub): dev publishes the Windows and macOS players to its nightly
 # channel (only the latest nightly is kept); a v* tag builds only Windows and macOS and publishes them
 # to its stable channel, without touching Android, iOS or the GitHub nightly release.
 on:
@@ -20,10 +20,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-  UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-  UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
   UNITY_VERSION: 6000.3.17f1
+  UNITY_BUILDER_CLI_VERSION: v0.1.77
+  UNITY_BUILDER_MAC_SHA256: 33dc0feb205d462209d9b6add635718bf1674c6bf1030afd24911f8b25376b55
   IOS_BUILD_NUMBER_OFFSET: 3162
 
 jobs:
@@ -41,12 +40,15 @@ jobs:
         platform: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '["StandaloneWindows64"]' || '["StandaloneWindows64", "StandaloneLinux64"]') }}
 
     env:
+      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
       CONFIGURATION: ${{ matrix.configuration }}
       TARGET_PLATFORM: ${{ matrix.platform }}
 
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           submodules: recursive
 
@@ -54,11 +56,11 @@ jobs:
         run: |
           VERSION=$(grep -m1 'bundleVersion:' ProjectSettings/ProjectSettings.asset | awk '{print $2}')
           VERSION_WITH_HASH="${VERSION}-$(date +%Y%m%d)-${GITHUB_SHA::7}"
-          echo "BUNDLE_VERSION=$VERSION" >> $GITHUB_ENV
+          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
           echo "BUNDLE_VERSION_WITH_HASH=$VERSION_WITH_HASH" >> $GITHUB_ENV
 
       - name: Cache Unity Library
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: Library
           key: Library-${{ runner.os }}-${{ env.TARGET_PLATFORM }}-${{ hashFiles('ProjectSettings/ProjectVersion.txt', 'ProjectSettings/**', 'Packages/manifest.json', 'Packages/packages-lock.json') }}
@@ -66,14 +68,17 @@ jobs:
             Library-${{ runner.os }}-${{ env.TARGET_PLATFORM }}-
 
       - name: Build Release
-        uses: game-ci/unity-builder@v4
+        uses: game-ci/unity-builder@v6.0.0
         with:
+          cliVersion: ${{ env.UNITY_BUILDER_CLI_VERSION }}
           unityVersion: ${{ env.UNITY_VERSION }}
           targetPlatform: ${{ env.TARGET_PLATFORM }}
           versioning: Custom
           version: ${{ env.BUNDLE_VERSION_WITH_HASH }}
           buildName: MajdataPlay
           buildsPath: ${{ env.CONFIGURATION }}
+          # Keep the existing Linux player executable name when using GameCI v6.
+          linux64RemoveExecutableExtension: true
 
       - name: Package output as zip
         run: |
@@ -86,7 +91,7 @@ jobs:
           ls -la out
 
       - name: Upload build outputs as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: out-${{ env.TARGET_PLATFORM }}
           path: out/*
@@ -116,13 +121,13 @@ jobs:
           {
             echo "channel=$channel"
             echo "prune=$prune"
-            echo "version=$BUNDLE_VERSION-${GITHUB_SHA::7}"
+            echo "version=$APP_VERSION-${GITHUB_SHA::7}"
             echo "path=$STAGE"
           } >> "$GITHUB_OUTPUT"
 
       - name: Publish to RhythmHub
         if: ${{ steps.rhythmhub.outputs.channel != '' }}
-        uses: sparkbarry/MajdataHub/.github/actions/upload-build@main
+        uses: sparkbarry/RhythmHub/.github/actions/upload-build@v1.0.7
         with:
           game: MajdataPlay
           platform: Windows
@@ -139,8 +144,14 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64, majplay-android]
     if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !startsWith(github.ref, 'refs/tags/') }}
     env:
+      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
       CONFIGURATION: Release
       TARGET_PLATFORM: Android
+      BUNDLE_GEMFILE: ${{ github.workspace }}/projects/Android/Tools/CI/Gemfile
+      BUNDLE_PATH: ${{ github.workspace }}/.android-gems
+      BUNDLE_FROZEN: 'true'
       CI_PROJECT_PATH: projects/Android
       PROJECT_ROOT: ${{ github.workspace }}/projects/Android
       UNITY_PROJECT_EXPORT_PATH: Release/Android/MajdataPlay
@@ -152,7 +163,7 @@ jobs:
 
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           path: ${{ env.CI_PROJECT_PATH }}
           submodules: recursive
@@ -175,7 +186,7 @@ jobs:
         run: |
           VERSION=$(grep -m1 'bundleVersion:' ProjectSettings/ProjectSettings.asset | awk '{print $2}')
           VERSION_WITH_HASH="${VERSION}-$(date +%Y%m%d)-${GITHUB_SHA::7}"
-          echo "BUNDLE_VERSION=$VERSION" >> $GITHUB_ENV
+          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
           echo "BUNDLE_VERSION_WITH_HASH=$VERSION_WITH_HASH" >> $GITHUB_ENV
 
       - name: Calculate Android version code
@@ -187,34 +198,25 @@ jobs:
           echo "Android AAB version code: $COUNT"
           echo "Android APK version code: $COMMIT_COUNT"
 
-      - name: Install Fastlane
-        run: gem install fastlane -v 2.236.1
+      - name: Install locked Fastlane dependencies
+        run: bundle check || bundle install --jobs 4 --retry 3
 
       - name: Export Android Project
-        uses: game-ci/unity-builder@v4
-        with:
-          skipActivation: true
-          projectPath: ${{ env.CI_PROJECT_PATH }}
-          unityVersion: ${{ env.UNITY_VERSION }}
-          targetPlatform: ${{ env.TARGET_PLATFORM }}
-          versioning: Custom
-          version: ${{ env.BUNDLE_VERSION_WITH_HASH }}
-          androidVersionCode: ${{ env.BUNDLE_VERSION_CODE_FOR_APK }}
-          buildName: MajdataPlay
-          buildsPath: ${{ env.CI_PROJECT_PATH }}/${{ env.CONFIGURATION }}
-          androidExportType: androidStudioProject
-          androidSymbolType: debugging
+        run: |
+          bash Tools/CI/build_macos_runner.sh --version="$BUNDLE_VERSION_WITH_HASH" \
+            --androidVersionCode="$BUNDLE_VERSION_CODE_FOR_APK" \
+            --androidExportType=androidStudioProject --androidSymbolType=debugging
 
       - name: Setup Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: 'zulu'
           java-version: '17'
 
       - name: Setup Gradle with local cache
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6.4.1
         with:
-          gradle-version: '9.1.0'
+          gradle-version: '9.9.3'
           # The persistent runner already retains ~/.gradle and exported build caches.
           cache-disabled: true
 
@@ -353,7 +355,7 @@ jobs:
             -E 'targetSdk|targetSdkVersion|unity.targetSdkVersion' \
             "$ROOT"
             
-          fastlane build_foss
+          bundle exec fastlane build_foss
 
       - name: Collect Android APKs
         run: |
@@ -411,7 +413,7 @@ jobs:
             -E 'targetSdk|targetSdkVersion|unity.targetSdkVersion' \
             "$ROOT"
             
-          fastlane build_play
+          bundle exec fastlane build_play
 
       - name: Collect Android AAB
         run: |
@@ -437,7 +439,7 @@ jobs:
           (cd "$SYMBOLS_DIR" && zip -qry "$SYMBOLS_ZIP" armeabi-v7a arm64-v8a)
 
       - name: Upload Android symbols as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: MajdataPlay-Android-symbols
           path: ${{ env.CI_PROJECT_PATH }}/out/*.symbols.zip
@@ -445,7 +447,7 @@ jobs:
           retention-days: 7
 
       - name: Upload foss APK outputs as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: MajdataPlay-Android-foss-APK
           path: ${{ env.CI_PROJECT_PATH }}/out/*.apk
@@ -455,7 +457,7 @@ jobs:
       - name: Upload to Google Play
         # Manual runs must not publish; AABs remain on the runner instead of being uploaded as artifacts.
         if: ${{ github.event_name == 'push' }}
-        uses: r0adkll/upload-google-play@v1
+        uses: r0adkll/upload-google-play@v1.1.5
         continue-on-error: true
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_DEPLOY_ACCOUNT_JSON }}
@@ -472,6 +474,9 @@ jobs:
     permissions:
       contents: read
       id-token: write # RhythmHub upload signs in to AWS through GitHub OIDC
+    outputs:
+      ios-version: ${{ steps.verify-ipa.outputs.version }}
+      ios-build: ${{ steps.verify-ipa.outputs.build }}
     strategy:
       fail-fast: false
       matrix:
@@ -479,10 +484,16 @@ jobs:
         include: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '[{"configuration":"Release","platform":"StandaloneOSX","runnerLabel":"majplay-apple"}]' || '[{"configuration":"Release","platform":"StandaloneOSX","runnerLabel":"majplay-apple"},{"configuration":"Release","platform":"iOS","runnerLabel":"majplay-ios"}]') }}
 
     env:
+      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
       CONFIGURATION: ${{ matrix.configuration }}
       TARGET_PLATFORM: ${{ matrix.platform }}
       CI_PROJECT_PATH: projects/${{ matrix.platform }}
       PROJECT_ROOT: ${{ github.workspace }}/projects/${{ matrix.platform }}
+      BUNDLE_GEMFILE: ${{ github.workspace }}/projects/${{ matrix.platform }}/Tools/CI/Gemfile
+      BUNDLE_PATH: ${{ github.workspace }}/.ios-gems
+      BUNDLE_FROZEN: 'true'
 
     defaults:
       run:
@@ -491,7 +502,7 @@ jobs:
 
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           path: ${{ env.CI_PROJECT_PATH }}
           submodules: recursive
@@ -514,7 +525,7 @@ jobs:
         run: |
           VERSION=$(grep -m1 'bundleVersion:' ProjectSettings/ProjectSettings.asset | awk '{print $2}')
           VERSION_WITH_HASH="${VERSION}-${GITHUB_SHA::7}"
-          echo "BUNDLE_VERSION=$VERSION" >> $GITHUB_ENV
+          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
           echo "BUNDLE_VERSION_WITH_HASH=$VERSION_WITH_HASH" >> $GITHUB_ENV
 
       - name: Calculate Apple build number
@@ -529,20 +540,16 @@ jobs:
         run: python3 Tools/CI/prepare_ios_export.py "$CONFIGURATION/iOS/MajdataPlay"
 
       - name: Build Release
-        uses: game-ci/unity-builder@v4
-        with:
-          skipActivation: true
-          projectPath: ${{ env.CI_PROJECT_PATH }}
-          unityVersion: ${{ env.UNITY_VERSION }}
-          targetPlatform: ${{ env.TARGET_PLATFORM }}
-          versioning: Custom
-          version: ${{ env.BUNDLE_VERSION }}
-          buildName: MajdataPlay
-          buildsPath: ${{ env.CI_PROJECT_PATH }}/${{ env.CONFIGURATION }}
-          # The macOS player ships Apple silicon only: the x86_64 FFmpeg/libcurl dylibs are
-          # Editor-only, and Unity drops ARM64-only plugins from a Universal player.
-          buildMethod: ${{ env.TARGET_PLATFORM == 'StandaloneOSX' && 'MajdataPlay.Editor.CustomBuild.BuildRelease' || '' }}
-          customParameters: ${{ env.TARGET_PLATFORM == 'StandaloneOSX' && '-macOSArchitecture ARM64' || steps.ios-export.outputs.custom_parameters }}
+        env:
+          IOS_EXPORT_PARAMETERS: ${{ steps.ios-export.outputs.custom_parameters }}
+        run: |
+          if [[ "$TARGET_PLATFORM" == StandaloneOSX ]]; then
+            # The player ships ARM64-only FFmpeg/libcurl plugins.
+            bash Tools/CI/build_macos_runner.sh --version="$APP_VERSION" \
+              --buildMethod=MajdataPlay.Editor.CustomBuild.BuildRelease --customParameters="-macOSArchitecture ARM64"
+          else
+            bash Tools/CI/build_macos_runner.sh --version="$APP_VERSION" --customParameters="$IOS_EXPORT_PARAMETERS"
+          fi
 
       - name: Preserve iOS IL2CPP compilation cache
         if: ${{ env.TARGET_PLATFORM == 'iOS' }}
@@ -560,7 +567,7 @@ jobs:
 
       - name: Import Apple certificate
         if: ${{ env.TARGET_PLATFORM == 'iOS' }}
-        uses: apple-actions/import-codesign-certs@v3
+        uses: apple-actions/import-codesign-certs@v7.2.0
         with:
           keychain: ${{ env.CI_KEYCHAIN }}
           keychain-password: ${{ steps.signing-keychain.outputs.password }}
@@ -583,21 +590,11 @@ jobs:
       - name: Install fastlane
         if: ${{ env.TARGET_PLATFORM == 'iOS' }}
         run: |
-          gem install bundler
-          cat > Gemfile <<'EOF'
-          source "https://rubygems.org"
-          gem "fastlane", "2.236.1"
-          gem "xcodeproj"
-          gem "multi_json"
-          EOF
-          bundle install
+          bundle check || bundle install --jobs 4 --retry 3
 
       - name: Build IPA Release
         if: ${{ env.TARGET_PLATFORM == 'iOS' }}
         env:
-          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
-          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
-          APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPSTORE_PROFILE_NAME: ${{ secrets.APPSTORE_PROFILE_NAME }}
           IOS_PROJECT_PATH: ${{ env.CONFIGURATION }}/iOS/MajdataPlay/Unity-iPhone.xcodeproj
@@ -630,7 +627,7 @@ jobs:
 
               increment_version_number(
                 xcodeproj: ENV["IOS_PROJECT_PATH"],
-                version_number: ENV["BUNDLE_VERSION"]
+                version_number: ENV["APP_VERSION"]
               )
 
               increment_build_number(
@@ -638,7 +635,7 @@ jobs:
                 build_number: ENV["BUNDLE_VERSION_CODE"]
               )
 
-              UI.message("Version: #{ENV["BUNDLE_VERSION"]}")
+              UI.message("Version: #{ENV["APP_VERSION"]}")
               UI.message("Build number: #{ENV["BUNDLE_VERSION_CODE"]}")
 
               gym(
@@ -665,71 +662,13 @@ jobs:
 
           bundle exec fastlane ios ci
 
-      - name: Verify IPA build number
+      - name: Verify signed IPA metadata
+        id: verify-ipa
         if: ${{ env.TARGET_PLATFORM == 'iOS' }}
         run: |
-          set -euo pipefail
-          IPA_PATH="${{ env.CONFIGURATION }}/iOS/export/MajdataPlay.ipa"
-          TMP_DIR="$(mktemp -d)"
-          unzip -q "$IPA_PATH" -d "$TMP_DIR"
-
-          APP_DIR="$(find "$TMP_DIR/Payload" -maxdepth 1 -name "*.app" -type d | head -n 1)"
-          INFO_PLIST="$APP_DIR/Info.plist"
-
-          echo "App bundle: $APP_DIR"
-          echo "Info.plist: $INFO_PLIST"
-
-          echo "CFBundleIdentifier:"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$INFO_PLIST"
-
-          echo "CFBundleShortVersionString:"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$INFO_PLIST" || true
-
-          echo "CFBundleVersion:"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$INFO_PLIST"
-
-      - name: Upload to TestFlight
-        # Manual runs must not publish; the IPA is still kept as a workflow artifact.
-        if: ${{ github.event_name == 'push' && env.TARGET_PLATFORM == 'iOS' }}
-        continue-on-error: true
-        env:
-          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
-          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
-          APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
-          IOS_EXPORT_DIR: ${{ env.CONFIGURATION }}/iOS/export
-          GITHUB_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-
-          BUILD_AT="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')"
-          export BUILD_AT
-
-          mkdir -p fastlane
-          cat > fastlane/Fastfile <<'EOF'
-          default_platform(:ios)
-
-          platform :ios do
-            lane :ci do
-              api_key = app_store_connect_api_key(
-                key_id: ENV["APPSTORE_KEY_ID"],
-                issuer_id: ENV["APPSTORE_ISSUER_ID"],
-                key_content: ENV["APPSTORE_PRIVATE_KEY"]
-              )
-
-              upload_to_testflight(
-                api_key: api_key,
-                ipa: File.join(ENV["IOS_EXPORT_DIR"], "MajdataPlay.ipa"),
-                distribute_external: true,
-                groups: ["beta"],
-                changelog: "Automated CI build\nCommit: #{ENV["GITHUB_SHA"]}\nBuild: #{ENV["BUNDLE_VERSION_CODE"]}\nBuild at: #{ENV["BUILD_AT"]} (UTC+8)",
-                submit_beta_review: true,
-                skip_waiting_for_build_processing: false
-              )
-            end
-          end
-          EOF
-
-          bundle exec fastlane ios ci
+          python3 Tools/CI/verify_ios_ipa.py "$CONFIGURATION/iOS/export/MajdataPlay.ipa" "$APP_VERSION" "$BUNDLE_VERSION_CODE"
+          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUNDLE_VERSION_CODE" >> "$GITHUB_OUTPUT"
 
       - name: Package macOS output as zip
         if: ${{ env.TARGET_PLATFORM == 'StandaloneOSX' }}
@@ -751,11 +690,12 @@ jobs:
           ls -la out
 
       - name: Upload build outputs as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: out-${{ env.TARGET_PLATFORM }}
           path: ${{ env.CI_PROJECT_PATH }}/out/*
           if-no-files-found: error
+          compression-level: 0 # Both the IPA and macOS ZIP are already compressed.
           retention-days: 7
 
       - name: Prepare RhythmHub release
@@ -787,13 +727,13 @@ jobs:
           {
             echo "channel=$channel"
             echo "prune=$prune"
-            echo "version=$BUNDLE_VERSION-${GITHUB_SHA::7}"
+            echo "version=$APP_VERSION-${GITHUB_SHA::7}"
             echo "path=$STAGE"
           } >> "$GITHUB_OUTPUT"
 
       - name: Publish to RhythmHub
         if: ${{ steps.rhythmhub.outputs.channel != '' }}
-        uses: sparkbarry/MajdataHub/.github/actions/upload-build@main
+        uses: sparkbarry/RhythmHub/.github/actions/upload-build@v1.0.7
         with:
           game: MajdataPlay
           platform: MacOS
@@ -805,12 +745,56 @@ jobs:
           signing-key: ${{ secrets.RHYTHMHUB_SIGNING_KEY }}
           prune-previous: ${{ steps.rhythmhub.outputs.prune }}
 
-      - name: Remove temporary signing keychain
-        if: ${{ always() && env.TARGET_PLATFORM == 'iOS' && steps.signing-keychain.outcome == 'success' }}
-        run: |
-          if [[ -f "$CI_KEYCHAIN.keychain-db" ]]; then
-            security delete-keychain "$CI_KEYCHAIN.keychain"
-          fi
+  publish-testflight:
+    name: Publish iOS build to TestFlight
+    needs: build-apple
+    # The iOS matrix entry alone produces these outputs. A macOS failure does not invalidate its IPA.
+    if: ${{ !cancelled() && github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') && needs.build-apple.outputs.ios-build != '' }}
+    runs-on: [self-hosted, macOS, ARM64, majplay-ios]
+    permissions:
+      contents: read
+    env:
+      BUNDLE_GEMFILE: ${{ github.workspace }}/testflight/Tools/CI/Gemfile
+      BUNDLE_PATH: ${{ github.workspace }}/.ios-gems
+      BUNDLE_FROZEN: 'true'
+      APP_VERSION: ${{ needs.build-apple.outputs.ios-version }}
+      BUNDLE_VERSION_CODE: ${{ needs.build-apple.outputs.ios-build }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ github.workspace }}/testflight/Tools/CI
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: testflight
+          sparse-checkout: Tools/CI
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: out-iOS
+          path: ${{ runner.temp }}/testflight-ipa
+
+      - name: Install locked Fastlane dependencies
+        run: bundle check || bundle install --jobs 4 --retry 3
+
+      - name: Upload or resume the exact IPA
+        id: transfer
+        env: &testflight-credentials
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+        run: IPA_PATH="$RUNNER_TEMP/testflight-ipa/MajdataPlay.ipa" bundle exec fastlane ios upload
+
+      - name: Expire old iOS builds and fill missing declarations
+        env: *testflight-credentials
+        run: bundle exec fastlane ios maintain
+
+      - name: Distribute this build to beta
+        # A maintenance error stays visible while this upload can still reach testers.
+        if: ${{ !cancelled() && steps.transfer.outcome == 'success' }}
+        env: *testflight-credentials
+        run: bundle exec fastlane ios distribute
 
   publish-nightly:
     name: Publish nightly release (replace only after all builds succeed)
@@ -822,12 +806,12 @@ jobs:
 
     steps:
       - name: Checkout for tagging
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
       - name: Download all build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8.0.2
         with:
           path: collected
 

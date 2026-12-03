@@ -340,14 +340,14 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>
-        /// Checks that the dashboard resolves the practice scene from the real Unity scene name <c>Practice</c>, which the
-        /// stock scene lookup cannot map, and labels it <c>Practice</c>.
+        /// Checks that the dashboard resolves the scene from the real Unity scene name, including <c>Practice</c>, labels
+        /// it with the same name, and keeps the fallback for an unknown name.
         /// </summary>
         [Test]
         public void Stats_SceneNames()
         {
             var practice = DashboardStatsBridge.ResolveScene("Practice", MajScenes.Title);
-            Assert.That(practice, Is.EqualTo(MajScenes.Parctice));
+            Assert.That(practice, Is.EqualTo(MajScenes.Practice));
             Assert.That(DashboardStatsBridge.SceneName(practice), Is.EqualTo("Practice"));
             Assert.That(DashboardStatsBridge.ResolveScene("Title", MajScenes.Game), Is.EqualTo(MajScenes.Title));
             Assert.That(DashboardStatsBridge.ResolveScene("Unknown", MajScenes.Game), Is.EqualTo(MajScenes.Game));

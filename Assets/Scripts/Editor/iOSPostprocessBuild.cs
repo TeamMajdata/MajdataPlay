@@ -1,3 +1,4 @@
+#nullable enable
 #if UNITY_IOS
 using System;
 using System.Collections.Generic;
@@ -190,6 +191,7 @@ namespace MajdataPlay.Editor
             plist.ReadFromString(File.ReadAllText(plistPath));
             var root = plist.root;
 
+            root.SetBoolean("ITSAppUsesNonExemptEncryption", false);
             root.SetBoolean("UIFileSharingEnabled", true);
             root.SetBoolean("LSSupportsOpeningDocumentsInPlace", true);
             root.SetBoolean("UISupportsDocumentBrowser", true);

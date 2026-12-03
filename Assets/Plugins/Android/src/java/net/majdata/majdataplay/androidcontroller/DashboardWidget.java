@@ -352,7 +352,6 @@ final class DashboardWidget extends FrameLayout {
             case "Login":
                 return text.get("SCENE_LOGIN");
             case "Practice":
-            case "Parctice":
                 return text.get("SCENE_PRACTICE");
             default:
                 return text.get("SCENE_OTHER");

@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using MajdataPlay.IO.AndroidController;
 
 namespace MajdataPlay.IO
@@ -41,6 +42,19 @@ namespace MajdataPlay.IO
             _owner.Input.CopyTouch(states, hadOn, hadOff);
         }
 
+        /// <summary>
+        /// Reports every press and release as undated: the owner polls the controller once per game frame and the
+        /// frame carries no capture times, so the game judges these presses at the frame time.
+        /// </summary>
+        /// <param name="pressTicks">Receives zero for each of the 35 slots.</param>
+        /// <param name="releaseTicks">Receives zero for each of the 35 slots.</param>
+        /// <exception cref="ArgumentOutOfRangeException">A span has fewer than 35 entries.</exception>
+        public void ReadTouchPanelEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks)
+        {
+            pressTicks[..AndroidControllerFrame.TransportSlotCount].Clear();
+            releaseTicks[..AndroidControllerFrame.TransportSlotCount].Clear();
+        }
+
         /// <summary>Reads the held state of the latest controller frame.</summary>
         /// <param name="index">The physical sensor index, 0 to 34.</param>
         /// <returns>True when the sensor is held; false for an index outside the panel.</returns>
@@ -51,13 +65,17 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Merges the controller clicks of this frame into the game's logical sensor clicks, which already hold the
-        /// pointer clicks: each game sensor takes the larger of the two, and C takes the larger of C1 and C2.
+        /// Merges the controller clicks of one game sensor in this frame into the game's clicks of that sensor, which
+        /// already hold the pointer clicks: the sensor keeps the larger count, so a touch seen by both counts once, and
+        /// C takes the larger of C1 and C2.
         /// </summary>
-        /// <param name="sensorClicks">The 33 logical sensor click counts of the frame.</param>
-        public void MergeClicks(Span<int> sensorClicks)
+        /// <param name="index">The logical sensor index, 0 to 32.</param>
+        /// <param name="clicks">The sensor's gameplay clicks of the frame.</param>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is not a game sensor.</exception>
+        public void MergeClicks(int index, List<long> clicks)
         {
-            AndroidControllerFrame.MergeSensorClicks(SensorClicks, sensorClicks);
+            var controllerClicks = AndroidControllerFrame.LogicalSensorClicks(SensorClicks, index);
+            AndroidControllerFrame.MergeClicks(controllerClicks, false, clicks);
         }
     }
 }

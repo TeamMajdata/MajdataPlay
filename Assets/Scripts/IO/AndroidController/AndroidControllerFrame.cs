@@ -1,12 +1,13 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 
 namespace MajdataPlay.IO.AndroidController
 {
     /// <summary>
     /// Describes the Android USB controller input frame read from Java and merges controller click counts with the
-    /// pointer click counts of a game frame. The class has no Unity or JNI dependency so that regression tests can run
-    /// it directly.
+    /// pointer clicks of a game frame. The class has no Unity or JNI dependency so that regression tests can run it
+    /// directly.
     /// </summary>
     internal static class AndroidControllerFrame
     {
@@ -67,52 +68,62 @@ namespace MajdataPlay.IO.AndroidController
         }
 
         /// <summary>
-        /// Merges controller button clicks into the pointer clicks of this frame: each of A1 to A8 takes the larger of
-        /// the two, so a press seen by both a pointer and the controller counts once.
+        /// Returns the controller clicks of one game sensor. C1 and C2 fold into C by maximum, because each controller
+        /// source already counts a press of the center zone once (Java folds the edges of its frames; HID reports count
+        /// C in the C1 slot); the physical sensors after C2 shift down by one.
         /// </summary>
-        /// <param name="controllerClicks">The controller click counts, at least <see cref="ButtonClickCount"/> entries.</param>
-        /// <param name="target">The frame button click counts holding the pointer clicks, <see cref="ButtonClickCount"/> entries.</param>
-        /// <exception cref="ArgumentException">A span is shorter than <see cref="ButtonClickCount"/>.</exception>
-        public static void MergeButtonClicks(ReadOnlySpan<int> controllerClicks, Span<int> target)
+        /// <param name="controllerClicks">
+        /// The physical controller click counts, at least <see cref="RawTouchCount"/> entries.
+        /// </param>
+        /// <param name="logicalIndex">The game sensor index, 0 to <see cref="LogicalSensorCount"/> - 1.</param>
+        /// <returns>The controller clicks of the game sensor.</returns>
+        /// <exception cref="ArgumentException"><paramref name="controllerClicks"/> is too short.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// <paramref name="logicalIndex"/> is not a game sensor.
+        /// </exception>
+        public static int LogicalSensorClicks(ReadOnlySpan<int> controllerClicks, int logicalIndex)
         {
-            if (controllerClicks.Length < ButtonClickCount || target.Length < ButtonClickCount)
+            if (controllerClicks.Length < RawTouchCount)
             {
-                throw new ArgumentException("Button click spans must hold A1 to A8.");
+                throw new ArgumentException("Sensor click spans must hold every sensor.", nameof(controllerClicks));
             }
-            for (var i = 0; i < ButtonClickCount; i++)
+            if (logicalIndex < 0 || logicalIndex >= LogicalSensorCount)
             {
-                target[i] = Math.Max(target[i], controllerClicks[i]);
+                throw new ArgumentOutOfRangeException(nameof(logicalIndex));
             }
+            if (logicalIndex == RawC1Index)
+            {
+                return Math.Max(controllerClicks[RawC1Index], controllerClicks[RawC2Index]);
+            }
+            return controllerClicks[logicalIndex < RawC2Index ? logicalIndex : logicalIndex + 1];
         }
 
         /// <summary>
-        /// Merges physical controller touch clicks into the logical sensor clicks of this frame. C1 and C2 fold into C
-        /// by maximum, because each controller source already counts a press of the center zone once (Java folds the
-        /// edges of its frames; HID reports count C in the C1 slot); the physical sensors after C2 shift down by one.
-        /// Each game sensor then takes the larger of its pointer clicks and its controller clicks.
+        /// Merges the controller clicks of one game zone into the zone's gameplay clicks of this frame, which hold the
+        /// pointer clicks in time order with undated (zero) clicks last. The zone keeps the larger of the two counts,
+        /// so a press seen by both a pointer and the controller counts once. Dated pointer clicks stay; the controller
+        /// is polled once per frame without capture times, so the clicks it adds are undated and the game judges them
+        /// at the frame time.
         /// </summary>
-        /// <param name="controllerClicks">The physical controller click counts, at least <see cref="RawTouchCount"/> entries.</param>
-        /// <param name="target">The logical sensor click counts holding the pointer clicks, <see cref="LogicalSensorCount"/> entries.</param>
-        /// <exception cref="ArgumentException">A span is too short.</exception>
-        public static void MergeSensorClicks(ReadOnlySpan<int> controllerClicks, Span<int> target)
+        /// <param name="controllerClicks">The controller clicks of the zone.</param>
+        /// <param name="hasEdgeClick">
+        /// Whether <paramref name="clicks"/> also holds one undated click that the stock input path derived from the
+        /// controller's own press edge; the controller's count replaces it.
+        /// </param>
+        /// <param name="clicks">The zone's gameplay clicks of the frame.</param>
+        public static void MergeClicks(int controllerClicks, bool hasEdgeClick, List<long> clicks)
         {
-            if (controllerClicks.Length < RawTouchCount || target.Length < LogicalSensorCount)
+            if (hasEdgeClick)
             {
-                throw new ArgumentException("Sensor click spans must hold every sensor.");
+                var edgeClick = clicks.LastIndexOf(0);
+                if (edgeClick >= 0)
+                {
+                    clicks.RemoveAt(edgeClick);
+                }
             }
-            for (var i = 0; i < RawTouchCount; i++)
+            while (clicks.Count < controllerClicks)
             {
-                if (i == RawC2Index)
-                {
-                    continue;
-                }
-                var clicks = controllerClicks[i];
-                if (i == RawC1Index)
-                {
-                    clicks = Math.Max(clicks, controllerClicks[RawC2Index]);
-                }
-                var logical = i < RawC2Index ? i : i - 1;
-                target[logical] = Math.Max(target[logical], clicks);
+                clicks.Add(0);
             }
         }
     }

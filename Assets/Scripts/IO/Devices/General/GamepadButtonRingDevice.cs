@@ -1,8 +1,9 @@
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || MAJDATA_IO_VALIDATION
 using System;
 using MajdataPlay.Diagnostics;
 using UnityEngine.InputSystem;
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     internal sealed class GamepadButtonRingDevice : IButtonRingDevice
@@ -52,6 +53,13 @@ namespace MajdataPlay.IO
 
         public void ReadButtons(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _states.CopyTo(states, hadOn, hadOff);
+        /// <inheritdoc/>
+        public void ReadButtonEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks)
+        {
+            _states.CopyToEdgeTicks(pressTicks, releaseTicks);
+            // Unity supplies the pressed state here without the time of the event that changed it.
+            pressTicks[.._buttonStates.Length].Clear();
+        }
         public bool IsButtonCurrentlyOn(int index) => _states.IsCurrentlyOn(index);
     }
 }

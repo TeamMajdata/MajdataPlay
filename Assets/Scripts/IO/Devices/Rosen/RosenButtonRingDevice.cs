@@ -15,6 +15,8 @@ namespace MajdataPlay.IO
         public override void OnPreUpdate() => _buttons.OnPreUpdate();
         public void ReadButtons(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _buttons.CopyTo(states, hadOn, hadOff);
+        public void ReadButtonEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks) =>
+            _buttons.CopyToEdgeTicks(pressTicks, releaseTicks);
         public bool IsButtonCurrentlyOn(int index) => _buttons.IsCurrentlyOn(index);
 
         const int IO4_BA1_OFFSET = 0b00000100;

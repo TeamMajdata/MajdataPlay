@@ -134,9 +134,8 @@ namespace MajdataPlay.Tests.Game.IO
             touch[AndroidControllerFrame.RawC1Index] = false;
             state.Observe(touch, buttons);
             state.EndObservations();
-            var logical = new int[AndroidControllerFrame.LogicalSensorCount];
-            AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
-            Assert.That(logical[AndroidControllerFrame.RawC1Index], Is.EqualTo(1), "C1 to C2 while C is held is one click");
+            Assert.That(AndroidControllerFrame.LogicalSensorClicks(state.TouchClicks, AndroidControllerFrame.RawC1Index),
+                Is.EqualTo(1), "C1 to C2 while C is held is one click");
             Assert.That(state.TouchClicks[AndroidControllerFrame.RawC2Index], Is.Zero);
 
             state.BeginObservations();
@@ -161,47 +160,66 @@ namespace MajdataPlay.Tests.Game.IO
             var state = new AndroidControllerInputState();
             var status = 3 | (centerClicks << AndroidControllerFrame.CenterClicksShift);
             Assert.That(state.ApplyFrame(JavaFrame(0, 1L << AndroidControllerFrame.RawC2Index, 0, touchEdges, status)), Is.True);
-            var logical = new int[AndroidControllerFrame.LogicalSensorCount];
-            AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
-            Assert.That(logical[AndroidControllerFrame.RawC1Index], Is.EqualTo(expected));
-            Assert.That(logical[AndroidControllerFrame.RawC1Index + 1], Is.Zero, "C2 never counts as the sensor after C");
+            var center = AndroidControllerFrame.RawC1Index;
+            Assert.That(AndroidControllerFrame.LogicalSensorClicks(state.TouchClicks, center), Is.EqualTo(expected));
+            Assert.That(AndroidControllerFrame.LogicalSensorClicks(state.TouchClicks, center + 1), Is.Zero,
+                "C2 never counts as the sensor after C");
             Assert.That(state.TouchStates[AndroidControllerFrame.RawC2Index], Is.True, "the held state is unchanged");
         }
 
         /// <summary>
-        /// Checks the click arbitration: per game sensor and per button, the merged count is the larger of the pointer
-        /// count and the controller count, C folds C1 and C2, and an idle controller leaves the stock pointer counts.
+        /// Checks the logical sensor projection: C folds C1 and C2 by maximum, the sensors after C2 shift down by one,
+        /// and an index outside the 33 game sensors is rejected.
         /// </summary>
         [Test]
-        public void Merge_Clicks_TakeMaxOfPointerAndController()
+        public void LogicalSensorClicks_FoldsCenterAndShiftsLaterSensors()
         {
             var controller = new int[AndroidControllerFrame.RawTouchCount];
             controller[0] = 1;
             controller[1] = 2;
             controller[AndroidControllerFrame.RawC2Index] = 1;
             controller[33] = 1;
-            var sensors = new int[AndroidControllerFrame.LogicalSensorCount];
-            sensors[0] = 1;
-            sensors[2] = 3;
-            AndroidControllerFrame.MergeSensorClicks(controller, sensors);
-            Assert.That(sensors[0], Is.EqualTo(1), "a touch seen by phone and controller counts once");
-            Assert.That(sensors[1], Is.EqualTo(2));
-            Assert.That(sensors[2], Is.EqualTo(3), "pointer-only clicks stay");
-            Assert.That(sensors[AndroidControllerFrame.RawC1Index], Is.EqualTo(1), "C2 folds into C");
-            Assert.That(sensors[32], Is.EqualTo(1), "E8 shifts down by one");
+            Assert.That(AndroidControllerFrame.LogicalSensorClicks(controller, 0), Is.EqualTo(1));
+            Assert.That(AndroidControllerFrame.LogicalSensorClicks(controller, 1), Is.EqualTo(2));
+            Assert.That(AndroidControllerFrame.LogicalSensorClicks(controller, AndroidControllerFrame.RawC1Index),
+                Is.EqualTo(1), "C2 folds into C");
+            Assert.That(AndroidControllerFrame.LogicalSensorClicks(controller, 32), Is.EqualTo(1), "E8 shifts down by one");
+            Assert.That(() => AndroidControllerFrame.LogicalSensorClicks(controller, 33),
+                Throws.TypeOf<ArgumentOutOfRangeException>());
+        }
 
-            var pointerOnly = new int[AndroidControllerFrame.LogicalSensorCount];
-            for (var i = 0; i < pointerOnly.Length; i++)
-            {
-                pointerOnly[i] = i % 3;
-            }
-            var expected = (int[])pointerOnly.Clone();
-            AndroidControllerFrame.MergeSensorClicks(new int[AndroidControllerFrame.RawTouchCount], pointerOnly);
-            Assert.That(pointerOnly, Is.EqualTo(expected));
+        /// <summary>
+        /// Checks the click arbitration on the timestamped gameplay clicks: a zone keeps the larger of its pointer and
+        /// controller counts, dated pointer clicks stay in order, controller clicks are added undated, the undated click
+        /// the stock path derived from the controller's own press edge is replaced, and an idle controller leaves the
+        /// pointer clicks unchanged.
+        /// </summary>
+        [Test]
+        public void MergeClicks_TakeMaxOfPointerAndControllerCounts()
+        {
+            var seenByBoth = new List<long> { 1200 };
+            AndroidControllerFrame.MergeClicks(1, false, seenByBoth);
+            Assert.That(seenByBoth, Is.EqualTo(new[] { 1200L }), "a touch seen by phone and controller counts once");
 
-            var buttons = new[] { 1, 0, 2, 0, 0, 0, 0, 0 };
-            AndroidControllerFrame.MergeButtonClicks(new[] { 1, 1, 1, 0, 0, 0, 0, 0 }, buttons);
-            Assert.That(buttons, Is.EqualTo(new[] { 1, 1, 2, 0, 0, 0, 0, 0 }));
+            var controllerOnly = new List<long>();
+            AndroidControllerFrame.MergeClicks(2, false, controllerOnly);
+            Assert.That(controllerOnly, Is.EqualTo(new[] { 0L, 0L }), "controller clicks are undated");
+
+            var pointerFirst = new List<long> { 900 };
+            AndroidControllerFrame.MergeClicks(3, false, pointerFirst);
+            Assert.That(pointerFirst, Is.EqualTo(new[] { 900L, 0L, 0L }), "dated clicks stay before undated clicks");
+
+            var pointerOnly = new List<long> { 100, 200, 300 };
+            AndroidControllerFrame.MergeClicks(0, false, pointerOnly);
+            Assert.That(pointerOnly, Is.EqualTo(new[] { 100L, 200L, 300L }), "an idle controller keeps pointer clicks");
+
+            var edge = new List<long> { 500, 0 };
+            AndroidControllerFrame.MergeClicks(1, true, edge);
+            Assert.That(edge, Is.EqualTo(new[] { 500L }), "the controller count replaces its own edge click");
+
+            var edgeHeldOnly = new List<long> { 0 };
+            AndroidControllerFrame.MergeClicks(0, true, edgeHeldOnly);
+            Assert.That(edgeHeldOnly, Is.Empty, "a held state seeded without a counted edge is no click");
         }
 
         /// <summary>

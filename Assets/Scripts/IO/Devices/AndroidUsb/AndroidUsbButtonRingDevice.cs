@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using MajdataPlay.IO.AndroidController;
 
 namespace MajdataPlay.IO
@@ -41,13 +42,32 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Merges the controller clicks of this frame into the game's A1 to A8 click counts, which already hold the
-        /// pointer clicks: each button takes the larger of the two, so a press seen by both counts once.
+        /// Reports every press and release as undated: the owner polls the controller once per game frame and the
+        /// frame carries no capture times, so the game judges these presses at the frame time.
         /// </summary>
-        /// <param name="buttonClicks">The eight button click counts of the frame.</param>
-        public void MergeClicks(Span<int> buttonClicks)
+        /// <param name="pressTicks">Receives zero for each of the 12 buttons.</param>
+        /// <param name="releaseTicks">Receives zero for each of the 12 buttons.</param>
+        /// <exception cref="ArgumentOutOfRangeException">A span has fewer than 12 entries.</exception>
+        public void ReadButtonEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks)
         {
-            AndroidControllerFrame.MergeButtonClicks(ButtonClicks, buttonClicks);
+            pressTicks[..AndroidControllerFrame.ButtonStateCount].Clear();
+            releaseTicks[..AndroidControllerFrame.ButtonStateCount].Clear();
+        }
+
+        /// <summary>
+        /// Merges the controller clicks of one button in this frame into the game's clicks of that button, which
+        /// already hold the pointer clicks: the button keeps the larger count, so a press seen by both counts once.
+        /// </summary>
+        /// <param name="index">The button index, 0 to 7.</param>
+        /// <param name="hasEdgeClick">
+        /// Whether <paramref name="clicks"/> also holds the undated click derived from this ring's press edge, which
+        /// the controller's own count replaces.
+        /// </param>
+        /// <param name="clicks">The button's gameplay clicks of the frame.</param>
+        /// <exception cref="IndexOutOfRangeException"><paramref name="index"/> is not one of A1 to A8.</exception>
+        public void MergeClicks(int index, bool hasEdgeClick, List<long> clicks)
+        {
+            AndroidControllerFrame.MergeClicks(ButtonClicks[index], hasEdgeClick, clicks);
         }
 
         /// <summary>Reads the held state of the latest controller frame.</summary>

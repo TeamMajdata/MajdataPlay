@@ -94,41 +94,145 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(Manager.IsSensorClickedInThisFrame(SensorArea.E6), Is.False);
         }
 
-        /// <summary>Checks that the button ring also drives the outer sensors when the modifier asks for it.</summary>
-        /// <returns>The test coroutine.</returns>
-        [UnityTest]
-        public IEnumerator GameInput_ButtonRingDrivesOuterSensorsWhenEnabled()
+#if !(UNITY_ANDROID || UNITY_IOS)
+        /// <summary>Checks that a button mapped to a sensor shares one consumable click across both queries.</summary>
+        /// <param name="consumeButtonFirst">Whether the first consumer reads the button or the mapped sensor.</param>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void GameInput_ButtonRingAndMappedSensorShareTheClick(bool consumeButtonFirst)
         {
             _rig.Controller.SetMods(AutoplayModeOption.Disable, buttonRingForTouch: true);
             UnityMessages.Send(Manager, "Start");
             _rig.SetButton(ButtonZone.A2, SwitchStatus.Off, SwitchStatus.On);
-
             _rig.Step(0f);
-            yield return null;
 
+            Assert.That(Manager.IsButtonClickedInThisFrame(ButtonZone.A2), Is.True);
             Assert.That(Manager.IsSensorClickedInThisFrame(SensorArea.A2), Is.True);
-            Assert.That(PrivateMember.GetStaticField<bool>(typeof(NoteManager), "_isUseButtonRingForTouch"), Is.True);
+            Assert.That(Manager.GetSensorStatusInThisFrame(SensorArea.A2), Is.EqualTo(SwitchStatus.On));
+            if (consumeButtonFirst)
+            {
+                Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A2), Is.True);
+                Assert.That(Manager.TryUseSensorClickEvent(SensorArea.A2), Is.False);
+            }
+            else
+            {
+                Assert.That(Manager.TryUseSensorClickEvent(SensorArea.A2), Is.True);
+                Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A2), Is.False);
+            }
         }
 
-        /// <summary>Checks that a click can be consumed only once per frame and becomes available again next frame.</summary>
-        /// <returns>The test coroutine.</returns>
-        [UnityTest]
-        public IEnumerator TryUseClickEvent_ConsumesOncePerFrame()
+        /// <summary>Checks that a genuine sensor click remains available after consuming a button in its mapped zone.</summary>
+        [Test]
+        public void GameInput_ButtonRingAndRealSensorClicksAreIndependent()
         {
-            _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.On);
-            _rig.SetSensor(SensorArea.B1, SwitchStatus.Off, SwitchStatus.On);
+            _rig.Controller.SetMods(AutoplayModeOption.Disable, buttonRingForTouch: true);
+            UnityMessages.Send(Manager, "Start");
+            _rig.SetButton(ButtonZone.A2, SwitchStatus.Off, SwitchStatus.On);
+            _rig.SetSensor(SensorArea.A2, SwitchStatus.Off, SwitchStatus.On);
             _rig.Step(0f);
 
+            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A2), Is.True);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.A2), Is.True);
+            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A2), Is.False);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.A2), Is.False);
+        }
+#endif
+
+        /// <summary>Checks that each frame exposes only the genuine clicks that were supplied for that frame.</summary>
+        [Test]
+        public void TryUseClickEvent_ConsumesTwoClicksThenWaitsForTheNextPress()
+        {
+            _rig.Step(0f);
+            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.False);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.B1), Is.False);
+
+            _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.On);
+            _rig.AppendButtonClicks(ButtonZone.A1, 0);
+            _rig.SetSensor(SensorArea.B1, SwitchStatus.Off, SwitchStatus.On);
+            _rig.AppendSensorClicks(SensorArea.B1, 0);
+            _rig.Step(0.1f);
+
+            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.True);
             Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.True);
             Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.False);
             Assert.That(Manager.TryUseSensorClickEvent(SensorArea.B1), Is.True);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.B1), Is.True);
             Assert.That(Manager.TryUseSensorClickEvent(SensorArea.B1), Is.False);
 
-            _rig.Step(0.1f);
-            yield return null;
+            _rig.Step(0.2f);
+            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.False);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.B1), Is.False);
+
+            _rig.SetButton(ButtonZone.A1, SwitchStatus.On, SwitchStatus.Off);
+            _rig.SetSensor(SensorArea.B1, SwitchStatus.On, SwitchStatus.Off);
+            _rig.Step(0.3f);
+            _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.On);
+            _rig.SetSensor(SensorArea.B1, SwitchStatus.Off, SwitchStatus.On);
+            _rig.Step(0.4f);
 
             Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.True);
             Assert.That(Manager.TryUseSensorClickEvent(SensorArea.B1), Is.True);
+        }
+
+        /// <summary>Checks that a new contact can click a sensor while another contact keeps it pressed.</summary>
+        [Test]
+        public void GameInput_HeldSensorCanReceiveAnotherClick()
+        {
+            _rig.SetSensor(SensorArea.B1, SwitchStatus.Off, SwitchStatus.On);
+            _rig.Step(0f);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.B1), Is.True);
+
+            _rig.AppendSensorClicks(SensorArea.B1, 0);
+            _rig.Step(0.1f);
+
+            Assert.That(Manager.GetSensorStatusInPreviousFrame(SensorArea.B1), Is.EqualTo(SwitchStatus.On));
+            Assert.That(Manager.GetSensorStatusInThisFrame(SensorArea.B1), Is.EqualTo(SwitchStatus.On));
+            Assert.That(Manager.IsSensorClickedInThisFrame(SensorArea.B1), Is.True);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.B1), Is.True);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.B1), Is.False);
+        }
+
+        /// <summary>Checks that rebuilding an input frame invalidates a view already captured by the manager.</summary>
+        [Test]
+        public void GameInput_CapturedViewExpiresWhenItsSourceIsRebuilt()
+        {
+            var clicks = new InputClickFrame();
+            clicks.GetButtonBuffer((int)ButtonZone.A1).Add(0);
+            clicks.GetSensorBuffer((int)SensorArea.C).Add(0);
+            var originalView = clicks.AsReadOnly();
+            Manager.OnPreUpdate(originalView);
+            Assert.That(Manager.IsButtonClickedInThisFrame(ButtonZone.A1), Is.True);
+            Assert.That(Manager.IsSensorClickedInThisFrame(SensorArea.C), Is.True);
+
+            clicks.Clear();
+            clicks.GetButtonBuffer((int)ButtonZone.A1).Add(0);
+            clicks.GetSensorBuffer((int)SensorArea.C).Add(0);
+            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.False);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.C), Is.False);
+
+            Manager.OnPreUpdate(clicks.AsReadOnly());
+            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.True);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.C), Is.True);
+        }
+
+        /// <summary>Checks that publishing the same view twice does not replay already consumed clicks.</summary>
+        [Test]
+        public void GameInput_ReusingTheSameViewKeepsConsumedClicksConsumed()
+        {
+            var clicks = new InputClickFrame();
+            clicks.GetButtonBuffer((int)ButtonZone.A1).Add(0);
+            clicks.GetSensorBuffer((int)SensorArea.C).Add(0);
+            clicks.GetSensorBuffer((int)SensorArea.C).Add(0);
+            var view = clicks.AsReadOnly();
+
+            Manager.OnPreUpdate(view);
+            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.True);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.C), Is.True);
+
+            Manager.OnPreUpdate(view);
+            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.False);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.C), Is.True);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.C), Is.False);
         }
 
         /// <summary>Checks that every query rejects missing and out-of-range buttons with a default result.</summary>
@@ -192,6 +296,10 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             Assert.That(Manager.IsButtonClickedInThisFrame(ButtonZone.A7), Is.True);
             Assert.That(Manager.IsSensorClickedInThisFrame(SensorArea.B7), Is.True);
+            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A7), Is.True);
+            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A7), Is.False);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.B7), Is.True);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.B7), Is.False);
             Assert.That(Manager.SimulateButtonClick(ButtonZone.A7), Is.False);
 
             _rig.Step(0.1f);
@@ -206,13 +314,15 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(Manager.GetSensorStatusInPreviousFrame(SensorArea.B7), Is.EqualTo(SwitchStatus.Off));
         }
 
+#if !(UNITY_ANDROID || UNITY_IOS)
         /// <summary>Checks that autoplay input lets the button ring drive the outer sensors when enabled.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator AutoplayInput_ButtonRingDrivesOuterSensorsWhenEnabled()
         {
+            _rig.Controller.SetMods(AutoplayModeOption.Enable, buttonRingForTouch: true);
+            UnityMessages.Send(Manager, "Start");
             PrivateMember.SetField(Manager, "USERSETTING_IS_AUTOPLAY", true);
-            PrivateMember.SetStaticField(typeof(NoteManager), "_isUseButtonRingForTouch", true);
             Manager.SimulateButtonPress(ButtonZone.A1);
 
             _rig.Step(0f);
@@ -222,6 +332,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(Manager.IsSensorClickedInThisFrame(SensorArea.A1), Is.True);
             Assert.That(Manager.GetSensorStatusInThisFrame(SensorArea.A2), Is.EqualTo(SwitchStatus.Off));
         }
+#endif
 
         /// <summary>Checks the tap queue index bookkeeping, including keys outside the ring.</summary>
         [Test]
@@ -272,16 +383,25 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(Manager.IsCurrentNoteJudgeable(tap), Is.False);
             Assert.That(Manager.IsCurrentNoteJudgeable(touch), Is.False);
 
-            _rig.SetButton(ButtonZone.A1, SwitchStatus.On, SwitchStatus.On);
+            _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.On);
+            _rig.AppendButtonClicks(ButtonZone.A1, 0);
+            _rig.SetSensor(SensorArea.C, SwitchStatus.Off, SwitchStatus.On);
             _rig.Step(0f);
             Manager.NextNote(new TapQueueInfo() { Index = 0, KeyIndex = 1 });
+            Manager.NextTouch(new TouchQueueInfo() { Index = 0, SensorPos = SensorArea.C });
             Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.True);
+            Assert.That(Manager.IsSensorClickedInThisFrame(SensorArea.C), Is.True);
             Manager.Clear();
             yield return null;
 
             Assert.That(Manager.GetButtonStatusInThisFrame(ButtonZone.A1), Is.EqualTo(SwitchStatus.Off));
+            Assert.That(Manager.GetSensorStatusInThisFrame(SensorArea.C), Is.EqualTo(SwitchStatus.Off));
             Assert.That(Manager.IsCurrentNoteJudgeable(tap), Is.False);
-            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.True);
+            Assert.That(Manager.IsCurrentNoteJudgeable(touch), Is.False);
+            Assert.That(Manager.IsButtonClickedInThisFrame(ButtonZone.A1), Is.False);
+            Assert.That(Manager.IsSensorClickedInThisFrame(SensorArea.C), Is.False);
+            Assert.That(Manager.TryUseButtonClickEvent(ButtonZone.A1), Is.False);
+            Assert.That(Manager.TryUseSensorClickEvent(SensorArea.C), Is.False);
         }
 
         /// <summary>Checks that InitAsync initializes every updater so they pick up the notes under their roots.</summary>

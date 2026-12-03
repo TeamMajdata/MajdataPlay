@@ -9,7 +9,7 @@ namespace MajdataPlay.IO
     /// same sound truncates the tail of the previous one, which keeps the sounds from overlapping; the two sounds may still
     /// overlap each other.
     /// </remarks>
-    public sealed class AnswerTrackRenderer
+    public sealed class AnswerTrackRenderer : IWavPcmSource
     {
         readonly int _sampleRate;
         readonly int _channels;

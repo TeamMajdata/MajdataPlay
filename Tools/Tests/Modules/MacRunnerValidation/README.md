@@ -22,10 +22,9 @@ The iOS append option and persistent Xcode build settings are checked as well.
 Cache migration preserves native object contents and timestamps, repeated patching
 is idempotent, repeated build-phase IDs from append exports are removed per
 target without reordering unique phases, and an unexpected generated Xcode phase
-is rejected. Temporary
-signing keychains use absolute paths and unique names and are cleaned up even
-after failed jobs. Cleanup also covers paths containing spaces, a different home
-directory, and an import that did not create a keychain.
+is rejected. The signing test exercises a runner temp path containing spaces, checks
+the masked password and verifies that the certificate action owns keychain cleanup.
+Android lanes are checked against the shared frozen Fastlane bundle.
 
 The mobile export tests cover initial and subsequent iOS exports, including empty
 Xcode directories and paths containing spaces. Android cache tests invalidate
@@ -37,3 +36,8 @@ This suite does not validate Unity entitlements, network activation, project
 import, IL2CPP output, Xcode signing, or Android/iOS/macOS Player behavior. Run a
 manual `Build Project` workflow twice to validate those build layers and compare
 incremental build timings; manual dispatch does not publish releases or stores.
+
+For TestFlight publishing, run `ruby Tools/Tests/Modules/MacRunnerValidation/test_testflight.rb`
+and `python3 -B -m unittest discover -s Tools/Tests/Modules/MacRunnerValidation`.
+These exercise the seven-day boundary, legacy compliance repair, commit notes, and signed
+IPA metadata checks with local fixtures. They do not change App Store Connect.

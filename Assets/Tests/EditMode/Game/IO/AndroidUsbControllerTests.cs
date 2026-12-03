@@ -163,9 +163,9 @@ namespace MajdataPlay.Tests.Game.IO
             java.Stream(0, touch, OniimaiFixtures.TouchFrame(released ? 0 : (1L << 16) | (1L << 17)));
             java.Stream(0, touch, OniimaiFixtures.TouchFrame(1L << 17));
             device.OnPreUpdate();
-            var logical = new int[AndroidControllerFrame.LogicalSensorCount];
-            device.TouchPanel.MergeClicks(logical);
-            Assert.That(logical[AndroidControllerFrame.RawC1Index], Is.EqualTo(expected));
+            var center = new List<long>();
+            device.TouchPanel.MergeClicks(AndroidControllerFrame.RawC1Index, center);
+            Assert.That(center.Count, Is.EqualTo(expected));
         }
 
         /// <summary>Checks the Maimoller path: selection, Dao input and Dao output sized to the descriptor.</summary>
@@ -545,6 +545,53 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(PrivateMember.GetStaticField<object?>(ringType, "_device"), Is.SameAs(injected));
             Assert.That(PrivateMember.GetStaticField<bool>(ringType, "_awaitNeutral"), Is.False);
         }
+
+#if UNITY_ANDROID
+        /// <summary>
+        /// Checks the gameplay clicks the real <see cref="InputManager"/> publishes for a live controller session: the
+        /// controller's own count replaces the click derived from the ring's press edge, so two taps inside one frame are
+        /// two clicks, a held press is not clicked again and a press seeded after lost reports is no click, and every
+        /// controller click is undated because the controller is polled once per frame without capture times.
+        /// </summary>
+        [Test]
+        public void Facade_ControllerClicksArePublishedUndatedWithTheControllerCount()
+        {
+            using var scope = new InputManagerScope();
+            _facades.BindButtonRing(scope.Device);
+            var java = new FakeJavaUsbTransport();
+            var device = GameDeviceManager.SetAndroidUsbController(java)!;
+            PrivateMember.SetStaticField(InputManagerScope.TouchPanelType, "_device", device.TouchPanel);
+            var attachment = java.Attach(MaimollerDevice());
+            InputManager.OnPreUpdate();
+            var handle = java.Bind(attachment, DaoAndroidUsbBinding.HidSlot);
+            java.Hid(0, handle, DaoReport(0, 0));
+            InputManager.OnPreUpdate();
+            Assert.That(device.IsButtonConnected && device.IsTouchConnected, Is.True);
+
+            java.Hid(0, handle, DaoReport(0x80, 0x01));
+            java.Hid(0, handle, DaoReport(0, 0));
+            java.Hid(0, handle, DaoReport(0x80, 0x01));
+            InputManager.OnPreUpdate();
+            var clicks = InputManager.ClicksInThisFrame;
+            Assert.That(clicks.GetButtonClicks(0), Is.EqualTo(new[] { 0L, 0L }), "two taps are two undated clicks");
+            Assert.That(clicks.GetSensorClicks(7), Is.EqualTo(new[] { 0L, 0L }));
+
+            InputManager.OnPreUpdate();
+            Assert.That(InputManager.CheckButtonStatus(ButtonZone.A1, SwitchStatus.On), Is.True);
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(0), Is.Empty, "a held press is not clicked again");
+            Assert.That(InputManager.ClicksInThisFrame.GetSensorClicks(7), Is.Empty);
+
+            java.Hid(0, handle, DaoReport(0, 0));
+            InputManager.OnPreUpdate();
+            java.Gap(0, handle, 600);
+            java.Hid(0, handle, DaoReport(0x80, 0x01));
+            InputManager.OnPreUpdate();
+            Assert.That(InputManager.CheckButtonStatus(ButtonZone.A1, SwitchStatus.On), Is.True);
+            Assert.That(InputManager.ClicksInThisFrame.GetButtonClicks(0), Is.Empty,
+                "a press seeded after lost reports drops the ring's edge click");
+            Assert.That(InputManager.ClicksInThisFrame.GetSensorClicks(7), Is.Empty);
+        }
+#endif
 
         /// <summary>Checks that only changes of the text-field focus cross to Java.</summary>
         [Test]

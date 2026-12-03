@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using MajdataPlay.Numerics;
 using MajdataPlay.Utils;
@@ -28,6 +29,8 @@ namespace MajdataPlay.IO
             static readonly bool[] _buttonStates = new bool[12];
             static readonly bool[] _isBtnHadOn = new bool[12];
             static readonly bool[] _isBtnHadOff = new bool[12];
+            static readonly long[] _firstOnTicks = new long[12];
+            static readonly long[] _firstOffTicks = new long[12];
 
             /// <summary>Tracks game keys suppressed by a text field until their release.</summary>
             static readonly bool[] _textInputSuppressedKeys = new bool[8];
@@ -53,6 +56,7 @@ namespace MajdataPlay.IO
                 HandOver(previous);
                 var source = Source;
                 source?.ReadButtons(_buttonStates, _isBtnHadOn, _isBtnHadOff);
+                source?.ReadButtonEdgeTicks(_firstOnTicks, _firstOffTicks);
                 if (_awaitNeutral)
                 {
                     ApplyNeutralGate();
@@ -67,17 +71,23 @@ namespace MajdataPlay.IO
             }
 
             /// <summary>
-            /// Merges the Android USB controller's clicks of this frame into the button click counts, which hold the
-            /// pointer clicks, by maximum. Does nothing while another ring is the source or a handover is gated.
+            /// Merges the Android USB controller's clicks of one button in this frame into the button's gameplay clicks,
+            /// which hold the pointer clicks, by count: the larger count wins and the controller's clicks are undated.
+            /// Does nothing while another ring is the source or a handover is gated.
             /// </summary>
-            /// <param name="buttonClicks">The eight button click counts of the frame.</param>
-            public static void MergeControllerClicks(Span<int> buttonClicks)
+            /// <param name="index">The button index, 0 to 7.</param>
+            /// <param name="hasEdgeClick">
+            /// Whether <paramref name="clicks"/> also holds the undated click derived from this ring's press edge, which
+            /// the controller's own count replaces.
+            /// </param>
+            /// <param name="clicks">The button's gameplay clicks of the frame.</param>
+            public static void MergeControllerClicks(int index, bool hasEdgeClick, List<long> clicks)
             {
                 if (_awaitNeutral || Source is not AndroidUsbButtonRingDevice controller)
                 {
                     return;
                 }
-                controller.MergeClicks(buttonClicks);
+                controller.MergeClicks(index, hasEdgeClick, clicks);
             }
 
             /// <summary>
@@ -117,11 +127,13 @@ namespace MajdataPlay.IO
                 return _fallback is not null && (_device is null || !_device.IsConnected);
             }
 
-            /// <summary>Releases every button of the frame snapshot.</summary>
+            /// <summary>Releases every button of the frame snapshot and forgets its edge times.</summary>
             static void ReleaseFrame()
             {
                 Array.Clear(_buttonStates, 0, _buttonStates.Length);
                 Array.Clear(_isBtnHadOn, 0, _isBtnHadOn.Length);
+                Array.Clear(_firstOnTicks, 0, _firstOnTicks.Length);
+                Array.Clear(_firstOffTicks, 0, _firstOffTicks.Length);
                 for (var i = 0; i < _isBtnHadOff.Length; i++)
                 {
                     _isBtnHadOff[i] = true;
@@ -168,6 +180,34 @@ namespace MajdataPlay.IO
                     _isBtnHadOff[i] = true;
                 }
             }
+            /// <summary>
+            /// Gets the <see cref="InputClock"/> timestamp of the first press of a button since the last frame snapshot.
+            /// </summary>
+            /// <param name="index">Zero-based button index (valid range 0-11).</param>
+            /// <returns>The timestamp, or zero when the button did not turn on or the device cannot date it.</returns>
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static long GetPressTicks(int index)
+            {
+                if (Source is null || !index.InRange(0, 11))
+                    return 0;
+
+                return _firstOnTicks[index];
+            }
+
+            /// <summary>
+            /// Gets the <see cref="InputClock"/> timestamp of the first release of a button since the last frame snapshot.
+            /// </summary>
+            /// <param name="index">Zero-based button index (valid range 0-11).</param>
+            /// <returns>The timestamp, or zero when the button did not turn off or the device cannot date it.</returns>
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static long GetReleaseTicks(int index)
+            {
+                if (Source is null || !index.InRange(0, 11))
+                    return 0;
+
+                return _firstOffTicks[index];
+            }
+
             #region Queries
             /// <summary>
             /// Determines whether the button at the given index was ever ON

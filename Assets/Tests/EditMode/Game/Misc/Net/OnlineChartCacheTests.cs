@@ -368,10 +368,13 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 "SELECT ChartId FROM OnlineChartCache WHERE Server = ? AND IsListed = 1 ORDER BY ListOrder, Id", server).ToArray());
         }
 
-        /// <summary>Checks that a full sync lists the charts in list order and unlists the charts no longer in the list, keeping their rows.</summary>
+        /// <summary>
+        /// Checks that a full sync lists the charts in list order and removes the row of a chart that left the list, which
+        /// the server deleted.
+        /// </summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
-        public IEnumerator SyncAsync_RecordsListOrder()
+        public IEnumerator SyncAsync_RecordsListOrderAndRemovesChartsThatLeftTheList()
         {
             return UniTask.ToCoroutine(async () =>
             {
@@ -382,13 +385,15 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 await _cache.SyncAsync(_endpoint, new[] { Chart("3"), Chart("1") }, null);
 
                 Assert.That(ListedChartIds(server), Is.EqualTo(new[] { "3", "1" }));
-                Assert.That(CountRows(), Is.EqualTo(3));
+                Assert.That(CountRows(), Is.EqualTo(2));
+                Assert.That(CountOnlineChartRows("2"), Is.Zero);
             });
         }
 
         /// <summary>
-        /// Checks that applying changes puts added charts first, updates modified charts from their info, removes deleted
-        /// charts, unlists charts the info no longer knows, records the end of the range and keeps the time of the full sync.
+        /// Checks that applying changes puts added charts first, updates modified charts from their info, removes the rows
+        /// of deleted charts and of charts the info no longer knows, records the end of the range and keeps the time of the
+        /// full sync.
         /// </summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -422,7 +427,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(listed!.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { "b", "a", "1", "2" }));
                 Assert.That(ListedChartIds(server), Is.EqualTo(new[] { "b", "a", "1", "2" }));
                 Assert.That(CountOnlineChartRows("3"), Is.Zero);
-                Assert.That(CountOnlineChartRows("4"), Is.EqualTo(1));
+                // The info API no longer knows chart 4, which the server deleted after the range, so its row is gone too.
+                Assert.That(CountOnlineChartRows("4"), Is.Zero);
                 var modified = listed.Single(chart => chart.Detail.Id == "2");
                 Assert.That(modified.Detail.PublicTags, Is.EqualTo(new[] { "爆发" }));
                 Assert.That(modified.Record.TryGetDigest(OnlineChartResourceKind.Track, out var digest), Is.True);
@@ -440,13 +446,12 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         }
 
         /// <summary>
-        /// Checks that a deleted chart whose chart file and track are stored is marked deleted and stays listed, both when
-        /// a changes range deletes it and when it leaves the list of a full sync, and that it loses its row once its
-        /// files are gone, while a deleted chart without stored files loses its row at once.
+        /// Checks that a chart the server deleted loses its row, both when a changes range deletes it and when the info
+        /// API no longer knows it, even while its chart file and track are stored, so its files are released.
         /// </summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
-        public IEnumerator DeletedCharts_StayListedWhileStored()
+        public IEnumerator DeletedCharts_LoseTheirRow()
         {
             return UniTask.ToCoroutine(async () =>
             {
@@ -464,31 +469,28 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 }
                 var to = new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc);
 
+                // A deleted chart loses its row whether or not its files are stored, so the stored objects are released.
                 var listed = await _cache.ApplyChangesAsync(_endpoint, Changes(to, (MajNetChartChangeKind.Deleted, "1"), (MajNetChartChangeKind.Deleted, "2")), new Dictionary<string, MajNetChartInfo>());
 
-                Assert.That(listed!.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { "1", "4" }));
-                Assert.That(listed.Select(chart => chart.Record.IsDeletedOnServer), Is.EqualTo(new[] { true, false }));
-                Assert.That(CountOnlineChartRows("2"), Is.Zero);
-
-                var records = await _cache.SyncAsync(_endpoint, new[] { Chart("3") }, null);
-
-                Assert.That(records.Keys, Is.EqualTo(new[] { "3" }));
-                Assert.That(ListedChartIds(server), Is.EqualTo(new[] { "3", "1", "4" }));
-                var deleted = _cache.LoadChartsDeletedOnServer(_endpoint);
-                Assert.That(deleted.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { "1", "4" }));
-                Assert.That(deleted.All(chart => chart.Record.IsDeletedOnServer), Is.True);
-                Assert.That(deleted[0].Record.TryGetDigest(OnlineChartResourceKind.Track, out _), Is.True);
-
-                ObjectStore.Shared.Find(infos["1"].Resources!.Track!.Sha256)!.Delete();
-                await _cache.SyncAsync(_endpoint, new[] { Chart("3") }, null);
-
+                Assert.That(listed!.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { "4" }));
                 Assert.That(CountOnlineChartRows("1"), Is.Zero);
-                Assert.That(_cache.LoadChartsDeletedOnServer(_endpoint).Select(chart => chart.Detail.Id), Is.EqualTo(new[] { "4" }));
+                Assert.That(CountOnlineChartRows("2"), Is.Zero);
+                Assert.That(_cache.GetReferencedDigests(), Is.EquivalentTo(new[]
+                {
+                    infos["4"].Resources!.Maidata!.Sha256,
+                    infos["4"].Resources!.Track!.Sha256,
+                }));
 
-                await _cache.SyncAsync(_endpoint, new[] { Chart("4"), Chart("3") }, null);
+                // The info API no longer knows a modified chart, so the server deleted it after the range; its row goes too.
+                var afterDeletion = await _cache.ApplyChangesAsync(
+                    _endpoint,
+                    Changes(to.AddHours(1), (MajNetChartChangeKind.Modified, "4")),
+                    new Dictionary<string, MajNetChartInfo>());
 
-                Assert.That(_cache.LoadChartsDeletedOnServer(_endpoint), Is.Empty);
-                Assert.That(ListedChartIds(server), Is.EqualTo(new[] { "4", "3" }));
+                Assert.That(afterDeletion, Is.Empty);
+                Assert.That(CountOnlineChartRows("4"), Is.Zero);
+                Assert.That(ListedChartIds(server), Is.Empty);
+                Assert.That(_cache.GetReferencedDigests(), Is.Empty);
             });
         }
 
@@ -575,6 +577,56 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 await nextSession.InitializeAsync();
                 Assert.That(nextSession.GetSyncPoint(_endpoint)!.Value.ChangesTo, Is.EqualTo(second));
             });
+        }
+
+        /// <summary>
+        /// Checks that the rows an earlier version kept after the server deleted a chart, marking them in the table, are
+        /// removed when the table is scanned, so the objects of those charts are released, while the other rows are kept.
+        /// </summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator InitializeAsync_RemovesRowsMarkedDeletedByEarlierVersion()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var server = OnlineChartCache.GetEndpointKey(_endpoint);
+                var deleted = Resource("deleted maidata");
+                var kept = Resource("kept maidata");
+                await _cache.InitializeAsync();
+                MajDatabase.Runtime.Write(connection =>
+                {
+                    // The column of the earlier version stays in the chart table of an existing cache.
+                    connection.Execute("ALTER TABLE OnlineChartCache ADD COLUMN \"IsDeletedOnServer\" integer");
+                    InsertLegacyRow(connection, "deleted", server, deleted, true);
+                    InsertLegacyRow(connection, "kept", server, kept, false);
+                });
+
+                var nextSession = new OnlineChartCache(ObjectStore.Shared, true);
+                await nextSession.InitializeAsync();
+
+                Assert.That(CountOnlineChartRows("deleted"), Is.Zero);
+                Assert.That(CountOnlineChartRows("kept"), Is.EqualTo(1));
+                Assert.That(nextSession.GetReferencedDigests(), Is.EquivalentTo(new[] { kept.Sha256 }));
+            });
+        }
+
+        /// <summary>Inserts a chart row of the earlier version, which marked a chart the server deleted instead of removing the row.</summary>
+        /// <param name="connection">The runtime database connection.</param>
+        /// <param name="chartId">The chart identity.</param>
+        /// <param name="server">The server key.</param>
+        /// <param name="maidata">The chart file the row records.</param>
+        /// <param name="isDeletedOnServer">Whether the row marks the chart deleted on the server.</param>
+        private static void InsertLegacyRow(SQLite.SQLiteConnection connection, string chartId, string server, MajNetChartResource maidata, bool isDeletedOnServer)
+        {
+            connection.Execute(
+                "INSERT INTO OnlineChartCache (ChartId, Server, ChartHash, Detail, LevelHashes, IsResolved, MaidataMd5, MaidataSha256, IsListed, ListOrder, IsDeletedOnServer, UpdatedAtTicks) " +
+                "VALUES (?, ?, '', '{}', '', 1, ?, ?, 1, 1, ?, ?)",
+                chartId,
+                server,
+                maidata.Md5,
+                maidata.Sha256,
+                isDeletedOnServer ? 1 : 0,
+                DateTime.UtcNow.Ticks);
         }
 
         /// <summary>Checks that the info API's digests and direct URIs are recorded, and a missing file is known missing.</summary>

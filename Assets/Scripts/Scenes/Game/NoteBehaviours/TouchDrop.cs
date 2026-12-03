@@ -1,4 +1,4 @@
-﻿using MajdataPlay.Buffers;
+using MajdataPlay.Buffers;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Extensions;
 using MajdataPlay.IO;
@@ -270,31 +270,19 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 return;
             }
-#if UNITY_ANDROID || UNITY_IOS
-            if (NoteManager.IsSensorClickedInThisFrame(SensorPos) && NoteManager.TryUseSensorClickEvent(SensorPos))
+#if !(UNITY_ANDROID || UNITY_IOS)
+            if (IsUseButtonRingForTouch && _buttonPos is { } button)
             {
-                Judge(ThisFrameSec - USERSETTING_TOUCHPANEL_OFFSET_SEC);
-            }
-            else
-            {
-                return;
-            }
-#else
-            if (IsUseButtonRingForTouch && 
-                NoteManager.IsButtonClickedInThisFrame(_buttonPos) && 
-                NoteManager.TryUseButtonClickEvent(_buttonPos))
-            {
-                Judge(ThisFrameSec);
-            }
-            else if (NoteManager.IsSensorClickedInThisFrame(SensorPos) && NoteManager.TryUseSensorClickEvent(SensorPos))
-            {
-                Judge(ThisFrameSec - USERSETTING_TOUCHPANEL_OFFSET_SEC);
-            }
-            else
-            {
-                return;
+                while (!IsJudged && NoteManager.TryUseButtonClickEvent(button, ThisFrameSec, out var buttonTime))
+                {
+                    Judge(buttonTime);
+                }
             }
 #endif
+            while (!IsJudged && NoteManager.TryUseSensorClickEvent(SensorPos, ThisFrameSec, out var sensorTime))
+            {
+                Judge(sensorTime - USERSETTING_TOUCHPANEL_OFFSET_SEC);
+            }
             if (IsJudged)
             {
                 if (IsMine)

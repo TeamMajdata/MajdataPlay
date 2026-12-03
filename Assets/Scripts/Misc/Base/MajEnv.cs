@@ -1154,22 +1154,36 @@ namespace MajdataPlay
         /// <param name="settings">The user settings to use.</param>
         /// <param name="source">The copy the settings came from.</param>
         /// <param name="owner">The account owning the settings while <paramref name="source"/> is remote.</param>
+        /// <returns>A task that completes when the loaded sound effects and skin reflect the new settings.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="settings"/> is null.</exception>
-        internal static void ApplyUserSettings(UserSetting settings, UserSettingSource source, ApiEndpoint? owner)
+        internal static async UniTask ApplyUserSettingsAsync(UserSetting settings, UserSettingSource source, ApiEndpoint? owner)
         {
             if (settings is null)
             {
                 throw new ArgumentNullException(nameof(settings));
             }
+            await UniTask.SwitchToMainThread();
             SanitizeUserSettings(settings);
             UserSettings = settings;
             SetUserSettingSource(source, owner);
+
+            var audio = MajInstances.AudioManager;
+            if (audio != null)
+            {
+                audio.ReadVolumeFromSettings();
+            }
+            var skins = MajInstances.SkinManager;
+            if (skins != null)
+            {
+                await skins.ApplySkinFromSettingsAsync(settings.Display.Skin);
+            }
         }
 
         /// <summary>Returns to the local user settings after an account is left, so the account copy never reaches settings.json.</summary>
-        internal static void RestoreLocalUserSettings()
+        /// <returns>A task that completes when the local settings are active again.</returns>
+        internal static UniTask RestoreLocalUserSettingsAsync()
         {
-            ApplyUserSettings(ReadLocalUserSettings(), UserSettingSource.Local, null);
+            return ApplyUserSettingsAsync(ReadLocalUserSettings(), UserSettingSource.Local, null);
         }
 
         /// <summary>Serializes the user settings in the layout the game stores.</summary>

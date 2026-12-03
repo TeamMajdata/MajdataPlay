@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using MajdataPlay.IO.AndroidController;
 
 /// <summary>
@@ -124,9 +125,7 @@ internal static class FrameChecks
         touch[AndroidControllerFrame.RawC1Index] = false;
         state.Observe(touch, buttons);
         state.EndObservations();
-        var logical = new int[AndroidControllerFrame.LogicalSensorCount];
-        AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
-        Check(logical[AndroidControllerFrame.RawC1Index] == 1);
+        Check(AndroidControllerFrame.LogicalSensorClicks(state.TouchClicks, AndroidControllerFrame.RawC1Index) == 1);
 
         state.BeginObservations();
         touch[AndroidControllerFrame.RawC2Index] = false;
@@ -134,9 +133,7 @@ internal static class FrameChecks
         touch[AndroidControllerFrame.RawC1Index] = true;
         state.Observe(touch, buttons);
         state.EndObservations();
-        logical = new int[AndroidControllerFrame.LogicalSensorCount];
-        AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
-        Check(logical[AndroidControllerFrame.RawC1Index] == 1);
+        Check(AndroidControllerFrame.LogicalSensorClicks(state.TouchClicks, AndroidControllerFrame.RawC1Index) == 1);
 
         state.BeginObservations();
         state.EndObservations();
@@ -153,9 +150,7 @@ internal static class FrameChecks
         touch[AndroidControllerFrame.RawC2Index] = true;
         state.Observe(touch, buttons);
         state.EndObservations();
-        logical = new int[AndroidControllerFrame.LogicalSensorCount];
-        AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
-        Check(logical[AndroidControllerFrame.RawC1Index] == 2);
+        Check(AndroidControllerFrame.LogicalSensorClicks(state.TouchClicks, AndroidControllerFrame.RawC1Index) == 2);
         state.Release();
         state.BeginObservations();
         Array.Clear(touch, 0, touch.Length);
@@ -166,9 +161,7 @@ internal static class FrameChecks
         touch[AndroidControllerFrame.RawC1Index] = false;
         state.Observe(touch, buttons);
         state.EndObservations();
-        logical = new int[AndroidControllerFrame.LogicalSensorCount];
-        AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
-        Check(logical[AndroidControllerFrame.RawC1Index] == 1);
+        Check(AndroidControllerFrame.LogicalSensorClicks(state.TouchClicks, AndroidControllerFrame.RawC1Index) == 1);
     }
 
     /// <summary>
@@ -185,25 +178,19 @@ internal static class FrameChecks
         Check((tapThenTap[AndroidControllerFrame.StatusIndex] & AndroidControllerFrame.TouchConnectedFlag) != 0);
         var state = new AndroidControllerInputState();
         Check(state.ApplyFrame(tapThenTap));
-        var logical = new int[AndroidControllerFrame.LogicalSensorCount];
-        AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
-        Check(logical[AndroidControllerFrame.RawC1Index] == 2 && state.TouchStates[AndroidControllerFrame.RawC2Index]);
+        Check(AndroidControllerFrame.LogicalSensorClicks(state.TouchClicks, AndroidControllerFrame.RawC1Index) == 2 && state.TouchStates[AndroidControllerFrame.RawC2Index]);
 
         var slide = Frame(0, c2, 0, c1);
         slide[AndroidControllerFrame.StatusIndex] |= 1L << AndroidControllerFrame.CenterClicksShift;
         state = new AndroidControllerInputState();
         Check(state.ApplyFrame(slide));
-        logical = new int[AndroidControllerFrame.LogicalSensorCount];
-        AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
-        Check(logical[AndroidControllerFrame.RawC1Index] == 1);
+        Check(AndroidControllerFrame.LogicalSensorClicks(state.TouchClicks, AndroidControllerFrame.RawC1Index) == 1);
 
         var legacy = Frame(0, 0, 0, c1 | c2);
         Check(AndroidControllerFrame.CenterClicks(legacy) == 0);
         state = new AndroidControllerInputState();
         Check(state.ApplyFrame(legacy));
-        logical = new int[AndroidControllerFrame.LogicalSensorCount];
-        AndroidControllerFrame.MergeSensorClicks(state.TouchClicks, logical);
-        Check(logical[AndroidControllerFrame.RawC1Index] == 1);
+        Check(AndroidControllerFrame.LogicalSensorClicks(state.TouchClicks, AndroidControllerFrame.RawC1Index) == 1);
     }
 
     /// <summary>
@@ -268,56 +255,47 @@ internal static class FrameChecks
         }
     }
 
-    /// <summary>Checks the click arbitration against a direct per-index reference.</summary>
+    /// <summary>
+    /// Checks the click arbitration against a direct per-index reference: the logical projection folds C1 and C2 and
+    /// shifts the later sensors, and a merged zone holds the larger of its pointer and controller counts, keeps its
+    /// dated pointer clicks first and in order, adds only undated clicks and drops the controller's own edge click.
+    /// </summary>
     private static void CheckClickMerge()
     {
         var random = new Random(3235);
         for (var round = 0; round < 200; round++)
         {
             var controller = new int[AndroidControllerFrame.RawTouchCount];
-            var pointer = new int[AndroidControllerFrame.LogicalSensorCount];
             for (var i = 0; i < controller.Length; i++)
             {
                 controller[i] = random.Next(3);
             }
-            for (var i = 0; i < pointer.Length; i++)
+            for (var logical = 0; logical < AndroidControllerFrame.LogicalSensorCount; logical++)
             {
-                pointer[i] = random.Next(3);
-            }
-            var expected = (int[])pointer.Clone();
-            for (var i = 0; i < AndroidControllerFrame.RawTouchCount; i++)
-            {
-                if (i == AndroidControllerFrame.RawC2Index)
-                {
-                    continue;
-                }
-                var clicks = i == AndroidControllerFrame.RawC1Index
-                    ? Math.Max(controller[i], controller[AndroidControllerFrame.RawC2Index]) : controller[i];
-                var logical = i < AndroidControllerFrame.RawC2Index ? i : i - 1;
-                expected[logical] = Math.Max(expected[logical], clicks);
-            }
-            AndroidControllerFrame.MergeSensorClicks(controller, pointer);
-            for (var i = 0; i < pointer.Length; i++)
-            {
-                Check(pointer[i] == expected[i]);
+                var expected = logical == AndroidControllerFrame.RawC1Index
+                    ? Math.Max(controller[logical], controller[AndroidControllerFrame.RawC2Index])
+                    : controller[logical < AndroidControllerFrame.RawC2Index ? logical : logical + 1];
+                Check(AndroidControllerFrame.LogicalSensorClicks(controller, logical) == expected);
             }
 
-            var buttonController = new int[AndroidControllerFrame.ButtonClickCount];
-            var buttonPointer = new int[AndroidControllerFrame.ButtonClickCount];
-            for (var i = 0; i < buttonController.Length; i++)
+            var controllerClicks = random.Next(4);
+            var dated = random.Next(3);
+            var undated = random.Next(2);
+            var hasEdgeClick = random.Next(2) == 1;
+            var clicks = new List<long>();
+            for (var i = 0; i < dated; i++)
             {
-                buttonController[i] = random.Next(3);
-                buttonPointer[i] = random.Next(3);
+                clicks.Add(1000 + 10 * i);
             }
-            var buttonExpected = new int[AndroidControllerFrame.ButtonClickCount];
-            for (var i = 0; i < buttonExpected.Length; i++)
+            for (var i = 0; i < undated + (hasEdgeClick ? 1 : 0); i++)
             {
-                buttonExpected[i] = Math.Max(buttonController[i], buttonPointer[i]);
+                clicks.Add(0);
             }
-            AndroidControllerFrame.MergeButtonClicks(buttonController, buttonPointer);
-            for (var i = 0; i < buttonPointer.Length; i++)
+            AndroidControllerFrame.MergeClicks(controllerClicks, hasEdgeClick, clicks);
+            Check(clicks.Count == Math.Max(dated + undated, controllerClicks));
+            for (var i = 0; i < clicks.Count; i++)
             {
-                Check(buttonPointer[i] == buttonExpected[i]);
+                Check(clicks[i] == (i < dated ? 1000 + 10 * i : 0));
             }
         }
     }

@@ -293,11 +293,11 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         {
             PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Running);
 
-            PrivateMember.Invoke(_manager, "AudioTimeUpdate");
+            PrivateMember.Invoke(_manager, "AudioTimeUpdate", 0L, 0L);
             Assert.That(_manager.ThisFrameSec, Is.EqualTo(0f), "No audio track");
 
             PrivateMember.SetField(_manager, "_audioSample", AudioSampleWrap.Empty);
-            PrivateMember.Invoke(_manager, "AudioTimeUpdate");
+            PrivateMember.Invoke(_manager, "AudioTimeUpdate", 0L, 0L);
             Assert.That(_manager.ThisFrameSec, Is.EqualTo(0f), "Playback has not started");
         }
 
@@ -349,6 +349,23 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             Assert.That(silent.ComboState, Is.EqualTo(ComboState.None));
             Assert.That(withEffect.ComboState, Is.EqualTo(ComboState.None));
             Assert.That(info.GetLastResult().SongDetail, Is.SameAs(song));
+        }
+
+        /// <summary>Checks the source-time practice window at different speeds and track boundaries.</summary>
+        /// <param name="time">The gameplay clock in seconds.</param>
+        /// <param name="speed">The playback speed.</param>
+        /// <param name="length">The track duration in seconds.</param>
+        /// <param name="start">The expected start in source seconds.</param>
+        /// <param name="end">The expected end in source seconds.</param>
+        [TestCase(16, 2, 90, 27, 42)]
+        [TestCase(18, 0.5, 12, 4, 12)]
+        [TestCase(-3, 1, 90, 0, 10)]
+        [TestCase(95, 1, 90, 85, 90)]
+        public void FastPractice_UsesSourceTime(double time, double speed, double length, double start, double end)
+        {
+            var range = GamePlayManager.GetFastPracticeRange(time, speed, length);
+            Assert.That(range.Start, Is.EqualTo(start));
+            Assert.That(range.End, Is.EqualTo(end));
         }
 
         /// <summary>Checks that the ending flows do nothing once the game has ended.</summary>

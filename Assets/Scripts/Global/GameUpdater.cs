@@ -75,20 +75,22 @@ namespace MajdataPlay
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void OnPreUpdate()
         {
-            // Time Update
-            MajTimeline.OnPreUpdate();
 #if UNITY_ANDROID && !UNITY_EDITOR
             // Observe external display ownership before input and layout read it; a null check while the feature is off.
+            // It runs before the timeline sample so that the frame's input clock anchor stays next to the input update.
             AndroidControllerRuntime.OnPreUpdate();
 #endif
+            var timeProvider = MajTimeline.TimeProvider;
+            var frameInputTicks = MajTimeline.OnPreUpdate();
             InputManager.OnPreUpdate();
+            var inputCutoffTicks = InputClock.Now;
             _dummyTouchPanelRenderer.OnPreUpdate();
             try
             {
                 switch (SceneSwitcher.CurrentScene)
                 {
                     case MajScenes.Game:
-                        Majdata<GamePlayManager>.Instance?.OnPreUpdate();
+                        Majdata<GamePlayManager>.Instance?.OnPreUpdate(timeProvider, frameInputTicks, inputCutoffTicks);
                         break;
                 }
             }

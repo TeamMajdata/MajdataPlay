@@ -19,6 +19,13 @@ namespace MajdataPlay.Settings
         [HideInSettingUI]
         public bool FrameTimingDiagnostics { get; set; } = SettingDefaults.Debug.FrameTimingDiagnostics;
 
+        /// <summary>
+        /// Gets or sets a value indicating whether a press is judged at the time it happened instead of the time of the
+        /// frame that sampled it. Disabling this restores the frame-time judgment.
+        /// </summary>
+        [HideInSettingUI]
+        public bool InputTimestampJudge { get; set; } = SettingDefaults.Debug.InputTimestampJudge;
+
         [HideInSettingUI]
         public int TapPoolCapacity { get; set; } = SettingDefaults.Debug.TapPoolCapacity;
 

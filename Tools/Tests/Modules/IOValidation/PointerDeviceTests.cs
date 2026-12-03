@@ -7,13 +7,15 @@ using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 
 internal static partial class Program
 {
-    static Touch Contact(int id, int position, bool ended = false) => new()
+    static Touch Contact(int id, int position, TouchPhase phase = TouchPhase.Began, double startTime = 0, double time = 0) => new()
     {
         valid = true,
         touchId = id,
         screenPosition = new Vector2(position, 0),
         radius = new Vector2(1, 0),
-        ended = ended,
+        phase = phase,
+        startTime = startTime,
+        time = time,
     };
 
     static void ResetPointerInputs()
@@ -26,6 +28,7 @@ internal static partial class Program
         ScreenTouchMapper.UseOuterTouchAsSensor = false;
         ScreenTouchMapper.SampleCount = 0;
         ScreenTouchMapper.PositionReports.Clear();
+        InputClock.ClearRuntimeCalibration();
     }
 
     static void VerifyPointerDevices()
@@ -67,7 +70,7 @@ internal static partial class Program
             Touch.activeTouches = new[] { Contact(101, 1) };
             touch.OnPreUpdate();
             Check(touch.SensorClickedCount[16] == 1, "Reused touch ID clicks again after an absent frame");
-            Touch.activeTouches = new[] { Contact(101, 1, ended: true) };
+            Touch.activeTouches = new[] { Contact(101, 1, TouchPhase.Ended) };
             touch.OnPreUpdate();
             Check(touch.IsSensorCurrentlyOn(16), "Ended contact retains its final position for that frame");
             Touch.activeTouches = new[] { Contact(101, 1) };
@@ -97,6 +100,7 @@ internal static partial class Program
             Check(!touch.IsConnected && !touch.IsButtonCurrentlyOn(7), "Touchscreen removal releases both capabilities");
 
             VerifyPointerBoundaryCounts();
+            VerifyPointerClickTimes();
             VerifyMousePriority();
         }
         finally { ResetPointerInputs(); }
@@ -134,6 +138,76 @@ internal static partial class Program
         Touch.activeTouches = Array.Empty<Touch>();
     }
 
+    /// <summary>Verifies timestamps for touch phases and separate clicks in the same area.</summary>
+    static void VerifyPointerClickTimes()
+    {
+        const double runtimeNow = 100;
+        const double start = 99.75;
+        const double moved = 99.875;
+        const double ended = 99.9375;
+        const double secondFinger = 99.953125;
+        const double thirdFinger = 99.96875;
+        var beforeCalibration = InputClock.Now;
+        InputClock.Calibrate(runtimeNow);
+        var afterCalibration = InputClock.Now;
+        var touch = new ScreenTouchPanelDevice();
+        Touchscreen.current = new Touchscreen();
+        ScreenTouchMapper.PositionReports[20] = (1UL << 4) | (1UL << (12 + 5));
+        ScreenTouchMapper.PositionReports[21] = 1UL << (12 + 6);
+        ScreenTouchMapper.PositionReports[22] = 1UL << (12 + 7);
+        ScreenTouchMapper.PositionReports[23] = 1UL << (12 + 8);
+
+        Touch.activeTouches = new[] { Contact(1, 20, TouchPhase.Began, start, moved) };
+        touch.OnPreUpdate();
+        var clicks = touch.GetSensorClicks(5);
+        Check(clicks.Count == 1 && IsDatedAt(clicks[0].Ticks, start),
+            "A Began record uses its start time even when the record carries a newer event time");
+        Span<long> pressTicks = stackalloc long[35];
+        Span<long> releaseTicks = stackalloc long[35];
+        touch.ReadButtonEdgeTicks(pressTicks, releaseTicks);
+        Check(IsDatedAt(pressTicks[4], start), "Touchscreen button edges retain the actual press time");
+        touch.ReadTouchPanelEdgeTicks(pressTicks, releaseTicks);
+        Check(IsDatedAt(pressTicks[5], start), "Touchscreen sensor edges retain the actual press time");
+
+        Touch.activeTouches = new[] { Contact(1, 21, TouchPhase.Moved, start, moved) };
+        touch.OnPreUpdate();
+        clicks = touch.GetSensorClicks(6);
+        Check(clicks.Count == 1 && IsDatedAt(clicks[0].Ticks, moved),
+            "Moving into a new region uses that movement event's time");
+
+        Touch.activeTouches = new[] { Contact(1, 22, TouchPhase.Ended, start, ended) };
+        touch.OnPreUpdate();
+        clicks = touch.GetSensorClicks(7);
+        Check(clicks.Count == 1 && IsDatedAt(clicks[0].Ticks, ended),
+            "An ended contact's final mapped position uses its end event's time");
+
+        Touch.activeTouches = new[] { Contact(2, 23, TouchPhase.Stationary, start, moved) };
+        touch.OnPreUpdate();
+        clicks = touch.GetSensorClicks(8);
+        Check(clicks.Count == 1 && clicks[0].Ticks == 0,
+            "A stationary contact newly mapped into a region lets judgment fall back to frame time");
+
+        Touch.activeTouches = new[]
+        {
+            Contact(2, 23, TouchPhase.Stationary, start, moved),
+            Contact(4, 23, TouchPhase.Began, thirdFinger, thirdFinger),
+            Contact(3, 23, TouchPhase.Began, secondFinger, secondFinger),
+        };
+        touch.OnPreUpdate();
+        clicks = touch.GetSensorClicks(8);
+        Check(touch.IsSensorCurrentlyOn(8) && clicks.Count == 2 && clicks[0].PointerId == 3 && clicks[1].PointerId == 4 &&
+            IsDatedAt(clicks[0].Ticks, secondFinger) && IsDatedAt(clicks[1].Ticks, thirdFinger),
+            "Two additional touches in an already-held region retain their own click times in chronological order");
+
+        Touch.activeTouches = Array.Empty<Touch>();
+
+        bool IsDatedAt(long ticks, double runtimeTime)
+        {
+            var offset = (long)Math.Round((runtimeNow - runtimeTime) * InputClock.Frequency);
+            return ticks >= beforeCalibration - offset && ticks <= afterCalibration - offset;
+        }
+    }
+
     static void VerifyMousePriority()
     {
         var mouse = new Mouse();
@@ -148,9 +222,38 @@ internal static partial class Program
             "Mouse contributes both mapped capabilities when no touch is active");
         Check(device.ButtonClickedCount[7] == 1 && device.SensorClickedCount[33] == 1,
             "Mouse starts with one click per mapped zone");
+        var buttonClicks = device.GetButtonClicks(7);
+        var sensorClicks = device.GetSensorClicks(33);
+        Check(buttonClicks.Count == 1 && buttonClicks[0].Ticks == 0 && sensorClicks.Count == 1 && sensorClicks[0].Ticks == 0,
+            "Polled mouse clicks do not have an event timestamp");
+        Span<long> pressTicks = stackalloc long[35];
+        Span<long> releaseTicks = stackalloc long[35];
+        device.ReadButtonEdgeTicks(pressTicks, releaseTicks);
+        Check(pressTicks[7] == 0, "A polled mouse button press has no timestamp");
+        device.ReadTouchPanelEdgeTicks(pressTicks, releaseTicks);
+        Check(pressTicks[33] == 0, "A polled mouse sensor press has no timestamp");
+
         device.OnPreUpdate();
         Check(device.ButtonClickedCount[7] == 0 && device.SensorClickedCount[33] == 0,
             "Held mouse does not repeatedly count clicks");
+
+        mouse.position.value = new Vector2(10, 0);
+        device.OnPreUpdate();
+        mouse.position.value = new Vector2(11, 0);
+        device.OnPreUpdate();
+        Check(device.IsSensorCurrentlyOn(0) && device.SensorClickedCount[0] == 0,
+            "The matching button-to-sensor transition changes state without a new pointer click");
+        device.ReadTouchPanelEdgeTicks(pressTicks, releaseTicks);
+        Check(pressTicks[0] == 0, "The matching sensor transition does not expose a synthetic sampling timestamp");
+        mouse.position.value = new Vector2(10, 0);
+        device.OnPreUpdate();
+        Check(device.IsButtonCurrentlyOn(0) && device.ButtonClickedCount[0] == 0,
+            "The matching sensor-to-button transition changes state without a new pointer click");
+        device.ReadButtonEdgeTicks(pressTicks, releaseTicks);
+        Check(pressTicks[0] == 0, "The matching button transition does not expose a synthetic sampling timestamp");
+        mouse.position.value = new Vector2(2, 0);
+        device.OnPreUpdate();
+
         Touch.activeTouches = new[] { Contact(77, 1) };
         device.OnPreUpdate();
         Check(!device.IsButtonCurrentlyOn(7) && !device.IsSensorCurrentlyOn(33) && device.ButtonClickedCount[7] == 0,

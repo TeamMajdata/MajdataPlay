@@ -15,6 +15,9 @@ namespace MajdataPlay.Settings
 
             public const bool FrameTimingDiagnostics = false;
 
+            /// <summary>Gets the default for judging a press at the time it happened instead of the frame time.</summary>
+            public const bool InputTimestampJudge = true;
+
 #if UNITY_ANDROID || UNITY_IOS
             public const int TapPoolCapacity = 48;
 

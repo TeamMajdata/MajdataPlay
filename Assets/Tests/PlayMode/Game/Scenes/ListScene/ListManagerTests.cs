@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using MajdataPlay.Collections;
 using MajdataPlay.IO;
+using MajdataPlay.Numerics;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.List;
 using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
@@ -329,6 +330,10 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         public IEnumerator HoldingStart_StartsPractice()
         {
             yield return StartScene();
+            Majdata<GameInfo>.Instance = new GameInfo(GameMode.Practice, new[] { _songs[1] }, new[] { ChartLevel.Master })
+            {
+                TimeRange = new Range<double>(11, 26),
+            };
             SetDeltaTime(0.5f);
             ExpectSceneSwitch();
 
@@ -341,7 +346,26 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
 
             Assert.That(IsExited, Is.True);
             Assert.That(Sfx("bgm_explosion.mp3").PlayOneShotCount, Is.EqualTo(1));
-            Assert.That(Majdata<GameInfo>.Instance!.Mode, Is.EqualTo(GameMode.Practice));
+            var info = Majdata<GameInfo>.Instance!;
+            Assert.That(info.Mode, Is.EqualTo(GameMode.Practice));
+            Assert.That(info.Current, Is.SameAs(_songs[0]));
+            Assert.That(info.TimeRange, Is.Null);
+        }
+
+        /// <summary>Checks that reopening the same song preserves the practice interval.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator EnterPractice_RemembersRangeForSameSong()
+        {
+            yield return StartScene();
+            var range = new Range<double>(11, 26);
+            Majdata<GameInfo>.Instance = new GameInfo(GameMode.Practice, new[] { _songs[0] }, new[] { ChartLevel.Master })
+            {
+                TimeRange = range,
+            };
+            ExpectSceneSwitch();
+            PrivateMember.Invoke(_manager, "EnterPractice");
+            Assert.That(Majdata<GameInfo>.Instance!.TimeRange, Is.EqualTo(range));
         }
 
         /// <summary>Checks that a dan collection without dan information cannot be started.</summary>

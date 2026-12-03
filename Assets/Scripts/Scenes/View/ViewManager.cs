@@ -1,4 +1,4 @@
-﻿using Cysharp.Threading.Tasks;
+using Cysharp.Threading.Tasks;
 using MajdataPlay.Extensions;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes;
@@ -62,6 +62,16 @@ namespace MajdataPlay.Scenes.View
         public Material DefaultMaterial { get; private set; }
         public Material HoldShineMaterial { get; private set; }
         public float ThisFrameSec => _thisFrameSec;
+
+        /// <summary>Views never judge player input, so no input timestamp is mapped.</summary>
+        /// <param name="inputTicks">The input timestamp.</param>
+        /// <param name="seconds">Receives zero.</param>
+        /// <returns>Always false.</returns>
+        public bool TryGetMusicTimeAt(long inputTicks, out float seconds)
+        {
+            seconds = _thisFrameSec;
+            return false;
+        }
         public float ThisFixedUpdateSec => _thisFrameSec;
         public float AudioTimeNoOffset => _audioTimeNoOffset;
         public float Offset { get; set; } = 0f;

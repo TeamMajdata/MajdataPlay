@@ -60,30 +60,20 @@ namespace MajdataPlay.IO.AndroidController
             IsCapturing = true;
         }
 
-        /// <summary>
-        /// Returns the scene name Java expects. The game's enum spells the practice scene <c>Parctice</c>; the dashboard
-        /// receives <c>Practice</c>, and every other scene keeps its enum name.
-        /// </summary>
+        /// <summary>Returns the scene name Java expects, which is the enum name of the scene.</summary>
         /// <param name="scene">The current scene.</param>
         /// <returns>The scene name for the statistics document.</returns>
         public static string SceneName(MajScenes scene)
         {
-            return scene == MajScenes.Parctice ? "Practice" : scene.ToString();
+            return scene.ToString();
         }
 
-        /// <summary>
-        /// Resolves the scene from the active Unity scene name. The practice scene asset is named <c>Practice</c> while
-        /// the enum spells it <c>Parctice</c>, so the stock exact-name lookup of the scene switcher cannot track it.
-        /// </summary>
+        /// <summary>Resolves the scene from the active Unity scene name, which matches the scene's enum name.</summary>
         /// <param name="activeSceneName">The name of the active Unity scene.</param>
         /// <param name="fallback">The scene returned when the name matches no scene.</param>
         /// <returns>The resolved scene, or <paramref name="fallback"/>.</returns>
         public static MajScenes ResolveScene(string activeSceneName, MajScenes fallback)
         {
-            if (activeSceneName == "Practice")
-            {
-                return MajScenes.Parctice;
-            }
             return Enum.TryParse<MajScenes>(activeSceneName, false, out var scene) && Enum.IsDefined(typeof(MajScenes), scene)
                 ? scene : fallback;
         }

@@ -594,6 +594,7 @@
     "MAJTEXT_LIST_EMPTY_COLLECTION": "このコレクションは空か、条件に一致する譜面がありません",
     "MAJTEXT_LIST_INPUT_HINT": "SelectP1/セカンドスクリーンをタッチで曲を検索・並べ替え、長押しするとリフレッシュ。曲のジャケットをタッチしてランダム選曲。4番キーを長押しして練習モードを開始、5番キーでログアウト。Alt+Enterでフルスクリーンモードに切り替え。Alt+F4でゲームを終了。",
     "MAJTEXT_LIST_NO_PLAY_RECORD": "プレイ記録がありません",
+    "MAJTEXT_LIST_RANK_UNAVAILABLE": "ランキングを取得できませんでした",
     "MAJTEXT_LOADING_CHART": "譜面を読み込み中…",
     "MAJTEXT_LOADING_SCORE_STORAGE": "データベースを読み取り中……",
     "MAJTEXT_LOADING_SKIN": "スキンを読み込み中……",

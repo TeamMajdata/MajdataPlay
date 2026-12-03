@@ -23,6 +23,12 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>Gets the sensor press edges copied into each snapshot.</summary>
         public bool[] SensorHadOn { get; } = new bool[35];
 
+        /// <summary>Gets the button press times copied into each snapshot.</summary>
+        public long[] ButtonPressTicks { get; } = new long[12];
+
+        /// <summary>Gets the sensor press times copied into each snapshot.</summary>
+        public long[] SensorPressTicks { get; } = new long[35];
+
         /// <summary>Gets the most recent LED colours written to the device.</summary>
         public Color[] LastColors { get; } = new Color[8];
 
@@ -59,6 +65,13 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <inheritdoc/>
+        public void ReadButtonEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks)
+        {
+            ButtonPressTicks.AsSpan().CopyTo(pressTicks);
+            releaseTicks.Clear();
+        }
+
+        /// <inheritdoc/>
         public void ReadTouchPanel(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff)
         {
             Sensors.AsSpan().CopyTo(states);
@@ -70,6 +83,13 @@ namespace MajdataPlay.Tests.Game.IO
         public bool IsSensorCurrentlyOn(int index)
         {
             return Sensors[index];
+        }
+
+        /// <inheritdoc/>
+        public void ReadTouchPanelEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks)
+        {
+            SensorPressTicks.AsSpan().CopyTo(pressTicks);
+            releaseTicks.Clear();
         }
 
         /// <inheritdoc/>

@@ -59,7 +59,9 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
 
             CaptureSingletons();
             CaptureStaticArrays();
+#if !(UNITY_ANDROID || UNITY_IOS)
             CaptureField(typeof(NoteManager), "_isUseButtonRingForTouch");
+#endif
             CaptureField(typeof(EachLineDrop), "_curvSprites");
             CaptureField(typeof(EachLineDrop), "_isCurvSpritesInited");
             CaptureField(typeof(SlideOK), "s_GlobalSortingOrder");

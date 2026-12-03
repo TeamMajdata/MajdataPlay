@@ -14,6 +14,16 @@ namespace MajdataPlay.Tests.Game.GamePlay.PlayMode.Support
         /// <summary>Gets or sets the current playback position in seconds.</summary>
         public float ThisFrameSec { get; set; }
 
+        /// <summary>This double never maps input timestamps.</summary>
+        /// <param name="inputTicks">The input timestamp.</param>
+        /// <param name="seconds">Receives the current position.</param>
+        /// <returns>Always false.</returns>
+        public bool TryGetMusicTimeAt(long inputTicks, out float seconds)
+        {
+            seconds = ThisFrameSec;
+            return false;
+        }
+
         /// <summary>Gets or sets the audio length in seconds.</summary>
         public float AudioLength { get; set; }
 

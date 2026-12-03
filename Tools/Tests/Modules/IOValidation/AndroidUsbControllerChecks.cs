@@ -72,10 +72,18 @@ internal static partial class Program
             Check(writes.Count == 1 && OniimaiFixtures.Same(writes[0], expected),
                 "Maimoller lights use the Dao encoder, sized to the descriptor's output report");
 
-            var sensorClicks = new int[AndroidControllerFrame.LogicalSensorCount];
-            sensorClicks[7] = 1;
-            controller.TouchPanel.MergeClicks(sensorClicks);
-            Check(sensorClicks[7] == 1, "Simultaneous phone and controller taps count once");
+            var sensorClicks = new List<long> { 1200 };
+            controller.TouchPanel.MergeClicks(7, sensorClicks);
+            Check(sensorClicks.Count == 1 && sensorClicks[0] == 1200, "Simultaneous phone and controller taps count once");
+            var pressTicks = new long[AndroidControllerFrame.TransportSlotCount];
+            var releaseTicks = new long[AndroidControllerFrame.TransportSlotCount];
+            pressTicks.AsSpan().Fill(1);
+            releaseTicks.AsSpan().Fill(1);
+            controller.TouchPanel.ReadTouchPanelEdgeTicks(pressTicks, releaseTicks);
+            Check(Array.TrueForAll(pressTicks, t => t == 0) && Array.TrueForAll(releaseTicks, t => t == 0),
+                "Android USB touch edges are undated, like other per-frame polled devices");
+            controller.ButtonRing.ReadButtonEdgeTicks(pressTicks, releaseTicks);
+            Check(pressTicks[0] == 0 && releaseTicks[0] == 0, "Android USB button edges are undated");
 
             GameDeviceManager.SetAndroidUsbController(null);
             GameDeviceManager.DevicesRepublished -= count;
@@ -444,6 +452,10 @@ internal static partial class Program
         }
         /// <inheritdoc/>
         public void ReadButtons(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff)
+        {
+        }
+        /// <inheritdoc/>
+        public void ReadButtonEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks)
         {
         }
         /// <inheritdoc/>

@@ -105,7 +105,7 @@ namespace MajdataPlay.Tests.Game.IO
             MajTimeline.TimeProvider = _originalTimeProvider;
         }
 
-        /// <summary>Clears every button, sensor, frame snapshot, queue, subscriber and debounce setting.</summary>
+        /// <summary>Clears every button, sensor, frame snapshot, subscriber and debounce setting.</summary>
         private static void ResetState()
         {
             InputManager.ClearAllSubscriber();
@@ -121,8 +121,8 @@ namespace MajdataPlay.Tests.Game.IO
             }
             foreach (var name in new[]
             {
-                "_btnStatusInPreviousFrame", "_btnStatusInThisFrame", "_buttonControlStates", "_btnLastTriggerTimes",
-                "_sensorStatusInPreviousFrame", "_sensorStatusInThisFrame", "_sensorControlStates", "_sensorLastTriggerTimes",
+                "_btnStatusInPreviousFrame", "_btnStatusInThisFrame", "_btnLastTriggerTimes",
+                "_sensorStatusInPreviousFrame", "_sensorStatusInThisFrame", "_sensorLastTriggerTimes",
             })
             {
                 var array = PrivateMember.GetStaticField<Array>(typeof(InputManager), name);
@@ -139,18 +139,7 @@ namespace MajdataPlay.Tests.Game.IO
                 Array.Clear(array, 0, array.Length);
             }
             PrivateMember.GetStaticField<Memory<bool>>(typeof(InputManager), "_sensorStates").Span.Clear();
-            DrainQueue("_touchPanelInputBuffer");
-            DrainQueue("_buttonRingInputBuffer");
-        }
-
-        /// <summary>Removes every pending report from an input queue.</summary>
-        /// <param name="name">The queue field name.</param>
-        private static void DrainQueue(string name)
-        {
-            var queue = PrivateMember.GetStaticField<System.Collections.Concurrent.ConcurrentQueue<InputDeviceReport>>(typeof(InputManager), name);
-            while (queue.TryDequeue(out _))
-            {
-            }
+            InputManager.ResetUIInputForSceneChange();
         }
     }
 }

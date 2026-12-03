@@ -195,58 +195,38 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn("/out/*.aab", android_job)
         self.assertIn("uses: r0adkll/upload-google-play@v1", android_job)
 
-    def test_signing_keychain_is_unique_and_cleaned_after_failures(self):
+    def test_android_fastlane_runs_with_the_shared_frozen_lockfile(self):
         workflow = (ROOT / ".github/workflows/main.yml").read_text(encoding="utf-8")
-        self.assertIn('CI_KEYCHAIN="$RUNNER_TEMP/majplay-${{ github.run_id }}-${{ github.run_attempt }}"',
-                      workflow)
-        self.assertIn("keychain: ${{ env.CI_KEYCHAIN }}", workflow)
-        cleanup = workflow.split("      - name: Remove temporary signing keychain\n", 1)[1]
-        self.assertIn("always()", cleanup.split("        run:", 1)[0])
-        self.assertIn('security delete-keychain "$CI_KEYCHAIN.keychain"', cleanup)
+        android = workflow.split("  build-android:", 1)[1].split("  build-apple:", 1)[0]
+        self.assertIn("BUNDLE_GEMFILE: ${{ github.workspace }}/projects/Android/Tools/CI/Gemfile", android)
+        self.assertIn("BUNDLE_FROZEN: 'true'", android)
+        self.assertIn("bundle exec fastlane build_foss", android)
+        self.assertIn("bundle exec fastlane build_play", android)
 
-    @unittest.skipIf(os.name == "nt", "Run Bash signing cleanup tests on the macOS runner.")
-    def test_signing_cleanup_uses_the_absolute_keychain_path(self):
+    @unittest.skipIf(os.name == "nt", "Run Bash signing tests on the macOS runner.")
+    def test_certificate_action_owns_the_run_scoped_keychain(self):
         workflow = (ROOT / ".github/workflows/main.yml").read_text(encoding="utf-8")
         preparation = workflow.split("      - name: Prepare temporary signing keychain\n", 1)[1]
         preparation = preparation.split("        run: |\n", 1)[1].split("\n\n", 1)[0]
         preparation = "\n".join(line[10:] for line in preparation.splitlines())
         preparation = preparation.replace("${{ github.run_id }}", "123")
         preparation = preparation.replace("${{ github.run_attempt }}", "2")
-        cleanup = workflow.split("      - name: Remove temporary signing keychain\n", 1)[1]
-        script = cleanup.split("        run: |\n", 1)[1].split("\n\n", 1)[0]
-        script = "\n".join(line[10:] for line in script.splitlines())
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            keychain = directory / "runner temp.with spaces/majplay-123-2"
-            keychain.parent.mkdir()
-            database = Path(str(keychain) + ".keychain-db")
-            database.write_text("test")
-            tools = directory / "bin"
-            tools.mkdir()
-            security = tools / "security"
-            security.write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$SECURITY_CALLS"\n')
-            security.chmod(0o700)
-            calls = directory / "security-calls"
-            github_environment = directory / "github-env"
-            environment = dict(os.environ, CI_KEYCHAIN=str(keychain),
-                               HOME=str(directory / "different-home"), SECURITY_CALLS=str(calls),
-                               RUNNER_TEMP=str(keychain.parent), GITHUB_ENV=str(github_environment),
-                               GITHUB_OUTPUT=str(directory / "github-output"),
-                               PATH=str(tools) + os.pathsep + os.environ["PATH"])
-            subprocess.run(["bash", "-c", preparation], env=environment,
-                           check=True, capture_output=True)
-            self.assertEqual(github_environment.read_text().splitlines(),
-                             ["CI_KEYCHAIN=" + str(keychain)])
-            subprocess.run(["bash", "-c", script], env=environment,
-                           check=True, capture_output=True)
-            self.assertTrue(calls.exists(), "Cleanup must find the keychain outside HOME.")
-            self.assertEqual(calls.read_text().splitlines(),
-                             ["delete-keychain", str(keychain) + ".keychain"])
-            database.unlink()
-            calls.unlink()
-            subprocess.run(["bash", "-c", script], env=environment,
-                           check=True, capture_output=True)
-            self.assertFalse(calls.exists(), "A failed import may not have created a keychain.")
+            runner_temp = directory / "runner temp.with spaces"
+            github_env = directory / "github-env"
+            github_output = directory / "github-output"
+            environment = dict(os.environ, RUNNER_TEMP=str(runner_temp), GITHUB_ENV=str(github_env),
+                               GITHUB_OUTPUT=str(github_output))
+            result = subprocess.run(["bash", "-c", preparation], env=environment, text=True,
+                                    check=True, capture_output=True)
+            self.assertEqual(github_env.read_text().splitlines(), [f"CI_KEYCHAIN={runner_temp}/majplay-123-2"])
+            password = github_output.read_text().strip().removeprefix("password=")
+            self.assertRegex(password, r"^[a-f0-9]{64}$")
+            self.assertEqual(result.stdout.strip(), f"::add-mask::{password}")
+        self.assertIn("keychain: ${{ env.CI_KEYCHAIN }}", workflow)
+        self.assertIn("keychain-password: ${{ steps.signing-keychain.outputs.password }}", workflow)
+        self.assertNotIn("security delete-keychain", workflow)
 
     @unittest.skipIf(os.name == "nt", "Run Bash/Perl Android path tests on the macOS runner.")
     def test_android_sdk_paths_are_literal_gradle_strings(self):

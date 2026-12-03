@@ -24,6 +24,8 @@ namespace MajdataPlay.IO
         public override void OnPreUpdate() => _states.OnPreUpdate();
         public void ReadTouchPanel(Span<bool> states, Span<bool> hadOn, Span<bool> hadOff) =>
             _states.CopyTo(states, hadOn, hadOff);
+        public void ReadTouchPanelEdgeTicks(Span<long> pressTicks, Span<long> releaseTicks) =>
+            _states.CopyToEdgeTicks(pressTicks, releaseTicks);
         public bool IsSensorCurrentlyOn(int index) => _states.IsCurrentlyOn(index);
 
         protected override void OnConnected(CancellationToken token)

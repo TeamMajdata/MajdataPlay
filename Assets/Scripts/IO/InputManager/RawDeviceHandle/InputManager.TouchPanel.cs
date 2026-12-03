@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using MajdataPlay.Numerics;
 
@@ -16,6 +17,8 @@ namespace MajdataPlay.IO
             readonly static bool[] _sensorStates = new bool[35];
             readonly static bool[] _isSensorHadOn = new bool[35];
             readonly static bool[] _isSensorHadOff = new bool[35];
+            readonly static long[] _firstOnTicks = new long[35];
+            readonly static long[] _firstOffTicks = new long[35];
 
             public static bool IsConnected => _device?.IsConnected ?? false;
             /// <summary>Gets whether a touch panel device is bound; the Android player only has one during a controller session.</summary>
@@ -35,6 +38,7 @@ namespace MajdataPlay.IO
             public static void OnPreUpdate()
             {
                 _device?.ReadTouchPanel(_sensorStates, _isSensorHadOn, _isSensorHadOff);
+                _device?.ReadTouchPanelEdgeTicks(_firstOnTicks, _firstOffTicks);
             }
 
             /// <summary>
@@ -52,19 +56,51 @@ namespace MajdataPlay.IO
                 Array.Clear(_sensorStates, 0, _sensorStates.Length);
                 Array.Clear(_isSensorHadOn, 0, _isSensorHadOn.Length);
                 Array.Clear(_isSensorHadOff, 0, _isSensorHadOff.Length);
+                Array.Clear(_firstOnTicks, 0, _firstOnTicks.Length);
+                Array.Clear(_firstOffTicks, 0, _firstOffTicks.Length);
             }
 
             /// <summary>
-            /// Merges the Android USB controller's clicks of this frame into the logical sensor click counts, which hold
-            /// the pointer clicks, by maximum. Does nothing for other panels.
+            /// Merges the Android USB controller's clicks of one logical sensor in this frame into the sensor's gameplay
+            /// clicks, which hold the pointer clicks, by count: the larger count wins and the controller's clicks are
+            /// undated. Does nothing for other panels.
             /// </summary>
-            /// <param name="sensorClicks">The 33 logical sensor click counts of the frame.</param>
-            public static void MergeControllerClicks(Span<int> sensorClicks)
+            /// <param name="index">The logical sensor index, 0 to 32, with C1 and C2 folded into C.</param>
+            /// <param name="clicks">The sensor's gameplay clicks of the frame.</param>
+            public static void MergeControllerClicks(int index, List<long> clicks)
             {
                 if (_device is AndroidUsbTouchPanelDevice controller)
                 {
-                    controller.MergeClicks(sensorClicks);
+                    controller.MergeClicks(index, clicks);
                 }
+            }
+
+            /// <summary>
+            /// Gets the <see cref="InputClock"/> timestamp of the first press of a sensor slot since the last frame snapshot.
+            /// </summary>
+            /// <param name="index">Zero-based sensor slot index (valid range 0-34).</param>
+            /// <returns>The timestamp, or zero when the sensor did not turn on or the device cannot date it.</returns>
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static long GetPressTicks(int index)
+            {
+                if (_device is null || !index.InRange(0, 34))
+                    return 0;
+
+                return _firstOnTicks[index];
+            }
+
+            /// <summary>
+            /// Gets the <see cref="InputClock"/> timestamp of the first release of a sensor slot since the last frame snapshot.
+            /// </summary>
+            /// <param name="index">Zero-based sensor slot index (valid range 0-34).</param>
+            /// <returns>The timestamp, or zero when the sensor did not turn off or the device cannot date it.</returns>
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static long GetReleaseTicks(int index)
+            {
+                if (_device is null || !index.InRange(0, 34))
+                    return 0;
+
+                return _firstOffTicks[index];
             }
 
             /// <summary>
