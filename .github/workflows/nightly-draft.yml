@@ -1,0 +1,136 @@
+name: Nightly draft release
+run-name: Copy nightly assets into a draft release
+
+# Copies every asset currently attached to the Nightly release (tag `nightly`) into a new
+# draft release, so the already published nightly binaries can be turned into a regular
+# release without rebuilding anything. The Nightly release and its `nightly` tag are never
+# modified: the copy gets its own `nightly-draft-<timestamp>` tag pointing at the same
+# commit, and its notes stay empty for the maintainer to fill in before publishing.
+#
+# Trigger it manually from Actions -> "Nightly draft release" -> "Run workflow".
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-draft
+  # A cancelled copy would leave a half-filled draft behind, so queue runs instead of
+  # cancelling the one in flight.
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  # gh resolves every release command from GH_REPO, so the job needs no checkout.
+  GH_REPO: ${{ github.repository }}
+  SOURCE_TAG: nightly
+
+jobs:
+  copy-nightly:
+    name: Copy nightly assets into a draft release
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    env:
+      ASSETS_DIR: ${{ runner.temp }}/nightly-assets
+
+    steps:
+      - name: Resolve the nightly release and its commit
+        id: source
+        run: |
+          set -euo pipefail
+          if ! gh release view "$SOURCE_TAG" >/dev/null 2>&1; then
+            echo "::error::Release '$SOURCE_TAG' does not exist; wait for the next nightly build or point SOURCE_TAG at another release."
+            exit 1
+          fi
+
+          object_type="$(gh api "repos/$GH_REPO/git/ref/tags/$SOURCE_TAG" --jq '.object.type')"
+          commit_sha="$(gh api "repos/$GH_REPO/git/ref/tags/$SOURCE_TAG" --jq '.object.sha')"
+          # `nightly` is force-pushed as a lightweight tag; dereference annotated tags too.
+          if [[ "$object_type" == "tag" ]]; then
+            commit_sha="$(gh api "repos/$GH_REPO/git/tags/$commit_sha" --jq '.object.sha')"
+          fi
+
+          asset_count="$(gh release view "$SOURCE_TAG" --json assets --jq '.assets | length')"
+          {
+            echo "commit_sha=$commit_sha"
+            echo "asset_count=$asset_count"
+          } >> "$GITHUB_OUTPUT"
+          echo "Nightly points at $commit_sha with $asset_count asset(s)."
+
+      - name: Download nightly assets
+        if: ${{ steps.source.outputs.asset_count != '0' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$ASSETS_DIR"
+          gh release download "$SOURCE_TAG" --dir "$ASSETS_DIR"
+          ls -la "$ASSETS_DIR"
+
+      - name: Create the draft release
+        id: draft
+        run: |
+          set -euo pipefail
+          stamp="$(TZ=Asia/Shanghai date '+%Y%m%d-%H%M%S')"  # e.g. 20261208-001530
+          tag="nightly-draft-$stamp"
+          # Built from the same stamp so the tag and the title can never disagree.
+          title="Nightly draft ${stamp:0:4}-${stamp:4:2}-${stamp:6:2} ${stamp:9:2}:${stamp:11:2} (UTC+8)"
+          # An empty body file keeps the notes blank instead of letting gh open an editor.
+          notes_file="$RUNNER_TEMP/notes.md"
+          : > "$notes_file"
+          # The draft is not marked pre-release so it can be published as a regular release;
+          # tick "pre-release" in the UI when publishing it as a nightly.
+          gh release create "$tag" \
+            --draft \
+            --target "${{ steps.source.outputs.commit_sha }}" \
+            --title "$title" \
+            --notes-file "$notes_file"
+          # Record the tag first so the cleanup step can still find the draft if the next call fails.
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          url="$(gh release view "$tag" --json url --jq '.url')"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Upload nightly assets to the draft release
+        if: ${{ steps.source.outputs.asset_count != '0' }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=("$ASSETS_DIR"/*)
+          if [[ ${#assets[@]} -eq 0 ]]; then
+            echo "::error::No assets were downloaded from '$SOURCE_TAG'."
+            exit 1
+          fi
+          gh release upload "${{ steps.draft.outputs.tag }}" "${assets[@]}" --clobber
+
+      - name: Verify the draft matches the nightly release
+        run: |
+          set -euo pipefail
+          tag="${{ steps.draft.outputs.tag }}"
+          gh release view "$SOURCE_TAG" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/source-assets.txt"
+          gh release view "$tag" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/draft-assets.txt"
+          # Fails the run when an asset is missing from the copy or was renamed on the way.
+          diff -u "$RUNNER_TEMP/source-assets.txt" "$RUNNER_TEMP/draft-assets.txt"
+          [[ "$(gh release view "$tag" --json isDraft --jq '.isDraft')" == "true" ]]
+          echo "Copied $(wc -l < "$RUNNER_TEMP/draft-assets.txt" | tr -d ' ') asset(s) to $tag."
+
+      - name: Write job summary
+        run: |
+          set -euo pipefail
+          {
+            echo "### Nightly draft release"
+            echo
+            echo "- Source: \`$SOURCE_TAG\` at \`${{ steps.source.outputs.commit_sha }}\`"
+            echo "- Draft: [${{ steps.draft.outputs.tag }}](${{ steps.draft.outputs.url }})"
+            echo "- Assets copied: ${{ steps.source.outputs.asset_count }}"
+            echo
+            echo "The draft is only visible to maintainers. Fill in the notes and publish it from the Releases page."
+            echo "Every run creates a new \`nightly-draft-*\` tag, so delete the drafts and tags you no longer need."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Delete the incomplete draft
+        # A half-copied draft must not stay around for someone to publish by mistake. This only
+        # ever targets the tag created by this run; the nightly release is left untouched.
+        if: ${{ failure() && steps.draft.outputs.tag != '' }}
+        run: |
+          set -euo pipefail
+          gh release delete "${{ steps.draft.outputs.tag }}" --cleanup-tag --yes
