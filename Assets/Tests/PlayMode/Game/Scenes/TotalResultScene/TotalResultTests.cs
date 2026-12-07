@@ -1,4 +1,7 @@
+using System;
 using System.Collections;
+using MajdataPlay.Drawing;
+using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.TotalResult;
 using MajdataPlay.Settings;
@@ -124,8 +127,12 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.TotalResultScene
         /// <param name="startHp">The course start HP; negative disables life.</param>
         /// <param name="currentHp">The remaining HP.</param>
         /// <param name="displayers">The number of song displayers.</param>
+        /// <param name="results">
+        /// Builds one result per played round from the course songs; null records a first round at 99.5% DX accuracy and
+        /// leaves the other rounds unplayed.
+        /// </param>
         /// <returns>The inactive manager.</returns>
-        private TotalResultManager CreateManager(int startHp, int currentHp, int displayers = 3)
+        private TotalResultManager CreateManager(int startHp, int currentHp, int displayers = 3, Func<ISongDetail[], GameResult[]>? results = null)
         {
             var songs = new ISongDetail[]
             {
@@ -138,7 +145,15 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.TotalResultScene
                 MaxHP = 100,
                 CurrentHP = currentHp,
             };
-            info.Results[0] = new GameResult { SongDetail = songs[0], Acc = new Accurate { DX = 99.5 } };
+            if (results is null)
+            {
+                info.Results[0] = new GameResult { SongDetail = songs[0], Acc = new Accurate { DX = 99.5 } };
+            }
+            else
+            {
+                var played = results(songs);
+                Array.Copy(played, info.Results, Math.Min(played.Length, info.Results.Length));
+            }
             Majdata<GameInfo>.Free();
             Majdata<GameInfo>.Instance = info;
 
@@ -181,6 +196,127 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.TotalResultScene
             Assert.That(MajdataPlay.IO.InputManager.TouchButtonRingEdge, Is.EqualTo(4.8f).Within(1e-4f));
         }
 
+        /// <summary>
+        /// Checks that the total achievement adds the accuracy of every played round, in the DX format while the judge mode
+        /// is DX and in the classic format once the course is judged classically.
+        /// </summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Manager_SumsAchievementOfEveryRound()
+        {
+            GameResult[] PlayedRounds(ISongDetail[] songs)
+            {
+                return new[]
+                {
+                    new GameResult { SongDetail = songs[0], Acc = new Accurate { DX = 99.5, Classic = 99.5 } },
+                    new GameResult { SongDetail = songs[1], Acc = new Accurate { DX = 100.25, Classic = 98.75 } },
+                };
+            }
+
+            var manager = CreateManager(startHp: 100, currentHp: 50, results: PlayedRounds);
+            Activate(manager);
+            yield return null;
+
+            Assert.That(TextOf(manager, "_totalAchievementDisplayer"), Is.EqualTo($"{199.75:F4}%"));
+            var root = PrivateMember.GetField<GameObject>(manager, "_songCoverDisplayerListRoot").transform;
+            Assert.That(TextOf(root.GetChild(0).GetComponent<DanSongCoverDisplayer>(), "_achievementDisplayer"), Is.EqualTo($"{99.5:F4}%"));
+            Assert.That(TextOf(root.GetChild(1).GetComponent<DanSongCoverDisplayer>(), "_achievementDisplayer"), Is.EqualTo($"{100.25:F4}%"));
+            UnityEngine.Object.DestroyImmediate(manager.gameObject);
+
+            MajEnv.UserSettings.Judge.Mode = JudgeModeOption.Classic;
+            var classic = CreateManager(startHp: 100, currentHp: 50, results: PlayedRounds);
+            Activate(classic);
+            yield return null;
+
+            Assert.That(TextOf(classic, "_totalAchievementDisplayer"), Is.EqualTo($"{198.25:F2}%"));
+            var classicRoot = PrivateMember.GetField<GameObject>(classic, "_songCoverDisplayerListRoot").transform;
+            Assert.That(TextOf(classicRoot.GetChild(0).GetComponent<DanSongCoverDisplayer>(), "_achievementDisplayer"), Is.EqualTo($"{99.5:F2}%"));
+            Assert.That(TextOf(classicRoot.GetChild(1).GetComponent<DanSongCoverDisplayer>(), "_achievementDisplayer"), Is.EqualTo($"{98.75:F2}%"));
+        }
+
+        /// <summary>
+        /// Checks that a course with more played rounds than song rows shows only the rounds that have a row, while the
+        /// total achievement still covers every round.
+        /// </summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Manager_StopsAtTheDisplayerCount()
+        {
+            var manager = CreateManager(startHp: 100, currentHp: 50, displayers: 1, results: songs => new[]
+            {
+                new GameResult { SongDetail = songs[0], Acc = new Accurate { DX = 99.5 } },
+                new GameResult { SongDetail = songs[1], Acc = new Accurate { DX = 0.25 } },
+            });
+            Activate(manager);
+            yield return null;
+
+            Assert.That(TextOf(manager, "_totalAchievementDisplayer"), Is.EqualTo($"{99.75:F4}%"));
+            var root = PrivateMember.GetField<GameObject>(manager, "_songCoverDisplayerListRoot").transform;
+            Assert.That(root.childCount, Is.EqualTo(1));
+            Assert.That(root.GetChild(0).gameObject.activeSelf, Is.True);
+            Assert.That(TextOf(root.GetChild(0).GetComponent<DanSongCoverDisplayer>(), "_achievementDisplayer"), Is.EqualTo($"{99.5:F4}%"));
+        }
+
+        /// <summary>Checks that every song row shows the chart level the dan course assigns to that song.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Manager_ShowsTheDanChartLevelOfEverySong()
+        {
+            var manager = CreateManager(startHp: 100, currentHp: 50);
+            Activate(manager);
+            yield return null;
+
+            var root = PrivateMember.GetField<GameObject>(manager, "_songCoverDisplayerListRoot").transform;
+            var first = root.GetChild(0).GetComponent<DanSongCoverDisplayer>();
+            var second = root.GetChild(1).GetComponent<DanSongCoverDisplayer>();
+            Assert.That(TextOf(first, "_levelDisplayer"), Is.EqualTo("4"));
+            Assert.That(PrivateMember.GetField<Image>(first, "_levelColorDisplayer").color, Is.EqualTo(DifficultyColors()[3]));
+            Assert.That(TextOf(second, "_levelDisplayer"), Is.EqualTo("5"));
+            Assert.That(PrivateMember.GetField<Image>(second, "_levelColorDisplayer").color, Is.EqualTo(DifficultyColors()[4]));
+        }
+
+        /// <summary>Checks that a refused cover request hides the indicator and leaves the transparent placeholder visible.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator DanSong_FailedCoverKeepsPlaceholder()
+        {
+            var displayer = CreateDanSong(_canvas);
+            Activate(displayer);
+            var song = new FakeSongDetail("majtest-dan-cover-failure", "Failure")
+            {
+                CoverException = new InvalidOperationException("no cover"),
+            };
+
+            displayer.SetSongDetail(song, ChartLevel.Master, new GameResult { Acc = new Accurate { DX = 99 } });
+            yield return WaitUntil(() => !PrivateMember.GetField<GameObject>(displayer, "_loadingIndicator").activeSelf);
+
+            Assert.That(PrivateMember.GetField<Image>(displayer, "_coverDisplayer").sprite, Is.SameAs(SpriteLoader.EmptySprite));
+            Assert.That(PrivateMember.GetField<GameObject>(displayer, "_loadingIndicator").activeSelf, Is.False);
+        }
+
+        /// <summary>Checks that rebinding a displayer drops the replaced request instead of publishing its cover later.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator DanSong_RebindingKeepsTheNewestCover()
+        {
+            var displayer = CreateDanSong(_canvas);
+            Activate(displayer);
+            var replaced = new FakeSongDetail("majtest-dan-replaced-cover", "Replaced")
+            {
+                Cover = CreateSprite("ReplacedCover"),
+                CoverLoadDelayMilliseconds = 300,
+            };
+            var newest = new FakeSongDetail("majtest-dan-newest-cover", "Newest") { Cover = CreateSprite("NewestCover") };
+
+            displayer.SetSongDetail(replaced, ChartLevel.Master, null);
+            displayer.SetSongDetail(newest, ChartLevel.Master, null);
+            yield return WaitUntil(() => PrivateMember.GetField<Image>(displayer, "_coverDisplayer").sprite == newest.Cover);
+            yield return new WaitForSecondsRealtime(0.4f);
+
+            Assert.That(PrivateMember.GetField<Image>(displayer, "_coverDisplayer").sprite, Is.SameAs(newest.Cover));
+            Assert.That(PrivateMember.GetField<GameObject>(displayer, "_loadingIndicator").activeSelf, Is.False);
+        }
+
         /// <summary>Checks that a failed course without life plays the failure voice and hides life.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -190,7 +326,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.TotalResultScene
             Activate(failed);
             yield return null;
             Assert.That(Sfx("challenge_fail.wav").PlayOneShotCount, Is.EqualTo(1));
-            Object.DestroyImmediate(failed.gameObject);
+            UnityEngine.Object.DestroyImmediate(failed.gameObject);
 
             MajEnv.UserSettings.Judge.Mode = JudgeModeOption.Classic;
             var lifeless = CreateManager(startHp: -1, currentHp: 0, displayers: 1);
@@ -220,7 +356,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.TotalResultScene
             Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.True);
             Assert.That(Sfx("bgm_dan.mp3").StopCount, Is.EqualTo(1));
 
-            Object.DestroyImmediate(manager.gameObject);
+            UnityEngine.Object.DestroyImmediate(manager.gameObject);
             Assert.That(MajdataPlay.IO.InputManager.TouchButtonRingEdge, Is.EqualTo(5.4f).Within(1e-4f));
         }
     }
