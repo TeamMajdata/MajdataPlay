@@ -85,12 +85,14 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         {
             var rendering = MajEnv.SystemSettings.Rendering;
             var isMobilePlayAreaOptimized = false;
+            var mobilePlayAreaScalePercent = 90;
 #if UNITY_ANDROID || UNITY_IOS
             isMobilePlayAreaOptimized = rendering.MobilePlayAreaOptimization;
+            mobilePlayAreaScalePercent = rendering.MobilePlayAreaScalePercent;
 #endif
             return ScreenPosCanvasLayout.Calculate(new ScreenPosCanvasLayoutInput(Screen.width, Screen.height, new Vector2(1080f, 1920f),
                 rendering.MainScreenTransform, rendering.MainScreenOffset, rendering.MainScreenScale, rendering.SubDisplayOffset, rendering.SubDisplayScale,
-                isMobilePlayAreaOptimized));
+                isMobilePlayAreaOptimized, mobilePlayAreaScalePercent));
         }
 
         /// <summary>Creates a named rectangle under a parent.</summary>

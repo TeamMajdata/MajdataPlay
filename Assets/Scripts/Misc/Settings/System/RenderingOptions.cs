@@ -306,6 +306,12 @@ namespace MajdataPlay.Settings
 #if UNITY_ANDROID || UNITY_IOS
         /// <summary>Gets or sets whether mobile gameplay uses the centered, reduced-size play area.</summary>
         public bool MobilePlayAreaOptimization { get; set; } = SettingDefaults.Rendering.MobilePlayAreaOptimization;
+
+        /// <summary>Gets or sets the mobile play area size as a percentage of its standard size.</summary>
+        [Step("5")]
+        [Range("90", "100")]
+        [ShowInSettingUIWhen(nameof(MobilePlayAreaOptimization), true)]
+        public int MobilePlayAreaScalePercent { get; set; } = SettingDefaults.Rendering.MobilePlayAreaScalePercent;
 #endif
 
         [Step("0.01")]

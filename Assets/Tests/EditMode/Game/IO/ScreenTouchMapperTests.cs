@@ -225,6 +225,14 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(PrivateMember.GetStaticField<ushort>(typeof(ScreenTouchMapper), "_version"), Is.EqualTo((ushort)(beforeOptimizationToggle + 1)));
             rendering.MobilePlayAreaOptimization = optimization;
             ScreenTouchMapper.OnPreUpdate();
+
+            var scalePercent = rendering.MobilePlayAreaScalePercent;
+            rendering.MobilePlayAreaScalePercent = scalePercent == 90 ? 95 : 90;
+            var beforeScaleChange = PrivateMember.GetStaticField<ushort>(typeof(ScreenTouchMapper), "_version");
+            ScreenTouchMapper.OnPreUpdate();
+            Assert.That(PrivateMember.GetStaticField<ushort>(typeof(ScreenTouchMapper), "_version"), Is.EqualTo((ushort)(beforeScaleChange + 1)));
+            rendering.MobilePlayAreaScalePercent = scalePercent;
+            ScreenTouchMapper.OnPreUpdate();
 #endif
             Assert.That(ScreenTouchMapper.FingerRadius, Is.EqualTo(_settings.UserSettings.Touch.TouchSimulationRadius));
         }

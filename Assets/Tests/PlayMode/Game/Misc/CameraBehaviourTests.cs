@@ -218,7 +218,8 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
                 rendering.MainScreenScale,
                 rendering.SubDisplayOffset,
                 rendering.SubDisplayScale,
-                true));
+                true,
+                rendering.MobilePlayAreaScalePercent));
             var canvasScale = Mathf.Min(
                 Screen.width / layout.ReferenceResolution.x,
                 Screen.height / layout.ReferenceResolution.y);
@@ -226,9 +227,31 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             var worldCenter = camera.WorldToScreenPoint(new Vector3(0f, 0f, -10f));
             var worldTop = camera.WorldToScreenPoint(new Vector3(0f, 5.4f, -10f));
 
-            Assert.That(camera.orthographicSize, Is.EqualTo(ExpectedScreenLayout(9.6f).Size / 0.8f).Within(1e-3f));
+            Assert.That(camera.orthographicSize, Is.EqualTo(ExpectedScreenLayout(9.6f).Size * 100f / rendering.MobilePlayAreaScalePercent).Within(1e-3f));
             Assert.That(worldCenter.y, Is.EqualTo(displayCenterY).Within(1e-2f));
             Assert.That(worldTop.y, Is.EqualTo(displayCenterY + (540f * canvasScale)).Within(1e-2f));
+
+            rendering.MobilePlayAreaScalePercent = 100;
+            yield return null;
+            var fullSizeLayout = ScreenPosCanvasLayout.Calculate(new ScreenPosCanvasLayoutInput(
+                Screen.width,
+                Screen.height,
+                new Vector2(1080f, 1920f),
+                false,
+                rendering.MainScreenOffset,
+                rendering.MainScreenScale,
+                rendering.SubDisplayOffset,
+                rendering.SubDisplayScale,
+                true,
+                rendering.MobilePlayAreaScalePercent));
+            var fullSizeCanvasScale = Mathf.Min(
+                Screen.width / fullSizeLayout.ReferenceResolution.x,
+                Screen.height / fullSizeLayout.ReferenceResolution.y);
+            var fullSizeDisplayCenter = fullSizeLayout.MainDisplayPosition.y * fullSizeCanvasScale;
+            var fullSizeWorldCenter = camera.WorldToScreenPoint(new Vector3(0f, 0f, -10f));
+
+            Assert.That(camera.orthographicSize, Is.EqualTo(ExpectedScreenLayout(9.6f).Size).Within(1e-3f));
+            Assert.That(fullSizeWorldCenter.y, Is.EqualTo(fullSizeDisplayCenter).Within(1e-2f));
 
             rendering.MobilePlayAreaOptimization = false;
             yield return null;

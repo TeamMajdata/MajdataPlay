@@ -52,6 +52,7 @@ namespace MajdataPlay.IO
         static float _lastMainScreenOffset = 1f;
         static bool _lastMainScreenTransform = false;
         static bool _lastMobilePlayAreaOptimization = false;
+        static int _lastMobilePlayAreaScalePercent = 90;
         static float _lastTouchButtonRingEdge = 5.4f;
         public static bool UseOuterTouchAsSensor { get; set; }
         public static bool UseGameplayTouchEnhancementFeatures { get; set; } = false;
@@ -138,8 +139,10 @@ namespace MajdataPlay.IO
             var mainScreenTransform = renderingOptions.MainScreenTransform;
             var mainScreenOffset = renderingOptions.MainScreenOffset;
             var mobilePlayAreaOptimization = false;
+            var mobilePlayAreaScalePercent = 90;
 #if UNITY_ANDROID || UNITY_IOS
             mobilePlayAreaOptimization = renderingOptions.MobilePlayAreaOptimization;
+            mobilePlayAreaScalePercent = renderingOptions.MobilePlayAreaScalePercent;
 #endif
 
             var isModified = height != _lastScreenHeight ||
@@ -152,7 +155,8 @@ namespace MajdataPlay.IO
                              eExtraRad != _lastEAreaExtraRadius ||
                              touchRadiusAdjust != _lastTouchRadiusAdjust ||
                              mainScreenOffset != _lastMainScreenOffset ||
-                             mobilePlayAreaOptimization != _lastMobilePlayAreaOptimization;
+                             mobilePlayAreaOptimization != _lastMobilePlayAreaOptimization ||
+                             mobilePlayAreaScalePercent != _lastMobilePlayAreaScalePercent;
             if (isModified)
             {
                 _lastScreenWidth = width;
@@ -166,6 +170,7 @@ namespace MajdataPlay.IO
                 _lastTouchRadiusAdjust = touchRadiusAdjust;
                 _lastMainScreenTransform = mainScreenTransform;
                 _lastMobilePlayAreaOptimization = mobilePlayAreaOptimization;
+                _lastMobilePlayAreaScalePercent = mobilePlayAreaScalePercent;
                 if(_lastMainScreenTransform)
                 {
                     _lastMainScreenOffset = mainScreenOffset;

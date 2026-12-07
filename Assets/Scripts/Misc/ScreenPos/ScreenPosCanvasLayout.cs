@@ -23,11 +23,6 @@ namespace MajdataPlay
         const float MainDisplayHeight = 1080f;
 
         /// <summary>
-        /// The mobile play area scale relative to its standard size.
-        /// </summary>
-        const float MobileMainDisplayScale = 0.8f;
-
-        /// <summary>
         /// The <c>anchoredPosition.y</c> of <c>Main_Display</c> in <c>CanvasTemplate</c>, used while the display transform is disabled.
         /// </summary>
         const float MainDisplayOriginalPosY = 540f;
@@ -142,8 +137,8 @@ namespace MajdataPlay
         /// <returns>The calculated layout.</returns>
         /// <remarks>
         /// The main display is scaled by shrinking the reference resolution and moved so that the scale is anchored at the screen center.
-        /// When mobile play area optimization is enabled, the main display uses an 80 percent scale and is positioned against
-        /// the bottom of the sub display. A non-positive configured main display scale is treated as no scale.
+        /// When mobile play area optimization is enabled, the main display uses the configured percentage scale and is
+        /// positioned against the bottom of the sub display. A non-positive configured main display scale is treated as no scale.
         /// </remarks>
         public static ScreenPosCanvasLayout Calculate(in ScreenPosCanvasLayoutInput input)
         {
@@ -166,7 +161,16 @@ namespace MajdataPlay
                 var mainOffset = input.MainScreenOffset;
                 if (input.IsMobilePlayAreaOptimized)
                 {
-                    mainScale = MobileMainDisplayScale;
+                    var mobileScalePercent = input.MobilePlayAreaScalePercent;
+                    if (mobileScalePercent < 90)
+                    {
+                        mobileScalePercent = 90;
+                    }
+                    else if (mobileScalePercent > 100)
+                    {
+                        mobileScalePercent = 100;
+                    }
+                    mainScale = mobileScalePercent / 100f;
                     var alignedSubBottom = (baseCanvasSize.y / (2f * mainScale)) +
                                            SubDisplayOriginalPosY +
                                            (input.SubDisplayOffset * SubDisplayOffsetStep) -

@@ -51,6 +51,9 @@ namespace MajdataPlay.Settings
 
             /// <summary>Enables the centered, reduced-size play area on mobile by default.</summary>
             public const bool MobilePlayAreaOptimization = true;
+
+            /// <summary>Uses the smallest mobile play area size by default.</summary>
+            public const int MobilePlayAreaScalePercent = 90;
 #else
             public const bool MainScreenTransform = false;
 #endif

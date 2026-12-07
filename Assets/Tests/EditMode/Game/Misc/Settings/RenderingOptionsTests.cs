@@ -55,6 +55,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             nameof(RenderingOptions.MainScreenTransform),
 #if UNITY_ANDROID || UNITY_IOS
             nameof(RenderingOptions.MobilePlayAreaOptimization),
+            nameof(RenderingOptions.MobilePlayAreaScalePercent),
 #endif
             nameof(RenderingOptions.MainScreenScale),
             nameof(RenderingOptions.MainScreenOffset),
@@ -85,8 +86,10 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
 #endif
 #if UNITY_ANDROID || UNITY_IOS
             Assert.That(names, Has.Member(nameof(RenderingOptions.MobilePlayAreaOptimization)));
+            Assert.That(names, Has.Member(nameof(RenderingOptions.MobilePlayAreaScalePercent)));
 #else
             Assert.That(names, Has.No.Member("MobilePlayAreaOptimization"));
+            Assert.That(names, Has.No.Member("MobilePlayAreaScalePercent"));
 #endif
         }
 
@@ -101,6 +104,15 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             options.MobilePlayAreaOptimization = false;
             Assert.That(options.MobilePlayAreaOptimization, Is.False);
             Assert.That(Read("{}").MobilePlayAreaOptimization, Is.True);
+            Assert.That(options.MobilePlayAreaScalePercent, Is.EqualTo(90));
+            options.MobilePlayAreaScalePercent = 100;
+            Assert.That(Read("{\"MobilePlayAreaScalePercent\":100}").MobilePlayAreaScalePercent, Is.EqualTo(100));
+
+            var scaleVisibility = SettingReflectionCache.GetVisibility(
+                typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.MobilePlayAreaScalePercent))!);
+            Assert.That(scaleVisibility.IsVisible(options), Is.False);
+            options.MobilePlayAreaOptimization = true;
+            Assert.That(scaleVisibility.IsVisible(options), Is.True);
         }
 #endif
 
