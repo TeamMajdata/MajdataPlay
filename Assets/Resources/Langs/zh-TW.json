@@ -228,7 +228,7 @@
     "MAJSETTING_PROPERTY_MobilePlayAreaOptimization": "行動裝置遊玩區域最佳化",
     "MAJSETTING_PROPERTY_MobilePlayAreaOptimization_DESC": "將遊玩區域置中並調整大小，讓行動裝置遊玩更方便。可透過下方選項調整大小。",
     "MAJSETTING_PROPERTY_MobilePlayAreaScalePercent": "行動裝置遊玩區域大小（%）",
-    "MAJSETTING_PROPERTY_MobilePlayAreaScalePercent_DESC": "可按5%步進將遊玩區域大小設為90%至100%。數值越小，遊玩區域周圍留白越多。",
+    "MAJSETTING_PROPERTY_MobilePlayAreaScalePercent_DESC": "可按5%步進將遊玩區域大小設為75%至100%。數值越小，遊玩區域周圍留白越多。",
     "MAJSETTING_PROPERTY_Mode": "判定模式",
     "MAJSETTING_PROPERTY_Mode_DESC": "此項會影響Hold、Slide的判定行為（舊框/新框判定）。",
     "MAJSETTING_PROPERTY_Mode_OPTION_Classic": "Classic",

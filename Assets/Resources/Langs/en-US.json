@@ -259,7 +259,7 @@
     "MAJSETTING_PROPERTY_MobilePlayAreaOptimization": "Mobile Play Area Optimization",
     "MAJSETTING_PROPERTY_MobilePlayAreaOptimization_DESC": "Centers and resizes the gameplay area for easier mobile play. Adjust its size with the option below.",
     "MAJSETTING_PROPERTY_MobilePlayAreaScalePercent": "Mobile Play Area Size (%)",
-    "MAJSETTING_PROPERTY_MobilePlayAreaScalePercent_DESC": "Choose the mobile play area size from 90% to 100% in 5% steps. Smaller sizes leave more room around the play area.",
+    "MAJSETTING_PROPERTY_MobilePlayAreaScalePercent_DESC": "Choose the mobile play area size from 75% to 100% in 5% steps. Smaller sizes leave more room around the play area.",
     "MAJSETTING_PROPERTY_Mode": "Judgment Mode",
     "MAJSETTING_PROPERTY_Mode_DESC": "Change how Hold and Slide judgments behave (Classic / DX judgment).",
     "MAJSETTING_PROPERTY_Mode_OPTION_Classic": "Classic",

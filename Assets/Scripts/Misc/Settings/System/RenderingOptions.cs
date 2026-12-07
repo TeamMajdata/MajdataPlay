@@ -309,7 +309,7 @@ namespace MajdataPlay.Settings
 
         /// <summary>Gets or sets the mobile play area size as a percentage of its standard size.</summary>
         [Step("5")]
-        [Range("90", "100")]
+        [Range("75", "100")]
         [ShowInSettingUIWhen(nameof(MobilePlayAreaOptimization), true)]
         public int MobilePlayAreaScalePercent { get; set; } = SettingDefaults.Rendering.MobilePlayAreaScalePercent;
 #endif

@@ -78,22 +78,21 @@ internal static class Program
     }
 
     /// <summary>
-    /// Mobile optimization applies the configured size and positions the main display against the sub display.
+    /// Mobile optimization applies the configured size and leaves a 45-pixel gap below the sub display.
     /// </summary>
     static void VerifyMobilePlayAreaOptimization()
     {
-        foreach (var scalePercent in new[] { 90, 95, 100 })
+        foreach (var scalePercent in new[] { 75, 80, 85, 90, 95, 100 })
         {
             var layout = Calculate(1080, 1920, false, 1f, 1f, 0f, 1f, mobilePlayAreaOptimized: true, mobilePlayAreaScalePercent: scalePercent);
             CheckFloat(layout.ReferenceResolution.x, 1080f * 100f / scalePercent, $"mobile {scalePercent}%: reference width");
             CheckFloat(layout.ReferenceResolution.y, 1920f * 100f / scalePercent, $"mobile {scalePercent}%: reference height");
-            CheckFloat(layout.MainDisplayPosition.y + 540f, layout.SubDisplayPosition.y - 225f,
-                $"mobile {scalePercent}%: play area meets the sub display");
-            CheckFloat(layout.SubCover.height, 0f, $"mobile {scalePercent}%: gap cover collapses");
+            CheckFloat(layout.SubCover.height * scalePercent / 100f, 45f,
+                $"mobile {scalePercent}%: gap is 45 screen pixels");
 
             var tallLayout = Calculate(768, 1706, false, 1f, 1f, 0f, 1f, mobilePlayAreaOptimized: true, mobilePlayAreaScalePercent: scalePercent);
-            CheckFloat(tallLayout.MainDisplayPosition.y + 540f, tallLayout.SubDisplayPosition.y - 225f,
-                $"mobile tall screen {scalePercent}%: play area meets the sub display");
+            CheckFloat(tallLayout.SubCover.height * (768f / 1080f) * scalePercent / 100f, 45f,
+                $"mobile tall screen {scalePercent}%: gap is 45 screen pixels");
         }
     }
 

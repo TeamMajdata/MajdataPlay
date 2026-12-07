@@ -92,11 +92,14 @@ namespace MajdataPlay.Tests.Game.Misc.ScreenPos
             AssertRect(layout.SubCoverTop, -540f, 3305f, 540f, 3840f);
         }
 
-        /// <summary>Checks that mobile optimization applies the configured size and closes the gap to the sub display.</summary>
-        [TestCase(90, 1200f, 2133.3333f)]
-        [TestCase(95, 1136.8421f, 2021.0526f)]
-        [TestCase(100, 1080f, 1920f)]
-        public void Calculate_MobilePlayAreaOptimization_ScalesAndClosesGap(int scalePercent, float referenceWidth, float referenceHeight)
+        /// <summary>Checks that mobile optimization applies the configured size and leaves a 45-pixel gap below the sub display.</summary>
+        [TestCase(75)]
+        [TestCase(80)]
+        [TestCase(85)]
+        [TestCase(90)]
+        [TestCase(95)]
+        [TestCase(100)]
+        public void Calculate_MobilePlayAreaOptimization_ScalesAndLeaves45PixelGap(int scalePercent)
         {
             var layout = ScreenPosCanvasLayout.Calculate(CreateInput(
                 false,
@@ -105,10 +108,9 @@ namespace MajdataPlay.Tests.Game.Misc.ScreenPos
                 mobilePlayAreaOptimized: true,
                 mobilePlayAreaScalePercent: scalePercent));
 
-            Assert.That(layout.ReferenceResolution.x, Is.EqualTo(referenceWidth).Within(1e-3f));
-            Assert.That(layout.ReferenceResolution.y, Is.EqualTo(referenceHeight).Within(1e-3f));
-            Assert.That(layout.MainDisplayPosition.y + 540f, Is.EqualTo(layout.SubDisplayPosition.y - 225f).Within(1e-3f));
-            Assert.That(layout.SubCover.height, Is.EqualTo(0f).Within(1e-3f));
+            Assert.That(layout.ReferenceResolution.x, Is.EqualTo(1080f * 100f / scalePercent).Within(1e-3f));
+            Assert.That(layout.ReferenceResolution.y, Is.EqualTo(1920f * 100f / scalePercent).Within(1e-3f));
+            Assert.That(layout.SubCover.height * scalePercent / 100f, Is.EqualTo(45f).Within(1e-3f));
 
             var tallLayout = ScreenPosCanvasLayout.Calculate(CreateInput(
                 true,
@@ -116,7 +118,8 @@ namespace MajdataPlay.Tests.Game.Misc.ScreenPos
                 height: 1706,
                 mobilePlayAreaOptimized: true,
                 mobilePlayAreaScalePercent: scalePercent));
-            Assert.That(tallLayout.MainDisplayPosition.y + 540f, Is.EqualTo(tallLayout.SubDisplayPosition.y - 225f).Within(1e-3f));
+            var tallBaseScaleFactor = Mathf.Min(768f / s_reference.x, 1706f / s_reference.y);
+            Assert.That(tallLayout.SubCover.height * tallBaseScaleFactor * scalePercent / 100f, Is.EqualTo(45f).Within(1e-3f));
         }
 
         /// <summary>Checks that a non-positive main scale is treated as no scale.</summary>

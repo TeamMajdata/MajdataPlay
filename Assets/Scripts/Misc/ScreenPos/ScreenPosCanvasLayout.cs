@@ -53,6 +53,11 @@ namespace MajdataPlay
         const float SubDisplayOffsetStep = 100f;
 
         /// <summary>
+        /// The mobile-only pixel gap between the main and sub displays.
+        /// </summary>
+        const float MobileDisplayGapPixels = 45f;
+
+        /// <summary>
         /// Gets the reference resolution that the canvas scaler must use to apply the main display scale.
         /// </summary>
         public Vector2 ReferenceResolution { get; }
@@ -138,7 +143,7 @@ namespace MajdataPlay
         /// <remarks>
         /// The main display is scaled by shrinking the reference resolution and moved so that the scale is anchored at the screen center.
         /// When mobile play area optimization is enabled, the main display uses the configured percentage scale and is
-        /// positioned against the bottom of the sub display. A non-positive configured main display scale is treated as no scale.
+        /// positioned 45 screen pixels below the sub display. A non-positive configured main display scale is treated as no scale.
         /// </remarks>
         public static ScreenPosCanvasLayout Calculate(in ScreenPosCanvasLayoutInput input)
         {
@@ -162,19 +167,21 @@ namespace MajdataPlay
                 if (input.IsMobilePlayAreaOptimized)
                 {
                     var mobileScalePercent = input.MobilePlayAreaScalePercent;
-                    if (mobileScalePercent < 90)
+                    if (mobileScalePercent < 75)
                     {
-                        mobileScalePercent = 90;
+                        mobileScalePercent = 75;
                     }
                     else if (mobileScalePercent > 100)
                     {
                         mobileScalePercent = 100;
                     }
                     mainScale = mobileScalePercent / 100f;
+                    var mobileDisplayGap = MobileDisplayGapPixels / (baseScaleFactor * mainScale);
                     var alignedSubBottom = (baseCanvasSize.y / (2f * mainScale)) +
                                            SubDisplayOriginalPosY +
                                            (input.SubDisplayOffset * SubDisplayOffsetStep) -
-                                           (SubDisplayHeight * Mathf.Abs(input.SubDisplayScale) / 2f);
+                                           (SubDisplayHeight * Mathf.Abs(input.SubDisplayScale) / 2f) -
+                                           mobileDisplayGap;
                     mainOffset = (MainDisplayZeroOffsetPosY +
                                   (MainDisplayHeight / 2f) +
                                   (screenCenterY * ((1f / mainScale) - 1f)) -

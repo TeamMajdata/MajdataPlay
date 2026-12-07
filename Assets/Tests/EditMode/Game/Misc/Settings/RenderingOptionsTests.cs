@@ -105,8 +105,11 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(options.MobilePlayAreaOptimization, Is.False);
             Assert.That(Read("{}").MobilePlayAreaOptimization, Is.True);
             Assert.That(options.MobilePlayAreaScalePercent, Is.EqualTo(90));
+            options.MobilePlayAreaScalePercent = 75;
+            Assert.That(options.MobilePlayAreaScalePercent, Is.EqualTo(75));
             options.MobilePlayAreaScalePercent = 100;
             Assert.That(Read("{\"MobilePlayAreaScalePercent\":100}").MobilePlayAreaScalePercent, Is.EqualTo(100));
+            Assert.That(Read("{\"MobilePlayAreaScalePercent\":75}").MobilePlayAreaScalePercent, Is.EqualTo(75));
 
             var scaleVisibility = SettingReflectionCache.GetVisibility(
                 typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.MobilePlayAreaScalePercent))!);
