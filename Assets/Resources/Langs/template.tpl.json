@@ -164,6 +164,8 @@
   "MAJSETTING_PROPERTY_EnforceGameFailure_OPTION_TrackSkip_SSSPlus",
   "MAJSETTING_PROPERTY_Ex",
   "MAJSETTING_PROPERTY_Ex_DESC",
+  "MAJSETTING_PROPERTY_ExclusiveFullScreen",
+  "MAJSETTING_PROPERTY_ExclusiveFullScreen_DESC",
   "MAJSETTING_PROPERTY_ExternalDisplayOutput",
   "MAJSETTING_PROPERTY_ExternalDisplayOutput_DESC",
   "MAJSETTING_PROPERTY_ExternalDisplayRotation",

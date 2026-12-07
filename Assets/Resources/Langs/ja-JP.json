@@ -167,6 +167,8 @@
     "MAJSETTING_PROPERTY_EnforceGameFailure_OPTION_TrackSkip_SSSPlus": "スキップ/SSS+",
     "MAJSETTING_PROPERTY_Ex": "EXノーツ 判定音音量",
     "MAJSETTING_PROPERTY_Ex_DESC": "EXノーツの判定音音量を調節します。",
+    "MAJSETTING_PROPERTY_ExclusiveFullScreen": "排他フルスクリーン",
+    "MAJSETTING_PROPERTY_ExclusiveFullScreen_DESC": "フルスクリーン時に排他フルスクリーンモードを使用します。",
     "MAJSETTING_PROPERTY_ExternalDisplayOutput": "外部ディスプレイ出力",
     "MAJSETTING_PROPERTY_ExternalDisplayOutput_DESC": "接続した外部ディスプレイにゲームを表示します。スマートフォンにはコントローラーのダッシュボードが表示されます。",
     "MAJSETTING_PROPERTY_ExternalDisplayRotation": "外部ディスプレイの向き",

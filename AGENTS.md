@@ -17,7 +17,8 @@ MajdataPlay 是一个跨平台 Simai 谱面播放器，也是一个 Unity 项目
 - 开始修改前运行 `git status --short`。工作区中的既有修改属于用户；不得覆盖、回退、格式化或清理与任务无关的改动。
 - 不要编辑或提交 Unity/IDE 生成目录和本地数据：`Library/`、`Temp/`、`obj/`、`Build/`、`Logs/`、`UserSettings/`、`.vs/`、`.idea/`、`Cache/`、`RecordOutputs/`，以及根目录生成的解决方案和项目文件。
 - `settings.json`、`system-settings.json`、数据库、谱面、皮肤、日志、密钥和打包产物是本地运行数据或敏感数据，不得纳入提交。
-- `Assets/Plugins/HidSharp`、`Assets/Plugins/ManagedBass`、`Assets/Plugins/UniTask`、`Assets/Plugins/MajSimai`、`Assets/Plugins/MajRadar` 和 `ThirdParty/FFmpeg.AutoGen` 是 Git 子模块。除非任务明确要求更新对应依赖，否则不要修改子模块内容或指针。
+- `Assets/Plugins/HidSharp`、`Assets/Plugins/ManagedBass`、`Assets/Plugins/MajRadar`、`ThirdParty/UniTask` 和 `ThirdParty/FFmpeg.AutoGen` 是 Git 子模块。除非任务明确要求更新对应依赖，否则不要修改子模块内容或指针。子模块清单以 `git config -f .gitmodules --get-regexp '^submodule\..*\.path$'` 的结果为准，路径会随上游调整。
+- `Assets/Packages/` 下是 NuGetForUnity 还原的 NuGet 包（例如 `MajSimai`），属于依赖而不是可手写的源码，不要手工修改其内容。
 - 修改 Unity 资产时必须保留对应 `.meta` 文件。新增、移动或删除资产时让资产与 `.meta` 成对变化，不要重建现有 GUID。
 
 ## 仓库结构
@@ -29,6 +30,7 @@ MajdataPlay 是一个跨平台 Simai 谱面播放器，也是一个 Unity 项目
 - `Assets/Scripts/Rendering/`：运行时渲染组件。
 - `Assets/Scripts/Editor/`：只在 Unity Editor 中运行的构建和编辑器工具。
 - `Assets/Plugins/MajdataPlay/`：拆分为独立 `.asmdef` 的可复用底层库，包括 Buffers、Collections、Diagnostics、Drawing、FFmpeg、IO、Net、Numerics、Platform、Runtime、Syscall、Threading、UnsafeKit 和 Utils。
+- `Assets/Packages/`：NuGetForUnity 还原的 NuGet 包（例如 `MajSimai`、`DiscordRichPresence`），随工程提交但属于依赖。
 - `Assets/Scenes/`：Unity 场景；启用场景以 `ProjectSettings/EditorBuildSettings.asset` 为准。
 - `Assets/Tests/`：主项目与 `Assets/Plugins/MajdataPlay` 的 Unity Test Framework 测试集（EditMode/PlayMode 测试程序集，可在 Unity Test Runner 中运行，也可用 `Tools/Tests/Run-UnityTests.ps1` 在隔离副本中批量运行）。
 - `Packages/`：Unity Package Manager 清单和锁文件。
@@ -48,6 +50,15 @@ MajdataPlay 是一个跨平台 Simai 谱面播放器，也是一个 Unity 项目
 5. 为后期维护考虑，编码时应优先考虑最高可读性和最高可维护性，并且改动之后需要进行测试；如果测试集中没有现成的测试用例，应新建测试用例。
 6. 运行与改动范围匹配的验证。无法运行硬件、Unity Player 或目标平台测试时，明确记录“未验证”，不得用编译成功推断运行成功。
 7. 完成前检查 `git diff --check`、`git status --short` 和最终 diff，确认没有生成文件、秘密或无关改动。
+
+## 文档更新
+
+- 面向用户的行为、设置项、配置键、默认值或操作流程发生变化时，必须同步更新文档仓库 [MajdataDocs](https://github.com/TeamMajdata/MajdataDocs)（站点 https://docs.majdata.net）。
+- 文档站基于 VitePress：中文位于 `src/majdataplay/**`，英文与日文分别位于 `src/en/majdataplay/**` 与 `src/ja/majdataplay/**`。三种语言结构镜像，必须一起修改；sidebar、站内链接与图片资源按该仓库的 `AGENTS.md` 维护。
+- 设置参考页为 `src/<lang>/majdataplay/configuration/configuration.md`。新增、改名设置项或调整默认值时，更新对应分类表格中的行与默认值，并与 `SettingDefaults` 中的实际默认值保持一致。
+- 文档仓库有独立的历史：在 `MajdataDocs` 中单独提交并推送，不要把文档文件放进本仓库，也不要把本仓库的提交混入文档提交。
+- 文档改动同样需要验证（至少按该仓库约定运行 `pnpm build`）；无法执行的检查要在最终说明中写明。
+- 没有推送权限或无法访问文档仓库时，明确记录未完成的文档更新，不得默认省略。
 
 ## C# 与 Unity 代码约定
 
@@ -128,5 +139,6 @@ FFmpeg、Curl、串口/HID、GPU 共享、触摸映射和移动平台改动依�
 - 改动聚焦且符合现有程序集/目录边界。
 - Unity 资产与 `.meta` 状态一致，没有意外 GUID 变化。
 - 相关验证已通过，或清楚列出未运行项及原因。
+- 面向用户的改动已同步 `MajdataDocs` 文档，或注明未完成的原因。
 - 没有新增 Unity/IDE 生成文件、本地数据、构建产物或秘密。
 - 最终说明包含修改内容、验证命令与结果，以及仍存在的平台或硬件验证限制。

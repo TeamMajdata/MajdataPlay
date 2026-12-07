@@ -167,6 +167,8 @@
     "MAJSETTING_PROPERTY_EnforceGameFailure_OPTION_TrackSkip_SSSPlus": "跳過/SSS+",
     "MAJSETTING_PROPERTY_Ex": "Ex判定音",
     "MAJSETTING_PROPERTY_Ex_DESC": "控制 Ex Tap/Hold 的判定音量",
+    "MAJSETTING_PROPERTY_ExclusiveFullScreen": "獨佔全螢幕",
+    "MAJSETTING_PROPERTY_ExclusiveFullScreen_DESC": "全螢幕時使用獨佔全螢幕模式",
     "MAJSETTING_PROPERTY_ExternalDisplayOutput": "外接顯示器輸出",
     "MAJSETTING_PROPERTY_ExternalDisplayOutput_DESC": "在已連接的外接顯示器上顯示遊戲，手機上顯示控制器儀表板。",
     "MAJSETTING_PROPERTY_ExternalDisplayRotation": "外接顯示器方向",
