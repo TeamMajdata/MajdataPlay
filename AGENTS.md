@@ -17,7 +17,8 @@ MajdataPlay 是一个跨平台 Simai 谱面播放器，也是一个 Unity 项目
 - 开始修改前运行 `git status --short`。工作区中的既有修改属于用户；不得覆盖、回退、格式化或清理与任务无关的改动。
 - 不要编辑或提交 Unity/IDE 生成目录和本地数据：`Library/`、`Temp/`、`obj/`、`Build/`、`Logs/`、`UserSettings/`、`.vs/`、`.idea/`、`Cache/`、`RecordOutputs/`，以及根目录生成的解决方案和项目文件。
 - `settings.json`、`system-settings.json`、数据库、谱面、皮肤、日志、密钥和打包产物是本地运行数据或敏感数据，不得纳入提交。
-- `Assets/Plugins/HidSharp`、`Assets/Plugins/ManagedBass`、`Assets/Plugins/UniTask`、`Assets/Plugins/MajSimai`、`Assets/Plugins/MajRadar` 和 `ThirdParty/FFmpeg.AutoGen` 是 Git 子模块。除非任务明确要求更新对应依赖，否则不要修改子模块内容或指针。
+- `Assets/Plugins/HidSharp`、`Assets/Plugins/ManagedBass`、`Assets/Plugins/MajRadar`、`ThirdParty/UniTask` 和 `ThirdParty/FFmpeg.AutoGen` 是 Git 子模块。除非任务明确要求更新对应依赖，否则不要修改子模块内容或指针。子模块清单以 `git config -f .gitmodules --get-regexp '^submodule\..*\.path$'` 的结果为准，路径会随上游调整。
+- `Assets/Packages/` 下是 NuGetForUnity 还原的 NuGet 包（例如 `MajSimai`），属于依赖而不是可手写的源码，不要手工修改其内容。
 - 修改 Unity 资产时必须保留对应 `.meta` 文件。新增、移动或删除资产时让资产与 `.meta` 成对变化，不要重建现有 GUID。
 
 ## 仓库结构
@@ -29,6 +30,7 @@ MajdataPlay 是一个跨平台 Simai 谱面播放器，也是一个 Unity 项目
 - `Assets/Scripts/Rendering/`：运行时渲染组件。
 - `Assets/Scripts/Editor/`：只在 Unity Editor 中运行的构建和编辑器工具。
 - `Assets/Plugins/MajdataPlay/`：拆分为独立 `.asmdef` 的可复用底层库，包括 Buffers、Collections、Diagnostics、Drawing、FFmpeg、IO、Net、Numerics、Platform、Runtime、Syscall、Threading、UnsafeKit 和 Utils。
+- `Assets/Packages/`：NuGetForUnity 还原的 NuGet 包（例如 `MajSimai`、`DiscordRichPresence`），随工程提交但属于依赖。
 - `Assets/Scenes/`：Unity 场景；启用场景以 `ProjectSettings/EditorBuildSettings.asset` 为准。
 - `Assets/Tests/`：主项目与 `Assets/Plugins/MajdataPlay` 的 Unity Test Framework 测试集（EditMode/PlayMode 测试程序集，可在 Unity Test Runner 中运行，也可用 `Tools/Tests/Run-UnityTests.ps1` 在隔离副本中批量运行）。
 - `Packages/`：Unity Package Manager 清单和锁文件。
