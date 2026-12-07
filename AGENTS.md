@@ -49,6 +49,15 @@ MajdataPlay 是一个跨平台 Simai 谱面播放器，也是一个 Unity 项目
 6. 运行与改动范围匹配的验证。无法运行硬件、Unity Player 或目标平台测试时，明确记录“未验证”，不得用编译成功推断运行成功。
 7. 完成前检查 `git diff --check`、`git status --short` 和最终 diff，确认没有生成文件、秘密或无关改动。
 
+## 文档更新
+
+- 面向用户的行为、设置项、配置键、默认值或操作流程发生变化时，必须同步更新文档仓库 [MajdataDocs](https://github.com/TeamMajdata/MajdataDocs)（站点 https://docs.majdata.net）。
+- 文档站基于 VitePress：中文位于 `src/majdataplay/**`，英文与日文分别位于 `src/en/majdataplay/**` 与 `src/ja/majdataplay/**`。三种语言结构镜像，必须一起修改；sidebar、站内链接与图片资源按该仓库的 `AGENTS.md` 维护。
+- 设置参考页为 `src/<lang>/majdataplay/configuration/configuration.md`。新增、改名设置项或调整默认值时，更新对应分类表格中的行与默认值，并与 `SettingDefaults` 中的实际默认值保持一致。
+- 文档仓库有独立的历史：在 `MajdataDocs` 中单独提交并推送，不要把文档文件放进本仓库，也不要把本仓库的提交混入文档提交。
+- 文档改动同样需要验证（至少按该仓库约定运行 `pnpm build`）；无法执行的检查要在最终说明中写明。
+- 没有推送权限或无法访问文档仓库时，明确记录未完成的文档更新，不得默认省略。
+
 ## C# 与 Unity 代码约定
 
 - `.editorconfig` 是格式与命名规则的权威来源，应严格遵守`.editorconfig`的格式和命名规则。C# 使用 4 空格缩进、CRLF、花括号、块级命名空间以及命名空间外的 `using`。
@@ -128,5 +137,6 @@ FFmpeg、Curl、串口/HID、GPU 共享、触摸映射和移动平台改动依�
 - 改动聚焦且符合现有程序集/目录边界。
 - Unity 资产与 `.meta` 状态一致，没有意外 GUID 变化。
 - 相关验证已通过，或清楚列出未运行项及原因。
+- 面向用户的改动已同步 `MajdataDocs` 文档，或注明未完成的原因。
 - 没有新增 Unity/IDE 生成文件、本地数据、构建产物或秘密。
 - 最终说明包含修改内容、验证命令与结果，以及仍存在的平台或硬件验证限制。
