@@ -183,6 +183,8 @@
     "MAJSETTING_PROPERTY_EnforceGameFailure_OPTION_TrackSkip_SSSPlus": "Skip / SSS+",
     "MAJSETTING_PROPERTY_Ex": "EX Tap/Hold",
     "MAJSETTING_PROPERTY_Ex_DESC": "Sound upon non-Miss judgment on an EX Tap/Hold",
+    "MAJSETTING_PROPERTY_ExclusiveFullScreen": "Exclusive Fullscreen",
+    "MAJSETTING_PROPERTY_ExclusiveFullScreen_DESC": "Use exclusive fullscreen mode when the game runs in fullscreen.",
     "MAJSETTING_PROPERTY_FPSLimit": "FPS Limit",
     "MAJSETTING_PROPERTY_FPSLimit_DESC": "Limit the maximum FPS of the game",
     "MAJSETTING_PROPERTY_FastLateType": "Fast/Late Type",

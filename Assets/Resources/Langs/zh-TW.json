@@ -152,6 +152,8 @@
     "MAJSETTING_PROPERTY_EnforceGameFailure_OPTION_TrackSkip_SSSPlus": "跳過/SSS+",
     "MAJSETTING_PROPERTY_Ex": "Ex判定音",
     "MAJSETTING_PROPERTY_Ex_DESC": "控制 Ex Tap/Hold 的判定音量",
+    "MAJSETTING_PROPERTY_ExclusiveFullScreen": "獨佔全螢幕",
+    "MAJSETTING_PROPERTY_ExclusiveFullScreen_DESC": "全螢幕時使用獨佔全螢幕模式",
     "MAJSETTING_PROPERTY_FPSLimit": "幀率限制",
     "MAJSETTING_PROPERTY_FPSLimit_DESC": "限制遊戲最高FPS",
     "MAJSETTING_PROPERTY_FastLateType": "Fast/Late顯示",

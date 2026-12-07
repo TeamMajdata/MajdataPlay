@@ -297,6 +297,15 @@ namespace MajdataPlay.Settings
         [HideInSettingUI]
         public bool FullScreen { get; set; } = SettingDefaults.Rendering.FullScreen;
 
+        /// <summary>
+        /// Gets or sets whether fullscreen uses <see cref="UnityEngine.FullScreenMode.ExclusiveFullScreen"/>.
+        /// </summary>
+        /// <remarks>
+        /// False keeps fullscreen as a borderless window. The mode only applies while <see cref="FullScreen"/> is true.
+        /// </remarks>
+        [HideInSettingUI]
+        public bool ExclusiveFullScreen { get; set; } = SettingDefaults.Rendering.ExclusiveFullScreen;
+
         [HideInSettingUI]
         public bool Topmost { get; set; } = SettingDefaults.Rendering.Topmost;
 #endif
