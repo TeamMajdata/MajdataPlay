@@ -23,6 +23,11 @@ namespace MajdataPlay
         const float MainDisplayHeight = 1080f;
 
         /// <summary>
+        /// The mobile play area scale relative to its standard size.
+        /// </summary>
+        const float MobileMainDisplayScale = 0.8f;
+
+        /// <summary>
         /// The <c>anchoredPosition.y</c> of <c>Main_Display</c> in <c>CanvasTemplate</c>, used while the display transform is disabled.
         /// </summary>
         const float MainDisplayOriginalPosY = 540f;
@@ -137,7 +142,8 @@ namespace MajdataPlay
         /// <returns>The calculated layout.</returns>
         /// <remarks>
         /// The main display is scaled by shrinking the reference resolution and moved so that the scale is anchored at the screen center.
-        /// A non-positive main display scale is treated as no scale.
+        /// When mobile play area optimization is enabled, the main display uses an 80 percent scale and is positioned against
+        /// the bottom of the sub display. A non-positive configured main display scale is treated as no scale.
         /// </remarks>
         public static ScreenPosCanvasLayout Calculate(in ScreenPosCanvasLayoutInput input)
         {
@@ -150,18 +156,32 @@ namespace MajdataPlay
                 input.ScreenHeight / baseScaleFactor);
             var screenCenterY = baseCanvasSize.y / 2f;
 
+            var isTransformEnabled = input.IsTransformEnabled || input.IsMobilePlayAreaOptimized;
             var mainScale = 1f;
             var mainPosY = MainDisplayOriginalPosY;
             var subPosY = SubDisplayOriginalPosY;
             var subScale = 1f;
-            if (input.IsTransformEnabled)
+            if (isTransformEnabled)
             {
-                if (input.MainScreenScale > 0f)
+                var mainOffset = input.MainScreenOffset;
+                if (input.IsMobilePlayAreaOptimized)
+                {
+                    mainScale = MobileMainDisplayScale;
+                    var alignedSubBottom = (baseCanvasSize.y / (2f * mainScale)) +
+                                           SubDisplayOriginalPosY +
+                                           (input.SubDisplayOffset * SubDisplayOffsetStep) -
+                                           (SubDisplayHeight * Mathf.Abs(input.SubDisplayScale) / 2f);
+                    mainOffset = (MainDisplayZeroOffsetPosY +
+                                  (MainDisplayHeight / 2f) +
+                                  (screenCenterY * ((1f / mainScale) - 1f)) -
+                                  alignedSubBottom) / MainDisplayOffsetStep;
+                }
+                else if (input.MainScreenScale > 0f)
                 {
                     mainScale = input.MainScreenScale;
                 }
                 mainPosY = MainDisplayZeroOffsetPosY -
-                           (input.MainScreenOffset * MainDisplayOffsetStep) +
+                           (mainOffset * MainDisplayOffsetStep) +
                            (screenCenterY * ((1f / mainScale) - 1f));
                 subPosY = SubDisplayOriginalPosY + (input.SubDisplayOffset * SubDisplayOffsetStep);
                 subScale = input.SubDisplayScale;

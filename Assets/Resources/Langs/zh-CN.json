@@ -225,6 +225,8 @@
     "MAJSETTING_PROPERTY_Mirror_OPTION_LRMirror": "左右镜像",
     "MAJSETTING_PROPERTY_Mirror_OPTION_Off": "关闭",
     "MAJSETTING_PROPERTY_Mirror_OPTION_UDMirror": "上下镜像",
+    "MAJSETTING_PROPERTY_MobilePlayAreaOptimization": "移动设备游玩区域优化",
+    "MAJSETTING_PROPERTY_MobilePlayAreaOptimization_DESC": "将游玩区域移至副屏下方并缩小20%，让移动设备上的游玩更加方便。",
     "MAJSETTING_PROPERTY_Mode": "判定模式",
     "MAJSETTING_PROPERTY_Mode_DESC": "选择游戏判定和分数模式（旧框/新框）",
     "MAJSETTING_PROPERTY_Mode_OPTION_Classic": "Classic",

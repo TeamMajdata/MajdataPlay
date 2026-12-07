@@ -21,6 +21,11 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         /// <summary>The display settings before the test, restored afterwards.</summary>
         private (bool Transform, float Offset, float Scale, float SubOffset, float SubScale, float CenterY) _savedDisplay;
 
+#if UNITY_ANDROID || UNITY_IOS
+        /// <summary>The mobile play area optimization setting before the test.</summary>
+        private bool _savedMobilePlayAreaOptimization;
+#endif
+
         /// <summary>The sub screen edge before the test.</summary>
         private Vector4 _savedEdge;
 
@@ -32,6 +37,10 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             var rendering = MajEnv.SystemSettings.Rendering;
             _savedDisplay = (rendering.MainScreenTransform, rendering.MainScreenOffset, rendering.MainScreenScale,
                              rendering.SubDisplayOffset, rendering.SubDisplayScale, rendering.MainScreenCachedScreenCenterY);
+#if UNITY_ANDROID || UNITY_IOS
+            _savedMobilePlayAreaOptimization = rendering.MobilePlayAreaOptimization;
+            rendering.MobilePlayAreaOptimization = false;
+#endif
             _savedEdge = InputManager.SubScreenEdge;
             rendering.MainScreenTransform = true;
             rendering.MainScreenOffset = 1f;
@@ -53,6 +62,9 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             rendering.SubDisplayOffset = _savedDisplay.SubOffset;
             rendering.SubDisplayScale = _savedDisplay.SubScale;
             rendering.MainScreenCachedScreenCenterY = _savedDisplay.CenterY;
+#if UNITY_ANDROID || UNITY_IOS
+            rendering.MobilePlayAreaOptimization = _savedMobilePlayAreaOptimization;
+#endif
             InputManager.SubScreenEdge = _savedEdge;
         }
 
@@ -72,8 +84,13 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         private static ScreenPosCanvasLayout ExpectedLayout()
         {
             var rendering = MajEnv.SystemSettings.Rendering;
+            var isMobilePlayAreaOptimized = false;
+#if UNITY_ANDROID || UNITY_IOS
+            isMobilePlayAreaOptimized = rendering.MobilePlayAreaOptimization;
+#endif
             return ScreenPosCanvasLayout.Calculate(new ScreenPosCanvasLayoutInput(Screen.width, Screen.height, new Vector2(1080f, 1920f),
-                rendering.MainScreenTransform, rendering.MainScreenOffset, rendering.MainScreenScale, rendering.SubDisplayOffset, rendering.SubDisplayScale));
+                rendering.MainScreenTransform, rendering.MainScreenOffset, rendering.MainScreenScale, rendering.SubDisplayOffset, rendering.SubDisplayScale,
+                isMobilePlayAreaOptimized));
         }
 
         /// <summary>Creates a named rectangle under a parent.</summary>

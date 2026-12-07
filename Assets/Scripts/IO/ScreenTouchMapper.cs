@@ -51,6 +51,7 @@ namespace MajdataPlay.IO
         static float _lastEAreaExtraRadius = 1f;
         static float _lastMainScreenOffset = 1f;
         static bool _lastMainScreenTransform = false;
+        static bool _lastMobilePlayAreaOptimization = false;
         static float _lastTouchButtonRingEdge = 5.4f;
         public static bool UseOuterTouchAsSensor { get; set; }
         public static bool UseGameplayTouchEnhancementFeatures { get; set; } = false;
@@ -136,6 +137,10 @@ namespace MajdataPlay.IO
             var eExtraRad = Override_TouchEAreaExtraRadius ?? touchOptions.TouchEAreaExtraRadius;
             var mainScreenTransform = renderingOptions.MainScreenTransform;
             var mainScreenOffset = renderingOptions.MainScreenOffset;
+            var mobilePlayAreaOptimization = false;
+#if UNITY_ANDROID || UNITY_IOS
+            mobilePlayAreaOptimization = renderingOptions.MobilePlayAreaOptimization;
+#endif
 
             var isModified = height != _lastScreenHeight ||
                              width != _lastScreenWidth ||
@@ -146,7 +151,8 @@ namespace MajdataPlay.IO
                              dExtraRad != _lastDAreaExtraRadius ||
                              eExtraRad != _lastEAreaExtraRadius ||
                              touchRadiusAdjust != _lastTouchRadiusAdjust ||
-                             mainScreenOffset != _lastMainScreenOffset;
+                             mainScreenOffset != _lastMainScreenOffset ||
+                             mobilePlayAreaOptimization != _lastMobilePlayAreaOptimization;
             if (isModified)
             {
                 _lastScreenWidth = width;
@@ -159,6 +165,7 @@ namespace MajdataPlay.IO
                 _lastEAreaExtraRadius = eExtraRad;
                 _lastTouchRadiusAdjust = touchRadiusAdjust;
                 _lastMainScreenTransform = mainScreenTransform;
+                _lastMobilePlayAreaOptimization = mobilePlayAreaOptimization;
                 if(_lastMainScreenTransform)
                 {
                     _lastMainScreenOffset = mainScreenOffset;

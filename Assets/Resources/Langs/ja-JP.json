@@ -225,6 +225,8 @@
     "MAJSETTING_PROPERTY_Mirror_OPTION_LRMirror": "左右ミラー",
     "MAJSETTING_PROPERTY_Mirror_OPTION_Off": "オフ",
     "MAJSETTING_PROPERTY_Mirror_OPTION_UDMirror": "上下ミラー",
+    "MAJSETTING_PROPERTY_MobilePlayAreaOptimization": "モバイル向けプレイエリア最適化",
+    "MAJSETTING_PROPERTY_MobilePlayAreaOptimization_DESC": "プレイエリアをサブ画面の下に配置し、サイズを20%縮小してモバイルで遊びやすくします。",
     "MAJSETTING_PROPERTY_Mode": "判定モード",
     "MAJSETTING_PROPERTY_Mode_DESC": "判定・スコアモード（Classic/Modern）を選択します。",
     "MAJSETTING_PROPERTY_Mode_OPTION_Classic": "Classic",

@@ -256,6 +256,8 @@
     "MAJSETTING_PROPERTY_Mirror_OPTION_LRMirror": "Left/Right Mirror",
     "MAJSETTING_PROPERTY_Mirror_OPTION_Off": "Off",
     "MAJSETTING_PROPERTY_Mirror_OPTION_UDMirror": "Up/Down Mirror",
+    "MAJSETTING_PROPERTY_MobilePlayAreaOptimization": "Mobile Play Area Optimization",
+    "MAJSETTING_PROPERTY_MobilePlayAreaOptimization_DESC": "Centers the gameplay area under the secondary display and reduces its size by 20% for easier mobile play.",
     "MAJSETTING_PROPERTY_Mode": "Judgment Mode",
     "MAJSETTING_PROPERTY_Mode_DESC": "Change how Hold and Slide judgments behave (Classic / DX judgment).",
     "MAJSETTING_PROPERTY_Mode_OPTION_Classic": "Classic",

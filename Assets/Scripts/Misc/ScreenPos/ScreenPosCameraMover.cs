@@ -52,6 +52,15 @@ namespace MajdataPlay
         [SerializeField]
         [ReadOnlyField]
         bool _lastTransformDisplay;
+
+        /// <summary>Whether the optimized mobile projection was applied on the previous frame.</summary>
+        bool _lastMobilePlayAreaOptimization;
+
+        /// <summary>The sub-display offset used by the previous optimized mobile projection.</summary>
+        float _lastMobileSubDisplayOffset = float.NaN;
+
+        /// <summary>The sub-display scale used by the previous optimized mobile projection.</summary>
+        float _lastMobileSubDisplayScale = float.NaN;
         
         
         void Awake()
@@ -118,6 +127,41 @@ namespace MajdataPlay
             }
         }
 
+        /// <summary>Aligns the camera projection with the mobile-optimized main display.</summary>
+        private void ApplyMobilePlayAreaOptimization()
+        {
+            if (Screen.width <= 0 || Screen.height <= 0)
+            {
+                return;
+            }
+            var renderingOptions = _renderingOptions!;
+            var input = new ScreenPosCanvasLayoutInput(
+                Screen.width,
+                Screen.height,
+                new Vector2(ReferenceWidth, ReferenceHeight),
+                renderingOptions.MainScreenTransform,
+                renderingOptions.MainScreenOffset,
+                renderingOptions.MainScreenScale,
+                renderingOptions.SubDisplayOffset,
+                renderingOptions.SubDisplayScale,
+                true);
+            var layout = ScreenPosCanvasLayout.Calculate(input);
+            var canvasScale = Mathf.Min(
+                Screen.width / layout.ReferenceResolution.x,
+                Screen.height / layout.ReferenceResolution.y);
+            var mainDisplayCenterY = layout.MainDisplayPosition.y * canvasScale;
+
+            var mainDisplayScale = ReferenceHeight / layout.ReferenceResolution.y;
+            var orthographicSize = _screenOrthographicSize / mainDisplayScale;
+            var cameraY = (Screen.height / 2f - mainDisplayCenterY) *
+                          (2f * orthographicSize / Screen.height);
+            _transform.position = new Vector3(0f, cameraY, -10f);
+            if (_cam.orthographic)
+            {
+                _cam.orthographicSize = orthographicSize;
+            }
+        }
+
         void LateUpdate()
         {
             switch (_flag)
@@ -134,6 +178,7 @@ namespace MajdataPlay
                         _lastTransformDisplay = _renderingOptions.MainScreenTransform;
                         _lastMainScreenOffset = _renderingOptions.MainScreenOffset;
                         _lastMainScreenScale = _renderingOptions.MainScreenScale;
+                        _lastMobilePlayAreaOptimization = false;
                         //transform.position = new Vector3(0, 1.5f + 2.7f * (MajEnv.SystemSettings?.Rendering.MainScreenPosition ?? 1f), -10); //Original
 
 
@@ -153,10 +198,36 @@ namespace MajdataPlay
                         _lastTransformDisplay = _renderingOptions!.MainScreenTransform;
                         _lastMainScreenOffset = _renderingOptions!.MainScreenOffset;
                         _lastMainScreenScale = _renderingOptions!.MainScreenScale;
+                        var mobilePlayAreaOptimization = false;
+#if UNITY_ANDROID || UNITY_IOS
+                        mobilePlayAreaOptimization = _renderingOptions.MobilePlayAreaOptimization;
+#endif
+                        if (mobilePlayAreaOptimization)
+                        {
+                            var mobileLayoutChanged = !_lastMobilePlayAreaOptimization ||
+                                                      screenChanged ||
+                                                      _renderingOptions.SubDisplayOffset != _lastMobileSubDisplayOffset ||
+                                                      _renderingOptions.SubDisplayScale != _lastMobileSubDisplayScale;
+                            _lastMobilePlayAreaOptimization = true;
+                            _lastMobileSubDisplayOffset = _renderingOptions.SubDisplayOffset;
+                            _lastMobileSubDisplayScale = _renderingOptions.SubDisplayScale;
+                            if (mobileLayoutChanged)
+                            {
+                                ApplyMobilePlayAreaOptimization();
+                            }
+                            return;
+                        }
+                        var mobileOptimizationChanged = _lastMobilePlayAreaOptimization;
+                        _lastMobilePlayAreaOptimization = false;
+                        if (mobileOptimizationChanged)
+                        {
+                            _lastOffset = float.NaN;
+                            _lastScale = float.NaN;
+                        }
                         //如果没开调整显示位置，就直接return
                         if (!_lastTransformDisplay)
                         {
-                            if(transformDisplay || screenChanged)
+                            if(transformDisplay || screenChanged || mobileOptimizationChanged)
                             {
                                 _lastTransformDisplay = false;
                                 _lastOffset = float.NaN;

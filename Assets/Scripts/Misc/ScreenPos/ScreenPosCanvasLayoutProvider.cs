@@ -92,6 +92,10 @@ namespace MajdataPlay
         /// <returns>The layout input.</returns>
         private ScreenPosCanvasLayoutInput CreateInput(int screenWidth, int screenHeight, RenderingOptions renderingOptions)
         {
+            var isMobilePlayAreaOptimized = false;
+#if UNITY_ANDROID || UNITY_IOS
+            isMobilePlayAreaOptimized = renderingOptions.MobilePlayAreaOptimization;
+#endif
             return new ScreenPosCanvasLayoutInput(
                 screenWidth,
                 screenHeight,
@@ -100,7 +104,8 @@ namespace MajdataPlay
                 renderingOptions.MainScreenOffset,
                 renderingOptions.MainScreenScale,
                 renderingOptions.SubDisplayOffset,
-                renderingOptions.SubDisplayScale);
+                renderingOptions.SubDisplayScale,
+                isMobilePlayAreaOptimized);
         }
     }
 }

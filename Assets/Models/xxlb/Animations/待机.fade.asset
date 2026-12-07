@@ -13,6 +13,8 @@ MonoBehaviour:
   m_Name: "\u5F85\u673A.fade"
   m_EditorClassIdentifier: Assembly-CSharp-firstpass::Live2D.Cubism.Framework.MotionFade.CubismFadeMotionData
   MotionName: "Assets/Models/xxlb/Animations/\u5F85\u673A.motion3.json"
+  ModelFadeInTime: -1
+  ModelFadeOutTime: -1
   FadeInTime: 1
   FadeOutTime: 1
   ParameterIds:

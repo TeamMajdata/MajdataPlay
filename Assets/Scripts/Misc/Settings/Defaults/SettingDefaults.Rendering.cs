@@ -48,6 +48,9 @@ namespace MajdataPlay.Settings
 
 #if UNITY_ANDROID || UNITY_IOS
             public const bool MainScreenTransform = true;
+
+            /// <summary>Enables the centered, reduced-size play area on mobile by default.</summary>
+            public const bool MobilePlayAreaOptimization = true;
 #else
             public const bool MainScreenTransform = false;
 #endif

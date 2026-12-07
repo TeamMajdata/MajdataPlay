@@ -53,6 +53,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         {
             nameof(RenderingOptions.DisplayRuntimeInfo),
             nameof(RenderingOptions.MainScreenTransform),
+#if UNITY_ANDROID || UNITY_IOS
+            nameof(RenderingOptions.MobilePlayAreaOptimization),
+#endif
             nameof(RenderingOptions.MainScreenScale),
             nameof(RenderingOptions.MainScreenOffset),
             nameof(RenderingOptions.SubDisplayOffset),
@@ -80,7 +83,26 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(names, Has.No.Member(nameof(RenderingOptions.FullScreen)));
             Assert.That(names, Has.No.Member(nameof(RenderingOptions.Topmost)));
 #endif
+#if UNITY_ANDROID || UNITY_IOS
+            Assert.That(names, Has.Member(nameof(RenderingOptions.MobilePlayAreaOptimization)));
+#else
+            Assert.That(names, Has.No.Member("MobilePlayAreaOptimization"));
+#endif
         }
+
+#if UNITY_ANDROID || UNITY_IOS
+        /// <summary>Checks that the mobile play area option defaults on and can be toggled off.</summary>
+        [Test]
+        public void MobilePlayAreaOptimization_DefaultsEnabledAndCanBeToggled()
+        {
+            var options = new RenderingOptions();
+
+            Assert.That(options.MobilePlayAreaOptimization, Is.True);
+            options.MobilePlayAreaOptimization = false;
+            Assert.That(options.MobilePlayAreaOptimization, Is.False);
+            Assert.That(Read("{}").MobilePlayAreaOptimization, Is.True);
+        }
+#endif
 
         /// <summary>Gets the names of the listed options whose <see cref="ShowInSettingUIWhenAttribute"/> conditions hold.</summary>
         /// <param name="options">The options the conditions are evaluated against.</param>

@@ -225,6 +225,8 @@
     "MAJSETTING_PROPERTY_Mirror_OPTION_LRMirror": "左右鏡像",
     "MAJSETTING_PROPERTY_Mirror_OPTION_Off": "關閉",
     "MAJSETTING_PROPERTY_Mirror_OPTION_UDMirror": "上下鏡像",
+    "MAJSETTING_PROPERTY_MobilePlayAreaOptimization": "行動裝置遊玩區域最佳化",
+    "MAJSETTING_PROPERTY_MobilePlayAreaOptimization_DESC": "將遊玩區域移至副螢幕下方並縮小20%，讓行動裝置遊玩更方便。",
     "MAJSETTING_PROPERTY_Mode": "判定模式",
     "MAJSETTING_PROPERTY_Mode_DESC": "此項會影響Hold、Slide的判定行為（舊框/新框判定）。",
     "MAJSETTING_PROPERTY_Mode_OPTION_Classic": "Classic",

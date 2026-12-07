@@ -303,6 +303,11 @@ namespace MajdataPlay.Settings
 
         public bool MainScreenTransform { get; set; } = SettingDefaults.Rendering.MainScreenTransform;
 
+#if UNITY_ANDROID || UNITY_IOS
+        /// <summary>Gets or sets whether mobile gameplay uses the centered, reduced-size play area.</summary>
+        public bool MobilePlayAreaOptimization { get; set; } = SettingDefaults.Rendering.MobilePlayAreaOptimization;
+#endif
+
         [Step("0.01")]
         [Range("0.05", "1.5")]
         public float MainScreenScale { get; set; } = SettingDefaults.Rendering.MainScreenScale;
