@@ -290,13 +290,13 @@ namespace MajdataPlay.Tests.Game.IO
             return report;
         }
 
-        /// <summary>Invokes the private sensitivity lookup of the serial touch panel.</summary>
+        /// <summary>Looks up the sensitivity code the serial touch panel sends, through the shared Rosen codec.</summary>
         /// <param name="sensor">The sensor command character.</param>
         /// <param name="sens">The configured sensitivities of groups A to E.</param>
         /// <returns>The device code.</returns>
         private static byte Sensitivity(byte sensor, (short A, short B, short C, short D, short E) sens)
         {
-            return PrivateMember.InvokeStatic<byte>(typeof(RosenTouchPanelDevice), "GetSensitivityValue", sensor, sens);
+            return RosenProtocol.GetTouchSensitivityValue(sensor, sens);
         }
 
         /// <summary>Reads the touch snapshot of a device.</summary>

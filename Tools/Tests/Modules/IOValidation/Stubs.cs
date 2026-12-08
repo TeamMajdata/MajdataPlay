@@ -58,7 +58,8 @@ namespace HidSharp
     }
     public sealed class SerialStream : HidStream
     {
-        public void Write(string data) { }
+        /// <summary>Records the UTF-8 bytes of a string, as HidSharp writes them.</summary>
+        public void Write(string data) => Write(System.Text.Encoding.UTF8.GetBytes(data));
     }
     public sealed class HidDevice
     {

@@ -577,9 +577,10 @@ internal static partial class Program
         rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.StreamData, 0, 1, 10, 16, OniimaiFixtures.TouchFrame(0))
             .Add(AndroidUsbRecordKind.StreamData, 0, 1, 11, 17, OniimaiFixtures.TouchFrame(1L << 16))
             .Add(AndroidUsbRecordKind.StreamData, 0, 1, 12, 18, OniimaiFixtures.TouchFrame(0))
-            .Add(AndroidUsbRecordKind.StreamData, 0, 1, 13, 19, OniimaiFixtures.TouchFrame(1L << 17)));
+            .Add(AndroidUsbRecordKind.StreamData, 0, 1, 13, 19, DesktopTouchFrame((1L << 17) | (1L << 34))));
         Check(rig.Input.TouchClicks[16] == 2, "C1 -> released -> C2 is two center clicks");
-        Check(!rig.Input.TouchStates[AndroidControllerFrame.TransportSlotCount - 1], "the unused 35th touch slot stays released");
+        Check(!rig.Input.TouchStates[AndroidControllerFrame.TransportSlotCount - 1],
+            "the fifth bit of the last body byte never presses the unused 35th touch slot");
         rig.Apply(DriverRig.Open());
         Check(rig.Input.TouchStates[17] && rig.Input.TouchClicks[16] == 0, "an empty batch keeps the held state without clicks");
 

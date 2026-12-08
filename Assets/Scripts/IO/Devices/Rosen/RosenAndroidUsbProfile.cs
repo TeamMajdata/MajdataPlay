@@ -889,9 +889,10 @@ namespace MajdataPlay.IO
                     break;
                 case AndroidUsbRecordKind.StreamData:
                     var chunk = record.Payload;
-                    while (_touchParser.TryRead(ref chunk, out var sensors))
+                    while (_touchParser.TryRead(ref chunk, out var slots))
                     {
-                        _sources.Report(input, TouchSource, sensors, 0, record.CaptureMs);
+                        // Bit 34, the fifth bit of the last body byte, is no physical sensor.
+                        _sources.Report(input, TouchSource, slots & RosenProtocol.TouchSensorMask, 0, record.CaptureMs);
                     }
                     break;
             }
