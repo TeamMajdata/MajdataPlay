@@ -802,15 +802,15 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _childDrawableRenderers:
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
+  - {fileID: 5261710346306077976}
+  - {fileID: 8970667626646468340}
+  - {fileID: 5252079187088098030}
+  - {fileID: 4384572625943963057}
+  - {fileID: 5235961471973049614}
+  - {fileID: 7284135153717086528}
+  - {fileID: 3381132280520888807}
+  - {fileID: 6861751157502457002}
+  - {fileID: 7318714149179302433}
   _childPartColorEditors: []
   _isOverriddenPartMultiplyColors: 0
   _isOverriddenPartScreenColors: 0
@@ -4050,7 +4050,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _childDrawableRenderers:
-  - {fileID: 0}
+  - {fileID: 1937928060798987542}
   _childPartColorEditors: []
   _isOverriddenPartMultiplyColors: 0
   _isOverriddenPartScreenColors: 0
@@ -5646,7 +5646,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _childDrawableRenderers:
-  - {fileID: 0}
+  - {fileID: 2101247526142266642}
   _childPartColorEditors: []
   _isOverriddenPartMultiplyColors: 0
   _isOverriddenPartScreenColors: 0
@@ -6767,6 +6767,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 323218359995836819}
+  - component: {fileID: 5448625443954424896}
   - component: {fileID: 8670881225050736739}
   - component: {fileID: 5382249899819768880}
   - component: {fileID: 3054543033254722635}
@@ -6780,7 +6781,6 @@ GameObject:
   - component: {fileID: 3189729809845548037}
   - component: {fileID: 1401372123468778868}
   - component: {fileID: 875626687275562248}
-  - component: {fileID: 5448625443954424896}
   - component: {fileID: 3709768068528387875}
   m_Layer: 0
   m_Name: "\u5C0F\u5C0F\u84DD\u767D"
@@ -6807,6 +6807,19 @@ Transform:
   - {fileID: 8694758370460300338}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &5448625443954424896
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4665331194688685791}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e9f13909badbf3d4097829433c6fe78a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MajdataPlay.Behaviours.CubismPlatformController
+  <RuntimeDatabase>k__BackingField: {fileID: 0}
 --- !u!114 &8670881225050736739
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -6858,7 +6871,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Live2D.Cubism::Live2D.Cubism.Rendering.CubismRenderController
   Opacity: 1
-  _lastOpacity: 0
+  _lastOpacity: 1
   _isOverriddenModelMultiplyColors: 0
   _isOverriddenModelScreenColors: 0
   _modelMultiplyColor: {r: 0, g: 0, b: 0, a: 0}
@@ -7032,7 +7045,7 @@ Animator:
   m_GameObject: {fileID: 4665331194688685791}
   m_Enabled: 1
   m_Avatar: {fileID: 0}
-  m_Controller: {fileID: 0}
+  m_Controller: {fileID: 9100000, guid: dfb04a91b6c894548af1506bb6755de3, type: 2}
   m_CullingMode: 0
   m_UpdateMode: 0
   m_ApplyRootMotion: 0
@@ -7056,7 +7069,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0cd9e6647bfff7542acb0200ab74bdd1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Live2D.Cubism::Live2D.Cubism.Framework.MotionFade.CubismFadeController
-  CubismFadeMotionList: {fileID: 0}
+  CubismFadeMotionList: {fileID: 11400000, guid: f9f08beaac091f5479028888a4831753, type: 2}
 --- !u!114 &875626687275562248
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -7447,18 +7460,6 @@ MonoBehaviour:
     Gravity: {x: 0, y: -1}
     Wind: {x: 0, y: 0}
     Fps: 30
---- !u!114 &5448625443954424896
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 4665331194688685791}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e9f13909badbf3d4097829433c6fe78a, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::MajdataPlay.Behaviours.CubismPlatformController
 --- !u!114 &3709768068528387875
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -8079,10 +8080,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _childDrawableRenderers:
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
+  - {fileID: 115273375224837443}
+  - {fileID: 3792750608586938924}
+  - {fileID: 6202498290420506456}
+  - {fileID: 3181077405007101423}
   _childPartColorEditors: []
   _isOverriddenPartMultiplyColors: 0
   _isOverriddenPartScreenColors: 0
@@ -9383,18 +9384,18 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _childDrawableRenderers:
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
+  - {fileID: 7184264258830816830}
+  - {fileID: 3372082850478495900}
+  - {fileID: 8027326159877275701}
+  - {fileID: 3644276990765866539}
+  - {fileID: 2552910025831646917}
+  - {fileID: 5225905089348912838}
+  - {fileID: 7120542941450112725}
+  - {fileID: 8631880854550191627}
+  - {fileID: 5593665088644301456}
+  - {fileID: 2254144751097501189}
   _childPartColorEditors:
-  - {fileID: 0}
+  - {fileID: 1066129682528227959}
   _isOverriddenPartMultiplyColors: 0
   _isOverriddenPartScreenColors: 0
   _multiplyColor: {r: 1, g: 1, b: 1, a: 1}
@@ -12320,10 +12321,10 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _childDrawableRenderers:
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
+  - {fileID: 7854659635438061227}
+  - {fileID: 4613172808622814421}
+  - {fileID: 2129310227335906}
+  - {fileID: 4477803068907772827}
   _childPartColorEditors: []
   _isOverriddenPartMultiplyColors: 0
   _isOverriddenPartScreenColors: 0
@@ -13000,21 +13001,21 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _childDrawableRenderers:
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
+  - {fileID: 6555175151359311774}
+  - {fileID: 3817158321371033474}
+  - {fileID: 511226875124978997}
+  - {fileID: 7945489641545674926}
+  - {fileID: 7700677310083812871}
+  - {fileID: 4850838675635090960}
+  - {fileID: 6156562307107381320}
+  - {fileID: 767217448776770168}
+  - {fileID: 6577599294191465349}
+  - {fileID: 4877255756177039152}
+  - {fileID: 2184480339915701223}
+  - {fileID: 1893584628897763428}
+  - {fileID: 4436460942360256885}
   _childPartColorEditors:
-  - {fileID: 0}
+  - {fileID: 5276872364970213395}
   _isOverriddenPartMultiplyColors: 0
   _isOverriddenPartScreenColors: 0
   _multiplyColor: {r: 1, g: 1, b: 1, a: 1}
