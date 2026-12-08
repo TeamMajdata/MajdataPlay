@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Secondary action background. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="?attr/dashboardRipple">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/dashboardActionFill" />
+            <corners android:radius="?attr/dashboardActionRadius" />
+        </shape>
+    </item>
+</ripple>

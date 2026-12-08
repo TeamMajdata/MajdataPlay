@@ -1,4 +1,5 @@
 using MajdataPlay.Editor;
+using MajdataPlay.IO.AndroidController;
 using MajdataPlay.Settings;
 using MajdataPlay.Utils;
 using System.Collections;
@@ -131,7 +132,8 @@ namespace MajdataPlay
                         }
                         _flag = FLAG_INITED;
                         
-                        _lastTransformDisplay = _renderingOptions.MainScreenTransform;
+                        // An external display uses the unmodified camera; the saved phone layout stays intact.
+                        _lastTransformDisplay = ExternalDisplayLayout.PhoneTransform(_renderingOptions.MainScreenTransform);
                         _lastMainScreenOffset = _renderingOptions.MainScreenOffset;
                         _lastMainScreenScale = _renderingOptions.MainScreenScale;
                         //transform.position = new Vector3(0, 1.5f + 2.7f * (MajEnv.SystemSettings?.Rendering.MainScreenPosition ?? 1f), -10); //Original
@@ -150,7 +152,7 @@ namespace MajdataPlay
                     {
                         bool screenChanged = RefreshScreenLayout();
                         var transformDisplay = _lastTransformDisplay;
-                        _lastTransformDisplay = _renderingOptions!.MainScreenTransform;
+                        _lastTransformDisplay = ExternalDisplayLayout.PhoneTransform(_renderingOptions!.MainScreenTransform);
                         _lastMainScreenOffset = _renderingOptions!.MainScreenOffset;
                         _lastMainScreenScale = _renderingOptions!.MainScreenScale;
                         //如果没开调整显示位置，就直接return

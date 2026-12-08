@@ -1,4 +1,5 @@
 #if UNITY_STANDALONE
+#nullable enable
 using System;
 using System.IO;
 using System.Threading;
@@ -7,9 +8,15 @@ using UnityEngine;
 
 namespace MajdataPlay.IO
 {
+    /// <summary>
+    /// The 15070-04 serial LED board. It writes unescaped <see cref="RosenProtocol"/> commands, as it always has: one
+    /// <see cref="RosenProtocol.LedSetColorCommand"/> per changed lamp, then <see cref="RosenProtocol.LedCommitCommand"/>.
+    /// </summary>
     internal sealed class RosenLedDevice : SerialDevice, ILedDevice
     {
-        static readonly byte[] UpdatePacket = { 0xE0, 0x11, 0x01, 0x01, 0x3C, 0x4F };
+        /// <summary>The unescaped commit command, <c>E0 11 01 01 3C 4F</c>.</summary>
+        static readonly byte[] UpdatePacket = RosenProtocol.EncodeLedCommand(RosenProtocol.LedNode,
+            RosenProtocol.LedCommitCommand, ReadOnlySpan<byte>.Empty, escape: false);
         readonly LedOutputState _output = new();
         readonly Color[] _lastColors = new Color[8];
         readonly bool _throttler;
@@ -48,7 +55,7 @@ namespace MajdataPlay.IO
         {
             var stream = Stream ?? throw new IOException("LED serial device is disconnected.");
             Span<Color> colors = stackalloc Color[8];
-            Span<byte> packet = stackalloc byte[10];
+            Span<byte> packet = stackalloc byte[RosenProtocol.LedUnescapedColorCommandLength];
             _output.ReadLeds(colors, out _);
             var needUpdate = false;
             for (var i = 0; i < colors.Length; i++)
@@ -73,24 +80,26 @@ namespace MajdataPlay.IO
             // This protocol only writes lighting commands; it has no input reports.
         }
 
+        /// <summary>
+        /// Encodes the unescaped <see cref="RosenProtocol.LedSetColorCommand"/> of one lamp; every channel is scaled by
+        /// the brightness and truncated to a byte.
+        /// </summary>
+        /// <param name="packet">Receives the command; at least <see cref="RosenProtocol.LedUnescapedColorCommandLength"/> bytes.</param>
+        /// <param name="index">The lamp index, 0 to <see cref="RosenProtocol.LedMaxIndex"/>.</param>
+        /// <param name="color">The lamp color.</param>
+        /// <param name="brightness">The brightness factor, 0 to 1.</param>
+        /// <returns>The encoded command, a slice of <paramref name="packet"/>.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is out of range or <paramref name="packet"/> is too short.</exception>
         internal static ReadOnlySpan<byte> BuildSetColorPacket(Span<byte> packet, int index, Color color, float brightness)
         {
-            packet[0] = 0xE0;
-            packet[1] = 0x11;
-            packet[2] = 0x01;
-            packet[3] = 0x05;
-            packet[4] = 0x31;
-            packet[5] = (byte)index;
-            packet[6] = (byte)(color.r * 255 * brightness);
-            packet[7] = (byte)(color.g * 255 * brightness);
-            packet[8] = (byte)(color.b * 255 * brightness);
-            byte checksum = 0;
-            for (var i = 1; i < 9; i++)
-            {
-                checksum += packet[i];
-            }
-            packet[9] = checksum;
-            return packet.Slice(0, 10);
+            var r = (byte)(color.r * 255 * brightness);
+            var g = (byte)(color.g * 255 * brightness);
+            var b = (byte)(color.b * 255 * brightness);
+            Span<byte> payload = stackalloc byte[RosenProtocol.LedColorPayloadLength];
+            RosenProtocol.EncodeLedColor(index, (r << 16) | (g << 8) | b, payload);
+            var length = RosenProtocol.EncodeLedCommand(RosenProtocol.LedNode, RosenProtocol.LedSetColorCommand, payload,
+                packet, escape: false);
+            return packet.Slice(0, length);
         }
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using MajdataPlay.Numerics;
 
@@ -7,10 +8,12 @@ namespace MajdataPlay.IO
 {
     internal static unsafe partial class InputManager
     {
-#if UNITY_STANDALONE
+#if UNITY_STANDALONE || UNITY_ANDROID
         static class TouchPanel
         {
             static ITouchPanelDevice? _device;
+            /// <summary>Whether <see cref="Init"/> subscribed to <see cref="GameDeviceManager.DevicesRepublished"/>.</summary>
+            static bool _followsRepublish;
             readonly static bool[] _sensorStates = new bool[35];
             readonly static bool[] _isSensorHadOn = new bool[35];
             readonly static bool[] _isSensorHadOff = new bool[35];
@@ -18,17 +21,58 @@ namespace MajdataPlay.IO
             readonly static long[] _firstOffTicks = new long[35];
 
             public static bool IsConnected => _device?.IsConnected ?? false;
+            /// <summary>Gets whether a touch panel device is bound; the Android player only has one during a controller session.</summary>
+            public static bool HasDevice => _device is not null;
 
             public static void Init()
             {
                 GameDeviceManager.Init();
                 _device = GameDeviceManager.TouchPanel;
+                if (!_followsRepublish)
+                {
+                    _followsRepublish = true;
+                    GameDeviceManager.DevicesRepublished += Rebind;
+                }
             }
 
             public static void OnPreUpdate()
             {
                 _device?.ReadTouchPanel(_sensorStates, _isSensorHadOn, _isSensorHadOff);
                 _device?.ReadTouchPanelEdgeTicks(_firstOnTicks, _firstOffTicks);
+            }
+
+            /// <summary>
+            /// Reads the published panel after <see cref="GameDeviceManager"/> replaced it at runtime, such as when the
+            /// Android USB controller session is switched on or off, and forgets the old panel's frame.
+            /// </summary>
+            static void Rebind()
+            {
+                var device = GameDeviceManager.TouchPanel;
+                if (ReferenceEquals(device, _device))
+                {
+                    return;
+                }
+                _device = device;
+                Array.Clear(_sensorStates, 0, _sensorStates.Length);
+                Array.Clear(_isSensorHadOn, 0, _isSensorHadOn.Length);
+                Array.Clear(_isSensorHadOff, 0, _isSensorHadOff.Length);
+                Array.Clear(_firstOnTicks, 0, _firstOnTicks.Length);
+                Array.Clear(_firstOffTicks, 0, _firstOffTicks.Length);
+            }
+
+            /// <summary>
+            /// Merges the Android USB controller's clicks of one logical sensor in this frame into the sensor's gameplay
+            /// clicks, which hold the pointer clicks, by count: the larger count wins and the controller's clicks are
+            /// undated. Does nothing for other panels.
+            /// </summary>
+            /// <param name="index">The logical sensor index, 0 to 32, with C1 and C2 folded into C.</param>
+            /// <param name="clicks">The sensor's gameplay clicks of the frame.</param>
+            public static void MergeControllerClicks(int index, List<long> clicks)
+            {
+                if (_device is AndroidUsbTouchPanelDevice controller)
+                {
+                    controller.MergeClicks(index, clicks);
+                }
             }
 
             /// <summary>

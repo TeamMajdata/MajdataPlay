@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone banner that explains why the game stays on the phone. It does not take touches. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="@drawable/android_controller_dashboard_banner"
+    android:clickable="false"
+    android:focusable="false"
+    android:fontFamily="?attr/dashboardBodyFontFamily"
+    android:gravity="center"
+    android:paddingStart="?attr/dashboardTilePadding"
+    android:paddingTop="?attr/dashboardSpacing"
+    android:paddingEnd="?attr/dashboardTilePadding"
+    android:paddingBottom="?attr/dashboardSpacing"
+    android:textColor="?attr/dashboardBannerText"
+    android:textSize="?attr/dashboardHintTextSize" />

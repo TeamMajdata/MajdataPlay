@@ -1,0 +1,461 @@
+package net.majdata.majdataplay.androidcontroller;
+import android.hardware.usb.*;
+import java.io.IOException;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+public final class UsbTransportTest {
+    private static int checks;
+    private static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);checks++;}
+    /** The API level under test: 26 for the timed request path, 25 for the untimed path. */
+    private static int api;
+    private static UsbIo.Hid hid(UsbDeviceConnection conn,boolean withOut,UsbIo.Bytes bytes,UsbIo.Failure failure)throws Exception{
+        return hid(conn,withOut,false,bytes,failure);
+    }
+    private static UsbIo.Hid hid(UsbDeviceConnection conn,boolean withOut,boolean prepend,UsbIo.Bytes bytes,UsbIo.Failure failure)throws Exception{
+        UsbInterface intf=withOut?new UsbInterface(7,3,new UsbEndpoint(128,3),new UsbEndpoint(0,3)):new UsbInterface(7,3,new UsbEndpoint(128,3));
+        UsbIo.Hid hid=new UsbIo.Hid(new UsbManager(conn),new UsbIo.Port(new UsbDevice(intf),intf,"IO4"),prepend,bytes,failure);
+        check(conn.inputQueued.await(1,TimeUnit.SECONDS),"HID input reader did not queue");return hid;
+    }
+    /** The 64-byte IO4 ceiling report of the C# encoder: report ID 0x10, 41 FC 00, then R R G G B B, zero filled. */
+    private static byte[] ceiling(int rgb){byte[] r=new byte[64];r[0]=0x10;r[1]=0x41;r[2]=(byte)0xFC;r[4]=r[5]=(byte)(rgb>>16);r[6]=r[7]=(byte)(rgb>>8);r[8]=r[9]=(byte)rgb;return r;}
+    private static void writeFails(UsbIo.Hid h){try{h.write(ceiling(0x123456),true);throw new AssertionError("output failure not reported");}catch(IOException expected){checks++;}}
+    public static void main(String[] args)throws Exception {
+        api=args.length>0?Integer.parseInt(args[0]):26;
+        android.os.Build.VERSION.SDK_INT=api;
+        ceilingTests();
+        daoReportTests();
+        shortReadTests();
+        cdcReadTests();
+        cdcSettingsTests();
+        selectionTests();
+        outputOnlyTests();
+        describeTests();
+        forcedProbeTests();
+        alternateLengthTests();
+        System.out.println("PASS: "+checks+" real HID transport checks (API "+api+")");
+    }
+    /** The plan's exact HID selection: alternate setting, endpoints and report size; nothing reads before start(). */
+    private static void selectionTests()throws Exception{
+        List<String> errors=Collections.synchronizedList(new ArrayList<>());
+        // Two interrupt endpoints per direction: the plan's first pair is claimed, never the last one found.
+        UsbDeviceConnection conn=new UsbDeviceConnection();
+        UsbInterface intf=new UsbInterface(7,3,new UsbEndpoint(128,3,0x81),new UsbEndpoint(0,3,0x02),new UsbEndpoint(128,3,0x83),new UsbEndpoint(0,3,0x04));
+        UsbIo.Hid h=new UsbIo.Hid(new UsbManager(conn),new UsbIo.Port(new UsbDevice(intf),intf,"plan"),new UsbIo.HidSelection(0,0x81,0x02,300),false);
+        check(h.inAddress()==0x81&&h.outAddress()==0x02,"the planned endpoints are used, not the last matching ones");
+        check(h.readCapacity()==304,"a 300-byte report is read in whole 16-byte packets: "+h.readCapacity());
+        check(conn.inputQueued.getCount()==1,"the reader does not start before the handle is announced");
+        LinkedBlockingQueue<byte[]> reports=new LinkedBlockingQueue<>();
+        h.start((bytes,length)->reports.add(Arrays.copyOf(bytes,length)),errors::add);
+        check(conn.inputQueued.await(1,TimeUnit.SECONDS),"start() queues the first read");
+        byte[] large=new byte[300];for(int i=0;i<large.length;i++)large[i]=(byte)(i+3);
+        conn.deliverInput(large);
+        check(Arrays.equals(reports.poll(1,TimeUnit.SECONDS),large),"a 300-byte report arrives whole");
+        try{h.start((bytes,length)->{},errors::add);throw new AssertionError("a second start was accepted");}catch(IOException expected){checks++;}
+        h.close();
+        // A planned alternate setting is selected after the claim.
+        UsbDeviceConnection alt=new UsbDeviceConnection();
+        UsbInterface zero=new UsbInterface(7,3,new UsbEndpoint(128,3,0x81)),one=new UsbInterface(7,1,3,new UsbEndpoint(128,3,0x85));
+        UsbIo.Hid a=new UsbIo.Hid(new UsbManager(alt),new UsbIo.Port(new UsbDevice(zero,one),7,true,"alt"),new UsbIo.HidSelection(1,0x85,-1,0),false);
+        check(a.inAddress()==0x85&&alt.alternates.equals(Arrays.asList(1))&&a.outAddress()==-1,"the planned alternate setting and its endpoint are used");
+        a.close();
+        // A planned endpoint that is missing, and a failed claim, throw before anything reads and close the handle.
+        UsbDeviceConnection missing=new UsbDeviceConnection();
+        try{new UsbIo.Hid(new UsbManager(missing),new UsbIo.Port(new UsbDevice(intf),intf,"missing"),new UsbIo.HidSelection(0,0x89,-1,0),false);throw new AssertionError("a missing planned endpoint was accepted");}
+        catch(IOException expected){checks++;}
+        check(missing.closes.get()==1&&missing.inputQueued.getCount()==1,"a missing endpoint leaves nothing open or reading");
+        UsbDeviceConnection busy=new UsbDeviceConnection();busy.failClaim=7;
+        try{new UsbIo.Hid(new UsbManager(busy),new UsbIo.Port(new UsbDevice(intf),intf,"busy"),new UsbIo.HidSelection(0,0x81,0x02,64),false);throw new AssertionError("a failed claim was accepted");}
+        catch(IOException expected){checks++;}
+        check(busy.closes.get()==1&&busy.inputQueued.getCount()==1,"a failed claim starts no reader, so the host never announces it");
+        check(UsbIo.Hid.readCapacity(0,16)==64&&UsbIo.Hid.readCapacity(64,64)==64&&UsbIo.Hid.readCapacity(7,64)==64
+                &&UsbIo.Hid.readCapacity(100,64)==128&&UsbIo.Hid.readCapacity(8,8)==8,"reads are sized from the report length");
+        check(errors.isEmpty(),"selection reported no reader failure: "+errors);
+    }
+    /** Waits up to three seconds for a condition. */
+    private static boolean eventually(java.util.function.BooleanSupplier condition)throws InterruptedException{
+        long end=System.currentTimeMillis()+3000;while(!condition.getAsBoolean()&&System.currentTimeMillis()<end)Thread.sleep(2);return condition.getAsBoolean();
+    }
+    /**
+     * Codex round 12 case: in Key1, Key2 and the IO4 fallback the banner interface is output-only HID. It claims no IN
+     * endpoint and runs no reader, so no input report reaches Unity and no input failure can strand the lit banner;
+     * its 64-byte 0x10 writes, one-second expiry and pause and close blackouts run on the output worker alone.
+     */
+    private static void outputOnlyTests()throws Exception{
+        UsbDeviceConnection conn=new UsbDeviceConnection();
+        // The joystick IF0 still has its interrupt IN endpoint, but the plan names none.
+        UsbInterface intf=new UsbInterface(0,3,new UsbEndpoint(128,3,0x81),new UsbEndpoint(0,3,0x01));
+        UsbIo.Hid h=new UsbIo.Hid(new UsbManager(conn),new UsbIo.Port(new UsbDevice(intf),intf,"banner"),new UsbIo.HidSelection(0,-1,0x01,0),false);
+        check(h.outputOnly()&&h.inAddress()==-1&&h.outAddress()==0x01&&h.readCapacity()==0,"the banner claims no IN endpoint");
+        try{h.start((bytes,length)->{},message->{});throw new AssertionError("an output-only handle started a reader");}catch(IOException expected){checks++;}
+        UsbOutputWorker.Writer writer=new UsbOutputWorker.Writer(){
+            @Override public byte[] write(byte[] payload)throws IOException{h.write(payload,true);return null;}
+            @Override public boolean rearm(){return h.resetOutput();}
+        };
+        List<long[]> completions=Collections.synchronizedList(new ArrayList<>());
+        UsbOutputWorker.Listener listener=new UsbOutputWorker.Listener(){
+            @Override public void completed(long operation,int status,byte[] returned){completions.add(new long[]{operation,status});}
+            @Override public void terminal(boolean confirmed,String detail){}
+        };
+        List<UsbOpenPlan.Step> blackout=Collections.singletonList(new UsbOpenPlan.Step(ceiling(0),null,1000));
+        UsbOutputWorker worker=new UsbOutputWorker("banner",UsbOutputWorker.LATEST_FRAME,writer,listener,null,2000,2000,blackout,blackout,1000);
+        long started=System.nanoTime();
+        check(worker.submit(1,ceiling(0xFF0000)),"the lit banner is accepted");
+        check(eventually(()->conn.writes.get()==1),"the lit banner is written");
+        check(Arrays.equals(conn.lastBulk,ceiling(0xFF0000))&&conn.lastBulk.length==64&&conn.lastBulk[0]==0x10&&conn.lastBulkOut==0x01,
+                "the 64-byte 0x10 report goes to interrupt OUT 0x01");
+        check(eventually(()->conn.writes.get()==2)&&Arrays.equals(conn.lastBulk,ceiling(0)),"the unrenewed banner is darkened");
+        long expiredMs=(System.nanoTime()-started)/1_000_000L;
+        check(expiredMs>=950,"the banner expired one second after its renewal: "+expiredMs+" ms");
+        check(worker.submit(2,ceiling(0x00FF00))&&eventually(()->conn.writes.get()==3),"a renewed lit banner is written");
+        check(worker.terminate(false,2000)&&conn.writes.get()==4&&Arrays.equals(conn.lastBulk,ceiling(0)),"the pause blacks out the banner");
+        worker.resume();
+        check(eventually(()->conn.writes.get()==5)&&Arrays.equals(conn.lastBulk,ceiling(0x00FF00)),"the resume shows the banner again");
+        // A failed write is re-armed without any reader and retried.
+        conn.failBulkOut=true;
+        check(worker.submit(3,ceiling(0x0000FF))&&eventually(()->completions.stream().anyMatch(c->c[0]==3&&c[1]==UsbBatch.STATUS_FAILED)),
+                "a failed banner write is reported");
+        check(h.resetOutput(),"an output-only handle re-arms without a reader");
+        check(worker.terminate(true,3000)&&Arrays.equals(conn.lastBulk,ceiling(0)),"the close blacks out the banner last");
+        h.close();
+        check(conn.input==null&&conn.inputQueued.getCount()==1&&conn.timedWaits.get()==0&&conn.untimedWaits.get()==0,
+                "no IN request is ever queued or waited for, so no input report reaches Unity");
+        check(conn.outputWrites.get()==0&&conn.closes.get()==1,"output never waits for a request completion; the handle closes");
+
+        // Without an OUT endpoint the output-only banner writes through SET_REPORT.
+        UsbDeviceConnection control=new UsbDeviceConnection();
+        UsbInterface inOnly=new UsbInterface(0,3,new UsbEndpoint(128,3,0x81));
+        UsbIo.Hid c=new UsbIo.Hid(new UsbManager(control),new UsbIo.Port(new UsbDevice(inOnly),inOnly,"banner"),new UsbIo.HidSelection(0,-1,-1,0),false);
+        c.write(ceiling(0xFF0000),true);
+        check(control.setReports.get()==1&&control.reportValue==0x210&&control.input==null&&control.timedWaits.get()==0
+                &&control.untimedWaits.get()==0,"an output-only banner without OUT endpoint uses SET_REPORT and reads nothing");
+        c.close();
+    }
+    /** Descriptor probes: a device that cannot be opened is incomplete; the shallow snapshot carries the product. */
+    private static void describeTests(){
+        UsbInterface intf=new UsbInterface(0,3,new UsbEndpoint(128,3,0x81));
+        UsbDevice device=new UsbDevice(intf);
+        UsbDeviceDescriptor transient_=UsbIo.describe(new UsbManager(null),device);
+        check(transient_.permitted&&!transient_.complete&&transient_.interfaces.get(0).hidReports==null,
+                "openDevice() returning null after the grant yields an incomplete probe");
+        UsbDeviceConnection readable=new UsbDeviceConnection();readable.raw=new byte[0];
+        readable.reportDescriptor=new byte[]{(byte)0x85,1,0x75,8,(byte)0x95,7,(byte)0x81,2,(byte)0x95,25,(byte)0x91,2};
+        UsbDeviceDescriptor full=UsbIo.describe(new UsbManager(readable),device);
+        check(full.complete&&full.interfaces.get(0).hidReports!=null&&readable.closes.get()==1,
+                "a readable device yields a complete probe and is closed again");
+        UsbDeviceConnection rawless=new UsbDeviceConnection();
+        check(!UsbIo.describe(new UsbManager(rawless),device).complete,"unreadable raw descriptors are incomplete");
+        UsbDeviceConnection reportless=new UsbDeviceConnection();reportless.raw=new byte[0];
+        check(!UsbIo.describe(new UsbManager(reportless),device).complete,"an unreadable HID report descriptor is incomplete");
+        UsbDeviceDescriptor shallow=UsbIo.shallow(device);
+        check(!shallow.permitted&&"Test device".equals(shallow.product)&&shallow.manufacturer==null,
+                "the shallow snapshot carries the product string for name-prefix discovery");
+    }
+
+    /** The exact 123-byte bus capture of the three-interface controller: IF0 advertises 63 report bytes, IF1 and IF2 29. */
+    private static final int[] CAPTURED_RAW={
+        0x12,0x01,0x10,0x01,0x00,0x00,0x00,0x08,0x8F,0x0E,0x24,0x12,0x00,0x01,0x01,0x02,0x00,0x01,
+        0x09,0x02,0x69,0x00,0x03,0x01,0x00,0x80,0xFA,
+        0x09,0x04,0x00,0x00,0x02,0x03,0x00,0x00,0x03,0x09,0x21,0x01,0x01,0x00,0x01,0x22,0x3F,0x00,
+        0x07,0x05,0x84,0x03,0x40,0x00,0x01,0x07,0x05,0x03,0x03,0x40,0x00,0x01,
+        0x09,0x04,0x01,0x00,0x02,0x03,0x00,0x00,0x04,0x09,0x21,0x01,0x01,0x00,0x01,0x22,0x1D,0x00,
+        0x07,0x05,0x81,0x03,0x40,0x00,0x01,0x07,0x05,0x02,0x03,0x40,0x00,0x01,
+        0x09,0x04,0x02,0x00,0x02,0x03,0x00,0x00,0x00,0x09,0x21,0x01,0x01,0x00,0x01,0x22,0x1D,0x00,
+        0x07,0x05,0x85,0x03,0x40,0x00,0x01,0x07,0x05,0x06,0x03,0x40,0x00,0x01};
+    /** Returns the captured configuration as bytes. */
+    private static byte[] capturedRaw(){byte[] b=new byte[CAPTURED_RAW.length];for(int i=0;i<b.length;i++)b[i]=(byte)CAPTURED_RAW[i];return b;}
+    /**
+     * A synthetic 63-byte report descriptor in the advertised length, labelled as such: numbered input ID 1 of 7 bytes
+     * and output ID 1 of 25 bytes, padded with usages. The real items come from the live device's diagnostic line.
+     */
+    private static byte[] synthetic63(){
+        int[] head={0x06,0x00,0xFF,0x09,0x01,0xA1,0x01,0x85,0x01,0x75,0x08,0x95,0x07,0x15,0x00,0x26,0xFF,0x00,0x09,0x01,0x81,0x02,
+            0x95,0x19,0x09,0x02,0x91,0x02};
+        byte[] d=new byte[63];int n=0;for(int v:head)d[n++]=(byte)v;while(n<62){d[n++]=0x09;d[n++]=0x03;}d[62]=(byte)0xC0;return d;
+    }
+    /** The three HID interfaces of the capture, each with an interrupt IN and OUT endpoint. */
+    private static UsbDevice capturedDevice(){
+        return new UsbDevice(new UsbInterface(0,3,new UsbEndpoint(128,3,0x84),new UsbEndpoint(0,3,0x03)),
+            new UsbInterface(1,3,new UsbEndpoint(128,3,0x81),new UsbEndpoint(0,3,0x02)),
+            new UsbInterface(2,3,new UsbEndpoint(128,3,0x85),new UsbEndpoint(0,3,0x06)));
+    }
+    /** A connection whose kernel HID driver owns every interface of the capture. */
+    private static UsbDeviceConnection kernelBound(){
+        UsbDeviceConnection c=new UsbDeviceConnection();c.raw=capturedRaw();c.kernelOwned.addAll(Arrays.asList(0,1,2));
+        c.reportDescriptors.put(0,synthetic63());return c;
+    }
+    /**
+     * The scoped forced probe: only the required interface is claimed, read once more and released before the single
+     * close; its siblings keep their shallow metadata, and every failure stage keeps the probe incomplete.
+     */
+    private static void forcedProbeTests(){
+        Set<Integer> required=Collections.singleton(0);
+        // The unchanged policy reproduces the field failure: every read is refused, nothing is claimed.
+        UsbDeviceConnection legacy=kernelBound();
+        UsbDeviceDescriptor before=UsbIo.describe(new UsbManager(legacy),capturedDevice());
+        check(!before.complete&&before.interfaces.get(0).hidReports==null&&legacy.claims.isEmpty()
+                &&legacy.descriptorReads.equals(Arrays.asList(0,1,2)),"without the policy the kernel-owned layout stays unreadable");
+        // The scoped probe claims IF0 alone, reads 63 bytes, releases and closes once.
+        UsbDeviceConnection conn=kernelBound();List<String> lines=new ArrayList<>();
+        UsbDeviceDescriptor probed=UsbIo.describe(new UsbManager(conn),capturedDevice(),required,lines::add);
+        InterfaceDescriptor if0=probed.interfaces.get(0);
+        check(probed.complete&&if0.hidReports!=null&&if0.hidReports.numbered&&if0.hidReports.inputSizes.get(1)==7
+                &&if0.hidReports.outputSizes.get(1)==25,"the claimed read yields the numbered IF0 layout");
+        check(probed.interfaces.get(1).hidReports==null&&probed.interfaces.get(2).hidReports==null
+                &&probed.interfaces.get(1).endpoints.size()==2&&probed.interfaces.get(2).endpoints.size()==2,
+                "IF1 and IF2 keep their shallow metadata without a layout");
+        check(conn.claims.equals(Arrays.asList(0))&&conn.releases.equals(Arrays.asList(0))&&conn.claimed.isEmpty()
+                &&conn.closes.get()==1,"exactly IF0 is claimed and released, then the connection closes once");
+        check(conn.descriptorReads.equals(Arrays.asList(0,0)),"only IF0 is read: unclaimed, then claimed: "+conn.descriptorReads);
+        check(lines.size()==1,"one diagnostic line per forced probe: "+lines);
+        String line=lines.get(0);
+        check(line.contains("/test/composite IF0/alt0 advertised=63 unclaimed=-1 claim=claimed released=true claimedRead=63 result=parsed")
+                &&line.contains("layout=numbered in{1=7} out{1=25} feature{}")&&line.contains("descriptor=06 00 FF 09 01 A1 01 85 01")
+                &&line.endsWith("09 03 C0"),"the line names every stage, the layout and the bytes: "+line);
+        // An unclaimed read that already succeeds claims nothing.
+        UsbDeviceConnection free=kernelBound();free.kernelOwned.clear();lines.clear();
+        check(UsbIo.describe(new UsbManager(free),capturedDevice(),required,lines::add).complete&&free.claims.isEmpty()
+                &&lines.get(0).contains("unclaimed=63 claim=not needed result=parsed"),"a readable layout is never claimed");
+        // A refused claim, and a claim that throws, stay incomplete and release nothing.
+        UsbDeviceConnection refused=kernelBound();refused.failClaim=0;lines.clear();
+        UsbDeviceDescriptor busy=UsbIo.describe(new UsbManager(refused),capturedDevice(),required,lines::add);
+        check(!busy.complete&&busy.interfaces.get(0).hidReports==null&&refused.releases.isEmpty()&&refused.closes.get()==1
+                &&lines.get(0).contains("claim=refused result=unreadable"),"a refused claim is an incomplete probe: "+lines);
+        UsbDeviceConnection throwing=kernelBound();throwing.throwClaim=0;lines.clear();
+        check(!UsbIo.describe(new UsbManager(throwing),capturedDevice(),required,lines::add).complete&&throwing.releases.isEmpty()
+                &&throwing.closes.get()==1&&lines.get(0).contains("claim=threw IllegalStateException"),"a throwing claim still closes");
+        // A release that throws still closes the connection and keeps the read layout.
+        UsbDeviceConnection stuck=kernelBound();stuck.throwRelease=0;lines.clear();
+        UsbDeviceDescriptor kept=UsbIo.describe(new UsbManager(stuck),capturedDevice(),required,lines::add);
+        check(kept.complete&&kept.interfaces.get(0).hidReports!=null&&stuck.closes.get()==1&&lines.get(0).contains("released=false"),
+                "a failed release still closes the connection once");
+        // A positive read shorter than the advertised length is incomplete, never a layout.
+        UsbDeviceConnection shortRead=kernelBound();shortRead.shortBy=20;lines.clear();
+        UsbDeviceDescriptor partial=UsbIo.describe(new UsbManager(shortRead),capturedDevice(),required,lines::add);
+        check(!partial.complete&&partial.interfaces.get(0).hidReports==null&&shortRead.releases.equals(Arrays.asList(0))
+                &&lines.get(0).contains("claimedRead=43 result=short"),"a short read is incomplete: "+lines);
+        // A complete but malformed descriptor settles without a layout: probing again would not change it.
+        UsbDeviceConnection garbage=kernelBound();byte[] bad=new byte[63];bad[62]=(byte)0x85;garbage.reportDescriptors.put(0,bad);lines.clear();
+        UsbDeviceDescriptor malformed=UsbIo.describe(new UsbManager(garbage),capturedDevice(),required,lines::add);
+        check(malformed.complete&&malformed.interfaces.get(0).hidReports==null&&lines.get(0).contains("result=malformed"),
+                "a malformed descriptor is reported apart from a busy read: "+lines);
+        // An interface without an interrupt IN endpoint, or repeated at alternate setting 0, is never claimed.
+        UsbDeviceConnection outOnly=kernelBound();lines.clear();
+        UsbDevice noIn=new UsbDevice(new UsbInterface(0,3,new UsbEndpoint(0,3,0x03)));
+        check(!UsbIo.describe(new UsbManager(outOnly),noIn,required,lines::add).complete&&outOnly.claims.isEmpty()
+                &&lines.get(0).contains("claim=ineligible"),"an interface without interrupt IN is never claimed");
+        UsbDeviceConnection repeated=kernelBound();lines.clear();
+        UsbDevice twice=new UsbDevice(new UsbInterface(0,3,new UsbEndpoint(128,3,0x84)),new UsbInterface(0,3,new UsbEndpoint(128,3,0x86)));
+        UsbIo.describe(new UsbManager(repeated),twice,required,lines::add);
+        check(repeated.claims.isEmpty()&&lines.size()==2&&lines.get(0).contains("claim=ineligible"),"a repeated interface is never claimed");
+        // A policy naming an interface the device lacks claims nothing and leaves the device's other layouts unread.
+        UsbDeviceConnection absent=kernelBound();lines.clear();
+        UsbDeviceDescriptor none=UsbIo.describe(new UsbManager(absent),capturedDevice(),Collections.singleton(9),lines::add);
+        check(none.complete&&absent.claims.isEmpty()&&absent.descriptorReads.isEmpty()&&lines.isEmpty(),
+                "only the named interfaces are read or claimed");
+        // No permission or no connection: nothing is read or claimed.
+        check(!UsbIo.describe(new UsbManager(null),capturedDevice(),required,lines::add).complete&&lines.isEmpty(),
+                "a device that cannot be opened is probed again later");
+        check(UsbIo.ReportProbe.hex(new byte[]{0,(byte)0xAB,0x7F}).equals("00 AB 7F"),"descriptor bytes are logged as hex");
+    }
+
+    /** IF0 with alternate setting 0 advertising 63 report bytes, then alternate setting 1 advertising 20. */
+    private static final int[] ALTERNATE_RAW={
+        0x12,0x01,0x10,0x01,0x00,0x00,0x00,0x08,0x8F,0x0E,0x24,0x12,0x00,0x01,0x01,0x02,0x00,0x01,
+        0x09,0x02,0x3B,0x00,0x01,0x01,0x00,0x80,0xFA,
+        0x09,0x04,0x00,0x00,0x02,0x03,0x00,0x00,0x00,0x09,0x21,0x01,0x01,0x00,0x01,0x22,0x3F,0x00,
+        0x07,0x05,0x84,0x03,0x40,0x00,0x01,0x07,0x05,0x03,0x03,0x40,0x00,0x01,
+        0x09,0x04,0x00,0x01,0x01,0x03,0x00,0x00,0x00,0x09,0x21,0x01,0x01,0x00,0x01,0x22,0x14,0x00,
+        0x07,0x05,0x87,0x03,0x40,0x00,0x01};
+    /**
+     * Codex final audit case N2: the HID report descriptor length belongs to its alternate setting, so alternate 1's
+     * 20 bytes never shorten the read of alternate 0's 63-byte layout, in the forced probe or the plain read.
+     */
+    private static void alternateLengthTests(){
+        byte[] raw=new byte[ALTERNATE_RAW.length];for(int i=0;i<raw.length;i++)raw[i]=(byte)ALTERNATE_RAW[i];
+        UsbDevice device=new UsbDevice(new UsbInterface(0,0,3,new UsbEndpoint(128,3,0x84),new UsbEndpoint(0,3,0x03)),
+            new UsbInterface(0,1,3,new UsbEndpoint(128,3,0x87)));
+        UsbDeviceConnection forced=kernelBound();forced.raw=raw;List<String> lines=new ArrayList<>();
+        UsbDeviceDescriptor probed=UsbIo.describe(new UsbManager(forced),device,Collections.singleton(0),lines::add);
+        check(lines.size()==1&&lines.get(0).contains("IF0/alt0 advertised=63")&&lines.get(0).contains("claimedRead=63 result=parsed"),
+                "the forced probe reads alternate 0's own 63 bytes: "+lines);
+        check(probed.complete&&probed.interfaces.get(0).hidReports!=null&&probed.interfaces.get(0).hidReports.inputSizes.get(1)==7
+                &&forced.claims.equals(Arrays.asList(0))&&forced.releases.equals(Arrays.asList(0)),
+                "alternate 0's layout is parsed with one claim and one release of IF0");
+        UsbDeviceConnection plain=new UsbDeviceConnection();plain.raw=raw;plain.reportDescriptors.put(0,synthetic63());
+        UsbDeviceDescriptor read=UsbIo.describe(new UsbManager(plain),device);
+        check(read.complete&&read.interfaces.get(0).hidReports!=null&&read.interfaces.get(0).hidReports.inputSizes.get(1)==7
+                &&read.interfaces.get(1).hidReports==null,"the plain read also uses alternate 0's length");
+    }
+
+    /** Returns whether received bytes start with the delivered report, as each API path reports them. */
+    private static boolean received(byte[] actual,byte[] expected){
+        if(actual==null)return false;
+        // Both request APIs report the transferred length through the buffer position.
+        return Arrays.equals(actual,expected);
+    }
+    /** Dao reports: numbered reports pass through, unnumbered ones get a leading zero report-ID slot. */
+    private static void daoReportTests()throws Exception{
+        List<String> errors=Collections.synchronizedList(new ArrayList<>());
+        UsbDeviceConnection numbered=new UsbDeviceConnection();
+        LinkedBlockingQueue<byte[]> reports=new LinkedBlockingQueue<>();
+        UsbIo.Hid n=hid(numbered,true,false,(bytes,length)->reports.add(Arrays.copyOf(bytes,length)),errors::add);
+        byte[] press={1,1,0,0,0,0,1,0},release={1,0,0,0,0,0,0,0};
+        numbered.deliverInput(press);
+        byte[] first=reports.poll(1,TimeUnit.SECONDS);
+        check(received(first,press),"numbered Dao report keeps its report ID at byte 0");
+        check(numbered.inputQueued.getCount()==0,"input request requeued");
+        waitQueued(numbered);numbered.deliverInput(release);
+        check(received(reports.poll(1,TimeUnit.SECONDS),release),"every report is delivered, including a quick release");
+        byte[] output=new byte[26];output[0]=1;output[1]=(byte)200;output[25]=(byte)128;
+        n.write(output,true);
+        check(Arrays.equals(numbered.lastReport,output),"numbered output keeps its report ID on interrupt OUT");
+        n.close();
+        check(api>=26?numbered.untimedWaits.get()==0:numbered.timedWaits.get()==0,"API "+api+" uses only its own request wait");
+
+        UsbDeviceConnection unnumbered=new UsbDeviceConnection();
+        LinkedBlockingQueue<byte[]> plain=new LinkedBlockingQueue<>();
+        UsbIo.Hid u=hid(unnumbered,false,true,(bytes,length)->plain.add(Arrays.copyOf(bytes,length)),errors::add);
+        byte[] payload={9,8,7,6,5,4,3};
+        unnumbered.deliverInput(payload);
+        byte[] normalized=plain.poll(1,TimeUnit.SECONDS);
+        byte[] expected={0,9,8,7,6,5,4,3};
+        check(normalized!=null&&normalized[0]==0&&received(Arrays.copyOfRange(normalized,1,normalized.length),payload),
+                "unnumbered Dao report gets the HidSharp report-ID slot");
+        check(Arrays.equals(normalized,expected),"unnumbered normalized length");
+        byte[] plainOutput=new byte[26];plainOutput[1]=42;plainOutput[25]=7;
+        u.write(plainOutput,false);
+        check(unnumbered.setReports.get()==1&&unnumbered.reportValue==0x200,"unnumbered SET_REPORT uses report ID 0");
+        check(Arrays.equals(unnumbered.lastReport,Arrays.copyOfRange(plainOutput,1,26)),"unnumbered output is sent without its ID slot");
+        // Cancellation: closing unblocks the reader on both request paths without a UI-thread join.
+        long started=System.nanoTime();u.close();
+        check(System.nanoTime()-started<TimeUnit.SECONDS.toNanos(2),"close unblocks the reader promptly");
+        try{u.write(plainOutput,false);throw new AssertionError("closed handle wrote");}catch(IOException expectedClosed){checks++;}
+        check(errors.isEmpty(),"Dao transport reported no reader failure: "+errors);
+    }
+    /** A short IN transfer after a longer one publishes only the transferred bytes, never stale buffer contents. */
+    private static void shortReadTests()throws Exception{
+        List<String> errors=Collections.synchronizedList(new ArrayList<>());
+        UsbDeviceConnection conn=new UsbDeviceConnection();
+        LinkedBlockingQueue<byte[]> reports=new LinkedBlockingQueue<>();
+        UsbIo.Hid h=hid(conn,true,false,(bytes,length)->reports.add(Arrays.copyOf(bytes,length)),errors::add);
+        byte[] longReport={1,9,9,9,9,9,9,9,9,9,9,9};
+        byte[] shortReport={1,2,3};
+        conn.deliverInput(longReport);
+        check(received(reports.poll(1,TimeUnit.SECONDS),longReport),"long report delivered whole");
+        waitQueued(conn);
+        conn.deliverInput(shortReport);
+        byte[] actual=reports.poll(1,TimeUnit.SECONDS);
+        check(actual!=null&&actual.length==shortReport.length&&Arrays.equals(actual,shortReport),
+                "API "+api+" short read publishes only the transferred bytes");
+        h.close();
+        check(errors.isEmpty(),"short reads reported no reader failure: "+errors);
+    }
+    /** The CDC reader treats timeouts as idle and ends after a bounded run of consecutive fast read errors. */
+    private static void cdcReadTests()throws Exception{
+        UsbInterface control=new UsbInterface(3,2);
+        UsbInterface data=new UsbInterface(4,InterfaceDescriptor.CLASS_CDC_DATA,new UsbEndpoint(128,2),new UsbEndpoint(0,2));
+        UsbDeviceConnection conn=new UsbDeviceConnection();
+        // Three read timeouts, four errors and a report: neither run reaches the bound.
+        for(int i=0;i<3;i++)conn.reads.add(-2000);
+        for(int i=0;i<4;i++)conn.reads.add(-1);
+        conn.reads.add(3);
+        UsbIo.Cdc cdc=new UsbIo.Cdc(new UsbManager(conn),new UsbIo.Port(new UsbDevice(control,data),3,false,"touch"),9600);
+        LinkedBlockingQueue<Integer> lengths=new LinkedBlockingQueue<>();
+        LinkedBlockingQueue<String> failures=new LinkedBlockingQueue<>();
+        cdc.start((bytes,length)->lengths.add(length),failures::add);
+        // After the script, every read fails at once: the reader gives up after the bound.
+        String failure=failures.poll(3,TimeUnit.SECONDS);
+        check(failure!=null,"persistent CDC read errors reach the retry path");
+        check(lengths.size()==1&&lengths.peek()==3,"timeouts and a shorter error run kept the reader alive");
+        int expected=3+4+1+UsbIo.ReadErrors.MAX_CONSECUTIVE;
+        check(conn.readCalls.get()==expected,"the reader stopped after "+UsbIo.ReadErrors.MAX_CONSECUTIVE+" consecutive errors: "+conn.readCalls.get());
+        cdc.close();
+        check(failures.isEmpty(),"one failure per reader");
+    }
+    /** The CDC port follows the plan: explicit data interface and endpoints, line coding and control lines. */
+    private static void cdcSettingsTests()throws Exception{
+        UsbInterface control=new UsbInterface(3,2);
+        UsbInterface data=new UsbInterface(5,InterfaceDescriptor.CLASS_CDC_DATA,new UsbEndpoint(128,2,0x81),new UsbEndpoint(0,2,0x02),new UsbEndpoint(128,2,0x83));
+        UsbDeviceConnection conn=new UsbDeviceConnection();
+        UsbIo.Cdc cdc=new UsbIo.Cdc(new UsbManager(conn),new UsbIo.Port(new UsbDevice(control,data),3,false,"led"),5,0x83,0x02,
+                new UsbIo.LineSettings(115200,7,2,2,false,true));
+        check(Arrays.equals(conn.lineCoding,new byte[]{0x00,(byte)0xC2,0x01,0,2,2,7}),"the plan's line coding is applied");
+        check(conn.controlLines==2,"only RTS is asserted");
+        check(conn.claims.equals(Arrays.asList(3,5)),"the planned control and data interfaces are claimed");
+        cdc.write(new byte[]{1,2,3});
+        check(conn.lastBulkOut==0x02,"the planned OUT endpoint is written");
+        cdc.close();
+        UsbIo.LineSettings line=UsbIo.LineSettings.eightN1(9600);
+        check(Arrays.equals(line.coding(),new byte[]{(byte)0x80,0x25,0,0,0,0,8})&&line.controlLines()==3,"9600 8N1 with DTR and RTS");
+        check(UsbIo.Cdc.unionData(null,3)==4,"without a union the next interface is the data interface");
+        byte[] raw={9,4,3,0,1,2,2,1,0, 5,0x24,6,3,7};
+        check(UsbIo.Cdc.unionData(raw,3)==7,"a CDC union names the data interface");
+    }
+    /** Waits until the reader requeued its input request. */
+    private static void waitQueued(UsbDeviceConnection conn)throws InterruptedException{
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(1);
+        while(System.nanoTime()<deadline){UsbRequest r=conn.input;if(r!=null&&r.queuedForTest())return;Thread.sleep(1);}
+        throw new AssertionError("input request was not requeued");
+    }
+    private static void ceilingTests()throws Exception{
+        UsbDeviceConnection out=new UsbDeviceConnection();List<String> errors=Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch input=new CountDownLatch(1);AtomicReference<byte[]> inputBytes=new AtomicReference<>();
+        UsbIo.Hid h=hid(out,true,(bytes,n)->{inputBytes.set(bytes);input.countDown();},errors::add);
+        h.write(ceiling(0x12d0e0),true);
+        check(out.outputWrites.get()==1&&out.setReports.get()==0,"interrupt OUT must be preferred to control");
+        check(Arrays.equals(out.lastReport,ceiling(0x12d0e0)),"interrupt report packing");
+        check(out.claims.equals(Arrays.asList(7)),"ceiling output claimed another USB handle/interface");
+        out.deliverInput(new byte[]{1,2,3});check(input.await(1,TimeUnit.SECONDS),"input lost after output completion");
+        check(received(inputBytes.get(),new byte[]{1,2,3})&&errors.isEmpty(),"output completion was dispatched as button input");
+        h.write(ceiling(0),true);check(out.outputWrites.get()==2,"second output failed");h.close();h.close();
+        writeFails(h);check(out.closes.get()==1&&out.outputWrites.get()==2,"closed HID sent report or double closed fd");
+
+        UsbDeviceConnection control=new UsbDeviceConnection();UsbIo.Hid c=hid(control,false,(bytes,n)->{},errors::add);
+        c.write(ceiling(0x123456),true);
+        check(control.setReports.get()==1&&control.outputWrites.get()==0,"missing OUT did not use SET_REPORT");
+        check(control.reportType==0x21&&control.reportRequest==9&&control.reportValue==0x210&&control.reportIndex==7,"SET_REPORT setup incorrect");
+        check(control.reportTimeout>0&&control.reportTimeout<=500&&Arrays.equals(control.lastReport,ceiling(0x123456)),"SET_REPORT bound or payload incorrect");c.close();
+
+        UsbDeviceConnection shortReport=new UsbDeviceConnection();shortReport.shortOutput=true;
+        UsbIo.Hid sh=hid(shortReport,true,(bytes,n)->{},errors::add);
+        // Both request APIs report the transferred length, so a short interrupt write is a failure on API 25 too.
+        writeFails(sh);writeFails(sh);check(shortReport.outputWrites.get()==1&&shortReport.closes.get()==0,"short report should disable only output");
+        // The output channel recovers on its own with a fresh request; input keeps running throughout.
+        shortReport.shortOutput=false;
+        check(sh.resetOutput(),"failed output can be re-armed while the handle is open");
+        sh.write(ceiling(0x00ff00),true);
+        check(shortReport.outputWrites.get()==2&&Arrays.equals(shortReport.lastReport,ceiling(0x00ff00)),"re-armed output delivers the retried report");
+        sh.close();
+        check(!sh.resetOutput(),"a closed handle cannot re-arm output");
+
+        UsbDeviceConnection stall=new UsbDeviceConnection();stall.blockOutput=true;
+        CountDownLatch stillInput=new CountDownLatch(1);UsbIo.Hid st=hid(stall,true,(bytes,n)->stillInput.countDown(),errors::add);
+        long before=System.nanoTime();writeFails(st);
+        check(System.nanoTime()-before<TimeUnit.SECONDS.toNanos(2),"output timeout is not bounded");
+        stall.deliverInput(new byte[]{1});check(stillInput.await(1,TimeUnit.SECONDS),"output timeout canceled button input");
+        writeFails(st);check(stall.outputWrites.get()==1&&stall.closes.get()==0&&errors.isEmpty(),"timed-out output reused request or closed input");st.close();
+
+        UsbDeviceConnection closing=new UsbDeviceConnection();closing.blockOutput=true;
+        UsbIo.Hid ch=hid(closing,true,(bytes,n)->{},errors::add);AtomicReference<Throwable> failure=new AtomicReference<>();
+        Thread writer=new Thread(()->{try{ch.write(ceiling(0xff0000),true);}catch(Throwable e){failure.set(e);}});writer.start();
+        check(closing.outputQueued.await(1,TimeUnit.SECONDS),"close test output did not queue");
+        Thread close=new Thread(ch::close);close.start();writer.join(1500);close.join(1500);
+        check(!writer.isAlive()&&!close.isAlive()&&failure.get() instanceof IOException,"HID close did not cancel pending output");
+        check(closing.closes.get()==1&&closing.outputWrites.get()==1,"pending output cleanup count");
+
+        UsbDeviceConnection controlClosing=new UsbDeviceConnection();controlClosing.writing=new CountDownLatch(1);controlClosing.proceed=new CountDownLatch(1);
+        UsbIo.Hid cc=hid(controlClosing,false,(bytes,n)->{},errors::add);AtomicReference<Throwable> controlFailure=new AtomicReference<>();
+        Thread controlWriter=new Thread(()->{try{cc.write(ceiling(0xabc123),true);}catch(Throwable e){controlFailure.set(e);}});controlWriter.start();
+        check(controlClosing.writing.await(1,TimeUnit.SECONDS),"control write did not start");
+        Thread controlCloser=new Thread(cc::close);controlCloser.start();
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(1);
+        while(controlCloser.getState()!=Thread.State.BLOCKED&&System.nanoTime()<deadline)Thread.yield();
+        check(controlCloser.getState()==Thread.State.BLOCKED&&controlClosing.closes.get()==0,"closed fd during SET_REPORT");
+        controlClosing.proceed.countDown();controlWriter.join(1500);controlCloser.join(1500);
+        check(!controlWriter.isAlive()&&!controlCloser.isAlive()&&controlClosing.closes.get()==1,"control close deadlock or leak");
+        check(controlFailure.get()==null||controlFailure.get() instanceof IOException,"unexpected control close failure");
+        check(errors.isEmpty(),"ceiling errors leaked into input failure callback");
+    }
+}

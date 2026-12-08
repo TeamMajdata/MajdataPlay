@@ -1,5 +1,6 @@
 #nullable enable
 using MajdataPlay.Diagnostics;
+using MajdataPlay.IO.AndroidController;
 using MajdataPlay.Settings;
 using UnityEngine;
 using UnityEngine.UI;
@@ -96,7 +97,8 @@ namespace MajdataPlay
                 screenWidth,
                 screenHeight,
                 _baseReferenceResolution,
-                renderingOptions.MainScreenTransform,
+                // An external display uses the unmodified canvas; the saved phone layout stays intact.
+                ExternalDisplayLayout.PhoneTransform(renderingOptions.MainScreenTransform),
                 renderingOptions.MainScreenOffset,
                 renderingOptions.MainScreenScale,
                 renderingOptions.SubDisplayOffset,

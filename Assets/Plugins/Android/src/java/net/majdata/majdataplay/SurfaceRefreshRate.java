@@ -9,6 +9,7 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 
@@ -34,6 +35,8 @@ public final class SurfaceRefreshRate implements SurfaceHolder.Callback
     private float wanted;
     private float asked;
     private SurfaceHolder holder;
+    // Follows a replaced SurfaceView after the game output returned from an external display; null otherwise.
+    private Reacquisition reacquisition;
 
     private SurfaceRefreshRate(Activity activity)
     {
@@ -99,9 +102,48 @@ public final class SurfaceRefreshRate implements SurfaceHolder.Callback
         }
     }
 
+    /**
+     * Follows the game's SurfaceView after its output returned from an external display, which can replace the view:
+     * the replacement receives the current request and becomes the followed holder, then every extra listener is
+     * removed. Only the Android USB controller's external display route calls this; without it the requester behaves
+     * as before. UI thread.
+     *
+     * @param activity The activity whose game output returned to its own window.
+     */
+    public static void reacquire(Activity activity)
+    {
+        if (current == null || current.activity != activity || activity.isDestroyed())
+        {
+            return;
+        }
+        if (current.reacquisition == null)
+        {
+            current.reacquisition = current.new Reacquisition();
+        }
+        current.reacquisition.tracker.request();
+    }
+
+    /**
+     * Stops following a replaced SurfaceView, for example when the external display route is destroyed. UI thread.
+     *
+     * @param activity The activity whose route ended.
+     */
+    public static void endReacquire(Activity activity)
+    {
+        if (current != null && current.activity == activity && current.reacquisition != null)
+        {
+            current.reacquisition.release();
+        }
+    }
+
     // The request belongs to the surface, and Android destroys the surface whenever the game
     // leaves the screen: ask again on every new one.
     private void applyToSurface()
+    {
+        applyTo(holder);
+    }
+
+    private void applyTo(SurfaceHolder holder)
     {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || holder == null || asked <= 0)
         {
@@ -205,5 +247,120 @@ public final class SurfaceRefreshRate implements SurfaceHolder.Callback
     @Override
     public void surfaceDestroyed(SurfaceHolder holder)
     {
+    }
+
+    /**
+     * Follows the game's SurfaceView with a {@link SurfaceHolderTracker} until a valid holder received the request,
+     * then makes it the followed holder and removes every callback and layout listener it added.
+     */
+    private final class Reacquisition implements SurfaceHolderTracker.Surfaces<SurfaceHolder>, SurfaceHolder.Callback
+    {
+        private final SurfaceHolderTracker<SurfaceHolder> tracker = new SurfaceHolderTracker<>(this);
+        private ViewTreeObserver.OnGlobalLayoutListener layoutWatcher;
+        private View watchedDecor;
+
+        @Override
+        public SurfaceHolder find()
+        {
+            SurfaceView view = findSurfaceView(activity.getWindow().getDecorView());
+            return view == null ? null : view.getHolder();
+        }
+
+        @Override
+        public void addCallback(SurfaceHolder tracked)
+        {
+            tracked.addCallback(this);
+        }
+
+        @Override
+        public void removeCallback(SurfaceHolder tracked)
+        {
+            tracked.removeCallback(this);
+        }
+
+        @Override
+        public void watchLayouts(boolean watch)
+        {
+            if (watch)
+            {
+                if (layoutWatcher != null)
+                {
+                    return;
+                }
+                watchedDecor = activity.getWindow().getDecorView();
+                layoutWatcher = new ViewTreeObserver.OnGlobalLayoutListener()
+                {
+                    @Override
+                    public void onGlobalLayout()
+                    {
+                        tracker.layout();
+                    }
+                };
+                watchedDecor.getViewTreeObserver().addOnGlobalLayoutListener(layoutWatcher);
+                return;
+            }
+            if (layoutWatcher == null)
+            {
+                return;
+            }
+            ViewTreeObserver observer = watchedDecor.getViewTreeObserver();
+            if (observer.isAlive())
+            {
+                observer.removeOnGlobalLayoutListener(layoutWatcher);
+            }
+            layoutWatcher = null;
+            watchedDecor = null;
+        }
+
+        @Override
+        public boolean valid(SurfaceHolder tracked)
+        {
+            Surface surface = tracked.getSurface();
+            return surface != null && surface.isValid();
+        }
+
+        @Override
+        public void apply(SurfaceHolder tracked)
+        {
+            applyTo(tracked);
+            if (tracked != holder)
+            {
+                if (holder != null)
+                {
+                    holder.removeCallback(SurfaceRefreshRate.this);
+                }
+                holder = tracked;
+                holder.addCallback(SurfaceRefreshRate.this);
+            }
+            // The tracker is still inside its callback: finish after it returns.
+            activity.getWindow().getDecorView().post(this::release);
+        }
+
+        void release()
+        {
+            tracker.release();
+            if (reacquisition == this)
+            {
+                reacquisition = null;
+            }
+        }
+
+        @Override
+        public void surfaceCreated(SurfaceHolder tracked)
+        {
+            tracker.surfaceAvailable();
+        }
+
+        @Override
+        public void surfaceChanged(SurfaceHolder tracked, int format, int width, int height)
+        {
+            tracker.surfaceAvailable();
+        }
+
+        @Override
+        public void surfaceDestroyed(SurfaceHolder tracked)
+        {
+            tracker.surfaceDestroyed();
+        }
     }
 }

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 
 // Only external services/transports are replaced. Parsers, snapshots, and encoders
 // are linked directly from the game sources in IOValidation.csproj.
+#nullable enable
 namespace UnityEngine
 {
     public struct Color
@@ -25,6 +26,20 @@ namespace UnityEngine
     {
         public static float Clamp01(float value) => Math.Clamp(value, 0, 1);
     }
+    public struct Color32
+    {
+        public byte r, g, b, a;
+        public Color32(byte red, byte green, byte blue, byte alpha)
+        {
+            r = red; g = green; b = blue; a = alpha;
+        }
+        public static implicit operator Color32(Color c) => new(ToByte(c.r), ToByte(c.g), ToByte(c.b), ToByte(c.a));
+        static byte ToByte(float value) => (byte)MathF.Round(Math.Clamp(value, 0, 1) * 255);
+    }
+    public static class Time
+    {
+        public static float unscaledTime => 0;
+    }
 }
 
 namespace HidSharp
@@ -43,17 +58,30 @@ namespace HidSharp
     }
     public sealed class SerialStream : HidStream
     {
-        public void Write(string data) { }
+        /// <summary>Records the UTF-8 bytes of a string, as HidSharp writes them.</summary>
+        public void Write(string data) => Write(System.Text.Encoding.UTF8.GetBytes(data));
     }
     public sealed class HidDevice
     {
         public int OutputReportLength { get; set; } = 64;
         public byte ReportId { get; set; } = 7;
+        /// <summary>The declared output reports; empty for one report <see cref="ReportId"/> of <see cref="OutputReportLength"/> bytes.</summary>
+        public Report[] OutputReports { get; set; } = Array.Empty<Report>();
         public int GetMaxOutputReportLength() => OutputReportLength;
-        public Descriptor GetReportDescriptor() => new() { OutputReports = new[] { new Report { ReportID = ReportId } } };
+        public Descriptor GetReportDescriptor() => new()
+        {
+            OutputReports = OutputReports.Length > 0
+                ? OutputReports
+                : new[] { new Report { ReportID = ReportId, Length = OutputReportLength } },
+        };
     }
     public sealed class Descriptor { public Report[] OutputReports { get; set; } = Array.Empty<Report>(); }
-    public sealed class Report { public byte ReportID { get; set; } }
+    public sealed class Report
+    {
+        public byte ReportID { get; set; }
+        /// <summary>The report length including the report ID byte, like HidSharp's <c>Report.Length</c>.</summary>
+        public int Length { get; set; }
+    }
 }
 
 namespace UnityEngine.InputSystem.Controls
@@ -170,6 +198,10 @@ namespace MajdataPlay
 
 namespace MajdataPlay.IO
 {
+    internal static class InputManager
+    {
+        public static bool SuppressKeyboardGameButtons => false;
+    }
     public static class IODetector
     {
         public readonly struct HidConnInfo

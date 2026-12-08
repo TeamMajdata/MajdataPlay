@@ -2,6 +2,7 @@
 <manifest
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <application android:requestLegacyExternalStorage="true">
         <activity android:name="net.majdata.majdataplay.MajdataShortcutActivity"
                   android:exported="true"
@@ -48,5 +49,17 @@
             <meta-data android:name="unityplayer.UnityActivity" android:value="true" />
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- Opens MajdataPlay when a supported USB controller is attached. Disabled by default; enabled at runtime
+             only while the Android USB controller setting is on. -->
+        <activity-alias android:name="net.majdata.majdataplay.AndroidControllerUsbAttach"
+                        android:targetActivity="net.majdata.majdataplay.MajdataPlayActivity"
+                        android:enabled="false"
+                        android:exported="true">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                       android:resource="@xml/device_filter" />
+        </activity-alias>
     </application>
 </manifest>

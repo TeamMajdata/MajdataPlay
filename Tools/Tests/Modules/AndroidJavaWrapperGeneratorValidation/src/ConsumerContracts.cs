@@ -111,6 +111,25 @@ namespace MajdataPlay.Diagnostics
         public static void LogError(string message)
         {
         }
+        /// <summary>Accepts a tagged warning value.</summary>
+        /// <typeparam name=""T"">The diagnostic value type.</typeparam>
+        /// <param name=""tag"">The component supplying the diagnostic value.</param>
+        /// <param name=""obj"">The diagnostic value.</param>
+        public static void LogWarning<T>(string tag, T obj)
+        {
+        }
+        /// <summary>Accepts a logger registration.</summary>
+        /// <param name=""logger"">The logger.</param>
+        public static void AddLogger(object logger)
+        {
+        }
+    }
+}
+namespace MajdataPlay.Platform.Android
+{
+    /// <summary>Replaces the unrelated Android log sink during compilation.</summary>
+    internal sealed class AndroidLogger
+    {
     }
 }
 namespace MajdataPlay.Platform.Android.IO

@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using MajdataPlay.Diagnostics;
+using MajdataPlay.IO.AndroidController;
 using MajdataPlay.UnsafeKit;
 using UnityEngine;
 using UnityEngine.InputSystem.EnhancedTouch;
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     /// <summary>Shared screen geometry and touch-radius mapping, updated on Unity's main thread.</summary>
@@ -51,6 +53,8 @@ namespace MajdataPlay.IO
         static float _lastEAreaExtraRadius = 1f;
         static float _lastMainScreenOffset = 1f;
         static bool _lastMainScreenTransform = false;
+        /// <summary>Whether the cached map was built while an external display owned the output.</summary>
+        static bool _lastExternalLayout = false;
         static float _lastTouchButtonRingEdge = 5.4f;
         public static bool UseOuterTouchAsSensor { get; set; }
         public static bool UseGameplayTouchEnhancementFeatures { get; set; } = false;
@@ -134,7 +138,9 @@ namespace MajdataPlay.IO
             var cExtraRad = Override_TouchCAreaExtraRadius ?? touchOptions.TouchCAreaExtraRadius;
             var dExtraRad = Override_TouchDAreaExtraRadius ?? touchOptions.TouchDAreaExtraRadius;
             var eExtraRad = Override_TouchEAreaExtraRadius ?? touchOptions.TouchEAreaExtraRadius;
-            var mainScreenTransform = renderingOptions.MainScreenTransform;
+            // An external display shows the unmodified cabinet canvas; always false without the Android USB controller.
+            var externalLayout = ExternalDisplayLayout.IsActive;
+            var mainScreenTransform = ExternalDisplayLayout.PhoneTransform(renderingOptions.MainScreenTransform);
             var mainScreenOffset = renderingOptions.MainScreenOffset;
 
             var isModified = height != _lastScreenHeight ||
@@ -146,7 +152,8 @@ namespace MajdataPlay.IO
                              dExtraRad != _lastDAreaExtraRadius ||
                              eExtraRad != _lastEAreaExtraRadius ||
                              touchRadiusAdjust != _lastTouchRadiusAdjust ||
-                             mainScreenOffset != _lastMainScreenOffset;
+                             mainScreenOffset != _lastMainScreenOffset ||
+                             externalLayout != _lastExternalLayout;
             if (isModified)
             {
                 _lastScreenWidth = width;
@@ -159,6 +166,7 @@ namespace MajdataPlay.IO
                 _lastEAreaExtraRadius = eExtraRad;
                 _lastTouchRadiusAdjust = touchRadiusAdjust;
                 _lastMainScreenTransform = mainScreenTransform;
+                _lastExternalLayout = externalLayout;
                 if(_lastMainScreenTransform)
                 {
                     _lastMainScreenOffset = mainScreenOffset;

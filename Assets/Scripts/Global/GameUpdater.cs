@@ -1,5 +1,6 @@
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.IO;
+using MajdataPlay.IO.AndroidController;
 using MajdataPlay.UnsafeKit;
 using MajdataPlay.Utils;
 using System;
@@ -74,6 +75,11 @@ namespace MajdataPlay
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void OnPreUpdate()
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // Observe external display ownership before input and layout read it; a null check while the feature is off.
+            // It runs before the timeline sample so that the frame's input clock anchor stays next to the input update.
+            AndroidControllerRuntime.OnPreUpdate();
+#endif
             var timeProvider = MajTimeline.TimeProvider;
             var frameInputTicks = MajTimeline.OnPreUpdate();
             InputManager.OnPreUpdate();
@@ -146,6 +152,10 @@ namespace MajdataPlay
                 }
                 CabinetLed.OnLateUpdate();
                 _dummyLedRenderer.OnLateUpdate();
+#if UNITY_ANDROID && !UNITY_EDITOR
+                // Feed the phone dashboard after the game updated; a null check while the feature is off.
+                AndroidControllerRuntime.OnLateUpdate();
+#endif
             }
             catch (Exception e)
             {
