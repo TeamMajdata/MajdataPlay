@@ -4,13 +4,13 @@ using System;
 namespace MajdataPlay.IO
 {
     /// <summary>
-    /// The acknowledged CDC connection of a General controller's LED board, as seen by
-    /// <see cref="GeneralLedSession"/>. A handle receives a new non-zero incarnation on every open, so replies and
+    /// The acknowledged CDC connection of a Rosen controller's LED board, as seen by
+    /// <see cref="RosenLedSession"/>. A handle receives a new non-zero incarnation on every open, so replies and
     /// failures of a retired handle can be told apart.
     /// </summary>
-    internal interface IGeneralLedTransport
+    internal interface IRosenLedTransport
     {
-        /// <summary>Opens a new handle of the LED board at <see cref="GeneralProtocol.LedBaudRate"/>, 8N1.</summary>
+        /// <summary>Opens a new handle of the LED board at <see cref="RosenProtocol.LedBaudRate"/>, 8N1.</summary>
         /// <returns>The non-zero incarnation of the new handle, or zero when it could not be opened.</returns>
         long Open();
 
@@ -40,7 +40,7 @@ namespace MajdataPlay.IO
     /// <summary>
     /// Drives one controller LED board without blocking: an explicit-time state machine that the I/O owner advances
     /// with <see cref="Update"/>, <see cref="Receive"/> and <see cref="ReadFailed"/>. Opening enables replies and
-    /// requires the <see cref="GeneralProtocol.LedBoardIdentity"/> board information. While ready it renders the
+    /// requires the <see cref="RosenProtocol.LedBoardIdentity"/> board information. While ready it renders the
     /// latest desired frame every <see cref="FrameIntervalMs"/>, writing only changed lamps, then the commit, and
     /// records the displayed frame only after every command was acknowledged; a frame not renewed for
     /// <see cref="FreshnessMs"/> is shown black, also when it expires while its commands are being acknowledged, such
@@ -61,7 +61,7 @@ namespace MajdataPlay.IO
     /// without touching USB. Stopping blacks out a healthy board before its handle closes. Not thread-safe; one owner
     /// calls every member.
     /// </summary>
-    internal sealed class GeneralLedSession
+    internal sealed class RosenLedSession
     {
         /// <summary>The cadence of frame renders while the board is ready, in milliseconds.</summary>
         internal const long FrameIntervalMs = 33;
@@ -77,34 +77,34 @@ namespace MajdataPlay.IO
         internal const int MaxBackoffShift = 3;
 
         /// <summary>The most commands of one batch: eight lamps, the commit, the cabinet light and the health query.</summary>
-        private const int MaxBatchCommands = GeneralProtocol.RingLampCount + 3;
+        private const int MaxBatchCommands = RosenProtocol.RingLampCount + 3;
 
         /// <summary>The LED board connection.</summary>
-        private readonly IGeneralLedTransport _transport;
+        private readonly IRosenLedTransport _transport;
         /// <summary>The LED board node address.</summary>
         private readonly int _node;
         /// <summary>The first LED index of the ring.</summary>
         private readonly int _ledBase;
         /// <summary>The reply parser of the current handle.</summary>
-        private readonly GeneralLedReplyParser _parser = new();
+        private readonly RosenLedReplyParser _parser = new();
         /// <summary>The latest desired game frame.</summary>
-        private readonly int[] _desired = new int[GeneralProtocol.LightingFrameLength];
+        private readonly int[] _desired = new int[RosenProtocol.LightingFrameLength];
         /// <summary>The frame of the batch in flight, recorded as displayed once the batch is acknowledged.</summary>
-        private readonly int[] _pending = new int[GeneralProtocol.LightingFrameLength];
+        private readonly int[] _pending = new int[RosenProtocol.LightingFrameLength];
         /// <summary>The physical frame the board displays, valid while <see cref="_hasLast"/>.</summary>
-        private readonly int[] _last = new int[GeneralProtocol.LightingFrameLength];
+        private readonly int[] _last = new int[RosenProtocol.LightingFrameLength];
         /// <summary>The scratch game frame of a render.</summary>
-        private readonly int[] _render = new int[GeneralProtocol.LightingFrameLength];
+        private readonly int[] _render = new int[RosenProtocol.LightingFrameLength];
         /// <summary>The scratch physical frame of a renewal, compared with the staged outputs.</summary>
-        private readonly int[] _renewal = new int[GeneralProtocol.LightingFrameLength];
+        private readonly int[] _renewal = new int[RosenProtocol.LightingFrameLength];
         /// <summary>The command bytes of the batch in flight.</summary>
         private readonly byte[] _commands = new byte[MaxBatchCommands];
         /// <summary>The payloads of the batch in flight, four bytes per command.</summary>
-        private readonly byte[] _payloads = new byte[MaxBatchCommands * GeneralProtocol.LedColorPayloadLength];
+        private readonly byte[] _payloads = new byte[MaxBatchCommands * RosenProtocol.LedColorPayloadLength];
         /// <summary>The payload lengths of the batch in flight.</summary>
         private readonly byte[] _payloadLengths = new byte[MaxBatchCommands];
         /// <summary>The reusable encoded command.</summary>
-        private readonly byte[] _packet = new byte[1 + (2 * (4 + GeneralProtocol.LedColorPayloadLength + 1))];
+        private readonly byte[] _packet = new byte[1 + (2 * (4 + RosenProtocol.LedColorPayloadLength + 1))];
         /// <summary>The reusable encoded acknowledgement of the command in flight: a six-byte header and its checksum.</summary>
         private readonly byte[] _reply = new byte[1 + (2 * (6 + 1))];
 
@@ -180,14 +180,14 @@ namespace MajdataPlay.IO
         /// <param name="ledBase">The first LED index of the ring, 0 to 24.</param>
         /// <exception cref="ArgumentNullException"><paramref name="transport"/> is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="node"/> or <paramref name="ledBase"/> is out of range.</exception>
-        internal GeneralLedSession(IGeneralLedTransport transport, int node = GeneralProtocol.LedNode,
-                                   int ledBase = GeneralProtocol.LedBase)
+        internal RosenLedSession(IRosenLedTransport transport, int node = RosenProtocol.LedNode,
+                                   int ledBase = RosenProtocol.LedBase)
         {
             if (node < 1 || node > 255)
             {
                 throw new ArgumentOutOfRangeException(nameof(node), node, "The LED node must be 1 to 255.");
             }
-            if (ledBase < 0 || ledBase + GeneralProtocol.RingLampCount - 1 > GeneralProtocol.LedMaxIndex)
+            if (ledBase < 0 || ledBase + RosenProtocol.RingLampCount - 1 > RosenProtocol.LedMaxIndex)
             {
                 throw new ArgumentOutOfRangeException(nameof(ledBase), ledBase, "The ring LED base must be 0 to 24.");
             }
@@ -283,7 +283,7 @@ namespace MajdataPlay.IO
         /// <param name="nowMs">The game's renewal time of the frame in the session's monotonic milliseconds.</param>
         internal void SubmitFrame(ReadOnlySpan<int> colors, long nowMs)
         {
-            if (colors.Length != GeneralProtocol.LightingFrameLength)
+            if (colors.Length != RosenProtocol.LightingFrameLength)
             {
                 return;
             }
@@ -365,7 +365,7 @@ namespace MajdataPlay.IO
                     Fail(nowMs, $"LED reply status {reply.Status} / report {reply.Report}");
                     return;
                 }
-                if (_batch == Batch.Identity && !GeneralProtocol.IsLedBoardIdentity(_parser.Payload))
+                if (_batch == Batch.Identity && !RosenProtocol.IsLedBoardIdentity(_parser.Payload))
                 {
                     Fail(nowMs, "Unsupported LED board reply");
                     return;
@@ -500,7 +500,7 @@ namespace MajdataPlay.IO
                 Fail(nowMs, "LED port could not be opened");
                 return;
             }
-            var length = GeneralProtocol.EncodeLedCommand(_node, GeneralProtocol.LedEnableRepliesCommand,
+            var length = RosenProtocol.EncodeLedCommand(_node, RosenProtocol.LedEnableRepliesCommand,
                 ReadOnlySpan<byte>.Empty, _packet);
             // Enabling replies is never acknowledged, so the managed worker settles it with the identity batch.
             if (!_transport.Write(_handle, _packet.AsSpan(0, length), ReadOnlySpan<byte>.Empty))
@@ -509,7 +509,7 @@ namespace MajdataPlay.IO
                 return;
             }
             BeginBatch(Batch.Identity, nowMs);
-            Add(GeneralProtocol.LedBoardInfoCommand, ReadOnlySpan<byte>.Empty);
+            Add(RosenProtocol.LedBoardInfoCommand, ReadOnlySpan<byte>.Empty);
             Send(nowMs);
         }
 
@@ -552,8 +552,8 @@ namespace MajdataPlay.IO
         /// <returns>True when the frame renews the staged outputs.</returns>
         private bool StagesSameOutputs(ReadOnlySpan<int> colors)
         {
-            GeneralProtocol.MapRingFrame(colors, _brightness, _rotation, _reverse, _renewal);
-            var ring = GeneralProtocol.RingLampCount;
+            RosenProtocol.MapRingFrame(colors, _brightness, _rotation, _reverse, _renewal);
+            var ring = RosenProtocol.RingLampCount;
             if (!_renewal.AsSpan(0, ring).SequenceEqual(_pending.AsSpan(0, ring)))
             {
                 return false;
@@ -570,7 +570,7 @@ namespace MajdataPlay.IO
             {
                 return false;
             }
-            GeneralProtocol.MapRingFrame(_desired, _brightness, _rotation, _reverse, _renewal);
+            RosenProtocol.MapRingFrame(_desired, _brightness, _rotation, _reverse, _renewal);
             return !IsDark(_renewal, _cabinet);
         }
 
@@ -599,14 +599,14 @@ namespace MajdataPlay.IO
         /// <returns>True when every ring lamp is black and the cabinet light is off or not driven.</returns>
         private static bool IsDark(ReadOnlySpan<int> physical, bool cabinet)
         {
-            for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
+            for (var i = 0; i < RosenProtocol.RingLampCount; i++)
             {
                 if (physical[i] != 0)
                 {
                     return false;
                 }
             }
-            return !cabinet || physical[GeneralProtocol.RingLampCount] == 0;
+            return !cabinet || physical[RosenProtocol.RingLampCount] == 0;
         }
 
         /// <summary>
@@ -625,43 +625,43 @@ namespace MajdataPlay.IO
             {
                 Array.Clear(_render, 0, _render.Length);
             }
-            GeneralProtocol.MapRingFrame(_render, _brightness, _rotation, _reverse, _pending);
+            RosenProtocol.MapRingFrame(_render, _brightness, _rotation, _reverse, _pending);
             BeginBatch(Batch.Render, nowMs);
             _batchLit = lit;
             // The staged colors expire by their own renewal, whatever frame the game asks for later.
             _batchExpiresAt = _frameAt + FreshnessMs;
             _batchDark = IsDark(_pending, _cabinet);
-            Span<byte> payload = stackalloc byte[GeneralProtocol.LedColorPayloadLength];
-            for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
+            Span<byte> payload = stackalloc byte[RosenProtocol.LedColorPayloadLength];
+            for (var i = 0; i < RosenProtocol.RingLampCount; i++)
             {
                 if (!_hasLast || _last[i] != _pending[i])
                 {
-                    GeneralProtocol.EncodeLedColor(_ledBase + i, _pending[i], payload);
-                    Add(GeneralProtocol.LedSetColorCommand, payload);
+                    RosenProtocol.EncodeLedColor(_ledBase + i, _pending[i], payload);
+                    Add(RosenProtocol.LedSetColorCommand, payload);
                     _batchChanged = true;
                 }
             }
             if (_batchChanged)
             {
-                Add(GeneralProtocol.LedCommitCommand, ReadOnlySpan<byte>.Empty);
+                Add(RosenProtocol.LedCommitCommand, ReadOnlySpan<byte>.Empty);
             }
-            var level = _pending[GeneralProtocol.RingLampCount];
+            var level = _pending[RosenProtocol.RingLampCount];
             _batchCabinet = _cabinet;
-            if (_cabinet && (!_hasLast || !_lastCabinet || _last[GeneralProtocol.RingLampCount] != level))
+            if (_cabinet && (!_hasLast || !_lastCabinet || _last[RosenProtocol.RingLampCount] != level))
             {
                 payload[0] = (byte)level;
                 payload[1] = (byte)level;
                 payload[2] = (byte)level;
-                Add(GeneralProtocol.LedCabinetCommand, payload.Slice(0, GeneralProtocol.LedCabinetPayloadLength));
+                Add(RosenProtocol.LedCabinetCommand, payload.Slice(0, RosenProtocol.LedCabinetPayloadLength));
             }
             else if (!_cabinet && _lastCabinet)
             {
                 payload.Clear();
-                Add(GeneralProtocol.LedCabinetCommand, payload.Slice(0, GeneralProtocol.LedCabinetPayloadLength));
+                Add(RosenProtocol.LedCabinetCommand, payload.Slice(0, RosenProtocol.LedCabinetPayloadLength));
             }
             if (!_probed || nowMs - _lastProbe >= HealthProbeIntervalMs)
             {
-                Add(GeneralProtocol.LedBoardInfoCommand, ReadOnlySpan<byte>.Empty);
+                Add(RosenProtocol.LedBoardInfoCommand, ReadOnlySpan<byte>.Empty);
                 _batchProbe = true;
             }
             Send(nowMs);
@@ -673,17 +673,17 @@ namespace MajdataPlay.IO
         private void BeginBlackout(Batch batch, long nowMs)
         {
             BeginBatch(batch, nowMs);
-            Span<byte> payload = stackalloc byte[GeneralProtocol.LedColorPayloadLength];
-            for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
+            Span<byte> payload = stackalloc byte[RosenProtocol.LedColorPayloadLength];
+            for (var i = 0; i < RosenProtocol.RingLampCount; i++)
             {
-                GeneralProtocol.EncodeLedColor(_ledBase + i, 0, payload);
-                Add(GeneralProtocol.LedSetColorCommand, payload);
+                RosenProtocol.EncodeLedColor(_ledBase + i, 0, payload);
+                Add(RosenProtocol.LedSetColorCommand, payload);
             }
-            Add(GeneralProtocol.LedCommitCommand, ReadOnlySpan<byte>.Empty);
+            Add(RosenProtocol.LedCommitCommand, ReadOnlySpan<byte>.Empty);
             if (_lastCabinet)
             {
                 payload.Clear();
-                Add(GeneralProtocol.LedCabinetCommand, payload.Slice(0, GeneralProtocol.LedCabinetPayloadLength));
+                Add(RosenProtocol.LedCabinetCommand, payload.Slice(0, RosenProtocol.LedCabinetPayloadLength));
             }
             Send(nowMs);
         }
@@ -712,7 +712,7 @@ namespace MajdataPlay.IO
         {
             _commands[_batchLength] = (byte)command;
             _payloadLengths[_batchLength] = (byte)payload.Length;
-            payload.CopyTo(_payloads.AsSpan(_batchLength * GeneralProtocol.LedColorPayloadLength));
+            payload.CopyTo(_payloads.AsSpan(_batchLength * RosenProtocol.LedColorPayloadLength));
             _batchLength++;
         }
 
@@ -725,7 +725,7 @@ namespace MajdataPlay.IO
                 Complete(nowMs);
                 return;
             }
-            if (_batch == Batch.Render && _commands[_inFlight] != GeneralProtocol.LedBoardInfoCommand
+            if (_batch == Batch.Render && _commands[_inFlight] != RosenProtocol.LedBoardInfoCommand
                 && IsSuperseded(nowMs))
             {
                 // Lamps written so far may hold the replaced colors uncommitted, so every lamp is rendered again from
@@ -735,12 +735,12 @@ namespace MajdataPlay.IO
                 return;
             }
             var command = _commands[_inFlight];
-            var payload = _payloads.AsSpan(_inFlight * GeneralProtocol.LedColorPayloadLength, _payloadLengths[_inFlight]);
-            var length = GeneralProtocol.EncodeLedCommand(_node, command, payload, _packet);
+            var payload = _payloads.AsSpan(_inFlight * RosenProtocol.LedColorPayloadLength, _payloadLengths[_inFlight]);
+            var length = RosenProtocol.EncodeLedCommand(_node, command, payload, _packet);
             // The board information reply carries data, so only its settlement completes it.
-            var replyLength = command == GeneralProtocol.LedBoardInfoCommand
+            var replyLength = command == RosenProtocol.LedBoardInfoCommand
                 ? 0
-                : GeneralProtocol.EncodeLedReply(_node, command, GeneralProtocol.LedStatusOk, GeneralProtocol.LedReportOk,
+                : RosenProtocol.EncodeLedReply(_node, command, RosenProtocol.LedStatusOk, RosenProtocol.LedReportOk,
                     ReadOnlySpan<byte>.Empty, _reply);
             // The reply is expected before the write, so an immediate reply is matched.
             _deadline = nowMs + AckTimeoutMs;
@@ -860,12 +860,12 @@ namespace MajdataPlay.IO
         }
     }
 
-    /// <summary>The IO4 HID handle that carries the ceiling light report, as seen by <see cref="GeneralCeilingOutput"/>.</summary>
-    internal interface IGeneralCeilingTransport
+    /// <summary>The IO4 HID handle that carries the ceiling light report, as seen by <see cref="RosenCeilingOutput"/>.</summary>
+    internal interface IRosenCeilingTransport
     {
         /// <summary>Writes one ceiling light report.</summary>
         /// <param name="handle">The incarnation of the IO4 handle.</param>
-        /// <param name="report">The <see cref="GeneralProtocol.CeilingReportLength"/>-byte report.</param>
+        /// <param name="report">The <see cref="RosenProtocol.CeilingReportLength"/>-byte report.</param>
         /// <param name="renewedAtMs">
         /// The game's renewal time of the shown color in the caller's monotonic milliseconds, so the transport darkens
         /// a lit report one frame lifetime after the game renewed it, however late it was written; -1 for black, which
@@ -885,7 +885,7 @@ namespace MajdataPlay.IO
     /// <see cref="StateFailed"/> and is retried after <see cref="RetryDelayMs"/>; a new IO4 handle receives the current
     /// color again. Not thread-safe; one owner calls every member.
     /// </summary>
-    internal sealed class GeneralCeilingOutput
+    internal sealed class RosenCeilingOutput
     {
         /// <summary>The cadence of ceiling writes, in milliseconds.</summary>
         internal const long FrameIntervalMs = 33;
@@ -903,7 +903,7 @@ namespace MajdataPlay.IO
         internal const int StateFailed = 3;
 
         /// <summary>The reusable report.</summary>
-        private readonly byte[] _report = new byte[GeneralProtocol.CeilingReportLength];
+        private readonly byte[] _report = new byte[RosenProtocol.CeilingReportLength];
         /// <summary>The handle the last written color belongs to.</summary>
         private long _current;
         /// <summary>The last written color, or -1 to write again.</summary>
@@ -957,11 +957,11 @@ namespace MajdataPlay.IO
         /// <param name="nowMs">The current monotonic time in milliseconds.</param>
         internal void SubmitFrame(ReadOnlySpan<int> colors, long nowMs)
         {
-            if (colors.Length != GeneralProtocol.LightingFrameLength)
+            if (colors.Length != RosenProtocol.LightingFrameLength)
             {
                 return;
             }
-            _latest = GeneralProtocol.CeilingColor(colors);
+            _latest = RosenProtocol.CeilingColor(colors);
             _frameAt = nowMs;
             _hasFrame = true;
         }
@@ -971,7 +971,7 @@ namespace MajdataPlay.IO
         /// <param name="nowMs">The current monotonic time in milliseconds.</param>
         /// <param name="transport">Writes the report.</param>
         /// <exception cref="ArgumentNullException"><paramref name="transport"/> is null.</exception>
-        internal void Update(long handle, long nowMs, IGeneralCeilingTransport transport)
+        internal void Update(long handle, long nowMs, IRosenCeilingTransport transport)
         {
             if (transport is null)
             {
@@ -1006,11 +1006,11 @@ namespace MajdataPlay.IO
                     rgb = _latest;
                     following = true;
                 }
-                rgb = GeneralProtocol.ScaleColor(rgb, _brightness);
+                rgb = RosenProtocol.ScaleColor(rgb, _brightness);
             }
             if (_last != rgb)
             {
-                GeneralProtocol.EncodeCeilingReport(rgb, _report);
+                RosenProtocol.EncodeCeilingReport(rgb, _report);
                 // A lit report carries its frame's game renewal time, so it expires by the game's deadline.
                 if (!transport.Write(handle, _report, following ? _frameAt : -1))
                 {
@@ -1037,7 +1037,7 @@ namespace MajdataPlay.IO
         {
             renewedAtMs = _frameAt;
             if (State != StateFollowing || _frameAt == _offeredAt || !_enabled || !_foreground
-                || _last != GeneralProtocol.ScaleColor(_latest, _brightness))
+                || _last != RosenProtocol.ScaleColor(_latest, _brightness))
             {
                 return false;
             }
@@ -1050,7 +1050,7 @@ namespace MajdataPlay.IO
         /// <param name="handle">The incarnation of the open IO4 handle, or zero when none is open.</param>
         /// <param name="transport">Writes the report.</param>
         /// <exception cref="ArgumentNullException"><paramref name="transport"/> is null.</exception>
-        internal void Destroy(long handle, IGeneralCeilingTransport transport)
+        internal void Destroy(long handle, IRosenCeilingTransport transport)
         {
             if (transport is null)
             {
@@ -1065,7 +1065,7 @@ namespace MajdataPlay.IO
             {
                 return;
             }
-            GeneralProtocol.EncodeCeilingReport(0, _report);
+            RosenProtocol.EncodeCeilingReport(0, _report);
             transport.Write(handle, _report, -1);
 
         }

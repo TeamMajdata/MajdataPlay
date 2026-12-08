@@ -29,7 +29,7 @@ internal static class OniimaiFixtures
     /// <param name="parser">The parser.</param>
     /// <param name="chunk">The bytes.</param>
     /// <returns>The frames in order.</returns>
-    internal static List<long> ReadTouch(GeneralTouchStreamParser parser, ReadOnlySpan<byte> chunk)
+    internal static List<long> ReadTouch(RosenTouchStreamParser parser, ReadOnlySpan<byte> chunk)
     {
         var frames = new List<long>();
         while (parser.TryRead(ref chunk, out var sensors))
@@ -182,7 +182,7 @@ internal static class OniimaiFixtures
 }
 
 /// <summary>A fake LED board CDC handle that records decoded commands and queues the board's replies.</summary>
-internal sealed class FakeLedTransport : IGeneralLedTransport
+internal sealed class FakeLedTransport : IRosenLedTransport
 {
     /// <summary>The closed handles.</summary>
     private readonly HashSet<long> _closed = new();
@@ -289,7 +289,7 @@ internal sealed class FakeLedTransport : IGeneralLedTransport
     }
 }
 
-/// <summary>Runs an <see cref="GeneralLedSession"/> on a simulated millisecond clock with an optional frame producer.</summary>
+/// <summary>Runs an <see cref="RosenLedSession"/> on a simulated millisecond clock with an optional frame producer.</summary>
 internal sealed class LedRig
 {
     /// <summary>The next producer submission time.</summary>
@@ -300,13 +300,13 @@ internal sealed class LedRig
     /// <summary>Creates a rig at time zero.</summary>
     internal LedRig()
     {
-        Session = new GeneralLedSession(Transport);
+        Session = new RosenLedSession(Transport);
     }
 
     /// <summary>Gets the fake board.</summary>
     internal FakeLedTransport Transport { get; } = new();
     /// <summary>Gets the session.</summary>
-    internal GeneralLedSession Session { get; }
+    internal RosenLedSession Session { get; }
     /// <summary>Gets the simulated time.</summary>
     internal long Now { get; private set; }
     /// <summary>Gets or sets the frame the producer submits, or null to stop it.</summary>
@@ -416,7 +416,7 @@ internal sealed class LedRig
 }
 
 /// <summary>A fake IO4 handle that records the ceiling color.</summary>
-internal sealed class FakeCeilingTransport : IGeneralCeilingTransport
+internal sealed class FakeCeilingTransport : IRosenCeilingTransport
 {
     /// <summary>Gets the latest written color.</summary>
     internal int Rgb { get; private set; }
@@ -447,7 +447,7 @@ internal sealed class FakeCeilingTransport : IGeneralCeilingTransport
     }
 }
 
-/// <summary>Runs an <see cref="GeneralCeilingOutput"/> on a simulated millisecond clock with an optional frame producer.</summary>
+/// <summary>Runs an <see cref="RosenCeilingOutput"/> on a simulated millisecond clock with an optional frame producer.</summary>
 internal sealed class CeilingRig
 {
     /// <summary>The next producer submission time.</summary>
@@ -456,7 +456,7 @@ internal sealed class CeilingRig
     /// <summary>Gets the fake IO4 handle.</summary>
     internal FakeCeilingTransport Transport { get; } = new();
     /// <summary>Gets the ceiling output.</summary>
-    internal GeneralCeilingOutput Output { get; } = new();
+    internal RosenCeilingOutput Output { get; } = new();
     /// <summary>Gets or sets the IO4 handle incarnation, zero for none.</summary>
     internal long Handle { get; set; } = 1;
     /// <summary>Gets the simulated time.</summary>

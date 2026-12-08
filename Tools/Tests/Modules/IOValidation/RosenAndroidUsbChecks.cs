@@ -10,33 +10,34 @@ using MajdataPlay.IO;
 using MajdataPlay.IO.AndroidController;
 using MajdataPlay.Settings;
 
-// Generated from Assets/Tests/EditMode/Game/IO/GeneralAndroidUsbTests.cs, which is the source of truth; the
-// language file checks at the end exist only here.
+// Generated from Assets/Tests/EditMode/Game/IO/RosenAndroidUsbTests.cs, which is the source of truth; the
+// language file and generic source checks at the end exist only here.
 internal static partial class Program
 {
     /// <summary>
-    /// Checks the unified General Android USB profile against the onii-mai and mai_pico descriptor layouts in every input
+    /// Checks the unified Rosen Android USB profile against the onii-mai and mai_pico descriptor layouts in every input
     /// mode, the wire formats against emulations of the whowechina/mai_pico firmware, the controller type and input mode
-    /// preferences, their live switching on a connected controller, and the Android USB setting texts.
+    /// preferences, their live switching on a connected controller, the Android USB setting texts, and that the generic
+    /// Android USB layer names no controller profile.
     /// </summary>
-    static void VerifyGeneralAndroidUsb()
+    static void VerifyRosenAndroidUsb()
     {
-        General_MaiPicoIo4ModeMatches();
-        General_MaiPicoKeyModes();
-        General_MaiPicoJoystickKeepsTheBanner();
+        Rosen_MaiPicoIo4ModeMatches();
+        Rosen_MaiPicoKeyModes();
+        Rosen_MaiPicoJoystickKeepsTheBanner();
         Live_MaiPicoJoystickBannerIsWritten();
-        General_MissingKeyboardFallsBackToIo4();
-        General_OniimaiInputModes();
-        General_RolesFromWords();
-        General_MaiPicoRejectionsAndPermission();
-        General_FirmwareKeyMaps();
-        General_Io4FirmwareButtons();
-        General_KeyModeIgnoresIo4Input();
-        General_MaiPicoTouchPacking();
-        General_MaiPicoLedFraming();
-        General_BannerReportMatchesFirmware();
-        General_PreferencesFilterProfiles();
-        General_SettingMapping();
+        Rosen_MissingKeyboardFallsBackToIo4();
+        Rosen_OniimaiInputModes();
+        Rosen_RolesFromWords();
+        Rosen_MaiPicoRejectionsAndPermission();
+        Rosen_FirmwareKeyMaps();
+        Rosen_Io4FirmwareButtons();
+        Rosen_KeyModeIgnoresIo4Input();
+        Rosen_MaiPicoTouchPacking();
+        Rosen_MaiPicoLedFraming();
+        Rosen_BannerReportMatchesFirmware();
+        Rosen_PreferencesFilterProfiles();
+        Rosen_SettingMapping();
         Live_InputModeReopensTheBoundController();
         Live_ControllerTypeReleasesAndReselects();
         Live_DaoIgnoresInputMode();
@@ -47,9 +48,10 @@ internal static partial class Program
         Live_LateBindingKeepsItsOwnPlan();
         Live_InheritedExcludedBindingIsReleased();
         Live_ChoiceChangedBeforeBinding();
-        GeneralSettingTextsAreComplete();
-        GeneralSettingTextsAreBrandFree();
-        GeneralSettingDescriptionsAreGeneric();
+        RosenSettingTextsAreComplete();
+        RosenSettingTextsAreBrandFree();
+        RosenSettingDescriptionsAreGeneric();
+        GenericAndroidUsbSourcesNameNoProfile();
     }
 
     /// <summary>The managed slot of the Test switch.</summary>
@@ -60,33 +62,33 @@ internal static partial class Program
     const int ServiceSlot = 10;
 
     /// <summary>mai_pico in its IO4 firmware mode matches with IF0 IO4, the touch and LED ports, and IF1 unclaimed.</summary>
-    static void General_MaiPicoIo4ModeMatches()
+    static void Rosen_MaiPicoIo4ModeMatches()
     {
         var match = AndroidUsbProfileRegistry.Shared.Match(MaiPicoFixtures.Device("/dev/mp", true, true));
-        var binding = match.Binding as GeneralAndroidUsbBinding;
+        var binding = match.Binding as RosenAndroidUsbBinding;
         Check(match.Kind == AndroidUsbMatchKind.Match && binding is not null
-            && binding.ProfileId == GeneralAndroidUsbProfile.ProfileId && binding.ProfileId == "general",
-            "mai_pico matches the General profile");
+            && binding.ProfileId == RosenAndroidUsbProfile.ProfileId && binding.ProfileId == "rosen",
+            "mai_pico matches the Rosen profile");
         Check(binding!.Io4!.Id == 0 && binding.Keyboard is null && binding.KeyRoutes.Count == 0,
             "IF0 is the IO4 board and the NKRO keyboard stays unclaimed in IO4 mode");
         Check(binding.Touch.Id == 4 && binding.TouchData.Id == 5, "the touch port is IF4 with data IF5");
         Check(binding.Led!.Id == 6 && binding.LedData!.Id == 7, "the LED port is IF6 with data IF7");
 
         var plan = binding.CreateOpenPlan();
-        Check(plan.ProfileId == "general" && plan.Channels.Count == 3 && plan.KeyboardInterface == -1
-            && plan.RingLightingSlot == GeneralAndroidUsbBinding.LedSlot, "three channels without key routes");
+        Check(plan.ProfileId == "rosen" && plan.Channels.Count == 3 && plan.KeyboardInterface == -1
+            && plan.RingLightingSlot == RosenAndroidUsbBinding.LedSlot, "three channels without key routes");
         foreach (var channel in plan.Channels)
         {
             Check(channel.InterfaceId != 1 && channel.InterfaceId != 2 && channel.InterfaceId != 8
                 && channel.DataInterfaceId != 3 && channel.DataInterfaceId != 9,
                 $"slot {channel.Slot} never claims the NKRO, command line or AIME interfaces");
         }
-        var touch = plan.FindChannel(GeneralAndroidUsbBinding.TouchSlot)!;
+        var touch = plan.FindChannel(RosenAndroidUsbBinding.TouchSlot)!;
         Check(touch.Kind == AndroidUsbTransferKind.CdcAcm && touch.InterfaceId == 4 && touch.DataInterfaceId == 5
             && touch.BaudRate == 9600 && touch.DataBits == 8 && touch.StopBits == 1 && touch.Parity == 0
             && touch.IsRequiredInput && Encoding.ASCII.GetString(touch.StartupBytes) == "{HALT}{RSET}{STAT}"
             && Encoding.ASCII.GetString(touch.ClosingBytes) == "{HALT}", "touch at 9600 8N1 with HALT RSET STAT");
-        var io4 = plan.FindChannel(GeneralAndroidUsbBinding.Io4Slot)!;
+        var io4 = plan.FindChannel(RosenAndroidUsbBinding.Io4Slot)!;
         Check(io4.Kind == AndroidUsbTransferKind.Hid && io4.InterfaceId == 0 && io4.IsRequiredInput && io4.HidNumbered
             && io4.HidInputReportLength == 64 && io4.HidOutputReportId == 0x10 && io4.HidOutputReportLength == 64
             && io4.OutputPolicy == AndroidUsbOutputPolicy.LatestFrame && io4.FrameLifetimeMs == 1000
@@ -95,10 +97,10 @@ internal static partial class Program
         var dark = io4.CloseSteps[0].Payload;
         Check(dark.Length == 64 && dark[0] == 0x10 && dark[1] == 0x41 && dark[2] == 0xFC && dark[4] == 0 && dark[6] == 0
             && dark[8] == 0, "the banner blackout report is prearmed");
-        var led = plan.FindChannel(GeneralAndroidUsbBinding.LedSlot)!;
+        var led = plan.FindChannel(RosenAndroidUsbBinding.LedSlot)!;
         Check(led.InterfaceId == 6 && led.DataInterfaceId == 7 && led.BaudRate == 115200 && !led.IsRequiredInput
             && led.OutputPolicy == AndroidUsbOutputPolicy.Acknowledged, "the LED port is acknowledged output");
-        var expected = GeneralProtocol.CreateTerminalBlackout(GeneralProtocol.LedNode, GeneralProtocol.LedBase, true);
+        var expected = RosenProtocol.CreateTerminalBlackout(RosenProtocol.LedNode, RosenProtocol.LedBase, true);
         var commands = new List<int>();
         for (var i = 0; i < led.CloseSteps.Count; i++)
         {
@@ -112,13 +114,13 @@ internal static partial class Program
     }
 
     /// <summary>mai_pico's key modes: the joystick IF0 is never opened and the NKRO key maps follow the input mode.</summary>
-    static void General_MaiPicoKeyModes()
+    static void Rosen_MaiPicoKeyModes()
     {
         var keyFirmware = MaiPicoFixtures.Device("/dev/mp", true, false);
         var fallback = Bind(keyFirmware, AndroidUsbInputMode.Io4);
         Check(fallback.Io4 is null && fallback.Keyboard!.Id == 1 && SameRoutes(fallback.KeyRoutes, false),
             "IO4 mode without an IO4 board falls back to the first-player keyboard");
-        Check(fallback.CreateOpenPlan().FindChannel(GeneralAndroidUsbBinding.Io4Slot) is null,
+        Check(fallback.CreateOpenPlan().FindChannel(RosenAndroidUsbBinding.Io4Slot) is null,
             "the joystick that replaces the IO4 board is never opened");
         var key1 = Bind(keyFirmware, AndroidUsbInputMode.Key1);
         Check(key1.Keyboard!.Id == 1 && SameRoutes(key1.KeyRoutes, false), "Key1 routes the first-player map");
@@ -131,7 +133,7 @@ internal static partial class Program
         var io4Firmware = MaiPicoFixtures.Device("/dev/mp", true, true);
         var keyed = Bind(io4Firmware, AndroidUsbInputMode.Key1);
         var keyedPlan = keyed.CreateOpenPlan();
-        var io4 = keyedPlan.FindChannel(GeneralAndroidUsbBinding.Io4Slot)!;
+        var io4 = keyedPlan.FindChannel(RosenAndroidUsbBinding.Io4Slot)!;
         Check(keyed.Io4!.Id == 0 && keyed.Keyboard!.Id == 1 && keyedPlan.KeyboardInterface == 1 && !io4.IsRequiredInput
             && io4.HidOutputReportId == 0x10, "a keyboard mode keeps the IO4 board for the banner only");
         Check(io4.InEndpoint == -1 && io4.HidInputReportLength == 0 && io4.OutEndpoint >= 0,
@@ -144,7 +146,7 @@ internal static partial class Program
     /// mai_pico's key modes rename IF0 to <c>Mai Pico Joystick</c> but keep its 64-byte output report 0x10: Key1 and
     /// Key2 open it as output-only banner HID with the pause and close blackout and the one-second frame lifetime.
     /// </summary>
-    static void General_MaiPicoJoystickKeepsTheBanner()
+    static void Rosen_MaiPicoJoystickKeepsTheBanner()
     {
         var device = MaiPicoFixtures.KeyModeDeviceWithReports("/dev/mp");
         foreach (var mode in new[] { AndroidUsbInputMode.Key1, AndroidUsbInputMode.Key2, AndroidUsbInputMode.Io4 })
@@ -152,7 +154,7 @@ internal static partial class Program
             var binding = Bind(device, mode);
             Check(binding.Io4?.Id == 0 && binding.Keyboard?.Id == 1,
                 $"{mode}: the keyboard supplies the buttons and IF0 carries the banner");
-            var banner = binding.CreateOpenPlan().FindChannel(GeneralAndroidUsbBinding.Io4Slot);
+            var banner = binding.CreateOpenPlan().FindChannel(RosenAndroidUsbBinding.Io4Slot);
             Check(banner is not null && banner.Kind == AndroidUsbTransferKind.Hid && banner.InterfaceId == 0
                 && !banner.IsRequiredInput && banner.HidNumbered && banner.HidOutputReportId == 0x10
                 && banner.HidOutputReportLength == 64 && banner.OutputPolicy == AndroidUsbOutputPolicy.LatestFrame
@@ -201,11 +203,11 @@ internal static partial class Program
             device.OnPreUpdate();
             Check(Last(java).Action == (int)AndroidUsbSelectionAction.Open && Keys(Last(java).Json) > 0,
                 $"{mode}: the key-mode controller opens with its key routes");
-            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-            var banner = java.Open(GeneralAndroidUsbBinding.Io4Slot);
-            java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+            var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+            var banner = java.Open(RosenAndroidUsbBinding.Io4Slot);
+            java.Stream(RosenAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
             device.OnPreUpdate();
-            Check(device.Driver?.ProfileId == "general" && device.IsButtonConnected, $"{mode}: the controller is bound");
+            Check(device.Driver?.ProfileId == "rosen" && device.IsButtonConnected, $"{mode}: the controller is bound");
             var colors = new UnityEngine.Color[8];
             colors[0] = new UnityEngine.Color(1, 0, 0);
             device.LedDevice.WriteLeds(colors, 0);
@@ -222,7 +224,7 @@ internal static partial class Program
     /// A named onii-mai controller whose keyboard interface IF1 is missing falls back to the IO4 buttons in Key1 and
     /// Key2; an unnamed 0CA3:0021 device with the same remaining layout stays unsupported.
     /// </summary>
-    static void General_MissingKeyboardFallsBackToIo4()
+    static void Rosen_MissingKeyboardFallsBackToIo4()
     {
         var interfaces = UsbFixtures.OniimaiInterfaces(true).FindAll(i => i.Id != 1);
         var named = new AndroidUsbDeviceDescriptor(1, "/dev/o", 0x0CA3, 0x0021, "SEGA", "onii-mai controller", true,
@@ -232,7 +234,7 @@ internal static partial class Program
             var binding = Bind(named, mode);
             var plan = binding.CreateOpenPlan();
             Check(binding.Io4!.Id == 0 && binding.Keyboard is null && plan.KeyboardInterface == -1
-                && plan.FindChannel(GeneralAndroidUsbBinding.Io4Slot)!.IsRequiredInput,
+                && plan.FindChannel(RosenAndroidUsbBinding.Io4Slot)!.IsRequiredInput,
                 $"{mode}: the named controller without IF1 takes its buttons from the IO4 board");
         }
 
@@ -254,53 +256,53 @@ internal static partial class Program
     }
 
     /// <summary>onii-mai in every input mode keeps its IO4-mode plan and gains the keyboard modes.</summary>
-    static void General_OniimaiInputModes()
+    static void Rosen_OniimaiInputModes()
     {
         var device = UsbFixtures.Oniimai("/dev/o", true, true);
         var io4 = Bind(device, AndroidUsbInputMode.Io4);
         var io4Plan = io4.CreateOpenPlan();
         Check(io4.Io4!.Id == 0 && io4.Keyboard is null && io4Plan.KeyboardInterface == -1 && io4Plan.Channels.Count == 3
-            && io4Plan.FindChannel(GeneralAndroidUsbBinding.Io4Slot)!.IsRequiredInput,
+            && io4Plan.FindChannel(RosenAndroidUsbBinding.Io4Slot)!.IsRequiredInput,
             "IO4 mode keeps the onii-mai plan: touch, required IO4 and LED, keyboard unclaimed");
         var key1 = Bind(device, AndroidUsbInputMode.Key1);
         Check(key1.Keyboard!.Id == 1 && SameRoutes(key1.KeyRoutes, false)
-            && !key1.CreateOpenPlan().FindChannel(GeneralAndroidUsbBinding.Io4Slot)!.IsRequiredInput,
+            && !key1.CreateOpenPlan().FindChannel(RosenAndroidUsbBinding.Io4Slot)!.IsRequiredInput,
             "Key1 routes the onii-mai keyboard with the first-player map");
         var key2 = Bind(device, AndroidUsbInputMode.Key2);
         Check(key2.Keyboard!.Id == 1 && SameRoutes(key2.KeyRoutes, true), "Key2 routes the second-player map");
     }
 
     /// <summary>Interface roles come from the words of their names; consoles, card readers and NFC are never opened.</summary>
-    static void General_RolesFromWords()
+    static void Rosen_RolesFromWords()
     {
-        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(4, "Mai Pico Touch Port", 5)) == GeneralAndroidUsbProfile.Role.Touch,
+        Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(4, "Mai Pico Touch Port", 5)) == RosenAndroidUsbProfile.Role.Touch,
             "mai_pico touch port");
-        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(6, "Mai Pico LED Port", 7)) == GeneralAndroidUsbProfile.Role.Led,
+        Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(6, "Mai Pico LED Port", 7)) == RosenAndroidUsbProfile.Role.Led,
             "mai_pico LED port");
-        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(2, "Mai Pico Command Line Port", 3)) == GeneralAndroidUsbProfile.Role.None,
+        Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(2, "Mai Pico Command Line Port", 3)) == RosenAndroidUsbProfile.Role.None,
             "the command line port is never opened");
-        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(8, "Mai Pico AIME Port", 9)) == GeneralAndroidUsbProfile.Role.None,
+        Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(8, "Mai Pico AIME Port", 9)) == RosenAndroidUsbProfile.Role.None,
             "the AIME card reader port is never opened");
-        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(1, "Mai Pico NKRO", null)) == GeneralAndroidUsbProfile.Role.Keyboard,
+        Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Hid(1, "Mai Pico NKRO", null)) == RosenAndroidUsbProfile.Role.Keyboard,
             "mai_pico NKRO keyboard");
-        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "Mai Pico Joystick", null)) == GeneralAndroidUsbProfile.Role.Joystick,
+        Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "Mai Pico Joystick", null)) == RosenAndroidUsbProfile.Role.Joystick,
             "mai_pico joystick without IO4");
-        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, MaiPicoFixtures.Io4Name, null)) == GeneralAndroidUsbProfile.Role.Io4,
+        Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, MaiPicoFixtures.Io4Name, null)) == RosenAndroidUsbProfile.Role.Io4,
             "the SEGA IO4 identity");
-        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "Vendor Touch LED", 2)) == GeneralAndroidUsbProfile.Role.None,
+        Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "Vendor Touch LED", 2)) == RosenAndroidUsbProfile.Role.None,
             "a name with both touch and LED is no role");
-        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "Vendor Touch Config", 2)) == GeneralAndroidUsbProfile.Role.None,
+        Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "Vendor Touch Config", 2)) == RosenAndroidUsbProfile.Role.None,
             "a configuration port is never opened");
-        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(1, "Vendor Card Reader Keyboard", null)) == GeneralAndroidUsbProfile.Role.None,
+        Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Hid(1, "Vendor Card Reader Keyboard", null)) == RosenAndroidUsbProfile.Role.None,
             "a card reader keyboard is never routed");
-        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Hid(1, "Vendor Touch", null)) == GeneralAndroidUsbProfile.Role.None,
+        Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Hid(1, "Vendor Touch", null)) == RosenAndroidUsbProfile.Role.None,
             "a HID interface is never the serial touch stream");
-        Check(GeneralAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "touchscreen", 2)) == GeneralAndroidUsbProfile.Role.None,
+        Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "touchscreen", 2)) == RosenAndroidUsbProfile.Role.None,
             "roles need whole words");
     }
 
-    /// <summary>mai_pico layouts that cannot be assigned, or are not General controllers, never open.</summary>
-    static void General_MaiPicoRejectionsAndPermission()
+    /// <summary>mai_pico layouts that cannot be assigned, or are not Rosen controllers, never open.</summary>
+    static void Rosen_MaiPicoRejectionsAndPermission()
     {
         var registry = AndroidUsbProfileRegistry.Shared;
         var noTouch = MaiPicoFixtures.Interfaces(true, true);
@@ -329,11 +331,11 @@ internal static partial class Program
     }
 
     /// <summary>The key maps are the firmware's BUTTON_NKRO_MAP_P1 / _P2 and route through Android's key codes.</summary>
-    static void General_FirmwareKeyMaps()
+    static void Rosen_FirmwareKeyMaps()
     {
-        Check(OniimaiFixtures.Same(GeneralProtocol.Key1Usages.ToArray(),
+        Check(OniimaiFixtures.Same(RosenProtocol.Key1Usages.ToArray(),
             Encoding.ASCII.GetBytes("\x1a\x08\x07\x06\x1b\x1d\x04\x14\x20\x3a\x3b\x3c")), "BUTTON_NKRO_MAP_P1");
-        Check(OniimaiFixtures.Same(GeneralProtocol.Key2Usages.ToArray(),
+        Check(OniimaiFixtures.Same(RosenProtocol.Key2Usages.ToArray(),
             Encoding.ASCII.GetBytes("\x60\x61\x5e\x5b\x5a\x59\x5c\x5f\x55\x3a\x3b\x3c")), "BUTTON_NKRO_MAP_P2");
         int[] usages = { 0x1A, 0x08, 0x07, 0x06, 0x1B, 0x1D, 0x04, 0x14, 0x20, 0x3A, 0x3B, 0x3C, 0x60, 0x61, 0x5E, 0x5B, 0x5A,
             0x59, 0x5C, 0x5F, 0x55, 0x62, 0x27, 0x1E, 0x45, 0x00, 0x2C, 0x63 };
@@ -341,37 +343,37 @@ internal static partial class Program
             7, 8, 142, -1, -1, -1 };
         for (var i = 0; i < usages.Length; i++)
         {
-            Check(GeneralProtocol.AndroidKeyCodeOfUsage(usages[i]) == codes[i], $"usage 0x{usages[i]:X2} is key code {codes[i]}");
+            Check(RosenProtocol.AndroidKeyCodeOfUsage(usages[i]) == codes[i], $"usage 0x{usages[i]:X2} is key code {codes[i]}");
         }
-        Check(SameRoutes(GeneralAndroidUsbProfile.CreateKeyRoutes(false), false)
-            && SameRoutes(GeneralAndroidUsbProfile.CreateKeyRoutes(true), true), "both maps route their buttons");
-        Check(!HasKey(GeneralAndroidUsbProfile.CreateKeyRoutes(false), 133)
-            && !HasKey(GeneralAndroidUsbProfile.CreateKeyRoutes(true), 133), "the coin key F3 is never routed");
+        Check(SameRoutes(RosenAndroidUsbProfile.CreateKeyRoutes(false), false)
+            && SameRoutes(RosenAndroidUsbProfile.CreateKeyRoutes(true), true), "both maps route their buttons");
+        Check(!HasKey(RosenAndroidUsbProfile.CreateKeyRoutes(false), 133)
+            && !HasKey(RosenAndroidUsbProfile.CreateKeyRoutes(true), 133), "the coin key F3 is never routed");
     }
 
     /// <summary>IO4 reports built like the firmware's native_to_io4 decode every button, Test, Service and Select.</summary>
-    static void General_Io4FirmwareButtons()
+    static void Rosen_Io4FirmwareButtons()
     {
         var expected = new[]
         {
-            1, 2, 4, 8, 16, 32, 64, 128, 1 << GeneralProtocol.Io4TestBit, 1 << GeneralProtocol.Io4ServiceBit,
-            1 << GeneralProtocol.Io4P1Bit,
+            1, 2, 4, 8, 16, 32, 64, 128, 1 << RosenProtocol.Io4TestBit, 1 << RosenProtocol.Io4ServiceBit,
+            1 << RosenProtocol.Io4P1Bit,
         };
-        Check(GeneralProtocol.TryDecodeIo4(MaiPicoFixtures.Io4Report(0), 0, out var idle) && idle == 0, "idle report");
+        Check(RosenProtocol.TryDecodeIo4(MaiPicoFixtures.Io4Report(0), 0, out var idle) && idle == 0, "idle report");
         for (var native = 0; native < expected.Length; native++)
         {
-            Check(GeneralProtocol.TryDecodeIo4(MaiPicoFixtures.Io4Report(1 << native), 0, out var buttons)
+            Check(RosenProtocol.TryDecodeIo4(MaiPicoFixtures.Io4Report(1 << native), 0, out var buttons)
                 && buttons == expected[native], $"firmware button {native}");
         }
-        Check(GeneralProtocol.TryDecodeIo4(MaiPicoFixtures.Io4Report(0x7FF), 0, out var all) && all == 0x7FF,
+        Check(RosenProtocol.TryDecodeIo4(MaiPicoFixtures.Io4Report(0x7FF), 0, out var all) && all == 0x7FF,
             "every button at once");
-        Check(GeneralProtocol.TryDecodeIo4(MaiPicoFixtures.Io4Report(0x7FF), 1, out var bank1)
-            && bank1 == 1 << GeneralProtocol.Io4P1Bit, "the idle player-two bank reads only P1, which is bank independent");
-        Check(GeneralProtocol.TryDecodeIo4(MaiPicoFixtures.Io4Report(1 << 11), 0, out var coin) && coin == 0,
+        Check(RosenProtocol.TryDecodeIo4(MaiPicoFixtures.Io4Report(0x7FF), 1, out var bank1)
+            && bank1 == 1 << RosenProtocol.Io4P1Bit, "the idle player-two bank reads only P1, which is bank independent");
+        Check(RosenProtocol.TryDecodeIo4(MaiPicoFixtures.Io4Report(1 << 11), 0, out var coin) && coin == 0,
             "the coin button is not a game button");
 
-        var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
-        rig.OpenChannels((GeneralAndroidUsbBinding.TouchSlot, 1), (GeneralAndroidUsbBinding.Io4Slot, 2));
+        var rig = new DriverRig(new RosenAndroidUsbDriver(true, false));
+        rig.OpenChannels((RosenAndroidUsbBinding.TouchSlot, 1), (RosenAndroidUsbBinding.Io4Slot, 2));
         rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.StreamData, 0, 1, 1, 0, OniimaiFixtures.TouchFrame(0))
             .Add(AndroidUsbRecordKind.HidReport, 1, 2, 1, 0, MaiPicoFixtures.Io4Report(0)), DriverRig.Binding, 0);
         rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.HidReport, 1, 2, 2, 10,
@@ -381,11 +383,11 @@ internal static partial class Program
     }
 
     /// <summary>While the keyboard supplies the buttons, IO4 reports never press and only carry the banner light.</summary>
-    static void General_KeyModeIgnoresIo4Input()
+    static void Rosen_KeyModeIgnoresIo4Input()
     {
-        var driver = new GeneralAndroidUsbDriver(true, true);
+        var driver = new RosenAndroidUsbDriver(true, true);
         var rig = new DriverRig(driver);
-        rig.OpenChannels((GeneralAndroidUsbBinding.TouchSlot, 1), (GeneralAndroidUsbBinding.Io4Slot, 2));
+        rig.OpenChannels((RosenAndroidUsbBinding.TouchSlot, 1), (RosenAndroidUsbBinding.Io4Slot, 2));
         rig.Apply(DriverRig.Open(), w => w.Add(AndroidUsbRecordKind.StreamData, 0, 1, 1, 0, OniimaiFixtures.TouchFrame(0))
             .Add(AndroidUsbRecordKind.HidReport, 1, 2, 1, 0, MaiPicoFixtures.Io4Report(0x7FF)), DriverRig.Binding, 0);
         Check(!rig.Input.ButtonStates[0] && !rig.Input.ButtonStates[TestSlot] && driver.IsButtonConnected,
@@ -405,26 +407,26 @@ internal static partial class Program
             new UnityEngine.Color(1, 0, 0), new UnityEngine.Color(1, 0, 0),
         }, 255, 8);
         driver.FlushOutput(8, sink);
-        Check(sink.Slots.Count == 1 && sink.Slots[0] == GeneralAndroidUsbBinding.Io4Slot && sink.Handles[0] == 2
+        Check(sink.Slots.Count == 1 && sink.Slots[0] == RosenAndroidUsbBinding.Io4Slot && sink.Handles[0] == 2
             && sink.Payloads[0][0] == 0x10 && sink.Payloads[0][4] == 255, "the banner follows the lighting in a key mode");
     }
 
     /// <summary>Touch frames packed like the firmware's send_touch decode all 34 sensors A1 to E8.</summary>
-    static void General_MaiPicoTouchPacking()
+    static void Rosen_MaiPicoTouchPacking()
     {
-        var maps = new List<long> { 0, GeneralProtocol.TouchSensorMask, 0x2AAAAAAAAL, 0x155555555L, (1L << 16) | (1L << 17) };
-        for (var sensor = 0; sensor < GeneralProtocol.TouchSensorCount; sensor++)
+        var maps = new List<long> { 0, RosenProtocol.TouchSensorMask, 0x2AAAAAAAAL, 0x155555555L, (1L << 16) | (1L << 17) };
+        for (var sensor = 0; sensor < RosenProtocol.TouchSensorCount; sensor++)
         {
             maps.Add(1L << sensor);
         }
         var random = new Random(34);
         for (var i = 0; i < 64; i++)
         {
-            maps.Add(((long)random.Next() << 31 | (uint)random.Next()) & GeneralProtocol.TouchSensorMask);
+            maps.Add(((long)random.Next() << 31 | (uint)random.Next()) & RosenProtocol.TouchSensorMask);
         }
         foreach (var map in maps)
         {
-            var parser = new GeneralTouchStreamParser();
+            var parser = new RosenTouchStreamParser();
             ReadOnlySpan<byte> frame = MaiPicoFixtures.TouchReport(map);
             Check(frame.Length == 9 && parser.TryRead(ref frame, out var sensors) && sensors == map,
                 $"firmware touch frame {map:X9}");
@@ -432,42 +434,42 @@ internal static partial class Program
     }
 
     /// <summary>LED commands and replies interoperate with the firmware's assemble_cmd and led_write byte for byte.</summary>
-    static void General_MaiPicoLedFraming()
+    static void Rosen_MaiPicoLedFraming()
     {
         int[] commands = { 0x31, 0x3C, 0x39, 0x10, 0x7D };
         foreach (var command in commands)
         {
-            var reply = MaiPicoFixtures.LedReply(GeneralProtocol.LedNode, command, Array.Empty<byte>());
-            Check(OniimaiFixtures.Same(reply, GeneralProtocol.EncodeLedReply(GeneralProtocol.LedNode, command,
-                GeneralProtocol.LedStatusOk, GeneralProtocol.LedReportOk, ReadOnlySpan<byte>.Empty)),
+            var reply = MaiPicoFixtures.LedReply(RosenProtocol.LedNode, command, Array.Empty<byte>());
+            Check(OniimaiFixtures.Same(reply, RosenProtocol.EncodeLedReply(RosenProtocol.LedNode, command,
+                RosenProtocol.LedStatusOk, RosenProtocol.LedReportOk, ReadOnlySpan<byte>.Empty)),
                 $"the firmware ACK of 0x{command:X2} is the expected reply");
         }
-        var info = MaiPicoFixtures.LedReply(GeneralProtocol.LedNode, GeneralProtocol.LedBoardInfoCommand,
+        var info = MaiPicoFixtures.LedReply(RosenProtocol.LedNode, RosenProtocol.LedBoardInfoCommand,
             new byte[] { 0x31, 0x35, 0x30, 0x37, 0x30, 0x2D, 0x30, 0x34, 0xFF, 0x90 });
-        var parser = new GeneralLedReplyParser();
+        var parser = new RosenLedReplyParser();
         ReadOnlySpan<byte> chunk = info;
-        Check(parser.TryRead(ref chunk, out var parsed) && parsed.IsSuccess && parsed.Source == GeneralProtocol.LedNode
-            && parsed.Command == GeneralProtocol.LedBoardInfoCommand && GeneralProtocol.IsLedBoardIdentity(parser.Payload),
+        Check(parser.TryRead(ref chunk, out var parsed) && parsed.IsSuccess && parsed.Source == RosenProtocol.LedNode
+            && parsed.Command == RosenProtocol.LedBoardInfoCommand && RosenProtocol.IsLedBoardIdentity(parser.Payload),
             "the firmware board information identifies a 15070-04 board");
 
-        foreach (var step in GeneralProtocol.CreateTerminalBlackout(GeneralProtocol.LedNode, GeneralProtocol.LedBase, true))
+        foreach (var step in RosenProtocol.CreateTerminalBlackout(RosenProtocol.LedNode, RosenProtocol.LedBase, true))
         {
             Check(MaiPicoFixtures.TryAssemble(step.Packet, out var cmd, out _) && cmd == step.Command,
                 $"the firmware accepts blackout command 0x{step.Command:X2}");
         }
-        Span<byte> color = stackalloc byte[GeneralProtocol.LedColorPayloadLength];
-        GeneralProtocol.EncodeLedColor(7, 0xE0D0CF, color);
-        var escaped = GeneralProtocol.EncodeLedCommand(GeneralProtocol.LedNode, GeneralProtocol.LedSetColorCommand, color);
+        Span<byte> color = stackalloc byte[RosenProtocol.LedColorPayloadLength];
+        RosenProtocol.EncodeLedColor(7, 0xE0D0CF, color);
+        var escaped = RosenProtocol.EncodeLedCommand(RosenProtocol.LedNode, RosenProtocol.LedSetColorCommand, color);
         Check(MaiPicoFixtures.TryAssemble(escaped, out var colorCommand, out var payload) && colorCommand == 0x31
             && payload.Length == 4 && payload[0] == 7 && payload[1] == 0xE0 && payload[2] == 0xD0 && payload[3] == 0xCF,
             "escaped sync and escape bytes reach the firmware unchanged");
     }
 
     /// <summary>The ceiling report is the firmware's 64-byte banner output report: ID 16, 0x41, LED 0xFC, r1 g1 b1.</summary>
-    static void General_BannerReportMatchesFirmware()
+    static void Rosen_BannerReportMatchesFirmware()
     {
-        var report = new byte[GeneralProtocol.CeilingReportLength];
-        GeneralProtocol.EncodeCeilingReport(0x123456, report);
+        var report = new byte[RosenProtocol.CeilingReportLength];
+        RosenProtocol.EncodeCeilingReport(0x123456, report);
         Check(report.Length == 1 + 63 && report[0] == 16 && report[1] == 0x41 && report[2] == 0xFC,
             "report ID 16, RGB light command, banner LED");
         Check(report[4] == 0x12 && report[6] == 0x34 && report[8] == 0x56, "the firmware reads r1, g1 and b1");
@@ -475,21 +477,21 @@ internal static partial class Program
     }
 
     /// <summary>Preferences exclude every other profile; the Dao plan ignores the input mode.</summary>
-    static void General_PreferencesFilterProfiles()
+    static void Rosen_PreferencesFilterProfiles()
     {
         var registry = AndroidUsbProfileRegistry.Shared;
-        var general = MaiPicoFixtures.Device("/dev/mp", true, true);
+        var rosen = MaiPicoFixtures.Device("/dev/mp", true, true);
         var dao = UsbFixtures.Maimoller("/dev/m", true, UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(true),
             UsbFixtures.In(3), UsbFixtures.Out(3)));
-        var onlyGeneral = new AndroidUsbControllerPreferences("general", AndroidUsbInputMode.Io4);
+        var onlyRosen = new AndroidUsbControllerPreferences("rosen", AndroidUsbInputMode.Io4);
         var onlyDao = new AndroidUsbControllerPreferences("dao", AndroidUsbInputMode.Io4);
-        Check(registry.Match(general, onlyGeneral).Kind == AndroidUsbMatchKind.Match
-            && registry.Match(general, onlyDao).Kind == AndroidUsbMatchKind.Unsupported, "Dao excludes a General controller");
+        Check(registry.Match(rosen, onlyRosen).Kind == AndroidUsbMatchKind.Match
+            && registry.Match(rosen, onlyDao).Kind == AndroidUsbMatchKind.Unsupported, "Dao excludes a Rosen controller");
         Check(registry.Match(dao, onlyDao).Kind == AndroidUsbMatchKind.Match
-            && registry.Match(dao, onlyGeneral).Kind == AndroidUsbMatchKind.Unsupported, "General excludes a Dao controller");
-        Check(registry.Match(general).Binding!.ProfileId == "general" && registry.Match(dao).Binding!.ProfileId == "dao",
+            && registry.Match(dao, onlyRosen).Kind == AndroidUsbMatchKind.Unsupported, "Rosen excludes a Dao controller");
+        Check(registry.Match(rosen).Binding!.ProfileId == "rosen" && registry.Match(dao).Binding!.ProfileId == "dao",
             "automatic recognition accepts both");
-        var selection = registry.Select(new[] { general }, 0, 0, onlyDao);
+        var selection = registry.Select(new[] { rosen }, 0, 0, onlyDao);
         Check(selection.Action == AndroidUsbSelectionAction.Unsupported
             && selection.Status == AndroidUsbSelectionStatus.UnsupportedDevice, "an excluded controller is reported");
         var plans = new HashSet<string>();
@@ -499,18 +501,18 @@ internal static partial class Program
         }
         Check(plans.Count == 1, "the Dao plan is the same in every input mode");
         Check(AndroidUsbControllerPreferences.Default.Equals(new AndroidUsbControllerPreferences(null, AndroidUsbInputMode.Io4))
-            && !onlyDao.Equals(onlyGeneral) && onlyDao.GetHashCode() == new AndroidUsbControllerPreferences("dao",
+            && !onlyDao.Equals(onlyRosen) && onlyDao.GetHashCode() == new AndroidUsbControllerPreferences("dao",
                 AndroidUsbInputMode.Io4).GetHashCode(), "preferences compare by value");
     }
 
     /// <summary>The settings map to the generic preferred profile identifier and input mode.</summary>
-    static void General_SettingMapping()
+    static void Rosen_SettingMapping()
     {
         Check(GameDeviceManager.ToPreferredProfileId(AndroidUsbControllerProfileOption.Auto) is null
-            && GameDeviceManager.ToPreferredProfileId(AndroidUsbControllerProfileOption.General) == "general"
+            && GameDeviceManager.ToPreferredProfileId(AndroidUsbControllerProfileOption.Rosen) == "rosen"
             && GameDeviceManager.ToPreferredProfileId(AndroidUsbControllerProfileOption.Dao) == "dao"
             && GameDeviceManager.ToPreferredProfileId((AndroidUsbControllerProfileOption)7) is null,
-            "Auto, General and Dao select no, the General and the Dao profile");
+            "Auto, Rosen and Dao select no, the Rosen and the Dao profile");
         Check(GameDeviceManager.ToInputMode(AndroidUsbInputModeOption.IO4) == AndroidUsbInputMode.Io4
             && GameDeviceManager.ToInputMode(AndroidUsbInputModeOption.Key1) == AndroidUsbInputMode.Key1
             && GameDeviceManager.ToInputMode(AndroidUsbInputModeOption.Key2) == AndroidUsbInputMode.Key2
@@ -523,7 +525,7 @@ internal static partial class Program
     {
         var java = new FakeJavaUsb();
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
-        var (attachment, _, _) = BindGeneral(java, device, MaiPicoFixtures.Device("/dev/mp", true, true));
+        var (attachment, _, _) = BindRosen(java, device, MaiPicoFixtures.Device("/dev/mp", true, true));
         var selections = java.Selections.Count;
         device.OnPreUpdate();
         Check(java.Selections.Count == selections, "nothing reopens without a change");
@@ -539,8 +541,8 @@ internal static partial class Program
         device.OnPreUpdate();
         Check(java.Selections.Count == selections + 1, "the reopen is requested once");
 
-        var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-        var banner = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+        var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+        var banner = java.Open(RosenAndroidUsbBinding.Io4Slot);
         java.Key(0, true);
         device.OnPreUpdate();
         Check(device.Driver is not null && !device.Input.ButtonStates[0], "the new binding waits for neutral input");
@@ -557,7 +559,7 @@ internal static partial class Program
         var key2 = Last(java);
         Check(key2.Action == (int)AndroidUsbSelectionAction.Open && key2.Attachment == attachment && Keys(key2.Json) == 11
             && key2.Json.Contains("\"keyCode\":152"), "Key2 reopens with the keypad map");
-        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
         device.OnPreUpdate();
 
         device.Configure(null, AndroidUsbInputMode.Io4);
@@ -573,35 +575,35 @@ internal static partial class Program
         var java = new FakeJavaUsb();
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
         var descriptor = MaiPicoFixtures.Device("/dev/mp", true, true);
-        var (attachment, _, _) = BindGeneral(java, device, descriptor);
+        var (attachment, _, _) = BindRosen(java, device, descriptor);
         var selections = java.Selections.Count;
 
-        device.Configure("general", AndroidUsbInputMode.Io4);
+        device.Configure("rosen", AndroidUsbInputMode.Io4);
         device.OnPreUpdate();
-        Check(java.Selections.Count == selections && device.Preferences.PreferredProfileId == "general",
+        Check(java.Selections.Count == selections && device.Preferences.PreferredProfileId == "rosen",
             "choosing the bound type keeps the controller without reopening it");
 
         device.Configure("dao", AndroidUsbInputMode.Io4);
         device.OnPreUpdate();
         var release = Last(java);
         Check(release.Action == (int)AndroidUsbSelectionAction.Unsupported && release.Attachment == attachment
-            && release.Json.Contains("\"status\":3"), "choosing Dao releases the bound General controller");
+            && release.Json.Contains("\"status\":3"), "choosing Dao releases the bound Rosen controller");
 
         java.Unbind();
         java.Publish(FakeJavaUsb.WithAttachment(descriptor, attachment));
         device.OnPreUpdate();
         var unsupported = Last(java);
         Check(device.Driver is null && unsupported.Action == (int)AndroidUsbSelectionAction.Unsupported
-            && unsupported.Attachment == 0, "the General controller stays unsupported while Dao is chosen");
+            && unsupported.Attachment == 0, "the Rosen controller stays unsupported while Dao is chosen");
 
         device.Configure(null, AndroidUsbInputMode.Io4);
         device.OnPreUpdate();
         var reopened = Last(java);
         Check(reopened.Action == (int)AndroidUsbSelectionAction.Open && reopened.Attachment == attachment
-            && reopened.Json.Contains("\"profile\":\"general\""), "Auto selects the General controller again");
+            && reopened.Json.Contains("\"profile\":\"rosen\""), "Auto selects the Rosen controller again");
     }
 
-    /// <summary>A Dao controller ignores the input mode and is released when General is chosen.</summary>
+    /// <summary>A Dao controller ignores the input mode and is released when Rosen is chosen.</summary>
     static void Live_DaoIgnoresInputMode()
     {
         var java = new FakeJavaUsb();
@@ -619,10 +621,10 @@ internal static partial class Program
         device.OnPreUpdate();
         Check(java.Selections.Count == selections && device.Driver?.ProfileId == "dao",
             "the input mode and choosing Dao keep the Dao controller");
-        device.Configure("general", AndroidUsbInputMode.Key1);
+        device.Configure("rosen", AndroidUsbInputMode.Key1);
         device.OnPreUpdate();
         Check(Last(java).Action == (int)AndroidUsbSelectionAction.Unsupported && Last(java).Attachment == attachment,
-            "choosing General releases the Dao controller");
+            "choosing Rosen releases the Dao controller");
     }
 
     /// <summary>
@@ -639,13 +641,13 @@ internal static partial class Program
         device.Configure(null, AndroidUsbInputMode.Key1);
         device.OnPreUpdate();
         Check(java.Selections.Count == 1, "the new choice waits while Java has not bound the IO4 plan");
-        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
         device.OnPreUpdate();
         Check(device.Driver is not null && java.Selections.Count == 1, "the IO4 binding gets the IO4 driver");
         device.OnPreUpdate();
         Check(java.Selections.Count == 2 && Last(java).Attachment == attachment && Keys(Last(java).Json) == 12,
             "the IO4 binding is then reopened for Key1");
-        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
         device.OnPreUpdate();
         device.OnPreUpdate();
         Check(device.Driver is not null && java.Selections.Count == 2, "the Key1 binding settles the choices");
@@ -660,7 +662,7 @@ internal static partial class Program
         var java = new FakeJavaUsb();
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
         var descriptor = MaiPicoFixtures.Device("/dev/mp", true, true);
-        var (attachment, _, _) = BindGeneral(java, device, descriptor);
+        var (attachment, _, _) = BindRosen(java, device, descriptor);
         var io4Binding = java.Binding;
         device.Configure(null, AndroidUsbInputMode.Key1);
         device.OnPreUpdate();
@@ -679,8 +681,8 @@ internal static partial class Program
                 $"revision {i} sends it once while the IO4 binding keeps running");
         }
 
-        var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-        var banner = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+        var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+        var banner = java.Open(RosenAndroidUsbBinding.Io4Slot);
         java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
         java.Hid(1, banner, MaiPicoFixtures.Io4Report(0));
         device.OnPreUpdate();
@@ -703,7 +705,7 @@ internal static partial class Program
     {
         var java = new FakeJavaUsb();
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
-        var (attachment, _, _) = BindGeneral(java, device, MaiPicoFixtures.Device("/dev/mp", true, true));
+        var (attachment, _, _) = BindRosen(java, device, MaiPicoFixtures.Device("/dev/mp", true, true));
         device.Configure(null, AndroidUsbInputMode.Key1);
         device.OnPreUpdate();
         var selections = java.Selections.Count;
@@ -713,7 +715,7 @@ internal static partial class Program
         device.OnPreUpdate();
         Check(java.Selections.Count == selections, "Key2 waits while Java has not bound the Key1 plan");
 
-        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
         device.OnPreUpdate();
         Check(device.Driver is not null && device.BindingGeneration == java.Binding,
             "the binding Java opened for Key1 gets a driver");
@@ -722,7 +724,7 @@ internal static partial class Program
             && Last(java).Attachment == attachment && Keys(Last(java).Json) == 11
             && Last(java).Json.Contains("\"keyCode\":152"),
             "the Key1 binding is not recorded as Key2: Key2 reopens it with the keypad map");
-        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
         device.OnPreUpdate();
         device.OnPreUpdate();
         Check(java.Selections.Count == selections + 1 && device.BindingGeneration == java.Binding,
@@ -740,7 +742,7 @@ internal static partial class Program
         var java = new FakeJavaUsb();
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
         var descriptor = MaiPicoFixtures.Device("/dev/mp", true, true);
-        var (attachment, _, _) = BindGeneral(java, device, descriptor);
+        var (attachment, _, _) = BindRosen(java, device, descriptor);
         device.Configure(null, AndroidUsbInputMode.Key1);
         device.OnPreUpdate();
         var key1Plan = FakeJavaUsb.PlanIdOf(Last(java).Json);
@@ -755,7 +757,7 @@ internal static partial class Program
         Check(java.Selections.Count == selections && device.Driver is null,
             "Key2 waits for the Key1 plan in flight across the transient generation zero");
 
-        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot, false, key1Plan);
+        java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot, false, key1Plan);
         device.OnPreUpdate();
         var key1Binding = java.Binding;
         Check(device.Driver is not null && device.BindingGeneration == key1Binding
@@ -777,7 +779,7 @@ internal static partial class Program
                 $"revision {i} keeps the Key1 driver of the Key1 binding");
         }
 
-        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
         device.OnPreUpdate();
         device.OnPreUpdate();
         var key2Plan = FakeJavaUsb.PlanIdOf(Last(java).Json);
@@ -795,7 +797,7 @@ internal static partial class Program
         var java = new FakeJavaUsb();
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
         var descriptor = MaiPicoFixtures.Device("/dev/mp", true, true);
-        var (attachment, _, _) = BindGeneral(java, device, descriptor);
+        var (attachment, _, _) = BindRosen(java, device, descriptor);
         device.Configure(null, AndroidUsbInputMode.Key1);
         device.OnPreUpdate();
         var key1Plan = FakeJavaUsb.PlanIdOf(Last(java).Json);
@@ -809,7 +811,7 @@ internal static partial class Program
         Check(java.Selections.Count == selections + 1 && Keys(Last(java).Json) == 11 && key2Plan > key1Plan,
             "the fresh revision gives the Key1 plan up and sends Key2");
 
-        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot, false, key1Plan);
+        java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot, false, key1Plan);
         device.OnPreUpdate();
         Check(device.Driver is not null && device.BindingGeneration == java.Binding
             && device.BoundPlanId == key1Plan, "the late Key1 binding gets the Key1 driver, not Key2's");
@@ -820,23 +822,23 @@ internal static partial class Program
         device.OnPreUpdate();
         Check(java.Selections.Count == selections + 2 && Keys(Last(java).Json) == 11
             && FakeJavaUsb.PlanIdOf(Last(java).Json) > key2Plan, "Java dropped Key2: it is sent again");
-        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
         device.OnPreUpdate();
         var resent = FakeJavaUsb.PlanIdOf(Last(java).Json);
         Check(device.BoundPlanId == resent, "the Key2 binding gets the Key2 driver");
     }
 
     /// <summary>
-    /// A new device instance with Dao chosen inherits a General binding at attachment 1 without a driver: it releases
+    /// A new device instance with Dao chosen inherits a Rosen binding at attachment 1 without a driver: it releases
     /// exactly that attachment, opens nothing else until Java released it, and then binds the Dao controller.
     /// </summary>
     static void Live_InheritedExcludedBindingIsReleased()
     {
         var java = new FakeJavaUsb();
-        var general = FakeJavaUsb.WithAttachment(MaiPicoFixtures.Device("/dev/mp", true, true), 1);
-        java.Publish(general);
-        // An earlier device instance bound the General controller; this one starts without its driver.
-        java.Bind(1, GeneralAndroidUsbBinding.TouchSlot);
+        var rosen = FakeJavaUsb.WithAttachment(MaiPicoFixtures.Device("/dev/mp", true, true), 1);
+        java.Publish(rosen);
+        // An earlier device instance bound the Rosen controller; this one starts without its driver.
+        java.Bind(1, RosenAndroidUsbBinding.TouchSlot);
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
         device.Configure("dao", AndroidUsbInputMode.Io4);
         device.OnPreUpdate();
@@ -847,17 +849,17 @@ internal static partial class Program
 
         var dao = UsbFixtures.Maimoller("/dev/m", true, 2, UsbFixtures.Hid(0, null, UsbFixtures.DaoLayout(true),
             UsbFixtures.In(3), UsbFixtures.Out(3)));
-        java.Publish(general, dao);
+        java.Publish(rosen, dao);
         device.OnPreUpdate();
         device.OnPreUpdate();
         foreach (var selection in java.Selections)
         {
             Check(selection.Attachment == 1 && selection.Action == (int)AndroidUsbSelectionAction.Unsupported,
-                "nothing else opens while the General binding is held");
+                "nothing else opens while the Rosen binding is held");
         }
 
         java.Unbind();
-        java.Publish(general, dao);
+        java.Publish(rosen, dao);
         device.OnPreUpdate();
         Check(Last(java).Action == (int)AndroidUsbSelectionAction.Open && Last(java).Attachment == 2
             && Last(java).Json.Contains("\"profile\":\"dao\""), "the released device lets the Dao controller open");
@@ -873,7 +875,7 @@ internal static partial class Program
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
         var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
         device.OnPreUpdate();
-        java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
+        java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
         device.Configure(null, AndroidUsbInputMode.Key2);
         device.OnPreUpdate();
         Check(device.Driver is not null && java.Selections.Count == 1, "the binding of the IO4 plan gets its driver");
@@ -882,15 +884,15 @@ internal static partial class Program
             && Last(java).Attachment == attachment && Keys(Last(java).Json) == 11, "the binding is reopened for Key2");
     }
 
-    /// <summary>Matches a device under an input mode and returns its General binding.</summary>
+    /// <summary>Matches a device under an input mode and returns its Rosen binding.</summary>
     /// <param name="device">The device.</param>
     /// <param name="mode">The input mode.</param>
     /// <returns>The binding.</returns>
-    static GeneralAndroidUsbBinding Bind(AndroidUsbDeviceDescriptor device, AndroidUsbInputMode mode)
+    static RosenAndroidUsbBinding Bind(AndroidUsbDeviceDescriptor device, AndroidUsbInputMode mode)
     {
         var match = AndroidUsbProfileRegistry.Shared.Match(device, new AndroidUsbControllerPreferences(null, mode));
         Check(match.Kind == AndroidUsbMatchKind.Match, $"{device.DevicePath} matches in {mode}");
-        return (GeneralAndroidUsbBinding)match.Binding!;
+        return (RosenAndroidUsbBinding)match.Binding!;
     }
 
     /// <summary>Returns whether routes are exactly the firmware key map of a player.</summary>
@@ -935,26 +937,26 @@ internal static partial class Program
         return false;
     }
 
-    /// <summary>Attaches a General controller, lets the device open it, binds touch and IO4 and arms its input.</summary>
+    /// <summary>Attaches a Rosen controller, lets the device open it, binds touch and IO4 and arms its input.</summary>
     /// <param name="java">The simulated transport.</param>
     /// <param name="device">The device.</param>
     /// <param name="descriptor">The controller.</param>
     /// <returns>The attachment and the touch and IO4 handles.</returns>
-    static (long Attachment, long Touch, long Io4) BindGeneral(FakeJavaUsb java,
+    static (long Attachment, long Touch, long Io4) BindRosen(FakeJavaUsb java,
                                                                       AndroidUsbControllerDevice device,
                                                                       AndroidUsbDeviceDescriptor descriptor)
     {
         var attachment = java.Attach(descriptor);
         device.OnPreUpdate();
         Check(Last(java).Action == (int)AndroidUsbSelectionAction.Open && Last(java).Attachment == attachment
-            && Last(java).Json.Contains("\"profile\":\"general\""), "the General controller opens");
-        var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-        var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+            && Last(java).Json.Contains("\"profile\":\"rosen\""), "the Rosen controller opens");
+        var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(RosenAndroidUsbBinding.Io4Slot);
         java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
         java.Hid(1, io4, MaiPicoFixtures.Io4Report(0));
         device.OnPreUpdate();
-        Check(device.Driver?.ProfileId == "general" && device.IsTouchConnected && device.IsButtonConnected,
-            "the General controller is bound and armed");
+        Check(device.Driver?.ProfileId == "rosen" && device.IsTouchConnected && device.IsButtonConnected,
+            "the Rosen controller is bound and armed");
         return (attachment, touch, io4);
     }
 
@@ -983,7 +985,7 @@ internal static partial class Program
         "MAJSETTING_PROPERTY_AndroidUsbControllerProfile",
         "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_DESC",
         "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Auto",
-        "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_General",
+        "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Rosen",
         "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Dao",
         "MAJSETTING_PROPERTY_AndroidUsbInputMode",
         "MAJSETTING_PROPERTY_AndroidUsbInputMode_DESC",
@@ -999,7 +1001,7 @@ internal static partial class Program
     };
 
     /// <summary>Every bundled language and the template name every Android USB controller setting and option.</summary>
-    static void GeneralSettingTextsAreComplete()
+    static void RosenSettingTextsAreComplete()
     {
         var template = new HashSet<string>();
         foreach (var key in JsonDocument.Parse(File.ReadAllText(LangPath("template.tpl"))).RootElement.EnumerateArray())
@@ -1018,7 +1020,7 @@ internal static partial class Program
     }
 
     /// <summary>No Android USB controller setting text names a controller brand.</summary>
-    static void GeneralSettingTextsAreBrandFree()
+    static void RosenSettingTextsAreBrandFree()
     {
         foreach (var code in new[] { "en-US", "ja-JP", "zh-CN", "zh-TW" })
         {
@@ -1045,9 +1047,9 @@ internal static partial class Program
     /// No Android USB or external display setting description names a controller profile or brand: only the option
     /// labels name the profiles, so a description stays correct when profiles are added or renamed.
     /// </summary>
-    static void GeneralSettingDescriptionsAreGeneric()
+    static void RosenSettingDescriptionsAreGeneric()
     {
-        var profiles = new[] { "general", "dao" };
+        var profiles = new[] { "rosen", "dao" };
         var brands = new[] { "oniimai", "maimoller", "maipico" };
         var descriptions = 0;
         foreach (var code in new[] { "en-US", "ja-JP", "zh-CN", "zh-TW" })
@@ -1079,6 +1081,43 @@ internal static partial class Program
         Check(descriptions == 4 * 5, $"every locale describes the five Android setting descriptions ({descriptions})");
     }
 
+    /// <summary>
+    /// No source of the generic Android USB layer, the C# <c>Devices/AndroidUsb/</c> host or the Java
+    /// <c>androidcontroller/</c> package, names a controller profile or brand: only the profiles in <c>Devices/Rosen/</c>
+    /// and <c>Devices/Dao/</c> and the controller type setting name them.
+    /// </summary>
+    static void GenericAndroidUsbSourcesNameNoProfile()
+    {
+        var roots = new[]
+        {
+            ("Assets/Scripts/IO/Devices/AndroidUsb", "*.cs"),
+            ("Assets/Plugins/Android/src/java/net/majdata/majdataplay/androidcontroller", "*.java"),
+        };
+        var brands = new[] { "oniimai", "maimoller", "maipico" };
+        var sources = 0;
+        foreach (var (root, pattern) in roots)
+        {
+            foreach (var path in Directory.EnumerateFiles(RepoPath(root), pattern, SearchOption.AllDirectories))
+            {
+                sources++;
+                var name = Path.GetFileName(path);
+                var text = File.ReadAllText(path);
+                // Identifier parts such as RosenX or isDao, and whole words such as "dao" in a string.
+                var camel = Regex.Match(text, "(?<![A-Z])(Rosen|Dao|General)(?![a-z])");
+                Check(!camel.Success, $"{name} names no controller profile ({camel.Value})");
+                var lower = text.ToLowerInvariant();
+                var word = Regex.Match(lower, "(?<![a-z])(rosen|dao|general)(?![a-z])");
+                Check(!word.Success, $"{name} names no controller profile ({word.Value})");
+                var compact = Regex.Replace(lower, "[-_ ]", string.Empty);
+                foreach (var brand in brands)
+                {
+                    Check(!compact.Contains(brand, StringComparison.Ordinal), $"{name} names no controller brand ({brand})");
+                }
+            }
+        }
+        Check(sources > 50, $"the generic Android USB sources are scanned ({sources})");
+    }
+
     /// <summary>Reads the translations of a bundled language.</summary>
     /// <param name="code">The language code.</param>
     /// <returns>The translations by key.</returns>
@@ -1100,6 +1139,15 @@ internal static partial class Program
     static string LangPath(string name, [CallerFilePath] string source = "")
     {
         return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../../../../Assets/Resources/Langs", name + ".json"));
+    }
+
+    /// <summary>Returns the full path of a repository directory.</summary>
+    /// <param name="relative">The path relative to the repository root.</param>
+    /// <param name="source">The path of this source file, supplied by the compiler.</param>
+    /// <returns>The full path.</returns>
+    static string RepoPath(string relative, [CallerFilePath] string source = "")
+    {
+        return Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../../../..", relative));
     }
 }
 

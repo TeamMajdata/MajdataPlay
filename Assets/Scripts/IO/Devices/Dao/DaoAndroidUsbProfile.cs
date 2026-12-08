@@ -43,7 +43,7 @@ namespace MajdataPlay.IO
     {
         /// <summary>The profile identifier.</summary>
         internal const string ProfileId = "dao";
-        /// <summary>The matching priority: after the General profile, like the former Java registry.</summary>
+        /// <summary>The matching priority: after the Rosen profile, like the former Java registry.</summary>
         internal const int Priority = 200;
         /// <summary>The default Dao vendor ID.</summary>
         internal const int VendorId = 0x0E8F;

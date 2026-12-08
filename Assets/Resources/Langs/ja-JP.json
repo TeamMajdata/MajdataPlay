@@ -62,7 +62,7 @@
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_DESC": "使用するUSBコントローラーの種類です。自動ではUSBディスクリプターから判別し、種類を選ぶとその種類のコントローラーのみを使用します。変更はすぐに反映されます。",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Auto": "自動",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Dao": "Dao",
-    "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_General": "General",
+    "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Rosen": "Rosen",
     "MAJSETTING_PROPERTY_AndroidUsbInputMode": "コントローラーの入力モード",
     "MAJSETTING_PROPERTY_AndroidUsbInputMode_DESC": "複数の入力方式を持つコントローラーで、ボタンを読み取る方式です。IO4ボード、または1P（Key1）・2P（Key2）キー配置のコントローラーキーボードから選びます。コントローラー側の設定に合わせてください。変更はすぐに反映されます。",
     "MAJSETTING_PROPERTY_AndroidUsbInputMode_OPTION_IO4": "IO4",

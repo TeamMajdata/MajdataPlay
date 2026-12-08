@@ -56,7 +56,7 @@
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_DESC": "The type of USB controller to use. Auto recognizes the controller from its USB descriptors; choosing a type uses only controllers of that type. Changes apply at once.",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Auto": "Auto",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Dao": "Dao",
-    "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_General": "General",
+    "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Rosen": "Rosen",
     "MAJSETTING_PROPERTY_AndroidUsbInputMode": "Controller Input Mode",
     "MAJSETTING_PROPERTY_AndroidUsbInputMode_DESC": "Where the buttons are read from on controllers that offer several: the IO4 board, or the controller keyboard with the 1P (Key1) or 2P (Key2) key map. Match the mode set on the controller. Changes apply at once.",
     "MAJSETTING_PROPERTY_AndroidUsbInputMode_OPTION_IO4": "IO4",

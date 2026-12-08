@@ -5,14 +5,14 @@ using System.Collections.Generic;
 namespace MajdataPlay.IO
 {
     /// <summary>
-    /// The wire formats of General controllers, such as onii-mai and mai_pico: the serial touch sensor stream, the SEGA
+    /// The wire formats of Rosen controllers, such as onii-mai and mai_pico: the serial touch sensor stream, the SEGA
     /// IO4 input report, the Mai2LED / BD15070-04 lighting board frames, the IO4 ceiling (banner) light output report and
     /// the controller keyboard maps. No vendor code is bundled; the formats follow whowechina/mai_pico
     /// <c>firmware/src</c> (<c>hid.c</c>, <c>io.c</c>, <c>usb_descriptors.c</c>, <c>board_defs.h</c>) and are
     /// corroborated by onii.cc and Sucareto/Mai2Touch. The codecs take spans and integers only, so the Android USB host,
     /// a future Windows driver and the standalone validation harness share them.
     /// </summary>
-    internal static class GeneralProtocol
+    internal static class RosenProtocol
     {
         /// <summary>The number of physical touch sensors in a touch frame: A1 to A8, B1 to B8, C1, C2, D1 to D8 and E1 to E8.</summary>
         internal const int TouchSensorCount = 34;
@@ -203,7 +203,7 @@ namespace MajdataPlay.IO
         /// Decodes the buttons of one SEGA IO4 input report: ID <see cref="Io4ReportId"/> with a 63-byte payload whose
         /// button banks begin at payload offset 28. The ring buttons are active low in the little-endian word of the
         /// bank; P1 is the active-high function switch in payload byte 28, bit 1, independent of the bank, as
-        /// MajdataPlay's GeneralHIDDevice reads it. Test (word bit 9) and Service (word bit 6) are active high in the
+        /// MajdataPlay's RosenHIDDevice reads it. Test (word bit 9) and Service (word bit 6) are active high in the
         /// bank word, as the firmware's <c>native_to_io4</c> sets them.
         /// </summary>
         /// <param name="report">The input report, including the report ID.</param>
@@ -485,13 +485,13 @@ namespace MajdataPlay.IO
         /// <param name="cabinet">Whether the cabinet light is controlled and must be switched off too.</param>
         /// <returns>The ordered steps.</returns>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="node"/> or <paramref name="ledBase"/> is out of range.</exception>
-        internal static IReadOnlyList<GeneralLedTerminalStep> CreateTerminalBlackout(int node, int ledBase, bool cabinet)
+        internal static IReadOnlyList<RosenLedTerminalStep> CreateTerminalBlackout(int node, int ledBase, bool cabinet)
         {
             if (ledBase < 0 || ledBase + RingLampCount - 1 > LedMaxIndex)
             {
                 throw new ArgumentOutOfRangeException(nameof(ledBase), ledBase, "The ring LED base must be 0 to 24.");
             }
-            var steps = new List<GeneralLedTerminalStep>(RingLampCount + 2);
+            var steps = new List<RosenLedTerminalStep>(RingLampCount + 2);
             Span<byte> color = stackalloc byte[LedColorPayloadLength];
             for (var i = 0; i < RingLampCount; i++)
             {
@@ -512,9 +512,9 @@ namespace MajdataPlay.IO
         /// <param name="command">The command byte.</param>
         /// <param name="payload">The command payload.</param>
         /// <returns>The step.</returns>
-        private static GeneralLedTerminalStep CreateTerminalStep(int node, int command, ReadOnlySpan<byte> payload)
+        private static RosenLedTerminalStep CreateTerminalStep(int node, int command, ReadOnlySpan<byte> payload)
         {
-            return new GeneralLedTerminalStep(command, EncodeLedCommand(node, command, payload),
+            return new RosenLedTerminalStep(command, EncodeLedCommand(node, command, payload),
                 EncodeLedReply(node, command, LedStatusOk, LedReportOk, ReadOnlySpan<byte>.Empty));
         }
 
@@ -564,13 +564,13 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>One fixed command of the terminal ring blackout and the acknowledgement that confirms it.</summary>
-    internal sealed class GeneralLedTerminalStep
+    internal sealed class RosenLedTerminalStep
     {
         /// <summary>Creates a step.</summary>
         /// <param name="command">The command byte.</param>
         /// <param name="packet">The encoded command.</param>
         /// <param name="expectedReply">The encoded acknowledgement of a successful command.</param>
-        internal GeneralLedTerminalStep(int command, byte[] packet, byte[] expectedReply)
+        internal RosenLedTerminalStep(int command, byte[] packet, byte[] expectedReply)
         {
             Command = command;
             Packet = packet;
@@ -586,14 +586,14 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>
-    /// Frames the General serial touch stream across arbitrary chunk boundaries: <c>(</c> restarts framing, exactly seven
+    /// Frames the Rosen serial touch stream across arbitrary chunk boundaries: <c>(</c> restarts framing, exactly seven
     /// body bytes of 0 to 31 carry five sensor bits each, and <c>)</c> commits the 34 physical sensors. Any other byte
     /// inside a frame, or an eighth body byte, abandons the frame until the next <c>(</c>.
     /// </summary>
-    internal sealed class GeneralTouchStreamParser
+    internal sealed class RosenTouchStreamParser
     {
         /// <summary>The body bytes of the frame being read.</summary>
-        private readonly byte[] _body = new byte[GeneralProtocol.TouchBodyLength];
+        private readonly byte[] _body = new byte[RosenProtocol.TouchBodyLength];
         /// <summary>The number of body bytes read, or -1 outside a frame.</summary>
         private int _size = -1;
 
@@ -620,14 +620,14 @@ namespace MajdataPlay.IO
             {
                 var value = chunk[0];
                 chunk = chunk.Slice(1);
-                if (value == GeneralProtocol.TouchFrameStart)
+                if (value == RosenProtocol.TouchFrameStart)
                 {
                     _size = 0;
                     continue;
                 }
-                if (value == GeneralProtocol.TouchFrameEnd)
+                if (value == RosenProtocol.TouchFrameEnd)
                 {
-                    var complete = _size == GeneralProtocol.TouchBodyLength;
+                    var complete = _size == RosenProtocol.TouchBodyLength;
                     _size = -1;
                     if (complete)
                     {
@@ -640,7 +640,7 @@ namespace MajdataPlay.IO
                 {
                     continue;
                 }
-                if (_size < GeneralProtocol.TouchBodyLength && value <= GeneralProtocol.TouchMaxBodyValue)
+                if (_size < RosenProtocol.TouchBodyLength && value <= RosenProtocol.TouchMaxBodyValue)
                 {
                     _body[_size++] = value;
                 }
@@ -657,10 +657,10 @@ namespace MajdataPlay.IO
         private long Decode()
         {
             var sensors = 0L;
-            for (var i = 0; i < GeneralProtocol.TouchSensorCount; i++)
+            for (var i = 0; i < RosenProtocol.TouchSensorCount; i++)
             {
-                var value = _body[i / GeneralProtocol.TouchBitsPerByte];
-                if ((value & (1 << (i % GeneralProtocol.TouchBitsPerByte))) != 0)
+                var value = _body[i / RosenProtocol.TouchBitsPerByte];
+                if ((value & (1 << (i % RosenProtocol.TouchBitsPerByte))) != 0)
                 {
                     sensors |= 1L << i;
                 }
@@ -670,14 +670,14 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>One validated LED board reply; its payload stays in the parser until the next read.</summary>
-    internal readonly struct GeneralLedReply
+    internal readonly struct RosenLedReply
     {
         /// <summary>Creates a reply.</summary>
         /// <param name="source">The replying node address.</param>
         /// <param name="command">The acknowledged command.</param>
         /// <param name="status">The reply status.</param>
         /// <param name="report">The reply report.</param>
-        internal GeneralLedReply(int source, int command, int status, int report)
+        internal RosenLedReply(int source, int command, int status, int report)
         {
             Source = source;
             Command = command;
@@ -694,7 +694,7 @@ namespace MajdataPlay.IO
         /// <summary>Gets the reply report.</summary>
         internal int Report { get; }
         /// <summary>Gets whether the board accepted the command: status and report are both one.</summary>
-        internal bool IsSuccess => Status == GeneralProtocol.LedStatusOk && Report == GeneralProtocol.LedReportOk;
+        internal bool IsSuccess => Status == RosenProtocol.LedStatusOk && Report == RosenProtocol.LedReportOk;
     }
 
     /// <summary>
@@ -703,7 +703,7 @@ namespace MajdataPlay.IO
     /// least the status, command and report, and its additive checksum matches. Matching the source node and the
     /// expected command is left to the caller.
     /// </summary>
-    internal sealed class GeneralLedReplyParser
+    internal sealed class RosenLedReplyParser
     {
         /// <summary>The unescaped bytes of the frame being read, after the sync byte.</summary>
         private readonly byte[] _buffer = new byte[260];
@@ -735,14 +735,14 @@ namespace MajdataPlay.IO
         /// <param name="chunk">The unread bytes; advanced past the consumed bytes.</param>
         /// <param name="reply">Receives the reply; its payload is <see cref="Payload"/>.</param>
         /// <returns>True when a valid reply was read; false when the chunk is exhausted.</returns>
-        internal bool TryRead(ref ReadOnlySpan<byte> chunk, out GeneralLedReply reply)
+        internal bool TryRead(ref ReadOnlySpan<byte> chunk, out RosenLedReply reply)
         {
             reply = default;
             while (chunk.Length > 0)
             {
                 var value = (int)chunk[0];
                 chunk = chunk.Slice(1);
-                if (!_escape && value == GeneralProtocol.LedSync)
+                if (!_escape && value == RosenProtocol.LedSync)
                 {
                     _active = true;
                     _length = 0;
@@ -752,7 +752,7 @@ namespace MajdataPlay.IO
                 {
                     continue;
                 }
-                if (!_escape && value == GeneralProtocol.LedEscape)
+                if (!_escape && value == RosenProtocol.LedEscape)
                 {
                     _escape = true;
                     continue;
@@ -778,10 +778,10 @@ namespace MajdataPlay.IO
                 {
                     sum = (sum + _buffer[i]) & 255;
                 }
-                if (_length >= 7 && sum == _buffer[_length - 1] && _buffer[0] == GeneralProtocol.LedHostAddress)
+                if (_length >= 7 && sum == _buffer[_length - 1] && _buffer[0] == RosenProtocol.LedHostAddress)
                 {
                     _payloadLength = _length - 7;
-                    reply = new GeneralLedReply(_buffer[1], _buffer[4], _buffer[3], _buffer[5]);
+                    reply = new RosenLedReply(_buffer[1], _buffer[4], _buffer[3], _buffer[5]);
                     return true;
                 }
             }

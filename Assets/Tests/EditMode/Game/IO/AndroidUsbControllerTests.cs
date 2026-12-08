@@ -100,7 +100,7 @@ namespace MajdataPlay.Tests.Game.IO
             GameDeviceManager.OnPreUpdate();
             Assert.That(java.EnableCalls.Count, Is.EqualTo(1));
             Assert.That(java.EnableCalls[0].Enabled, Is.True);
-            Assert.That(java.EnableCalls[0].Rules, Does.Contain("\"profile\":\"general\"").And.Contain("\"profile\":\"dao\""),
+            Assert.That(java.EnableCalls[0].Rules, Does.Contain("\"profile\":\"rosen\"").And.Contain("\"profile\":\"dao\""),
                 "the candidate rules are installed with the session");
             Assert.That(java.Polls, Is.EqualTo(1), "three views, one poll");
 
@@ -136,7 +136,7 @@ namespace MajdataPlay.Tests.Game.IO
             java.Hid(1, io4, OniimaiFixtures.Io4Report(1, true));
             device.OnPreUpdate();
 
-            Assert.That(device.Driver?.ProfileId, Is.EqualTo(GeneralAndroidUsbProfile.ProfileId));
+            Assert.That(device.Driver?.ProfileId, Is.EqualTo(RosenAndroidUsbProfile.ProfileId));
             Assert.That(device.TouchPanel.IsSensorCurrentlyOn(3), Is.True);
             Assert.That(device.TouchPanel.SensorClicks[3], Is.EqualTo(1));
             Assert.That(device.ButtonRing.IsButtonCurrentlyOn(0), Is.True);
@@ -341,7 +341,7 @@ namespace MajdataPlay.Tests.Game.IO
             colors[0] = new Color(1, 0, 0);
             device.LedDevice.WriteLeds(colors, 255);
             device.OnPreUpdate();
-            var driver = (GeneralAndroidUsbDriver)device.Driver!;
+            var driver = (RosenAndroidUsbDriver)device.Driver!;
             var first = driver.LightingRenewedMs;
             now += 0.2f;
             device.OnPreUpdate();
@@ -497,8 +497,8 @@ namespace MajdataPlay.Tests.Game.IO
 
             var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
             InputManager.OnPreUpdate();
-            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-            var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+            var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(RosenAndroidUsbBinding.Io4Slot);
             java.BeforePoll = () =>
             {
                 java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
@@ -908,17 +908,18 @@ namespace MajdataPlay.Tests.Game.IO
 
         /// <summary>
         /// Checks Android settings files for the controller type and input mode: omitted entries keep Auto and IO4 and are
-        /// written with the 90-degree rotation, saved values round-trip by name ignoring case, and unknown values fall
-        /// back to the defaults without failing the file.
+        /// written with the 90-degree rotation, saved values round-trip by name ignoring case, and unknown values, such
+        /// as the former General controller type, fall back to the defaults without failing the file.
         /// </summary>
         /// <param name="storedProfile">The stored controller type token.</param>
         /// <param name="storedMode">The stored input mode token.</param>
         /// <param name="profile">The expected controller type.</param>
         /// <param name="mode">The expected input mode.</param>
-        [TestCase("\"General\"", "\"Key1\"", AndroidUsbControllerProfileOption.General, AndroidUsbInputModeOption.Key1)]
+        [TestCase("\"Rosen\"", "\"Key1\"", AndroidUsbControllerProfileOption.Rosen, AndroidUsbInputModeOption.Key1)]
         [TestCase("\"dao\"", "\"key2\"", AndroidUsbControllerProfileOption.Dao, AndroidUsbInputModeOption.Key2)]
         [TestCase("\"Auto\"", "\"IO4\"", AndroidUsbControllerProfileOption.Auto, AndroidUsbInputModeOption.IO4)]
         [TestCase("\"Oniimai\"", "\"Key3\"", AndroidUsbControllerProfileOption.Auto, AndroidUsbInputModeOption.IO4)]
+        [TestCase("\"General\"", "\"Key2\"", AndroidUsbControllerProfileOption.Auto, AndroidUsbInputModeOption.Key2)]
         [TestCase("5", "9", AndroidUsbControllerProfileOption.Auto, AndroidUsbInputModeOption.IO4)]
         [TestCase("null", "null", AndroidUsbControllerProfileOption.Auto, AndroidUsbInputModeOption.IO4)]
         public void Settings_AndroidJsonReadsControllerChoicesSafely(string storedProfile, string storedMode,
@@ -1106,10 +1107,10 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
             device.OnPreUpdate();
-            StringAssert.Contains("\"profile\":\"general\"", java.Selections[java.Selections.Count - 1].Json);
-            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-            var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
-            var led = java.Open(GeneralAndroidUsbBinding.LedSlot);
+            StringAssert.Contains("\"profile\":\"rosen\"", java.Selections[java.Selections.Count - 1].Json);
+            var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(RosenAndroidUsbBinding.Io4Slot);
+            var led = java.Open(RosenAndroidUsbBinding.LedSlot);
             java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
             java.Hid(1, io4, OniimaiFixtures.Io4Report(0, false));
             device.OnPreUpdate();

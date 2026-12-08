@@ -36,9 +36,9 @@ internal static partial class Program
     /// <summary>Each of the 34 sensors decodes from a frame fed one byte at a time.</summary>
     static void OniimaiTouchEveryZone()
     {
-        for (var zone = 0; zone < GeneralProtocol.TouchSensorCount; zone++)
+        for (var zone = 0; zone < RosenProtocol.TouchSensorCount; zone++)
         {
-            var parser = new GeneralTouchStreamParser();
+            var parser = new RosenTouchStreamParser();
             var frames = new List<long>();
             foreach (var value in OniimaiFixtures.TouchFrame(1L << zone))
             {
@@ -59,7 +59,7 @@ internal static partial class Program
         var packet = OniimaiFixtures.TouchFrame(mask);
         for (var split = 0; split <= packet.Length; split++)
         {
-            var parser = new GeneralTouchStreamParser();
+            var parser = new RosenTouchStreamParser();
             var frames = OniimaiFixtures.ReadTouch(parser, packet.AsSpan(0, split));
             frames.AddRange(OniimaiFixtures.ReadTouch(parser, packet.AsSpan(split)));
             Check(frames.Count == 1 && frames[0] == mask, $"Touch frame split at {split}");
@@ -67,16 +67,16 @@ internal static partial class Program
         var stream = new List<byte>();
         stream.AddRange(OniimaiFixtures.TouchFrame(1));
         stream.AddRange(OniimaiFixtures.TouchFrame(0));
-        stream.AddRange(OniimaiFixtures.TouchFrame(GeneralProtocol.TouchSensorMask));
-        var all = OniimaiFixtures.ReadTouch(new GeneralTouchStreamParser(), stream.ToArray());
-        Check(all.Count == 3 && all[0] == 1 && all[1] == 0 && all[2] == GeneralProtocol.TouchSensorMask,
+        stream.AddRange(OniimaiFixtures.TouchFrame(RosenProtocol.TouchSensorMask));
+        var all = OniimaiFixtures.ReadTouch(new RosenTouchStreamParser(), stream.ToArray());
+        Check(all.Count == 3 && all[0] == 1 && all[1] == 0 && all[2] == RosenProtocol.TouchSensorMask,
             "Concatenated touch frames decode in order");
     }
 
     /// <summary>Malformed frames are rejected and the parser resynchronizes on the next start byte.</summary>
     static void OniimaiTouchMalformed()
     {
-        var parser = new GeneralTouchStreamParser();
+        var parser = new RosenTouchStreamParser();
         var malformed = new byte[] { 40, 1, 2, 41, 40, 32, 0, 0, 0, 0, 0, 0, 41 };
         Check(OniimaiFixtures.ReadTouch(parser, malformed).Count == 0, "Malformed touch rejected");
         var tooLong = new byte[] { 40, 1, 0, 0, 0, 0, 0, 0, 0, 41 };
@@ -96,27 +96,27 @@ internal static partial class Program
     /// <summary>The published Mai2LED vectors.</summary>
     static void OniimaiLedVectors()
     {
-        Check(OniimaiFixtures.Hex(GeneralProtocol.EncodeLedCommand(17, 0x31, new byte[] { 3, 255, 255, 255 }))
+        Check(OniimaiFixtures.Hex(RosenProtocol.EncodeLedCommand(17, 0x31, new byte[] { 3, 255, 255, 255 }))
             == "E01101053103FFFFFF48", "Published Mai2LED single LED vector");
-        Check(OniimaiFixtures.Hex(GeneralProtocol.EncodeLedCommand(17, 0x39, new byte[] { 0xD0, 0xD0, 255 }))
+        Check(OniimaiFixtures.Hex(RosenProtocol.EncodeLedCommand(17, 0x39, new byte[] { 0xD0, 0xD0, 255 }))
             == "E011010439D0CFD0CFFFEE", "Published Mai2LED escape vector");
-        Check(OniimaiFixtures.Hex(GeneralProtocol.EncodeLedCommand(17, 0x3C, Array.Empty<byte>())) == "E01101013C4F",
+        Check(OniimaiFixtures.Hex(RosenProtocol.EncodeLedCommand(17, 0x3C, Array.Empty<byte>())) == "E01101013C4F",
             "Published LED update vector");
-        Check(OniimaiFixtures.Same(GeneralProtocol.EncodeLedReply(17, 0xF0, 1, 1, new byte[] { 0xD0, 0xE0 }),
+        Check(OniimaiFixtures.Same(RosenProtocol.EncodeLedReply(17, 0xF0, 1, 1, new byte[] { 0xD0, 0xE0 }),
             OniimaiFixtures.Ack(17, 0xF0, 1, 1, new byte[] { 0xD0, 0xE0 })), "Reply encoder matches the independent ACK builder");
-        Check(Throws<ArgumentOutOfRangeException>(() => GeneralProtocol.EncodeLedCommand(0, 0x31, Array.Empty<byte>())),
+        Check(Throws<ArgumentOutOfRangeException>(() => RosenProtocol.EncodeLedCommand(0, 0x31, Array.Empty<byte>())),
             "Node 0 is rejected");
-        Check(Throws<ArgumentOutOfRangeException>(() => GeneralProtocol.EncodeLedCommand(17, 0x31, new byte[255])),
+        Check(Throws<ArgumentOutOfRangeException>(() => RosenProtocol.EncodeLedCommand(17, 0x31, new byte[255])),
             "Payloads over 254 bytes are rejected");
-        var longest = GeneralProtocol.EncodeLedCommand(255, 0xE0, Fill(254, 0xE0));
-        Check(longest.Length <= GeneralProtocol.LedMaxEncodedLength, "The longest escaped command fits the bound");
+        var longest = RosenProtocol.EncodeLedCommand(255, 0xE0, Fill(254, 0xE0));
+        Check(longest.Length <= RosenProtocol.LedMaxEncodedLength, "The longest escaped command fits the bound");
     }
 
     /// <summary>Replies are validated across chunk boundaries: checksum, destination, escaping and payload.</summary>
     static void OniimaiLedReplyParsing()
     {
         var ack = new byte[] { 0xE0, 1, 17, 3, 1, 0x3C, 1, 0x53 };
-        var parser = new GeneralLedReplyParser();
+        var parser = new RosenLedReplyParser();
         var replies = new List<int>();
         foreach (var value in ack)
         {
@@ -159,27 +159,27 @@ internal static partial class Program
     static void OniimaiIo4Buttons()
     {
         var io4 = OniimaiFixtures.Io4Report(0, false);
-        Check(GeneralProtocol.TryDecodeIo4(io4, 0, out var buttons) && buttons == 0, "IO4 active-low idle");
+        Check(RosenProtocol.TryDecodeIo4(io4, 0, out var buttons) && buttons == 0, "IO4 active-low idle");
         io4[29] &= unchecked((byte)~4);
-        Check(GeneralProtocol.TryDecodeIo4(io4, 0, out buttons) && buttons == 1, "IO4 button 1");
-        Check(!GeneralProtocol.TryDecodeIo4(new byte[16], 0, out buttons) && buttons == 0, "Unknown HID report not guessed");
+        Check(RosenProtocol.TryDecodeIo4(io4, 0, out buttons) && buttons == 1, "IO4 button 1");
+        Check(!RosenProtocol.TryDecodeIo4(new byte[16], 0, out buttons) && buttons == 0, "Unknown HID report not guessed");
         var wrongId = OniimaiFixtures.Io4Report(0, false);
         wrongId[0] = 2;
-        Check(!GeneralProtocol.TryDecodeIo4(wrongId, 0, out _), "IO4 report ID 2 is rejected");
+        Check(!RosenProtocol.TryDecodeIo4(wrongId, 0, out _), "IO4 report ID 2 is rejected");
         io4 = OniimaiFixtures.Io4Report(0, false);
-        Check(GeneralProtocol.TryDecodeIo4(io4, 0, out buttons) && (buttons & 256) == 0, "IO4 P1 idle");
+        Check(RosenProtocol.TryDecodeIo4(io4, 0, out buttons) && (buttons & 256) == 0, "IO4 P1 idle");
         io4[29] |= 2;
-        Check(GeneralProtocol.TryDecodeIo4(io4, 0, out buttons) && buttons == 256, "IO4 P1 active high independent of button bank");
+        Check(RosenProtocol.TryDecodeIo4(io4, 0, out buttons) && buttons == 256, "IO4 P1 active high independent of button bank");
         io4[29] &= unchecked((byte)~2);
-        Check(GeneralProtocol.TryDecodeIo4(io4, 0, out buttons) && buttons == 0, "IO4 P1 release");
+        Check(RosenProtocol.TryDecodeIo4(io4, 0, out buttons) && buttons == 0, "IO4 P1 release");
         io4[29] |= 64;
-        Check(GeneralProtocol.TryDecodeIo4(io4, 0, out buttons) && (buttons & 256) == 0, "IO4 P2 is not P1");
+        Check(RosenProtocol.TryDecodeIo4(io4, 0, out buttons) && (buttons & 256) == 0, "IO4 P2 is not P1");
         for (var i = 0; i < 8; i++)
         {
-            Check(GeneralProtocol.TryDecodeIo4(OniimaiFixtures.Io4Report(1 << i, false), 0, out buttons) && buttons == 1 << i,
+            Check(RosenProtocol.TryDecodeIo4(OniimaiFixtures.Io4Report(1 << i, false), 0, out buttons) && buttons == 1 << i,
                 $"IO4 ring button {i + 1}");
         }
-        Check(Throws<ArgumentOutOfRangeException>(() => GeneralProtocol.TryDecodeIo4(io4, 2, out _)), "IO4 bank 2 is rejected");
+        Check(Throws<ArgumentOutOfRangeException>(() => RosenProtocol.TryDecodeIo4(io4, 2, out _)), "IO4 bank 2 is rejected");
     }
 
     /// <summary>Game-to-physical lamp mapping, brightness rounding, the FET level and LED index validation.</summary>
@@ -187,13 +187,13 @@ internal static partial class Program
     {
         var colors = new[] { 0xFF0000, 0x00FF00, 0x0000FF, 0x123456, 0xD0E001, 0xFFFFFF, 0, 0xABCDEF, 0x805030 };
         var frame = new int[9];
-        GeneralProtocol.MapRingFrame(colors, 100, 0, false, frame);
+        RosenProtocol.MapRingFrame(colors, 100, 0, false, frame);
         Check(OniimaiFixtures.Same(frame.AsSpan(0, 8), colors.AsSpan(0, 8)), "default button ordering");
         foreach (var reverse in new[] { false, true })
         {
             for (var rotation = 0; rotation < 8; rotation++)
             {
-                GeneralProtocol.MapRingFrame(colors, 100, rotation, reverse, frame);
+                RosenProtocol.MapRingFrame(colors, 100, rotation, reverse, frame);
                 for (var i = 0; i < 8; i++)
                 {
                     var lamp = (((rotation + (reverse ? -i : i)) % 8) + 8) % 8;
@@ -201,30 +201,30 @@ internal static partial class Program
                 }
             }
         }
-        GeneralProtocol.MapRingFrame(colors, 100, -9, false, frame);
+        RosenProtocol.MapRingFrame(colors, 100, -9, false, frame);
         Check(frame[7] == colors[0], "negative rotations wrap");
-        Check(GeneralProtocol.ScaleColor(0xFF8040, 50) == 0x804020, "rounded brightness");
-        Check(GeneralProtocol.ScaleColor(0xFFFFFF, -1) == 0, "clamp dark");
-        Check(GeneralProtocol.ScaleColor(0xABCDEF, 101) == 0xABCDEF, "clamp bright");
-        GeneralProtocol.MapRingFrame(colors, 50, 0, false, frame);
+        Check(RosenProtocol.ScaleColor(0xFF8040, 50) == 0x804020, "rounded brightness");
+        Check(RosenProtocol.ScaleColor(0xFFFFFF, -1) == 0, "clamp dark");
+        Check(RosenProtocol.ScaleColor(0xABCDEF, 101) == 0xABCDEF, "clamp bright");
+        RosenProtocol.MapRingFrame(colors, 50, 0, false, frame);
         Check(frame[8] == 64, "ring luminance to FET");
         var payload = new byte[4];
         for (var i = 0; i < 32; i++)
         {
-            GeneralProtocol.EncodeLedColor(i, 0xD0E0FF, payload);
+            RosenProtocol.EncodeLedColor(i, 0xD0E0FF, payload);
             Check(payload[0] == i && payload[1] == 0xD0 && payload[2] == 0xE0 && payload[3] == 0xFF, "valid indices");
         }
-        Check(Throws<ArgumentOutOfRangeException>(() => GeneralProtocol.EncodeLedColor(32, 0, new byte[4])), "invalid LED range");
-        Check(GeneralProtocol.IsLedBoardIdentity(Encoding.ASCII.GetBytes("15070-04xx"))
-            && !GeneralProtocol.IsLedBoardIdentity(Encoding.ASCII.GetBytes("15070-0"))
-            && !GeneralProtocol.IsLedBoardIdentity(Encoding.ASCII.GetBytes("15070-05")), "LED board identity");
+        Check(Throws<ArgumentOutOfRangeException>(() => RosenProtocol.EncodeLedColor(32, 0, new byte[4])), "invalid LED range");
+        Check(RosenProtocol.IsLedBoardIdentity(Encoding.ASCII.GetBytes("15070-04xx"))
+            && !RosenProtocol.IsLedBoardIdentity(Encoding.ASCII.GetBytes("15070-0"))
+            && !RosenProtocol.IsLedBoardIdentity(Encoding.ASCII.GetBytes("15070-05")), "LED board identity");
     }
 
     /// <summary>The IO4 ceiling report layout, following whowechina/mai_pico firmware/src/hid.c.</summary>
     static void OniimaiCeilingReport()
     {
         var frame = new byte[64];
-        GeneralProtocol.EncodeCeilingReport(0x12D0E0, frame);
+        RosenProtocol.EncodeCeilingReport(0x12D0E0, frame);
         Check(OniimaiFixtures.Same(frame.AsSpan(0, 10), new byte[] { 0x10, 0x41, 0xFC, 0, 0x12, 0x12, 0xD0, 0xD0, 0xE0, 0xE0 }),
             "published RGB report layout, both players, no CDC escaping");
         for (var i = 10; i < 64; i++)
@@ -232,24 +232,24 @@ internal static partial class Program
             Check(frame[i] == 0, $"reserved byte {i}");
         }
         var argb = new byte[64];
-        GeneralProtocol.EncodeCeilingReport(unchecked((int)0xFF12D0E0), argb);
+        RosenProtocol.EncodeCeilingReport(unchecked((int)0xFF12D0E0), argb);
         Check(OniimaiFixtures.Same(frame, argb), "ARGB alpha ignored");
         var r = new byte[64];
         var g = new byte[64];
         var b = new byte[64];
         for (var value = 0; value < 256; value++)
         {
-            GeneralProtocol.EncodeCeilingReport(value << 16, r);
-            GeneralProtocol.EncodeCeilingReport(value << 8, g);
-            GeneralProtocol.EncodeCeilingReport(value, b);
+            RosenProtocol.EncodeCeilingReport(value << 16, r);
+            RosenProtocol.EncodeCeilingReport(value << 8, g);
+            RosenProtocol.EncodeCeilingReport(value, b);
             Check(r[4] == value && r[5] == value && r[6] == 0 && r[8] == 0, $"red {value}");
             Check(g[6] == value && g[7] == value && g[4] == 0 && g[8] == 0, $"green {value}");
             Check(b[8] == value && b[9] == value && b[4] == 0 && b[6] == 0, $"blue {value}");
         }
         r[0] = 0;
-        GeneralProtocol.EncodeCeilingReport(0, r);
+        RosenProtocol.EncodeCeilingReport(0, r);
         Check(r[0] == 0x10 && r[4] == 0, "a reused buffer is rewritten completely");
-        Check(Throws<ArgumentException>(() => GeneralProtocol.EncodeCeilingReport(0, new byte[63])), "ceiling reports are 64 bytes");
+        Check(Throws<ArgumentException>(() => RosenProtocol.EncodeCeilingReport(0, new byte[63])), "ceiling reports are 64 bytes");
     }
 
     /// <summary>The ceiling color is the rounded mean of the ring lamps, independent of the cabinet light.</summary>
@@ -258,22 +258,22 @@ internal static partial class Program
         var frame = new int[9];
         Array.Fill(frame, 0xFF0000);
         frame[8] = 0xFFFFFF;
-        Check(GeneralProtocol.CeilingColor(frame) == 0xFF0000, "cabinet white does not wash out speaker RGB");
+        Check(RosenProtocol.CeilingColor(frame) == 0xFF0000, "cabinet white does not wash out speaker RGB");
         for (var i = 4; i < 8; i++)
         {
             frame[i] = 0x0000FF;
         }
-        Check(GeneralProtocol.CeilingColor(frame) == 0x800080, "equal red and blue lamps mix to purple");
+        Check(RosenProtocol.CeilingColor(frame) == 0x800080, "equal red and blue lamps mix to purple");
         Array.Fill(frame, 0);
         frame[8] = 0xFFFFFF;
-        Check(GeneralProtocol.CeilingColor(frame) == 0, "all button lamps off clears RGB independently of FET");
-        Check(Throws<ArgumentException>(() => GeneralProtocol.CeilingColor(new int[8])), "ceiling mix needs nine colors");
+        Check(RosenProtocol.CeilingColor(frame) == 0, "all button lamps off clears RGB independently of FET");
+        Check(Throws<ArgumentException>(() => RosenProtocol.CeilingColor(new int[8])), "ceiling mix needs nine colors");
     }
 
     /// <summary>The fixed terminal blackout carries the exact acknowledgement of every step.</summary>
     static void OniimaiTerminalBlackout()
     {
-        var steps = GeneralProtocol.CreateTerminalBlackout(17, 0, false);
+        var steps = RosenProtocol.CreateTerminalBlackout(17, 0, false);
         Check(steps.Count == 9, "the ring blackout is eight lamps and the commit");
         for (var i = 0; i < 8; i++)
         {
@@ -281,7 +281,7 @@ internal static partial class Program
             Check(body[3] == 0x31 && body[4] == i && body[5] == 0 && body[6] == 0 && body[7] == 0, $"blackout lamp {i}");
         }
         Check(OniimaiFixtures.Decode(steps[8].Packet)[3] == 0x3C, "blackout commit");
-        var parser = new GeneralLedReplyParser();
+        var parser = new RosenLedReplyParser();
         foreach (var step in steps)
         {
             Check(OniimaiFixtures.Same(step.ExpectedReply, OniimaiFixtures.Ack(17, step.Command, 1, 1, Array.Empty<byte>())),
@@ -290,12 +290,12 @@ internal static partial class Program
             Check(parser.TryRead(ref reply, out var parsed) && parsed.IsSuccess && parsed.Command == step.Command
                 && parsed.Source == 17, "the expected blackout ACK parses");
         }
-        var cabinet = GeneralProtocol.CreateTerminalBlackout(17, 0, true);
+        var cabinet = RosenProtocol.CreateTerminalBlackout(17, 0, true);
         var last = OniimaiFixtures.Decode(cabinet[9].Packet);
         Check(cabinet.Count == 10 && last[3] == 0x39 && last[4] == 0 && last[5] == 0 && last[6] == 0,
             "an enabled cabinet light is switched off last");
-        Check(GeneralAndroidUsbDriver.CabinetLightEnabled, "the shipped profile drives the cabinet light");
-        Check(Throws<ArgumentOutOfRangeException>(() => GeneralProtocol.CreateTerminalBlackout(17, 25, false)),
+        Check(RosenAndroidUsbDriver.CabinetLightEnabled, "the shipped profile drives the cabinet light");
+        Check(Throws<ArgumentOutOfRangeException>(() => RosenProtocol.CreateTerminalBlackout(17, 25, false)),
             "a ring base past 24 is rejected");
     }
 
@@ -427,7 +427,7 @@ internal static partial class Program
         Check(rig.RunUntil(() => !rig.Session.IsFailed && rig.Transport.Opens == reopened),
             "foreground resumes pending retry automatically");
         Check(rig.Transport.Opens == before + 1, "one replacement session only");
-        Check(rig.RunUntil(() => rig.Rgb(1) == 0x800000 && rig.Rgb(0) == GeneralProtocol.ScaleColor(0x112233, 50)),
+        Check(rig.RunUntil(() => rig.Rgb(1) == 0x800000 && rig.Rgb(0) == RosenProtocol.ScaleColor(0x112233, 50)),
             "recovery sends latest full game frame");
 
         rig.Transport.Silent = true;
@@ -494,7 +494,7 @@ internal static partial class Program
         var spaced = commits.Count > 5;
         for (var i = 1; i < commits.Count; i++)
         {
-            spaced &= commits[i] - commits[i - 1] >= GeneralLedSession.FrameIntervalMs;
+            spaced &= commits[i] - commits[i - 1] >= RosenLedSession.FrameIntervalMs;
         }
         Check(spaced, "renders follow the 33 ms cadence");
         Check(rig.Session.SentFrames - sentBefore == commits.Count, "each acknowledged commit counts one frame");
@@ -535,8 +535,8 @@ internal static partial class Program
         var interval = probes.Count >= 4;
         for (var i = 2; i < probes.Count; i++)
         {
-            interval &= probes[i] - probes[i - 1] >= GeneralLedSession.HealthProbeIntervalMs
-                && probes[i] - probes[i - 1] < GeneralLedSession.HealthProbeIntervalMs + 40;
+            interval &= probes[i] - probes[i - 1] >= RosenLedSession.HealthProbeIntervalMs
+                && probes[i] - probes[i - 1] < RosenLedSession.HealthProbeIntervalMs + 40;
         }
         Check(interval, "a healthy board is queried every 2 s");
 
@@ -548,8 +548,8 @@ internal static partial class Program
         var submitted = stale.Now;
         stale.Run(40);
         Check(stale.Rgb(0) == 0x204080, "a fresh frame is lit");
-        Check(stale.RunUntil(() => stale.Rgb(0) == 0) && stale.Now - submitted >= GeneralLedSession.FreshnessMs
-            && stale.Now - submitted < GeneralLedSession.FreshnessMs + 40, "an unrenewed frame goes dark after one second");
+        Check(stale.RunUntil(() => stale.Rgb(0) == 0) && stale.Now - submitted >= RosenLedSession.FreshnessMs
+            && stale.Now - submitted < RosenLedSession.FreshnessMs + 40, "an unrenewed frame goes dark after one second");
     }
 
     /// <summary>The ceiling worker lifecycle of the Java CeilingOutputTest, on a simulated clock.</summary>
@@ -575,7 +575,7 @@ internal static partial class Program
         Check(rig.RunUntil(() => rig.Transport.Rgb == 0), "stale game data clears speaker");
         rig.Transport.FailingHandle = rig.Handle;
         rig.Output.SubmitFrame(frame, rig.Now);
-        Check(rig.RunUntil(() => rig.Output.State == GeneralCeilingOutput.StateFailed), "output failure is reported");
+        Check(rig.RunUntil(() => rig.Output.State == RosenCeilingOutput.StateFailed), "output failure is reported");
         var failedAt = rig.Transport.Attempts;
         rig.Run(1990);
         Check(rig.Transport.Attempts == failedAt, "a failed ceiling write waits 2 s before retrying");
@@ -585,7 +585,7 @@ internal static partial class Program
         Check(rig.RunUntil(() => rig.Transport.Rgb == 0x204080 && rig.Transport.LastHandle == 2),
             "new IO4 handle restores latest colour");
         rig.Handle = 0;
-        Check(rig.RunUntil(() => rig.Output.State == GeneralCeilingOutput.StateWaiting), "no IO4 handle is reported as waiting");
+        Check(rig.RunUntil(() => rig.Output.State == RosenCeilingOutput.StateWaiting), "no IO4 handle is reported as waiting");
         rig.Handle = 2;
         rig.Output.SubmitFrame(frame, rig.Now);
         rig.RunUntil(() => rig.Output.IsReady);

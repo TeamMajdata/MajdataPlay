@@ -261,14 +261,14 @@ namespace MajdataPlay.IO
         /// <summary>Returns the profile identifier a controller type setting selects.</summary>
         /// <param name="option">The controller type setting.</param>
         /// <returns>
-        /// Null for automatic recognition, otherwise the identifier of the General or Dao profile; an undefined value
+        /// Null for automatic recognition, otherwise the identifier of the Rosen or Dao profile; an undefined value
         /// selects automatic recognition.
         /// </returns>
         internal static string? ToPreferredProfileId(AndroidUsbControllerProfileOption option)
         {
             return option switch
             {
-                AndroidUsbControllerProfileOption.General => GeneralAndroidUsbProfile.ProfileId,
+                AndroidUsbControllerProfileOption.Rosen => RosenAndroidUsbProfile.ProfileId,
                 AndroidUsbControllerProfileOption.Dao => DaoAndroidUsbProfile.ProfileId,
                 _ => null,
             };

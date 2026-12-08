@@ -41,7 +41,7 @@ internal static partial class Program
         VerifyAndroidUsbSnapshotInterop();
         VerifyOniimaiProtocol();
         VerifyAndroidUsbProfiles();
-        VerifyGeneralAndroidUsb();
+        VerifyRosenAndroidUsb();
         VerifyAndroidUsbRecovery();
         VerifyAndroidUsbUnplugFinalBatch();
         VerifyAudioSampleRingBuffer();

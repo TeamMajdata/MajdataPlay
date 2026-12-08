@@ -277,7 +277,7 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var handle = ++_nextHandle;
             Record(AndroidUsbRecordKind.Opened, slot, handle, Array.Empty<byte>());
-            if (slot == GeneralAndroidUsbBinding.LedSlot)
+            if (slot == RosenAndroidUsbBinding.LedSlot)
             {
                 LedHandle = handle;
                 NewLedIncarnation(handle);
@@ -293,7 +293,7 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var handle = ++_nextHandle;
             Record(AndroidUsbRecordKind.Failed, slot, handle, Array.Empty<byte>());
-            if (slot == GeneralAndroidUsbBinding.LedSlot)
+            if (slot == RosenAndroidUsbBinding.LedSlot)
             {
                 LedHandle = 0;
                 NewLedIncarnation(handle);
@@ -310,8 +310,8 @@ namespace MajdataPlay.Tests.Game.IO
         /// <param name="handle">The handle.</param>
         private void LedEvent(AndroidUsbRecordKind kind, long handle)
         {
-            _io.Add(kind, GeneralAndroidUsbBinding.LedSlot, handle, ++_sequence, Cutoff, Array.Empty<byte>());
-            Record(kind, GeneralAndroidUsbBinding.LedSlot, handle, Array.Empty<byte>());
+            _io.Add(kind, RosenAndroidUsbBinding.LedSlot, handle, ++_sequence, Cutoff, Array.Empty<byte>());
+            Record(kind, RosenAndroidUsbBinding.LedSlot, handle, Array.Empty<byte>());
         }
 
         /// <summary>Records a new LED incarnation; only it and the one before it stay addressable, like Java's.</summary>
@@ -559,7 +559,7 @@ namespace MajdataPlay.Tests.Game.IO
             {
                 var reply = OniimaiFixtures.Ack(body[0], command, 1, 1,
                     command == 0xF0 ? Encoding.ASCII.GetBytes("15070-04xx") : Array.Empty<byte>());
-                _io.Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.LedSlot, handle, ++_sequence, Cutoff, reply);
+                _io.Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.LedSlot, handle, ++_sequence, Cutoff, reply);
             }
             return true;
         }

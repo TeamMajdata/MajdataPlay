@@ -61,7 +61,7 @@ and the script ends with `PASS: <n> Android controller Java test classes`; the
 first failure throws and stops the script.
 
 The controller protocols, lighting state machines, profile matching and input semantics now live in C#
-(`Assets/Scripts/IO/Devices/General/`, `Dao/` and `AndroidUsb/`); their former Java tests are ported to
+(`Assets/Scripts/IO/Devices/Rosen/`, `Dao/` and `AndroidUsb/`); their former Java tests are ported to
 `Tools/Tests/Modules/IOValidation/` and the EditMode suites. The Java tests cover the generic transport.
 
 | Test | Coverage |

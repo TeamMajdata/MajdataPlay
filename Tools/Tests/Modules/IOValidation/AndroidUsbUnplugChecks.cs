@@ -14,7 +14,7 @@ internal static partial class Program
     {
         VerifyDaoTapBeforeUnplug();
         VerifyDaoHeldAtUnplug();
-        VerifyGeneralTapBeforeUnplug();
+        VerifyRosenTapBeforeUnplug();
         VerifyPressesAfterRelease();
         VerifyBindTapUnbindBeforeAPoll();
         VerifyClicksAfterRelease();
@@ -94,15 +94,15 @@ internal static partial class Program
             "unplug: after a neutral report the reattached controller presses again");
     }
 
-    /// <summary>The General driver: a touch and an IO4 tap queued before the unplug still count.</summary>
-    static void VerifyGeneralTapBeforeUnplug()
+    /// <summary>The Rosen driver: a touch and an IO4 tap queued before the unplug still count.</summary>
+    static void VerifyRosenTapBeforeUnplug()
     {
         var java = new FakeJavaUsb();
         using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
         var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
         device.OnPreUpdate();
-        var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-        var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+        var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+        var io4 = java.Open(RosenAndroidUsbBinding.Io4Slot);
         java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
         java.Hid(1, io4, OniimaiFixtures.Io4Report(0, false));
         device.OnPreUpdate();
@@ -156,8 +156,8 @@ internal static partial class Program
         {
             var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
             device.OnPreUpdate();
-            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-            var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
+            var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(RosenAndroidUsbBinding.Io4Slot);
             // The neutral gate of a new onii-mai binding arms on the neutral reports, then A3 is tapped in one batch.
             java.Stream(0, touch, OniimaiFixtures.TouchFrame(0));
             java.Hid(1, io4, OniimaiFixtures.Io4Report(0, false));
@@ -201,14 +201,14 @@ internal static partial class Program
         // whose driver binds without releasing the input: the final presses still end with their frame.
         java = new FakeJavaUsb();
         using var replanned = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
-        var (general, _, io4) = BindGeneral(java, replanned, MaiPicoFixtures.Device("/dev/mp", true, true));
+        var (rosen, _, io4) = BindRosen(java, replanned, MaiPicoFixtures.Device("/dev/mp", true, true));
         replanned.Configure(null, AndroidUsbInputMode.Key1);
         replanned.OnPreUpdate();
         var key1Plan = FakeJavaUsb.PlanIdOf(Last(java).Json);
         java.Hid(1, io4, MaiPicoFixtures.Io4Report(1));
         java.Hid(1, io4, MaiPicoFixtures.Io4Report(0));
         java.Unbind();
-        java.Bind(general, GeneralAndroidUsbBinding.TouchSlot, false, key1Plan);
+        java.Bind(rosen, RosenAndroidUsbBinding.TouchSlot, false, key1Plan);
         replanned.OnPreUpdate();
         Check(replanned.HoldsFinalPresses && replanned.ButtonRing.ButtonClicks[0] == 1,
             "bind-unbind: the IO4 binding's final tap counts before its replacement binds");

@@ -44,7 +44,7 @@ namespace MajdataPlay.Settings
         public bool AndroidUsbControllerEnabled { get; set; } = SettingDefaults.IO.AndroidUsbControllerEnabled;
 
         /// <summary>
-        /// Gets or sets the USB controller type: automatic recognition, or only General or only Dao controllers. Read and
+        /// Gets or sets the USB controller type: automatic recognition, or only Rosen or only Dao controllers. Read and
         /// written through <see cref="SerializedAndroidUsbControllerProfile"/>, so an unknown stored value selects the
         /// default; a change applies at once, releasing a connected controller of another type.
         /// </summary>

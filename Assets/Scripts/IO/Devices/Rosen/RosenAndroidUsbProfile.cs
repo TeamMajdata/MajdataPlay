@@ -6,54 +6,54 @@ using MajdataPlay.IO;
 using MajdataPlay.IO.AndroidController;
 using UnityEngine;
 
-[assembly: AndroidUsbProfile(typeof(GeneralAndroidUsbProfileFactory), GeneralAndroidUsbProfile.Priority)]
+[assembly: AndroidUsbProfile(typeof(RosenAndroidUsbProfileFactory), RosenAndroidUsbProfile.Priority)]
 
 namespace MajdataPlay.IO
 {
-    /// <summary>Creates the <see cref="GeneralAndroidUsbProfile"/>; named by its assembly registration.</summary>
+    /// <summary>Creates the <see cref="RosenAndroidUsbProfile"/>; named by its assembly registration.</summary>
 #if UNITY_5_3_OR_NEWER
     [UnityEngine.Scripting.Preserve]
 #endif
-    internal sealed class GeneralAndroidUsbProfileFactory : IAndroidUsbControllerProfileFactory
+    internal sealed class RosenAndroidUsbProfileFactory : IAndroidUsbControllerProfileFactory
     {
         /// <summary>Creates the factory.</summary>
 #if UNITY_5_3_OR_NEWER
         [UnityEngine.Scripting.Preserve]
 #endif
-        public GeneralAndroidUsbProfileFactory()
+        public RosenAndroidUsbProfileFactory()
         {
         }
 
         /// <summary>Creates the profile.</summary>
-        /// <returns>A new <see cref="GeneralAndroidUsbProfile"/>.</returns>
+        /// <returns>A new <see cref="RosenAndroidUsbProfile"/>.</returns>
         public IAndroidUsbControllerProfile Create()
         {
-            return new GeneralAndroidUsbProfile();
+            return new RosenAndroidUsbProfile();
         }
     }
 
     /// <summary>
-    /// General controllers: composite devices that speak the SEGA cabinet protocols, such as onii-mai and mai_pico. A
+    /// Rosen controllers: composite devices that speak the SEGA cabinet protocols, such as onii-mai and mai_pico. A
     /// named CDC interface carries the serial touch stream (<c>onii-mai Touch</c>, <c>Mai Pico Touch Port</c>), an
     /// optional one the Mai2LED / BD15070-04 lighting board (<c>onii-mai LED</c>, <c>Mai Pico LED Port</c>), IF0 is a
     /// SEGA IO4 board (<c>I/O CONTROL BD;15257;...</c>), or a plain joystick while the firmware's IO4 mode is off, and
     /// IF1 the controller keyboard (<c>onii-mai Keyboard</c>, <c>Mai Pico NKRO</c>). Interface roles come from the words
-    /// of their names, so other General controllers with the same layout match too; command line, card reader and NFC
+    /// of their names, so other Rosen controllers with the same layout match too; command line, card reader and NFC
     /// interfaces are never opened. The input mode chooses the buttons: the IO4 report, leaving the keyboard an ordinary
     /// Android keyboard, or the keyboard with the first- or second-player key map, while the IO4 board then only drives
     /// the ceiling light. A joystick whose report descriptor keeps the 64-byte ceiling output report drives the ceiling
     /// light the same way while the keyboard supplies the buttons. A controller without the chosen interface uses the
     /// other one.
     /// </summary>
-    internal sealed class GeneralAndroidUsbProfile : IAndroidUsbControllerProfile
+    internal sealed class RosenAndroidUsbProfile : IAndroidUsbControllerProfile
     {
         /// <summary>The profile identifier.</summary>
-        internal const string ProfileId = "general";
+        internal const string ProfileId = "rosen";
         /// <summary>The matching priority: before the Dao profile, like the former Java registry.</summary>
         internal const int Priority = 100;
-        /// <summary>The vendor ID of SEGA IO4 boards, which General controllers emulate (<c>0x0CA3</c>).</summary>
+        /// <summary>The vendor ID of SEGA IO4 boards, which Rosen controllers emulate (<c>0x0CA3</c>).</summary>
         internal const int VendorId = 3235;
-        /// <summary>The product ID of SEGA IO4 boards, which General controllers emulate (<c>0x0021</c>).</summary>
+        /// <summary>The product ID of SEGA IO4 boards, which Rosen controllers emulate (<c>0x0021</c>).</summary>
         internal const int ProductId = 33;
 
         /// <summary>The normalized IO4 HID interface identity shared by SEGA IO4 boards.</summary>
@@ -145,19 +145,19 @@ namespace MajdataPlay.IO
         /// <returns>The routes, in key map order.</returns>
         internal static AndroidUsbKeyRoute[] CreateKeyRoutes(bool secondPlayer)
         {
-            var usages = secondPlayer ? GeneralProtocol.Key2Usages : GeneralProtocol.Key1Usages;
-            var slots = GeneralProtocol.KeyMapSlots;
-            var routes = new List<AndroidUsbKeyRoute>(GeneralProtocol.KeyMapLength + 1);
-            for (var i = 0; i < GeneralProtocol.KeyMapLength; i++)
+            var usages = secondPlayer ? RosenProtocol.Key2Usages : RosenProtocol.Key1Usages;
+            var slots = RosenProtocol.KeyMapSlots;
+            var routes = new List<AndroidUsbKeyRoute>(RosenProtocol.KeyMapLength + 1);
+            for (var i = 0; i < RosenProtocol.KeyMapLength; i++)
             {
                 if (slots[i] >= 0)
                 {
-                    routes.Add(new AndroidUsbKeyRoute(GeneralProtocol.AndroidKeyCodeOfUsage(usages[i]), slots[i]));
+                    routes.Add(new AndroidUsbKeyRoute(RosenProtocol.AndroidKeyCodeOfUsage(usages[i]), slots[i]));
                 }
             }
             if (!secondPlayer)
             {
-                routes.Add(new AndroidUsbKeyRoute(GeneralProtocol.AndroidKeyNumpadMultiply, GeneralProtocol.P1ButtonSlot));
+                routes.Add(new AndroidUsbKeyRoute(RosenProtocol.AndroidKeyNumpadMultiply, RosenProtocol.P1ButtonSlot));
             }
             return routes.ToArray();
         }
@@ -283,12 +283,12 @@ namespace MajdataPlay.IO
 
         /// <summary>
         /// Verifies a candidate with the strings and interfaces its descriptor holds. A device with the SEGA IO4 pair
-        /// must have the General composite layout; any other candidate must carry an onii-mai name. Either way it needs
+        /// must have the Rosen composite layout; any other candidate must carry an onii-mai name. Either way it needs
         /// one touch stream; a second interface of any role is an ambiguity.
         /// </summary>
         /// <param name="device">The device.</param>
         /// <param name="inputMode">The button source the user chose.</param>
-        /// <returns>A match, an ambiguity, or unsupported when the descriptor does not prove a General controller.</returns>
+        /// <returns>A match, an ambiguity, or unsupported when the descriptor does not prove a Rosen controller.</returns>
         private static AndroidUsbProfileMatch Verify(AndroidUsbDeviceDescriptor device, AndroidUsbInputMode inputMode)
         {
             AndroidUsbInterfaceDescriptor? touch = null;
@@ -340,7 +340,7 @@ namespace MajdataPlay.IO
             {
                 return AndroidUsbProfileMatch.Unsupported;
             }
-            // A bare SEGA IO4 identity is shared by unrelated boards: the pair needs the General composite layout, or an
+            // A bare SEGA IO4 identity is shared by unrelated boards: the pair needs the Rosen composite layout, or an
             // onii-mai name and the IO4 board at IF0 when the keyboard interface IF1 is absent.
             var segaPair = device.VendorId == VendorId && device.ProductId == ProductId;
             if (segaPair ? !IsComposite(device) && !(named && IsCompositeWithoutKeyboard(device)) : !named)
@@ -361,14 +361,14 @@ namespace MajdataPlay.IO
             var routed = keyboard is not null && (inputMode != AndroidUsbInputMode.Io4 || io4 is null) ? keyboard : null;
             // While the keyboard supplies the buttons, a joystick that replaced the IO4 board still drives the ceiling.
             var ceiling = io4 ?? (routed is not null && joystick is not null && HasCeilingOutput(joystick) ? joystick : null);
-            return AndroidUsbProfileMatch.Of(new GeneralAndroidUsbBinding(device, touch, touchData, ceiling, routed, led,
+            return AndroidUsbProfileMatch.Of(new RosenAndroidUsbBinding(device, touch, touchData, ceiling, routed, led,
                 ledData, routed is null ? Array.Empty<AndroidUsbKeyRoute>() : KeyRoutesOf(inputMode)));
         }
 
         /// <summary>
         /// Returns whether a joystick, such as mai_pico's <c>Mai Pico Joystick</c> while its IO4 mode is off, still
         /// carries the ceiling light: its report descriptor declares the numbered 64-byte output report
-        /// <see cref="GeneralProtocol.CeilingReportId"/> and it has an interrupt IN endpoint for its HID channel.
+        /// <see cref="RosenProtocol.CeilingReportId"/> and it has an interrupt IN endpoint for its HID channel.
         /// </summary>
         /// <param name="joystick">The joystick interface.</param>
         /// <returns>True when the verified ceiling output report is present.</returns>
@@ -382,8 +382,8 @@ namespace MajdataPlay.IO
             }
             foreach (var report in reports.OutputReports)
             {
-                if (report.ReportId == GeneralProtocol.CeilingReportId
-                    && report.PayloadSize == GeneralProtocol.CeilingReportLength - 1)
+                if (report.ReportId == RosenProtocol.CeilingReportId
+                    && report.PayloadSize == RosenProtocol.CeilingReportLength - 1)
                 {
                     return true;
                 }
@@ -392,7 +392,7 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Returns whether a device has the General composite layout: IF0 is the SEGA IO4 board, or the joystick that
+        /// Returns whether a device has the Rosen composite layout: IF0 is the SEGA IO4 board, or the joystick that
         /// replaces it while the firmware's IO4 mode is off, and IF1 the controller keyboard.
         /// </summary>
         /// <param name="device">The device.</param>
@@ -410,7 +410,7 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Returns whether a device has the General composite layout without its keyboard: IF0 is the SEGA IO4 board,
+        /// Returns whether a device has the Rosen composite layout without its keyboard: IF0 is the SEGA IO4 board,
         /// which then supplies the buttons, and IF1 is absent. An IF1 of another role is a different layout.
         /// </summary>
         /// <param name="device">The device.</param>
@@ -422,8 +422,8 @@ namespace MajdataPlay.IO
         }
     }
 
-    /// <summary>The verified interfaces of one General controller and its open plan.</summary>
-    internal sealed class GeneralAndroidUsbBinding : AndroidUsbControllerBinding
+    /// <summary>The verified interfaces of one Rosen controller and its open plan.</summary>
+    internal sealed class RosenAndroidUsbBinding : AndroidUsbControllerBinding
     {
         /// <summary>The managed slot of the touch stream.</summary>
         internal const int TouchSlot = 0;
@@ -451,12 +451,12 @@ namespace MajdataPlay.IO
         /// <param name="led">The LED CDC control interface, or null.</param>
         /// <param name="ledData">The LED CDC data interface, or null.</param>
         /// <param name="keyRoutes">The routed keys of <paramref name="keyboard"/>; empty without a routed keyboard.</param>
-        internal GeneralAndroidUsbBinding(AndroidUsbDeviceDescriptor device, AndroidUsbInterfaceDescriptor touch,
+        internal RosenAndroidUsbBinding(AndroidUsbDeviceDescriptor device, AndroidUsbInterfaceDescriptor touch,
                                           AndroidUsbInterfaceDescriptor touchData, AndroidUsbInterfaceDescriptor? io4,
                                           AndroidUsbInterfaceDescriptor? keyboard, AndroidUsbInterfaceDescriptor? led,
                                           AndroidUsbInterfaceDescriptor? ledData,
                                           IReadOnlyList<AndroidUsbKeyRoute> keyRoutes)
-            : base(GeneralAndroidUsbProfile.ProfileId, device)
+            : base(RosenAndroidUsbProfile.ProfileId, device)
         {
             Touch = touch;
             TouchData = touchData;
@@ -502,16 +502,16 @@ namespace MajdataPlay.IO
         {
             var channels = new List<AndroidUsbChannelPlan>(3)
             {
-                CreateCdc(TouchSlot, Touch, TouchData, GeneralProtocol.TouchBaudRate, true),
+                CreateCdc(TouchSlot, Touch, TouchData, RosenProtocol.TouchBaudRate, true),
             };
             var touch = channels[0];
-            touch.StartupBytes = GeneralProtocol.TouchStartCommand.ToArray();
-            touch.ClosingBytes = GeneralProtocol.TouchStopCommand.ToArray();
+            touch.StartupBytes = RosenProtocol.TouchStartCommand.ToArray();
+            touch.ClosingBytes = RosenProtocol.TouchStopCommand.ToArray();
             if (Io4 is not null)
             {
                 var out4 = Io4.FindEndpoint(AndroidUsbEndpointDescriptor.TypeInterrupt, false);
-                var dark = new byte[GeneralProtocol.CeilingReportLength];
-                GeneralProtocol.EncodeCeilingReport(0, dark);
+                var dark = new byte[RosenProtocol.CeilingReportLength];
+                RosenProtocol.EncodeCeilingReport(0, dark);
                 var blackout = new[] { new AndroidUsbTerminalStep(dark, null, TerminalWriteDeadlineMs) };
                 // While the keyboard supplies the buttons, the IO4 board only carries the ceiling light: its channel is
                 // output-only, so Java claims no IN endpoint, runs no reader and forwards no input report.
@@ -523,26 +523,26 @@ namespace MajdataPlay.IO
                     OutEndpoint = out4 is null ? -1 : out4.Address,
                     IsRequiredInput = !bannerOnly,
                     HidNumbered = true,
-                    HidInputReportLength = bannerOnly ? 0 : GeneralProtocol.Io4ReportLength,
-                    HidOutputReportId = GeneralProtocol.CeilingReportId,
-                    HidOutputReportLength = GeneralProtocol.CeilingReportLength,
+                    HidInputReportLength = bannerOnly ? 0 : RosenProtocol.Io4ReportLength,
+                    HidOutputReportId = RosenProtocol.CeilingReportId,
+                    HidOutputReportLength = RosenProtocol.CeilingReportLength,
                     OutputPolicy = AndroidUsbOutputPolicy.LatestFrame,
-                    OutputRetryFirstMs = (int)GeneralCeilingOutput.RetryDelayMs,
-                    OutputRetryMaxMs = (int)GeneralCeilingOutput.RetryDelayMs,
+                    OutputRetryFirstMs = (int)RosenCeilingOutput.RetryDelayMs,
+                    OutputRetryMaxMs = (int)RosenCeilingOutput.RetryDelayMs,
                     // Java darkens the ceiling one second after the game's last renewal, also while Unity stalls.
-                    FrameLifetimeMs = (int)GeneralCeilingOutput.FreshnessMs,
+                    FrameLifetimeMs = (int)RosenCeilingOutput.FreshnessMs,
                     PauseSteps = blackout,
                     CloseSteps = blackout,
                 });
             }
             if (Led is not null && LedData is not null)
             {
-                var led = CreateCdc(LedSlot, Led, LedData, GeneralProtocol.LedBaudRate, false);
+                var led = CreateCdc(LedSlot, Led, LedData, RosenProtocol.LedBaudRate, false);
                 var blackout = new List<AndroidUsbTerminalStep>();
-                foreach (var step in GeneralProtocol.CreateTerminalBlackout(GeneralProtocol.LedNode, GeneralProtocol.LedBase,
-                             GeneralAndroidUsbDriver.CabinetLightEnabled))
+                foreach (var step in RosenProtocol.CreateTerminalBlackout(RosenProtocol.LedNode, RosenProtocol.LedBase,
+                             RosenAndroidUsbDriver.CabinetLightEnabled))
                 {
-                    blackout.Add(new AndroidUsbTerminalStep(step.Packet, step.ExpectedReply, (int)GeneralLedSession.AckTimeoutMs));
+                    blackout.Add(new AndroidUsbTerminalStep(step.Packet, step.ExpectedReply, (int)RosenLedSession.AckTimeoutMs));
                 }
                 led.OutputPolicy = AndroidUsbOutputPolicy.Acknowledged;
                 led.PauseSteps = blackout;
@@ -558,10 +558,10 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>Creates the driver of one opened binding generation.</summary>
-        /// <returns>A new <see cref="GeneralAndroidUsbDriver"/>.</returns>
+        /// <returns>A new <see cref="RosenAndroidUsbDriver"/>.</returns>
         internal override IAndroidUsbDriver CreateDriver()
         {
-            return new GeneralAndroidUsbDriver(Io4 is not null, Keyboard is not null);
+            return new RosenAndroidUsbDriver(Io4 is not null, Keyboard is not null);
         }
 
         /// <summary>Creates a CDC ACM channel at 8N1 with DTR and RTS asserted.</summary>
@@ -588,7 +588,7 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>
-    /// The driver of one General binding generation. Touch frames and IO4 reports are separate sources that expire
+    /// The driver of one Rosen binding generation. Touch frames and IO4 reports are separate sources that expire
     /// independently after more than <see cref="AndroidUsbInputSources.StaleMs"/>; a malformed IO4 report is a channel
     /// failure. Owned keyboard keys form a third source that never expires; after lost key events the authoritative
     /// key state replaces it. While the keyboard supplies the buttons, IO4 reports are ignored, so a press never fires
@@ -601,7 +601,7 @@ namespace MajdataPlay.IO
     /// <see cref="CreateAcknowledgedSession"/> creates for the managed output worker, which expires a frame by the
     /// game's renewal time, never by the time the worker happened to copy it.
     /// </summary>
-    internal sealed class GeneralAndroidUsbDriver : IAndroidUsbDriver, IGeneralCeilingTransport, IAndroidUsbAcknowledgedOutputs
+    internal sealed class RosenAndroidUsbDriver : IAndroidUsbDriver, IRosenCeilingTransport, IAndroidUsbAcknowledgedOutputs
     {
         /// <summary>
         /// Whether the cabinet (FET) light is driven. The Deluxe cabinet wires it to the <c>15070-04</c> LED board,
@@ -623,11 +623,11 @@ namespace MajdataPlay.IO
         /// <summary>The held input of each source.</summary>
         private readonly AndroidUsbInputSources _sources = new(3, true);
         /// <summary>The touch stream framing.</summary>
-        private readonly GeneralTouchStreamParser _touchParser = new();
+        private readonly RosenTouchStreamParser _touchParser = new();
         /// <summary>The ceiling light output.</summary>
-        private readonly GeneralCeilingOutput _ceiling = new();
+        private readonly RosenCeilingOutput _ceiling = new();
         /// <summary>The desired lighting: eight packed ring colors, then the cabinet light; guarded by <see cref="_lightingLock"/>.</summary>
-        private readonly int[] _lighting = new int[GeneralProtocol.LightingFrameLength];
+        private readonly int[] _lighting = new int[RosenProtocol.LightingFrameLength];
         /// <summary>Guards the desired lighting, which the managed LED worker copies from its own thread.</summary>
         private readonly object _lightingLock = new();
         /// <summary>Whether an IO4 board is bound.</summary>
@@ -660,7 +660,7 @@ namespace MajdataPlay.IO
         /// <param name="hasKeyboard">
         /// Whether the controller keyboard supplies the buttons, so IO4 reports are ignored.
         /// </param>
-        internal GeneralAndroidUsbDriver(bool hasIo4, bool hasKeyboard)
+        internal RosenAndroidUsbDriver(bool hasIo4, bool hasKeyboard)
         {
             _hasIo4 = hasIo4;
             _hasKeyboard = hasKeyboard;
@@ -673,7 +673,7 @@ namespace MajdataPlay.IO
         }
 
         /// <inheritdoc />
-        public string ProfileId => GeneralAndroidUsbProfile.ProfileId;
+        public string ProfileId => RosenAndroidUsbProfile.ProfileId;
         /// <inheritdoc />
         public bool IsTouchConnected => _touchHandle != 0 && _sources.IsLive(TouchSource, _cutoffMs);
         /// <inheritdoc />
@@ -681,7 +681,7 @@ namespace MajdataPlay.IO
         /// <summary>Gets the time the desired lighting was last renewed, in milliseconds.</summary>
         internal long LightingRenewedMs { get; private set; }
         /// <summary>Gets the ceiling light output.</summary>
-        internal GeneralCeilingOutput Ceiling => _ceiling;
+        internal RosenCeilingOutput Ceiling => _ceiling;
 
         /// <inheritdoc />
         public void Reset(AndroidControllerInputState input, bool awaitNeutral)
@@ -714,10 +714,10 @@ namespace MajdataPlay.IO
             }
             switch (record.Slot)
             {
-                case GeneralAndroidUsbBinding.TouchSlot:
+                case RosenAndroidUsbBinding.TouchSlot:
                     ConsumeTouch(input, record);
                     break;
-                case GeneralAndroidUsbBinding.Io4Slot:
+                case RosenAndroidUsbBinding.Io4Slot:
                     if (_hasIo4)
                     {
                         ConsumeIo4(input, record);
@@ -751,18 +751,18 @@ namespace MajdataPlay.IO
         /// <inheritdoc />
         public void SetLighting(ReadOnlySpan<Color> ringColors, byte cabinetBrightness, long nowMs)
         {
-            if (ringColors.Length < GeneralProtocol.RingLampCount)
+            if (ringColors.Length < RosenProtocol.RingLampCount)
             {
                 throw new ArgumentException("Eight ring colors are required.", nameof(ringColors));
             }
             lock (_lightingLock)
             {
-                for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
+                for (var i = 0; i < RosenProtocol.RingLampCount; i++)
                 {
                     Color32 color = ringColors[i];
                     _lighting[i] = (color.r << 16) | (color.g << 8) | color.b;
                 }
-                _lighting[GeneralProtocol.RingLampCount] = cabinetBrightness * 0x010101;
+                _lighting[RosenProtocol.RingLampCount] = cabinetBrightness * 0x010101;
                 _lightingVersion++;
                 _lightingRenewedAt = nowMs;
             }
@@ -813,10 +813,10 @@ namespace MajdataPlay.IO
         /// <summary>Creates the acknowledged LED session of the LED board slot.</summary>
         /// <param name="slot">The managed channel slot.</param>
         /// <param name="channel">The command channel.</param>
-        /// <returns>The LED session for <see cref="GeneralAndroidUsbBinding.LedSlot"/>, otherwise null.</returns>
+        /// <returns>The LED session for <see cref="RosenAndroidUsbBinding.LedSlot"/>, otherwise null.</returns>
         public IAndroidUsbAcknowledgedSession? CreateAcknowledgedSession(int slot, IAndroidUsbCommandChannel channel)
         {
-            return slot == GeneralAndroidUsbBinding.LedSlot ? new GeneralAndroidUsbLedChannel(this, channel) : null;
+            return slot == RosenAndroidUsbBinding.LedSlot ? new RosenAndroidUsbLedChannel(this, channel) : null;
         }
 
         /// <inheritdoc />
@@ -833,7 +833,7 @@ namespace MajdataPlay.IO
                 if (_ceiling.TryTakeRenewal(out var renewedAtMs))
                 {
                     // Java darkens the shown ceiling color by this renewal time unless Unity renews it again.
-                    sink.Renew(GeneralAndroidUsbBinding.Io4Slot, _io4Handle, renewedAtMs);
+                    sink.Renew(RosenAndroidUsbBinding.Io4Slot, _io4Handle, renewedAtMs);
                 }
             }
             finally
@@ -860,15 +860,15 @@ namespace MajdataPlay.IO
         /// <param name="report">The report.</param>
         /// <param name="renewedAtMs">The game's renewal time in Java's monotonic milliseconds, or -1 for black.</param>
         /// <returns>True when Java accepted the report.</returns>
-        bool IGeneralCeilingTransport.Write(long handle, ReadOnlySpan<byte> report, long renewedAtMs)
+        bool IRosenCeilingTransport.Write(long handle, ReadOnlySpan<byte> report, long renewedAtMs)
         {
             if (_sink is null)
             {
                 return false;
             }
             return renewedAtMs >= 0
-                ? _sink.SubmitFrame(GeneralAndroidUsbBinding.Io4Slot, handle, report, renewedAtMs)
-                : _sink.Submit(GeneralAndroidUsbBinding.Io4Slot, handle, report);
+                ? _sink.SubmitFrame(RosenAndroidUsbBinding.Io4Slot, handle, report, renewedAtMs)
+                : _sink.Submit(RosenAndroidUsbBinding.Io4Slot, handle, report);
         }
 
         /// <summary>Consumes one record of the touch channel.</summary>
@@ -915,26 +915,26 @@ namespace MajdataPlay.IO
                     _sources.MarkGap(Io4Source);
                     break;
                 case AndroidUsbRecordKind.HidReport:
-                    if (!GeneralProtocol.TryDecodeIo4(record.Payload, 0, out var mask))
+                    if (!RosenProtocol.TryDecodeIo4(record.Payload, 0, out var mask))
                     {
                         // A malformed IO4 report is an input failure: release the buttons and recover the channel.
                         _sources.Release(input, Io4Source);
-                        _failedSlot = GeneralAndroidUsbBinding.Io4Slot;
+                        _failedSlot = RosenAndroidUsbBinding.Io4Slot;
                         _failedHandle = record.Handle;
                         return;
                     }
-                    var buttons = mask & ((1 << GeneralProtocol.Io4RingButtonCount) - 1);
-                    if ((mask & (1 << GeneralProtocol.Io4P1Bit)) != 0)
+                    var buttons = mask & ((1 << RosenProtocol.Io4RingButtonCount) - 1);
+                    if ((mask & (1 << RosenProtocol.Io4P1Bit)) != 0)
                     {
-                        buttons |= 1 << GeneralProtocol.P1ButtonSlot;
+                        buttons |= 1 << RosenProtocol.P1ButtonSlot;
                     }
-                    if ((mask & (1 << GeneralProtocol.Io4TestBit)) != 0)
+                    if ((mask & (1 << RosenProtocol.Io4TestBit)) != 0)
                     {
-                        buttons |= 1 << GeneralProtocol.TestButtonSlot;
+                        buttons |= 1 << RosenProtocol.TestButtonSlot;
                     }
-                    if ((mask & (1 << GeneralProtocol.Io4ServiceBit)) != 0)
+                    if ((mask & (1 << RosenProtocol.Io4ServiceBit)) != 0)
                     {
-                        buttons |= 1 << GeneralProtocol.ServiceButtonSlot;
+                        buttons |= 1 << RosenProtocol.ServiceButtonSlot;
                     }
 
                     _sources.Report(input, Io4Source, 0, buttons, record.CaptureMs);
@@ -1008,22 +1008,22 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>
-    /// The acknowledged LED board session of one General binding on the managed output worker: it adapts
-    /// <see cref="GeneralLedSession"/> to the command channel Java provides, renews the session's desired frame
+    /// The acknowledged LED board session of one Rosen binding on the managed output worker: it adapts
+    /// <see cref="RosenLedSession"/> to the command channel Java provides, renews the session's desired frame
     /// whenever the game renewed the driver's lighting, and publishes thread-safe readiness snapshots. Java blacks the
     /// board out with the prearmed terminal steps on pause, close, detach and destroy, so this session never needs a
     /// stop of its own.
     /// </summary>
-    internal sealed class GeneralAndroidUsbLedChannel : IAndroidUsbAcknowledgedSession, IGeneralLedTransport
+    internal sealed class RosenAndroidUsbLedChannel : IAndroidUsbAcknowledgedSession, IRosenLedTransport
     {
         /// <summary>The driver whose desired lighting is shown.</summary>
-        private readonly GeneralAndroidUsbDriver _driver;
+        private readonly RosenAndroidUsbDriver _driver;
         /// <summary>The command channel.</summary>
         private readonly IAndroidUsbCommandChannel _channel;
         /// <summary>The LED board state machine.</summary>
-        private readonly GeneralLedSession _session;
+        private readonly RosenLedSession _session;
         /// <summary>The reusable copy of the desired lighting.</summary>
-        private readonly int[] _frame = new int[GeneralProtocol.LightingFrameLength];
+        private readonly int[] _frame = new int[RosenProtocol.LightingFrameLength];
         /// <summary>The lighting version last submitted to the session.</summary>
         private long _version;
         /// <summary>The readiness snapshot.</summary>
@@ -1035,12 +1035,12 @@ namespace MajdataPlay.IO
         /// <param name="driver">The driver whose desired lighting is shown.</param>
         /// <param name="channel">The command channel.</param>
         /// <exception cref="ArgumentNullException">An argument is null.</exception>
-        internal GeneralAndroidUsbLedChannel(GeneralAndroidUsbDriver driver, IAndroidUsbCommandChannel channel)
+        internal RosenAndroidUsbLedChannel(RosenAndroidUsbDriver driver, IAndroidUsbCommandChannel channel)
         {
             _driver = driver ?? throw new ArgumentNullException(nameof(driver));
             _channel = channel ?? throw new ArgumentNullException(nameof(channel));
-            _session = new GeneralLedSession(this);
-            _session.Configure(GeneralAndroidUsbDriver.Brightness, 0, false, GeneralAndroidUsbDriver.CabinetLightEnabled);
+            _session = new RosenLedSession(this);
+            _session.Configure(RosenAndroidUsbDriver.Brightness, 0, false, RosenAndroidUsbDriver.CabinetLightEnabled);
         }
 
         /// <inheritdoc />
@@ -1050,7 +1050,7 @@ namespace MajdataPlay.IO
         /// <inheritdoc />
         public long NextDueMs => _session.NextDueMs;
         /// <summary>Gets the LED board state machine, for tests.</summary>
-        internal GeneralLedSession Session => _session;
+        internal RosenLedSession Session => _session;
 
         /// <inheritdoc />
         public void Start(long nowMs)
@@ -1104,7 +1104,7 @@ namespace MajdataPlay.IO
 
         /// <summary>Claims the announced handle or asks Java for a new one.</summary>
         /// <returns>The handle, or zero.</returns>
-        long IGeneralLedTransport.Open()
+        long IRosenLedTransport.Open()
         {
             return _channel.Open();
         }
@@ -1114,7 +1114,7 @@ namespace MajdataPlay.IO
         /// <param name="packet">The command.</param>
         /// <param name="expectedReply">The exact acknowledgement, or empty.</param>
         /// <returns>True when Java accepted it.</returns>
-        bool IGeneralLedTransport.Write(long handle, ReadOnlySpan<byte> packet, ReadOnlySpan<byte> expectedReply)
+        bool IRosenLedTransport.Write(long handle, ReadOnlySpan<byte> packet, ReadOnlySpan<byte> expectedReply)
         {
             return _channel.Write(handle, packet, expectedReply);
         }
@@ -1122,14 +1122,14 @@ namespace MajdataPlay.IO
 
         /// <summary>Retires a handle without terminal steps.</summary>
         /// <param name="handle">The handle.</param>
-        void IGeneralLedTransport.Close(long handle)
+        void IRosenLedTransport.Close(long handle)
         {
             _channel.Close(handle);
         }
 
         /// <summary>Declares every reply the LED session waited for on a handle received.</summary>
         /// <param name="handle">The handle.</param>
-        void IGeneralLedTransport.Settled(long handle)
+        void IRosenLedTransport.Settled(long handle)
         {
             _channel.Settle(handle);
         }

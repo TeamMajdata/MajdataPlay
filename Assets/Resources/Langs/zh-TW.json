@@ -62,7 +62,7 @@
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_DESC": "要使用的 USB 控制器類型。自動會依 USB 描述元辨識控制器；選擇某一類型時只使用該類型的控制器。變更會立即生效。",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Auto": "自動",
     "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Dao": "Dao",
-    "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_General": "General",
+    "MAJSETTING_PROPERTY_AndroidUsbControllerProfile_OPTION_Rosen": "Rosen",
     "MAJSETTING_PROPERTY_AndroidUsbInputMode": "控制器輸入模式",
     "MAJSETTING_PROPERTY_AndroidUsbInputMode_DESC": "對於支援多種輸入方式的控制器，選擇讀取按鍵的方式：IO4 板，或使用 1P（Key1）/ 2P（Key2）鍵位的控制器鍵盤。請與控制器上的設定保持一致。變更會立即生效。",
     "MAJSETTING_PROPERTY_AndroidUsbInputMode_OPTION_IO4": "IO4",

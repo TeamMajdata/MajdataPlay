@@ -79,18 +79,18 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var c1Index = AndroidControllerFrame.RawC1Index;
             var c1 = 1L << c1Index;
-            var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+            var rig = new DriverRig(new RosenAndroidUsbDriver(true, false));
             rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 10, Array.Empty<byte>())
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 10, Array.Empty<byte>())
-                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(c1)),
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.TouchSlot, 1, 1, 10, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.Io4Slot, 2, 2, 10, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(c1)),
                 DriverRig.Binding, 10);
             rig.Touch(1, 0, 20);
             rig.Touch(1, c1, 30);
             Assert.That(rig.Input.TouchClicks[c1Index], Is.EqualTo(0), "no click before IO4 reported neutral");
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 4, 40, OniimaiFixtures.Io4Report(0, false))
-                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 5, 40, OniimaiFixtures.TouchFrame(0)),
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 4, 40, OniimaiFixtures.Io4Report(0, false))
+                .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 5, 40, OniimaiFixtures.TouchFrame(0)),
                 DriverRig.Binding, 40);
             rig.Touch(1, c1, 50);
             Assert.That(rig.Input.TouchClicks[c1Index], Is.EqualTo(1), "after both streams were neutral C1 clicks once");
@@ -112,8 +112,8 @@ namespace MajdataPlay.Tests.Game.IO
             var rig = DriverRig.ArmedOniimai();
             rig.Touch(1, 0, 10);
             rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.RecordsDropped), w => w
-                .Add(AndroidUsbRecordKind.Gap, GeneralAndroidUsbBinding.TouchSlot, 1, 20, 11, new byte[] { 9, 0, 0, 0 })
-                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 21, 12, OniimaiFixtures.TouchFrame(c1)),
+                .Add(AndroidUsbRecordKind.Gap, RosenAndroidUsbBinding.TouchSlot, 1, 20, 11, new byte[] { 9, 0, 0, 0 })
+                .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 21, 12, OniimaiFixtures.TouchFrame(c1)),
                 DriverRig.Binding, 12);
             Assert.That(rig.Input.TouchStates[c1Index] && rig.Input.TouchClicks[c1Index] == 0, Is.True,
                 "neutral, gap, retained held C1: held without a click");
@@ -121,7 +121,7 @@ namespace MajdataPlay.Tests.Game.IO
             rig = DriverRig.ArmedOniimai();
             rig.Touch(1, 0, 10);
             rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.RecordsDropped), w => w
-                .Add(AndroidUsbRecordKind.Gap, GeneralAndroidUsbBinding.TouchSlot, 1, 20, 11, new byte[] { 9, 0, 0, 0 }),
+                .Add(AndroidUsbRecordKind.Gap, RosenAndroidUsbBinding.TouchSlot, 1, 20, 11, new byte[] { 9, 0, 0, 0 }),
                 DriverRig.Binding, 11);
             rig.Apply(DriverRig.Open(), DriverRig.Binding, 12);
             rig.Touch(1, c1, 13);
@@ -189,27 +189,27 @@ namespace MajdataPlay.Tests.Game.IO
         public void OniimaiNeutralGate_SilentHeldTouchNeverArms()
         {
             var c1 = 1L << AndroidControllerFrame.RawC1Index;
-            var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+            var rig = new DriverRig(new RosenAndroidUsbDriver(true, false));
             rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>())
-                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(c1))
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 4, 10, OniimaiFixtures.Io4Report(0, false)),
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(c1))
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 4, 10, OniimaiFixtures.Io4Report(0, false)),
                 DriverRig.Binding, 10);
             rig.Apply(DriverRig.Open(), DriverRig.Binding, 511);
             Assert.That(rig.Driver.GetDiagnostics(511).IsGated, Is.True, "the expiry released touch but input stays gated");
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 5, 520, OniimaiFixtures.Io4Report(1, false)),
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 5, 520, OniimaiFixtures.Io4Report(1, false)),
                 DriverRig.Binding, 520);
             Assert.That(rig.Input.ButtonClicks[0], Is.EqualTo(0), "no click while touch never reported neutral");
             Assert.That(rig.Input.ButtonStates[0], Is.False);
 
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 6, 530, OniimaiFixtures.TouchFrame(0))
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 7, 530, OniimaiFixtures.Io4Report(0, false)),
+                .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 6, 530, OniimaiFixtures.TouchFrame(0))
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 7, 530, OniimaiFixtures.Io4Report(0, false)),
                 DriverRig.Binding, 530);
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 8, 540, OniimaiFixtures.Io4Report(1, false)),
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 8, 540, OniimaiFixtures.Io4Report(1, false)),
                 DriverRig.Binding, 540);
             Assert.That(rig.Input.ButtonClicks[0], Is.EqualTo(1), "after touch reported neutral the press clicks");
         }
@@ -222,29 +222,29 @@ namespace MajdataPlay.Tests.Game.IO
         [Test]
         public void OniimaiNeutralGate_StaleNeutralTouchNeverArms()
         {
-            var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+            var rig = new DriverRig(new RosenAndroidUsbDriver(true, false));
             rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>())
-                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(0)),
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 3, 10, OniimaiFixtures.TouchFrame(0)),
                 DriverRig.Binding, 10);
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(0, false)),
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(0, false)),
                 DriverRig.Binding, 2000);
             Assert.That(rig.Driver.GetDiagnostics(2000).IsGated, Is.True,
                 "a neutral touch report from 10 ms never arms input at 2000 ms");
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
                 DriverRig.Binding, 2010);
             Assert.That(rig.Input.ButtonClicks[0], Is.EqualTo(0), "an IO4 press never clicks while touch is offline");
             Assert.That(rig.Input.ButtonStates[0], Is.False);
 
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 6, 2020, OniimaiFixtures.TouchFrame(0))
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 7, 2020, OniimaiFixtures.Io4Report(0, false)),
+                .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 6, 2020, OniimaiFixtures.TouchFrame(0))
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 7, 2020, OniimaiFixtures.Io4Report(0, false)),
                 DriverRig.Binding, 2020);
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 8, 2030, OniimaiFixtures.Io4Report(1, false)),
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 8, 2030, OniimaiFixtures.Io4Report(1, false)),
                 DriverRig.Binding, 2030);
             Assert.That(rig.Input.ButtonClicks[0], Is.EqualTo(1), "once touch reports neutral again the press clicks");
         }
@@ -262,12 +262,12 @@ namespace MajdataPlay.Tests.Game.IO
             var attachment = java.Attach(new AndroidUsbDeviceDescriptor(1, "/dev/o", 3235, 33, "SEGA", "onii-mai controller",
                 true, false, interfaces));
             device.OnPreUpdate();
-            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-            var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
-            java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-            java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+            var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(RosenAndroidUsbBinding.Io4Slot);
+            java.Stream(RosenAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+            java.Hid(RosenAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
             device.OnPreUpdate();
-            Assert.That(device.Driver?.ProfileId, Is.EqualTo(GeneralAndroidUsbProfile.ProfileId));
+            Assert.That(device.Driver?.ProfileId, Is.EqualTo(RosenAndroidUsbProfile.ProfileId));
             var colors = new Color[8];
             colors[0] = new Color(1, 0, 0);
             device.LedDevice.WriteLeds(colors, 0);
@@ -290,11 +290,11 @@ namespace MajdataPlay.Tests.Game.IO
             using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => workerMs, false);
             var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
             device.OnPreUpdate();
-            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-            var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
-            java.Open(GeneralAndroidUsbBinding.LedSlot);
-            java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-            java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+            var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(RosenAndroidUsbBinding.Io4Slot);
+            java.Open(RosenAndroidUsbBinding.LedSlot);
+            java.Stream(RosenAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+            java.Hid(RosenAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
             device.OnPreUpdate();
             var first = device.AcknowledgedWorker!;
             for (var i = 0; i < 100 && !first.IsReady; i++)
@@ -325,8 +325,8 @@ namespace MajdataPlay.Tests.Game.IO
                 replacement!.Pump(0);
             }
             Assert.That(replacement!.IsReady, Is.True, "the replacement claims the third handle");
-            Assert.That(java.Commands(third), Has.Member(GeneralProtocol.LedSetColorCommand)
-                .And.Member(GeneralProtocol.LedCommitCommand), "the third handle drives the ring");
+            Assert.That(java.Commands(third), Has.Member(RosenProtocol.LedSetColorCommand)
+                .And.Member(RosenProtocol.LedCommitCommand), "the third handle drives the ring");
             device.OnPreUpdate();
             Assert.That(device.IsLedConnected, Is.True);
             Assert.That(java.Settles, Is.GreaterThan(0), "acknowledged batches are declared settled to Java");
@@ -354,15 +354,15 @@ namespace MajdataPlay.Tests.Game.IO
             for (var i = 0; i < rig.Transport.Packets.Count; i++)
             {
                 var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
-                if (body[3] == GeneralProtocol.LedSetColorCommand)
+                if (body[3] == RosenProtocol.LedSetColorCommand)
                 {
                     var rgb = (body[5] << 16) | (body[6] << 8) | body[7];
                     pending[body[4]] = rgb;
                     redLamps += rgb != 0 ? 1 : 0;
                 }
-                else if (body[3] == GeneralProtocol.LedCommitCommand)
+                else if (body[3] == RosenProtocol.LedCommitCommand)
                 {
-                    if (Array.Exists(pending, rgb => rgb != 0) && rig.Transport.Times[i] >= renewed + GeneralLedSession.FreshnessMs)
+                    if (Array.Exists(pending, rgb => rgb != 0) && rig.Transport.Times[i] >= renewed + RosenLedSession.FreshnessMs)
                     {
                         staleCommit = rig.Transport.Times[i];
                     }
@@ -370,11 +370,11 @@ namespace MajdataPlay.Tests.Game.IO
             }
             Assert.That(redLamps, Is.GreaterThan(0), "the red frame's lamp commands were written");
             Assert.That(staleCommit, Is.EqualTo(-1), "the expired red frame is never committed");
-            for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
+            for (var i = 0; i < RosenProtocol.RingLampCount; i++)
             {
                 Assert.That(rig.Rgb(i), Is.EqualTo(0), $"lamp {i} ends dark");
             }
-            Assert.That(rig.Last(GeneralProtocol.LedCommitCommand), Is.Not.Null);
+            Assert.That(rig.Last(RosenProtocol.LedCommitCommand), Is.Not.Null);
             Assert.That(rig.Transport.SettledHandles, Is.Not.Empty, "acknowledged batches are declared settled");
         }
 
@@ -393,7 +393,7 @@ namespace MajdataPlay.Tests.Game.IO
             var renewed = rig.Now;
             Assert.That(rig.RunUntil(() => rig.Session.IsReady, 3000), Is.True, "the slow board handshakes");
             rig.Run(401 - rig.Now);
-            rig.Producer = new int[GeneralProtocol.LightingFrameLength];
+            rig.Producer = new int[RosenProtocol.LightingFrameLength];
             rig.Run(6000);
             var pending = new int[32];
             var redLamps = 0;
@@ -403,7 +403,7 @@ namespace MajdataPlay.Tests.Game.IO
             for (var i = 0; i < rig.Transport.Packets.Count; i++)
             {
                 var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
-                if (body[3] == GeneralProtocol.LedSetColorCommand)
+                if (body[3] == RosenProtocol.LedSetColorCommand)
                 {
                     var rgb = (body[5] << 16) | (body[6] << 8) | body[7];
                     if (rgb == 0 && redLamps > 0 && abortedAt < 0)
@@ -413,10 +413,10 @@ namespace MajdataPlay.Tests.Game.IO
                     pending[body[4]] = rgb;
                     redLamps += rgb != 0 ? 1 : 0;
                 }
-                else if (body[3] == GeneralProtocol.LedCommitCommand)
+                else if (body[3] == RosenProtocol.LedCommitCommand)
                 {
                     var lit = Array.Exists(pending, rgb => rgb != 0);
-                    if (lit && rig.Transport.Times[i] >= renewed + GeneralLedSession.FreshnessMs)
+                    if (lit && rig.Transport.Times[i] >= renewed + RosenLedSession.FreshnessMs)
                     {
                         staleCommit = rig.Transport.Times[i];
                     }
@@ -428,10 +428,10 @@ namespace MajdataPlay.Tests.Game.IO
             }
             Assert.That(redLamps, Is.GreaterThan(0), "the red batch was staged");
             Assert.That(staleCommit, Is.EqualTo(-1), "black renewals never let the expired red batch commit");
-            Assert.That(abortedAt, Is.InRange(renewed + GeneralLedSession.FreshnessMs, renewed + GeneralLedSession.FreshnessMs + 399),
+            Assert.That(abortedAt, Is.InRange(renewed + RosenLedSession.FreshnessMs, renewed + RosenLedSession.FreshnessMs + 399),
                 "the red batch is abandoned at its own deadline");
             Assert.That(darkCommit, Is.GreaterThan(abortedAt), "the replacing black batch is committed");
-            for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
+            for (var i = 0; i < RosenProtocol.RingLampCount; i++)
             {
                 Assert.That(rig.Rgb(i), Is.EqualTo(0), $"lamp {i} ends dark");
             }
@@ -457,11 +457,11 @@ namespace MajdataPlay.Tests.Game.IO
             using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => java.Cutoff, false);
             var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
             device.OnPreUpdate();
-            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-            var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
-            var led = java.Open(GeneralAndroidUsbBinding.LedSlot);
-            java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-            java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+            var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(RosenAndroidUsbBinding.Io4Slot);
+            var led = java.Open(RosenAndroidUsbBinding.LedSlot);
+            java.Stream(RosenAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+            java.Hid(RosenAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
             device.OnPreUpdate();
             var worker = device.AcknowledgedWorker!;
             var colors = new Color[8];
@@ -496,14 +496,14 @@ namespace MajdataPlay.Tests.Game.IO
                 lastWrite = submit.Operation;
                 var body = OniimaiFixtures.Decode(submit.Payload);
                 var command = body[3];
-                if (command == GeneralProtocol.LedSetColorCommand || command == GeneralProtocol.LedCommitCommand
-                    || command == GeneralProtocol.LedCabinetCommand)
+                if (command == RosenProtocol.LedSetColorCommand || command == RosenProtocol.LedCommitCommand
+                    || command == RosenProtocol.LedCabinetCommand)
                 {
                     Assert.That(submit.Kind, Is.EqualTo((int)AndroidUsbSubmitKind.Command), $"command 0x{command:X2} is framed");
                     Assert.That(OniimaiFixtures.Same(submit.ExpectedReply,
                         OniimaiFixtures.Ack(body[0], command, 1, 1, Array.Empty<byte>())), Is.True,
                         $"command 0x{command:X2} carries its exact ACK");
-                    if (command == GeneralProtocol.LedCabinetCommand)
+                    if (command == RosenProtocol.LedCabinetCommand)
                     {
                         cabinetCommands++;
                     }
@@ -537,11 +537,11 @@ namespace MajdataPlay.Tests.Game.IO
             using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => java.Cutoff, false);
             var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
             device.OnPreUpdate();
-            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-            var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
-            var led = java.Open(GeneralAndroidUsbBinding.LedSlot);
-            java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-            java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+            var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(RosenAndroidUsbBinding.Io4Slot);
+            var led = java.Open(RosenAndroidUsbBinding.LedSlot);
+            java.Stream(RosenAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+            java.Hid(RosenAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
             device.OnPreUpdate();
             var worker = device.AcknowledgedWorker!;
             for (var i = 0; i < 40; i++)
@@ -552,7 +552,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(worker.IsReady, Is.True, "the LED board is ready");
 
             var from = java.Submits.Count;
-            device.LedDevice.WriteLeds(new Color[GeneralProtocol.RingLampCount], 200);
+            device.LedDevice.WriteLeds(new Color[RosenProtocol.RingLampCount], 200);
             var renewedAt = java.Cutoff;
             device.OnPreUpdate();
             for (var i = 0; i < 20; i++)
@@ -564,7 +564,7 @@ namespace MajdataPlay.Tests.Game.IO
                 "the cabinet level 200 is written once on all three FET outputs");
 
             from = java.Submits.Count;
-            java.Cutoff = renewedAt + GeneralLedSession.FreshnessMs + 100;
+            java.Cutoff = renewedAt + RosenLedSession.FreshnessMs + 100;
             for (var i = 0; i < 20; i++)
             {
                 java.Cutoff += 5;
@@ -586,18 +586,18 @@ namespace MajdataPlay.Tests.Game.IO
             var rig = new LedRig { Producer = frame };
             rig.Session.Configure(100, 0, false, true);
             rig.Start();
-            Assert.That(rig.RunUntil(() => rig.Last(GeneralProtocol.LedCabinetCommand)?[4] == 200 && rig.Rgb(0) == red),
+            Assert.That(rig.RunUntil(() => rig.Last(RosenProtocol.LedCabinetCommand)?[4] == 200 && rig.Rgb(0) == red),
                 Is.True, "the cabinet light shows the game's level");
-            var level = rig.Last(GeneralProtocol.LedCabinetCommand)!;
+            var level = rig.Last(RosenProtocol.LedCabinetCommand)!;
             Assert.That(level[5] == 200 && level[6] == 200, Is.True, "every FET output receives the level");
             rig.Session.SetForeground(false);
-            Assert.That(rig.RunUntil(() => rig.Last(GeneralProtocol.LedCabinetCommand)?[4] == 0 && rig.Rgb(0) == 0),
+            Assert.That(rig.RunUntil(() => rig.Last(RosenProtocol.LedCabinetCommand)?[4] == 0 && rig.Rgb(0) == 0),
                 Is.True, "a pause switches the cabinet light off with the ring");
             rig.Session.SetForeground(true);
-            Assert.That(rig.RunUntil(() => rig.Last(GeneralProtocol.LedCabinetCommand)?[4] == 200),
+            Assert.That(rig.RunUntil(() => rig.Last(RosenProtocol.LedCabinetCommand)?[4] == 200),
                 Is.True, "resuming restores the cabinet level");
             rig.Session.Stop(rig.Now);
-            Assert.That(rig.RunUntil(() => rig.Last(GeneralProtocol.LedCabinetCommand)?[4] == 0 && rig.Rgb(7) == 0),
+            Assert.That(rig.RunUntil(() => rig.Last(RosenProtocol.LedCabinetCommand)?[4] == 0 && rig.Rgb(7) == 0),
                 Is.True, "stopping switches the cabinet light off with the ring");
         }
 
@@ -614,17 +614,17 @@ namespace MajdataPlay.Tests.Game.IO
             rig.Output.SubmitFrame(red, 0);
             rig.Run(700);
             rig.Handle = 1;
-            rig.Run(GeneralCeilingOutput.FrameIntervalMs);
+            rig.Run(RosenCeilingOutput.FrameIntervalMs);
             Assert.That(rig.Transport.Writes, Is.EqualTo(1), "the aged lit report is written");
             Assert.That(rig.Transport.Rgb, Is.Not.EqualTo(0));
             Assert.That(rig.Transport.RenewedAt[0], Is.EqualTo(0), "it carries the frame's renewal time, not the write time");
-            rig.Run(GeneralCeilingOutput.FreshnessMs);
+            rig.Run(RosenCeilingOutput.FreshnessMs);
             Assert.That(rig.Transport.Rgb, Is.EqualTo(0));
             Assert.That(rig.Transport.RenewedAt[rig.Transport.RenewedAt.Count - 1], Is.EqualTo(-1), "black carries none");
 
-            var driverRig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+            var driverRig = new DriverRig(new RosenAndroidUsbDriver(true, false));
             driverRig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 1, 0, Array.Empty<byte>()),
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.Io4Slot, 2, 1, 0, Array.Empty<byte>()),
                 DriverRig.Binding, 10);
             var colors = new Color[8];
             colors[0] = new Color(1, 0, 0);
@@ -645,8 +645,8 @@ namespace MajdataPlay.Tests.Game.IO
         public void Ceiling_RenewsOnlyTheWrittenColor()
         {
             var red = new[] { 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0xFF0000, 0 };
-            var black = new int[GeneralProtocol.LightingFrameLength];
-            var output = new GeneralCeilingOutput();
+            var black = new int[RosenProtocol.LightingFrameLength];
+            var output = new RosenCeilingOutput();
             var transport = new FakeCeilingTransport();
             output.SubmitFrame(red, 0);
             output.Update(1, 0, transport);
@@ -658,7 +658,7 @@ namespace MajdataPlay.Tests.Game.IO
             output.Update(1, 10, transport);
             Assert.That(transport.Writes, Is.EqualTo(1), "black waits for the next write check");
             Assert.That(output.TryTakeRenewal(out _), Is.False, "a black request never renews the red still shown");
-            output.Update(1, GeneralCeilingOutput.FrameIntervalMs, transport);
+            output.Update(1, RosenCeilingOutput.FrameIntervalMs, transport);
             Assert.That(transport.Writes, Is.EqualTo(2));
             Assert.That(transport.Rgb, Is.EqualTo(0));
             Assert.That(transport.RenewedAt[1], Is.EqualTo(10), "black is written with its own renewal time");
@@ -671,9 +671,9 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(output.TryTakeRenewal(out _), Is.False, "a red request never renews the black still shown");
 
             // The driver forwards no renewal for a color it has not submitted.
-            var driverRig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+            var driverRig = new DriverRig(new RosenAndroidUsbDriver(true, false));
             driverRig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 1, 0, Array.Empty<byte>()),
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.Io4Slot, 2, 1, 0, Array.Empty<byte>()),
                 DriverRig.Binding, 10);
             var colors = new Color[8];
             colors[0] = new Color(1, 0, 0);
@@ -686,7 +686,7 @@ namespace MajdataPlay.Tests.Game.IO
             driverRig.Driver.FlushOutput(1010, sink);
             Assert.That(sink.Payloads, Has.Count.EqualTo(1));
             Assert.That(sink.Renewals, Has.No.Member(310L), "a black request before the next write check emits no renewal of red");
-            driverRig.Driver.FlushOutput(1000 + GeneralCeilingOutput.FrameIntervalMs, sink);
+            driverRig.Driver.FlushOutput(1000 + RosenCeilingOutput.FrameIntervalMs, sink);
             Assert.That(sink.Payloads, Has.Count.EqualTo(2));
             Assert.That(sink.FrameRenewals[1], Is.EqualTo(310), "black is submitted with its own renewal time");
         }
@@ -705,18 +705,18 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(rig.RunUntil(() => rig.Session.IsReady, 3000), Is.True, "the slow board handshakes");
             Assert.That(rig.RunUntil(() => rig.Session.SentFrames > 0, 10000), Is.True);
             Assert.That(rig.Rgb(7), Is.EqualTo(0xFF0000), "the board shows red");
-            var black = new int[GeneralProtocol.LightingFrameLength];
+            var black = new int[RosenProtocol.LightingFrameLength];
             var from = rig.Transport.Packets.Count;
             rig.Producer = black;
             for (var step = 0; step < 200; step++)
             {
                 // The disabled cabinet brightness changes with every frame; the board never shows it.
-                black[GeneralProtocol.RingLampCount] = (step % 255 + 1) * 0x010101;
+                black[RosenProtocol.RingLampCount] = (step % 255 + 1) * 0x010101;
                 rig.Run(100);
             }
-            var lamps = new int[GeneralProtocol.RingLampCount];
+            var lamps = new int[RosenProtocol.RingLampCount];
             var writes = RingWrites(rig, from, lamps, out var darkCommit);
-            Assert.That(writes, Is.EqualTo(GeneralProtocol.RingLampCount), "each lamp is written black once");
+            Assert.That(writes, Is.EqualTo(RosenProtocol.RingLampCount), "each lamp is written black once");
             Assert.That(lamps, Is.All.EqualTo(0), "lamps 0 to 7 are all written black");
             Assert.That(darkCommit, Is.GreaterThan(0), "the dark batch is committed");
         }
@@ -735,14 +735,14 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(rig.RunUntil(() => rig.Session.IsReady, 3000), Is.True, "the slow board handshakes");
             for (var step = 0; step < 60; step++)
             {
-                red[GeneralProtocol.RingLampCount] = (step % 255 + 1) * 0x010101;
+                red[RosenProtocol.RingLampCount] = (step % 255 + 1) * 0x010101;
                 rig.Run(100);
             }
-            var lamps = new int[GeneralProtocol.RingLampCount];
+            var lamps = new int[RosenProtocol.RingLampCount];
             var writes = RingWrites(rig, 0, lamps, out _);
             Assert.That(rig.Session.SentFrames, Is.GreaterThan(0), "the renewed red batch is committed");
             Assert.That(lamps, Is.All.EqualTo(0xFF0000), "it commits red");
-            Assert.That(writes, Is.EqualTo(GeneralProtocol.RingLampCount), "without restarting");
+            Assert.That(writes, Is.EqualTo(RosenProtocol.RingLampCount), "without restarting");
         }
 
         /// <summary>
@@ -760,11 +760,11 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(rig.RunUntil(() => rig.Session.SentFrames > 0, 10000), Is.True, "the board shows red");
             rig.Producer = null;
             var from = rig.Transport.Packets.Count;
-            rig.Session.SubmitFrame(new int[GeneralProtocol.LightingFrameLength], rig.Now);
+            rig.Session.SubmitFrame(new int[RosenProtocol.LightingFrameLength], rig.Now);
             rig.Run(6000);
-            var lamps = new int[GeneralProtocol.RingLampCount];
+            var lamps = new int[RosenProtocol.RingLampCount];
             var writes = RingWrites(rig, from, lamps, out var darkCommit);
-            Assert.That(writes, Is.EqualTo(GeneralProtocol.RingLampCount), "the dark batch finishes without a restart");
+            Assert.That(writes, Is.EqualTo(RosenProtocol.RingLampCount), "the dark batch finishes without a restart");
             Assert.That(darkCommit, Is.GreaterThan(0), "and is committed");
 
             // A fresh green frame requested while a dark batch is staged replaces it at the dark batch's deadline.
@@ -775,7 +775,7 @@ namespace MajdataPlay.Tests.Game.IO
             lit.Producer = null;
             var litFrom = lit.Transport.Packets.Count;
             var darkAt = lit.Now;
-            lit.Session.SubmitFrame(new int[GeneralProtocol.LightingFrameLength], darkAt);
+            lit.Session.SubmitFrame(new int[RosenProtocol.LightingFrameLength], darkAt);
             lit.Run(400);
             lit.Producer = new[] { 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0 };
             lit.Run(6000);
@@ -783,16 +783,16 @@ namespace MajdataPlay.Tests.Game.IO
             for (var i = litFrom; i < lit.Transport.Packets.Count && greenAt < 0; i++)
             {
                 var body = OniimaiFixtures.Decode(lit.Transport.Packets[i]);
-                if (body[3] == GeneralProtocol.LedSetColorCommand && body[6] == 0xFF)
+                if (body[3] == RosenProtocol.LedSetColorCommand && body[6] == 0xFF)
                 {
                     greenAt = lit.Transport.Times[i];
                 }
             }
             RingWrites(lit, litFrom, lamps, out var litDarkCommit);
             Assert.That(litDarkCommit, Is.EqualTo(-1), "the dark batch replaced by green never commits");
-            Assert.That(greenAt, Is.InRange(darkAt + GeneralLedSession.FreshnessMs, darkAt + GeneralLedSession.FreshnessMs + 399),
+            Assert.That(greenAt, Is.InRange(darkAt + RosenLedSession.FreshnessMs, darkAt + RosenLedSession.FreshnessMs + 399),
                 "green replaces it at the dark batch's deadline");
-            for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
+            for (var i = 0; i < RosenProtocol.RingLampCount; i++)
             {
                 Assert.That(lit.Rgb(i), Is.EqualTo(0x00FF00), $"lamp {i} ends green");
             }
@@ -823,7 +823,7 @@ namespace MajdataPlay.Tests.Game.IO
             rig.Producer = null;
             rig.Run(8000);
             var greenAt = FirstLampWrite(rig, from, 0x00FF00);
-            var lamps = new int[GeneralProtocol.RingLampCount];
+            var lamps = new int[RosenProtocol.RingLampCount];
             var firstCommit = FirstCommit(rig, from, lamps);
             Assert.That(greenAt, Is.InRange(blackAt + 1, blackAt + rig.ReplyDelayMs + 1),
                 "green replaces the automatic blackout at its next command boundary");
@@ -831,7 +831,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(lamps, Is.All.EqualTo(0x00FF00), "and commits green, not the interrupted blackout");
             RingWrites(rig, from, lamps, out var darkCommit);
             Assert.That(darkCommit, Is.GreaterThan(firstCommit), "the ring is committed dark only after green expired");
-            for (var i = 0; i < GeneralProtocol.RingLampCount; i++)
+            for (var i = 0; i < RosenProtocol.RingLampCount; i++)
             {
                 Assert.That(rig.Rgb(i), Is.EqualTo(0), $"lamp {i} ends dark");
             }
@@ -847,7 +847,7 @@ namespace MajdataPlay.Tests.Game.IO
             for (var i = from; i < rig.Transport.Packets.Count; i++)
             {
                 var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
-                if (body[3] == GeneralProtocol.LedSetColorCommand && ((body[5] << 16) | (body[6] << 8) | body[7]) == rgb)
+                if (body[3] == RosenProtocol.LedSetColorCommand && ((body[5] << 16) | (body[6] << 8) | body[7]) == rgb)
                 {
                     return rig.Transport.Times[i];
                 }
@@ -866,11 +866,11 @@ namespace MajdataPlay.Tests.Game.IO
             for (var i = from; i < rig.Transport.Packets.Count; i++)
             {
                 var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
-                if (body[3] == GeneralProtocol.LedSetColorCommand)
+                if (body[3] == RosenProtocol.LedSetColorCommand)
                 {
                     lamps[body[4]] = (body[5] << 16) | (body[6] << 8) | body[7];
                 }
-                else if (body[3] == GeneralProtocol.LedCommitCommand)
+                else if (body[3] == RosenProtocol.LedCommitCommand)
                 {
                     return rig.Transport.Times[i];
                 }
@@ -978,7 +978,7 @@ namespace MajdataPlay.Tests.Game.IO
                     continue;
                 }
                 var body = OniimaiFixtures.Decode(submit.Payload);
-                if (body[3] != GeneralProtocol.LedCabinetCommand)
+                if (body[3] != RosenProtocol.LedCabinetCommand)
                 {
                     continue;
                 }
@@ -1010,12 +1010,12 @@ namespace MajdataPlay.Tests.Game.IO
             for (var i = from; i < rig.Transport.Packets.Count; i++)
             {
                 var body = OniimaiFixtures.Decode(rig.Transport.Packets[i]);
-                if (body[3] == GeneralProtocol.LedSetColorCommand)
+                if (body[3] == RosenProtocol.LedSetColorCommand)
                 {
                     lamps[body[4]] = (body[5] << 16) | (body[6] << 8) | body[7];
                     writes++;
                 }
-                else if (body[3] == GeneralProtocol.LedCommitCommand && darkCommitAt < 0
+                else if (body[3] == RosenProtocol.LedCommitCommand && darkCommitAt < 0
                     && Array.TrueForAll(lamps, rgb => rgb == 0))
                 {
                     darkCommitAt = rig.Transport.Times[i];
@@ -1030,29 +1030,29 @@ namespace MajdataPlay.Tests.Game.IO
         /// <returns>The number of clicks of the IO4 press.</returns>
         private static int OutOfOrderClicks(long touchAt, bool nextBatch)
         {
-            var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+            var rig = new DriverRig(new RosenAndroidUsbDriver(true, false));
             rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
                 DriverRig.Binding, 0);
             if (nextBatch)
             {
                 rig.Apply(DriverRig.Open(), w => w
-                    .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 3, 2000, OniimaiFixtures.Io4Report(0, false)),
+                    .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 3, 2000, OniimaiFixtures.Io4Report(0, false)),
                     DriverRig.Binding, 2000);
                 rig.Apply(DriverRig.Open(), w => w
-                    .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 4, touchAt, OniimaiFixtures.TouchFrame(0)),
+                    .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 4, touchAt, OniimaiFixtures.TouchFrame(0)),
                     DriverRig.Binding, 2000);
             }
             else
             {
                 rig.Apply(DriverRig.Open(), w => w
-                    .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 3, 2000, OniimaiFixtures.Io4Report(0, false))
-                    .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 4, touchAt, OniimaiFixtures.TouchFrame(0)),
+                    .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 3, 2000, OniimaiFixtures.Io4Report(0, false))
+                    .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 4, touchAt, OniimaiFixtures.TouchFrame(0)),
                     DriverRig.Binding, 2000);
             }
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
                 DriverRig.Binding, 2010);
             return rig.Input.ButtonClicks[0];
         }
@@ -1066,19 +1066,19 @@ namespace MajdataPlay.Tests.Game.IO
         /// <returns>The number of clicks of the IO4 press at 2010 ms.</returns>
         private static int SameSourceOutOfOrderClicks(long neutralAt, out long buttonsUntilMs)
         {
-            var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+            var rig = new DriverRig(new RosenAndroidUsbDriver(true, false));
             rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
                 DriverRig.Binding, 0);
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 3, 1990, OniimaiFixtures.TouchFrame(0))
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(1, false))
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 5, neutralAt, OniimaiFixtures.Io4Report(0, false)),
+                .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 3, 1990, OniimaiFixtures.TouchFrame(0))
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(1, false))
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 5, neutralAt, OniimaiFixtures.Io4Report(0, false)),
                 DriverRig.Binding, 2000);
             buttonsUntilMs = rig.Driver.GetDiagnostics(2000).ButtonsUntilMs;
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 6, 2010, OniimaiFixtures.Io4Report(1, false)),
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 6, 2010, OniimaiFixtures.Io4Report(1, false)),
                 DriverRig.Binding, 2010);
             return rig.Input.ButtonClicks[0];
         }
@@ -1092,26 +1092,26 @@ namespace MajdataPlay.Tests.Game.IO
         /// <returns>The number of clicks of the IO4 press at 2510 ms.</returns>
         private static int ExpiredOutOfOrderClicks(long neutralAt, out int pressClicks)
         {
-            var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+            var rig = new DriverRig(new RosenAndroidUsbDriver(true, false));
             rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
                 DriverRig.Binding, 0);
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 3, 1990, OniimaiFixtures.TouchFrame(0))
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 4, 1990, OniimaiFixtures.Io4Report(0, false)),
+                .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 3, 1990, OniimaiFixtures.TouchFrame(0))
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 4, 1990, OniimaiFixtures.Io4Report(0, false)),
                 DriverRig.Binding, 1990);
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 5, 2000, OniimaiFixtures.Io4Report(1, false)),
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 5, 2000, OniimaiFixtures.Io4Report(1, false)),
                 DriverRig.Binding, 2000);
             pressClicks = rig.Input.ButtonClicks[0];
             // No IO4 report for more than StaleMs: the held button expires and the source waits for a neutral report.
             rig.Apply(DriverRig.Open(), DriverRig.Binding, 2001 + AndroidUsbInputSources.StaleMs);
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 6, neutralAt, OniimaiFixtures.Io4Report(0, false)),
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 6, neutralAt, OniimaiFixtures.Io4Report(0, false)),
                 DriverRig.Binding, 2505);
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 7, 2510, OniimaiFixtures.Io4Report(1, false)),
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 7, 2510, OniimaiFixtures.Io4Report(1, false)),
                 DriverRig.Binding, 2510);
             return rig.Input.ButtonClicks[0];
         }
@@ -1121,17 +1121,17 @@ namespace MajdataPlay.Tests.Game.IO
         /// <returns>The number of clicks of the IO4 press.</returns>
         private static int InOrderClicks(long touchAt)
         {
-            var rig = new DriverRig(new GeneralAndroidUsbDriver(true, false));
+            var rig = new DriverRig(new RosenAndroidUsbDriver(true, false));
             rig.Apply(DriverRig.Open(AndroidUsbBatchFlags.Reset), w => w
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.TouchSlot, 1, 1, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.Io4Slot, 2, 2, 0, Array.Empty<byte>()),
                 DriverRig.Binding, 0);
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 3, touchAt, OniimaiFixtures.TouchFrame(0))
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(0, false)),
+                .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 3, touchAt, OniimaiFixtures.TouchFrame(0))
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 4, 2000, OniimaiFixtures.Io4Report(0, false)),
                 DriverRig.Binding, 2000);
             rig.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.HidReport, GeneralAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
+                .Add(AndroidUsbRecordKind.HidReport, RosenAndroidUsbBinding.Io4Slot, 2, 5, 2010, OniimaiFixtures.Io4Report(1, false)),
                 DriverRig.Binding, 2010);
             return rig.Input.ButtonClicks[0];
         }
@@ -1145,11 +1145,11 @@ namespace MajdataPlay.Tests.Game.IO
             using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => workerMs, false);
             var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
             device.OnPreUpdate();
-            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-            var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
-            var failed = java.FailOpen(GeneralAndroidUsbBinding.LedSlot);
-            java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-            java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+            var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(RosenAndroidUsbBinding.Io4Slot);
+            var failed = java.FailOpen(RosenAndroidUsbBinding.LedSlot);
+            java.Stream(RosenAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+            java.Hid(RosenAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
             java.FailReopens = 1;
             java.ReopenClock = () => workerMs;
             device.OnPreUpdate();
@@ -1186,11 +1186,11 @@ namespace MajdataPlay.Tests.Game.IO
             using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, () => java.Cutoff, false);
             var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
             device.OnPreUpdate();
-            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-            var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
-            var led = java.Open(GeneralAndroidUsbBinding.LedSlot);
-            java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-            java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+            var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(RosenAndroidUsbBinding.Io4Slot);
+            var led = java.Open(RosenAndroidUsbBinding.LedSlot);
+            java.Stream(RosenAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+            java.Hid(RosenAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
             device.OnPreUpdate();
             var worker = device.AcknowledgedWorker!;
             for (var i = 0; i < 40; i++)
@@ -1206,14 +1206,14 @@ namespace MajdataPlay.Tests.Game.IO
             var renew = java.Submits.FindLast(s => s.Kind == (int)AndroidUsbSubmitKind.Renew && s.Handle == io4);
             Assert.That(BinaryPrimitives.ReadInt64LittleEndian(renew.Payload), Is.EqualTo(renewedAt),
                 "the ceiling renews Java's frame lifetime with the game's renewal time");
-            var before = java.Commands(led).FindAll(c => c == GeneralProtocol.LedSetColorCommand).Count;
+            var before = java.Commands(led).FindAll(c => c == RosenProtocol.LedSetColorCommand).Count;
             java.Cutoff = renewedAt + (4000 - 1016);
             for (var i = 0; i < 20; i++)
             {
                 java.Cutoff += 5;
                 worker.Pump(0);
             }
-            Assert.That(java.Commands(led).FindAll(c => c == GeneralProtocol.LedSetColorCommand).Count, Is.EqualTo(before),
+            Assert.That(java.Commands(led).FindAll(c => c == RosenProtocol.LedSetColorCommand).Count, Is.EqualTo(before),
                 "a stale frame is rendered dark");
         }
 
@@ -1224,8 +1224,8 @@ namespace MajdataPlay.Tests.Game.IO
             foreach (var opened in new[] { true, false })
             {
                 var java = new BlockingUsbTransport();
-                var worker = new AndroidUsbAcknowledgedWorker(java, 5, GeneralAndroidUsbBinding.LedSlot, 21, opened,
-                    new GeneralAndroidUsbDriver(true, false), null, true);
+                var worker = new AndroidUsbAcknowledgedWorker(java, 5, RosenAndroidUsbBinding.LedSlot, 21, opened,
+                    new RosenAndroidUsbDriver(true, false), null, true);
                 Assert.That(java.Blocked.Wait(2000), Is.True, "the worker blocks in Java");
                 var watch = Stopwatch.StartNew();
                 worker.Dispose();
@@ -1246,21 +1246,21 @@ namespace MajdataPlay.Tests.Game.IO
             using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
             var attachment = java.Attach(UsbFixtures.Oniimai("/dev/o", true, true));
             device.OnPreUpdate();
-            var touch = java.Bind(attachment, GeneralAndroidUsbBinding.TouchSlot);
-            var io4 = java.Open(GeneralAndroidUsbBinding.Io4Slot);
-            java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
-            java.Hid(GeneralAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
+            var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);
+            var io4 = java.Open(RosenAndroidUsbBinding.Io4Slot);
+            java.Stream(RosenAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(0));
+            java.Hid(RosenAndroidUsbBinding.Io4Slot, io4, OniimaiFixtures.Io4Report(0, false));
             device.OnPreUpdate();
             java.Cutoff = 1500;
             java.Dashboard = 7;
-            java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(1L << 3));
+            java.Stream(RosenAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(1L << 3));
             device.OnPreUpdate();
             Assert.That(java.Diagnostics[java.Diagnostics.Count - 1].TouchUntil, Is.EqualTo(2000));
 
             // Codex case: a capture at 1600 ms with the same held mask moves the driver's deadline to 2100 ms, and the
             // dashboard follows at once, so a later Unity stall cannot expire it early.
             java.Cutoff = 1600;
-            java.Stream(GeneralAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(1L << 3));
+            java.Stream(RosenAndroidUsbBinding.TouchSlot, touch, OniimaiFixtures.TouchFrame(1L << 3));
             device.OnPreUpdate();
             Assert.That(java.Diagnostics[java.Diagnostics.Count - 1].TouchUntil, Is.EqualTo(2100),
                 "the moved deadline is published");
@@ -1270,10 +1270,10 @@ namespace MajdataPlay.Tests.Game.IO
         /// <returns>The rig.</returns>
         private static DriverRig ArmedKeyboard()
         {
-            var keyboard = new DriverRig(new GeneralAndroidUsbDriver(false, true));
+            var keyboard = new DriverRig(new RosenAndroidUsbDriver(false, true));
             keyboard.Apply(DriverRig.Open(), w => w
-                .Add(AndroidUsbRecordKind.Opened, GeneralAndroidUsbBinding.TouchSlot, 1, 0, 0, Array.Empty<byte>())
-                .Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 1, 1, OniimaiFixtures.TouchFrame(0))
+                .Add(AndroidUsbRecordKind.Opened, RosenAndroidUsbBinding.TouchSlot, 1, 0, 0, Array.Empty<byte>())
+                .Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 1, 1, OniimaiFixtures.TouchFrame(0))
                 .Add(AndroidUsbRecordKind.KeyEvent, 255, 0, 2, 2, new byte[] { 2, 1 }));
             return keyboard;
         }
@@ -1288,9 +1288,9 @@ namespace MajdataPlay.Tests.Game.IO
                 for (var i = 0; i < 256; i++)
                 {
                     var c = i % 2 == 0 ? AndroidControllerFrame.RawC1Index : AndroidControllerFrame.RawC2Index;
-                    w.Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 2 * i + 10, 5,
+                    w.Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 2 * i + 10, 5,
                         OniimaiFixtures.TouchFrame(1L << c));
-                    w.Add(AndroidUsbRecordKind.StreamData, GeneralAndroidUsbBinding.TouchSlot, 1, 2 * i + 11, 5,
+                    w.Add(AndroidUsbRecordKind.StreamData, RosenAndroidUsbBinding.TouchSlot, 1, 2 * i + 11, 5,
                         OniimaiFixtures.TouchFrame(0));
                 }
             }, DriverRig.Binding, 5);
