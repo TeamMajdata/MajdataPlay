@@ -152,6 +152,8 @@
     "MAJSETTING_PROPERTY_EnforceGameFailure_OPTION_TrackSkip_SSSPlus": "スキップ/SSS+",
     "MAJSETTING_PROPERTY_Ex": "EXノーツ 判定音音量",
     "MAJSETTING_PROPERTY_Ex_DESC": "EXノーツの判定音音量を調節します。",
+    "MAJSETTING_PROPERTY_ExclusiveFullScreen": "排他フルスクリーン",
+    "MAJSETTING_PROPERTY_ExclusiveFullScreen_DESC": "フルスクリーン時に排他フルスクリーンモードを使用します。",
     "MAJSETTING_PROPERTY_FPSLimit": "FPS 制限",
     "MAJSETTING_PROPERTY_FPSLimit_DESC": "FPSの上限値を設定します。",
     "MAJSETTING_PROPERTY_FastLateType": "FAST / LATE表示タイプ",
