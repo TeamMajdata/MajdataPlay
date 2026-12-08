@@ -99,7 +99,7 @@ internal static class UsbFixtures
         };
     }
 
-    /// <summary>The recorded onii-mai controller: SEGA, "onii-mai controller", IO4-mode 3235:33.</summary>
+    /// <summary>The recorded onii-mai controller layout: "onii-mai controller", IO4-mode 3235:33.</summary>
     /// <param name="path">The device path.</param>
     /// <param name="permitted">Whether the permission is granted; the device strings are known only then.</param>
     /// <param name="names">Whether the interface strings are known.</param>
@@ -109,7 +109,7 @@ internal static class UsbFixtures
     internal static AndroidUsbDeviceDescriptor Oniimai(string path, bool permitted, bool names, long attachment = 1,
                                                        bool denied = false)
     {
-        return new AndroidUsbDeviceDescriptor(attachment, path, 3235, 33, permitted ? "SEGA" : null,
+        return new AndroidUsbDeviceDescriptor(attachment, path, 3235, 33, permitted ? "Rosen" : null,
             permitted ? "onii-mai controller" : null, permitted, denied, OniimaiInterfaces(names));
     }
 

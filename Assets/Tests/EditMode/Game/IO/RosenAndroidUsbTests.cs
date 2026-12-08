@@ -196,8 +196,8 @@ namespace MajdataPlay.Tests.Game.IO
         public void Rosen_MissingKeyboardFallsBackToIo4()
         {
             var interfaces = UsbFixtures.OniimaiInterfaces(true).FindAll(i => i.Id != 1);
-            var named = new AndroidUsbDeviceDescriptor(1, "/dev/o", 0x0CA3, 0x0021, "SEGA", "onii-mai controller", true,
-                false, interfaces);
+            var named = new AndroidUsbDeviceDescriptor(1, "/dev/o", 0x0CA3, 0x0021, "Rosen", "onii-mai controller",
+                true, false, interfaces);
             foreach (var mode in new[] { AndroidUsbInputMode.Io4, AndroidUsbInputMode.Key1, AndroidUsbInputMode.Key2 })
             {
                 var binding = Bind(named, mode);
@@ -215,8 +215,8 @@ namespace MajdataPlay.Tests.Game.IO
                 UsbFixtures.Cdc(5, "LED", 6),
                 UsbFixtures.Data(6),
             };
-            var unidentified = new AndroidUsbDeviceDescriptor(1, "/dev/g", 0x0CA3, 0x0021, "SEGA", "I/O BOARD", true, false,
-                generic);
+            var unidentified = new AndroidUsbDeviceDescriptor(1, "/dev/g", 0x0CA3, 0x0021, "Arcade", "I/O BOARD",
+                true, false, generic);
             foreach (var mode in new[] { AndroidUsbInputMode.Io4, AndroidUsbInputMode.Key1, AndroidUsbInputMode.Key2 })
             {
                 Check(AndroidUsbProfileRegistry.Shared.Match(unidentified, new AndroidUsbControllerPreferences(null, mode)).Kind
@@ -259,7 +259,7 @@ namespace MajdataPlay.Tests.Game.IO
             Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, "Mai Pico Joystick", null)) == RosenAndroidUsbProfile.Role.Joystick,
                 "mai_pico joystick without IO4");
             Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Hid(0, MaiPicoFixtures.Io4Name, null)) == RosenAndroidUsbProfile.Role.Io4,
-                "the SEGA IO4 identity");
+                "the IO4 identity");
             Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "Vendor Touch LED", 2)) == RosenAndroidUsbProfile.Role.None,
                 "a name with both touch and LED is no role");
             Check(RosenAndroidUsbProfile.RoleOf(UsbFixtures.Cdc(1, "Vendor Touch Config", 2)) == RosenAndroidUsbProfile.Role.None,
@@ -288,11 +288,11 @@ namespace MajdataPlay.Tests.Game.IO
             var noKeyboard = MaiPicoFixtures.Interfaces(true, true);
             noKeyboard[1] = UsbFixtures.Hid(1, "Mai Pico Gamepad", null, UsbFixtures.In(3));
             Check(registry.Match(MaiPicoFixtures.Device("/dev/mp", true, noKeyboard)).Kind == AndroidUsbMatchKind.Unsupported,
-                "the SEGA pair needs IF1 to be the controller keyboard");
+                "the IO4 pair needs IF1 to be the controller keyboard");
             var aimeFirst = MaiPicoFixtures.Interfaces(true, true);
             aimeFirst[0] = UsbFixtures.Hid(0, "Mai Pico AIME", null, UsbFixtures.In(3));
             Check(registry.Match(MaiPicoFixtures.Device("/dev/mp", true, aimeFirst)).Kind == AndroidUsbMatchKind.Unsupported,
-                "the SEGA pair needs IF0 to be the IO4 board or its joystick");
+                "the IO4 pair needs IF0 to be the IO4 board or its joystick");
             var unnamed = new AndroidUsbDeviceDescriptor(1, "/dev/mp", 0x0CA3, 0x0021, null, null, false, false,
                 MaiPicoFixtures.Interfaces(true, false));
             Check(registry.IsCandidate(unnamed) && registry.Match(unnamed).Kind == AndroidUsbMatchKind.AwaitingPermission,
@@ -1006,7 +1006,7 @@ namespace MajdataPlay.Tests.Game.IO
             };
         }
 
-        /// <summary>Returns the permitted mai_pico device: SEGA, <c>Mai Pico</c>, 0CA3:0021.</summary>
+        /// <summary>Returns the permitted mai_pico device: <c>Mai Pico</c>, 0CA3:0021.</summary>
         /// <param name="path">The device path.</param>
         /// <param name="permitted">Whether the permission is granted.</param>
         /// <param name="io4">Whether the IO4 mode is on.</param>
@@ -1047,7 +1047,7 @@ namespace MajdataPlay.Tests.Game.IO
         /// <returns>The device.</returns>
         internal static AndroidUsbDeviceDescriptor Device(string path, bool permitted, List<AndroidUsbInterfaceDescriptor> interfaces)
         {
-            return new AndroidUsbDeviceDescriptor(1, path, 0x0CA3, 0x0021, "SEGA", "Mai Pico", permitted, false, interfaces);
+            return new AndroidUsbDeviceDescriptor(1, path, 0x0CA3, 0x0021, "Rosen", "Mai Pico", permitted, false, interfaces);
         }
 
         /// <summary>Builds the IO4 input report of <c>gen_io4_report</c>: report ID 1 and the packed 63-byte payload.</summary>

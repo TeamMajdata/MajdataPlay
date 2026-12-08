@@ -536,7 +536,7 @@ public final class UsbHandoffTest {
         AtomicInteger opens = new AtomicInteger();
         AtomicInteger enumerations = new AtomicInteger();
         AtomicBoolean heldWhileReading = new AtomicBoolean();
-        UsbDeviceDescriptor full = new UsbDeviceDescriptor(device, 0x0CA3, 0x0021, "SEGA", "onii-mai", true,
+        UsbDeviceDescriptor full = new UsbDeviceDescriptor(device, 0x0CA3, 0x0021, "Rosen", "onii-mai", true,
                 Collections.emptyList(), true);
         UsbDescriptorProbes.Describer describer = () -> {
             opens.incrementAndGet();
@@ -673,7 +673,7 @@ public final class UsbHandoffTest {
         AtomicInteger opens = new AtomicInteger();
         AtomicInteger opensWhilePaused = new AtomicInteger();
         AtomicInteger enumerations = new AtomicInteger();
-        UsbDeviceDescriptor full = new UsbDeviceDescriptor(device, 0x0CA3, 0x0021, "SEGA", "onii-mai", true,
+        UsbDeviceDescriptor full = new UsbDeviceDescriptor(device, 0x0CA3, 0x0021, "Rosen", "onii-mai", true,
                 Collections.emptyList(), true);
         UsbDescriptorProbes.Describer describer = () -> {
             opens.incrementAndGet();
@@ -761,9 +761,9 @@ public final class UsbHandoffTest {
         AtomicInteger heldOpens = new AtomicInteger();
         AtomicInteger otherOpens = new AtomicInteger();
         AtomicInteger enumerations = new AtomicInteger();
-        UsbDeviceDescriptor heldPartial = new UsbDeviceDescriptor(held, 0x0CA3, 0x0021, "SEGA", "onii-mai", true,
+        UsbDeviceDescriptor heldPartial = new UsbDeviceDescriptor(held, 0x0CA3, 0x0021, "Rosen", "onii-mai", true,
                 Collections.emptyList(), false);
-        UsbDeviceDescriptor otherPartial = new UsbDeviceDescriptor(other, 0x0CA3, 0x0021, "SEGA", "onii-mai", true,
+        UsbDeviceDescriptor otherPartial = new UsbDeviceDescriptor(other, 0x0CA3, 0x0021, "Rosen", "onii-mai", true,
                 Collections.emptyList(), false);
         Runnable[] refresh = new Runnable[1];
         refresh[0] = () -> {

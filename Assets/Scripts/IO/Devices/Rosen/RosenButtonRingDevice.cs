@@ -3,7 +3,7 @@
 using System;
 namespace MajdataPlay.IO
 {
-    /// <summary>The SEGA IO4 HID button ring; <see cref="RosenProtocol.TryDecodeIo4Slots"/> decodes its reports.</summary>
+    /// <summary>The IO4 HID button ring; <see cref="RosenProtocol.TryDecodeIo4Slots"/> decodes its reports.</summary>
     internal sealed class RosenButtonRingDevice : HidDevice, IButtonRingDevice
     {
         readonly InputStateBuffer _buttons = new InputStateBuffer(RosenProtocol.ButtonSlotCount);

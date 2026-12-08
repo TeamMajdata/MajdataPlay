@@ -259,7 +259,7 @@ namespace MajdataPlay.Tests.Game.IO
             var java = new FakeJavaUsbTransport();
             using var device = new AndroidUsbControllerDevice(java, () => 0f, () => false, null, null, false);
             var interfaces = UsbFixtures.OniimaiInterfaces(true).FindAll(i => i.Id != 5 && i.Id != 6);
-            var attachment = java.Attach(new AndroidUsbDeviceDescriptor(1, "/dev/o", 3235, 33, "SEGA", "onii-mai controller",
+            var attachment = java.Attach(new AndroidUsbDeviceDescriptor(1, "/dev/o", 3235, 33, "Rosen", "onii-mai controller",
                 true, false, interfaces));
             device.OnPreUpdate();
             var touch = java.Bind(attachment, RosenAndroidUsbBinding.TouchSlot);

@@ -33,10 +33,10 @@ namespace MajdataPlay.IO
     }
 
     /// <summary>
-    /// Rosen controllers: composite devices that speak the SEGA cabinet protocols, such as onii-mai and mai_pico. A
+    /// Rosen controllers: composite devices that speak the arcade cabinet protocols, such as onii-mai and mai_pico. A
     /// named CDC interface carries the serial touch stream (<c>onii-mai Touch</c>, <c>Mai Pico Touch Port</c>), an
-    /// optional one the Mai2LED / BD15070-04 lighting board (<c>onii-mai LED</c>, <c>Mai Pico LED Port</c>), IF0 is a
-    /// SEGA IO4 board (<c>I/O CONTROL BD;15257;...</c>), or a plain joystick while the firmware's IO4 mode is off, and
+    /// optional one the Mai2LED / BD15070-04 lighting board (<c>onii-mai LED</c>, <c>Mai Pico LED Port</c>), IF0 is an
+    /// IO4 board (<c>I/O CONTROL BD;15257;...</c>), or a plain joystick while the firmware's IO4 mode is off, and
     /// IF1 the controller keyboard (<c>onii-mai Keyboard</c>, <c>Mai Pico NKRO</c>). Interface roles come from the words
     /// of their names, so other Rosen controllers with the same layout match too; command line, card reader and NFC
     /// interfaces are never opened. The input mode chooses the buttons: the IO4 report, leaving the keyboard an ordinary
@@ -51,15 +51,15 @@ namespace MajdataPlay.IO
         internal const string ProfileId = "rosen";
         /// <summary>The matching priority: before the Dao profile, like the former Java registry.</summary>
         internal const int Priority = 100;
-        /// <summary>The vendor ID of SEGA IO4 boards, which Rosen controllers emulate (<c>0x0CA3</c>).</summary>
+        /// <summary>The vendor ID of IO4 boards, which Rosen controllers emulate (<c>0x0CA3</c>).</summary>
         internal const int VendorId = 3235;
-        /// <summary>The product ID of SEGA IO4 boards, which Rosen controllers emulate (<c>0x0021</c>).</summary>
+        /// <summary>The product ID of IO4 boards, which Rosen controllers emulate (<c>0x0021</c>).</summary>
         internal const int ProductId = 33;
 
-        /// <summary>The normalized IO4 HID interface identity shared by SEGA IO4 boards.</summary>
+        /// <summary>The normalized IO4 HID interface identity shared by IO4 boards.</summary>
         private const string Io4Identity = "i/o control bd;15257;";
 
-        /// <summary>The candidate rules: the SEGA IO4 pair, or an onii-mai product or interface name.</summary>
+        /// <summary>The candidate rules: the IO4 pair, or an onii-mai product or interface name.</summary>
         private static readonly AndroidUsbCandidateRule[] s_rules =
         {
             AndroidUsbCandidateRule.ForDevice(VendorId, ProductId),
@@ -282,7 +282,7 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Verifies a candidate with the strings and interfaces its descriptor holds. A device with the SEGA IO4 pair
+        /// Verifies a candidate with the strings and interfaces its descriptor holds. A device with the IO4 pair
         /// must have the Rosen composite layout; any other candidate must carry an onii-mai name. Either way it needs
         /// one touch stream; a second interface of any role is an ambiguity.
         /// </summary>
@@ -340,10 +340,10 @@ namespace MajdataPlay.IO
             {
                 return AndroidUsbProfileMatch.Unsupported;
             }
-            // A bare SEGA IO4 identity is shared by unrelated boards: the pair needs the Rosen composite layout, or an
+            // A bare IO4 identity is shared by unrelated boards: the pair needs the Rosen composite layout, or an
             // onii-mai name and the IO4 board at IF0 when the keyboard interface IF1 is absent.
-            var segaPair = device.VendorId == VendorId && device.ProductId == ProductId;
-            if (segaPair ? !IsComposite(device) && !(named && IsCompositeWithoutKeyboard(device)) : !named)
+            var io4Pair = device.VendorId == VendorId && device.ProductId == ProductId;
+            if (io4Pair ? !IsComposite(device) && !(named && IsCompositeWithoutKeyboard(device)) : !named)
             {
                 return AndroidUsbProfileMatch.Unsupported;
             }
@@ -392,7 +392,7 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Returns whether a device has the Rosen composite layout: IF0 is the SEGA IO4 board, or the joystick that
+        /// Returns whether a device has the Rosen composite layout: IF0 is the IO4 board, or the joystick that
         /// replaces it while the firmware's IO4 mode is off, and IF1 the controller keyboard.
         /// </summary>
         /// <param name="device">The device.</param>
@@ -410,7 +410,7 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Returns whether a device has the Rosen composite layout without its keyboard: IF0 is the SEGA IO4 board,
+        /// Returns whether a device has the Rosen composite layout without its keyboard: IF0 is the IO4 board,
         /// which then supplies the buttons, and IF1 is absent. An IF1 of another role is a different layout.
         /// </summary>
         /// <param name="device">The device.</param>

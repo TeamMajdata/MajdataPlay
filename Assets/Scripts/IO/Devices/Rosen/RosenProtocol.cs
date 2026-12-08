@@ -6,7 +6,7 @@ using System.Text;
 namespace MajdataPlay.IO
 {
     /// <summary>
-    /// The wire formats of Rosen controllers, such as onii-mai and mai_pico: the serial touch sensor stream, the SEGA
+    /// The wire formats of Rosen controllers, such as onii-mai and mai_pico: the serial touch sensor stream, the
     /// IO4 input report, the Mai2LED / BD15070-04 lighting board frames, the IO4 ceiling (banner) light output report and
     /// the controller keyboard maps. No vendor code is bundled; the formats follow whowechina/mai_pico
     /// <c>firmware/src</c> (<c>hid.c</c>, <c>io.c</c>, <c>usb_descriptors.c</c>, <c>board_defs.h</c>) and are
@@ -451,7 +451,7 @@ namespace MajdataPlay.IO
         }
 
         /// <summary>
-        /// Decodes the buttons of one SEGA IO4 input report for the Android USB profile: ID <see cref="Io4ReportId"/>
+        /// Decodes the buttons of one IO4 input report for the Android USB profile: ID <see cref="Io4ReportId"/>
         /// with a 63-byte payload whose button banks begin at payload offset 28. The ring buttons are decoded by
         /// <see cref="DecodeIo4RingButtons"/>; P1 is the active-high select switch in the bank 0 word, bit 1,
         /// independent of the bank, as the desktop button ring reads it. Test (word bit 9) and Service (word bit 6) are

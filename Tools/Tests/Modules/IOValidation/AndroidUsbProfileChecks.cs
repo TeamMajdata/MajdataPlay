@@ -92,14 +92,14 @@ internal static partial class Program
 
         var keyboardMode = UsbFixtures.OniimaiInterfaces(true);
         keyboardMode.RemoveAt(0);
-        match = registry.Match(UsbFixtures.Device("/dev/k", 3235, 34, "SEGA", "onii-mai controller", true, keyboardMode));
+        match = registry.Match(UsbFixtures.Device("/dev/k", 3235, 34, "Rosen", "onii-mai controller", true, keyboardMode));
         binding = match.Binding as RosenAndroidUsbBinding;
         Check(match.Kind == AndroidUsbMatchKind.Match && binding!.Keyboard is not null && binding.Io4 is null,
             "keyboard button mode without IO4");
 
         var noUnion = UsbFixtures.OniimaiInterfaces(true);
         noUnion[3] = UsbFixtures.Cdc(3, "onii-mai Touch", -1);
-        Check(registry.Match(UsbFixtures.Device("/dev/u", 3235, 33, "SEGA", "onii-mai controller", true, noUnion)).Kind
+        Check(registry.Match(UsbFixtures.Device("/dev/u", 3235, 33, "Rosen", "onii-mai controller", true, noUnion)).Kind
             == AndroidUsbMatchKind.Match, "without a union descriptor the next interface is the data interface");
     }
 
@@ -127,7 +127,7 @@ internal static partial class Program
             "a partially named candidate asks for the permission");
         Check(registry.Match(UsbFixtures.Oniimai("/dev/p", true, true)).Kind == AndroidUsbMatchKind.Match,
             "after the permission the complete composite descriptors match");
-        Check(registry.Match(UsbFixtures.Device("/dev/p", 3235, 33, "SEGA", "onii-mai controller", true, noTouchName)).Kind
+        Check(registry.Match(UsbFixtures.Device("/dev/p", 3235, 33, "Rosen", "onii-mai controller", true, noTouchName)).Kind
             == AndroidUsbMatchKind.Unsupported, "after the permission a missing touch interface is rejected");
     }
 
@@ -137,27 +137,27 @@ internal static partial class Program
         var registry = AndroidUsbProfileRegistry.Shared;
         var noKeyboard = UsbFixtures.OniimaiInterfaces(true);
         noKeyboard[1] = UsbFixtures.Hid(1, "Other HID", null, UsbFixtures.In(3));
-        Check(registry.Match(UsbFixtures.Device("/dev/p", 3235, 33, "SEGA", "onii-mai controller", true, noKeyboard)).Kind
+        Check(registry.Match(UsbFixtures.Device("/dev/p", 3235, 33, "Rosen", "onii-mai controller", true, noKeyboard)).Kind
             == AndroidUsbMatchKind.Unsupported, "after the permission IF1 must be the controller keyboard");
         var noIo4 = UsbFixtures.OniimaiInterfaces(true);
         noIo4[0] = UsbFixtures.Hid(0, "onii-mai NFC 2", null, UsbFixtures.In(3));
-        Check(registry.Match(UsbFixtures.Device("/dev/p", 3235, 33, "SEGA", "onii-mai controller", true, noIo4)).Kind
-            == AndroidUsbMatchKind.Unsupported, "after the permission IF0 must be the SEGA IO4 board");
-        Check(registry.Match(UsbFixtures.Device("/dev/p", 3235, 33, "SEGA", "onii-mai controller", false, noIo4)).Kind
+        Check(registry.Match(UsbFixtures.Device("/dev/p", 3235, 33, "Rosen", "onii-mai controller", true, noIo4)).Kind
+            == AndroidUsbMatchKind.Unsupported, "after the permission IF0 must be the IO4 board");
+        Check(registry.Match(UsbFixtures.Device("/dev/p", 3235, 33, "Rosen", "onii-mai controller", false, noIo4)).Kind
             == AndroidUsbMatchKind.AwaitingPermission, "an unverifiable layout before the permission still awaits it");
 
-        var io4Only = UsbFixtures.Device("/dev/io4", 0x0CA3, 0x0021, "SEGA", "I/O CONTROL BD", true,
+        var io4Only = UsbFixtures.Device("/dev/io4", 0x0CA3, 0x0021, "Arcade", "I/O CONTROL BD", true,
             new List<AndroidUsbInterfaceDescriptor> { UsbFixtures.Hid(0, "I/O CONTROL BD;15257;01;90;1831;6679A;00;", null, UsbFixtures.In(3)) });
         Check(registry.IsCandidate(io4Only), "the shared IO4 pair is inspected");
         Check(registry.Match(io4Only).Kind == AndroidUsbMatchKind.Unsupported, "an unrelated IO4 board is unsupported");
         var unsupported = registry.Select(new[] { io4Only }, 0, 0);
         Check(unsupported.Action == AndroidUsbSelectionAction.Unsupported
             && unsupported.Status == AndroidUsbSelectionStatus.UnsupportedDevice, "an inspected but unsupported device is reported");
-        var otherIo4 = UsbFixtures.Device("/dev/io4c", 0x0CA3, 0x0022, "SEGA", "I/O CONTROL BD", true,
+        var otherIo4 = UsbFixtures.Device("/dev/io4c", 0x0CA3, 0x0022, "Arcade", "I/O CONTROL BD", true,
             new List<AndroidUsbInterfaceDescriptor>(io4Only.Interfaces));
         Check(!registry.IsCandidate(otherIo4) && registry.Match(otherIo4).Kind == AndroidUsbMatchKind.Unsupported,
             "another IO4 product ID is never opened");
-        var io4SamePair = UsbFixtures.Device("/dev/io4b", 3235, 33, "SEGA", "I/O CONTROL BD", true,
+        var io4SamePair = UsbFixtures.Device("/dev/io4b", 3235, 33, "Arcade", "I/O CONTROL BD", true,
             new List<AndroidUsbInterfaceDescriptor> { UsbFixtures.Hid(0, "I/O CONTROL BD;15257;01;", null, UsbFixtures.In(3)) });
         Check(registry.Match(io4SamePair).Kind == AndroidUsbMatchKind.Unsupported,
             "the shared numeric pair alone does not identify an onii-mai controller");
@@ -172,21 +172,21 @@ internal static partial class Program
 
         var broken = UsbFixtures.OniimaiInterfaces(true);
         broken[4] = UsbFixtures.Hid(4, null, null, UsbFixtures.In(3));
-        Check(registry.Match(UsbFixtures.Device("/dev/b", 3235, 33, "SEGA", "onii-mai controller", true, broken)).Kind
+        Check(registry.Match(UsbFixtures.Device("/dev/b", 3235, 33, "Rosen", "onii-mai controller", true, broken)).Kind
             == AndroidUsbMatchKind.Unsupported, "a touch CDC without a class-10 data interface is rejected");
         var noBulkOut = UsbFixtures.OniimaiInterfaces(true);
         noBulkOut[6] = new AndroidUsbInterfaceDescriptor(6, 0, 10, 0, 0, null, -1, null, new[] { UsbFixtures.In(2) });
-        Check(registry.Match(UsbFixtures.Device("/dev/b", 3235, 33, "SEGA", "onii-mai controller", true, noBulkOut)).Kind
+        Check(registry.Match(UsbFixtures.Device("/dev/b", 3235, 33, "Rosen", "onii-mai controller", true, noBulkOut)).Kind
             == AndroidUsbMatchKind.Unsupported, "an LED CDC data interface needs bulk IN and OUT");
         var io4NoIn = UsbFixtures.OniimaiInterfaces(true);
         io4NoIn[0] = UsbFixtures.Hid(0, "I/O CONTROL BD;15257;01;", null, UsbFixtures.Out(3));
-        Check(registry.Match(UsbFixtures.Device("/dev/b", 3235, 33, "SEGA", "onii-mai controller", true, io4NoIn)).Kind
+        Check(registry.Match(UsbFixtures.Device("/dev/b", 3235, 33, "Rosen", "onii-mai controller", true, io4NoIn)).Kind
             == AndroidUsbMatchKind.Unsupported, "an IO4 board needs an interrupt IN endpoint");
 
         var duplicate = UsbFixtures.OniimaiInterfaces(true);
         duplicate.Add(UsbFixtures.Cdc(9, "onii-mai Touch", 10));
         duplicate.Add(UsbFixtures.Data(10));
-        var ambiguous = UsbFixtures.Device("/dev/d", 3235, 33, "SEGA", "onii-mai controller", true, duplicate);
+        var ambiguous = UsbFixtures.Device("/dev/d", 3235, 33, "Rosen", "onii-mai controller", true, duplicate);
         Check(registry.Match(ambiguous).Kind == AndroidUsbMatchKind.Ambiguous, "duplicate touch interfaces are ambiguous");
         var ambiguity = registry.Select(new[] { ambiguous }, 0, 0);
         Check(ambiguity.Action == AndroidUsbSelectionAction.Ambiguous && ambiguity.Status == AndroidUsbSelectionStatus.AmbiguousDevice,
@@ -307,7 +307,7 @@ internal static partial class Program
         Check(ReferenceEquals(registry.Select(new[] { other, first }, 0, 0).Device, other), "enumeration order does not matter");
         Check(ReferenceEquals(registry.Select(both, first.Attachment, 0).Device, first), "the current controller is kept");
         Check(ReferenceEquals(registry.Select(both, 99, 0).Device, other), "a detached current controller is not preferred");
-        var io4Only = UsbFixtures.Device("/dev/io4", 3235, 33, "SEGA", "I/O CONTROL BD", true,
+        var io4Only = UsbFixtures.Device("/dev/io4", 3235, 33, "Arcade", "I/O CONTROL BD", true,
             new List<AndroidUsbInterfaceDescriptor> { UsbFixtures.Hid(0, "I/O CONTROL BD;15257;01;", null, UsbFixtures.In(3)) });
         Check(registry.Select(new[] { io4Only }, 0, 0).Action != AndroidUsbSelectionAction.Open, "nothing matching selects nothing");
 
@@ -467,7 +467,7 @@ internal static partial class Program
         var keyboardMode = UsbFixtures.OniimaiInterfaces(true);
         keyboardMode.RemoveAt(0);
         var keyboard = (RosenAndroidUsbBinding)AndroidUsbProfileRegistry.Shared.Match(
-            UsbFixtures.Device("/dev/k", 3235, 34, "SEGA", "onii-mai controller", true, keyboardMode)).Binding!;
+            UsbFixtures.Device("/dev/k", 3235, 34, "Rosen", "onii-mai controller", true, keyboardMode)).Binding!;
         var keyPlan = keyboard.CreateOpenPlan();
         Check(keyPlan.FindChannel(RosenAndroidUsbBinding.Io4Slot) is null && keyPlan.KeyboardInterface == 1
             && keyPlan.KeyRoutes.Count == 12 && keyPlan.KeyRoutes[0].KeyCode == 51 && keyPlan.KeyRoutes[0].ButtonSlot == 0
