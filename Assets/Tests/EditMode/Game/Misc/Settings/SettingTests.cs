@@ -99,6 +99,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
 #if UNITY_STANDALONE
             Assert.That(system.Rendering.Resolution, Is.EqualTo("1080x1920"));
             Assert.That(system.Rendering.FullScreen, Is.True);
+            Assert.That(system.Rendering.ExclusiveFullScreen, Is.True);
             Assert.That(system.Audio.Channel.FrontVolume, Is.EqualTo(1f));
             Assert.That(system.IO.InputDevice.ButtonRing.Enable, Is.True);
             Assert.That(system.IO.InputDevice.TouchPanel.CapacitivePanelOptions.RadiusOffset.E, Is.EqualTo(25));
@@ -177,6 +178,24 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(JObject.Parse(json)["Display"]!["SlidePathStyle"]!.Value<string>(), Is.EqualTo("Medium"));
             Assert.That(Read(json).User.Display.SlidePathStyle, Is.EqualTo(SlidePathStyle.Medium));
             Assert.That(Read("{\"Display\":{\"Skin\":\"default\"}}").User.Display.SlidePathStyle, Is.EqualTo(SlidePathStyle.Classic));
+        }
+
+        /// <summary>
+        /// Checks that system-settings.json may request a resolution, fullscreen and exclusive fullscreen together.
+        /// </summary>
+        [Test]
+        public void Read_AcceptsDesktopWindowConfiguration()
+        {
+#if UNITY_STANDALONE
+            var (_, system) = Read(null,
+                "{\"Rendering\":{\"Resolution\":\"1080x1920\",\"FullScreen\":true,\"ExclusiveFullScreen\":false}}");
+
+            Assert.That(system.Rendering.Resolution, Is.EqualTo("1080x1920"));
+            Assert.That(system.Rendering.FullScreen, Is.True);
+            Assert.That(system.Rendering.ExclusiveFullScreen, Is.False);
+#else
+            Assert.Ignore("The desktop window options only exist on standalone platforms.");
+#endif
         }
 
         /// <summary>Checks that every bundled language names the slide path style option, describes it and names its values.</summary>
