@@ -53,6 +53,16 @@ namespace MajdataPlay
         const float SubDisplayOffsetStep = 100f;
 
         /// <summary>
+        /// The minimum pixel gap between the main and sub displays when optimization is active.
+        /// </summary>
+        const float MinimumOptimizedDisplayGapPixels = 45f;
+
+        /// <summary>
+        /// The maximum pixel gap between the main and sub displays when optimization is active.
+        /// </summary>
+        const float MaximumOptimizedDisplayGapPixels = 90f;
+
+        /// <summary>
         /// Gets the reference resolution that the canvas scaler must use to apply the main display scale.
         /// </summary>
         public Vector2 ReferenceResolution { get; }
@@ -137,7 +147,9 @@ namespace MajdataPlay
         /// <returns>The calculated layout.</returns>
         /// <remarks>
         /// The main display is scaled by shrinking the reference resolution and moved so that the scale is anchored at the screen center.
-        /// A non-positive main display scale is treated as no scale.
+        /// When play area optimization is enabled with a main scale of at least 75% and an offset from 0 to 1,
+        /// the main display uses those values and the offset maps to a 45–90 screen-pixel gap.
+        /// A non-positive main display scale is treated as no scale when optimization is inactive.
         /// </remarks>
         public static ScreenPosCanvasLayout Calculate(in ScreenPosCanvasLayoutInput input)
         {
@@ -150,18 +162,39 @@ namespace MajdataPlay
                 input.ScreenHeight / baseScaleFactor);
             var screenCenterY = baseCanvasSize.y / 2f;
 
+            var isMobilePlayAreaOptimized = input.IsMobilePlayAreaOptimized;
+            var isTransformEnabled = input.IsTransformEnabled || isMobilePlayAreaOptimized;
             var mainScale = 1f;
             var mainPosY = MainDisplayOriginalPosY;
             var subPosY = SubDisplayOriginalPosY;
             var subScale = 1f;
-            if (input.IsTransformEnabled)
+            if (isTransformEnabled)
             {
-                if (input.MainScreenScale > 0f)
+                var mainOffset = input.MainScreenOffset;
+                if (isMobilePlayAreaOptimized)
+                {
+                    mainScale = input.MainScreenScale;
+                    var gapPixels = Mathf.Lerp(
+                        MinimumOptimizedDisplayGapPixels,
+                        MaximumOptimizedDisplayGapPixels,
+                        input.MainScreenOffset);
+                    var mobileDisplayGap = gapPixels / (baseScaleFactor * mainScale);
+                    var alignedSubBottom = (baseCanvasSize.y / (2f * mainScale)) +
+                                           SubDisplayOriginalPosY +
+                                           (input.SubDisplayOffset * SubDisplayOffsetStep) -
+                                           (SubDisplayHeight * Mathf.Abs(input.SubDisplayScale) / 2f) -
+                                           mobileDisplayGap;
+                    mainOffset = (MainDisplayZeroOffsetPosY +
+                                  (MainDisplayHeight / 2f) +
+                                  (screenCenterY * ((1f / mainScale) - 1f)) -
+                                  alignedSubBottom) / MainDisplayOffsetStep;
+                }
+                else if (input.MainScreenScale > 0f)
                 {
                     mainScale = input.MainScreenScale;
                 }
                 mainPosY = MainDisplayZeroOffsetPosY -
-                           (input.MainScreenOffset * MainDisplayOffsetStep) +
+                           (mainOffset * MainDisplayOffsetStep) +
                            (screenCenterY * ((1f / mainScale) - 1f));
                 subPosY = SubDisplayOriginalPosY + (input.SubDisplayOffset * SubDisplayOffsetStep);
                 subScale = input.SubDisplayScale;

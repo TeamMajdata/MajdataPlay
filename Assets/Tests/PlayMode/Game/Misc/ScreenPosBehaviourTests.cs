@@ -21,6 +21,9 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         /// <summary>The display settings before the test, restored afterwards.</summary>
         private (bool Transform, float Offset, float Scale, float SubOffset, float SubScale, float CenterY) _savedDisplay;
 
+        /// <summary>The mobile play area optimization setting before the test.</summary>
+        private bool _savedMobilePlayAreaOptimization;
+
         /// <summary>The sub screen edge before the test.</summary>
         private Vector4 _savedEdge;
 
@@ -32,6 +35,8 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             var rendering = MajEnv.SystemSettings.Rendering;
             _savedDisplay = (rendering.MainScreenTransform, rendering.MainScreenOffset, rendering.MainScreenScale,
                              rendering.SubDisplayOffset, rendering.SubDisplayScale, rendering.MainScreenCachedScreenCenterY);
+            _savedMobilePlayAreaOptimization = rendering.MobilePlayAreaOptimization;
+            rendering.MobilePlayAreaOptimization = false;
             _savedEdge = InputManager.SubScreenEdge;
             rendering.MainScreenTransform = true;
             rendering.MainScreenOffset = 1f;
@@ -47,12 +52,14 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             _objects.Dispose();
             Majdata<ScreenPosCanvasLayoutProvider>.Free();
             var rendering = MajEnv.SystemSettings.Rendering;
+            rendering.MobilePlayAreaOptimization = false;
             rendering.MainScreenTransform = _savedDisplay.Transform;
-            rendering.MainScreenOffset = _savedDisplay.Offset;
-            rendering.MainScreenScale = _savedDisplay.Scale;
             rendering.SubDisplayOffset = _savedDisplay.SubOffset;
             rendering.SubDisplayScale = _savedDisplay.SubScale;
             rendering.MainScreenCachedScreenCenterY = _savedDisplay.CenterY;
+            rendering.MobilePlayAreaOptimization = _savedMobilePlayAreaOptimization;
+            rendering.MainScreenOffset = _savedDisplay.Offset;
+            rendering.MainScreenScale = _savedDisplay.Scale;
             InputManager.SubScreenEdge = _savedEdge;
         }
 
@@ -73,7 +80,8 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         {
             var rendering = MajEnv.SystemSettings.Rendering;
             return ScreenPosCanvasLayout.Calculate(new ScreenPosCanvasLayoutInput(Screen.width, Screen.height, new Vector2(1080f, 1920f),
-                rendering.MainScreenTransform, rendering.MainScreenOffset, rendering.MainScreenScale, rendering.SubDisplayOffset, rendering.SubDisplayScale));
+                rendering.MainScreenTransform, rendering.MainScreenOffset, rendering.MainScreenScale, rendering.SubDisplayOffset, rendering.SubDisplayScale,
+                rendering.MobilePlayAreaOptimization));
         }
 
         /// <summary>Creates a named rectangle under a parent.</summary>

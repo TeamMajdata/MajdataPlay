@@ -100,7 +100,8 @@ namespace MajdataPlay
                 renderingOptions.MainScreenOffset,
                 renderingOptions.MainScreenScale,
                 renderingOptions.SubDisplayOffset,
-                renderingOptions.SubDisplayScale);
+                renderingOptions.SubDisplayScale,
+                renderingOptions.MobilePlayAreaOptimization);
         }
     }
 }

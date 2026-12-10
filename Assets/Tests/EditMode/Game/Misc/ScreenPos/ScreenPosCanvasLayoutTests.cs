@@ -25,9 +25,11 @@ namespace MajdataPlay.Tests.Game.Misc.ScreenPos
                                                               float subOffset = 0f,
                                                               float subScale = 1f,
                                                               int width = 1080,
-                                                              int height = 1920)
+                                                              int height = 1920,
+                                                              bool mobilePlayAreaOptimized = false)
         {
-            return new ScreenPosCanvasLayoutInput(width, height, s_reference, enabled, mainOffset, mainScale, subOffset, subScale);
+            return new ScreenPosCanvasLayoutInput(
+                width, height, s_reference, enabled, mainOffset, mainScale, subOffset, subScale, mobilePlayAreaOptimized);
         }
 
         /// <summary>Asserts that a rectangle has the expected edges.</summary>
@@ -87,6 +89,48 @@ namespace MajdataPlay.Tests.Game.Misc.ScreenPos
             AssertRect(layout.SubCoverBottom, -540f, 0f, 540f, 1230f);
             AssertRect(layout.SubCover, -540f, 2310f, 540f, 2405f);
             AssertRect(layout.SubCoverTop, -540f, 3305f, 540f, 3840f);
+        }
+
+        /// <summary>Checks that optimization applies the main screen scale and maps the offset to a 45–90-pixel gap.</summary>
+        [TestCase(0.75f, 0f, 45f)]
+        [TestCase(0.9f, 0.5f, 67.5f)]
+        [TestCase(1f, 1f, 90f)]
+        public void Calculate_MobilePlayAreaOptimization_UsesMainScreenSettings(float scale, float offset, float expectedGap)
+        {
+            var layout = ScreenPosCanvasLayout.Calculate(CreateInput(
+                false,
+                mainOffset: offset,
+                mainScale: scale,
+                mobilePlayAreaOptimized: true));
+
+            Assert.That(layout.ReferenceResolution.x, Is.EqualTo(1080f / scale).Within(1e-3f));
+            Assert.That(layout.ReferenceResolution.y, Is.EqualTo(1920f / scale).Within(1e-3f));
+            Assert.That(layout.SubCover.height * scale, Is.EqualTo(expectedGap).Within(1e-3f));
+
+            var tallLayout = ScreenPosCanvasLayout.Calculate(CreateInput(
+                true,
+                mainOffset: offset,
+                mainScale: scale,
+                width: 768,
+                height: 1706,
+                mobilePlayAreaOptimized: true));
+            var tallBaseScaleFactor = Mathf.Min(768f / s_reference.x, 1706f / s_reference.y);
+            Assert.That(tallLayout.SubCover.height * tallBaseScaleFactor * scale, Is.EqualTo(expectedGap).Within(1e-3f));
+        }
+
+        /// <summary>Checks that unsupported scale and offset values deactivate optimization.</summary>
+        [TestCase(0.74f, 0f)]
+        [TestCase(0.9f, -0.01f)]
+        [TestCase(0.9f, 1.01f)]
+        public void Calculate_MobilePlayAreaOptimization_RejectsUnsupportedSettings(float scale, float offset)
+        {
+            var input = CreateInput(false, mainOffset: offset, mainScale: scale, mobilePlayAreaOptimized: true);
+
+            var layout = ScreenPosCanvasLayout.Calculate(input);
+
+            Assert.That(input.IsMobilePlayAreaOptimized, Is.False);
+            Assert.That(layout.ReferenceResolution, Is.EqualTo(s_reference));
+            Assert.That(layout.MainDisplayPosition.y, Is.EqualTo(540f).Within(1e-3f));
         }
 
         /// <summary>Checks that a non-positive main scale is treated as no scale.</summary>
@@ -186,12 +230,16 @@ namespace MajdataPlay.Tests.Game.Misc.ScreenPos
             var b = CreateInput(true, mainOffset: 0.5f);
             var c = CreateInput(true, mainOffset: 0.6f);
             var d = CreateInput(false, mainOffset: 0.5f);
+            var e = CreateInput(true, mainOffset: 0.5f, mobilePlayAreaOptimized: true);
+            var f = CreateInput(true, mainOffset: 0.5f, mainScale: 0.9f);
 
             Assert.That(a.Equals(b), Is.True);
             Assert.That(a.Equals((object)b), Is.True);
             Assert.That(a.GetHashCode(), Is.EqualTo(b.GetHashCode()));
             Assert.That(a.Equals(c), Is.False);
             Assert.That(a.Equals(d), Is.False);
+            Assert.That(a.Equals(e), Is.False);
+            Assert.That(a.Equals(f), Is.False);
             Assert.That(a.Equals((object)"other"), Is.False);
             Assert.That(a.ScreenWidth, Is.EqualTo(1080));
             Assert.That(a.ScreenHeight, Is.EqualTo(1920));
@@ -201,6 +249,8 @@ namespace MajdataPlay.Tests.Game.Misc.ScreenPos
             Assert.That(a.MainScreenScale, Is.EqualTo(1f));
             Assert.That(a.SubDisplayOffset, Is.EqualTo(0f));
             Assert.That(a.SubDisplayScale, Is.EqualTo(1f));
+            Assert.That(a.IsMobilePlayAreaOptimized, Is.False);
+            Assert.That(a.IsMobilePlayAreaOptimizationEnabled, Is.False);
         }
     }
 }

@@ -50,7 +50,9 @@ namespace MajdataPlay.IO
         static float _lastDAreaExtraRadius = 1f;
         static float _lastEAreaExtraRadius = 1f;
         static float _lastMainScreenOffset = 1f;
+        static float _lastMainScreenScale = 1f;
         static bool _lastMainScreenTransform = false;
+        static bool _lastMobilePlayAreaOptimization = false;
         static float _lastTouchButtonRingEdge = 5.4f;
         public static bool UseOuterTouchAsSensor { get; set; }
         public static bool UseGameplayTouchEnhancementFeatures { get; set; } = false;
@@ -136,6 +138,8 @@ namespace MajdataPlay.IO
             var eExtraRad = Override_TouchEAreaExtraRadius ?? touchOptions.TouchEAreaExtraRadius;
             var mainScreenTransform = renderingOptions.MainScreenTransform;
             var mainScreenOffset = renderingOptions.MainScreenOffset;
+            var mainScreenScale = renderingOptions.MainScreenScale;
+            var mobilePlayAreaOptimization = renderingOptions.MobilePlayAreaOptimization;
 
             var isModified = height != _lastScreenHeight ||
                              width != _lastScreenWidth ||
@@ -146,7 +150,10 @@ namespace MajdataPlay.IO
                              dExtraRad != _lastDAreaExtraRadius ||
                              eExtraRad != _lastEAreaExtraRadius ||
                              touchRadiusAdjust != _lastTouchRadiusAdjust ||
-                             mainScreenOffset != _lastMainScreenOffset;
+                             mainScreenTransform != _lastMainScreenTransform ||
+                             ((mainScreenTransform || mobilePlayAreaOptimization) &&
+                              (mainScreenOffset != _lastMainScreenOffset || mainScreenScale != _lastMainScreenScale)) ||
+                             mobilePlayAreaOptimization != _lastMobilePlayAreaOptimization;
             if (isModified)
             {
                 _lastScreenWidth = width;
@@ -159,7 +166,9 @@ namespace MajdataPlay.IO
                 _lastEAreaExtraRadius = eExtraRad;
                 _lastTouchRadiusAdjust = touchRadiusAdjust;
                 _lastMainScreenTransform = mainScreenTransform;
-                if(_lastMainScreenTransform)
+                _lastMobilePlayAreaOptimization = mobilePlayAreaOptimization;
+                _lastMainScreenScale = mainScreenScale;
+                if (_lastMainScreenTransform || _lastMobilePlayAreaOptimization)
                 {
                     _lastMainScreenOffset = mainScreenOffset;
                 }
