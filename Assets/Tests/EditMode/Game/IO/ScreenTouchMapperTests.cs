@@ -200,6 +200,7 @@ namespace MajdataPlay.Tests.Game.IO
         [Test]
         public void OnPreUpdate_BumpsVersionOnlyOnChanges()
         {
+            _settings.SystemSettings.Rendering.MobilePlayAreaOptimization = false;
             ScreenTouchMapper.OnPreUpdate();
             var before = PrivateMember.GetStaticField<ushort>(typeof(ScreenTouchMapper), "_version");
 
@@ -216,7 +217,6 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(unchanged, Is.EqualTo(before));
             Assert.That(changed, Is.EqualTo((ushort)(before + 1)));
             Assert.That(PrivateMember.GetStaticField<float>(typeof(ScreenTouchMapper), "_lastMainScreenOffset"), Is.EqualTo(1f));
-#if UNITY_ANDROID || UNITY_IOS
             var rendering = _settings.SystemSettings.Rendering;
             var optimization = rendering.MobilePlayAreaOptimization;
             rendering.MobilePlayAreaOptimization = !optimization;
@@ -226,14 +226,14 @@ namespace MajdataPlay.Tests.Game.IO
             rendering.MobilePlayAreaOptimization = optimization;
             ScreenTouchMapper.OnPreUpdate();
 
-            var scalePercent = rendering.MobilePlayAreaScalePercent;
-            rendering.MobilePlayAreaScalePercent = scalePercent == 90 ? 95 : 90;
+            rendering.MobilePlayAreaOptimization = true;
+            ScreenTouchMapper.OnPreUpdate();
+            rendering.MainScreenScale = 0.8f;
             var beforeScaleChange = PrivateMember.GetStaticField<ushort>(typeof(ScreenTouchMapper), "_version");
             ScreenTouchMapper.OnPreUpdate();
             Assert.That(PrivateMember.GetStaticField<ushort>(typeof(ScreenTouchMapper), "_version"), Is.EqualTo((ushort)(beforeScaleChange + 1)));
-            rendering.MobilePlayAreaScalePercent = scalePercent;
+            rendering.MobilePlayAreaOptimization = false;
             ScreenTouchMapper.OnPreUpdate();
-#endif
             Assert.That(ScreenTouchMapper.FingerRadius, Is.EqualTo(_settings.UserSettings.Touch.TouchSimulationRadius));
         }
 

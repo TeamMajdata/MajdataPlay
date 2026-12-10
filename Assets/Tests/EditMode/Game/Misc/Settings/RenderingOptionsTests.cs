@@ -53,10 +53,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         {
             nameof(RenderingOptions.DisplayRuntimeInfo),
             nameof(RenderingOptions.MainScreenTransform),
-#if UNITY_ANDROID || UNITY_IOS
             nameof(RenderingOptions.MobilePlayAreaOptimization),
-            nameof(RenderingOptions.MobilePlayAreaScalePercent),
-#endif
             nameof(RenderingOptions.MainScreenScale),
             nameof(RenderingOptions.MainScreenOffset),
             nameof(RenderingOptions.SubDisplayOffset),
@@ -84,40 +81,69 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(names, Has.No.Member(nameof(RenderingOptions.FullScreen)));
             Assert.That(names, Has.No.Member(nameof(RenderingOptions.Topmost)));
 #endif
-#if UNITY_ANDROID || UNITY_IOS
             Assert.That(names, Has.Member(nameof(RenderingOptions.MobilePlayAreaOptimization)));
-            Assert.That(names, Has.Member(nameof(RenderingOptions.MobilePlayAreaScalePercent)));
-#else
-            Assert.That(names, Has.No.Member("MobilePlayAreaOptimization"));
-            Assert.That(names, Has.No.Member("MobilePlayAreaScalePercent"));
-#endif
         }
 
-#if UNITY_ANDROID || UNITY_IOS
-        /// <summary>Checks that the mobile play area option defaults on and can be toggled off.</summary>
+        /// <summary>Checks platform defaults, reset-on-enable behavior, and the optimization validity limits.</summary>
         [Test]
-        public void MobilePlayAreaOptimization_DefaultsEnabledAndCanBeToggled()
+        public void MobilePlayAreaOptimization_UsesScreenSettingsAndPlatformDefaults()
         {
             var options = new RenderingOptions();
 
+#if UNITY_ANDROID || UNITY_IOS
             Assert.That(options.MobilePlayAreaOptimization, Is.True);
-            options.MobilePlayAreaOptimization = false;
+#else
             Assert.That(options.MobilePlayAreaOptimization, Is.False);
-            Assert.That(Read("{}").MobilePlayAreaOptimization, Is.True);
-            Assert.That(options.MobilePlayAreaScalePercent, Is.EqualTo(90));
-            options.MobilePlayAreaScalePercent = 75;
-            Assert.That(options.MobilePlayAreaScalePercent, Is.EqualTo(75));
-            options.MobilePlayAreaScalePercent = 100;
-            Assert.That(Read("{\"MobilePlayAreaScalePercent\":100}").MobilePlayAreaScalePercent, Is.EqualTo(100));
-            Assert.That(Read("{\"MobilePlayAreaScalePercent\":75}").MobilePlayAreaScalePercent, Is.EqualTo(75));
-
-            var scaleVisibility = SettingReflectionCache.GetVisibility(
-                typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.MobilePlayAreaScalePercent))!);
-            Assert.That(scaleVisibility.IsVisible(options), Is.False);
-            options.MobilePlayAreaOptimization = true;
-            Assert.That(scaleVisibility.IsVisible(options), Is.True);
-        }
 #endif
+            options.MobilePlayAreaOptimization = false;
+            options.MainScreenScale = 1.2f;
+            options.MainScreenOffset = 0.6f;
+            options.MobilePlayAreaOptimization = true;
+
+            Assert.That(options.MainScreenScale, Is.EqualTo(0.9f));
+            Assert.That(options.MainScreenOffset, Is.EqualTo(0f));
+
+            options.MainScreenScale = 0.75f;
+            options.MainScreenOffset = 1f;
+            Assert.That(options.MobilePlayAreaOptimization, Is.True);
+
+            options.MainScreenScale = 0.74f;
+            Assert.That(options.MobilePlayAreaOptimization, Is.False);
+            options.MobilePlayAreaOptimization = true;
+            options.MainScreenOffset = -0.01f;
+            Assert.That(options.MobilePlayAreaOptimization, Is.False);
+            options.MobilePlayAreaOptimization = true;
+            options.MainScreenOffset = 1.01f;
+            Assert.That(options.MobilePlayAreaOptimization, Is.False);
+
+            var serializedWithCustomSettings = Read("{\"MobilePlayAreaOptimization\":true,\"MainScreenScale\":0.8,\"MainScreenOffset\":0.5}");
+            Assert.That(serializedWithCustomSettings.MobilePlayAreaOptimization, Is.True);
+            Assert.That(serializedWithCustomSettings.MainScreenScale, Is.EqualTo(0.8f));
+            Assert.That(serializedWithCustomSettings.MainScreenOffset, Is.EqualTo(0.5f));
+
+            var serializedWithInvalidSettings = Read("{\"MobilePlayAreaOptimization\":true,\"MainScreenScale\":0.7,\"MainScreenOffset\":0.5}");
+            Assert.That(serializedWithInvalidSettings.MobilePlayAreaOptimization, Is.False);
+            var serializedWithInvalidGap = Read("{\"MobilePlayAreaOptimization\":true,\"MainScreenScale\":0.9,\"MainScreenOffset\":1.1}");
+            Assert.That(serializedWithInvalidGap.MobilePlayAreaOptimization, Is.False);
+
+            var optimizationVisibility = SettingReflectionCache.GetVisibility(
+                typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.MobilePlayAreaOptimization))!);
+            Assert.That(optimizationVisibility.IsVisible(options), Is.True);
+        }
+
+        /// <summary>Checks mobile and desktop defaults for the optimized size and spacing values.</summary>
+        [Test]
+        public void ScreenLayoutDefaults_AreOptimizedOnlyOnMobile()
+        {
+            var options = new RenderingOptions();
+#if UNITY_ANDROID || UNITY_IOS
+            Assert.That(options.MainScreenScale, Is.EqualTo(0.9f));
+            Assert.That(options.MainScreenOffset, Is.EqualTo(0f));
+#else
+            Assert.That(options.MainScreenScale, Is.EqualTo(1f));
+            Assert.That(options.MainScreenOffset, Is.EqualTo(1f));
+#endif
+        }
 
         /// <summary>Gets the names of the listed options whose <see cref="ShowInSettingUIWhenAttribute"/> conditions hold.</summary>
         /// <param name="options">The options the conditions are evaluated against.</param>

@@ -27,10 +27,8 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         /// <summary>The main screen scale before the test.</summary>
         private float _savedScale;
 
-#if UNITY_ANDROID || UNITY_IOS
         /// <summary>The mobile play area optimization setting before the test.</summary>
         private bool _savedMobilePlayAreaOptimization;
-#endif
 
         /// <summary>Captures the shared camera and display settings.</summary>
         [SetUp]
@@ -42,10 +40,8 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             _savedTransform = rendering.MainScreenTransform;
             _savedOffset = rendering.MainScreenOffset;
             _savedScale = rendering.MainScreenScale;
-#if UNITY_ANDROID || UNITY_IOS
             _savedMobilePlayAreaOptimization = rendering.MobilePlayAreaOptimization;
             rendering.MobilePlayAreaOptimization = false;
-#endif
         }
 
         /// <summary>Restores the shared camera, the singleton slot and the display settings.</summary>
@@ -56,12 +52,11 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             Majdata<GlobalCamera>.Free();
             SceneSwitcher.MainCamera = _savedMainCamera!;
             var rendering = MajEnv.SystemSettings.Rendering;
+            rendering.MobilePlayAreaOptimization = false;
             rendering.MainScreenTransform = _savedTransform;
+            rendering.MobilePlayAreaOptimization = _savedMobilePlayAreaOptimization;
             rendering.MainScreenOffset = _savedOffset;
             rendering.MainScreenScale = _savedScale;
-#if UNITY_ANDROID || UNITY_IOS
-            rendering.MobilePlayAreaOptimization = _savedMobilePlayAreaOptimization;
-#endif
         }
 
         /// <summary>Checks that the global camera registers itself as the main camera and survives scene loads.</summary>
@@ -189,18 +184,19 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             Assert.That(camera.transform.position.z, Is.EqualTo(-10f));
         }
 
-#if UNITY_ANDROID || UNITY_IOS
-        /// <summary>Checks that mobile camera projection follows the optimized play area, including after toggling it off.</summary>
+        /// <summary>Checks that the optimized camera projection follows MainScreenScale and MainScreenOffset.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
-        public IEnumerator ScreenPosCameraMover_AlignsMobileTouchProjectionToOptimizedPlayArea()
+        public IEnumerator ScreenPosCameraMover_AlignsProjectionToOptimizedPlayAreaSettings()
         {
             Assume.That(Screen.width > 0 && Screen.height > 0, "A screen size is required.");
             var rendering = MajEnv.SystemSettings.Rendering;
             rendering.MainScreenTransform = true;
-            rendering.MainScreenOffset = 1f;
             rendering.MainScreenScale = 1f;
             rendering.MobilePlayAreaOptimization = true;
+            Assert.That(rendering.MainScreenScale, Is.EqualTo(0.9f));
+            Assert.That(rendering.MainScreenOffset, Is.EqualTo(0f));
+            rendering.MainScreenOffset = 0.5f;
             var camera = _objects.Add<Camera>("Camera");
             camera.orthographic = true;
             camera.orthographicSize = 9.6f;
@@ -218,8 +214,7 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
                 rendering.MainScreenScale,
                 rendering.SubDisplayOffset,
                 rendering.SubDisplayScale,
-                true,
-                rendering.MobilePlayAreaScalePercent));
+                true));
             var canvasScale = Mathf.Min(
                 Screen.width / layout.ReferenceResolution.x,
                 Screen.height / layout.ReferenceResolution.y);
@@ -227,11 +222,13 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             var worldCenter = camera.WorldToScreenPoint(new Vector3(0f, 0f, -10f));
             var worldTop = camera.WorldToScreenPoint(new Vector3(0f, 5.4f, -10f));
 
-            Assert.That(camera.orthographicSize, Is.EqualTo(ExpectedScreenLayout(9.6f).Size * 100f / rendering.MobilePlayAreaScalePercent).Within(1e-3f));
+            Assert.That(camera.orthographicSize, Is.EqualTo(ExpectedScreenLayout(9.6f).Size / rendering.MainScreenScale).Within(1e-3f));
             Assert.That(worldCenter.y, Is.EqualTo(displayCenterY).Within(1e-2f));
+            Assert.That(layout.SubCover.height * canvasScale, Is.EqualTo(67.5f).Within(1e-2f));
             Assert.That(worldTop.y, Is.EqualTo(displayCenterY + (540f * canvasScale)).Within(1e-2f));
 
-            rendering.MobilePlayAreaScalePercent = 100;
+            rendering.MainScreenScale = 0.75f;
+            rendering.MainScreenOffset = 1f;
             yield return null;
             var fullSizeLayout = ScreenPosCanvasLayout.Calculate(new ScreenPosCanvasLayoutInput(
                 Screen.width,
@@ -242,18 +239,19 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
                 rendering.MainScreenScale,
                 rendering.SubDisplayOffset,
                 rendering.SubDisplayScale,
-                true,
-                rendering.MobilePlayAreaScalePercent));
+                true));
             var fullSizeCanvasScale = Mathf.Min(
                 Screen.width / fullSizeLayout.ReferenceResolution.x,
                 Screen.height / fullSizeLayout.ReferenceResolution.y);
             var fullSizeDisplayCenter = fullSizeLayout.MainDisplayPosition.y * fullSizeCanvasScale;
             var fullSizeWorldCenter = camera.WorldToScreenPoint(new Vector3(0f, 0f, -10f));
 
-            Assert.That(camera.orthographicSize, Is.EqualTo(ExpectedScreenLayout(9.6f).Size).Within(1e-3f));
+            Assert.That(camera.orthographicSize, Is.EqualTo(ExpectedScreenLayout(9.6f).Size / rendering.MainScreenScale).Within(1e-3f));
             Assert.That(fullSizeWorldCenter.y, Is.EqualTo(fullSizeDisplayCenter).Within(1e-2f));
+            Assert.That(fullSizeLayout.SubCover.height * fullSizeCanvasScale, Is.EqualTo(90f).Within(1e-2f));
 
-            rendering.MobilePlayAreaOptimization = false;
+            rendering.MainScreenScale = 0.74f;
+            Assert.That(rendering.MobilePlayAreaOptimization, Is.False);
             yield return null;
             var normalLayout = ScreenPosCanvasLayout.Calculate(new ScreenPosCanvasLayoutInput(
                 Screen.width,
@@ -270,9 +268,8 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             var normalDisplayCenter = normalLayout.MainDisplayPosition.y * normalCanvasScale;
             var restoredCenter = camera.WorldToScreenPoint(new Vector3(0f, 0f, -10f));
 
-            Assert.That(camera.orthographicSize, Is.EqualTo(ExpectedScreenLayout(9.6f).Size).Within(1e-3f));
+            Assert.That(camera.orthographicSize, Is.EqualTo(ExpectedScreenLayout(9.6f).Size / rendering.MainScreenScale).Within(1e-3f));
             Assert.That(restoredCenter.y, Is.EqualTo(normalDisplayCenter).Within(1e-2f));
         }
-#endif
     }
 }

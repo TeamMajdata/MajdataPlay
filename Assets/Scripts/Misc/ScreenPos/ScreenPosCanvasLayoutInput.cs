@@ -50,14 +50,19 @@ namespace MajdataPlay
         public float SubDisplayScale { get; }
 
         /// <summary>
-        /// Gets whether the mobile play area size and position override is enabled.
+        /// Gets whether the play area optimization option is enabled.
         /// </summary>
-        public bool IsMobilePlayAreaOptimized { get; }
+        public bool IsMobilePlayAreaOptimizationEnabled { get; }
 
         /// <summary>
-        /// Gets the mobile play area size as a percentage of its standard size.
+        /// Gets whether optimization is enabled with a supported main-screen scale and offset.
         /// </summary>
-        public int MobilePlayAreaScalePercent { get; }
+        public bool IsMobilePlayAreaOptimized =>
+            IsMobilePlayAreaOptimizationEnabled &&
+            MainScreenScale >= 0.75f &&
+            !float.IsInfinity(MainScreenScale) &&
+            MainScreenOffset >= 0f &&
+            MainScreenOffset <= 1f;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ScreenPosCanvasLayoutInput"/> struct.
@@ -70,8 +75,7 @@ namespace MajdataPlay
         /// <param name="mainScreenScale">The scale of the main display.</param>
         /// <param name="subDisplayOffset">The vertical offset of the sub display, in setting units.</param>
         /// <param name="subDisplayScale">The scale of the sub display.</param>
-        /// <param name="isMobilePlayAreaOptimized">Whether the mobile play area size and position override is enabled.</param>
-        /// <param name="mobilePlayAreaScalePercent">The mobile play area size as a percentage of its standard size.</param>
+        /// <param name="isMobilePlayAreaOptimizationEnabled">Whether the mobile play area optimization option is enabled.</param>
         public ScreenPosCanvasLayoutInput(int screenWidth,
                                           int screenHeight,
                                           Vector2 baseReferenceResolution,
@@ -80,8 +84,7 @@ namespace MajdataPlay
                                           float mainScreenScale,
                                           float subDisplayOffset,
                                           float subDisplayScale,
-                                          bool isMobilePlayAreaOptimized = false,
-                                          int mobilePlayAreaScalePercent = 90)
+                                          bool isMobilePlayAreaOptimizationEnabled = false)
         {
             ScreenWidth = screenWidth;
             ScreenHeight = screenHeight;
@@ -91,8 +94,7 @@ namespace MajdataPlay
             MainScreenScale = mainScreenScale;
             SubDisplayOffset = subDisplayOffset;
             SubDisplayScale = subDisplayScale;
-            IsMobilePlayAreaOptimized = isMobilePlayAreaOptimized;
-            MobilePlayAreaScalePercent = mobilePlayAreaScalePercent;
+            IsMobilePlayAreaOptimizationEnabled = isMobilePlayAreaOptimizationEnabled;
         }
 
         /// <summary>
@@ -111,8 +113,7 @@ namespace MajdataPlay
                    MainScreenScale.Equals(other.MainScreenScale) &&
                    SubDisplayOffset.Equals(other.SubDisplayOffset) &&
                    SubDisplayScale.Equals(other.SubDisplayScale) &&
-                   IsMobilePlayAreaOptimized == other.IsMobilePlayAreaOptimized &&
-                   MobilePlayAreaScalePercent == other.MobilePlayAreaScalePercent;
+                   IsMobilePlayAreaOptimizationEnabled == other.IsMobilePlayAreaOptimizationEnabled;
         }
 
         /// <summary>
@@ -141,8 +142,7 @@ namespace MajdataPlay
             hash.Add(MainScreenScale);
             hash.Add(SubDisplayOffset);
             hash.Add(SubDisplayScale);
-            hash.Add(IsMobilePlayAreaOptimized);
-            hash.Add(MobilePlayAreaScalePercent);
+            hash.Add(IsMobilePlayAreaOptimizationEnabled);
             return hash.ToHashCode();
         }
     }

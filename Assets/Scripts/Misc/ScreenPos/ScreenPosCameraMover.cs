@@ -62,8 +62,11 @@ namespace MajdataPlay
         /// <summary>The sub-display scale used by the previous optimized mobile projection.</summary>
         float _lastMobileSubDisplayScale = float.NaN;
 
-        /// <summary>The mobile play area percentage used by the previous optimized projection.</summary>
-        int _lastMobilePlayAreaScalePercent = -1;
+        /// <summary>The main screen offset used by the previous optimized projection.</summary>
+        float _lastMobileMainScreenOffset = float.NaN;
+
+        /// <summary>The main screen scale used by the previous optimized projection.</summary>
+        float _lastMobileMainScreenScale = float.NaN;
         
         
         void Awake()
@@ -130,7 +133,7 @@ namespace MajdataPlay
             }
         }
 
-        /// <summary>Aligns the camera projection with the mobile-optimized main display.</summary>
+        /// <summary>Aligns the camera projection with the optimized main display.</summary>
         private void ApplyMobilePlayAreaOptimization()
         {
             if (Screen.width <= 0 || Screen.height <= 0)
@@ -138,10 +141,6 @@ namespace MajdataPlay
                 return;
             }
             var renderingOptions = _renderingOptions!;
-            var mobilePlayAreaScalePercent = 90;
-#if UNITY_ANDROID || UNITY_IOS
-            mobilePlayAreaScalePercent = renderingOptions.MobilePlayAreaScalePercent;
-#endif
             var input = new ScreenPosCanvasLayoutInput(
                 Screen.width,
                 Screen.height,
@@ -151,8 +150,7 @@ namespace MajdataPlay
                 renderingOptions.MainScreenScale,
                 renderingOptions.SubDisplayOffset,
                 renderingOptions.SubDisplayScale,
-                true,
-                mobilePlayAreaScalePercent);
+                renderingOptions.MobilePlayAreaOptimization);
             var layout = ScreenPosCanvasLayout.Calculate(input);
             var canvasScale = Mathf.Min(
                 Screen.width / layout.ReferenceResolution.x,
@@ -206,23 +204,20 @@ namespace MajdataPlay
                         _lastTransformDisplay = _renderingOptions!.MainScreenTransform;
                         _lastMainScreenOffset = _renderingOptions!.MainScreenOffset;
                         _lastMainScreenScale = _renderingOptions!.MainScreenScale;
-                        var mobilePlayAreaOptimization = false;
-                        var mobilePlayAreaScalePercent = 90;
-#if UNITY_ANDROID || UNITY_IOS
-                        mobilePlayAreaOptimization = _renderingOptions.MobilePlayAreaOptimization;
-                        mobilePlayAreaScalePercent = _renderingOptions.MobilePlayAreaScalePercent;
-#endif
+                        var mobilePlayAreaOptimization = _renderingOptions.MobilePlayAreaOptimization;
                         if (mobilePlayAreaOptimization)
                         {
                             var mobileLayoutChanged = !_lastMobilePlayAreaOptimization ||
                                                       screenChanged ||
+                                                      _renderingOptions.MainScreenOffset != _lastMobileMainScreenOffset ||
+                                                      _renderingOptions.MainScreenScale != _lastMobileMainScreenScale ||
                                                       _renderingOptions.SubDisplayOffset != _lastMobileSubDisplayOffset ||
-                                                      _renderingOptions.SubDisplayScale != _lastMobileSubDisplayScale ||
-                                                      mobilePlayAreaScalePercent != _lastMobilePlayAreaScalePercent;
+                                                      _renderingOptions.SubDisplayScale != _lastMobileSubDisplayScale;
                             _lastMobilePlayAreaOptimization = true;
+                            _lastMobileMainScreenOffset = _renderingOptions.MainScreenOffset;
+                            _lastMobileMainScreenScale = _renderingOptions.MainScreenScale;
                             _lastMobileSubDisplayOffset = _renderingOptions.SubDisplayOffset;
                             _lastMobileSubDisplayScale = _renderingOptions.SubDisplayScale;
-                            _lastMobilePlayAreaScalePercent = mobilePlayAreaScalePercent;
                             if (mobileLayoutChanged)
                             {
                                 ApplyMobilePlayAreaOptimization();

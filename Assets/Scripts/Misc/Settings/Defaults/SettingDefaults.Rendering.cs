@@ -47,20 +47,30 @@ namespace MajdataPlay.Settings
 #endif
 
 #if UNITY_ANDROID || UNITY_IOS
+            /// <summary>Uses the mobile play-area optimization by default.</summary>
             public const bool MainScreenTransform = true;
 
-            /// <summary>Enables the centered, reduced-size play area on mobile by default.</summary>
+            /// <summary>Enables the optimized play-area layout by default on mobile.</summary>
             public const bool MobilePlayAreaOptimization = true;
 
-            /// <summary>Uses the smallest mobile play area size by default.</summary>
-            public const int MobilePlayAreaScalePercent = 90;
-#else
-            public const bool MainScreenTransform = false;
-#endif
+            /// <summary>Sets the default mobile play-area size to 90%.</summary>
+            public const float MainScreenScale = 0.9f;
 
+            /// <summary>Sets the default mobile gap to the minimum 45 pixels.</summary>
+            public const float MainScreenOffset = 0f;
+#else
+            /// <summary>Leaves the user-defined display transform disabled by default on desktop.</summary>
+            public const bool MainScreenTransform = false;
+
+            /// <summary>Leaves the optimized play-area layout optional on desktop.</summary>
+            public const bool MobilePlayAreaOptimization = false;
+
+            /// <summary>Uses the standard main-screen scale by default outside mobile builds.</summary>
             public const float MainScreenScale = 1f;
 
+            /// <summary>Uses the standard display offset by default outside mobile builds.</summary>
             public const float MainScreenOffset = 1f;
+#endif
 
             public const float MainScreenCachedScreenCenterY = 960f;
 

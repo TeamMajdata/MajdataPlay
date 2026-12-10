@@ -16,9 +16,9 @@ canvas. `UnityStubs.cs` provides minimal stand-ins for `Vector2`, `Rect` and
 Checks cover the reference resolution, canvas size and screen center for 9:16,
 taller and wider screens; the `Main_Display` and `Sub_Display` positions with the
 display transform disabled, at the default settings, with main display scaling
-anchored at the screen center, with mobile play area optimization (75–100
-percent scale in 5 percent steps and a 45-screen-pixel gap below the sub
-display) on standard and tall screens, and with sub display offset and scale; the
+anchored at the screen center, with play area optimization using the main-screen
+scale and offset (75% minimum scale and a 45–90-screen-pixel gap) on standard
+and tall screens, and with sub display offset and scale; the
 `Sub_Cover`, `Sub_Cover_Bottom` and `Sub_Cover_Top` areas, including collapsing
 to zero size instead of going negative; anchored position conversion for the
 anchors used by `CanvasTemplate` and for stretched anchors; cover pivot

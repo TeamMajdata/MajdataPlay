@@ -53,9 +53,14 @@ namespace MajdataPlay
         const float SubDisplayOffsetStep = 100f;
 
         /// <summary>
-        /// The mobile-only pixel gap between the main and sub displays.
+        /// The minimum pixel gap between the main and sub displays when optimization is active.
         /// </summary>
-        const float MobileDisplayGapPixels = 45f;
+        const float MinimumOptimizedDisplayGapPixels = 45f;
+
+        /// <summary>
+        /// The maximum pixel gap between the main and sub displays when optimization is active.
+        /// </summary>
+        const float MaximumOptimizedDisplayGapPixels = 90f;
 
         /// <summary>
         /// Gets the reference resolution that the canvas scaler must use to apply the main display scale.
@@ -142,8 +147,9 @@ namespace MajdataPlay
         /// <returns>The calculated layout.</returns>
         /// <remarks>
         /// The main display is scaled by shrinking the reference resolution and moved so that the scale is anchored at the screen center.
-        /// When mobile play area optimization is enabled, the main display uses the configured percentage scale and is
-        /// positioned 45 screen pixels below the sub display. A non-positive configured main display scale is treated as no scale.
+        /// When play area optimization is enabled with a main scale of at least 75% and an offset from 0 to 1,
+        /// the main display uses those values and the offset maps to a 45–90 screen-pixel gap.
+        /// A non-positive main display scale is treated as no scale when optimization is inactive.
         /// </remarks>
         public static ScreenPosCanvasLayout Calculate(in ScreenPosCanvasLayoutInput input)
         {
@@ -156,7 +162,8 @@ namespace MajdataPlay
                 input.ScreenHeight / baseScaleFactor);
             var screenCenterY = baseCanvasSize.y / 2f;
 
-            var isTransformEnabled = input.IsTransformEnabled || input.IsMobilePlayAreaOptimized;
+            var isMobilePlayAreaOptimized = input.IsMobilePlayAreaOptimized;
+            var isTransformEnabled = input.IsTransformEnabled || isMobilePlayAreaOptimized;
             var mainScale = 1f;
             var mainPosY = MainDisplayOriginalPosY;
             var subPosY = SubDisplayOriginalPosY;
@@ -164,19 +171,14 @@ namespace MajdataPlay
             if (isTransformEnabled)
             {
                 var mainOffset = input.MainScreenOffset;
-                if (input.IsMobilePlayAreaOptimized)
+                if (isMobilePlayAreaOptimized)
                 {
-                    var mobileScalePercent = input.MobilePlayAreaScalePercent;
-                    if (mobileScalePercent < 75)
-                    {
-                        mobileScalePercent = 75;
-                    }
-                    else if (mobileScalePercent > 100)
-                    {
-                        mobileScalePercent = 100;
-                    }
-                    mainScale = mobileScalePercent / 100f;
-                    var mobileDisplayGap = MobileDisplayGapPixels / (baseScaleFactor * mainScale);
+                    mainScale = input.MainScreenScale;
+                    var gapPixels = Mathf.Lerp(
+                        MinimumOptimizedDisplayGapPixels,
+                        MaximumOptimizedDisplayGapPixels,
+                        input.MainScreenOffset);
+                    var mobileDisplayGap = gapPixels / (baseScaleFactor * mainScale);
                     var alignedSubBottom = (baseCanvasSize.y / (2f * mainScale)) +
                                            SubDisplayOriginalPosY +
                                            (input.SubDisplayOffset * SubDisplayOffsetStep) -
