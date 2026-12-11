@@ -14,7 +14,8 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <!-- The game's FFmpeg adapters with what they adapt to: the plugin, MRP, the storage layer, MajDebug and the generated
-         Android bindings. The plugin itself is validated without any of these by ../FFmpegValidation. -->
+         Android bindings. The plugin itself is validated without any of these by its own
+         ../../../../Assets/Plugins/MajdataPlay/FFmpeg/Tools~/Tests/FFmpegValidation (MajFFmpeg submodule). -->
     <Compile Include="../../../../Assets/Scripts/Misc/Diagnostics/MajDebugFFmpegLogSink.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Recording/FileSystemFFmpegOutputFileOpener.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Recording/MajRenderPipelineFFmpegCaptureBridge.cs" />
@@ -25,7 +26,7 @@
     <Compile Include="../../../../Assets/Plugins/MajdataPlay/IO/Storage/*.cs" />
     <Compile Include="../../../../Assets/Plugins/MajdataPlay/Diagnostics/**/*.cs" />
     <Compile Include="../../../../Assets/Plugins/ZString/**/*.cs" />
-    <Compile Include="../../../../ThirdParty/FFmpeg.AutoGen/Unity/Runtime/**/*.cs" />
+    <Compile Include="../../../../Assets/Plugins/MajdataPlay/FFmpeg/AutoGen/Runtime/**/*.cs" />
     <Analyzer Include="../../../../Assets/Packages/PolySharp.1.15.0/analyzers/dotnet/cs/PolySharp.SourceGenerators.dll" />
     <Reference Include="MajdataPlay.Platform.Android.Runtime"><HintPath>../../../../Assets/Plugins/MajdataPlay/Platform/Android/MajdataPlay.Platform.Android.Runtime.dll</HintPath></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(UnityEditor)/Data/Managed/UnityEngine/UnityEngine.CoreModule.dll</HintPath></Reference>

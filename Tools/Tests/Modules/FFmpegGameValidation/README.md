@@ -1,6 +1,6 @@
 # FFmpeg 游戏适配验收
 
-FFmpeg 插件（`Assets/Plugins/MajdataPlay/FFmpeg`）不引用任何 MajdataPlay 程序集，由宿主安装日志 sink、输出文件 opener、捕获桥和 MediaCodec 查询（见[插件 README](../../../../Assets/Plugins/MajdataPlay/FFmpeg/README.md)「宿主服务」）。本模块验证游戏的实现，即插件验收 [FFmpegValidation](../FFmpegValidation/README.md) 不再包含的游戏部分；插件本身的解码、编码与 Unity smoke 仍在 FFmpegValidation。
+FFmpeg 插件（`Assets/Plugins/MajdataPlay/FFmpeg`，Git 子模块 [MajFFmpeg](https://github.com/TeamMajdata/MajFFmpeg)）不引用任何 MajdataPlay 程序集，由宿主安装日志 sink、输出文件 opener、捕获桥和 MediaCodec 查询（见[插件 README](../../../../Assets/Plugins/MajdataPlay/FFmpeg/README.md)「宿主服务」）。本模块验证游戏的实现，即插件验收 [FFmpegValidation](../../../../Assets/Plugins/MajdataPlay/FFmpeg/Tools~/Tests/FFmpegValidation/README.md)（在子模块的 `Tools~/Tests/FFmpegValidation`）不再包含的游戏部分；插件本身的解码、编码与 Unity smoke 仍在 FFmpegValidation。
 
 ```powershell
 dotnet run --project Tools/Tests/Modules/FFmpegGameValidation/FFmpegGameValidation.csproj
@@ -15,4 +15,4 @@ dotnet run --project Tools/Tests/Modules/FFmpegGameValidation/FFmpegGameValidati
 | `Recording/MajRenderPipelineFFmpegCaptureBridge` | 安装两次只注册一次；`FFmpegCaptureBridges` 对 MRP 资产（未初始化的托管壳）选择该桥，`Supports` 接受 MRP |
 | `Recording/AndroidMediaCodecEncoderQuery` | 只编译：默认 Editor 定义下编译非 Android 分支；以 `-p:DefineConstants="UNITY_ANDROID;ENABLE_PROFILER"` 构建时编译使用生成包装器的 Android Player 分支 |
 
-成功时输出 `PASS: <n> assertions; ...`。这些检查不启动 Unity、不加载 FFmpeg native、不渲染 MRP，也不在 Android 设备上列出 MediaCodec 组件；它们通过不代表游戏场景中的录制、MRP 主屏捕获或设备上的硬件编码已经通过。对应的 Unity 测试是 `Assets/Tests/EditMode/Game/Misc/Diagnostics/MajDebugFFmpegLogSinkTests`、`Assets/Tests/EditMode/Game/Misc/Recording/*FFmpeg*Tests`、`AndroidMediaCodecEncoderQueryTests`，以及 Play Mode 下用 MRP 实际录制主屏相机的 `Assets/Tests/PlayMode/Game/Misc/Recording/MajRenderPipelineFFmpegCapturePlayModeTests`；Android 设备上的查询由 FFmpegValidation 的 Android 托管编码器回归（`run-unity.ps1 -TestAndroidEncoder`）覆盖。
+成功时输出 `PASS: <n> assertions; ...`。这些检查不启动 Unity、不加载 FFmpeg native、不渲染 MRP，也不在 Android 设备上列出 MediaCodec 组件；它们通过不代表游戏场景中的录制、MRP 主屏捕获或设备上的硬件编码已经通过。对应的 Unity 测试是 `Assets/Tests/EditMode/Game/Misc/Diagnostics/MajDebugFFmpegLogSinkTests`、`Assets/Tests/EditMode/Game/Misc/Recording/*FFmpeg*Tests`、`AndroidMediaCodecEncoderQueryTests`，以及 Play Mode 下用 MRP 实际录制主屏相机的 `Assets/Tests/PlayMode/Game/Misc/Recording/MajRenderPipelineFFmpegCapturePlayModeTests`；Android 设备上的查询由 FFmpegValidation 的 Android 托管编码器回归（子模块中的 `Tools~/Tests/FFmpegValidation/run-unity.ps1 -TestAndroidEncoder`，游戏部分从本仓库取得）覆盖。

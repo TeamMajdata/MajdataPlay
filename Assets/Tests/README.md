@@ -62,10 +62,13 @@ update the matching `InternalsVisibleTo` line in that assembly's `AssemblyInfo.c
 - `TemporaryDirectory`: a unique directory under `Application.temporaryCachePath`, created and deleted
   through `MajdataPlay.IO.Storage.FileSystem`.
 
-The FFmpeg plugin's tests (`EditMode/Plugins/FFmpeg`, `PlayMode/Plugins/FFmpeg`) do not use these helpers or any
-other game assembly: they reference only the plugin's assemblies, `FFmpeg.AutoGen`, `Unity.Burst`, the Test
-Framework and NUnit, keep their own helpers in `MajdataPlay.Tests.FFmpeg.PlayMode` (`FFmpegTestObjects`,
-`FFmpegTestDirectory`, `FFmpegTestReflection`) and install their own host services with `FFmpegTestHost` in
+The FFmpeg plugin is the [MajFFmpeg](https://github.com/TeamMajdata/MajFFmpeg) submodule at
+`Assets/Plugins/MajdataPlay/FFmpeg`, and its tests (`MajdataPlay.Tests.FFmpeg`, `MajdataPlay.Tests.FFmpeg.PlayMode`)
+live there in `Tests/EditMode` and `Tests/PlayMode` instead of under `Plugins/FFmpeg` here. They are compiled and run
+with this project's tests like any other test assembly, but do not use these helpers or any other game assembly:
+they reference only the plugin's assemblies, `FFmpeg.AutoGen`, `Unity.Burst`, the Test Framework and NUnit,
+keep their own helpers in `MajdataPlay.Tests.FFmpeg.PlayMode` (`FFmpegTestObjects`, `FFmpegTestDirectory`,
+`FFmpegTestReflection`) and install their own host services with `FFmpegTestHost` in
 set-up, restoring the previous ones in tear-down, so that they also run in a project without the game. Tests of
 how the game connects to the plugin live under `Game/`.
 
@@ -130,7 +133,8 @@ Staging steps:
 1. `Assets` (including `Assets/Tests`), `ProjectSettings` and `ThirdParty` are mirrored with
    `robocopy /MIR` (`rsync --delete` elsewhere); files that exist only in the staged copy are deleted.
    `ThirdParty` keeps its relative location because `Packages/manifest.json` references local packages
-   with `file:../ThirdParty/...`. Untracked nested Git repositories under `Assets` (for example a stray
+   with `file:../ThirdParty/...`. Registered submodules under `Assets` (such as the FFmpeg plugin with its tests)
+   are mirrored like other files; untracked nested Git repositories under `Assets` (for example a stray
    `Assets/Plugins/UniTask` checkout that duplicates the UniTask package) are skipped with a warning.
 2. `Packages/manifest.json` is copied with `com.unity.testtools.codecoverage` added. `packages-lock.json`
    is copied only when the repository's lock file changes.

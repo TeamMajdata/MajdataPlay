@@ -367,7 +367,9 @@ compile described below, with exit code 0. Its additional
 IO assembly exposes the new facade names and no public `Local` operation names.
 
 `dotnet run --project Tools/Tests/Modules/FFmpegValidation/FFmpegValidation.csproj`
-also passed its **81 managed assertions** without native media arguments.
+also passed its **81 managed assertions** without native media arguments. (That project
+has since moved with the FFmpeg plugin to the MajFFmpeg submodule; it now runs from
+`Assets/Plugins/MajdataPlay/FFmpeg` as `Tools~/Tests/FFmpegValidation/FFmpegValidation.csproj`.)
 Editor-only implementations retain their original `System.IO` calls and are
 outside the migration scope. `./Tools/Tests/Modules/CustomSkinAtlasValidation/run.ps1`
 passed **9 packing cases and empty/missing inputs** with Direct3D11; its first run hit an unstable

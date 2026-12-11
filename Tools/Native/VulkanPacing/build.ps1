@@ -12,8 +12,9 @@ left untouched. With -Test, the deterministic layer tests are built for the host
 Targets to build: win-x86, win-x64 and/or win-arm64.
 
 .PARAMETER LlvmMingw
-Root of an llvm-mingw toolchain. Defaults to LLVM_MINGW, then to the toolchain pinned by
-Tools/FFmpeg/dependencies.lock.json under Tools/FFmpeg/.build or FFMPEG_BUILD_ROOT.
+Root of an llvm-mingw toolchain. Defaults to LLVM_MINGW, then to the toolchain pinned by the FFmpeg plugin's
+Assets/Plugins/MajdataPlay/FFmpeg/Tools~/FFmpeg/dependencies.lock.json (MajFFmpeg submodule) under that folder's
+.build or FFMPEG_BUILD_ROOT.
 
 .PARAMETER CMake
 Path to cmake.exe. Defaults to cmake on PATH, then to the CMake bundled with the project's Unity Editor.
@@ -40,6 +41,8 @@ $ErrorActionPreference = 'Stop'
 
 $repository = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $output = Join-Path $repository 'Assets\Plugins\MajdataPlay\Rendering\Native\Windows'
+# The FFmpeg build tools of the MajFFmpeg submodule pin llvm-mingw and carry the Vulkan headers this layer reuses.
+$ffmpegTools = Join-Path $repository 'Assets\Plugins\MajdataPlay\FFmpeg\Tools~\FFmpeg'
 # Compiler triple, CMake processor and Unity plug-in folder for each target.
 $targetSettings = @{
     'win-x86'   = @('i686-w64-mingw32', 'x86', 'x86')
@@ -51,9 +54,9 @@ function Find-LlvmMingw {
     if ($LlvmMingw) {
         return (Resolve-Path $LlvmMingw).Path
     }
-    $lock = Get-Content (Join-Path $repository 'Tools\FFmpeg\dependencies.lock.json') -Raw | ConvertFrom-Json
+    $lock = Get-Content (Join-Path $ffmpegTools 'dependencies.lock.json') -Raw | ConvertFrom-Json
     $name = $lock.llvmMingw.archives.'Windows-x86_64'.file -replace '\.zip$', ''
-    $roots = @(Join-Path $repository 'Tools\FFmpeg\.build')
+    $roots = @(Join-Path $ffmpegTools '.build')
     if ($env:FFMPEG_BUILD_ROOT) {
         $roots += $env:FFMPEG_BUILD_ROOT
     }
@@ -63,7 +66,7 @@ function Find-LlvmMingw {
             return $candidate
         }
     }
-    throw "llvm-mingw not found. Set -LlvmMingw or LLVM_MINGW, or fetch $name with Tools/FFmpeg/build-dependencies.py."
+    throw "llvm-mingw not found. Set -LlvmMingw or LLVM_MINGW, or fetch $name with Assets/Plugins/MajdataPlay/FFmpeg/Tools~/FFmpeg/build-dependencies.py."
 }
 
 function Find-CMake {
@@ -146,7 +149,7 @@ function Get-SourceHashes {
 }
 
 function Get-VulkanHeaderVersion {
-    $header = Join-Path $repository 'Tools\FFmpeg\Native\ThirdParty\Vulkan-Headers\include\vulkan\vulkan_core.h'
+    $header = Join-Path $ffmpegTools 'Native\ThirdParty\Vulkan-Headers\include\vulkan\vulkan_core.h'
     return [int](Select-String -Path $header -Pattern '^#define VK_HEADER_VERSION (\d+)').Matches[0].Groups[1].Value
 }
 
