@@ -3,10 +3,14 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
+using MajdataPlay.Diagnostics;
+using MajdataPlay.FFmpeg;
 using MajdataPlay.FFmpeg.Internal;
 using MajdataPlay.FFmpeg.Validation;
+using MajdataPlay.Recording;
 using FFmpeg.AutoGen;
 
 /// <summary>Runs the isolated managed and real native FFmpeg validation entry points.</summary>
@@ -21,6 +25,8 @@ static class Program
     {
         try
         {
+            TestLogRouting();
+            TestOutputRouting();
             TestClock();
             _checks += GpuWaitChecks.RunManaged();
             _checks += VideoBitRateChecks.Run();
@@ -153,6 +159,46 @@ static class Program
             return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+    }
+    /// <summary>Installs the game's MajDebug sink, as the game does at startup, so plugin logs stay in the real MajDebug queue and never reach the uninitialized Unity logger.</summary>
+    static void TestLogRouting()
+    {
+        MajDebugFFmpegLogSink.Install();
+        Check(ReferenceEquals(FFmpegLog.Sink, MajDebugFFmpegLogSink.Instance), "game FFmpeg log sink installed");
+        Check(MajDebugFFmpegLogSink.ToLogLevel(FFmpegLogLevel.Debug) == LogLevel.Debug
+            && MajDebugFFmpegLogSink.ToLogLevel(FFmpegLogLevel.Info) == LogLevel.Info
+            && MajDebugFFmpegLogSink.ToLogLevel(FFmpegLogLevel.Warning) == LogLevel.Warning
+            && MajDebugFFmpegLogSink.ToLogLevel(FFmpegLogLevel.Error) == LogLevel.Error, "FFmpeg log levels keep their MajDebug levels");
+    }
+    /// <summary>Installs the game's storage-backed output opener and MRP capture bridge, as the game does at startup, so that encoder checks write through <c>FileSystem</c>.</summary>
+    static void TestOutputRouting()
+    {
+        FFmpegOutputFiles.Opener = null;
+        Check(Throws<InvalidOperationException>(() => new FFmpegVideoEncoder(new EncoderOptions()).Open("unused.mkv", CancellationToken.None)),
+            "path-based encoder output fails without a host opener");
+        FileSystemFFmpegOutputFileOpener.Install();
+        Check(ReferenceEquals(FFmpegOutputFiles.Opener, FileSystemFFmpegOutputFileOpener.Instance), "game FFmpeg output opener installed");
+        MajRenderPipelineFFmpegCaptureBridge.Install();
+        MajRenderPipelineFFmpegCaptureBridge.Install();
+        // The registry only tests the asset's type, so a managed shell stands in for an asset that Unity would load.
+        var mrp = (MajdataPlay.Rendering.MajRenderPipelineAsset)RuntimeHelpers.GetUninitializedObject(typeof(MajdataPlay.Rendering.MajRenderPipelineAsset));
+        Check(ReferenceEquals(FFmpegCaptureBridges.Resolve(mrp), MajRenderPipelineFFmpegCaptureBridge.Instance), "game MRP capture bridge registered");
+    }
+    /// <summary>Runs an action and reports whether it threw the expected exception type.</summary>
+    /// <typeparam name="T">The expected exception type.</typeparam>
+    /// <param name="action">The action to run.</param>
+    /// <returns>True when the action threw <typeparamref name="T"/>.</returns>
+    static bool Throws<T>(Action action) where T : Exception
+    {
+        try
+        {
+            action();
+            return false;
+        }
+        catch (T)
+        {
+            return true;
+        }
     }
     static void TestClock()
     {

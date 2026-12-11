@@ -65,6 +65,8 @@ namespace MajdataPlay.FFmpeg.Validation
         /// <exception cref="InvalidOperationException">Hardware selection, native options or a roundtrip assertion fails.</exception>
         private void Run(string directory, VideoEncodingFormat format, bool standardSizeOnly, bool expectCbrSoftwareFallback, CancellationToken token)
         {
+            Check(FFmpegMediaCodec.EncoderQuery != null, "the game's MediaCodec encoder query is installed at startup");
+            WithoutEncoderQuery(directory, format, token);
             foreach (var highRate in standardSizeOnly ? new[] { false } : new[] { false, true })
             {
                 foreach (var mode in new[] { VideoRateControlMode.CBR, VideoRateControlMode.VBR })
@@ -166,6 +168,43 @@ namespace MajdataPlay.FFmpeg.Validation
             using var eof = decoder.ReadFrame();
             Check(decoded == frameCount && eof == null, "sixty frames and stable decoder EOF");
             _evidence.AppendLine("DECODED: " + file + "; frames=" + decoded + "; pixels/PTS/drain PASS");
+        }
+
+        /// <summary>Checks that without a host MediaCodec query a hardware preference falls back to same-format software encoding and says why.</summary>
+        /// <param name="directory">The unique local output directory.</param>
+        /// <param name="format">The H.264 or HEVC format supported by the connected device.</param>
+        /// <param name="token">Cancellation bound to the scene component.</param>
+        /// <exception cref="InvalidOperationException">The encoder does not fall back or does not name the missing query.</exception>
+        private void WithoutEncoderQuery(string directory, VideoEncodingFormat format, CancellationToken token)
+        {
+            var query = FFmpegMediaCodec.EncoderQuery;
+            FFmpegMediaCodec.EncoderQuery = null;
+            try
+            {
+                var options = new EncoderOptions
+                {
+                    Width = 320,
+                    Height = 192,
+                    FrameRate = 30,
+                    BitRate = 200000,
+                    MaximumBitRate = 400000,
+                    RateControlMode = VideoRateControlMode.VBR,
+                    Format = format,
+                    PreferredEncoderType = VideoEncoderType.Hardware,
+                    MaximumSoftwareThreads = 4
+                };
+                using var encoder = new FFmpegVideoEncoder(options);
+                encoder.Open(Path.Combine(directory, "no-query-" + format + ".mp4"), token);
+                var expected = format == VideoEncodingFormat.H264 ? "libx264" : "libx265";
+                Check(encoder.EncoderType == VideoEncoderType.Software && encoder.EncoderName == expected
+                    && encoder.HardwareFallbackReason?.Contains(nameof(FFmpegMediaCodec.EncoderQuery)) == true,
+                    "without a MediaCodec query, hardware falls back to software and names the missing query");
+                _evidence.AppendLine("NO QUERY: " + encoder.HardwareFallbackReason);
+            }
+            finally
+            {
+                FFmpegMediaCodec.EncoderQuery = query;
+            }
         }
 
         /// <summary>Reads the actual FFmpeg private option to catch an incorrect managed CBR-to-VBR mapping.</summary>

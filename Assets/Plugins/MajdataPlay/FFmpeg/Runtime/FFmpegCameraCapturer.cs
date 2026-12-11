@@ -1,7 +1,5 @@
 #nullable enable
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg.Internal;
-using MajdataPlay.Rendering;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -47,8 +45,8 @@ namespace MajdataPlay.FFmpeg
     /// <summary>Records a Camera through bounded GPU readbacks and a background FFmpeg encoder.</summary>
     /// <remarks>
     /// Call component APIs on the Unity main thread. Events are raised on that thread.
-    /// MRP display output uses MajCameraCaptureBridge; other SRPs use CameraCaptureBridge.
-    /// Explicit targets are copied after end-context rendering.
+    /// SRP display output uses the first bridge registered with <see cref="FFmpegCaptureBridges"/> that supports the active
+    /// pipeline, otherwise Core RP's CameraCaptureBridge. Explicit targets are copied after end-context rendering.
     /// Built-in uses the camera's post-render callback. Custom pipelines must execute bridge actions or
     /// raise end-camera and end-context callbacks for explicit targets. Recording includes camera output,
     /// excluding audio and Screen Space Overlay canvases. Hardware encoding still uses CPU pixel readback.
@@ -110,17 +108,7 @@ namespace MajdataPlay.FFmpeg
         /// <summary>Tracks whether render callbacks are attached.</summary>
         private bool _hooked;
         /// <summary>Tracks the single bridge supplying the current SRP display output.</summary>
-        private CaptureBridgeRoute _captureBridge;
-        /// <summary>Identifies the provider of a renderer-owned display color target.</summary>
-        private enum CaptureBridgeRoute
-        {
-            /// <summary>No display callback is registered.</summary>
-            None,
-            /// <summary>The active SRP executes Core RP capture actions.</summary>
-            Core,
-            /// <summary>The active MRP executes its engine-only capture actions.</summary>
-            Maj
-        }
+        private readonly CaptureBridgeRoute _captureBridge = new CaptureBridgeRoute();
         /// <summary>Prevents duplicate completion events for the same session.</summary>
         private bool _completionReported;
         /// <summary>Occurs after FFmpeg opens the output and camera capture begins.</summary>
@@ -229,10 +217,16 @@ namespace MajdataPlay.FFmpeg
         public double TimeSeconds => _clock.Elapsed.TotalSeconds;
 
         /// <summary>Opens a local output and begins capturing after encoder initialization.</summary>
-        /// <param name="outputPath">The new local output file, whose extension selects the container.</param>
+        /// <param name="outputPath">
+        /// The new local output file, whose extension selects the container. The encoder worker creates it through
+        /// <see cref="FFmpegOutputFiles.Opener"/> once it has selected an encoder.
+        /// </param>
         /// <param name="cancellationToken">Cancellation for the entire recording, including encoding and finalization.</param>
         /// <returns>A task completing when capture begins; failures also populate LastError.</returns>
-        /// <exception cref="InvalidOperationException">Called off the main thread, already active, disabled, or without a camera.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Called off the main thread, already active, disabled, without a camera, or while no <see cref="FFmpegOutputFiles.Opener"/>
+        /// is installed.
+        /// </exception>
         /// <exception cref="NotSupportedException">Asynchronous GPU readback or the requested encoder/container is unavailable.</exception>
         /// <exception cref="ArgumentException">The path or encoding settings are invalid.</exception>
         /// <exception cref="IOException">The local output cannot be opened or written.</exception>
@@ -268,6 +262,7 @@ namespace MajdataPlay.FFmpeg
             }
 
             var path = Path.GetFullPath(outputPath);
+            var outputOpener = FFmpegOutputFiles.GetRequiredOpener();
             var options = _options.ValidateAndClone();
 
             if (_bufferedFrameLimit < 1 || _bufferedFrameLimit > 8)
@@ -305,7 +300,8 @@ namespace MajdataPlay.FFmpeg
                     _readbackOrientation != CameraReadbackOrientation.TopFirst, _preferGpuColorConversion);
                 try
                 {
-                    session = new VideoEncodeSession(path, options, _bufferedFrameLimit, resources.PixelLayout, cancellationToken);
+                    session = new VideoEncodeSession(path, outputOpener, options, _bufferedFrameLimit, resources.PixelLayout,
+                        cancellationToken);
                     _session = session;
                     resources.Session = session;
                 }
@@ -523,7 +519,7 @@ namespace MajdataPlay.FFmpeg
         private void OnEndCameraRendering(ScriptableRenderContext context, Camera camera)
         {
             if (!IsRecording || camera != _activeCamera || camera.targetTexture == null || _resources == null
-                || _captureBridge != CaptureBridgeRoute.None)
+                || _captureBridge.Current != null)
             {
                 return;
             }
@@ -555,49 +551,15 @@ namespace MajdataPlay.FFmpeg
         {
             var camera = _activeCamera;
             var action = _captureAction;
-            var route = CaptureBridgeRoute.None;
+            IFFmpegCaptureBridge? target = null;
             if (enabled && camera != null && action != null)
             {
-                var pipeline = GraphicsSettings.currentRenderPipeline;
-                route = pipeline is MajRenderPipelineAsset ? CaptureBridgeRoute.Maj
-                    : pipeline != null ? CaptureBridgeRoute.Core : CaptureBridgeRoute.None;
+                target = FFmpegCaptureBridges.Resolve(GraphicsSettings.currentRenderPipeline);
             }
 
-            if (_captureBridge == route)
-            {
-                return;
-            }
-
-            // MRP can unregister a destroyed Unity camera through its retained managed reference.
-            // Core RP's own null guard remains responsible for its existing destroyed-camera behavior.
-            if (!ReferenceEquals(camera, null) && action != null)
-            {
-                if (_captureBridge == CaptureBridgeRoute.Maj)
-                {
-                    MajCameraCaptureBridge.RemoveCaptureAction(camera, action);
-                }
-                else if (_captureBridge == CaptureBridgeRoute.Core)
-                {
-                    CameraCaptureBridge.RemoveCaptureAction(camera, action);
-                }
-            }
-
-            _captureBridge = CaptureBridgeRoute.None;
-            if (camera == null || action == null)
-            {
-                return;
-            }
-
-            if (route == CaptureBridgeRoute.Maj)
-            {
-                MajCameraCaptureBridge.AddCaptureAction(camera, action);
-            }
-            else if (route == CaptureBridgeRoute.Core)
-            {
-                CameraCaptureBridge.AddCaptureAction(camera, action);
-            }
-
-            _captureBridge = route;
+            // The route removes the action from the bridge that added it through the retained camera reference, so a registered
+            // bridge can unregister a destroyed camera; Core RP's own null guard keeps its existing destroyed-camera behavior.
+            _captureBridge.MoveTo(camera, action, target);
         }
 
         /// <summary>Records a scaled RGBA copy and asynchronous readback into the renderer's command stream.</summary>
@@ -611,7 +573,7 @@ namespace MajdataPlay.FFmpeg
             }
 
             // Covers reservation and command recording; the GPU copy, conversion and readback run later on the render thread.
-            using var profile = UnityProfiler.Create("FFmpeg.Capturer.Capture");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Capturer.Capture");
             var unityFrame = Time.frameCount;
             if (unityFrame == _lastCaptureFrame)
             {
@@ -659,7 +621,6 @@ namespace MajdataPlay.FFmpeg
             RenderPipelineManager.endContextRendering -= OnEndContextRendering;
             _pendingSrpTexture = null;
             SetCaptureBridge(false);
-            _captureBridge = CaptureBridgeRoute.None;
             _hooked = false;
         }
 
@@ -678,7 +639,7 @@ namespace MajdataPlay.FFmpeg
             }
 
             _completionReported = true;
-            MajDebug.LogInfo("FFmpeg", "[Capturer] Recorded " + EncodedFrames + " frames at " + FrameRate + " fps; " + _timeline.SourceGapFrames
+            FFmpegLog.LogInfo("[Capturer] Recorded " + EncodedFrames + " frames at " + FrameRate + " fps; " + _timeline.SourceGapFrames
                 + " frame periods had no camera render and " + _bufferOverflowFrames + " renders found all " + _session.Capacity
                 + " capture buffers busy (peak " + _session.PeakReservedFrames + " reserved).");
             var error = _session.Error;
@@ -763,7 +724,7 @@ namespace MajdataPlay.FFmpeg
                         _gpuConverter = CaptureGpuConverter.TryCreate(options.Width, options.Height, flipVertically, out var reason);
                         if (_gpuConverter == null)
                         {
-                            MajDebug.LogInfo("FFmpeg", "[Capturer] Converting captures on the CPU because " + reason + ".");
+                            FFmpegLog.LogInfo("[Capturer] Converting captures on the CPU because " + reason + ".");
                         }
                     }
 
@@ -877,7 +838,7 @@ namespace MajdataPlay.FFmpeg
                 /// <param name="request">The completed asynchronous GPU request.</param>
                 private void Complete(AsyncGPUReadbackRequest request)
                 {
-                    using var profile = UnityProfiler.Create("FFmpeg.Capturer.CompleteReadback");
+                    using var profile = FFmpegProfilerScope.Create("FFmpeg.Capturer.CompleteReadback");
                     var frame = Frame;
                     var success = false;
                     try
@@ -892,7 +853,7 @@ namespace MajdataPlay.FFmpeg
                             throw new IOException("Asynchronous camera GPU readback failed.");
                         }
 
-                        using (UnityProfiler.Create("FFmpeg.Capturer.CopyReadback"))
+                        using (FFmpegProfilerScope.Create("FFmpeg.Capturer.CopyReadback"))
                         {
                             request.GetData<byte>().CopyTo(frame.Pixels);
                         }

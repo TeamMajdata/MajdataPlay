@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using FFmpeg.AutoGen;
-using MajdataPlay.Diagnostics;
 using UnityEngine;
 
 namespace MajdataPlay.FFmpeg.Interop
@@ -61,7 +60,7 @@ namespace MajdataPlay.FFmpeg.Interop
                 || error is InvalidOperationException || error is IOException || error is UnauthorizedAccessException
                 || error is NotSupportedException)
             {
-                MajDebug.LogWarning("FFmpeg", "[Interop] GPU enumeration failed; using FFmpeg's default hardware device. " + error.Message);
+                FFmpegLog.LogWarning("[Interop] GPU enumeration failed; using FFmpeg's default hardware device. " + error.Message);
                 return Array.Empty<HardwareGpu>();
             }
 

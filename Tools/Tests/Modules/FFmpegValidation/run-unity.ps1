@@ -88,18 +88,18 @@ if (-not $SkipBuild) {
     New-Item -ItemType Directory -Path (Join-Path $project 'Assets/Plugins/MajdataPlay') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $project 'Assets/Packages') -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/Diagnostics') -Destination (Join-Path $project 'Assets/Plugins/MajdataPlay') -Recurse -Force
-    # FFmpeg routes MRP display capture through its independent bridge. Preserve
-    # the implementation and shader include paths without adding Core RP to MRP.
-    Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/Rendering') -Destination (Join-Path $project 'Assets/Plugins/MajdataPlay') -Recurse -Force
-    # Stage only the portable storage assembly required by FFmpeg local output.
+    # FFmpeg references neither MRP nor the storage layer; the smokes record URP and
+    # Built-in cameras, so MRP is not staged. Stage only the portable storage assembly
+    # that the game's FFmpeg output opener and the smokes write through.
     $storageDestination = Join-Path $project 'Assets/Plugins/MajdataPlay/IO'
     New-Item -ItemType Directory -Path $storageDestination -Force | Out-Null
     foreach ($storageName in @('MajdataPlay.IO.asmdef', 'MajdataPlay.IO.asmdef.meta', 'Storage', 'Storage.meta')) {
         Copy-Item -LiteralPath (Join-Path $repo "Assets/Plugins/MajdataPlay/IO/$storageName") -Destination $storageDestination -Recurse -Force
     }
-    # FFmpeg's native content protocol needs only the generated Java bindings,
-    # not the game's activity callbacks, keyboard or SAF filesystem. Stage the
-    # production bindings without JNI doubles or unrelated lifecycle code.
+    # The game's MediaCodec encoder query and the Android smokes need only the
+    # generated Java bindings, not the game's activity callbacks, keyboard or SAF
+    # filesystem. Stage the production bindings without JNI doubles or unrelated
+    # lifecycle code.
     $androidSource = Join-Path $repo 'Assets/Plugins/MajdataPlay/Platform/Android'
     $platformDestination = Join-Path $project 'Assets/Plugins/MajdataPlay/Platform'
     New-Item -ItemType Directory -Path $platformDestination -Force | Out-Null
@@ -210,6 +210,12 @@ if (-not $SkipBuild) {
     Copy-Item -LiteralPath (Join-Path $repo 'Assets/Packages/PolySharp.1.15.0') -Destination (Join-Path $project 'Assets/Packages') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $repo 'Assets/Packages/System.Runtime.CompilerServices.Unsafe.6.1.2') -Destination (Join-Path $project 'Assets/Packages') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $repo 'Assets/csc.rsp') -Destination (Join-Path $project 'Assets/csc.rsp') -Force
+    # Replace rather than merge the plugin sources, so that files removed from the
+    # repository do not linger in a reused isolated project.
+    foreach ($pluginFolder in @('Runtime', 'Editor')) {
+        $stalePlugin = Join-Path $project "Assets/Plugins/FFmpeg/$pluginFolder"
+        if (Test-Path -LiteralPath $stalePlugin) { Remove-Item -LiteralPath $stalePlugin -Recurse -Force }
+    }
     Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Runtime') -Destination (Join-Path $project 'Assets/Plugins/FFmpeg') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Editor') -Destination (Join-Path $project 'Assets/Plugins/FFmpeg') -Recurse -Force
     if (Test-Path -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Shaders')) {
@@ -239,6 +245,13 @@ if (-not $SkipBuild) {
     }
     Copy-Item -LiteralPath $Media -Destination (Join-Path $project 'Assets/StreamingAssets/test.mp4') -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'UnitySmoke.cs') -Destination (Join-Path $project 'Assets/Smoke/UnitySmoke.cs') -Force
+    # The game's sink routes the plugin's FFmpegLog into MajDebug, whose log file the smokes check.
+    Copy-Item -LiteralPath (Join-Path $repo 'Assets/Scripts/Misc/Diagnostics/MajDebugFFmpegLogSink.cs') -Destination (Join-Path $project 'Assets/Smoke/MajDebugFFmpegLogSink.cs') -Force
+    # As in the game, recordings to a path are created through FileSystem, and Android
+    # lists MediaCodec encoders through the generated wrapper; both install themselves at startup.
+    foreach ($adapter in @('FileSystemFFmpegOutputFileOpener.cs', 'AndroidMediaCodecEncoderQuery.cs')) {
+        Copy-Item -LiteralPath (Join-Path $repo "Assets/Scripts/Misc/Recording/$adapter") -Destination (Join-Path $project "Assets/Smoke/$adapter") -Force
+    }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'UnityCameraSmoke.cs') -Destination (Join-Path $project 'Assets/Smoke/UnityCameraSmoke.cs') -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'UnitySmokeBuild.cs') -Destination (Join-Path $project 'Assets/Editor/UnitySmokeBuild.cs') -Force
     # The Android SAF fixture is a separate app with a real document picker;

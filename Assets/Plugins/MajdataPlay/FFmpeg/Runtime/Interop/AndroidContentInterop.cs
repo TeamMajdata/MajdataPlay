@@ -3,7 +3,6 @@ using System;
 #if UNITY_ANDROID && !UNITY_EDITOR
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
-using MajdataPlay.Platform.Android.Runtime.Bindings.Com.Unity3d.Player;
 using UnityEngine;
 #endif
 
@@ -21,7 +20,7 @@ namespace MajdataPlay.FFmpeg.Interop
         /// <remarks>
         /// Reuses the native context after managed domain reloads. A newly registered JNI global reference
         /// deliberately survives until process exit because FFmpeg only borrows it. JNI work runs within
-        /// scoped thread attachment; generated JavaInvocationException failures are propagated unchanged.
+        /// scoped thread attachment; Java failures are propagated unchanged as <see cref="UnityEngine.AndroidJavaException"/>.
         /// </remarks>
         /// <exception cref="PlatformNotSupportedException">Execution is outside an Android player.</exception>
         /// <exception cref="NotSupportedException">The Java VM is unavailable or FFmpeg rejects registration.</exception>
@@ -65,20 +64,20 @@ namespace MajdataPlay.FFmpeg.Interop
         /// <summary>Registers an independently retained application context on a JVM-attached thread.</summary>
         /// <remarks>The caller holds the initialization lock and has already registered FFmpeg's Java VM.</remarks>
         /// <exception cref="InvalidOperationException">The activity, application context, or JNI global reference is unavailable.</exception>
-        /// <exception cref="AndroidJavaException">Java lookup or JNI reference creation fails.</exception>
-        /// <exception cref="MajdataPlay.Platform.Android.Runtime.JavaInvocationException">A generated Java wrapper invocation fails.</exception>
+        /// <exception cref="AndroidJavaException">Java lookup, a Java call or JNI reference creation fails.</exception>
         /// <exception cref="NotSupportedException">FFmpeg rejects the application-context global reference.</exception>
         /// <exception cref="DllNotFoundException">The native avcodec library is unavailable.</exception>
         /// <exception cref="EntryPointNotFoundException">The native avcodec library lacks the context setter.</exception>
         /// <exception cref="BadImageFormatException">The native avcodec library has an incompatible architecture.</exception>
         private static void RegisterApplicationContext()
         {
-            using var activity = UnityPlayer.CurrentActivity
+            using var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+            using var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity")
                 ?? throw new InvalidOperationException("The Unity Android activity is unavailable.");
-            using var applicationContext = activity.GetApplicationContext()
+            using var applicationContext = activity.Call<AndroidJavaObject>("getApplicationContext")
                 ?? throw new InvalidOperationException("The Android application context is unavailable.");
 
-            var globalReference = AndroidJNI.NewGlobalRef(applicationContext.JavaReference.GetRawObject());
+            var globalReference = AndroidJNI.NewGlobalRef(applicationContext.GetRawObject());
             if (globalReference == IntPtr.Zero)
             {
                 throw new InvalidOperationException("Could not retain the Android application context.");

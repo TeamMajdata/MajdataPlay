@@ -1,6 +1,5 @@
 #nullable enable
 using FFmpeg.AutoGen;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg.Interop;
 using System;
 
@@ -96,7 +95,7 @@ namespace MajdataPlay.FFmpeg.Internal
         /// <exception cref="OutOfMemoryException">FFmpeg cannot allocate the download frame, pixel buffer, or staging frame.</exception>
         public DecodedVideoFrame Convert(AVFrame* source, double pts, double duration, double rotation, int maximumPixels)
         {
-            using var profile = UnityProfiler.Create("FFmpeg.Decoder.ConvertRGBA");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Decoder.ConvertRGBA");
             if (source->hw_frames_ctx == null && (AVPixelFormat)source->format == AVPixelFormat.AV_PIX_FMT_D3D11)
             {
                 // Staged RGBA surfaces retain their original decodable NV12 frame.
@@ -113,7 +112,7 @@ namespace MajdataPlay.FFmpeg.Internal
             var hardware = source->hw_frames_ctx != null;
             if (source->hw_frames_ctx != null)
             {
-                using var downloadProfile = UnityProfiler.Create("FFmpeg.Decoder.DownloadHardwareFrame");
+                using var downloadProfile = FFmpegProfilerScope.Create("FFmpeg.Decoder.DownloadHardwareFrame");
                 if (_download == null)
                 {
                     _download = ffmpeg.av_frame_alloc();
@@ -166,7 +165,7 @@ namespace MajdataPlay.FFmpeg.Internal
                 // negative/tight strides can corrupt both adjacent rows and the heap.
                 // av_frame_get_buffer reserves aligned rows and trailing plane padding.
                 EnsureRgbaStaging(width, height);
-                using (UnityProfiler.Create("FFmpeg.Decoder.ScaleRGBA"))
+                using (FFmpegProfilerScope.Create("FFmpeg.Decoder.ScaleRGBA"))
                 {
                     if (!TryScaleSlices(source, matrix, sourceRange))
                     {
@@ -174,7 +173,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     }
                 }
 
-                using (UnityProfiler.Create("FFmpeg.Decoder.CopyRGBA"))
+                using (FFmpegProfilerScope.Create("FFmpeg.Decoder.CopyRGBA"))
                 {
                     CopyToOutput((uint*)result, width, height, quarterTurns);
                 }
@@ -272,7 +271,7 @@ namespace MajdataPlay.FFmpeg.Internal
 
             if (status < 0)
             {
-                MajDebug.LogWarning("FFmpeg", "[Decoder] libswscale slice conversion of " + width + "x" + height + " "
+                FFmpegLog.LogWarning("[Decoder] libswscale slice conversion of " + width + "x" + height + " "
                     + format + " failed: " + FFmpegVideoDecoder.ErrorText(status) + " (" + status + "); "
                     + (_sliceRetried ? "using single-call conversion until the format changes." : "recreating the context."));
                 ReleaseSliceScale();
@@ -314,7 +313,7 @@ namespace MajdataPlay.FFmpeg.Internal
             if (status < 0)
             {
                 ffmpeg.sws_freeContext(context);
-                MajDebug.LogWarning("FFmpeg", "[Decoder] libswscale cannot initialize slice conversion of " + width + "x"
+                FFmpegLog.LogWarning("[Decoder] libswscale cannot initialize slice conversion of " + width + "x"
                     + height + " " + format + ": " + FFmpegVideoDecoder.ErrorText(status) + " (" + status
                     + "); using single-call conversion.");
                 return null;

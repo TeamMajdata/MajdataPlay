@@ -3,7 +3,6 @@ using System.Text;
 using FFmpeg.AutoGen;
 using MajdataPlay.FFmpeg;
 using MajdataPlay.FFmpeg.Internal;
-using MajdataPlay.FFmpeg.Interop;
 using NUnit.Framework;
 
 #nullable enable
@@ -164,12 +163,12 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             Assert.Throws<ArgumentNullException>(() => MediaCodecEncoderSelector.TrySelect(new[] { candidate }, out _, null!));
         }
 
-        /// <summary>Checks that the Android capability query is unavailable outside an Android player.</summary>
+        /// <summary>Checks that the selector requires the same Android API level that the public query contract documents.</summary>
         [Test]
-        public void AndroidQuery_OutsidePlayer_IsNotSupported()
+        public void MinimumApiLevel_MatchesPublicContract()
         {
-            Assert.Throws<PlatformNotSupportedException>(() =>
-                AndroidMediaCodecEncoderQuery.GetCandidates("video/avc", 1920, 1088, 60, 8000000, false));
+            Assert.That(MediaCodecEncoderSelector.MinimumHardwareClassificationApiLevel,
+                Is.EqualTo(FFmpegMediaCodec.MinimumHardwareClassificationApiLevel));
         }
     }
 }

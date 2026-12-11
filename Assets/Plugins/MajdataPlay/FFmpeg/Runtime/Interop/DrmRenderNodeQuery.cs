@@ -3,10 +3,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using MajdataPlay.IO.Storage;
 
 namespace MajdataPlay.FFmpeg.Interop
 {
+    // System.IO is used on purpose: this reads kernel sysfs, not user storage, and the plugin must not depend on the game's storage layer.
     /// <summary>Enumerates Linux DRM render nodes, which select the GPU of an FFmpeg VAAPI device.</summary>
     /// <remarks>Each node's PCI identity is read from its sysfs <c>uevent</c> file. Nodes are sorted like FFmpeg's default VAAPI device search.</remarks>
     internal static class DrmRenderNodeQuery
@@ -23,14 +23,15 @@ namespace MajdataPlay.FFmpeg.Interop
         internal static IReadOnlyList<HardwareGpu> GetRenderNodes()
         {
             var nodes = new List<KeyValuePair<int, HardwareGpu>>();
-            foreach (var entry in FileSystem.Directory.Open(ClassDirectory).EnumerateEntries())
+            foreach (var path in Directory.EnumerateFileSystemEntries(ClassDirectory))
             {
-                if (!TryGetRenderMinor(entry.Name, out var minor))
+                var name = Path.GetFileName(path);
+                if (!TryGetRenderMinor(name, out var minor) || !Exists(path))
                 {
                     continue;
                 }
 
-                var gpu = ParseRenderNode(entry.Name, ReadUevent(entry.Name));
+                var gpu = ParseRenderNode(name, ReadUevent(name));
                 if (gpu != null)
                 {
                     nodes.Add(new KeyValuePair<int, HardwareGpu>(minor, gpu));
@@ -108,6 +109,28 @@ namespace MajdataPlay.FFmpeg.Interop
             return new HardwareGpu("/dev/dri/" + name, description, vendorId, deviceId, busLocation);
         }
 
+        /// <summary>Checks whether a listed DRM entry still exists, because a device can disappear while it is listed.</summary>
+        /// <param name="path">The path of the listed entry.</param>
+        /// <returns>False when the entry no longer exists; otherwise true.</returns>
+        /// <exception cref="IOException">The entry's attributes cannot be read.</exception>
+        /// <exception cref="UnauthorizedAccessException">Reading the entry's attributes was denied.</exception>
+        private static bool Exists(string path)
+        {
+            try
+            {
+                File.GetAttributes(path);
+                return true;
+            }
+            catch (FileNotFoundException)
+            {
+                return false;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return false;
+            }
+        }
+
         /// <summary>Reads a render node's sysfs <c>device/uevent</c> file.</summary>
         /// <param name="name">The render node name.</param>
         /// <returns>The file text, or null when the node exposes no readable device information.</returns>
@@ -115,7 +138,7 @@ namespace MajdataPlay.FFmpeg.Interop
         {
             try
             {
-                using var stream = FileSystem.File.OpenRead(ClassDirectory + "/" + name + "/device/uevent");
+                using var stream = File.OpenRead(ClassDirectory + "/" + name + "/device/uevent");
                 using var reader = new StreamReader(stream);
                 return reader.ReadToEnd();
             }

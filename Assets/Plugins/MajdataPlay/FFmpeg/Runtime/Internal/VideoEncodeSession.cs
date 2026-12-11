@@ -1,5 +1,4 @@
 #nullable enable
-using MajdataPlay.Diagnostics;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -56,6 +55,8 @@ namespace MajdataPlay.FFmpeg.Internal
         private readonly CapturePixelLayout _layout;
         /// <summary>Stores the local output path.</summary>
         private readonly string _path;
+        /// <summary>Stores the opener that creates the output file on the worker.</summary>
+        private readonly IFFmpegOutputFileOpener _outputOpener;
         /// <summary>Links recording cancellation to the caller's lifetime.</summary>
         private readonly CancellationTokenSource _cancel;
         /// <summary>Completes when FFmpeg has written the output header.</summary>
@@ -89,28 +90,46 @@ namespace MajdataPlay.FFmpeg.Internal
         /// <summary>Stores the largest number of buffers reserved at once.</summary>
         private int _peakReservedFrames;
 
-        /// <summary>Starts a worker with bounded storage for RGBA8 captures.</summary>
+        /// <summary>Starts a worker with bounded storage for RGBA8 captures that creates its output through <see cref="FFmpegOutputFiles.Opener"/>.</summary>
         /// <param name="path">The local output file to create.</param>
         /// <param name="options">The validated configuration snapshot.</param>
         /// <param name="capacity">The maximum simultaneous GPU, queued, and encoder reservations.</param>
         /// <param name="cancellationToken">Cancellation for the entire recording lifetime.</param>
+        /// <exception cref="InvalidOperationException">No output file opener is installed.</exception>
         /// <exception cref="ArgumentOutOfRangeException">The options or capacity are invalid.</exception>
         public VideoEncodeSession(string path, EncoderOptions options, int capacity, CancellationToken cancellationToken)
             : this(path, options, capacity, CapturePixelLayout.Rgba32, cancellationToken)
         {
         }
 
-        /// <summary>Starts a worker with bounded capture storage in one pixel layout.</summary>
+        /// <summary>Starts a worker with bounded capture storage in one pixel layout that creates its output through <see cref="FFmpegOutputFiles.Opener"/>.</summary>
         /// <param name="path">The local output file to create.</param>
         /// <param name="options">The validated configuration snapshot.</param>
         /// <param name="capacity">The maximum simultaneous GPU, queued, and encoder reservations.</param>
         /// <param name="layout">The layout that every readback writes into the capture buffers.</param>
         /// <param name="cancellationToken">Cancellation for the entire recording lifetime.</param>
+        /// <exception cref="InvalidOperationException">No output file opener is installed.</exception>
         /// <exception cref="ArgumentOutOfRangeException">The options, capacity, or layout are invalid.</exception>
         public VideoEncodeSession(string path, EncoderOptions options, int capacity, CapturePixelLayout layout,
             CancellationToken cancellationToken)
+            : this(path, FFmpegOutputFiles.GetRequiredOpener(), options, capacity, layout, cancellationToken)
+        {
+        }
+
+        /// <summary>Starts a worker with bounded capture storage in one pixel layout.</summary>
+        /// <param name="path">The local output file to create.</param>
+        /// <param name="outputOpener">The opener that creates the output file on the worker once an encoder is selected.</param>
+        /// <param name="options">The validated configuration snapshot.</param>
+        /// <param name="capacity">The maximum simultaneous GPU, queued, and encoder reservations.</param>
+        /// <param name="layout">The layout that every readback writes into the capture buffers.</param>
+        /// <param name="cancellationToken">Cancellation for the entire recording lifetime.</param>
+        /// <exception cref="ArgumentNullException">The opener is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The options, capacity, or layout are invalid.</exception>
+        public VideoEncodeSession(string path, IFFmpegOutputFileOpener outputOpener, EncoderOptions options, int capacity,
+            CapturePixelLayout layout, CancellationToken cancellationToken)
         {
             _path = path;
+            _outputOpener = outputOpener ?? throw new ArgumentNullException(nameof(outputOpener));
             _options = options.ValidateAndClone();
             if (capacity < 1 || capacity > 8)
             {
@@ -386,7 +405,7 @@ namespace MajdataPlay.FFmpeg.Internal
             {
                 using (var encoder = new FFmpegVideoEncoder(_options, _layout))
                 {
-                    encoder.Open(_path, _cancel.Token);
+                    encoder.Open(_path, _outputOpener, _cancel.Token);
                     Publish(encoder);
                     _ready.TrySetResult(true);
                     while (true)
@@ -428,7 +447,7 @@ namespace MajdataPlay.FFmpeg.Internal
                 }
                 if (error is not OperationCanceledException)
                 {
-                    MajDebug.LogError("FFmpeg", "[Capturer] Encoding failed: " + error.Message);
+                    FFmpegLog.LogError("[Capturer] Encoding failed: " + error.Message);
                 }
             }
             finally

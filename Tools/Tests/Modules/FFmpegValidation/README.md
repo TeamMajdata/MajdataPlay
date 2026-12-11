@@ -10,7 +10,9 @@ dotnet run --project Tools/Tests/Modules/FFmpegValidation/FFmpegValidation.cspro
   "Assets/StreamingAssets/MaiCharts/Original/Zunda Overdance/bg.mp4"
 ```
 
-需要 .NET 9 SDK，默认 Unity Editor 路径为 `C:/Program Files/Unity Editors/6000.3.17f1/Editor`；其他安装路径可用 `-p:UnityEditor=...`。此命令在 Windows x64 进程中运行，新增硬件下载检查需要支持 H.264 D3D11VA 的实际 GPU；不带参数只运行不依赖 native 的时钟、码率统计、帧池生命周期/分配、编码选项和 opaque content 输入归一化测试。`<native-directory> --native-content` 是不需要媒体或 GPU 的 Windows 原生协议专用模式。.NET 工程编译真实 Diagnostics/ZString 并引用项目 PolySharp 分析器，不定义 `ENABLE_PROFILER`，因而不调用 Unity 原生 profiler；日志保留在真实 MajDebug 队列，未调用 Unity 初始化或连接未初始化的 Unity logger。
+需要 .NET 9 SDK，默认 Unity Editor 路径为 `C:/Program Files/Unity Editors/6000.3.17f1/Editor`；其他安装路径可用 `-p:UnityEditor=...`。此命令在 Windows x64 进程中运行，新增硬件下载检查需要支持 H.264 D3D11VA 的实际 GPU；不带参数只运行不依赖 native 的时钟、码率统计、帧池生命周期/分配、编码选项和 opaque content 输入归一化测试。`<native-directory> --native-content` 是不需要媒体或 GPU 的 Windows 原生协议专用模式。.NET 工程编译真实 Diagnostics/ZString 并引用项目 PolySharp 分析器，不定义 `ENABLE_PROFILER`，因而不调用 Unity 原生 profiler；入口先安装游戏的 `MajDebugFFmpegLogSink`（与游戏启动时相同），插件 `FFmpegLog` 的日志因此保留在真实 MajDebug 队列，未调用 Unity 初始化或连接未初始化的 Unity logger。隔离 Unity 工程（`run-unity.ps1`、`run-camera-editor.ps1`）同样把该 sink 复制到 `Assets/Smoke`，使 smoke 检查的 MajDebug 日志文件继续包含 FFmpeg 记录。
+
+插件不再引用 `MajdataPlay.IO`、`MajdataPlay.MajRenderPipe` 和 Android wrapper DLL，三项能力由宿主安装（见[插件 README](../../../../Assets/Plugins/MajdataPlay/FFmpeg/README.md)）。.NET 入口与游戏启动时一样先安装 `Assets/Scripts/Misc/Recording` 中的 `FileSystemFFmpegOutputFileOpener`（`FFmpegOutputFiles.Opener`，录制文件经 `FileSystem` 创建）并注册 `MajRenderPipelineFFmpegCaptureBridge`，因此 `--encode` 等 native 模式仍写过存储层；未安装 opener 时按路径打开编码器失败的检查也在这里。工程同时编译游戏侧 `AndroidMediaCodecEncoderQuery`，Android 定义下检查它与生成 wrapper 的编译。隔离 Unity 工程把 opener 与 MediaCodec 查询复制到 `Assets/Smoke`，由它们自己的 `RuntimeInitializeOnLoadMethod` 安装；smoke 只录制 URP / Built-in 相机，不再复制 MRP。两个脚本复制插件时先删除隔离工程中旧的 `Runtime` / `Editor`，避免仓库已删除的源码残留在复用的工程里。
 
 覆盖：真实视频元数据、RGBA 解码、PTS、前后 seek、EOF 延迟帧排空、预取消、有界预载、连续 seek、快速关闭，以及人工 AVFrame 的像素级上下方向、四方向旋转、非方形尺寸、YUV limited/full range、动态像素格式、裁剪与超限拒绝。硬件测试创建独立 D3D11VA 设备，在没有 Unity 纹理互操作回调的情况下解码、下载 RGBA、跳转并检查真实像素，断言 `HardwareDecoded` 与 CPU 像素存储同时成立。
 
@@ -417,7 +419,7 @@ Windows D3D12/Vulkan 可添加 `-RequireNativeDecoder`，在严格 GPU 模式之
 
 `-HardwareCpuUpload` 设置硬件解码偏好和 `PreferNativeTextures=false`，在完整控制/像素测试中强制检查实际 `DecoderType=Hardware` 且传输方式为 `Hardware decode + CPU RGBA upload`。`-TestDecoderPreference` 通过 `PreferredDecoderType` 选择软件或硬件解码，检查修改偏好不会改变已打开会话的实际解码器身份、重新打开后的选型，以及原生纹理失败后保留硬件解码、转 CPU 上传继续播放和跳转。后者通过 `RecoverHardwarePlayback(Exception)` 注入真实恢复流程的失败通知。报告分别为 `*-hardware-cpu.*` 和 `*-decoder-preference.*`；这两个选项不能与禁止 CPU 上传的 `-RequireHardware` 同时使用。
 
-隔离 Unity 工程会复制项目的 Diagnostics、完整 ZString、Unsafe 6.1.2 程序集与 PolySharp Roslyn 分析器，保留 `.asmdef` GUID 和 `csc.rsp`，并引入 ZString 引用的 UGUI/TextMeshPro 包。实际 MajDebug 日志写入报告旁的 `.diagnostics.log`，测试检查其中有解码器、设备和传输模式记录；Android runner 也会拉回该日志。首次新增这些依赖或修改测试源码后必须重新构建，不能使用旧 Player 的 `-SkipBuild` 结果。
+隔离 Unity 工程会复制项目的 Diagnostics、IO Storage、游戏侧 FFmpeg 适配（日志 sink、输出 opener、MediaCodec 查询）、完整 ZString、Unsafe 6.1.2 程序集与 PolySharp Roslyn 分析器，保留 `.asmdef` GUID 和 `csc.rsp`，并引入 ZString 引用的 UGUI/TextMeshPro 包。实际 MajDebug 日志写入报告旁的 `.diagnostics.log`，测试检查其中有解码器、设备和传输模式记录；Android runner 也会拉回该日志。首次新增这些依赖或修改测试源码后必须重新构建，不能使用旧 Player 的 `-SkipBuild` 结果。
 
 Android 分支构建 APK，并检查七个 FFmpeg `.so` 和 GPU 桥接的存在、目录、ELF 位数/机器架构。随后连接 API 26+ Vulkan 真机运行：
 
@@ -593,11 +595,11 @@ Camera fixture 通过真实离屏 Camera.Render / URP Standard RenderRequest 驱
 
 每个可用格式组合覆盖 JNI / NDK、请求 CBR / VBR、平坦 / 复杂画面：320×192、30 fps、60 帧，时间轴中保留一个缺帧间隔；验证实际压缩包、MP4 或 WebM 索引、相同格式的软件解码、全部 60 帧的像素/方向/PTS、编码及解码 EOF 排空、重复 EOF，以及排他创建拒绝覆盖原输出。
 
-MediaCodec 模式与目标码率为请求值。实测码率会记录在日志中，但这些检查不证明驱动回读、最大码率/VBV 限制或恒定填充。Surface 输入、Unity Camera/渲染集成、API 23–28 和其他设备需另行验证。托管录制器按所请求的 CBR/VBR 模式选择经 `MediaCodecList` 确认的硬件组件（最大码率不受保证）；选择逻辑由 `Assets/Tests` 的 `MediaCodecEncoderSelectorTests` 在 Editor 中覆盖，Unity Player 内的实际 MediaCodec 录制通过下节的设备回归单独验证。不支持所请求模式的设备仍回退同格式软件编码。实机结果见 [RESULTS.md](RESULTS.md)。
+MediaCodec 模式与目标码率为请求值。实测码率会记录在日志中，但这些检查不证明驱动回读、最大码率/VBV 限制或恒定填充。Surface 输入、Unity Camera/渲染集成、API 23–28 和其他设备需另行验证。托管录制器按所请求的 CBR/VBR 模式选择经 `MediaCodecList` 确认的硬件组件（最大码率不受保证）；组件列表由游戏的 `AndroidMediaCodecEncoderQuery` 经 `FFmpegMediaCodec.EncoderQuery` 提供，选择逻辑由 `Assets/Tests` 的 `MediaCodecEncoderSelectorTests` 在 Editor 中覆盖，Unity Player 内的实际 MediaCodec 录制通过下节的设备回归单独验证。不支持所请求模式的设备仍回退同格式软件编码。实机结果见 [RESULTS.md](RESULTS.md)。
 
 ### Android 托管编码器 CBR/VBR 回归
 
-下面的隔离 Unity Player 直接运行生产 `FFmpegVideoEncoder`，要求实际选择 `h264_mediacodec`、无软件回退，并检查 FFmpeg 私有 `bitrate_mode` 值为 CBR=2 / VBR=1。覆盖 320×192@30 和问题日志中的 1016×1524@120；每组 60 帧，调用 `Complete` 排空并以生产软件解码器逐帧检查尺寸、颜色、PTS 缺帧间隔和稳定 EOF。CBR 设备必须声明支持该模式；该专用回归不会把软件回退视为通过。
+下面的隔离 Unity Player 直接运行生产 `FFmpegVideoEncoder`，先断言游戏的 `AndroidMediaCodecEncoderQuery` 已在启动时安装，并在临时移除该查询时要求硬件偏好以指明 `FFmpegMediaCodec.EncoderQuery` 的原因回退到同格式软件编码；随后要求实际选择 `h264_mediacodec`、无软件回退，并检查 FFmpeg 私有 `bitrate_mode` 值为 CBR=2 / VBR=1。覆盖 320×192@30 和问题日志中的 1016×1524@120；每组 60 帧，调用 `Complete` 排空并以生产软件解码器逐帧检查尺寸、颜色、PTS 缺帧间隔和稳定 EOF。CBR 设备必须声明支持该模式；该专用回归不会把软件回退视为通过。
 
 ```powershell
 ./Tools/Tests/Modules/FFmpegValidation/run-unity.ps1 -Platform Android -Backend IL2CPP -Architecture arm64 -Graphics vulkan -TestAndroidEncoder -WorkDirectory "$env:LOCALAPPDATA/MajdataPlay.EncoderValidation" -BuildOnly

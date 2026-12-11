@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg.Internal;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -271,7 +270,7 @@ namespace MajdataPlay.FFmpeg.Interop
         /// <summary>Submits the current presentation command buffer to Unity's graphics queue.</summary>
         private void SubmitCommands()
         {
-            using var profile = UnityProfiler.Create("FFmpeg.Interop.SubmitCommands");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Interop.SubmitCommands");
             Graphics.ExecuteCommandBuffer(_commands!);
             _lastSubmissionTimestamp = Stopwatch.GetTimestamp();
         }
@@ -347,7 +346,7 @@ namespace MajdataPlay.FFmpeg.Interop
         /// <returns>True when GPU presentation was submitted and texture identifies the output; otherwise false with a null texture.</returns>
         public bool TryPresent(DecodedVideoFrame frame, out Texture? texture)
         {
-            using var profile = UnityProfiler.Create("FFmpeg.Interop.TryPresent");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Interop.TryPresent");
             texture = null;
             if (_disposed || !frame.IsHardwareFrame)
             {
@@ -382,7 +381,7 @@ namespace MajdataPlay.FFmpeg.Interop
                 CheckErrors();
                 EnsureCopyTarget(frame.Width, frame.Height);
                 IntPtr packet;
-                using (UnityProfiler.Create("FFmpeg.Interop.PrepareD3D12VA"))
+                using (FFmpegProfilerScope.Create("FFmpeg.Interop.PrepareD3D12VA"))
                 {
                     packet = Native.FfuD3D12VAPrepare(_nativeD3D12, frame.NativeFrame, _copyTargetNative);
                 }
@@ -395,7 +394,7 @@ namespace MajdataPlay.FFmpeg.Interop
 
                 try
                 {
-                    using (UnityProfiler.Create("FFmpeg.Interop.RecordCommands"))
+                    using (FFmpegProfilerScope.Create("FFmpeg.Interop.RecordCommands"))
                     {
                         Event(PrepareNativeD3D12, packet);
                         Event(SubmitNativeD3D12, packet);
@@ -440,7 +439,7 @@ namespace MajdataPlay.FFmpeg.Interop
                 }
 
                 IntPtr packet;
-                using (UnityProfiler.Create("FFmpeg.Interop.PrepareD3D11"))
+                using (FFmpegProfilerScope.Create("FFmpeg.Interop.PrepareD3D11"))
                 {
                     packet = d3d12 ? Native.FfuD3D12Prepare(_d3d11, frame.NativeFrame, _copyTargetNative)
                         : _backend == D3D11Capability ? Native.FfuD3D11Prepare(_d3d11, frame.NativeFrame, _d3d11Output)
@@ -454,7 +453,7 @@ namespace MajdataPlay.FFmpeg.Interop
 
                 try
                 {
-                    using (UnityProfiler.Create("FFmpeg.Interop.RecordCommands"))
+                    using (FFmpegProfilerScope.Create("FFmpeg.Interop.RecordCommands"))
                     {
                         if (d3d12)
                         {
@@ -508,7 +507,7 @@ namespace MajdataPlay.FFmpeg.Interop
                 CheckErrors();
                 EnsureCopyTarget(frame.Width, frame.Height);
                 IntPtr packet;
-                using (UnityProfiler.Create("FFmpeg.Interop.PrepareVulkan"))
+                using (FFmpegProfilerScope.Create("FFmpeg.Interop.PrepareVulkan"))
                 {
                     packet = VulkanVideoInterop.Prepare(_vulkan, frame, _copyTargetNative);
                 }
@@ -521,7 +520,7 @@ namespace MajdataPlay.FFmpeg.Interop
 
                 try
                 {
-                    using (UnityProfiler.Create("FFmpeg.Interop.RecordCommands"))
+                    using (FFmpegProfilerScope.Create("FFmpeg.Interop.RecordCommands"))
                     {
                         Event(SubmitNativeVulkan, packet);
                         _commands!.Blit(_copyTarget, _output, _material, 1);
@@ -545,7 +544,7 @@ namespace MajdataPlay.FFmpeg.Interop
             else
             {
                 MetalPlanes planes;
-                using (UnityProfiler.Create("FFmpeg.Interop.PrepareMetal"))
+                using (FFmpegProfilerScope.Create("FFmpeg.Interop.PrepareMetal"))
                 {
                     if (Native.FfuMetalPrepare(frame.NativeFrame, out planes) == 0)
                     {
@@ -556,7 +555,7 @@ namespace MajdataPlay.FFmpeg.Interop
                 IntPtr packet = planes.Packet;
                 try
                 {
-                    using (UnityProfiler.Create("FFmpeg.Interop.RecordCommands"))
+                    using (FFmpegProfilerScope.Create("FFmpeg.Interop.RecordCommands"))
                     {
                         UpdateExternal(ref _luma, planes.Width, planes.Height, TextureFormat.R8, planes.Luma, "FFmpeg Metal luma");
                         UpdateExternal(ref _chroma, planes.ChromaWidth, planes.ChromaHeight, TextureFormat.RG16, planes.Chroma, "FFmpeg Metal chroma");
@@ -661,7 +660,7 @@ namespace MajdataPlay.FFmpeg.Interop
                 return;
             }
 
-            using var profile = UnityProfiler.Create("FFmpeg.Interop.CreateCopyTarget");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Interop.CreateCopyTarget");
             _copyTargetNative = IntPtr.Zero;
             if (_copyTarget != null)
             {

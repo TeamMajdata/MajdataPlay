@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using FFmpeg.AutoGen;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg.Internal;
 using MajdataPlay.FFmpeg.Interop;
 using UnityEngine;
@@ -38,7 +37,7 @@ namespace MajdataPlay.FFmpeg
             {
                 if (!_platformBackendOnly && (graphics == GraphicsDeviceType.Direct3D12 || graphics == GraphicsDeviceType.Vulkan))
                 {
-                    MajDebug.LogInfo("FFmpeg", "[Interop] Native video backend unavailable: "
+                    FFmpegLog.LogInfo("[Interop] Native video backend unavailable: "
                         + HardwareVideoPresenter.DescribeNativeBackendStatus(graphics) + "; using " + options.HardwareDeviceType
                         + ".");
                 }
@@ -61,7 +60,7 @@ namespace MajdataPlay.FFmpeg
                 ConfigureNativeHardware(options, preferNative, d3d12);
             }
 
-            MajDebug.LogInfo("FFmpeg", "[Interop] Preferred GPU decoder=" + options.HardwareDeviceType
+            FFmpegLog.LogInfo("[Interop] Preferred GPU decoder=" + options.HardwareDeviceType
                 + "; fallback=" + options.FallbackHardwareOptions.HardwareDeviceType + "; native textures="
                 + preferNative + ".");
         }
@@ -141,7 +140,7 @@ namespace MajdataPlay.FFmpeg
                     options.HardwareDeviceType = AVHWDeviceType.AV_HWDEVICE_TYPE_NONE;
                     if (report)
                     {
-                        MajDebug.LogWarning("FFmpeg", "[Interop] MediaCodec initialization failed; using software decoding. " + error.Message);
+                        FFmpegLog.LogWarning("[Interop] MediaCodec initialization failed; using software decoding. " + error.Message);
                     }
 
                     return;
@@ -183,14 +182,14 @@ namespace MajdataPlay.FFmpeg
 
                     if (report && !options.RequireHardwareDecoding)
                     {
-                        MajDebug.LogWarning("FFmpeg", "[Interop] GPU texture sharing unavailable; attempting hardware decoding with CPU upload. " + HardwareFallbackReason);
+                        FFmpegLog.LogWarning("[Interop] GPU texture sharing unavailable; attempting hardware decoding with CPU upload. " + HardwareFallbackReason);
                     }
                 }
             }
 
             if (report)
             {
-                MajDebug.LogInfo("FFmpeg", "[Interop] Requested hardware API=" + options.HardwareDeviceType
+                FFmpegLog.LogInfo("[Interop] Requested hardware API=" + options.HardwareDeviceType
                     + "; native textures=" + options.KeepNativeFrames + "; " + options.HardwareDeviceDescription
                     + ".");
             }
@@ -207,7 +206,7 @@ namespace MajdataPlay.FFmpeg
                 return;
             }
 
-            using var profile = UnityProfiler.Create("FFmpeg.Interop.PresentHardware");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Interop.PresentHardware");
             _hardwarePresenter ??= new HardwareVideoPresenter();
             if (!_hardwarePresenter.TryPresent(frame, out output))
             {

@@ -2,7 +2,7 @@
 
 将 **FFmpeg Video Player** 挂在 GameObject 上，填写 Source，在 Play Mode Inspector 中可以预载、播放、暂停、停止和拖动时间轴。组件只播放视频；音轨由 MajdataPlay 现有音频系统处理。
 
-运行时程序集为 `MajdataPlay.FFmpeg`，引用项目已接入的 `FFmpeg.AutoGen`、`MajdataPlay.Diagnostics`、`Unity.RenderPipelines.Core.Runtime`、`MajdataPlay.MajRenderPipe`，以及 CPU 像素/采样循环使用的 `Unity.Burst` 和 `Unity.Mathematics`。录制适配单向依赖 MRP，MRP 本体不依赖 FFmpeg 或 Core RP。本项目绑定的原生 ABI 是 FFmpeg **9.0.1**；请使用 [Tools/FFmpeg](../../../../Tools/FFmpeg) 的构建脚本，不能混用其他主版本的库。Mono / IL2CPP 使用同一套直接 P/Invoke 和带 `MonoPInvokeCallback` 的静态回调。
+运行时程序集为 `MajdataPlay.FFmpeg`，只引用 `FFmpeg.AutoGen`、`Unity.RenderPipelines.Core.Runtime`，以及 CPU 像素/采样循环使用的 `Unity.Burst` 和 `Unity.Mathematics`，不引用任何 MajdataPlay 程序集。日志、录制文件的创建、自定义渲染管线的相机捕获和 Android MediaCodec 组件查询由宿主安装（见下文「宿主服务」）；MRP 与插件互不引用，由游戏把两者连接起来。本项目绑定的原生 ABI 是 FFmpeg **9.0.1**；请使用 [Tools/FFmpeg](../../../../Tools/FFmpeg) 的构建脚本，不能混用其他主版本的库。Mono / IL2CPP 使用同一套直接 P/Invoke 和带 `MonoPInvokeCallback` 的静态回调。
 
 支持的全部软件解码格式、平台硬件解码矩阵及实际 Player 限制见 [当前 FFmpeg 解码格式支持](../../../../Tools/FFmpeg/CODEC-SUPPORT.md)。
 
@@ -22,7 +22,7 @@ public sealed class VideoExample : MonoBehaviour
     {
         // 分辨率变化和硬件回退时纹理可能更换，所以应持续监听。
         _player.TextureChanged += (_, texture) => _image.texture = texture;
-        // 播放器已通过 MajDebug 记录错误；ErrorReceived 可用于更新自己的 UI。
+        // 播放器已通过 FFmpegLog 记录错误；ErrorReceived 可用于更新自己的 UI。
         _player.PreferredDecoderType = VideoDecoderType.Hardware;
         _player.PreferNativeTextures = true;
         await _player.PreloadAsync(System.IO.Path.Combine(Application.persistentDataPath, "movie.mp4"));
@@ -81,11 +81,15 @@ AV1 软件解码使用构建时静态链接的 `libdav1d`（也兼容包含 `lib
 
 ## 日志与性能记录
 
-日志统一通过 `MajDebug` 输出，tag 固定为 `FFmpeg`，message 以 `[Player]`、`[Decoder]`、`[Session]` 或 `[Interop]` 标识组件。Debug 记录控制、seek 与资源生命周期；Info 记录视频编码、实际解码器、硬件 API/设备描述及纹理传输路径；Warning 记录回退及原因；Error 记录打开或播放失败。不会为每帧输出日志。日志落盘与过滤沿用项目的 `MajDebug.SetLogWriter` / `MinLogLevel` 配置。
+日志统一通过插件自己的 `FFmpegLog` 输出，message 以 `[Player]`、`[Decoder]`、`[Session]` 或 `[Interop]` 标识组件。Debug 记录控制、seek 与资源生命周期；Info 记录视频编码、实际解码器、硬件 API/设备描述及纹理传输路径；Warning 记录回退及原因；Error 记录打开或播放失败。不会为每帧输出日志。
+
+插件不依赖项目的日志程序集。日志级别是 `FFmpegLogLevel`（`Debug`、`Info`、`Warning`、`Error`），宿主实现 `IFFmpegLogSink.Log(FFmpegLogLevel level, string message)` 并赋给 `FFmpegLog.Sink` 来接收日志；该属性可在任意线程读写，赋值 `null` 恢复默认 sink。默认 sink 写入 Unity logger（tag `FFmpeg`；`Debug`/`Info` 为 `LogType.Log`），因此单独使用插件时无需任何设置。sink 会在主线程及解码、编码、混流工作线程上被调用，必须线程安全、尽快返回且不抛异常。
+
+MajdataPlay 在 `Assets/Scripts/Misc/Diagnostics/MajDebugFFmpegLogSink.cs` 中安装自己的 sink（`SubsystemRegistration` 时及每次 Editor 域重载后），把日志按相同级别以 tag `FFmpeg` 写入 `MajDebug`；日志落盘与过滤沿用项目的 `MajDebug.SetLogWriter` / `MinLogLevel` 配置。
 
 设备描述区分 Unity 渲染 GPU 和解码设备：共享路径会注明是否匹配 Unity，独立硬件解码设备标为 FFmpeg/系统默认设备，不能将渲染 GPU 型号当成已查询到的独立解码设备型号。Android 的 `h264_mediacodec` 等名称是 FFmpeg 包装器名称；厂商 OMX/C2 组件名未通过其公共 API 暴露。`DecoderType=Hardware` 表示正在使用平台硬件解码后端；VideoToolbox 对 HEVC/ProRes 等编码允许系统内部选择实现，不能仅据后端类型断言所有编码都在物理硬件上执行。
 
-启用 Unity Profiler 时，`UnityProfiler` 记录 `FFmpeg.Player.Update`、`Present`、`CpuUpload`，以及解码打开、读帧、seek、硬件帧下载、RGBA 转换和原生图像导入等作用域。调用处不再添加外围宏，由 `UnityProfiler` 与 Unity Profiler API 自身的 `Conditional` 控制采样调用。工作线程按 [Unity 的线程采样接口](https://docs.unity3d.com/6000.3/Documentation/ScriptReference/Profiling.Profiler.BeginThreadProfiling.html) 注册为 `FFmpeg / Decoder`，并在退出时注销；其记录可在 Profiler Timeline 查看。这些计时覆盖 CPU 调用，不代表 GPU 命令执行时长。
+启用 Unity Profiler 时，插件内部的 `FFmpegProfilerScope` 记录 `FFmpeg.Player.Update`、`Present`、`CpuUpload`，以及解码打开、读帧、seek、硬件帧下载、RGBA 转换和原生图像导入等作用域。调用处不再添加外围宏，由 `FFmpegProfilerScope` 与 Unity Profiler API 自身的 `Conditional` 控制采样调用。工作线程按 [Unity 的线程采样接口](https://docs.unity3d.com/6000.3/Documentation/ScriptReference/Profiling.Profiler.BeginThreadProfiling.html) 注册为 `FFmpeg / Decoder`，并在退出时注销；其记录可在 Profiler Timeline 查看。这些计时覆盖 CPU 调用，不代表 GPU 命令执行时长。
 
 录制同样无需 Deep Profile（与其他采样一样需要 Development Build 或 Editor）：主线程记录 `FFmpeg.Capturer.Capture`（槽位预留与录制命令）、`FFmpeg.Capturer.CompleteReadback` 及其中的 `FFmpeg.Capturer.CopyReadback`（回读数据拷贝）；编码线程注册为 `FFmpeg / Encoder`，记录 `FFmpeg.Encoder.Open`、`Encode`、`ConvertRGBA`（CPU 转换回退）或 `CopyNV12`（GPU 转换）、`UploadHardwareFrame`（VAAPI）、`Hardware.SendFrame` / `Software.SendFrame`、`Hardware.ReceivePacket` / `Software.ReceivePacket`、`WritePacket` 和 `Complete`；`FFmpegRecorder` 的音频写盘线程注册为 `FFmpeg / Recorder Audio` 并记录 `FFmpegRecorder.WriteAvailableAudio`，停止后的混流与转移记录为 `FFmpegRecorder.Mux`（线程池线程）和 `FFmpegRecorder.MoveToOutputDirectory`。GPU 缩放、转换与回读拷贝由 Unity 自带的渲染线程采样（如 `Gfx.RequestAsyncReadbackData`、`Gfx.UpdateAsyncReadbackData`）反映；CPU 转换回退的行带线程不调用 Profiler，其耗时包含在 `ConvertRGBA` 中。
 
@@ -137,7 +141,7 @@ Android GPU 路径需要 API 26+、Vulkan 1.1 与 AHardwareBuffer/外部同步/Y
 
 已获读取授权的 SAF `content://` URI 可以直接传给 `Url`、`PreloadAsync` 或 `Play(path)`。播放器和解码器把它作为 **opaque 输入** 原样交给 FFmpeg 的原生 `content` 协议：不对 document ID 的 `%2F` / `%3A` 做 unescape，不用 `Uri.LocalPath` 转成文件路径，也不改写 authority 大小写、query 或 URI 自身的引号。请直接使用授权流程返回的 URI，不自行拼接路径或添加命令行包装引号。
 
-此输入路径不经过 `MajdataPlay.IO.Storage.FileSystem` facade，也不完整复制到本地文件缓存。可打开的内容和 seek 能力取决于原生库、provider 及编码容器：provider 可能仅提供不可 seek 的流；需要随机访问的 MP4 探测、精确 seek、回零或循环可能无法完成。不要仅因 URI 以 `content://` 开头就假定 `IsSeekable` 为 true，也不要将不可 seek 输入失败误记为已实现缓存兜底。
+此输入路径不经过宿主的存储层（例如游戏的文件存储 facade），也不完整复制到本地文件缓存。可打开的内容和 seek 能力取决于原生库、provider 及编码容器：provider 可能仅提供不可 seek 的流；需要随机访问的 MP4 探测、精确 seek、回零或循环可能无法完成。不要仅因 URI 以 `content://` 开头就假定 `IsSeekable` 为 true，也不要将不可 seek 输入失败误记为已实现缓存兜底。
 
 Android Player 在主线程的 Prepare 和重新创建回退会话时初始化 native content 所需的 JNI/应用上下文。**软件解码同样必须执行该初始化**，不能依赖之前成功配置 MediaCodec、GPU 共享或其他硬件解码路径。输入协议初始化不代表已选用硬件解码；实际后端仍由解码偏好和运行时能力决定。
 
@@ -149,9 +153,9 @@ Android Player 在主线程的 Prepare 和重新创建回退会话时初始化 n
 
 ## Camera 录制
 
-`FFmpegCameraCapturer` 录制指定 Camera 的视频画面，无音频。MRP 显示输出通过独立的 `MajCameraCaptureBridge` 提供已 Resolve 的相机颜色，URP 等其他 SRP 使用 Core RP 的 `CameraCaptureBridge`，同一相机只注册其中一条路径。显式 RenderTexture 输出在整个 SRP rendering context 结束后复制，Built-in Render Pipeline 使用 Camera 的 post-render 回调；这些路径不改变 Camera 的 `targetTexture` 或 `rect`。切换管线或相机目标时重新选择捕获路径，暂停、停止或销毁相机时解除注册。
+`FFmpegCameraCapturer` 录制指定 Camera 的视频画面，无音频。SRP 的显示输出通过捕获桥取得：先用宿主经 `FFmpegCaptureBridges.Register` 注册、且 `Supports` 接受当前管线资产的第一个 `IFFmpegCaptureBridge`，没有时使用 Core RP 的 `CameraCaptureBridge`（URP、HDRP）；同一相机同时只在一个桥上注册，动作总是从添加它的那个桥上移除，即使录制期间注册发生变化。MajdataPlay 的 MRP 不执行 Core RP 捕获动作，由游戏注册的桥（见下文「宿主服务」）转发到 MRP，取得已 Resolve 的相机颜色。显式 RenderTexture 输出在整个 SRP rendering context 结束后复制，Built-in Render Pipeline 使用 Camera 的 post-render 回调；这些路径不改变 Camera 的 `targetTexture` 或 `rect`。切换管线或相机目标时重新选择捕获路径，暂停、停止或销毁相机时解除注册。
 
-MRP 仅在存在录制回调时，将符合条件的独立主屏 Game 相机改为中间颜色 RT 输出，按「场景绘制 → Resolve → 录制回调 → FinalCopy」执行；未录制时保留原有直接输出与省带宽路径。共享颜色、Depth / Nothing 清除、非主屏或立体相机不强行重定向，跳过捕获并告警。录制本身还会使用一张缩放用 RGBA8 RT 和固定数量的回读 RT（默认 R8 NV12，回退时 RGBA8），并进行编码所需的 CPU 像素回读。其他 SRP 的显示输出需要执行 Core RP 捕获动作；显式 RenderTexture 输出需要触发 SRP end-camera 和 end-context 回调。URP Camera Stack 捕获 Base Camera 对应的最终合成画面。Screen Space Overlay Canvas 不属于 Camera 输出；需要录入 UI 时使用 Screen Space Camera 或 World Space Canvas。MRP 不因此新增 Camera Stack 支持，且游戏设置中的录制模式仍只控制 OBS，尚未接入自动 FFmpeg 录制。
+在 MajdataPlay 中，MRP 仅在存在录制回调时，将符合条件的独立主屏 Game 相机改为中间颜色 RT 输出，按「场景绘制 → Resolve → 录制回调 → FinalCopy」执行；未录制时保留原有直接输出与省带宽路径。共享颜色、Depth / Nothing 清除、非主屏或立体相机不强行重定向，跳过捕获并告警。录制本身还会使用一张缩放用 RGBA8 RT 和固定数量的回读 RT（默认 R8 NV12，回退时 RGBA8），并进行编码所需的 CPU 像素回读。其他 SRP 的显示输出需要执行 Core RP 捕获动作或注册自己的捕获桥；显式 RenderTexture 输出需要触发 SRP end-camera 和 end-context 回调。URP Camera Stack 捕获 Base Camera 对应的最终合成画面。Screen Space Overlay Canvas 不属于 Camera 输出；需要录入 UI 时使用 Screen Space Camera 或 World Space Canvas。MRP 不因此新增 Camera Stack 支持，且游戏设置中的录制模式仍只控制 OBS，尚未接入自动 FFmpeg 录制。
 
 ```csharp
 using MajdataPlay.FFmpeg;
@@ -192,7 +196,7 @@ await capturer.StopRecordingAsync();
 
 | API | 语义 |
 | --- | --- |
-| `StartRecordingAsync(path, token)` | 创建新的本地文件，扩展名选择容器；已有文件不覆盖；完成时已打开编码器并开始捕获 |
+| `StartRecordingAsync(path, token)` | 经 `FFmpegOutputFiles.Opener` 创建新的本地文件（选定编码器后才创建），扩展名选择容器；已有文件不覆盖；未安装 opener 时以 `InvalidOperationException` 失败；完成时已打开编码器并开始捕获 |
 | `PauseRecording()`, `ResumeRecording()` | 暂停/恢复当前会话；暂停时长不进入视频；不在对应状态时不做操作，失效或取消的会话不会恢复 |
 | `StopRecording()` | 停止接收新帧，异步排空，不阻塞 Unity 主线程 |
 | `StopRecordingAsync()` | 等待 GPU 请求、编码延迟包、文件尾和资源释放；编码/写入失败会抛出异常 |
@@ -211,7 +215,7 @@ CBR 设置目标码率以及相同的 min/max；VBR 使用独立目标和最大�
 
 `EncoderOptions.HardwareFallbackRoute` 决定 Unity 渲染用显卡没有可用硬件编码器时的路线（显卡枚举与识别同上文解码部分）：默认 `OtherGpus` 按系统顺序尝试其余显卡，全部失败再使用同格式软件编码；`SoftwareCodec` 直接使用软件编码。Windows 上 NVIDIA 显卡使用 NVENC：按 DXGI 适配器 LUID 匹配 CUDA 设备序号（`cuDeviceGetLuid`，需要驱动自带的 `nvcuda.dll`）并设置 NVENC 的 `gpu` 选项（在本机 NVIDIA 驱动上，交给 NVENC 一个 D3D11 设备虽能打开会话，但提交 CPU 帧会返回 EINVAL，因此不采用该方式）；AMD 显卡使用 AMF，把该适配器上创建的 D3D11 设备交给编码器派生 AMF 上下文；Intel 显卡使用 QSV（`h264_qsv`、`hevc_qsv`、`av1_qsv`、`vp9_qsv`），由该适配器上的 D3D11 设备派生 QSV 设备，会话因此运行在这块显卡上；CPU 帧均由编码器自行上传。其他厂商没有经过检查的 Windows 硬件编码器，直接跳到下一块显卡。Linux 上 NVIDIA 显卡使用 NVENC（按 PCI 位置匹配 CUDA 设备序号，需要 `libcuda.so.1`），Intel 显卡先在其 render node 上尝试 VAAPI、再尝试由同一 render node 派生的 QSV，其他显卡使用 VAAPI。QSV 依赖原生库中带 `MajdataPlay-QSV-RC-v1-…` 标记的码率控制检查补丁（Intel runtime 修正码率模式、目标/峰值码率或 VBV 缓冲时打开失败），缺少标记的旧库会拒绝 QSV 并按同格式回退；QSV 只能用目标码率等于最大码率表达 CBR，因此峰值等于目标的 VBR 请求不选用 QSV。QSV 运行时由 Intel 显卡驱动提供，录制器只链接静态 Intel VPL dispatcher。显卡列表不可用时沿用 FFmpeg 默认设备。成功切换到其他显卡时 `HardwareFallbackReason` 记录 Unity 显卡的失败原因，`EncoderDevice` 报告实际显卡。
 
-Android API 29+ 的 MediaCodec 硬件录制会查询请求的 CBR/VBR 模式、尺寸、帧率、码率范围和 CPU 输入格式，并以实际硬件组件名打开。CBR 选择驱动的恒定码率算法，不要求编码器插入 filler 填满目标；两种模式均不保证最大码率或 VBV 上限，`IsMaximumBitRateEnforced` 为 false。设备不支持所请求的模式时，回退至同格式软件编码并记录具体原因。
+Android API 29+ 的 MediaCodec 硬件录制会通过宿主安装的 `FFmpegMediaCodec.EncoderQuery` 查询请求的 CBR/VBR 模式、尺寸、帧率、码率范围和 CPU 输入格式，并以实际硬件组件名打开。未安装查询时与没有可用组件一样回退至同格式软件编码，`HardwareFallbackReason` 与警告日志注明缺少该查询。CBR 选择驱动的恒定码率算法，不要求编码器插入 filler 填满目标；两种模式均不保证最大码率或 VBV 上限，`IsMaximumBitRateEnforced` 为 false。设备不支持所请求的模式时，回退至同格式软件编码并记录具体原因。
 
 各平台构建配置包含 `libx264`（H.264）、`libx265`（HEVC/H.265）、`libvpx-vp9`（VP9）、`libaom-av1`（AV1）和 MPEG-4 Part 2 软件编码，以及录制 muxer；均支持选择 CBR/VBR。H.264 CBR 可以写入 MP4，x265 打开时检查参数是否被接受。构建配置、依赖许可及 NVENC/AMF/VAAPI/VideoToolbox 条件见 [Tools/FFmpeg](../../../../Tools/FFmpeg/README.md)。启用 x264/x265 后，FFmpeg 产物使用 GPLv3 或后续版本许可。历史播放专用或仅 MPEG4 的原生库仍需要替换，并重启已加载旧库的 Editor/Player。AMF 必须包含构建脚本应用的码率检查补丁，x265 必须包含参数检查补丁：原生配置中的能力标记必须匹配当前补丁；旧未检查的实现会明确拒绝。
 
@@ -219,7 +223,33 @@ iOS Player 的固定 VideoToolbox 包装器不能检查硬件独占选择，硬�
 
 取消 token 作用于整个录制会话；取消或 I/O 错误可能留下未完成文件。正常停止、禁用和销毁会停止新捕获，并保留已提交 GPU 请求所需纹理直到回读结束，再释放后台资源。旧 GPU 请求尚未释放时会拒绝重启，以免连续取消累积多份缓冲池；先等待 `StopRecordingAsync()`，取消时也需等待该 Task 结束并处理取消异常。需要确保文件可播放时显式等待正常的 `StopRecordingAsync()`，不要在主线程同步等待 Task。硬件编码也经 GPU 回读（默认 NV12，回退时 RGBA 再由 CPU 转换）和 CPU 上传，不能把 Hardware 状态解释为 GPU 零拷贝录制。
 
-可独立使用 `FFmpegVideoEncoder` 编码 sRGB RGBA8 缓冲，但其 `Open` / `Encode` / `Complete` / `Dispose` 必须在同一个 owner 线程运行，调用 `Complete()` 后才有完整的输出文件。Mono/IL2CPP 均通过静态 AOT 回调写入 seekable 本地 FileStream，避免 Unicode 路径和覆盖已有文件的问题。
+可独立使用 `FFmpegVideoEncoder` 编码 sRGB RGBA8 缓冲，但其 `Open` / `Encode` / `Complete` / `Dispose` 必须在同一个 owner 线程运行，调用 `Complete()` 后才有完整的输出文件。`Open(path, token)` 经 `FFmpegOutputFiles.Opener` 创建文件，`Open(path, opener, token)` 使用指定的 opener；两者都在选定编码器之后、写文件头之前于 owner 线程调用 opener，返回的流必须可写且可 seek，由编码器持有并在 `Dispose` 时释放（打开失败时也释放）。Mono/IL2CPP 均通过静态 AOT 回调写入该流，原生库不按路径打开文件，避免 Unicode 路径和覆盖已有文件的问题。
+
+### 宿主服务
+
+插件不知道宿主的存储层、渲染管线或 Android Java 包装器；宿主在使用插件前安装以下服务，与 `FFmpegLog.Sink` 一样，适合在 `RuntimeInitializeLoadType.SubsystemRegistration` 的 `[RuntimeInitializeOnLoadMethod]`（Editor 下再加 `[InitializeOnLoadMethod]`）中安装。
+
+| 服务 | 未安装时 | MajdataPlay 的实现（`Assets/Scripts/Misc/Recording`） |
+| --- | --- | --- |
+| `FFmpegOutputFiles.Opener`（`IFFmpegOutputFileOpener.OpenWrite(path)`）：创建新文件，不得覆盖已有文件，返回可写、可 seek、交给编码器持有的流；在编码线程调用，必须线程安全 | 按路径录制的 `FFmpegVideoEncoder.Open(path, token)` 和 `FFmpegCameraCapturer.StartRecordingAsync` 以 `InvalidOperationException` 失败；插件不会退回自己打开文件。可改用 `Open(path, opener, token)` 按次传入 | `FileSystemFFmpegOutputFileOpener`，经 `MajdataPlay.IO.Storage` 的 `File.OpenWrite` 创建文件 |
+| `FFmpegCaptureBridges.Register(IFFmpegCaptureBridge)`：`Supports(pipeline)` 决定是否负责当前 SRP，`AddCaptureAction` / `RemoveCaptureAction` 在主线程调用，移除须接受已销毁相机的原引用 | URP/HDRP 等 SRP 使用 Core RP 的 `CameraCaptureBridge`；Built-in 使用 post-render 回调 | `MajRenderPipelineFFmpegCaptureBridge`，`MajRenderPipelineAsset` 激活时转发到 MRP 的 `MajCameraCaptureBridge` |
+| `FFmpegMediaCodec.EncoderQuery`（`IFFmpegMediaCodecEncoderQuery.GetCandidates`）：列出声明某 MIME 类型的 `MediaCodecEncoderCandidate`；在编码线程调用，需自行附加 JVM 线程；API 低于 `FFmpegMediaCodec.MinimumHardwareClassificationApiLevel` 时抛出 `NotSupportedException` | Android 硬件偏好回退至同格式软件编码并说明原因；其他平台不使用 | `AndroidMediaCodecEncoderQuery`，用生成的 Android Java 包装器读取 `MediaCodecList`，只在 Android 构建目标下自动安装 |
+
+单独使用插件时最少只需安装 opener，例如：
+
+```csharp
+using System.IO;
+using MajdataPlay.FFmpeg;
+using UnityEngine;
+
+sealed class FileStreamOutputOpener : IFFmpegOutputFileOpener
+{
+    public Stream OpenWrite(string path) => new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void Install() => FFmpegOutputFiles.Opener = new FileStreamOutputOpener();
+}
+```
 
 ### 音视频合成
 

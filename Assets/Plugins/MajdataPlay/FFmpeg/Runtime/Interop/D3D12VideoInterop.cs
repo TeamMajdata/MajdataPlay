@@ -2,7 +2,6 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg.Internal;
 
 namespace MajdataPlay.FFmpeg.Interop
@@ -21,7 +20,7 @@ namespace MajdataPlay.FFmpeg.Interop
         internal static void WaitForVideoFrame(IntPtr frame, CancellationToken cancellationToken, int timeoutMilliseconds)
         {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
-            using var profile = UnityProfiler.Create("FFmpeg.Decoder.WaitForD3D12Frame");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Decoder.WaitForD3D12Frame");
             var wait = new GpuCompletionWait(timeoutMilliseconds);
             try
             {

@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using MajdataPlay.Diagnostics;
 
 namespace MajdataPlay.FFmpeg.Internal
 {
@@ -285,7 +284,7 @@ namespace MajdataPlay.FFmpeg.Internal
         /// <exception cref="ObjectDisposedException">The session has already been closed.</exception>
         public void Seek(double seconds)
         {
-            MajDebug.LogDebug("FFmpeg", "[Session] Scheduling seek to " + seconds + " seconds.");
+            FFmpegLog.LogDebug("[Session] Scheduling seek to " + seconds + " seconds.");
             lock (_gate)
             {
                 if (_disposed)
@@ -308,7 +307,7 @@ namespace MajdataPlay.FFmpeg.Internal
         private void Run()
         {
             UnityEngine.Profiling.Profiler.BeginThreadProfiling("FFmpeg", "Decoder");
-            MajDebug.LogDebug("FFmpeg", "[Session] Decode worker started; queue capacity=" + _capacity + ".");
+            FFmpegLog.LogDebug("[Session] Decode worker started; queue capacity=" + _capacity + ".");
             try
             {
                 using (var decoder = new FFmpegVideoDecoder(_options, _framePool))
@@ -320,7 +319,7 @@ namespace MajdataPlay.FFmpeg.Internal
                         _info = new VideoInfo(decoder);
                     }
 
-                    MajDebug.LogInfo("FFmpeg", "[Session] Media ready; codec=" + decoder.CodecName
+                    FFmpegLog.LogInfo("[Session] Media ready; codec=" + decoder.CodecName
                         + ", decoder=" + decoder.DecoderName + ", device=" + decoder.DecoderDevice
                         + ", threads=" + decoder.DecoderThreadCount + " (" + decoder.DecoderThreadingMode + ").");
                     long decodedRevision = 0;
@@ -359,7 +358,7 @@ namespace MajdataPlay.FFmpeg.Internal
                         }
 
                         DecodedVideoFrame? frame;
-                        using (var profile = UnityProfiler.Create("FFmpeg.Session.DecodeAndQueue"))
+                        using (var profile = FFmpegProfilerScope.Create("FFmpeg.Session.DecodeAndQueue"))
                         {
                             frame = decoder.ReadFrame();
                         }
@@ -382,7 +381,7 @@ namespace MajdataPlay.FFmpeg.Internal
                                     if (frame == null)
                                     {
                                         _eof = true;
-                                        MajDebug.LogDebug("FFmpeg", "[Session] Decoder drained at end of input.");
+                                        FFmpegLog.LogDebug("[Session] Decoder drained at end of input.");
                                     }
                                     else
                                     {
@@ -426,11 +425,11 @@ namespace MajdataPlay.FFmpeg.Internal
 
                 if (report)
                 {
-                    MajDebug.LogError("FFmpeg", "[Session] Decode worker failed: " + error.Message);
+                    FFmpegLog.LogError("[Session] Decode worker failed: " + error.Message);
                 }
                 else
                 {
-                    MajDebug.LogDebug("FFmpeg", "[Session] Worker stopped after cancellation.");
+                    FFmpegLog.LogDebug("[Session] Worker stopped after cancellation.");
                 }
             }
             finally
@@ -446,7 +445,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     _cancel.Dispose();
                 }
 
-                MajDebug.LogDebug("FFmpeg", "[Session] Decode worker exited.");
+                FFmpegLog.LogDebug("[Session] Decode worker exited.");
                 UnityEngine.Profiling.Profiler.EndThreadProfiling();
             }
         }

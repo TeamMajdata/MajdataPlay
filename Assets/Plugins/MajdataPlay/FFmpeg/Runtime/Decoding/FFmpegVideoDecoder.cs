@@ -7,7 +7,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using AOT;
 using FFmpeg.AutoGen;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg.Interop;
 
 namespace MajdataPlay.FFmpeg.Internal
@@ -217,7 +216,7 @@ namespace MajdataPlay.FFmpeg.Internal
         /// <exception cref="OutOfMemoryException">FFmpeg could not allocate the required native resource.</exception>
         public void Open(string path, CancellationToken cancellationToken)
         {
-            using var profile = UnityProfiler.Create("FFmpeg.Decoder.Open");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Decoder.Open");
             if (_disposed)
             {
                 throw new ObjectDisposedException(nameof(FFmpegVideoDecoder));
@@ -237,7 +236,7 @@ namespace MajdataPlay.FFmpeg.Internal
             _cancellation = cancellationToken;
             _cancellation.ThrowIfCancellationRequested();
             _cpuTransport = !_options.KeepNativeFrames;
-            MajDebug.LogDebug("FFmpeg", "[Decoder] Opening media; requested device=" + _options.HardwareDeviceType
+            FFmpegLog.LogDebug("[Decoder] Opening media; requested device=" + _options.HardwareDeviceType
                 + ", native frames=" + _options.KeepNativeFrames + ", strict GPU=" + _options.RequireHardwareDecoding
                 + ".");
             try
@@ -380,7 +379,7 @@ namespace MajdataPlay.FFmpeg.Internal
                             && error is not OutOfMemoryException)
                         {
                             HardwareFallbackReason = "Hardware device initialization failed: " + error.Message;
-                            MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason);
+                            FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason);
                         }
                     }
 
@@ -441,7 +440,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     {
                         // The next iteration creates the independent device on the next GPU.
                         HardwareFallbackReason = "Hardware decoder open failed on " + _activeHardwareGpu + ": " + ErrorText(codecResult);
-                        MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason + "; trying the next GPU.");
+                        FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason + "; trying the next GPU.");
                         ReleaseCodec();
                         _hardwarePixelFormat = AVPixelFormat.AV_PIX_FMT_NONE;
                         continue;
@@ -450,7 +449,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     if (codecResult < 0 && selectedMediaCodec && _codec->hw_device_ctx != null && _options.AllowHardwareCpuUpload && !_options.RequireHardwareDecoding)
                     {
                         HardwareFallbackReason = "MediaCodec Surface open failed: " + ErrorText(codecResult);
-                        MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason + "; retrying hardware byte-buffer output.");
+                        FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason + "; retrying hardware byte-buffer output.");
                         ReleaseCodec();
                         AllocateCodec(codec, stream);
                         _cpuTransport = true;
@@ -470,7 +469,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     {
                         // Some codecs reject a hardware configuration at open instead of get_format.
                         HardwareFallbackReason = "Hardware decoder open failed: " + ErrorText(codecResult);
-                        MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason + "; opening software decoder.");
+                        FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason + "; opening software decoder.");
                         ReleaseCodec();
                         codec = FindSoftwareDecoder(defaultCodec);
                         AllocateCodec(codec, stream);
@@ -510,7 +509,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     break;
                 }
 
-                MajDebug.LogInfo("FFmpeg", "[Decoder] Opened codec=" + CodecName + ", decoder="
+                FFmpegLog.LogInfo("[Decoder] Opened codec=" + CodecName + ", decoder="
                     + DecoderName + ", device=" + DecoderDevice + ", transport=" + TransferMode + ", size="
                     + Width + "x" + Height + ", threads=" + DecoderThreadCount + " (" + DecoderThreadingMode + ").");
                 _packet = ffmpeg.av_packet_alloc();
@@ -526,7 +525,7 @@ namespace MajdataPlay.FFmpeg.Internal
             {
                 if (error is not OperationCanceledException)
                 {
-                    MajDebug.LogError("FFmpeg", "[Decoder] Open failed: " + error.Message);
+                    FFmpegLog.LogError("[Decoder] Open failed: " + error.Message);
                 }
 
                 Dispose();
@@ -571,7 +570,7 @@ namespace MajdataPlay.FFmpeg.Internal
         /// <exception cref="OutOfMemoryException">FFmpeg cannot retain or convert a decoded frame.</exception>
         public DecodedVideoFrame? ReadFrame()
         {
-            using var profile = UnityProfiler.Create("FFmpeg.Decoder.ReadFrame");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Decoder.ReadFrame");
             EnsureOwner();
             if (_codec == null)
             {
@@ -593,7 +592,7 @@ namespace MajdataPlay.FFmpeg.Internal
                 // separately from demux/conversion; hardware samples also include waits,
                 // but cannot measure asynchronous GPU execution time.
                 int result;
-                using (UnityProfiler.Create(HardwareDecoding ? "FFmpeg.Decoder.Hardware.ReceiveFrame" : "FFmpeg.Decoder.Software.ReceiveFrame"))
+                using (FFmpegProfilerScope.Create(HardwareDecoding ? "FFmpeg.Decoder.Hardware.ReceiveFrame" : "FFmpeg.Decoder.Software.ReceiveFrame"))
                 {
                     result = ffmpeg.avcodec_receive_frame(_codec, _frame);
                 }
@@ -693,7 +692,7 @@ namespace MajdataPlay.FFmpeg.Internal
 
                 if (_packetPending)
                 {
-                    using (UnityProfiler.Create(HardwareDecoding ? "FFmpeg.Decoder.Hardware.SendPacket" : "FFmpeg.Decoder.Software.SendPacket"))
+                    using (FFmpegProfilerScope.Create(HardwareDecoding ? "FFmpeg.Decoder.Hardware.SendPacket" : "FFmpeg.Decoder.Software.SendPacket"))
                     {
                         result = ffmpeg.avcodec_send_packet(_codec, _packet);
                     }
@@ -722,7 +721,7 @@ namespace MajdataPlay.FFmpeg.Internal
 
                 if (_inputEnded)
                 {
-                    using (UnityProfiler.Create(HardwareDecoding ? "FFmpeg.Decoder.Hardware.Drain" : "FFmpeg.Decoder.Software.Drain"))
+                    using (FFmpegProfilerScope.Create(HardwareDecoding ? "FFmpeg.Decoder.Hardware.Drain" : "FFmpeg.Decoder.Software.Drain"))
                     {
                         result = ffmpeg.avcodec_send_packet(_codec, null);
                     }
@@ -745,7 +744,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     BeginIO();
                 }
 
-                using (UnityProfiler.Create("FFmpeg.Decoder.ReadPacket"))
+                using (FFmpegProfilerScope.Create("FFmpeg.Decoder.ReadPacket"))
                 {
                     result = ffmpeg.av_read_frame(_format, _packet);
                 }
@@ -806,8 +805,8 @@ namespace MajdataPlay.FFmpeg.Internal
         /// <exception cref="TimeoutException">Seeking exceeded the configured input timeout.</exception>
         public void Seek(double seconds)
         {
-            using var profile = UnityProfiler.Create("FFmpeg.Decoder.Seek");
-            MajDebug.LogDebug("FFmpeg", "[Decoder] Seeking to " + seconds.ToString("F3", CultureInfo.InvariantCulture) + " seconds.");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Decoder.Seek");
+            FFmpegLog.LogDebug("[Decoder] Seeking to " + seconds.ToString("F3", CultureInfo.InvariantCulture) + " seconds.");
             EnsureOwner();
             if (_format == null)
             {
@@ -999,7 +998,7 @@ namespace MajdataPlay.FFmpeg.Internal
                 return false;
             }
 
-            using var profile = UnityProfiler.Create("FFmpeg.Decoder.CatchUpSeek");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Decoder.CatchUpSeek");
             BeginIO();
             var result = ffmpeg.avformat_seek_file(_format, _videoStreamIndex, minimumTimestamp, seekTimestamp, timestamp, 0);
             var deadline = Interlocked.Exchange(ref _ioDeadline, 0);
@@ -1011,7 +1010,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     throw new TimeoutException("Catch-up seek exceeded " + _options.IOTimeoutMilliseconds + " ms.");
                 }
 
-                MajDebug.LogDebug("FFmpeg", "[Decoder] No newer due keyframe near " + seconds.ToString("F3", CultureInfo.InvariantCulture)
+                FFmpegLog.LogDebug("[Decoder] No newer due keyframe near " + seconds.ToString("F3", CultureInfo.InvariantCulture)
                     + " seconds; decoding sequentially. " + ErrorText(result));
                 return false;
             }
@@ -1047,7 +1046,7 @@ namespace MajdataPlay.FFmpeg.Internal
         /// <exception cref="InvalidOperationException">Frame conversion fails or the private frame pool is exhausted.</exception>
         private DecodedVideoFrame CreatePresentationFrame(AVFrame* frame, double seconds, double duration)
         {
-            using var profile = UnityProfiler.Create("FFmpeg.Decoder.PreparePresentationFrame");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Decoder.PreparePresentationFrame");
             var rotation = ReadFrameRotation(frame, RotationDegrees);
             UpdateDimensions(frame->width, frame->height, rotation);
             var hardware = frame->hw_frames_ctx != null || ((AVPixelFormat)frame->format == AVPixelFormat.AV_PIX_FMT_MEDIACODEC && frame->data[3] != null);
@@ -1116,7 +1115,7 @@ namespace MajdataPlay.FFmpeg.Internal
                         // mapped DRM_PRIME frame whose transfer implementation may differ.
                         _cpuTransport = true;
                         HardwareFallbackReason = "Native frame mapping failed: " + error.Message;
-                        MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason + "; keeping hardware decode with CPU upload.");
+                        FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason + "; keeping hardware decode with CPU upload.");
                         return ConvertForCpu(frame, seconds, duration, rotation);
                     }
 
@@ -1192,7 +1191,7 @@ namespace MajdataPlay.FFmpeg.Internal
             }
 
             _lastReportedTransport = transport;
-            MajDebug.LogInfo("FFmpeg", "[Decoder] Active decoder=" + DecoderName + ", device=" + DecoderDevice + ", transport=" + transport
+            FFmpegLog.LogInfo("[Decoder] Active decoder=" + DecoderName + ", device=" + DecoderDevice + ", transport=" + transport
                 + ", threads=" + DecoderThreadCount + " (" + DecoderThreadingMode + ").");
         }
 
@@ -1288,7 +1287,7 @@ namespace MajdataPlay.FFmpeg.Internal
             if (configuration == null)
             {
                 HardwareFallbackReason = "This codec/build has no hardware configuration for " + _options.HardwareDeviceType + ".";
-                MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason);
+                FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason);
                 return;
             }
 
@@ -1371,7 +1370,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     if (_options.FallbackHardwareOptions != null && !canCreateNativeDevice)
                     {
                         HardwareFallbackReason ??= "The preferred hardware device could not be initialized: " + ErrorText(result);
-                        MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason);
+                        FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason);
                         return;
                     }
 
@@ -1379,14 +1378,14 @@ namespace MajdataPlay.FFmpeg.Internal
                         || _options.HardwareDeviceType == AVHWDeviceType.AV_HWDEVICE_TYPE_MEDIACODEC))
                     {
                         HardwareFallbackReason ??= "A compatible native hardware device was not supplied.";
-                        MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason);
+                        FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason);
                         return;
                     }
 
                     if (suppliedDevice)
                     {
                         HardwareFallbackReason ??= "Unity-compatible hardware device initialization failed: " + ErrorText(result);
-                        MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason + "; trying an independent hardware device for CPU upload.");
+                        FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason + "; trying an independent hardware device for CPU upload.");
                     }
 
                     result = CreateIndependentDevice(&device, out independentFailure);
@@ -1400,7 +1399,7 @@ namespace MajdataPlay.FFmpeg.Internal
                 if (result < 0)
                 {
                     HardwareFallbackReason = independentFailure ?? "Hardware device creation failed: " + ErrorText(result);
-                    MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason);
+                    FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason);
                     return;
                 }
 
@@ -1428,7 +1427,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     {
                         _cpuTransport = true;
                         HardwareFallbackReason = "GPU decode synchronization unavailable: " + error.Message;
-                        MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason + "; keeping hardware decode with CPU upload.");
+                        FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason + "; keeping hardware decode with CPU upload.");
                     }
                 }
 
@@ -1450,7 +1449,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     {
                         _cpuTransport = true;
                         HardwareFallbackReason = "Worker GPU frame conversion unavailable: " + error.Message;
-                        MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason + "; keeping hardware decode with CPU upload.");
+                        FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason + "; keeping hardware decode with CPU upload.");
                     }
                 }
 
@@ -1584,7 +1583,7 @@ namespace MajdataPlay.FFmpeg.Internal
                 failure = "Hardware device creation failed on " + gpu + ": " + ErrorText(result);
                 // Report the skipped GPU even when a later GPU opens.
                 HardwareFallbackReason = failure;
-                MajDebug.LogWarning("FFmpeg", "[Decoder] " + failure);
+                FFmpegLog.LogWarning("[Decoder] " + failure);
             }
 
             failure ??= "No remaining GPU can host an independent " + _options.HardwareDeviceType + " device.";
@@ -1610,7 +1609,7 @@ namespace MajdataPlay.FFmpeg.Internal
             _hardwareDeviceDescription = null;
             HardwareDecoding = false;
             HardwareFallbackReason = reason ?? "The preferred hardware decoding backend is unavailable.";
-            MajDebug.LogWarning("FFmpeg", "[Decoder] " + previous + " unavailable; trying " + _options.HardwareDeviceType + ". " + HardwareFallbackReason);
+            FFmpegLog.LogWarning("[Decoder] " + previous + " unavailable; trying " + _options.HardwareDeviceType + ". " + HardwareFallbackReason);
             return true;
         }
 
@@ -1732,7 +1731,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     _hardwareDeviceDescription = DecoderDevice;
                     TransferMode = "Hardware decode + CPU RGBA upload";
                     HardwareFallbackReason = reason + " Reopened the " + DecoderName + " decoder on " + gpu + " with CPU upload.";
-                    MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason);
+                    FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason);
                     return true;
                 }
 
@@ -1785,7 +1784,7 @@ namespace MajdataPlay.FFmpeg.Internal
             TransferMode = "Software RGBA upload";
             HardwareFallbackReason = reason + " Reopened the " + DecoderName + " software decoder with " + DecoderThreadCount
                 + " threads (" + DecoderThreadingMode + ").";
-            MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason);
+            FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason);
         }
 
         /// <summary>Reports a codec failure that followed a rejected hardware pixel format using the recorded fallback reason.</summary>
@@ -1853,7 +1852,7 @@ namespace MajdataPlay.FFmpeg.Internal
                 self.HardwareFallbackReason = gpu?.Role == HardwareGpuRole.Other && self.HardwareFallbackReason != null
                     ? self.HardwareFallbackReason + " " + rejection : rejection;
                 self.HardwareDecoding = false;
-                MajDebug.LogWarning("FFmpeg", "[Decoder] " + rejection);
+                FFmpegLog.LogWarning("[Decoder] " + rejection);
                 if (self._options.RequireHardwareDecoding || self._options.FallbackHardwareOptions != null)
                 {
                     self._hardwareFormatRejected = true;
@@ -1927,7 +1926,7 @@ namespace MajdataPlay.FFmpeg.Internal
                     HardwareDecoding = false;
                     HardwareFallbackReason = "Hardware frame pool configuration failed: "
                         + (result < 0 ? ErrorText(result) : "FFmpeg returned no frame-pool parameters.");
-                    MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason);
+                    FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason);
                     return false;
                 }
 
@@ -1941,7 +1940,7 @@ namespace MajdataPlay.FFmpeg.Internal
             {
                 HardwareDecoding = false;
                 HardwareFallbackReason = "Hardware frame pool configuration failed: " + error.Message;
-                MajDebug.LogWarning("FFmpeg", "[Decoder] " + HardwareFallbackReason);
+                FFmpegLog.LogWarning("[Decoder] " + HardwareFallbackReason);
                 return false;
             }
             finally
@@ -2135,7 +2134,7 @@ namespace MajdataPlay.FFmpeg.Internal
         /// <exception cref="InvalidOperationException">The decoder is open and the caller is not its owning worker.</exception>
         public void Dispose()
         {
-            using var profile = UnityProfiler.Create("FFmpeg.Decoder.Dispose");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Decoder.Dispose");
             if (_disposed)
             {
                 return;
@@ -2172,7 +2171,7 @@ namespace MajdataPlay.FFmpeg.Internal
                 _selfHandle.Free();
             }
 
-            MajDebug.LogDebug("FFmpeg", "[Decoder] Decoder and input resources released.");
+            FFmpegLog.LogDebug("[Decoder] Decoder and input resources released.");
         }
     }
 

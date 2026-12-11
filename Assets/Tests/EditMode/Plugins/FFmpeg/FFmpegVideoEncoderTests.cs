@@ -169,6 +169,48 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             Assert.That(existing.ReadAllText(), Is.EqualTo("keep"));
         }
 
+        /// <summary>Checks that an explicit opener creates the full output path once and hands its stream to the encoder to dispose.</summary>
+        [Test]
+        public void Open_ExplicitOpener_WritesThroughOwnedStream()
+        {
+            var opener = new FFmpegOutputFilesTests.RecordingOpener();
+            var path = FFmpegTestMedia.PathIn(_directory, "opener.mkv");
+            var encoder = new FFmpegVideoEncoder(Options());
+
+            encoder.Open(path, opener, CancellationToken.None);
+            encoder.Encode(FFmpegTestMedia.CreateFrame(Width, Height, 0), 0, false);
+            encoder.Complete();
+            var stream = (MemoryStream)opener.Streams[0];
+            Assert.That(stream.Length, Is.GreaterThan(0));
+            encoder.Dispose();
+
+            Assert.That(opener.Paths, Is.EqualTo(new[] { Path.GetFullPath(path) }));
+            Assert.That(stream.CanWrite, Is.False, "the encoder disposes the stream it owns");
+            Assert.That(_directory.Directory.FindFile("opener.mkv"), Is.Null, "the encoder never opens the path itself");
+        }
+
+        /// <summary>Checks that no output is created when the container cannot store the format, because the encoder is selected first.</summary>
+        [Test]
+        public void Open_UnsupportedContainer_DoesNotCreateOutput()
+        {
+            var opener = new FFmpegOutputFilesTests.RecordingOpener();
+            using var encoder = new FFmpegVideoEncoder(Options());
+
+            Assert.Throws<NotSupportedException>(() => encoder.Open(FFmpegTestMedia.PathIn(_directory, "out.wav"), opener, CancellationToken.None));
+            Assert.That(opener.Paths, Is.Empty);
+        }
+
+        /// <summary>Checks that an output stream that cannot seek is rejected and disposed.</summary>
+        [Test]
+        public void Open_NonSeekableOutput_IsRejectedAndDisposed()
+        {
+            var opener = new FFmpegOutputFilesTests.RecordingOpener { NonSeekable = true };
+            using var encoder = new FFmpegVideoEncoder(Options());
+
+            Assert.Throws<NotSupportedException>(() => encoder.Open(FFmpegTestMedia.PathIn(_directory, "pipe.mkv"), opener, CancellationToken.None));
+            Assert.That(opener.Streams[0].CanWrite, Is.False);
+        }
+
         /// <summary>Checks Encode and Complete lifetime and argument validation.</summary>
         [Test]
         public void EncodeAndComplete_ValidateState()

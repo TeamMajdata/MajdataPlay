@@ -3,10 +3,6 @@
     "rootNamespace": "MajdataPlay.FFmpeg",
     "references": [
         "FFmpeg.AutoGen",
-        "MajdataPlay.Diagnostics",
-        "MajdataPlay.IO",
-        "MajdataPlay.MajRenderPipe",
-        "MajdataPlay.Platform.Android",
         "Unity.Burst",
         "Unity.Mathematics",
         "Unity.RenderPipelines.Core.Runtime"

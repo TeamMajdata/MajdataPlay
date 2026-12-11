@@ -1,10 +1,8 @@
 #nullable enable
 using AOT;
 using FFmpeg.AutoGen;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg.Internal;
 using MajdataPlay.FFmpeg.Interop;
-using MajdataPlay.IO.Storage;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -76,7 +74,7 @@ namespace MajdataPlay.FFmpeg
         private CaptureFrameConverter? _converter;
         /// <summary>Owns the custom seekable local-file AVIO context.</summary>
         private AVIOContext* _io;
-        /// <summary>Owns the output file opened with CreateNew to prevent overwrite races.</summary>
+        /// <summary>Owns the output stream of the new file that the output opener created, which never overwrites a file.</summary>
         private Stream? _output;
         /// <summary>Keeps this instance reachable by native file callbacks.</summary>
         private GCHandle _selfHandle;
@@ -176,20 +174,72 @@ namespace MajdataPlay.FFmpeg
             _inputLayout = inputLayout;
         }
 
-        /// <summary>Selects an encoder and creates a new local output file using the extension's container format.</summary>
+        /// <summary>Selects an encoder and creates a new local output file, through <see cref="FFmpegOutputFiles.Opener"/>, using the extension's container format.</summary>
         /// <param name="localOutputPath">The local output filename; existing files are never overwritten.</param>
         /// <param name="cancellationToken">Cancellation for opening, subsequent encoding, and finalization.</param>
+        /// <remarks>The file is created only after an encoder has been selected, and the encoder owns the opened stream.</remarks>
         /// <exception cref="ArgumentException">The output path is empty or is a URL.</exception>
         /// <exception cref="IOException">The output already exists or local file I/O fails.</exception>
         /// <exception cref="UnauthorizedAccessException">The file cannot be created with the current permissions.</exception>
-        /// <exception cref="InvalidOperationException">The encoder is already open, accessed by another thread, or a native operation fails.</exception>
-        /// <exception cref="NotSupportedException">The native ABI, container, requested codec, or rate control combination is unavailable.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// No output opener is installed, the encoder is already open or accessed by another thread, or a native operation fails.
+        /// </exception>
+        /// <exception cref="NotSupportedException">
+        /// The native ABI, container, requested codec, or rate control combination is unavailable, or the opened output is not writable and seekable.
+        /// </exception>
         /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
         /// <exception cref="OutOfMemoryException">A native allocation fails.</exception>
         /// <exception cref="ObjectDisposedException">This instance has been disposed.</exception>
         public void Open(string localOutputPath, CancellationToken cancellationToken)
         {
-            using var profile = UnityProfiler.Create("FFmpeg.Encoder.Open");
+            OpenCore(localOutputPath, null, cancellationToken);
+        }
+
+        /// <summary>Selects an encoder and creates a new local output file, through a given opener, using the extension's container format.</summary>
+        /// <param name="localOutputPath">The local output filename; existing files are never overwritten.</param>
+        /// <param name="outputOpener">The opener that creates the file, used instead of <see cref="FFmpegOutputFiles.Opener"/>.</param>
+        /// <param name="cancellationToken">Cancellation for opening, subsequent encoding, and finalization.</param>
+        /// <remarks>The file is created only after an encoder has been selected, and the encoder owns the opened stream.</remarks>
+        /// <exception cref="ArgumentNullException">The opener is null.</exception>
+        /// <exception cref="ArgumentException">The output path is empty or is a URL.</exception>
+        /// <exception cref="IOException">The output already exists or local file I/O fails.</exception>
+        /// <exception cref="UnauthorizedAccessException">The file cannot be created with the current permissions.</exception>
+        /// <exception cref="InvalidOperationException">The encoder is already open, accessed by another thread, or a native operation fails.</exception>
+        /// <exception cref="NotSupportedException">
+        /// The native ABI, container, requested codec, or rate control combination is unavailable, or the opened output is not writable and seekable.
+        /// </exception>
+        /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
+        /// <exception cref="OutOfMemoryException">A native allocation fails.</exception>
+        /// <exception cref="ObjectDisposedException">This instance has been disposed.</exception>
+        public void Open(string localOutputPath, IFFmpegOutputFileOpener outputOpener, CancellationToken cancellationToken)
+        {
+            if (outputOpener == null)
+            {
+                throw new ArgumentNullException(nameof(outputOpener));
+            }
+
+            OpenCore(localOutputPath, outputOpener, cancellationToken);
+        }
+
+        /// <summary>Validates the output, selects an encoder, creates the output file, and writes the container header.</summary>
+        /// <param name="localOutputPath">The local output filename.</param>
+        /// <param name="outputOpener">The opener that creates the file, or null to use <see cref="FFmpegOutputFiles.Opener"/>.</param>
+        /// <param name="cancellationToken">Cancellation for opening, subsequent encoding, and finalization.</param>
+        /// <exception cref="ArgumentException">The output path is empty or is a URL.</exception>
+        /// <exception cref="IOException">The output already exists or local file I/O fails.</exception>
+        /// <exception cref="UnauthorizedAccessException">The file cannot be created with the current permissions.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// No output opener is available, the encoder is already open or accessed by another thread, or a native operation fails.
+        /// </exception>
+        /// <exception cref="NotSupportedException">
+        /// The native ABI, container, requested codec, or rate control combination is unavailable, or the opened output is not writable and seekable.
+        /// </exception>
+        /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
+        /// <exception cref="OutOfMemoryException">A native allocation fails.</exception>
+        /// <exception cref="ObjectDisposedException">This instance has been disposed.</exception>
+        private void OpenCore(string localOutputPath, IFFmpegOutputFileOpener? outputOpener, CancellationToken cancellationToken)
+        {
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Encoder.Open");
             EnsureOwner();
             if (_format != null || _opened)
             {
@@ -202,6 +252,7 @@ namespace MajdataPlay.FFmpeg
                 throw new ArgumentException("A local output filename is required.", nameof(localOutputPath));
             }
 
+            var opener = outputOpener ?? FFmpegOutputFiles.GetRequiredOpener();
             var path = Path.GetFullPath(localOutputPath);
             _ownerThread = Thread.CurrentThread.ManagedThreadId;
             _cancellation = cancellationToken;
@@ -235,10 +286,10 @@ namespace MajdataPlay.FFmpeg
                 _stream->avg_frame_rate = _codec->framerate;
                 Check(ffmpeg.avcodec_parameters_from_context(_stream->codecpar, _codec), "Copy encoder stream parameters");
                 AllocateFrames();
-                OpenLocalFile(path);
+                OpenLocalFile(path, opener);
                 CheckOutput(ffmpeg.avformat_write_header(_format, null), "Write video header");
                 _opened = true;
-                MajDebug.LogInfo("FFmpeg", "[Encoder] Opened encoder=" + EncoderName + ", backend=" + EncoderType
+                FFmpegLog.LogInfo("[Encoder] Opened encoder=" + EncoderName + ", backend=" + EncoderType
                     + ", device=" + EncoderDevice + ", mode=" + RateControlMode + ", target=" + _options.BitRate + ", maximum=" + _codec->rc_max_rate
                     + (IsMaximumBitRateEnforced ? string.Empty : " (not enforced by MediaCodec)")
                     + (_mediaCodecSelection.HasValue ? ", component=" + _mediaCodecSelection.Value.ComponentName
@@ -265,9 +316,9 @@ namespace MajdataPlay.FFmpeg
         /// <exception cref="ObjectDisposedException">This instance has been disposed.</exception>
         public void Encode(ReadOnlySpan<byte> packedRgba, long frameIndex, bool flipVertically)
         {
-            using var profile = UnityProfiler.Create("FFmpeg.Encoder.Encode");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Encoder.Encode");
             PrepareInput(CapturePixelLayout.Rgba32, packedRgba.Length, nameof(packedRgba), frameIndex);
-            using (UnityProfiler.Create("FFmpeg.Encoder.ConvertRGBA"))
+            using (FFmpegProfilerScope.Create("FFmpeg.Encoder.ConvertRGBA"))
             {
                 // The converter reads bottom-first rows in place, so the capture is not copied before conversion.
                 _converter!.Convert(packedRgba, flipVertically, _frame);
@@ -287,9 +338,9 @@ namespace MajdataPlay.FFmpeg
         /// <exception cref="ObjectDisposedException">This instance has been disposed.</exception>
         internal void EncodeNv12(ReadOnlySpan<byte> nv12, long frameIndex)
         {
-            using var profile = UnityProfiler.Create("FFmpeg.Encoder.Encode");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Encoder.Encode");
             PrepareInput(CapturePixelLayout.Nv12, nv12.Length, nameof(nv12), frameIndex);
-            using (UnityProfiler.Create("FFmpeg.Encoder.CopyNV12"))
+            using (FFmpegProfilerScope.Create("FFmpeg.Encoder.CopyNV12"))
             {
                 CaptureFrameConverter.CopyNv12(nv12, Width, Height, _frame);
             }
@@ -341,7 +392,7 @@ namespace MajdataPlay.FFmpeg
             var submitted = _frame;
             if (_hardwareFrames != null)
             {
-                using var profile = UnityProfiler.Create("FFmpeg.Encoder.UploadHardwareFrame");
+                using var profile = FFmpegProfilerScope.Create("FFmpeg.Encoder.UploadHardwareFrame");
                 ffmpeg.av_frame_unref(_hardwareFrame);
                 Check(ffmpeg.av_hwframe_get_buffer(_hardwareFrames, _hardwareFrame, 0), "Acquire encoder hardware frame");
                 Check(ffmpeg.av_hwframe_transfer_data(_hardwareFrame, _frame, 0), "Upload encoder hardware frame");
@@ -363,7 +414,7 @@ namespace MajdataPlay.FFmpeg
         /// <exception cref="ObjectDisposedException">This instance has been disposed.</exception>
         public void Complete()
         {
-            using var profile = UnityProfiler.Create("FFmpeg.Encoder.Complete");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Encoder.Complete");
             EnsureOwner();
             if (_completed)
             {
@@ -433,7 +484,7 @@ namespace MajdataPlay.FFmpeg
                 }
 
                 HardwareFallbackReason = failures.ToString().Trim();
-                MajDebug.LogWarning("FFmpeg", "[Encoder] " + HardwareFallbackReason + " Trying software encoding.");
+                FFmpegLog.LogWarning("[Encoder] " + HardwareFallbackReason + " Trying software encoding.");
             }
 
             var softwareName = _options.Format switch
@@ -496,7 +547,7 @@ namespace MajdataPlay.FFmpeg
                     if (gpu.Role == HardwareGpuRole.Other)
                     {
                         HardwareFallbackReason = failures.ToString().Trim() + " Encoding on " + gpu + ".";
-                        MajDebug.LogWarning("FFmpeg", "[Encoder] " + HardwareFallbackReason);
+                        FFmpegLog.LogWarning("[Encoder] " + HardwareFallbackReason);
                     }
 
                     return true;
@@ -539,7 +590,7 @@ namespace MajdataPlay.FFmpeg
         }
 #endif
 
-        /// <summary>Opens an Android hardware MediaCodec component chosen from <c>MediaCodecList</c> for the requested recording mode.</summary>
+        /// <summary>Opens an Android hardware MediaCodec component, listed by <see cref="FFmpegMediaCodec.EncoderQuery"/>, for the requested recording mode.</summary>
         /// <param name="failures">The startup diagnostics receiving rejected candidate reasons.</param>
         /// <returns>True when a hardware component opened and became the selected encoder.</returns>
         /// <remarks>
@@ -564,12 +615,22 @@ namespace MajdataPlay.FFmpeg
                 return false;
             }
 
+            var query = FFmpegMediaCodec.EncoderQuery;
+            if (query == null)
+            {
+                // Without a host query no component can be verified as hardware-only, which rules out hardware like an empty list.
+                failures.Append("No MediaCodec encoder query is installed (").Append(nameof(FFmpegMediaCodec)).Append('.')
+                    .Append(nameof(FFmpegMediaCodec.EncoderQuery)).Append("); ");
+                return false;
+            }
+
             IReadOnlyList<MediaCodecEncoderCandidate> candidates;
             try
             {
                 var (codedWidth, codedHeight) = MediaCodecEncoderSelector.GetConfiguredSize(_options.Format, Width, Height);
-                candidates = AndroidMediaCodecEncoderQuery.GetCandidates(mimeType, codedWidth, codedHeight, FrameRate,
-                    checked((int)_options.BitRate), _options.RateControlMode == VideoRateControlMode.CBR);
+                candidates = query.GetCandidates(mimeType, codedWidth, codedHeight, FrameRate,
+                    checked((int)_options.BitRate), _options.RateControlMode == VideoRateControlMode.CBR)
+                    ?? throw new InvalidOperationException("The MediaCodec encoder query returned no candidate list.");
             }
             catch (Exception error) when (!(error is OperationCanceledException))
             {
@@ -1072,15 +1133,23 @@ namespace MajdataPlay.FFmpeg
             return frame;
         }
 
-        /// <summary>Opens a new file atomically and attaches custom seekable I/O to the muxer.</summary>
+        /// <summary>Creates a new file through the output opener and attaches custom seekable I/O to the muxer.</summary>
         /// <param name="path">The full local output path.</param>
+        /// <param name="opener">The opener that creates the file; the encoder owns the stream it returns.</param>
         /// <exception cref="IOException">The file exists or cannot be opened.</exception>
         /// <exception cref="UnauthorizedAccessException">Creating the file is not permitted.</exception>
+        /// <exception cref="InvalidOperationException">The opener returned no stream.</exception>
+        /// <exception cref="NotSupportedException">The opened stream is not writable and seekable.</exception>
         /// <exception cref="OutOfMemoryException">The AVIO buffer or context cannot be allocated.</exception>
-        private void OpenLocalFile(string path)
+        private void OpenLocalFile(string path, IFFmpegOutputFileOpener opener)
         {
             _cancellation.ThrowIfCancellationRequested();
-            _output = FileSystem.File.OpenWrite(path);
+            _output = opener.OpenWrite(path) ?? throw new InvalidOperationException("The FFmpeg output file opener returned no stream.");
+            if (!_output.CanWrite || !_output.CanSeek)
+            {
+                throw new NotSupportedException("The FFmpeg output file opener must return a writable, seekable stream.");
+            }
+
             _selfHandle = GCHandle.Alloc(this);
             var buffer = (byte*)ffmpeg.av_malloc(65536);
             if (buffer == null)
@@ -1113,7 +1182,7 @@ namespace MajdataPlay.FFmpeg
                 _cancellation.ThrowIfCancellationRequested();
                 int result;
                 // Separate the codec's own time, which includes MediaCodec input copies and waits, from conversion and muxing.
-                using (UnityProfiler.Create(EncoderType == VideoEncoderType.Hardware ? "FFmpeg.Encoder.Hardware.SendFrame" : "FFmpeg.Encoder.Software.SendFrame"))
+                using (FFmpegProfilerScope.Create(EncoderType == VideoEncoderType.Hardware ? "FFmpeg.Encoder.Hardware.SendFrame" : "FFmpeg.Encoder.Software.SendFrame"))
                 {
                     result = ffmpeg.avcodec_send_frame(_codec, frame);
                 }
@@ -1144,7 +1213,7 @@ namespace MajdataPlay.FFmpeg
             {
                 _cancellation.ThrowIfCancellationRequested();
                 int result;
-                using (UnityProfiler.Create(EncoderType == VideoEncoderType.Hardware ? "FFmpeg.Encoder.Hardware.ReceivePacket" : "FFmpeg.Encoder.Software.ReceivePacket"))
+                using (FFmpegProfilerScope.Create(EncoderType == VideoEncoderType.Hardware ? "FFmpeg.Encoder.Hardware.ReceivePacket" : "FFmpeg.Encoder.Software.ReceivePacket"))
                 {
                     result = ffmpeg.avcodec_receive_packet(_codec, _packet);
                 }
@@ -1180,7 +1249,7 @@ namespace MajdataPlay.FFmpeg
                     }
 
                     _packet->stream_index = _stream->index;
-                    using (UnityProfiler.Create("FFmpeg.Encoder.WritePacket"))
+                    using (FFmpegProfilerScope.Create("FFmpeg.Encoder.WritePacket"))
                     {
                         CheckOutput(ffmpeg.av_interleaved_write_frame(_format, _packet), "Mux encoded video packet");
                     }

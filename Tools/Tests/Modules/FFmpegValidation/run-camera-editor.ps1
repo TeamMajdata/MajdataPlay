@@ -16,15 +16,25 @@ $version = Join-Path $project 'ProjectSettings/ProjectVersion.txt'
 if (-not (Test-Path -LiteralPath $version) -or (Get-Content -LiteralPath $version -Raw) -notmatch '6000\.3\.17f1') {
     throw 'Prepare this isolated Unity 6000.3.17f1 project with run-unity.ps1 -TestCameraCapture first.'
 }
+# Replace rather than merge the plugin sources, so that files removed from the
+# repository do not linger in the reused isolated project.
+foreach ($pluginFolder in @('Runtime', 'Editor')) {
+    $stalePlugin = Join-Path $project "Assets/Plugins/FFmpeg/$pluginFolder"
+    if (Test-Path -LiteralPath $stalePlugin) { Remove-Item -LiteralPath $stalePlugin -Recurse -Force }
+}
 Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Runtime') -Destination (Join-Path $project 'Assets/Plugins/FFmpeg') -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Editor') -Destination (Join-Path $project 'Assets/Plugins/FFmpeg') -Recurse -Force
-# Stage only the portable storage assembly required by FFmpeg local output.
+# Stage only the portable storage assembly that the game's FFmpeg output opener writes through.
 $storageDestination = Join-Path $project 'Assets/Plugins/MajdataPlay/IO'
 New-Item -ItemType Directory -Path $storageDestination -Force | Out-Null
 foreach ($storageName in @('MajdataPlay.IO.asmdef', 'MajdataPlay.IO.asmdef.meta', 'Storage', 'Storage.meta')) {
     Copy-Item -LiteralPath (Join-Path $repo "Assets/Plugins/MajdataPlay/IO/$storageName") -Destination $storageDestination -Recurse -Force
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'UnityCameraEditorSmoke.cs') -Destination (Join-Path $project 'Assets/Editor/UnityCameraEditorSmoke.cs') -Force
+# Keep FFmpeg logs in MajDebug, as in the game, instead of the plugin's default Unity logger sink.
+Copy-Item -LiteralPath (Join-Path $repo 'Assets/Scripts/Misc/Diagnostics/MajDebugFFmpegLogSink.cs') -Destination (Join-Path $project 'Assets/Smoke/MajDebugFFmpegLogSink.cs') -Force
+# The Inspector records to a path, which the game's opener creates through FileSystem, as in the game.
+Copy-Item -LiteralPath (Join-Path $repo 'Assets/Scripts/Misc/Recording/FileSystemFFmpegOutputFileOpener.cs') -Destination (Join-Path $project 'Assets/Smoke/FileSystemFFmpegOutputFileOpener.cs') -Force
 $utf8 = New-Object Text.UTF8Encoding($false)
 $definition = Join-Path $project 'Assets/Editor/FFmpeg.Player.Smoke.Editor.asmdef'
 $assembly = Get-Content -LiteralPath $definition -Raw | ConvertFrom-Json

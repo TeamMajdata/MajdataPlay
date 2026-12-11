@@ -1,7 +1,6 @@
 #nullable enable
 using AOT;
 using FFmpeg.AutoGen;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg.Internal;
 using System;
 using System.IO;
@@ -218,7 +217,7 @@ namespace MajdataPlay.FFmpeg
             ffmpeg.avio_flush(_io);
             CheckOutput(_io->error, "Flush muxed output");
             _output.Flush();
-            MajDebug.LogInfo("FFmpeg", "[Muxer] Wrote " + _container + " with " + videoPackets + " video packets and "
+            FFmpegLog.LogInfo("[Muxer] Wrote " + _container + " with " + videoPackets + " video packets and "
                 + _audioFramesRead + " audio frames as " + (audioCodecName ?? "no audio") + ", starting with "
                 + (_leadingSilenceFrames - _remainingSilenceFrames) + " silent frames.");
             return audioCodecName;
@@ -315,7 +314,7 @@ namespace MajdataPlay.FFmpeg
             var codec = ffmpeg.avcodec_find_encoder(AVCodecID.AV_CODEC_ID_AAC);
             if (codec == null || ffmpeg.avformat_query_codec(_format->oformat, AVCodecID.AV_CODEC_ID_AAC, ffmpeg.FF_COMPLIANCE_NORMAL) == 0)
             {
-                MajDebug.LogWarning("FFmpeg", "[Muxer] The loaded libraries have no AAC encoder; writing uncompressed PCM audio.");
+                FFmpegLog.LogWarning("[Muxer] The loaded libraries have no AAC encoder; writing uncompressed PCM audio.");
                 return false;
             }
 
@@ -339,7 +338,7 @@ namespace MajdataPlay.FFmpeg
             }
             catch (Exception error) when (error is InvalidOperationException || error is NotSupportedException)
             {
-                MajDebug.LogWarning("FFmpeg", "[Muxer] AAC is unavailable for " + _sampleRate + " Hz, " + _channels
+                FFmpegLog.LogWarning("[Muxer] AAC is unavailable for " + _sampleRate + " Hz, " + _channels
                     + " channels (" + error.Message + "); writing uncompressed PCM audio.");
                 var rejected = _audioCodec;
                 _audioCodec = null;

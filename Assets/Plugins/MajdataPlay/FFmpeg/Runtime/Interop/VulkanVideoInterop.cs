@@ -2,7 +2,6 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg.Internal;
 
 namespace MajdataPlay.FFmpeg.Interop
@@ -179,7 +178,7 @@ namespace MajdataPlay.FFmpeg.Interop
         internal static void WaitForVideoFrame(IntPtr frame, CancellationToken cancellationToken, int timeoutMilliseconds)
         {
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN || UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX || (UNITY_ANDROID && !UNITY_EDITOR)
-            using var profile = UnityProfiler.Create("FFmpeg.Decoder.WaitForVulkanFrame");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Decoder.WaitForVulkanFrame");
             var wait = new GpuCompletionWait(timeoutMilliseconds);
             try
             {
@@ -286,7 +285,7 @@ namespace MajdataPlay.FFmpeg.Interop
             /// <exception cref="NotSupportedException">Native conversion or sharing failed.</exception>
             public IntPtr Map(IntPtr frame, CancellationToken cancellationToken, int timeoutMilliseconds)
             {
-                using var profile = UnityProfiler.Create("FFmpeg.Decoder.StageD3D11Frame");
+                using var profile = FFmpegProfilerScope.Create("FFmpeg.Decoder.StageD3D11Frame");
                 var wait = new GpuCompletionWait(timeoutMilliseconds);
                 var mapped = IntPtr.Zero;
                 try
@@ -387,7 +386,7 @@ namespace MajdataPlay.FFmpeg.Interop
             /// <exception cref="NotSupportedException">The completion query or device failed.</exception>
             public void Wait(CancellationToken cancellationToken, int timeoutMilliseconds)
             {
-                using var profile = UnityProfiler.Create("FFmpeg.Decoder.WaitForD3D11Decode");
+                using var profile = FFmpegProfilerScope.Create("FFmpeg.Decoder.WaitForD3D11Decode");
                 cancellationToken.ThrowIfCancellationRequested();
                 var result = Native.FfuD3D11DecodeSyncBegin(_synchronization);
                 if (result < 0)
@@ -446,7 +445,7 @@ namespace MajdataPlay.FFmpeg.Interop
             var device = Native.FfuVulkanAcquireDecodeDevice(0, 0);
             if (device != IntPtr.Zero)
             {
-                MajDebug.LogDebug("FFmpeg", "[Interop] Acquired a VAAPI device matched to Unity's Vulkan render node.");
+                FFmpegLog.LogDebug("[Interop] Acquired a VAAPI device matched to Unity's Vulkan render node.");
             }
 
             return device;
@@ -483,7 +482,7 @@ namespace MajdataPlay.FFmpeg.Interop
                 }
 
                 s_androidInitialized = true;
-                MajDebug.LogDebug("FFmpeg", "[Interop] Registered Android's Java VM directly with libavcodec.");
+                FFmpegLog.LogDebug("[Interop] Registered Android's Java VM directly with libavcodec.");
             }
 #else
             throw new PlatformNotSupportedException();
@@ -498,7 +497,7 @@ namespace MajdataPlay.FFmpeg.Interop
         internal static IntPtr MapLinuxFrame(IntPtr frame)
         {
 #if UNITY_STANDALONE_LINUX || UNITY_EDITOR_LINUX
-            using var profile = UnityProfiler.Create("FFmpeg.Interop.MapVaapiToDrm");
+            using var profile = FFmpegProfilerScope.Create("FFmpeg.Interop.MapVaapiToDrm");
             int result = Native.FfuVulkanMapFrame(frame, out var mapped);
             if (result < 0 || mapped == IntPtr.Zero)
             {
@@ -618,7 +617,7 @@ namespace MajdataPlay.FFmpeg.Interop
                     throw new NotSupportedException(DescribeError(Native.FfuAndroidError(IntPtr.Zero)));
                 }
 
-                MajDebug.LogDebug("FFmpeg", "[Interop] Created Android GPU image session " + width + "x" + height + ".");
+                FFmpegLog.LogDebug("[Interop] Created Android GPU image session " + width + "x" + height + ".");
             }
 
             /// <summary>Acquires an owned FFmpeg device reference associated with this output surface.</summary>
@@ -630,7 +629,7 @@ namespace MajdataPlay.FFmpeg.Interop
             /// <exception cref="NotSupportedException">The MediaCodec output buffer cannot produce a shareable image within 500 milliseconds.</exception>
             public IntPtr CaptureFrame(IntPtr frame)
             {
-                using var profile = UnityProfiler.Create("FFmpeg.Interop.CaptureAndroidImage");
+                using var profile = FFmpegProfilerScope.Create("FFmpeg.Interop.CaptureAndroidImage");
                 // Rendering a MediaCodec buffer consumes it exactly once. A timeout
                 // fails this session; retrying the same AVFrame could reorder images.
                 IntPtr image = Native.FfuAndroidCapture(_session, frame, 500);
@@ -658,7 +657,7 @@ namespace MajdataPlay.FFmpeg.Interop
 
                 Native.FfuAndroidRelease(_session);
                 _session = IntPtr.Zero;
-                MajDebug.LogDebug("FFmpeg", "[Interop] Released Android GPU image session; pending images retain their own native references.");
+                FFmpegLog.LogDebug("[Interop] Released Android GPU image session; pending images retain their own native references.");
             }
         }
 

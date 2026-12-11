@@ -1,21 +1,42 @@
 #nullable enable
-using MajdataPlay.FFmpeg.Internal;
+using MajdataPlay.FFmpeg;
 using System;
 using System.Collections.Generic;
+using UnityEngine;
 #if UNITY_ANDROID && !UNITY_EDITOR
 using System.Runtime.ExceptionServices;
-using UnityEngine;
 using AndroidBuild = MajdataPlay.Platform.Android.Runtime.Bindings.Android.Os.Build;
 using JavaInteger = MajdataPlay.Platform.Android.Runtime.Bindings.Java.Lang.Integer;
 using MediaCodecInfo = MajdataPlay.Platform.Android.Runtime.Bindings.Android.Media.MediaCodecInfo;
 using MediaCodecList = MajdataPlay.Platform.Android.Runtime.Bindings.Android.Media.MediaCodecList;
 #endif
 
-namespace MajdataPlay.FFmpeg.Interop
+namespace MajdataPlay.Recording
 {
-    /// <summary>Reads Android's MediaCodec encoder capabilities for hardware component selection.</summary>
-    internal static class AndroidMediaCodecEncoderQuery
+    /// <summary>Reads Android's MediaCodec encoder capabilities for the FFmpeg plugin's hardware component selection.</summary>
+    /// <remarks>
+    /// The FFmpeg plugin does not reference the generated Android Java wrapper; it lists MediaCodec components through
+    /// <see cref="FFmpegMediaCodec.EncoderQuery"/>. <see cref="Install"/> sets this query there on Android, before any scene or
+    /// FFmpeg component runs and again after every Editor domain reload.
+    /// </remarks>
+    internal sealed class AndroidMediaCodecEncoderQuery : IFFmpegMediaCodecEncoderQuery
     {
+        /// <summary>Gets the query that <see cref="Install"/> sets.</summary>
+        internal static AndroidMediaCodecEncoderQuery Instance { get; } = new();
+
+        /// <summary>Makes <see cref="Instance"/> the MediaCodec encoder query of the FFmpeg plugin.</summary>
+        /// <remarks>Runs automatically only when building for Android, the only platform on which the plugin uses the query.</remarks>
+#if UNITY_ANDROID
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+#if UNITY_EDITOR
+        [UnityEditor.InitializeOnLoadMethod]
+#endif
+#endif
+        internal static void Install()
+        {
+            FFmpegMediaCodec.EncoderQuery = Instance;
+        }
+
         /// <summary>Lists the regular encoder components that declare a MIME type, with capabilities for one recording.</summary>
         /// <param name="mimeType">The MediaCodec MIME type to match.</param>
         /// <param name="width">The coded width FFmpeg will configure.</param>
@@ -30,7 +51,7 @@ namespace MajdataPlay.FFmpeg.Interop
         /// <exception cref="UnityEngine.AndroidJavaException">A Java call fails.</exception>
         /// <exception cref="MajdataPlay.Platform.Android.Runtime.JavaInvocationException">A generated Java wrapper invocation fails.</exception>
         /// <exception cref="InvalidOperationException">JNI cannot allocate a frame or resolve a required reference.</exception>
-        internal static IReadOnlyList<MediaCodecEncoderCandidate> GetCandidates(string mimeType, int width, int height, int frameRate,
+        public IReadOnlyList<MediaCodecEncoderCandidate> GetCandidates(string mimeType, int width, int height, int frameRate,
             int bitRate, bool constantBitRate)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -71,10 +92,10 @@ namespace MajdataPlay.FFmpeg.Interop
             int bitRate, bool constantBitRate)
         {
             var apiLevel = AndroidBuild.Version.SdkInt;
-            if (apiLevel < MediaCodecEncoderSelector.MinimumHardwareClassificationApiLevel)
+            if (apiLevel < FFmpegMediaCodec.MinimumHardwareClassificationApiLevel)
             {
                 throw new NotSupportedException("Android API " + apiLevel + " cannot verify hardware-only MediaCodec components; API "
-                    + MediaCodecEncoderSelector.MinimumHardwareClassificationApiLevel + " or later is required.");
+                    + FFmpegMediaCodec.MinimumHardwareClassificationApiLevel + " or later is required.");
             }
 
             var mode = constantBitRate ? MediaCodecInfo.EncoderCapabilities.BitrateModeCbr : MediaCodecInfo.EncoderCapabilities.BitrateModeVbr;

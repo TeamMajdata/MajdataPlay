@@ -359,6 +359,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         }
 
         /// <summary>Checks that recording a main-display camera registers with the MRP capture bridge only while recording.</summary>
+        /// <remarks>The plugin reaches MRP through the capture bridge that the game registers at startup with <see cref="FFmpegCaptureBridges"/>.</remarks>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator Record_MainDisplay_UsesMajCaptureBridge()
