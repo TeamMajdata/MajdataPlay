@@ -21,20 +21,25 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         /// <summary>The test frame height.</summary>
         private const int Height = 48;
         /// <summary>Owns the output files of one test.</summary>
-        private TemporaryDirectory _directory = null!;
+        private FFmpegTestDirectory _directory = null!;
+        /// <summary>Installs the output file opener through which the path-based overload creates its files.</summary>
+        private FFmpegTestHost? _host;
 
-        /// <summary>Creates a temporary output directory.</summary>
+        /// <summary>Creates a temporary output directory and installs the test's host services.</summary>
         [SetUp]
         public void SetUp()
         {
             FFmpegTestMedia.RequireNativeLibraries();
-            _directory = new TemporaryDirectory();
+            _host = FFmpegTestHost.Install();
+            _directory = new FFmpegTestDirectory();
         }
 
-        /// <summary>Deletes the temporary output directory.</summary>
+        /// <summary>Deletes the temporary output directory and restores the previous host services.</summary>
         [TearDown]
         public void TearDown()
         {
+            _host?.Dispose();
+            _host = null;
             FFmpegTestMedia.DisposeWhenReleased(_directory);
         }
 
@@ -165,8 +170,8 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             var existing = _directory.WriteText("existing.mkv", "keep");
             using var encoder = new FFmpegVideoEncoder(Options());
 
-            Assert.Throws<IOException>(() => encoder.Open(existing.Location, CancellationToken.None));
-            Assert.That(existing.ReadAllText(), Is.EqualTo("keep"));
+            Assert.Throws<IOException>(() => encoder.Open(existing, CancellationToken.None));
+            Assert.That(File.ReadAllText(existing), Is.EqualTo("keep"));
         }
 
         /// <summary>Checks that an explicit opener creates the full output path once and hands its stream to the encoder to dispose.</summary>
@@ -186,7 +191,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
 
             Assert.That(opener.Paths, Is.EqualTo(new[] { Path.GetFullPath(path) }));
             Assert.That(stream.CanWrite, Is.False, "the encoder disposes the stream it owns");
-            Assert.That(_directory.Directory.FindFile("opener.mkv"), Is.Null, "the encoder never opens the path itself");
+            Assert.That(_directory.Contains("opener.mkv"), Is.False, "the encoder never opens the path itself");
         }
 
         /// <summary>Checks that no output is created when the container cannot store the format, because the encoder is selected first.</summary>
@@ -312,7 +317,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             encoder.Dispose();
             encoder.Dispose();
 
-            Assert.That(_directory.Directory.FindFile("cancel.mkv"), Is.Not.Null);
+            Assert.That(_directory.Contains("cancel.mkv"), Is.True);
         }
 
         /// <summary>Checks every software encoder with both rate control modes, including decoding the result.</summary>

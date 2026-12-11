@@ -30,7 +30,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         [TearDown]
         public void TearDown()
         {
-            PrivateMember.SetStaticField(typeof(HardwareTextureRetirementPump), "s_quitting", false);
+            FFmpegTestReflection.SetStaticField(typeof(HardwareTextureRetirementPump), "s_quitting", false);
             foreach (var pump in Resources.FindObjectsOfTypeAll<HardwareTextureRetirementPump>())
             {
                 if (pump != null)
@@ -39,7 +39,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
                 }
             }
 
-            PrivateMember.SetStaticField(typeof(HardwareTextureRetirementPump), "s_instance", null);
+            FFmpegTestReflection.SetStaticField(typeof(HardwareTextureRetirementPump), "s_instance", null);
         }
 
         /// <summary>Checks that Ensure creates one hidden persistent collector that destroys itself when nothing is pending.</summary>
@@ -53,12 +53,12 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             HardwareTextureRetirementPump.Ensure();
 
             Assert.That(CountPumps(), Is.EqualTo(1));
-            var pump = PrivateMember.GetStaticField<HardwareTextureRetirementPump>(typeof(HardwareTextureRetirementPump), "s_instance");
+            var pump = FFmpegTestReflection.GetStaticField<HardwareTextureRetirementPump>(typeof(HardwareTextureRetirementPump), "s_instance");
             Assert.That(pump.gameObject.hideFlags, Is.EqualTo(HideFlags.HideAndDontSave));
             yield return PlayModeWait.Until(() => CountPumps() == 0, 2);
 
             Assert.That(CountPumps(), Is.EqualTo(0));
-            Assert.That(PrivateMember.GetStaticField<HardwareTextureRetirementPump?>(typeof(HardwareTextureRetirementPump), "s_instance"), Is.Null);
+            Assert.That(FFmpegTestReflection.GetStaticField<HardwareTextureRetirementPump?>(typeof(HardwareTextureRetirementPump), "s_instance"), Is.Null);
         }
 
         /// <summary>Checks that no collector is created after the application starts quitting, and that the flag resets.</summary>
@@ -66,15 +66,15 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         public void Ensure_AfterQuit_DoesNothing()
         {
             HardwareTextureRetirementPump.Ensure();
-            var pump = PrivateMember.GetStaticField<HardwareTextureRetirementPump>(typeof(HardwareTextureRetirementPump), "s_instance");
-            PrivateMember.Invoke(pump, "OnApplicationQuit");
+            var pump = FFmpegTestReflection.GetStaticField<HardwareTextureRetirementPump>(typeof(HardwareTextureRetirementPump), "s_instance");
+            FFmpegTestReflection.Invoke(pump, "OnApplicationQuit");
             Object.DestroyImmediate(pump.gameObject);
 
-            Assert.That(PrivateMember.GetStaticField<HardwareTextureRetirementPump?>(typeof(HardwareTextureRetirementPump), "s_instance"), Is.Null);
+            Assert.That(FFmpegTestReflection.GetStaticField<HardwareTextureRetirementPump?>(typeof(HardwareTextureRetirementPump), "s_instance"), Is.Null);
             HardwareTextureRetirementPump.Ensure();
             Assert.That(CountPumps(), Is.EqualTo(0));
 
-            PrivateMember.InvokeStatic(typeof(HardwareTextureRetirementPump), "ResetQuitting");
+            FFmpegTestReflection.InvokeStatic(typeof(HardwareTextureRetirementPump), "ResetQuitting");
             HardwareTextureRetirementPump.Ensure();
             Assert.That(CountPumps(), Is.EqualTo(1));
         }

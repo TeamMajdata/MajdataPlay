@@ -16,7 +16,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         /// <summary>The opener that was installed before the test.</summary>
         private IFFmpegOutputFileOpener? _opener;
 
-        /// <summary>Remembers the installed opener, which the game sets when the Editor loads.</summary>
+        /// <summary>Remembers the installed opener, which an application in the same Editor may have installed when it loaded.</summary>
         [SetUp]
         public void SetUp()
         {

@@ -11,7 +11,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         /// <summary>The sink that was installed before the test.</summary>
         private IFFmpegLogSink? _sink;
 
-        /// <summary>Remembers the installed sink, which the game sets when the Editor loads.</summary>
+        /// <summary>Remembers the installed sink, which an application in the same Editor may have installed when it loaded.</summary>
         [SetUp]
         public void SetUp()
         {

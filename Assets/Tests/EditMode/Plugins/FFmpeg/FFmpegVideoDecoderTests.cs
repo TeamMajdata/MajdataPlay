@@ -21,7 +21,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         /// <summary>The H.264 clip height, a whole number of macroblocks.</summary>
         private const int HardwareHeight = 144;
         /// <summary>Owns the encoded test media for the fixture.</summary>
-        private TemporaryDirectory _directory = null!;
+        private FFmpegTestDirectory _directory = null!;
         /// <summary>Stores a one-second, 30 fps MPEG-4 clip.</summary>
         private string _clip = "";
         /// <summary>Stores a six-second, 10 fps MPEG-4 clip with keyframes every two seconds.</summary>
@@ -36,16 +36,14 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         public void OneTimeSetUp()
         {
             FFmpegTestMedia.RequireNativeLibraries();
-            _directory = new TemporaryDirectory();
+            _directory = new FFmpegTestDirectory();
             _clip = FFmpegTestMedia.CreateVideo(_directory, "clip.mkv");
             _long = FFmpegTestMedia.CreateVideo(_directory, "long.mkv", 60, 10);
             _h264 = FFmpegTestMedia.CreateVideo(_directory, "clip-h264.mp4", 30, 30, VideoEncodingFormat.H264, HardwareWidth, HardwareHeight);
             using var output = new MemoryStream();
             var pcm = new byte[48000 * 2 * 4 / 2];
             FFmpegMediaMuxer.Mux(_clip, new MemoryStream(pcm), 48000, 2, output, MediaContainerFormat.Matroska);
-            var file = _directory.Directory.CreateFile("audio.mkv");
-            file.WriteAllBytes(output.ToArray());
-            _withAudio = file.Location;
+            _withAudio = _directory.WriteBytes("audio.mkv", output.ToArray());
         }
 
         /// <summary>Deletes the fixture media.</summary>
@@ -860,7 +858,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         [TestCase(double.PositiveInfinity, 0.0)]
         public void NormalizeRotation_RoundsToQuarterTurns(double angle, double expected)
         {
-            Assert.That(PrivateMember.InvokeStatic<double>(typeof(FFmpegVideoDecoder), "NormalizeRotation", angle), Is.EqualTo(expected));
+            Assert.That(FFmpegTestReflection.InvokeStatic<double>(typeof(FFmpegVideoDecoder), "NormalizeRotation", angle), Is.EqualTo(expected));
         }
 
         /// <summary>Counts worker GPU synchronization calls.</summary>

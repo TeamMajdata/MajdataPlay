@@ -2,9 +2,21 @@
 
 将 **FFmpeg Video Player** 挂在 GameObject 上，填写 Source，在 Play Mode Inspector 中可以预载、播放、暂停、停止和拖动时间轴。组件只播放视频；音轨由 MajdataPlay 现有音频系统处理。
 
-运行时程序集为 `MajdataPlay.FFmpeg`，只引用 `FFmpeg.AutoGen`、`Unity.RenderPipelines.Core.Runtime`，以及 CPU 像素/采样循环使用的 `Unity.Burst` 和 `Unity.Mathematics`，不引用任何 MajdataPlay 程序集。日志、录制文件的创建、自定义渲染管线的相机捕获和 Android MediaCodec 组件查询由宿主安装（见下文「宿主服务」）；MRP 与插件互不引用，由游戏把两者连接起来。本项目绑定的原生 ABI 是 FFmpeg **9.0.1**；请使用 [Tools/FFmpeg](../../../../Tools/FFmpeg) 的构建脚本，不能混用其他主版本的库。Mono / IL2CPP 使用同一套直接 P/Invoke 和带 `MonoPInvokeCallback` 的静态回调。
+插件分为播放和可选的录制两部分（见下文「程序集与目录」），都不引用任何 MajdataPlay 程序集。日志、录制文件的创建、自定义渲染管线的相机捕获和 Android MediaCodec 组件查询由宿主安装（见下文「宿主服务」）；MRP 与插件互不引用，由游戏把两者连接起来。本项目绑定的原生 ABI 是 FFmpeg **9.0.1**；请使用 [Tools/FFmpeg](../../../../Tools/FFmpeg) 的构建脚本，不能混用其他主版本的库。Mono / IL2CPP 使用同一套直接 P/Invoke 和带 `MonoPInvokeCallback` 的静态回调。
 
 支持的全部软件解码格式、平台硬件解码矩阵及实际 Player 限制见 [当前 FFmpeg 解码格式支持](../../../../Tools/FFmpeg/CODEC-SUPPORT.md)。
+
+## 程序集与目录
+
+| 目录 | 程序集 | 引用 | 内容 |
+| --- | --- | --- | --- |
+| `Runtime/` | `MajdataPlay.FFmpeg` | `FFmpeg.AutoGen`、`Unity.Burst`、`Unity.Mathematics` | 播放（`FFmpegVideoPlayer`、`FFmpegVideoDecoder`、解码会话、帧转换、硬件互操作、`FFmpegVideoPlanes` 着色器），以及录制也使用的共享部分：日志（`FFmpegLog`）、Profiler 作用域、像素内核与行带线程、码率统计、显卡目录与 CUDA 查询、`HardwareFallbackRoute` |
+| `Editor/` | `MajdataPlay.FFmpeg.Editor` | `MajdataPlay.FFmpeg` | 播放器 Inspector、iOS 导出后处理 |
+| `Recording/Runtime/` | `MajdataPlay.FFmpeg.Recording` | `MajdataPlay.FFmpeg`、`FFmpeg.AutoGen`、`Unity.Burst`、`Unity.Mathematics`、`Unity.RenderPipelines.Core.Runtime` | 录制：`FFmpegCameraCapturer`、`FFmpegVideoEncoder`、`FFmpegMediaMuxer`、`EncoderOptions`、捕获桥（`FFmpegCaptureBridges`）、输出文件 opener（`FFmpegOutputFiles`）、MediaCodec 查询（`FFmpegMediaCodec`）、捕获转换与编码会话、`FFmpegCaptureNv12` 着色器 |
+| `Recording/Editor/` | `MajdataPlay.FFmpeg.Recording.Editor` | `MajdataPlay.FFmpeg.Recording` | capturer Inspector |
+| `Native/` | — | — | 原生库与桥接（播放和录制共用） |
+
+录制依赖播放，播放不依赖录制：只需要播放的项目可以不包含（或删除）整个 `Recording/` 目录，不必再逐个删除编码、捕获文件和着色器。两部分的命名空间相同（`MajdataPlay.FFmpeg`、`MajdataPlay.FFmpeg.Internal`、`MajdataPlay.FFmpeg.Editor`），类型名、脚本 GUID 与序列化数据不随目录变化；使用录制 API 的程序集需要在 asmdef 中额外引用 `MajdataPlay.FFmpeg.Recording`。播放程序集只通过 `InternalsVisibleTo("MajdataPlay.FFmpeg.Recording")` 向录制程序集开放共享的内部成员，不为此公开 API。原生库仍包含编码器；只用播放并不会缩小 `Native/` 的体积。
 
 ## 使用
 
@@ -153,6 +165,8 @@ Android Player 在主线程的 Prepare 和重新创建回退会话时初始化 n
 
 ## Camera 录制
 
+本节与下文「音视频合成」的类型都在可选的 `MajdataPlay.FFmpeg.Recording` 程序集（`Recording/` 目录）。
+
 `FFmpegCameraCapturer` 录制指定 Camera 的视频画面，无音频。SRP 的显示输出通过捕获桥取得：先用宿主经 `FFmpegCaptureBridges.Register` 注册、且 `Supports` 接受当前管线资产的第一个 `IFFmpegCaptureBridge`，没有时使用 Core RP 的 `CameraCaptureBridge`（URP、HDRP）；同一相机同时只在一个桥上注册，动作总是从添加它的那个桥上移除，即使录制期间注册发生变化。MajdataPlay 的 MRP 不执行 Core RP 捕获动作，由游戏注册的桥（见下文「宿主服务」）转发到 MRP，取得已 Resolve 的相机颜色。显式 RenderTexture 输出在整个 SRP rendering context 结束后复制，Built-in Render Pipeline 使用 Camera 的 post-render 回调；这些路径不改变 Camera 的 `targetTexture` 或 `rect`。切换管线或相机目标时重新选择捕获路径，暂停、停止或销毁相机时解除注册。
 
 在 MajdataPlay 中，MRP 仅在存在录制回调时，将符合条件的独立主屏 Game 相机改为中间颜色 RT 输出，按「场景绘制 → Resolve → 录制回调 → FinalCopy」执行；未录制时保留原有直接输出与省带宽路径。共享颜色、Depth / Nothing 清除、非主屏或立体相机不强行重定向，跳过捕获并告警。录制本身还会使用一张缩放用 RGBA8 RT 和固定数量的回读 RT（默认 R8 NV12，回退时 RGBA8），并进行编码所需的 CPU 像素回读。其他 SRP 的显示输出需要执行 Core RP 捕获动作或注册自己的捕获桥；显式 RenderTexture 输出需要触发 SRP end-camera 和 end-context 回调。URP Camera Stack 捕获 Base Camera 对应的最终合成画面。Screen Space Overlay Canvas 不属于 Camera 输出；需要录入 UI 时使用 Screen Space Camera 或 World Space Canvas。MRP 不因此新增 Camera Stack 支持，且游戏设置中的录制模式仍只控制 OBS，尚未接入自动 FFmpeg 录制。
@@ -184,7 +198,7 @@ await capturer.StopRecordingAsync();
 
 所有组件控制 API 在 Unity 主线程调用。编码与封装在一个后台线程执行，GPU 回读和编码共用 1–8 个固定槽位，默认 6 个；容量包含正在回读、排队和正在编码的帧。GPU 回读通常晚 2–3 帧才完成，3 个槽位在 60 FPS 下容易被占满，场景中序列化的 `BufferedFrameLimit` 应不少于 4（推荐 6）。所有槽位被占用时丢弃该次渲染并计入 `BufferOverflowFrames`；游戏渲染慢于 `FrameRate` 而缺少画面的帧率间隔计入 `SourceGapFrames`；`DroppedFrames` 为两者之和，停止时日志输出这两项与槽位峰值。PTS 保留实际单调时钟间隔，不压缩录制时间；不通过重复帧补齐 CFR。
 
-每次渲染按其所在 Unity 帧开始时（capturer 的 `Update`，执行顺序最先）的录制时钟计时，与游戏计算该帧画面所用时刻一致，也排除了渲染前脚本与剔除耗时的抖动；每个 Unity 帧最多采集一次。时间戳不再逐帧独立向下取整：渲染与下一帧时刻相差不超过 0.75 帧时记为下一帧，晚于此才跳帧并对齐到最近的帧，因此渲染与录制帧率相同时，帧边界附近的计时抖动不会再产生“重复帧被丢弃、下一帧又跳过”的成对丢帧，时间戳与时钟偏差不超过 0.75 帧。渲染快于录制帧率时保留最接近各帧时刻的渲染。录制尺寸固定且必须为偶数，支持缩放 Camera 输出。需要异步 GPU 回读支持；捕获是 SDR sRGB RGBA8，转换为 limited-range YUV，矩阵/原色为 BT.709，transfer metadata 为 sRGB，没有 HDR tone mapping。默认（`PreferGpuColorConversion = true`）在 GPU 上完成 RGBA→NV12：缩放 Blit 之后，`Resources/FFmpegCaptureNv12.shader` 把缩放后的 RGBA 转为 `宽 × 高 × 1.5` 的 R8 回读 RT（上方为 Y 平面，下方为交错的 Cb/Cr 行，已是 top-first），回读量从每像素 4 字节降为 1.5 字节；编码线程只把平面复制进 AVFrame（YUV420P 编码器再拆分色度），不创建 CPU 转换线程，`ConverterThreadCount` 为 0、`UsesGpuColorConversion` 为 true。着色器对同样的 8 位 sRGB 码值使用 `VideoPixelKernels` 的定点系数（由 C# 传入）和整数运算，输出与 CPU 转换逐样本相同；行寻址只用 `Load` 与 `SV_Position` 的显存行号，与 AsyncGPUReadback 的行序一致，不依赖图形 API 的翻转约定。设备不支持该着色器（需 shader model 3.5 整数运算）、R8 渲染或 R8 回读，或 NV12 高度超过最大纹理尺寸时，日志说明原因并回退到 CPU 转换；设置 `PreferGpuColorConversion = false` 可直接使用 CPU 路径。CPU 路径的 RGBA→YUV420P/NV12 由 Burst 编译的 `CaptureFrameConverter` 在编码线程完成：直接按 bottom-first 行序读取回读缓冲区（不再先复制到 RGBA staging，也不再经过 libswscale），色度取 2×2 像素均值，灰色精确映射为中性色度；高度每满 32 行可多用一个线程（不超过 `MaximumSoftwareThreads`），按行对分带交给按需创建的后台线程，`ConverterThreadCount` 报告实际线程数。
+每次渲染按其所在 Unity 帧开始时（capturer 的 `Update`，执行顺序最先）的录制时钟计时，与游戏计算该帧画面所用时刻一致，也排除了渲染前脚本与剔除耗时的抖动；每个 Unity 帧最多采集一次。时间戳不再逐帧独立向下取整：渲染与下一帧时刻相差不超过 0.75 帧时记为下一帧，晚于此才跳帧并对齐到最近的帧，因此渲染与录制帧率相同时，帧边界附近的计时抖动不会再产生“重复帧被丢弃、下一帧又跳过”的成对丢帧，时间戳与时钟偏差不超过 0.75 帧。渲染快于录制帧率时保留最接近各帧时刻的渲染。录制尺寸固定且必须为偶数，支持缩放 Camera 输出。需要异步 GPU 回读支持；捕获是 SDR sRGB RGBA8，转换为 limited-range YUV，矩阵/原色为 BT.709，transfer metadata 为 sRGB，没有 HDR tone mapping。默认（`PreferGpuColorConversion = true`）在 GPU 上完成 RGBA→NV12：缩放 Blit 之后，`Recording/Runtime/Resources/FFmpegCaptureNv12.shader` 把缩放后的 RGBA 转为 `宽 × 高 × 1.5` 的 R8 回读 RT（上方为 Y 平面，下方为交错的 Cb/Cr 行，已是 top-first），回读量从每像素 4 字节降为 1.5 字节；编码线程只把平面复制进 AVFrame（YUV420P 编码器再拆分色度），不创建 CPU 转换线程，`ConverterThreadCount` 为 0、`UsesGpuColorConversion` 为 true。着色器对同样的 8 位 sRGB 码值使用 `VideoPixelKernels` 的定点系数（由 C# 传入）和整数运算，输出与 CPU 转换逐样本相同；行寻址只用 `Load` 与 `SV_Position` 的显存行号，与 AsyncGPUReadback 的行序一致，不依赖图形 API 的翻转约定。设备不支持该着色器（需 shader model 3.5 整数运算）、R8 渲染或 R8 回读，或 NV12 高度超过最大纹理尺寸时，日志说明原因并回退到 CPU 转换；设置 `PreferGpuColorConversion = false` 可直接使用 CPU 路径。CPU 路径的 RGBA→YUV420P/NV12 由 Burst 编译的 `CaptureFrameConverter` 在编码线程完成：直接按 bottom-first 行序读取回读缓冲区（不再先复制到 RGBA staging，也不再经过 libswscale），色度取 2×2 像素均值，灰色精确映射为中性色度；高度每满 32 行可多用一个线程（不超过 `MaximumSoftwareThreads`），按行对分带交给按需创建的后台线程，`ConverterThreadCount` 报告实际线程数。
 
 `FrameRate` 是采样上限和时间戳的时间基准。游戏 120 FPS、录制 30 FPS 时，约每四次 Camera 渲染采一帧；游戏 30 FPS、录制 60 FPS 时，只能获得约 30 个真实画面/秒，相邻 PTS 跨两个目标时间槽，视频保持实际经过时间。低帧率、渲染卡顿或缓冲池满会降低流畅度；CBR/VBR 是编码器采用的控制模式，缺帧和画面复杂度仍可能使实际码率偏离目标，应观察 `CurrentBitRate`。
 
@@ -259,8 +273,10 @@ sealed class FileStreamOutputOpener : IFFmpegOutputFileOpener
 
 `FFmpegRecorder` 的 PCM drain 使用单层后台任务，读写失败会被观察，并触发音视频一起停止、等待各自收尾。只有成功输出后才删除临时视频和 PCM；混流、转移或收尾失败时，保留尚未成功转移的源文件，并在日志中记录恢复路径。托管收尾回归可运行 `dotnet run --project Tools/Tests/Modules/RecorderLifecycleValidation/RecorderLifecycleValidation.csproj -c Release`；这不代替实际音视频录制验证。
 
-运行时程序集新增对已在项目内使用的 `Unity.RenderPipelines.Core.Runtime` 的引用，用于 URP 正确的最终 Camera 颜色捕获通道；没有新增或升级 Package Manager 包。
+录制程序集引用已在项目内使用的 `Unity.RenderPipelines.Core.Runtime`，用于 URP 正确的最终 Camera 颜色捕获通道；播放程序集不引用它。没有新增或升级 Package Manager 包。
 
 ## 验证
 
-[Tools/Tests/Modules/FFmpegValidation](../../../../Tools/Tests/Modules/FFmpegValidation) 包含真实 FFmpeg 解码/seek/EOF/取消/有界队列测试，以及隔离 Unity Player 验证脚本。构建成功、Player 启动成功、纹理互操作通过是不同验收项；实际结果见 [RESULTS.md](../../../../Tools/Tests/Modules/FFmpegValidation/RESULTS.md)。其他 OS 和移动设备的图形/驱动行为需要在目标设备复验。
+[Tools/Tests/Modules/FFmpegValidation](../../../../Tools/Tests/Modules/FFmpegValidation) 包含真实 FFmpeg 解码/seek/EOF/取消/有界队列测试，以及隔离 Unity Player 验证脚本；它只编译插件、FFmpeg.AutoGen 和 Unity，自己安装日志 sink 与输出文件 opener。游戏的适配器（MajDebug sink、存储层 opener、MRP 捕获桥、Android MediaCodec 查询）在 [Tools/Tests/Modules/FFmpegGameValidation](../../../../Tools/Tests/Modules/FFmpegGameValidation) 验证。
+
+Unity Test Framework 测试位于 `Assets/Tests/EditMode/Plugins/FFmpeg`（`MajdataPlay.Tests.FFmpeg`）和 `Assets/Tests/PlayMode/Plugins/FFmpeg`（`MajdataPlay.Tests.FFmpeg.PlayMode`），只引用插件的四个程序集、`FFmpeg.AutoGen`、`Unity.Burst`、Unity Test Framework 与 NUnit。它们不依赖同一 Editor 中的宿主：需要按路径创建文件或记录日志的测试在 SetUp 中通过 `FFmpegTestHost` 安装自己的 opener（`FileStream`，不覆盖已有文件）和可选的日志 sink，在 TearDown 恢复之前的值；对象跟踪、临时目录和私有成员反射也使用测试程序集自带的 `FFmpegTestObjects`、`FFmpegTestDirectory`、`FFmpegTestReflection`。播放测试用录制 API 生成测试媒体，因此这两个测试程序集需要录制程序集；只用播放的项目不包含它们。游戏与插件的集成（MajDebug 转发、`FileSystem` opener、MRP 捕获桥与 MRP 主屏录制、Android 查询）由 `Assets/Tests/EditMode/Game` 与 `Assets/Tests/PlayMode/Game` 测试。构建成功、Player 启动成功、纹理互操作通过是不同验收项；实际结果见 [RESULTS.md](../../../../Tools/Tests/Modules/FFmpegValidation/RESULTS.md)。其他 OS 和移动设备的图形/驱动行为需要在目标设备复验。

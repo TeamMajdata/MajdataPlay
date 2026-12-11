@@ -1,6 +1,6 @@
 # FFmpeg 播放器验收
 
-这些测试使用真实 FFmpeg 库、Unity 程序集及项目的 Diagnostics/ZString 源码，不使用模拟解码器或日志桩。运行前先构建 `Tools/FFmpeg`。
+这些测试使用真实 FFmpeg 库和 Unity 程序集，不使用模拟解码器。本模块随插件走：.NET 工程只编译插件的播放与录制源码（`Assets/Plugins/MajdataPlay/FFmpeg/Runtime`、`Recording/Runtime`）、FFmpeg.AutoGen 和本目录的源码，不编译游戏代码或其他 MajdataPlay 程序集。游戏如何把插件接到 MajDebug、存储层、MRP 和 Android 包装器，由 [FFmpegGameValidation](../FFmpegGameValidation/README.md) 验证。运行前先构建 `Tools/FFmpeg`。
 
 ## 托管与真实解码
 
@@ -10,9 +10,9 @@ dotnet run --project Tools/Tests/Modules/FFmpegValidation/FFmpegValidation.cspro
   "Assets/StreamingAssets/MaiCharts/Original/Zunda Overdance/bg.mp4"
 ```
 
-需要 .NET 9 SDK，默认 Unity Editor 路径为 `C:/Program Files/Unity Editors/6000.3.17f1/Editor`；其他安装路径可用 `-p:UnityEditor=...`。此命令在 Windows x64 进程中运行，新增硬件下载检查需要支持 H.264 D3D11VA 的实际 GPU；不带参数只运行不依赖 native 的时钟、码率统计、帧池生命周期/分配、编码选项和 opaque content 输入归一化测试。`<native-directory> --native-content` 是不需要媒体或 GPU 的 Windows 原生协议专用模式。.NET 工程编译真实 Diagnostics/ZString 并引用项目 PolySharp 分析器，不定义 `ENABLE_PROFILER`，因而不调用 Unity 原生 profiler；入口先安装游戏的 `MajDebugFFmpegLogSink`（与游戏启动时相同），插件 `FFmpegLog` 的日志因此保留在真实 MajDebug 队列，未调用 Unity 初始化或连接未初始化的 Unity logger。隔离 Unity 工程（`run-unity.ps1`、`run-camera-editor.ps1`）同样把该 sink 复制到 `Assets/Smoke`，使 smoke 检查的 MajDebug 日志文件继续包含 FFmpeg 记录。
+需要 .NET 9 SDK，默认 Unity Editor 路径为 `C:/Program Files/Unity Editors/6000.3.17f1/Editor`；其他安装路径可用 `-p:UnityEditor=...`。此命令在 Windows x64 进程中运行，新增硬件下载检查需要支持 H.264 D3D11VA 的实际 GPU；不带参数只运行不依赖 native 的时钟、码率统计、帧池生命周期/分配、编码选项和 opaque content 输入归一化测试。`<native-directory> --native-content` 是不需要媒体或 GPU 的 Windows 原生协议专用模式。.NET 工程不定义 `ENABLE_PROFILER`，因而不调用 Unity 原生 profiler。入口像宿主启动时一样先安装 [ValidationHostServices.cs](ValidationHostServices.cs) 中的 `ValidationLogSink`（在内存中记录插件 `FFmpegLog` 的日志，不连接未初始化的 Unity logger），并检查四个级别的消息原样到达。隔离 Unity 工程（`run-unity.ps1`、`run-camera-editor.ps1`）把 [SmokeHostServices.cs](SmokeHostServices.cs) 复制到 `Assets/Smoke`：其中的 `SmokeLogSink` 在启动时（Editor 下每次域重载后）安装，把插件日志写入 Unity logger 和报告旁的 `.diagnostics.log`，smoke 检查该文件中的解码器、设备与传输记录。
 
-插件不再引用 `MajdataPlay.IO`、`MajdataPlay.MajRenderPipe` 和 Android wrapper DLL，三项能力由宿主安装（见[插件 README](../../../../Assets/Plugins/MajdataPlay/FFmpeg/README.md)）。.NET 入口与游戏启动时一样先安装 `Assets/Scripts/Misc/Recording` 中的 `FileSystemFFmpegOutputFileOpener`（`FFmpegOutputFiles.Opener`，录制文件经 `FileSystem` 创建）并注册 `MajRenderPipelineFFmpegCaptureBridge`，因此 `--encode` 等 native 模式仍写过存储层；未安装 opener 时按路径打开编码器失败的检查也在这里。工程同时编译游戏侧 `AndroidMediaCodecEncoderQuery`，Android 定义下检查它与生成 wrapper 的编译。隔离 Unity 工程把 opener 与 MediaCodec 查询复制到 `Assets/Smoke`，由它们自己的 `RuntimeInitializeOnLoadMethod` 安装；smoke 只录制 URP / Built-in 相机，不再复制 MRP。两个脚本复制插件时先删除隔离工程中旧的 `Runtime` / `Editor`，避免仓库已删除的源码残留在复用的工程里。
+插件不引用 `MajdataPlay.IO`、`MajdataPlay.MajRenderPipe` 和 Android wrapper DLL，这些能力由宿主安装（见[插件 README](../../../../Assets/Plugins/MajdataPlay/FFmpeg/README.md)）。.NET 入口先检查未安装 opener 时按路径打开编码器会失败，再安装 `ValidationOutputFileOpener`（`FFmpegOutputFiles.Opener`，以 `FileStream` 的 `CreateNew` 创建文件、不覆盖已有文件，并检查这两点），因此 `--encode` 等 native 模式的输出直接由 `FileStream` 创建，不经过游戏的存储层。隔离 Unity 工程的 `SmokeOutputFileOpener` 同样在启动时安装。smoke 只录制 URP / Built-in 相机，不复制 MRP。插件没有自己的 MediaCodec 查询，Android 编码器 fixture 需要游戏的 `AndroidMediaCodecEncoderQuery`（生成的 Java 包装器），这是隔离工程唯一复制的游戏适配器；生成的 `MajdataPlay.Platform.Android` 绑定程序集按 GUID 引用 `MajdataPlay.Diagnostics` 与 `MajdataPlay.IO`，所以隔离工程仍复制这两个程序集（及 ZString），但 smoke 程序集不再引用它们。两个脚本复制插件时先删除隔离工程中旧的 `Runtime` / `Editor` / `Recording`，并删除旧版本复制的 `MajDebugFFmpegLogSink.cs`、`FileSystemFFmpegOutputFileOpener.cs`，避免已删除的源码残留在复用的工程里。
 
 覆盖：真实视频元数据、RGBA 解码、PTS、前后 seek、EOF 延迟帧排空、预取消、有界预载、连续 seek、快速关闭，以及人工 AVFrame 的像素级上下方向、四方向旋转、非方形尺寸、YUV limited/full range、动态像素格式、裁剪与超限拒绝。硬件测试创建独立 D3D11VA 设备，在没有 Unity 纹理互操作回调的情况下解码、下载 RGBA、跳转并检查真实像素，断言 `HardwareDecoded` 与 CPU 像素存储同时成立。
 
@@ -419,7 +419,7 @@ Windows D3D12/Vulkan 可添加 `-RequireNativeDecoder`，在严格 GPU 模式之
 
 `-HardwareCpuUpload` 设置硬件解码偏好和 `PreferNativeTextures=false`，在完整控制/像素测试中强制检查实际 `DecoderType=Hardware` 且传输方式为 `Hardware decode + CPU RGBA upload`。`-TestDecoderPreference` 通过 `PreferredDecoderType` 选择软件或硬件解码，检查修改偏好不会改变已打开会话的实际解码器身份、重新打开后的选型，以及原生纹理失败后保留硬件解码、转 CPU 上传继续播放和跳转。后者通过 `RecoverHardwarePlayback(Exception)` 注入真实恢复流程的失败通知。报告分别为 `*-hardware-cpu.*` 和 `*-decoder-preference.*`；这两个选项不能与禁止 CPU 上传的 `-RequireHardware` 同时使用。
 
-隔离 Unity 工程会复制项目的 Diagnostics、IO Storage、游戏侧 FFmpeg 适配（日志 sink、输出 opener、MediaCodec 查询）、完整 ZString、Unsafe 6.1.2 程序集与 PolySharp Roslyn 分析器，保留 `.asmdef` GUID 和 `csc.rsp`，并引入 ZString 引用的 UGUI/TextMeshPro 包。实际 MajDebug 日志写入报告旁的 `.diagnostics.log`，测试检查其中有解码器、设备和传输模式记录；Android runner 也会拉回该日志。首次新增这些依赖或修改测试源码后必须重新构建，不能使用旧 Player 的 `-SkipBuild` 结果。
+隔离 Unity 工程会复制插件的 `Runtime`、`Editor` 与 `Recording`、smoke 自己的宿主服务（`SmokeHostServices.cs`）、游戏的 MediaCodec 查询，以及 Android 绑定所需的 Diagnostics、IO Storage、完整 ZString、Unsafe 6.1.2 程序集与 PolySharp Roslyn 分析器，保留 `.asmdef` GUID 和 `csc.rsp`，并引入 ZString 引用的 UGUI/TextMeshPro 包。`SmokeLogSink` 把插件日志写入报告旁的 `.diagnostics.log`，测试检查其中有解码器、设备和传输模式记录；Android runner 也会拉回该日志。首次新增这些依赖或修改测试源码后必须重新构建，不能使用旧 Player 的 `-SkipBuild` 结果。
 
 Android 分支构建 APK，并检查七个 FFmpeg `.so` 和 GPU 桥接的存在、目录、ELF 位数/机器架构。随后连接 API 26+ Vulkan 真机运行：
 
@@ -440,7 +440,7 @@ Android AV1 软件验证可用同一 APK 先后运行 8-bit 和 10-bit 素材，
   -SkipInstall -Av1Software -Media Tools/Tests/Modules/FFmpegValidation/.work/av1/test-av1-10bit.mp4
 ```
 
-将 `arm64` 改为 `armv7` 可验证另一个 ABI。报告、真实 Diagnostics 日志及纹理读回图保存在 APK 旁的 `av1-software-device.txt`、`.diagnostics.log`、`.png`；下一次运行会覆盖，需按位深另存证据。报告记录实际图形 API，软件模式允许 Vulkan 或 OpenGLES3，不能把 OpenGLES3 成功记为 Vulkan 验证。原生 `Av1SoftwareSmoke.c` 检查实际像素格式位深，此 Unity 检查额外覆盖 IL2CPP 绑定、生命周期与真实纹理内容；两层结果应分别记录。
+将 `arm64` 改为 `armv7` 可验证另一个 ABI。报告、插件日志（`SmokeLogSink`）及纹理读回图保存在 APK 旁的 `av1-software-device.txt`、`.diagnostics.log`、`.png`；下一次运行会覆盖，需按位深另存证据。报告记录实际图形 API，软件模式允许 Vulkan 或 OpenGLES3，不能把 OpenGLES3 成功记为 Vulkan 验证。原生 `Av1SoftwareSmoke.c` 检查实际像素格式位深，此 Unity 检查额外覆盖 IL2CPP 绑定、生命周期与真实纹理内容；两层结果应分别记录。
 
 Linux 分支从 Windows Editor 构建独立 Linux x64 Mono Player，需要安装 Linux Build Support。随后在 Linux 桌面或 WSLg 中运行：
 
@@ -606,6 +606,6 @@ MediaCodec 模式与目标码率为请求值。实测码率会记录在日志中
 ./Tools/Tests/Modules/FFmpegValidation/run-android-encoder-player.ps1 -Apk "$env:LOCALAPPDATA/MajdataPlay.EncoderValidation/Android-arm64-IL2CPP/VideoSmoke.apk"
 ```
 
-运行前须解锁设备并保持屏幕亮起，否则 Unity 可能无法进入测试脚本。Player 使用独立包名 `net.majdata.ffmpegencoder.validation`。ADB 脚本保存设备报告、Diagnostics 日志和实际 MP4 到 APK 旁的 `encoder-device-*`。这是生产托管编码/转换/封装与 IL2CPP 的实机验证，输入为合成 CPU RGBA；Camera 渲染、GPU 回读、音频混流和持续 120 fps 吞吐需单独验证。
+运行前须解锁设备并保持屏幕亮起，否则 Unity 可能无法进入测试脚本。Player 使用独立包名 `net.majdata.ffmpegencoder.validation`。ADB 脚本保存设备报告、插件日志（`SmokeLogSink`）和实际 MP4 到 APK 旁的 `encoder-device-*`。这是生产托管编码/转换/封装与 IL2CPP 的实机验证，输入为合成 CPU RGBA；Camera 渲染、GPU 回读、音频混流和持续 120 fps 吞吐需单独验证。
 
 设备只支持 HEVC/CBR 时，可使用 `-Format HEVC -StandardSizeOnly` 验证硬件 CBR。对于已知 H.264 不支持 CBR 的设备，`-Format H264 -StandardSizeOnly -ExpectCbrSoftwareFallback` 要求 CBR 明确以“bitrate mode unsupported”为原因回退至 libx264，VBR 仍必须使用硬件；避免把未知原因回退计为通过。

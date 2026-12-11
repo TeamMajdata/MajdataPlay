@@ -86,7 +86,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         [TestCase(77, "status 0x0000004D")]
         public void DescribeInitializationFailure_ExplainsStatus(int status, string fragment)
         {
-            var message = PrivateMember.InvokeStatic<string>(typeof(HardwareVideoPresenter), "DescribeInitializationFailure", status);
+            var message = FFmpegTestReflection.InvokeStatic<string>(typeof(HardwareVideoPresenter), "DescribeInitializationFailure", status);
 
             Assert.That(message, Does.Contain(fragment));
         }

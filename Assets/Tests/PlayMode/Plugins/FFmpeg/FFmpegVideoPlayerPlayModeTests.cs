@@ -15,18 +15,20 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
     public class FFmpegVideoPlayerPlayModeTests
     {
         /// <summary>Owns the encoded test media.</summary>
-        private TemporaryDirectory _directory = null!;
+        private FFmpegTestDirectory _directory = null!;
         /// <summary>Stores a one-second, 30 fps MPEG-4 clip.</summary>
         private string _clip = "";
         /// <summary>Tracks the objects created by the current test.</summary>
-        private TestObjects _objects = null!;
+        private FFmpegTestObjects _objects = null!;
+        /// <summary>Installs the log sink that records what the players of the current test report.</summary>
+        private FFmpegTestHost? _host;
 
         /// <summary>Encodes the test media once.</summary>
         [OneTimeSetUp]
         public void OneTimeSetUp()
         {
             FFmpegTestMedia.RequireNativeLibraries();
-            _directory = new TemporaryDirectory();
+            _directory = new FFmpegTestDirectory();
             _clip = FFmpegTestMedia.CreateVideo(_directory, "player.mkv");
         }
 
@@ -37,18 +39,21 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             FFmpegTestMedia.DisposeWhenReleased(_directory);
         }
 
-        /// <summary>Creates the object tracker.</summary>
+        /// <summary>Creates the object tracker and installs the test's host services.</summary>
         [SetUp]
         public void SetUp()
         {
-            _objects = new TestObjects();
+            _host = FFmpegTestHost.Install(captureLog: true);
+            _objects = new FFmpegTestObjects();
         }
 
-        /// <summary>Destroys every object, which also closes the players.</summary>
+        /// <summary>Destroys every object, which also closes the players, and restores the previous host services.</summary>
         [TearDown]
         public void TearDown()
         {
             _objects.Dispose();
+            _host?.Dispose();
+            _host = null;
         }
 
         /// <summary>Adds a software-decoding player to a new game object.</summary>
@@ -503,7 +508,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             var player = CreatePlayer();
             var target = _objects.Track(new RenderTexture(FFmpegTestMedia.DefaultWidth, FFmpegTestMedia.DefaultHeight, 0));
             var renderer = player.gameObject.AddComponent<MeshRenderer>();
-            PrivateMember.SetField(player, "_targetRenderer", renderer);
+            FFmpegTestReflection.SetField(player, "_targetRenderer", renderer);
             player.TargetTexture = target;
 
             yield return WaitFor(player.PreloadAsync(_clip));
@@ -545,6 +550,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             Assert.That(player.State, Is.EqualTo(VideoPlaybackState.Error));
             Assert.That(player.LastError, Is.Not.Null);
             Assert.That(message, Is.EqualTo(player.LastError));
+            Assert.That(_host!.Log!.Contains(FFmpegLogLevel.Error, "[Player] Playback failed"), Is.True);
         }
 
         /// <summary>Checks the software fallback when native texture sharing is preferred for a codec without hardware support.</summary>
@@ -598,6 +604,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             Assert.That(task.Exception!.InnerException, Is.InstanceOf<NotSupportedException>());
             Assert.That(player.State, Is.EqualTo(VideoPlaybackState.Error));
             Assert.That(player.LastError, Is.Not.Empty);
+            Assert.That(_host!.Log!.Contains(FFmpegLogLevel.Error, "[Player] Playback failed"), Is.True);
         }
     }
 }

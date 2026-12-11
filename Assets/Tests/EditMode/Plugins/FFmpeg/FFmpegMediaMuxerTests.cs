@@ -12,7 +12,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
     public class FFmpegMediaMuxerTests
     {
         /// <summary>Owns the fixture media.</summary>
-        private TemporaryDirectory _directory = null!;
+        private FFmpegTestDirectory _directory = null!;
         /// <summary>Stores a one-second MPEG-4 clip used as the video input.</summary>
         private string _video = "";
 
@@ -21,7 +21,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         public void OneTimeSetUp()
         {
             FFmpegTestMedia.RequireNativeLibraries();
-            _directory = new TemporaryDirectory();
+            _directory = new FFmpegTestDirectory();
             _video = FFmpegTestMedia.CreateVideo(_directory, "video.mkv");
         }
 
@@ -55,10 +55,9 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         /// <returns>The number of decoded video frames.</returns>
         private int Inspect(MemoryStream output, string name, out bool hasAudio)
         {
-            var file = _directory.Directory.CreateFile(name);
-            file.WriteAllBytes(output.ToArray());
+            var file = _directory.WriteBytes(name, output.ToArray());
             using var decoder = new FFmpegVideoDecoder();
-            decoder.Open(file.Location, CancellationToken.None);
+            decoder.Open(file, CancellationToken.None);
             hasAudio = decoder.HasAudio;
             var count = 0;
             while (true)

@@ -4,8 +4,8 @@ using System.Collections;
 using System.IO;
 using System.Reflection;
 using System.Threading.Tasks;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg;
+using MajdataPlay.FFmpeg.Validation;
 using UnityEngine;
 
 public sealed class FFmpegPlayerSmoke : MonoBehaviour
@@ -38,7 +38,7 @@ public sealed class FFmpegPlayerSmoke : MonoBehaviour
         if (string.IsNullOrEmpty(_report)) _report = Path.Combine(Application.persistentDataPath, "ffmpeg-smoke.txt");
 #endif
         if (!string.IsNullOrEmpty(_report))
-            MajDebug.SetLogWriter(new StreamWriter(_report + ".diagnostics.log", false));
+            SmokeLogSink.Instance.Open(_report + ".diagnostics.log");
         Application.runInBackground = true;
         StartCoroutine(RunSafely());
     }
@@ -60,7 +60,7 @@ public sealed class FFmpegPlayerSmoke : MonoBehaviour
         Debug.Log(result);
         if (!string.IsNullOrEmpty(_report)) File.WriteAllText(_report, result);
         if (_player != null) _player.Close();
-        MajDebug.FlushLog();
+        SmokeLogSink.Instance.Flush();
         Application.Quit(_failure == null ? 0 : 1);
     }
     IEnumerator Run()
@@ -323,13 +323,13 @@ public sealed class FFmpegPlayerSmoke : MonoBehaviour
         }
         if (!string.IsNullOrEmpty(_report))
         {
-            MajDebug.FlushLog();
+            SmokeLogSink.Instance.Flush();
             string diagnostics;
             using (var reader = new StreamReader(new FileStream(_report + ".diagnostics.log", FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
                 diagnostics = reader.ReadToEnd();
             Check(diagnostics.Contains("[FFmpeg]") && diagnostics.Contains("decoder=") && diagnostics.Contains("device="),
-                "real MajDebug log records selected decoder and device");
-            Check(diagnostics.Contains("transport="), "real MajDebug log records frame transport selection");
+                "plugin log sink file records selected decoder and device");
+            Check(diagnostics.Contains("transport="), "plugin log sink file records frame transport selection");
         }
     }
     /// <summary>Checks one second of stable double-speed presentation after a seek or a loop.</summary>

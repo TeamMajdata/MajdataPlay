@@ -18,28 +18,33 @@ if (-not (Test-Path -LiteralPath $version) -or (Get-Content -LiteralPath $versio
 }
 # Replace rather than merge the plugin sources, so that files removed from the
 # repository do not linger in the reused isolated project.
-foreach ($pluginFolder in @('Runtime', 'Editor')) {
+foreach ($pluginFolder in @('Runtime', 'Editor', 'Recording')) {
     $stalePlugin = Join-Path $project "Assets/Plugins/FFmpeg/$pluginFolder"
     if (Test-Path -LiteralPath $stalePlugin) { Remove-Item -LiteralPath $stalePlugin -Recurse -Force }
 }
 Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Runtime') -Destination (Join-Path $project 'Assets/Plugins/FFmpeg') -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Editor') -Destination (Join-Path $project 'Assets/Plugins/FFmpeg') -Recurse -Force
-# Stage only the portable storage assembly that the game's FFmpeg output opener writes through.
-$storageDestination = Join-Path $project 'Assets/Plugins/MajdataPlay/IO'
-New-Item -ItemType Directory -Path $storageDestination -Force | Out-Null
-foreach ($storageName in @('MajdataPlay.IO.asmdef', 'MajdataPlay.IO.asmdef.meta', 'Storage', 'Storage.meta')) {
-    Copy-Item -LiteralPath (Join-Path $repo "Assets/Plugins/MajdataPlay/IO/$storageName") -Destination $storageDestination -Recurse -Force
-}
+# The capturer and its Inspector are in the optional recording assembly.
+Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Recording') -Destination (Join-Path $project 'Assets/Plugins/FFmpeg') -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'UnityCameraEditorSmoke.cs') -Destination (Join-Path $project 'Assets/Editor/UnityCameraEditorSmoke.cs') -Force
-# Keep FFmpeg logs in MajDebug, as in the game, instead of the plugin's default Unity logger sink.
-Copy-Item -LiteralPath (Join-Path $repo 'Assets/Scripts/Misc/Diagnostics/MajDebugFFmpegLogSink.cs') -Destination (Join-Path $project 'Assets/Smoke/MajDebugFFmpegLogSink.cs') -Force
-# The Inspector records to a path, which the game's opener creates through FileSystem, as in the game.
-Copy-Item -LiteralPath (Join-Path $repo 'Assets/Scripts/Misc/Recording/FileSystemFFmpegOutputFileOpener.cs') -Destination (Join-Path $project 'Assets/Smoke/FileSystemFFmpegOutputFileOpener.cs') -Force
+# The Inspector records to a path; the project's own services (installed after every domain reload, as a host
+# application installs its own) create the file and keep the plugin's log. The game's sink and opener are not used;
+# remove copies left by earlier versions of these scripts.
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'SmokeHostServices.cs') -Destination (Join-Path $project 'Assets/Smoke/SmokeHostServices.cs') -Force
+foreach ($obsolete in @('Assets/Smoke/MajDebugFFmpegLogSink.cs', 'Assets/Smoke/MajDebugFFmpegLogSink.cs.meta', 'Assets/Smoke/FileSystemFFmpegOutputFileOpener.cs', 'Assets/Smoke/FileSystemFFmpegOutputFileOpener.cs.meta')) {
+    $obsoleteFile = Join-Path $project $obsolete
+    if (Test-Path -LiteralPath $obsoleteFile) { Remove-Item -LiteralPath $obsoleteFile }
+}
 $utf8 = New-Object Text.UTF8Encoding($false)
-$definition = Join-Path $project 'Assets/Editor/FFmpeg.Player.Smoke.Editor.asmdef'
-$assembly = Get-Content -LiteralPath $definition -Raw | ConvertFrom-Json
-if ('MajdataPlay.FFmpeg' -notin $assembly.references) {
-    $assembly.references = @($assembly.references) + @('MajdataPlay.FFmpeg')
+foreach ($smokeDefinition in @('Assets/Smoke/FFmpeg.Player.Smoke.asmdef', 'Assets/Editor/FFmpeg.Player.Smoke.Editor.asmdef')) {
+    # A project prepared by an older run-unity.ps1 may predate the recording assembly.
+    $definition = Join-Path $project $smokeDefinition
+    $assembly = Get-Content -LiteralPath $definition -Raw | ConvertFrom-Json
+    $references = @($assembly.references)
+    foreach ($required in @('MajdataPlay.FFmpeg', 'MajdataPlay.FFmpeg.Recording')) {
+        if ($required -notin $references) { $references += $required }
+    }
+    $assembly.references = $references
     [IO.File]::WriteAllText($definition, ($assembly | ConvertTo-Json -Depth 8), $utf8)
 }
 $result = Join-Path (Split-Path -Parent $project) 'inspector'

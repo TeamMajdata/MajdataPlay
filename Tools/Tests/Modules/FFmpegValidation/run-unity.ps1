@@ -79,18 +79,22 @@ New-Item -ItemType Directory -Path $result -Force | Out-Null
 if (-not $SkipBuild) {
     # An asmdef at Assets/ would scope the PolySharp analyzer to only the smoke
     # assembly. Keep the harness below Smoke/ so the analyzer applies globally.
-    foreach ($obsolete in @('Assets/FFmpeg.Player.Smoke.asmdef', 'Assets/FFmpeg.Player.Smoke.asmdef.meta', 'Assets/UnitySmoke.cs', 'Assets/UnitySmoke.cs.meta')) {
+    # The game's log sink and storage opener are no longer staged: the smokes install their own
+    # services (SmokeHostServices.cs); remove copies left in a reused isolated project.
+    foreach ($obsolete in @('Assets/FFmpeg.Player.Smoke.asmdef', 'Assets/FFmpeg.Player.Smoke.asmdef.meta', 'Assets/UnitySmoke.cs', 'Assets/UnitySmoke.cs.meta',
+        'Assets/Smoke/MajDebugFFmpegLogSink.cs', 'Assets/Smoke/MajDebugFFmpegLogSink.cs.meta', 'Assets/Smoke/FileSystemFFmpegOutputFileOpener.cs', 'Assets/Smoke/FileSystemFFmpegOutputFileOpener.cs.meta')) {
         $obsoleteFile = Join-Path $project $obsolete
         if (Test-Path -LiteralPath $obsoleteFile) { Remove-Item -LiteralPath $obsoleteFile }
     }
-    # Use the product diagnostics and formatting implementation, including its real
-    # GUID references and C# required/init polyfills. Do not replace logging with stubs.
+    # The smokes use only the plugin. The game's generated Android Java bindings, which the
+    # Android device fixtures and the game's MediaCodec encoder query need, reference
+    # MajdataPlay.Diagnostics and MajdataPlay.IO by GUID, so those production assemblies
+    # (with ZString and the C# required/init polyfills) are staged for the bindings only.
     New-Item -ItemType Directory -Path (Join-Path $project 'Assets/Plugins/MajdataPlay') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $project 'Assets/Packages') -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/Diagnostics') -Destination (Join-Path $project 'Assets/Plugins/MajdataPlay') -Recurse -Force
     # FFmpeg references neither MRP nor the storage layer; the smokes record URP and
-    # Built-in cameras, so MRP is not staged. Stage only the portable storage assembly
-    # that the game's FFmpeg output opener and the smokes write through.
+    # Built-in cameras, so MRP is not staged. Stage only the portable storage assembly.
     $storageDestination = Join-Path $project 'Assets/Plugins/MajdataPlay/IO'
     New-Item -ItemType Directory -Path $storageDestination -Force | Out-Null
     foreach ($storageName in @('MajdataPlay.IO.asmdef', 'MajdataPlay.IO.asmdef.meta', 'Storage', 'Storage.meta')) {
@@ -212,12 +216,14 @@ if (-not $SkipBuild) {
     Copy-Item -LiteralPath (Join-Path $repo 'Assets/csc.rsp') -Destination (Join-Path $project 'Assets/csc.rsp') -Force
     # Replace rather than merge the plugin sources, so that files removed from the
     # repository do not linger in a reused isolated project.
-    foreach ($pluginFolder in @('Runtime', 'Editor')) {
+    foreach ($pluginFolder in @('Runtime', 'Editor', 'Recording')) {
         $stalePlugin = Join-Path $project "Assets/Plugins/FFmpeg/$pluginFolder"
         if (Test-Path -LiteralPath $stalePlugin) { Remove-Item -LiteralPath $stalePlugin -Recurse -Force }
     }
     Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Runtime') -Destination (Join-Path $project 'Assets/Plugins/FFmpeg') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Editor') -Destination (Join-Path $project 'Assets/Plugins/FFmpeg') -Recurse -Force
+    # The optional recording assembly (MajdataPlay.FFmpeg.Recording and its Inspector), which the camera and encoder smokes use.
+    Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Recording') -Destination (Join-Path $project 'Assets/Plugins/FFmpeg') -Recurse -Force
     if (Test-Path -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Shaders')) {
         Copy-Item -LiteralPath (Join-Path $repo 'Assets/Plugins/MajdataPlay/FFmpeg/Shaders') -Destination (Join-Path $project 'Assets/Plugins/FFmpeg') -Recurse -Force
     }
@@ -245,13 +251,13 @@ if (-not $SkipBuild) {
     }
     Copy-Item -LiteralPath $Media -Destination (Join-Path $project 'Assets/StreamingAssets/test.mp4') -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'UnitySmoke.cs') -Destination (Join-Path $project 'Assets/Smoke/UnitySmoke.cs') -Force
-    # The game's sink routes the plugin's FFmpegLog into MajDebug, whose log file the smokes check.
-    Copy-Item -LiteralPath (Join-Path $repo 'Assets/Scripts/Misc/Diagnostics/MajDebugFFmpegLogSink.cs') -Destination (Join-Path $project 'Assets/Smoke/MajDebugFFmpegLogSink.cs') -Force
-    # As in the game, recordings to a path are created through FileSystem, and Android
-    # lists MediaCodec encoders through the generated wrapper; both install themselves at startup.
-    foreach ($adapter in @('FileSystemFFmpegOutputFileOpener.cs', 'AndroidMediaCodecEncoderQuery.cs')) {
-        Copy-Item -LiteralPath (Join-Path $repo "Assets/Scripts/Misc/Recording/$adapter") -Destination (Join-Path $project "Assets/Smoke/$adapter") -Force
-    }
+    # Like a host application, the smoke project installs its own log sink, which also writes the
+    # diagnostics file that the smokes check, and its own output file opener at startup.
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'SmokeHostServices.cs') -Destination (Join-Path $project 'Assets/Smoke/SmokeHostServices.cs') -Force
+    # The plugin has no MediaCodec encoder query of its own; Android lists MediaCodec encoders through
+    # the game's query over the generated wrapper, which installs itself at startup. This is the one
+    # game adapter the isolated project stages (for the Android encoder fixture).
+    Copy-Item -LiteralPath (Join-Path $repo 'Assets/Scripts/Misc/Recording/AndroidMediaCodecEncoderQuery.cs') -Destination (Join-Path $project 'Assets/Smoke/AndroidMediaCodecEncoderQuery.cs') -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'UnityCameraSmoke.cs') -Destination (Join-Path $project 'Assets/Smoke/UnityCameraSmoke.cs') -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'UnitySmokeBuild.cs') -Destination (Join-Path $project 'Assets/Editor/UnitySmokeBuild.cs') -Force
     # The Android SAF fixture is a separate app with a real document picker;
@@ -278,11 +284,11 @@ if (-not $SkipBuild) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'UnityCameraEditorSmoke.cs') -Destination (Join-Path $project 'Assets/Editor/UnityCameraEditorSmoke.cs') -Force
     # End-of-phase worker diagnostics are accessed by reflection in the isolated
     # performance harness. Preserve their metadata with High managed stripping.
-    [IO.File]::WriteAllText((Join-Path $project 'Assets/Smoke/link.xml'), '<linker><assembly fullname="MajdataPlay.FFmpeg"><type fullname="MajdataPlay.FFmpeg.Internal.VideoDecodeSession" preserve="all" /><type fullname="MajdataPlay.FFmpeg.FFmpegVideoPlayer" preserve="all" /><type fullname="MajdataPlay.FFmpeg.FFmpegVideoEncoder" preserve="all" /></assembly></linker>', $utf8)
+    [IO.File]::WriteAllText((Join-Path $project 'Assets/Smoke/link.xml'), '<linker><assembly fullname="MajdataPlay.FFmpeg"><type fullname="MajdataPlay.FFmpeg.Internal.VideoDecodeSession" preserve="all" /><type fullname="MajdataPlay.FFmpeg.FFmpegVideoPlayer" preserve="all" /></assembly><assembly fullname="MajdataPlay.FFmpeg.Recording"><type fullname="MajdataPlay.FFmpeg.FFmpegVideoEncoder" preserve="all" /></assembly></linker>', $utf8)
     $package = (Join-Path $repo 'ThirdParty/FFmpeg.AutoGen/Unity') -replace '\\', '/'
     Write-Json (Join-Path $project 'Packages/manifest.json') @{ dependencies = @{ 'net.majdata.ffmpeg-autogen' = "file:$package"; 'com.unity.render-pipelines.universal' = '17.3.0'; 'com.unity.ugui' = '2.0.0'; 'com.unity.modules.ui' = '1.0.0'; 'com.unity.modules.imageconversion' = '1.0.0'; 'com.unity.modules.androidjni' = '1.0.0'; 'com.unity.modules.unitywebrequest' = '1.0.0' } }
-    Write-Json (Join-Path $project 'Assets/Smoke/FFmpeg.Player.Smoke.asmdef') @{ name = 'FFmpeg.Player.Smoke'; references = @('MajdataPlay.FFmpeg', 'MajdataPlay.IO', 'MajdataPlay.Diagnostics', 'MajdataPlay.Platform.Android', 'FFmpeg.AutoGen', 'Unity.RenderPipelines.Core.Runtime', 'Unity.RenderPipelines.Universal.Runtime'); allowUnsafeCode = $true }
-    Write-Json (Join-Path $project 'Assets/Editor/FFmpeg.Player.Smoke.Editor.asmdef') @{ name = 'FFmpeg.Player.Smoke.Editor'; references = @('FFmpeg.Player.Smoke', 'MajdataPlay.FFmpeg', 'Unity.RenderPipelines.Core.Runtime', 'Unity.RenderPipelines.Universal.Runtime'); includePlatforms = @('Editor') }
+    Write-Json (Join-Path $project 'Assets/Smoke/FFmpeg.Player.Smoke.asmdef') @{ name = 'FFmpeg.Player.Smoke'; references = @('MajdataPlay.FFmpeg', 'MajdataPlay.FFmpeg.Recording', 'MajdataPlay.Platform.Android', 'FFmpeg.AutoGen', 'Unity.RenderPipelines.Core.Runtime', 'Unity.RenderPipelines.Universal.Runtime'); allowUnsafeCode = $true }
+    Write-Json (Join-Path $project 'Assets/Editor/FFmpeg.Player.Smoke.Editor.asmdef') @{ name = 'FFmpeg.Player.Smoke.Editor'; references = @('FFmpeg.Player.Smoke', 'MajdataPlay.FFmpeg', 'MajdataPlay.FFmpeg.Recording', 'Unity.RenderPipelines.Core.Runtime', 'Unity.RenderPipelines.Universal.Runtime'); includePlatforms = @('Editor') }
     [IO.File]::WriteAllText((Join-Path $project 'ProjectSettings/ProjectVersion.txt'), "m_EditorVersion: 6000.3.17f1`n", $utf8)
     $target = if ($Platform -eq 'Android') { 'Android' } elseif ($Platform -eq 'Linux') { 'Linux64' } elseif ($Architecture -eq 'x86') { 'Win' } else { 'Win64' }
     $buildLog = Join-Path $result 'editor.log'

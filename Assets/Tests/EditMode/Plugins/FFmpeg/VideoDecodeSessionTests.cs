@@ -14,7 +14,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         /// <summary>The longest time a test waits for the decoding worker.</summary>
         private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
         /// <summary>Owns the fixture media.</summary>
-        private TemporaryDirectory _directory = null!;
+        private FFmpegTestDirectory _directory = null!;
         /// <summary>Stores a one-second, 30 fps clip.</summary>
         private string _clip = "";
         /// <summary>Stores the session created by the current test.</summary>
@@ -25,7 +25,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         public void OneTimeSetUp()
         {
             FFmpegTestMedia.RequireNativeLibraries();
-            _directory = new TemporaryDirectory();
+            _directory = new FFmpegTestDirectory();
             _clip = FFmpegTestMedia.CreateVideo(_directory, "session.mkv");
         }
 

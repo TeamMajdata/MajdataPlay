@@ -1,0 +1,28 @@
+{
+    "name": "MajdataPlay.FFmpeg.Recording",
+    "rootNamespace": "MajdataPlay.FFmpeg",
+    "references": [
+        "FFmpeg.AutoGen",
+        "MajdataPlay.FFmpeg",
+        "Unity.Burst",
+        "Unity.Mathematics",
+        "Unity.RenderPipelines.Core.Runtime"
+    ],
+    "includePlatforms": [
+        "Android",
+        "Editor",
+        "iOS",
+        "LinuxStandalone64",
+        "macOSStandalone",
+        "WindowsStandalone32",
+        "WindowsStandalone64"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

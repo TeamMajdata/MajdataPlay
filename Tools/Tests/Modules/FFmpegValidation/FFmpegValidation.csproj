@@ -24,23 +24,16 @@
     <Compile Include="HardwareRejectionChecks.cs" />
     <Compile Include="NativeContentChecks.cs" />
     <Compile Include="CaptureTimelineChecks.cs" />
+    <Compile Include="ValidationHostServices.cs" />
+    <!-- Only the plugin (playback and recording), FFmpeg.AutoGen and Unity: the game's adapters, storage, diagnostics and MRP
+         are validated by ../FFmpegGameValidation. -->
     <Compile Include="../../../../Assets/Plugins/MajdataPlay/FFmpeg/Runtime/**/*.cs" />
-    <Compile Include="../../../../Assets/Plugins/MajdataPlay/Rendering/RenderPipelines/MajRenderPipeline/Runtime/**/*.cs" />
-    <Compile Include="../../../../Assets/Plugins/MajdataPlay/IO/Storage/*.cs" />
-    <Compile Include="../../../../Assets/Plugins/MajdataPlay/Diagnostics/**/*.cs" />
-    <Compile Include="../../../../Assets/Scripts/Misc/Diagnostics/MajDebugFFmpegLogSink.cs" />
-    <Compile Include="../../../../Assets/Scripts/Misc/Recording/FileSystemFFmpegOutputFileOpener.cs" />
-    <Compile Include="../../../../Assets/Scripts/Misc/Recording/MajRenderPipelineFFmpegCaptureBridge.cs" />
-    <Compile Include="../../../../Assets/Scripts/Misc/Recording/AndroidMediaCodecEncoderQuery.cs" />
-    <Compile Include="../../../../Assets/Plugins/ZString/**/*.cs" />
+    <Compile Include="../../../../Assets/Plugins/MajdataPlay/FFmpeg/Recording/Runtime/**/*.cs" />
     <Compile Include="../../../../ThirdParty/FFmpeg.AutoGen/Unity/Runtime/**/*.cs" />
-    <Analyzer Include="../../../../Assets/Packages/PolySharp.1.15.0/analyzers/dotnet/cs/PolySharp.SourceGenerators.dll" />
-    <Reference Include="MajdataPlay.Platform.Android.Runtime"><HintPath>../../../../Assets/Plugins/MajdataPlay/Platform/Android/MajdataPlay.Platform.Android.Runtime.dll</HintPath></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(UnityEditor)/Data/Managed/UnityEngine/UnityEngine.CoreModule.dll</HintPath></Reference>
     <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(UnityEditor)/Data/Managed/UnityEngine/UnityEngine.ImageConversionModule.dll</HintPath></Reference>
     <Reference Include="UnityEngine.AndroidJNIModule"><HintPath>$(UnityEditor)/Data/Managed/UnityEngine/UnityEngine.AndroidJNIModule.dll</HintPath></Reference>
     <Reference Include="Unity.Burst"><HintPath>../../../../Library/ScriptAssemblies/Unity.Burst.dll</HintPath></Reference>
-    <Reference Include="Unity.Collections"><HintPath>../../../../Library/ScriptAssemblies/Unity.Collections.dll</HintPath></Reference>
     <Reference Include="Unity.Mathematics"><HintPath>../../../../Library/ScriptAssemblies/Unity.Mathematics.dll</HintPath></Reference>
     <Reference Include="Unity.RenderPipelines.Core.Runtime"><HintPath>../../../../Library/ScriptAssemblies/Unity.RenderPipelines.Core.Runtime.dll</HintPath></Reference>
   </ItemGroup>

@@ -4,15 +4,11 @@
     "references": [
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
-        "MajdataPlay.Tests.Shared",
-        "UniTask",
         "MajdataPlay.FFmpeg",
         "MajdataPlay.FFmpeg.Editor",
+        "MajdataPlay.FFmpeg.Recording",
+        "MajdataPlay.FFmpeg.Recording.Editor",
         "FFmpeg.AutoGen",
-        "MajdataPlay.IO",
-        "MajdataPlay.Diagnostics",
-        "MajdataPlay.MajRenderPipe",
-        "Unity.RenderPipelines.Core.Runtime",
         "Unity.Burst",
         "MajdataPlay.Tests.FFmpeg.PlayMode"
     ],

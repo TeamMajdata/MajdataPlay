@@ -18,20 +18,25 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         /// <summary>The longest time a test waits for the encoder worker.</summary>
         private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(10);
         /// <summary>Owns the output files of the current test.</summary>
-        private TemporaryDirectory _directory = null!;
+        private FFmpegTestDirectory _directory = null!;
+        /// <summary>Installs the output file opener through which a session creates its file.</summary>
+        private FFmpegTestHost? _host;
 
-        /// <summary>Creates a temporary output directory.</summary>
+        /// <summary>Creates a temporary output directory and installs the test's host services.</summary>
         [SetUp]
         public void SetUp()
         {
             FFmpegTestMedia.RequireNativeLibraries();
-            _directory = new TemporaryDirectory();
+            _host = FFmpegTestHost.Install();
+            _directory = new FFmpegTestDirectory();
         }
 
-        /// <summary>Deletes the temporary output directory.</summary>
+        /// <summary>Deletes the temporary output directory and restores the previous host services.</summary>
         [TearDown]
         public void TearDown()
         {
+            _host?.Dispose();
+            _host = null;
             FFmpegTestMedia.DisposeWhenReleased(_directory);
         }
 
@@ -250,7 +255,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         public IEnumerator OpenFailure_FaultsReady()
         {
             var existing = _directory.WriteText("exists.mkv", "keep");
-            var session = new VideoEncodeSession(existing.Location, Options(), 2, CancellationToken.None);
+            var session = new VideoEncodeSession(existing, Options(), 2, CancellationToken.None);
             var watch = Stopwatch.StartNew();
             while (!session.Completion.IsCompleted && watch.Elapsed < WaitLimit)
             {
@@ -262,7 +267,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             Assert.That(session.Error, Is.InstanceOf<IOException>());
             Assert.That(session.Finished, Is.True);
             Assert.That(session.EncoderName, Is.Null);
-            Assert.That(existing.ReadAllText(), Is.EqualTo("keep"));
+            Assert.That(File.ReadAllText(existing), Is.EqualTo("keep"));
         }
     }
 }

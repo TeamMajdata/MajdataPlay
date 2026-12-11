@@ -7,9 +7,9 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg;
 using MajdataPlay.FFmpeg.Internal;
+using MajdataPlay.FFmpeg.Validation;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -43,7 +43,7 @@ public sealed class FFmpegCameraSmoke : MonoBehaviour
     private void Start()
     {
         _report = FFmpegPlayerSmoke.Argument("-videoReport");
-        MajDebug.SetLogWriter(new StreamWriter(_report + ".diagnostics.log", false));
+        SmokeLogSink.Instance.Open(_report + ".diagnostics.log");
         Application.runInBackground = true;
         StartCoroutine(RunSafely());
     }

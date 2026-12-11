@@ -3,14 +3,11 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg;
 using MajdataPlay.FFmpeg.Internal;
 using MajdataPlay.FFmpeg.Validation;
-using MajdataPlay.Recording;
 using FFmpeg.AutoGen;
 
 /// <summary>Runs the isolated managed and real native FFmpeg validation entry points.</summary>
@@ -160,29 +157,50 @@ static class Program
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }
     }
-    /// <summary>Installs the game's MajDebug sink, as the game does at startup, so plugin logs stay in the real MajDebug queue and never reach the uninitialized Unity logger.</summary>
+    /// <summary>Gets the sink that keeps the plugin's messages for the whole run.</summary>
+    /// <remarks>Installed before any check, so plugin logs never reach the Unity logger, which is not initialized outside Unity.</remarks>
+    static ValidationLogSink Log { get; } = new ValidationLogSink();
+    /// <summary>Installs <see cref="Log"/> as the plugin's log sink, as a host does at startup, and checks that every level reaches it unchanged.</summary>
     static void TestLogRouting()
     {
-        MajDebugFFmpegLogSink.Install();
-        Check(ReferenceEquals(FFmpegLog.Sink, MajDebugFFmpegLogSink.Instance), "game FFmpeg log sink installed");
-        Check(MajDebugFFmpegLogSink.ToLogLevel(FFmpegLogLevel.Debug) == LogLevel.Debug
-            && MajDebugFFmpegLogSink.ToLogLevel(FFmpegLogLevel.Info) == LogLevel.Info
-            && MajDebugFFmpegLogSink.ToLogLevel(FFmpegLogLevel.Warning) == LogLevel.Warning
-            && MajDebugFFmpegLogSink.ToLogLevel(FFmpegLogLevel.Error) == LogLevel.Error, "FFmpeg log levels keep their MajDebug levels");
+        FFmpegLog.Sink = Log;
+        Check(ReferenceEquals(FFmpegLog.Sink, Log), "validation FFmpeg log sink installed");
+        FFmpegLog.LogDebug("[Validation] debug");
+        FFmpegLog.LogInfo("[Validation] info");
+        FFmpegLog.LogWarning("[Validation] warning");
+        FFmpegLog.LogError("[Validation] error");
+        var entries = Log.Entries;
+        Check(entries.Length == 4
+            && entries[0] == (FFmpegLogLevel.Debug, "[Validation] debug") && entries[1] == (FFmpegLogLevel.Info, "[Validation] info")
+            && entries[2] == (FFmpegLogLevel.Warning, "[Validation] warning") && entries[3] == (FFmpegLogLevel.Error, "[Validation] error"),
+            "FFmpeg log levels and messages reach the installed sink unchanged");
     }
-    /// <summary>Installs the game's storage-backed output opener and MRP capture bridge, as the game does at startup, so that encoder checks write through <c>FileSystem</c>.</summary>
+    /// <summary>Checks that path-based output needs a host opener and installs <see cref="ValidationOutputFileOpener"/>, as a host does at startup, for the encoder checks.</summary>
     static void TestOutputRouting()
     {
         FFmpegOutputFiles.Opener = null;
         Check(Throws<InvalidOperationException>(() => new FFmpegVideoEncoder(new EncoderOptions()).Open("unused.mkv", CancellationToken.None)),
             "path-based encoder output fails without a host opener");
-        FileSystemFFmpegOutputFileOpener.Install();
-        Check(ReferenceEquals(FFmpegOutputFiles.Opener, FileSystemFFmpegOutputFileOpener.Instance), "game FFmpeg output opener installed");
-        MajRenderPipelineFFmpegCaptureBridge.Install();
-        MajRenderPipelineFFmpegCaptureBridge.Install();
-        // The registry only tests the asset's type, so a managed shell stands in for an asset that Unity would load.
-        var mrp = (MajdataPlay.Rendering.MajRenderPipelineAsset)RuntimeHelpers.GetUninitializedObject(typeof(MajdataPlay.Rendering.MajRenderPipelineAsset));
-        Check(ReferenceEquals(FFmpegCaptureBridges.Resolve(mrp), MajRenderPipelineFFmpegCaptureBridge.Instance), "game MRP capture bridge registered");
+        var opener = new ValidationOutputFileOpener();
+        FFmpegOutputFiles.Opener = opener;
+        Check(ReferenceEquals(FFmpegOutputFiles.Opener, opener), "validation FFmpeg output opener installed");
+        var directory = Path.Combine(Path.GetTempPath(), "FFmpegValidation-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "opener.mkv");
+            using (var stream = opener.OpenWrite(path))
+            {
+                Check(stream.CanWrite && stream.CanSeek && stream.Length == 0, "validation opener creates an empty seekable file");
+                stream.WriteByte(42);
+            }
+            Check(Throws<IOException>(() => opener.OpenWrite(path).Dispose()) && File.ReadAllBytes(path).Length == 1,
+                "validation opener never overwrites an existing file");
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
     }
     /// <summary>Runs an action and reports whether it threw the expected exception type.</summary>
     /// <typeparam name="T">The expected exception type.</typeparam>

@@ -6,10 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using MajdataPlay.FFmpeg;
 using MajdataPlay.FFmpeg.Internal;
-using MajdataPlay.Rendering;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
@@ -20,24 +18,29 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
     public class FFmpegCameraCapturerPlayModeTests
     {
         /// <summary>Owns the output files of the current test.</summary>
-        private TemporaryDirectory _directory = null!;
+        private FFmpegTestDirectory _directory = null!;
         /// <summary>Tracks the objects created by the current test.</summary>
-        private TestObjects _objects = null!;
+        private FFmpegTestObjects _objects = null!;
+        /// <summary>Installs the output file opener and log sink that the recordings of the current test use.</summary>
+        private FFmpegTestHost? _host;
 
-        /// <summary>Creates the output directory and object tracker.</summary>
+        /// <summary>Creates the output directory and object tracker and installs the test's host services.</summary>
         [SetUp]
         public void SetUp()
         {
             FFmpegTestMedia.RequireNativeLibraries();
-            _directory = new TemporaryDirectory();
-            _objects = new TestObjects();
+            _host = FFmpegTestHost.Install(captureLog: true);
+            _directory = new FFmpegTestDirectory();
+            _objects = new FFmpegTestObjects();
         }
 
-        /// <summary>Destroys created objects and output files.</summary>
+        /// <summary>Destroys created objects and output files and restores the previous host services.</summary>
         [TearDown]
         public void TearDown()
         {
             _objects.Dispose();
+            _host?.Dispose();
+            _host = null;
             FFmpegTestMedia.DisposeWhenReleased(_directory);
         }
 
@@ -323,9 +326,8 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
                 UnityEngine.Profiling.Profiler.logFile = string.Empty;
             }
 
-            var capture = _directory.Directory.FindFile("profile.raw");
-            Assert.That(capture, Is.Not.Null, "The profiler wrote no binary capture.");
-            var bytes = capture!.ReadAllBytes();
+            Assert.That(_directory.Contains("profile.raw"), Is.True, "The profiler wrote no binary capture.");
+            var bytes = File.ReadAllBytes(_directory.PathOf("profile.raw"));
             var names = new[]
             {
                 "FFmpeg.Capturer.Capture", "FFmpeg.Capturer.CompleteReadback", "FFmpeg.Capturer.CopyReadback", "FFmpeg.Encoder.Open",
@@ -358,48 +360,6 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             return false;
         }
 
-        /// <summary>Checks that recording a main-display camera registers with the MRP capture bridge only while recording.</summary>
-        /// <remarks>The plugin reaches MRP through the capture bridge that the game registers at startup with <see cref="FFmpegCaptureBridges"/>.</remarks>
-        /// <returns>The test coroutine.</returns>
-        [UnityTest]
-        public IEnumerator Record_MainDisplay_UsesMajCaptureBridge()
-        {
-            if (!(GraphicsSettings.currentRenderPipeline is MajRenderPipelineAsset))
-            {
-                Assert.Ignore("The project does not use the Maj Render Pipeline.");
-            }
-
-            var capturer = CreateCapturer(false, out var camera);
-            capturer.ReadbackOrientation = CameraReadbackOrientation.TopFirst;
-            var path = FFmpegTestMedia.PathIn(_directory, "display.mkv");
-            var start = capturer.StartRecordingAsync(path);
-            yield return PlayModeWait.Until(() => start.IsCompleted);
-
-            Assert.That(MajCameraCaptureBridge.GetCaptureActions(camera).Length, Is.EqualTo(1));
-            yield return RenderFor(camera, 0.4);
-
-            capturer.PauseRecording();
-            Assert.That(capturer.State, Is.EqualTo(CameraCaptureState.Paused));
-            Assert.That(capturer.IsPaused, Is.True);
-            Assert.That(MajCameraCaptureBridge.GetCaptureActions(camera).Length, Is.EqualTo(0));
-            var pausedTime = capturer.TimeSeconds;
-            yield return RenderFor(camera, 0.1);
-            Assert.That(capturer.TimeSeconds, Is.EqualTo(pausedTime));
-
-            capturer.ResumeRecording();
-            Assert.That(capturer.State, Is.EqualTo(CameraCaptureState.Recording));
-            Assert.That(MajCameraCaptureBridge.GetCaptureActions(camera).Length, Is.EqualTo(1));
-            yield return RenderFor(camera, 0.2);
-
-            var stop = capturer.StopRecordingAsync();
-            yield return PlayModeWait.Until(() => stop.IsCompleted);
-
-            Assert.That(stop.Status, Is.EqualTo(TaskStatus.RanToCompletion));
-            Assert.That(MajCameraCaptureBridge.GetCaptureActions(camera).Length, Is.EqualTo(0));
-            Assert.That(capturer.EncodedFrames, Is.GreaterThan(2));
-            Assert.That(CountFrames(path, out _), Is.EqualTo(capturer.EncodedFrames));
-        }
-
         /// <summary>Checks that an existing output file fails the start without overwriting it.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -411,7 +371,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             capturer.ErrorReceived += (_, message) => reported = message;
             var existing = _directory.WriteText("exists.mkv", "keep");
 
-            var start = capturer.StartRecordingAsync(existing.Location);
+            var start = capturer.StartRecordingAsync(existing);
             yield return PlayModeWait.Until(() => start.IsCompleted);
             yield return PlayModeWait.FlushLogs();
 
@@ -419,7 +379,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             Assert.That(capturer.State, Is.EqualTo(CameraCaptureState.Error));
             Assert.That(capturer.LastError, Is.Not.Null);
             Assert.That(reported, Is.EqualTo(capturer.LastError));
-            Assert.That(existing.ReadAllText(), Is.EqualTo("keep"));
+            Assert.That(File.ReadAllText(existing), Is.EqualTo("keep"));
         }
 
         /// <summary>Checks that a second start while recording is rejected and that a stopped capturer can record again.</summary>

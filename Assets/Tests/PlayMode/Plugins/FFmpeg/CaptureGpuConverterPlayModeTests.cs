@@ -11,7 +11,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
     public unsafe class CaptureGpuConverterPlayModeTests
     {
         /// <summary>Tracks the textures created by the current test.</summary>
-        private TestObjects _objects = null!;
+        private FFmpegTestObjects _objects = null!;
 
         /// <summary>Skips the fixture without a graphics device and creates the object tracker.</summary>
         [SetUp]
@@ -22,7 +22,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
                 Assert.Ignore("GPU conversion needs a graphics device.");
             }
 
-            _objects = new TestObjects();
+            _objects = new FFmpegTestObjects();
         }
 
         /// <summary>Destroys the created textures.</summary>

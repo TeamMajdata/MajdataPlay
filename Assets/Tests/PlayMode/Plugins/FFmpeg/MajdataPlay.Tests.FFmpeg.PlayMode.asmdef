@@ -3,14 +3,9 @@
     "rootNamespace": "MajdataPlay.Tests.Plugins.FFmpeg",
     "references": [
         "UnityEngine.TestRunner",
-        "MajdataPlay.Tests.Shared",
-        "UniTask",
         "MajdataPlay.FFmpeg",
-        "MajdataPlay.MajRenderPipe",
-        "MajdataPlay.IO",
-        "MajdataPlay.Diagnostics",
-        "FFmpeg.AutoGen",
-        "Unity.RenderPipelines.Core.Runtime"
+        "MajdataPlay.FFmpeg.Recording",
+        "FFmpeg.AutoGen"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

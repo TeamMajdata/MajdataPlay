@@ -1,8 +1,6 @@
 #nullable enable
 using FFmpeg.AutoGen;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg.Internal;
-using MajdataPlay.IO.Storage;
 using System;
 using System.IO;
 using System.Reflection;
@@ -35,9 +33,9 @@ namespace MajdataPlay.FFmpeg.Validation
             var success = false;
             try
             {
-                FileSystem.Directory.Create(directory);
+                Directory.CreateDirectory(directory);
                 _evidence.AppendLine("OUTPUT: " + directory);
-                MajDebug.SetLogWriter(new StreamWriter(FileSystem.File.OpenWrite(report + ".diagnostics.log", overwrite: true)));
+                SmokeLogSink.Instance.Open(report + ".diagnostics.log");
                 await Task.Run(() => Run(directory, format, standardSizeOnly, expectCbrSoftwareFallback, token), token);
                 success = true;
             }
@@ -47,12 +45,12 @@ namespace MajdataPlay.FFmpeg.Validation
             }
 
             var result = (success ? "PASS: " : "FAIL: ") + _checks + " managed Android encoder assertions\n" + _evidence;
-            using (var writer = new StreamWriter(FileSystem.File.OpenWrite(report, overwrite: true)))
+            using (var writer = new StreamWriter(report, false))
             {
                 writer.Write(result);
             }
             Debug.Log(result);
-            MajDebug.FlushLog();
+            SmokeLogSink.Instance.Flush();
             Application.Quit(success ? 0 : 1);
         }
 

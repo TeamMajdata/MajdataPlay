@@ -4,8 +4,7 @@
     "references": [
         "FFmpeg.AutoGen",
         "Unity.Burst",
-        "Unity.Mathematics",
-        "Unity.RenderPipelines.Core.Runtime"
+        "Unity.Mathematics"
     ],
     "includePlatforms": [
         "Android",

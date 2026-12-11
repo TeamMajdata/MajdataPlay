@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Diagnostics;
-using MajdataPlay.Diagnostics;
 using UnityEngine.TestTools;
 
 #nullable enable
@@ -35,13 +34,20 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         }
 
         /// <summary>Tolerates error logs that the code under test reports for an expected failure.</summary>
-        /// <remarks>MajDebug forwards queued messages from a background writer, so their timing cannot be matched with LogAssert.Expect.</remarks>
+        /// <remarks>
+        /// Decode and encode workers report from their own threads, and a host's log sink may forward messages later still, so their
+        /// timing cannot be matched with LogAssert.Expect.
+        /// </remarks>
         public static void ExpectErrorLogs()
         {
             LogAssert.ignoreFailingMessages = true;
         }
 
-        /// <summary>Waits briefly for worker threads to queue their diagnostics and then flushes them within the current test.</summary>
+        /// <summary>Waits briefly so that worker threads write their diagnostics while the current test still runs.</summary>
+        /// <remarks>
+        /// The plugin's tests that tolerate error logs install a <see cref="FFmpegTestLogSink"/>, which writes each message to
+        /// Unity's logger at once, so no host log queue has to be flushed.
+        /// </remarks>
         /// <returns>The waiting coroutine.</returns>
         public static IEnumerator FlushLogs()
         {
@@ -51,7 +57,6 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
                 yield return null;
             }
 
-            MajDebug.FlushLog();
             yield return null;
         }
     }

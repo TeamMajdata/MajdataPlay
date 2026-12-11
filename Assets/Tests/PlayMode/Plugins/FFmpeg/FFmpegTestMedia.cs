@@ -40,7 +40,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         /// <param name="directory">The owning temporary directory.</param>
         /// <param name="name">The file name.</param>
         /// <returns>The absolute path.</returns>
-        public static string PathIn(TemporaryDirectory directory, string name)
+        public static string PathIn(FFmpegTestDirectory directory, string name)
         {
             return Path.Combine(directory.Location, name);
         }
@@ -48,7 +48,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         /// <summary>Deletes a temporary directory, retrying briefly while a decode or encode worker that outlives its session's Dispose still holds a file.</summary>
         /// <param name="directory">The directory to delete, or null when the fixture never created one.</param>
         /// <exception cref="IOException">A file is still in use after the retry window.</exception>
-        public static void DisposeWhenReleased(TemporaryDirectory? directory)
+        public static void DisposeWhenReleased(FFmpegTestDirectory? directory)
         {
             if (directory == null)
             {
@@ -95,6 +95,10 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         }
 
         /// <summary>Encodes a synthetic clip with consecutive frame timestamps.</summary>
+        /// <remarks>
+        /// The file is created through a <see cref="FFmpegTestOutputFileOpener"/> passed to the encoder, so media can be created
+        /// whichever output file opener is installed.
+        /// </remarks>
         /// <param name="directory">The temporary directory that receives the file.</param>
         /// <param name="name">The file name, whose extension selects the container.</param>
         /// <param name="frames">The number of frames to encode.</param>
@@ -103,7 +107,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         /// <param name="width">The frame width in pixels.</param>
         /// <param name="height">The frame height in pixels.</param>
         /// <returns>The absolute path of the finalized file.</returns>
-        public static string CreateVideo(TemporaryDirectory directory, string name = "clip.mkv", int frames = 30,
+        public static string CreateVideo(FFmpegTestDirectory directory, string name = "clip.mkv", int frames = 30,
             int frameRate = 30, VideoEncodingFormat format = VideoEncodingFormat.MPEG4, int width = DefaultWidth,
             int height = DefaultHeight)
         {
@@ -121,7 +125,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             };
             using (var encoder = new FFmpegVideoEncoder(options))
             {
-                encoder.Open(path, CancellationToken.None);
+                encoder.Open(path, new FFmpegTestOutputFileOpener(), CancellationToken.None);
                 for (var i = 0; i < frames; i++)
                 {
                     encoder.Encode(CreateFrame(width, height, i), i, false);

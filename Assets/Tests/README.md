@@ -62,6 +62,13 @@ update the matching `InternalsVisibleTo` line in that assembly's `AssemblyInfo.c
 - `TemporaryDirectory`: a unique directory under `Application.temporaryCachePath`, created and deleted
   through `MajdataPlay.IO.Storage.FileSystem`.
 
+The FFmpeg plugin's tests (`EditMode/Plugins/FFmpeg`, `PlayMode/Plugins/FFmpeg`) do not use these helpers or any
+other game assembly: they reference only the plugin's assemblies, `FFmpeg.AutoGen`, `Unity.Burst`, the Test
+Framework and NUnit, keep their own helpers in `MajdataPlay.Tests.FFmpeg.PlayMode` (`FFmpegTestObjects`,
+`FFmpegTestDirectory`, `FFmpegTestReflection`) and install their own host services with `FFmpegTestHost` in
+set-up, restoring the previous ones in tear-down, so that they also run in a project without the game. Tests of
+how the game connects to the plugin live under `Game/`.
+
 ## Running
 
 ### In the Editor

@@ -15,13 +15,13 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
     public class FFmpegEditorTests
     {
         /// <summary>Tracks the objects created by the current test.</summary>
-        private TestObjects _objects = null!;
+        private FFmpegTestObjects _objects = null!;
 
         /// <summary>Creates the object tracker.</summary>
         [SetUp]
         public void SetUp()
         {
-            _objects = new TestObjects();
+            _objects = new FFmpegTestObjects();
         }
 
         /// <summary>Destroys created objects and editors.</summary>
@@ -48,7 +48,7 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         {
             string Format(long value)
             {
-                return PrivateMember.InvokeStatic<string>(editorType, "FormatBitRate", value);
+                return FFmpegTestReflection.InvokeStatic<string>(editorType, "FormatBitRate", value);
             }
 
             Assert.That(Format(0), Is.EqualTo("Unknown"));
@@ -75,20 +75,20 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             var capturer = _objects.Add<FFmpegCameraCapturer>();
             var editor = CreateEditor<FFmpegCameraCapturerEditor>(capturer);
 
-            Assert.That(PrivateMember.GetField<bool>(editor, "_inspectorActive"), Is.True);
+            Assert.That(FFmpegTestReflection.GetField<bool>(editor, "_inspectorActive"), Is.True);
             Assert.That(editor.RequiresConstantRepaint(), Is.False);
-            PrivateMember.SetField(editor, "_submittedFrameRate", 12.0);
-            PrivateMember.Invoke(editor, "OnEditorUpdate");
+            FFmpegTestReflection.SetField(editor, "_submittedFrameRate", 12.0);
+            FFmpegTestReflection.Invoke(editor, "OnEditorUpdate");
 
-            Assert.That(PrivateMember.GetField<double>(editor, "_submittedFrameRate"), Is.EqualTo(0));
-            Assert.That(PrivateMember.GetField<bool>(editor, "_hasSample"), Is.False);
-            Assert.That(PrivateMember.InvokeStatic<bool>(typeof(FFmpegCameraCapturerEditor), "IsLiveSceneCapturer", capturer), Is.False);
+            Assert.That(FFmpegTestReflection.GetField<double>(editor, "_submittedFrameRate"), Is.EqualTo(0));
+            Assert.That(FFmpegTestReflection.GetField<bool>(editor, "_hasSample"), Is.False);
+            Assert.That(FFmpegTestReflection.InvokeStatic<bool>(typeof(FFmpegCameraCapturerEditor), "IsLiveSceneCapturer", capturer), Is.False);
 
-            var activation = PrivateMember.GetField<int>(editor, "_activation");
-            PrivateMember.Invoke(editor, "OnDisable");
-            Assert.That(PrivateMember.GetField<bool>(editor, "_inspectorActive"), Is.False);
-            Assert.That(PrivateMember.GetField<int>(editor, "_activation"), Is.EqualTo(activation + 1));
-            PrivateMember.Invoke(editor, "OnEditorUpdate");
+            var activation = FFmpegTestReflection.GetField<int>(editor, "_activation");
+            FFmpegTestReflection.Invoke(editor, "OnDisable");
+            Assert.That(FFmpegTestReflection.GetField<bool>(editor, "_inspectorActive"), Is.False);
+            Assert.That(FFmpegTestReflection.GetField<int>(editor, "_activation"), Is.EqualTo(activation + 1));
+            FFmpegTestReflection.Invoke(editor, "OnEditorUpdate");
         }
 
         /// <summary>Checks the pending-operation helper.</summary>
@@ -97,10 +97,10 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         {
             var pending = new TaskCompletionSource<bool>();
 
-            Assert.That(PrivateMember.InvokeStatic<bool>(typeof(FFmpegCameraCapturerEditor), "IsPending", new object?[] { null }), Is.False);
-            Assert.That(PrivateMember.InvokeStatic<bool>(typeof(FFmpegCameraCapturerEditor), "IsPending", pending.Task), Is.True);
+            Assert.That(FFmpegTestReflection.InvokeStatic<bool>(typeof(FFmpegCameraCapturerEditor), "IsPending", new object?[] { null }), Is.False);
+            Assert.That(FFmpegTestReflection.InvokeStatic<bool>(typeof(FFmpegCameraCapturerEditor), "IsPending", pending.Task), Is.True);
             pending.SetResult(true);
-            Assert.That(PrivateMember.InvokeStatic<bool>(typeof(FFmpegCameraCapturerEditor), "IsPending", pending.Task), Is.False);
+            Assert.That(FFmpegTestReflection.InvokeStatic<bool>(typeof(FFmpegCameraCapturerEditor), "IsPending", pending.Task), Is.False);
         }
 
         /// <summary>Checks that pausing an idle capturer from the Inspector clears errors and samples.</summary>
@@ -109,14 +109,14 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         {
             var capturer = _objects.Add<FFmpegCameraCapturer>();
             var editor = CreateEditor<FFmpegCameraCapturerEditor>(capturer);
-            PrivateMember.SetField(editor, "_operationError", "old");
+            FFmpegTestReflection.SetField(editor, "_operationError", "old");
 
-            PrivateMember.Invoke(editor, "SetPaused", capturer, true);
-            Assert.That(PrivateMember.GetField<string?>(editor, "_operationError"), Is.Null);
-            PrivateMember.SetField(editor, "_operationError", "old");
-            PrivateMember.Invoke(editor, "SetPaused", capturer, false);
+            FFmpegTestReflection.Invoke(editor, "SetPaused", capturer, true);
+            Assert.That(FFmpegTestReflection.GetField<string?>(editor, "_operationError"), Is.Null);
+            FFmpegTestReflection.SetField(editor, "_operationError", "old");
+            FFmpegTestReflection.Invoke(editor, "SetPaused", capturer, false);
 
-            Assert.That(PrivateMember.GetField<string?>(editor, "_operationError"), Is.Null);
+            Assert.That(FFmpegTestReflection.GetField<string?>(editor, "_operationError"), Is.Null);
             Assert.That(capturer.State, Is.EqualTo(CameraCaptureState.Idle));
         }
 
@@ -126,20 +126,20 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
         {
             var capturer = _objects.Add<FFmpegCameraCapturer>();
             var editor = CreateEditor<FFmpegCameraCapturerEditor>(capturer);
-            var activation = PrivateMember.GetField<int>(editor, "_activation");
+            var activation = FFmpegTestReflection.GetField<int>(editor, "_activation");
             var reference = new WeakReference<FFmpegCameraCapturerEditor>(editor);
             LogAssert.Expect(LogType.Exception, new Regex("record failed"));
             LogAssert.Expect(LogType.Exception, new Regex("stale failure"));
 
-            var observed = PrivateMember.InvokeStatic<Task>(typeof(FFmpegCameraCapturerEditor), "ObserveOperationAsync",
+            var observed = FFmpegTestReflection.InvokeStatic<Task>(typeof(FFmpegCameraCapturerEditor), "ObserveOperationAsync",
                 Task.FromException(new InvalidOperationException("record failed")), capturer, reference, activation);
-            var stale = PrivateMember.InvokeStatic<Task>(typeof(FFmpegCameraCapturerEditor), "ObserveOperationAsync",
+            var stale = FFmpegTestReflection.InvokeStatic<Task>(typeof(FFmpegCameraCapturerEditor), "ObserveOperationAsync",
                 Task.FromException(new InvalidOperationException("stale failure")), capturer, reference, activation + 5);
-            var succeeded = PrivateMember.InvokeStatic<Task>(typeof(FFmpegCameraCapturerEditor), "ObserveOperationAsync",
+            var succeeded = FFmpegTestReflection.InvokeStatic<Task>(typeof(FFmpegCameraCapturerEditor), "ObserveOperationAsync",
                 Task.CompletedTask, capturer, reference, activation);
 
             Assert.That(observed.IsCompleted && stale.IsCompleted && succeeded.IsCompleted, Is.True);
-            Assert.That(PrivateMember.GetField<string?>(editor, "_operationError"), Is.EqualTo("record failed"));
+            Assert.That(FFmpegTestReflection.GetField<string?>(editor, "_operationError"), Is.EqualTo("record failed"));
         }
     }
 }
