@@ -512,6 +512,13 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             var block = new MaterialPropertyBlock();
             renderer.GetPropertyBlock(block);
             Assert.That(block.GetTexture("_MainTex"), Is.SameAs(target));
+
+            player.Close();
+            renderer.GetPropertyBlock(block);
+            Assert.That(block.isEmpty, Is.True);
+            Assert.That(player.Texture, Is.Null);
+            Assert.That(player.TargetTexture, Is.SameAs(target));
+            Assert.That(target != null, Is.True);
         }
 
         /// <summary>Checks that the player rejects control calls from other threads.</summary>

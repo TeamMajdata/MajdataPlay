@@ -68,6 +68,91 @@ namespace MajdataPlay.Tests.Plugins.FFmpeg
             Assert.That(editor.RequiresConstantRepaint(), Is.False);
         }
 
+        /// <summary>Checks that closing restores the original overrides and publishes one null texture.</summary>
+        /// <param name="hasTexture">Whether an existing texture override should be restored.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void PlayerClose_RestoresRendererProperties(bool hasTexture)
+        {
+            var player = _objects.Add<FFmpegVideoPlayer>();
+            var renderer = player.gameObject.AddComponent<MeshRenderer>();
+            PrivateMember.SetField(player, "_targetRenderer", renderer);
+            var block = new MaterialPropertyBlock();
+            block.SetFloat("_Gain", 0.25f);
+            if (hasTexture)
+            {
+                block.SetTexture("_MainTex", Texture2D.whiteTexture);
+            }
+            renderer.SetPropertyBlock(block);
+            var releases = 0;
+            player.TextureChanged += (_, texture) =>
+            {
+                if (texture == null)
+                {
+                    releases++;
+                }
+            };
+
+            var next = _objects.Track(new Texture2D(1, 1));
+            PrivateMember.Invoke(player, "SetTexture", Texture2D.blackTexture);
+            PrivateMember.Invoke(player, "SetTexture", next);
+            renderer.GetPropertyBlock(block);
+            Assert.That(block.GetTexture("_MainTex"), Is.SameAs(next));
+            if (hasTexture)
+            {
+                block.SetFloat("_Gain", 0.5f);
+                renderer.SetPropertyBlock(block);
+            }
+            player.Close();
+            player.Close();
+
+            renderer.GetPropertyBlock(block);
+            Assert.That(block.GetFloat("_Gain"), Is.EqualTo(hasTexture ? 0.5f : 0.25f));
+            Assert.That(block.GetTexture("_MainTex"), Is.SameAs(hasTexture ? Texture2D.whiteTexture : null));
+            Assert.That(player.Texture, Is.Null);
+            Assert.That(releases, Is.EqualTo(1));
+        }
+
+        /// <summary>Checks that a destroyed output cannot suppress the final null notification.</summary>
+        [Test]
+        public void PlayerClose_ReleasesDestroyedTexture()
+        {
+            var player = _objects.Add<FFmpegVideoPlayer>();
+            var renderer = player.gameObject.AddComponent<MeshRenderer>();
+            PrivateMember.SetField(player, "_targetRenderer", renderer);
+            var video = _objects.Track(new Texture2D(1, 1));
+            PrivateMember.Invoke(player, "SetTexture", video);
+            var released = false;
+            player.TextureChanged += (_, texture) =>
+            {
+                released = texture is null;
+            };
+
+            Object.DestroyImmediate(video);
+            player.Close();
+
+            Assert.That(released, Is.True);
+            Assert.That(player.Texture, Is.Null);
+        }
+
+        /// <summary>Checks that closing leaves a texture installed by another renderer user untouched.</summary>
+        [Test]
+        public void PlayerClose_LeavesReplacementTexture()
+        {
+            var player = _objects.Add<FFmpegVideoPlayer>();
+            var renderer = player.gameObject.AddComponent<MeshRenderer>();
+            PrivateMember.SetField(player, "_targetRenderer", renderer);
+            PrivateMember.Invoke(player, "SetTexture", Texture2D.blackTexture);
+            var block = new MaterialPropertyBlock();
+            block.SetTexture("_MainTex", Texture2D.whiteTexture);
+            renderer.SetPropertyBlock(block);
+
+            player.Close();
+
+            renderer.GetPropertyBlock(block);
+            Assert.That(block.GetTexture("_MainTex"), Is.SameAs(Texture2D.whiteTexture));
+        }
+
         /// <summary>Checks the capturer Inspector's lifecycle bookkeeping and sampling outside Play Mode.</summary>
         [Test]
         public void CapturerEditor_TracksActivationOutsidePlayMode()
