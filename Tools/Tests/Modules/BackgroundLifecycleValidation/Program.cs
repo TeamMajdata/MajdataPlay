@@ -57,6 +57,8 @@ namespace MajdataPlay.Tests.BackgroundLifecycleValidation
             var fixture = CreateFixture();
             fixture.Manager.Initialize();
             var owned = fixture.Cover.material;
+            Assert(fixture.Player.PreferredDecoderType == FFmpeg.VideoDecoderType.Hardware,
+                "Initialization must apply the configured decoder preference.");
             Assert(!ReferenceEquals(owned, fixture.Original), "Awake must clone the borrowed material.");
             Assert(ReferenceEquals(owned, fixture.Video.material), "Both graphics must share one owned copy.");
             DestroyManager(fixture.Manager);

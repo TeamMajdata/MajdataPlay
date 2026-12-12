@@ -70,7 +70,8 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                 enumerated.Add(previousEnumerator.Current);
             }
             Require(enumerated.SequenceEqual(oldSongs), "An enumerator captured before refresh must retain its original immutable song snapshot.");
-            Require(collection.Id == id && Guid.Parse(directory.FindDirectory(".MajdataPlay")!.FindFile("id")!.ReadAllText()) == id, "Refresh must not create a new collection ID.");
+            Require(collection.Id == id && !collection.IsIdPersisted && directory.FindDirectory(".MajdataPlay") is null,
+                "Refresh must retain the location ID without creating a marker.");
 
             collection.SortAndFilter(new SongOrder { Keyword = "no-match", SortBy = SortType.ByTitle });
             Require(collection.IsEmpty, "An unmatched filter must produce an empty visible snapshot.");

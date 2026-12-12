@@ -35,9 +35,76 @@ internal static class Program
         Run("custom resolution step boundaries, forced output and exact apply counts", RenderingScaleInput);
         Run("current output path read-only status, dynamic labels and non-persisted metadata", RenderingOutputStatus);
         Run("four real rendering language tables and hidden-option font warmup", RenderingLocalizationWarmup);
+        Run("missing member values and invalid custom enumerator types", MissingOptionValues);
+        Run("label tint follows fallback renderers until disposal", TextTintRefresh);
         Run("sensor style and position defaults, JSON compatibility, cached enum input and four-language labels", SensorStyleSettings);
         Console.WriteLine($"SETTING_VALIDATION_PASSED ({_assertions} assertions)");
     }
+#nullable enable
+    /// <summary>Supplies both nullable field and property access to the runtime enumerators.</summary>
+    private sealed class MissingValueProbe
+    {
+        /// <summary>Represents an unset boolean choice.</summary>
+        [Optional]
+        public bool? Toggle = null;
+
+        /// <summary>Gets or sets the read-only display text.</summary>
+        public string? Label { get; set; }
+    }
+
+    /// <summary>Exercises the two reflection paths and a constructor that returns null.</summary>
+    private static void MissingOptionValues()
+    {
+        var probe = new MissingValueProbe();
+        using var toggle = new DefaultBooleanEnumerator();
+        toggle.Init(typeof(MissingValueProbe).GetField(nameof(MissingValueProbe.Toggle))!, probe);
+        Check(toggle.Current is null && toggle.ValueText == "UNSET", "Optional fields keep their unset choice.");
+        Check(toggle.MoveNext() && probe.Toggle == false, "Unset boolean must cycle to false.");
+
+        using var label = new DefaultReadOnlyEnumerator();
+        label.Init(typeof(MissingValueProbe).GetProperty(nameof(MissingValueProbe.Label))!, probe);
+        Check(label.Current is null && label.ValueText == "NULL", "Missing properties keep the null placeholder.");
+        probe.Label = "Ready";
+        label.Refresh();
+        Check(label.ValueText == "Ready", "Read-only values can become available.");
+
+        try
+        {
+            new OptionEnumeratorAttribute(typeof(int?)).Instance();
+        }
+        catch (InvalidCastException)
+        {
+            return;
+        }
+        throw new InvalidOperationException("A null activation must fail like any other invalid enumerator.");
+    }
+
+    /// <summary>Verifies that the TMP callback picks up late submeshes and stops after disposal.</summary>
+    private static void TextTintRefresh()
+    {
+        var host = new GameObject("Tint");
+        try
+        {
+            var text = host.AddComponent<TextMeshProUGUI>();
+            text.color = Color.red;
+            using var tint = new SettingTextTint(text);
+            var child = new GameObject("Fallback");
+            child.transform.SetParent(host.transform, false);
+            var renderer = child.AddComponent<CanvasRenderer>();
+            text.RaisePreRenderText();
+            Check(renderer.GetColor() == Color.red, "New fallback glyphs inherit the current tint.");
+            tint.Dispose();
+            renderer.SetColor(Color.blue);
+            text.RaisePreRenderText();
+            Check(renderer.GetColor() == Color.blue, "Released labels no longer recolor fallback glyphs.");
+        }
+        finally
+        {
+            UObject.Destroy(host);
+        }
+    }
+#nullable restore
+
     static void Run(string name, Action test)
     {
         test();
@@ -228,10 +295,16 @@ internal static class Program
         number.Init(typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.FPSLimit)), display);
         display.FPSLimit = 82;
         number.Refresh();
-        Check(Application.targetFrameRate == 82 && number.LocalizedValueText == "82", "FPS limit external change did not apply/synchronize");
+        Check(display.FPSLimit == 90 && Application.targetFrameRate == 90 && number.LocalizedValueText == "90",
+            "FPS menu must align an off-grid external value with the nearest 30 FPS step");
         display.FPSLimit = -1;
         number.Refresh();
-        Check(Application.targetFrameRate == -1 && number.LocalizedValueText == "-1", "unlimited FPS external change did not apply/synchronize");
+        Check(display.FPSLimit == 30 && Application.targetFrameRate == 30 && number.LocalizedValueText == "30",
+            "FPS menu must apply and display its minimum for an external value below 30");
+        Check(!number.MovePrevious() && number.MoveNext(), "FPS menu must stop at the lower bound and step upward");
+        number.Refresh();
+        Check(display.FPSLimit == 60 && Application.targetFrameRate == 60 && number.LocalizedValueText == "60",
+            "FPS menu must apply the next 30 FPS step");
         using var boolean = new EngineBooleanSettingEnumerator();
         boolean.Init(typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.VSync)), display);
         display.VSync = false;

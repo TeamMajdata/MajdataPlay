@@ -107,7 +107,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             return UniTask.ToCoroutine(async () =>
             {
                 _temporary.WriteText(StorageFileName,
-                    "[{\"Hash\":\"seconds\",\"Unit\":0,\"AudioOffset\":0.05,\"TrackVolumeOffset\":0.5}," +
+                    "[null,{\"Hash\":\"seconds\",\"Unit\":0,\"AudioOffset\":0.05,\"TrackVolumeOffset\":0.5}," +
                     "{\"Hash\":\"frames\",\"Unit\":1,\"AudioOffset\":3}," +
                     "{\"Hash\":\"\",\"Unit\":1,\"AudioOffset\":9}," +
                     "{\"Hash\":\"seconds\",\"Unit\":1,\"AudioOffset\":7}]");
@@ -140,6 +140,25 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
                 var setting = ChartSettingStorage.GetSetting("frames");
                 Assert.That(setting.Unit, Is.EqualTo(OffsetUnitOption.Second));
                 Assert.That(setting.AudioOffset, Is.EqualTo(0.1f).Within(1e-5f));
+            });
+        }
+
+        /// <summary>Checks that a JSON null document is preserved for recovery.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator InitAsync_NullDocument_IsBackedUp()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                _temporary.WriteText(StorageFileName, "null");
+
+                await ChartSettingStorage.InitAsync();
+                await UniTask.SwitchToMainThread();
+
+                var backup = _temporary.Directory.EnumerateEntries()
+                    .Single(entry => entry.Name.StartsWith(StorageFileName + ".") && entry.Name.EndsWith(".bak"));
+                Assert.That(_temporary.Directory.FindFile(backup.Name)!.ReadAllText(), Is.EqualTo("null"));
+                Assert.That(Storage, Is.Empty);
             });
         }
 

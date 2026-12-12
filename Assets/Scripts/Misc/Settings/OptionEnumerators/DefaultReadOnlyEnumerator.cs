@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
+#nullable enable
 namespace MajdataPlay.Settings.OptionEnumerators;
 public sealed class DefaultReadOnlyEnumerator : OptionEnumeratorBase, IOptionEnumerator
 {
@@ -18,7 +19,7 @@ public sealed class DefaultReadOnlyEnumerator : OptionEnumeratorBase, IOptionEnu
     protected override void InitInternal()
     {
         IsReadOnly = true;
-        OptionValues = new object[1]
+        OptionValues = new object?[1]
         {
             Value
         };

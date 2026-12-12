@@ -18,6 +18,7 @@
     <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackContent.cs" Link="Production/AnswerTrackContent.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackRenderer.cs" Link="Production/AnswerTrackRenderer.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackWav.cs" Link="Production/AnswerTrackWav.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/IWavPcmSource.cs" Link="Production/IWavPcmSource.cs" />
   </ItemGroup>
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 </Project>
