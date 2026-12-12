@@ -6,9 +6,7 @@ using MajdataPlay.Numerics;
 using MajdataPlay.Scenes.Game;
 using MajSimai;
 using System;
-using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Threading;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -43,8 +41,6 @@ namespace MajdataPlay.Scenes.Practice
         [SerializeField]
         private TextMeshPro _playbackSpeedValue;
 
-        private CancellationTokenSource cts = new CancellationTokenSource();
-
         private int _practiceCount = 114514;
         private float _step = 0.2f;
         private float _playbackSpeed = 1f;
@@ -53,7 +49,6 @@ namespace MajdataPlay.Scenes.Practice
         private bool _isExited = false;
 
         private GameInfo _gameInfo;
-        private SimaiFile _simaiFile;
 
         private float _touchSimulationRadius = 0f;
 
@@ -72,43 +67,41 @@ namespace MajdataPlay.Scenes.Practice
             _playbackSpeedValue.text = ZString.Format("{0:F2}", _playbackSpeed);
             InitAsync().Forget();
         }
+        /// <summary>Loads the playable chart and aligns the selection with the audio timeline.</summary>
+        /// <returns>A scene-bound initialization operation.</returns>
         private async UniTaskVoid InitAsync()
         {
+            var token = destroyCancellationToken;
+            var songinfo = _gameInfo.Charts[0];
+            var levelIndex = (int)_gameInfo.CurrentLevel;
             await using (UniTask.ReturnToMainThread())
             {
                 await UniTask.SwitchToThreadPool();
-                var songinfo = _gameInfo.Charts.FirstOrDefault();
-
-                _ = _gameInfo.Levels.FirstOrDefault();
-                await songinfo.PreloadAsync();
-                _audioTrack = await songinfo.GetAudioTrackAsync();
-                _totalTime = (float)_audioTrack.Length.TotalSeconds;
-                _simaiFile = await songinfo.GetMaidataAsync(true);
-                var levelIndex = (int)_gameInfo.CurrentLevel;
-                var maidata = _simaiFile.Charts[levelIndex].Fumen;
+                await songinfo.PreloadAsync(token: token);
+                var audioTrack = await songinfo.GetAudioTrackAsync(token: token);
+                var simaiFile = await songinfo.GetMaidataAsync(true, token: token);
+                var maidata = simaiFile.Charts[levelIndex].Fumen;
 
                 if (string.IsNullOrEmpty(maidata))
                 {
-                    await UniTask.SwitchToMainThread();
+                    await UniTask.SwitchToMainThread(token);
+                    token.ThrowIfCancellationRequested();
                     MajInstances.SceneSwitcher.SwitchScene("List", false);
                     return;
                 }
 
                 var chart = await SimaiParser.ParseChartAsync(songinfo.Levels[levelIndex], songinfo.Designers[levelIndex], maidata);
-                await UniTask.SwitchToMainThread();
-                chartAnalyzer.SetSimaiChart(chart, 0, _totalTime);
-                if (_gameInfo.TimeRange is not null)
-                {
-                    _startTime = (float)_gameInfo.TimeRange.Value.Start;
-                    _endTime = (float)_gameInfo.TimeRange.Value.End;
-
-                }
-                else
-                {
-                    _startTime = _simaiFile.Offset;
-                    _endTime = _totalTime;
-                }
+                await UniTask.SwitchToMainThread(token);
+                token.ThrowIfCancellationRequested();
+                _audioTrack = audioTrack;
+                _totalTime = (float)audioTrack.Length.TotalSeconds;
+                // TimeRange and the transport use audio seconds. Only note timings need the chart offset.
+                chartAnalyzer.SetSimaiChart(chart, offset: simaiFile.Offset, length: _totalTime);
+                var range = _gameInfo.TimeRange;
+                _startTime = Mathf.Clamp((float)(range?.Start ?? simaiFile.Offset), 0f, _totalTime);
+                _endTime = Mathf.Clamp((float)(range?.End ?? _totalTime), _startTime, _totalTime);
             }
+            token.ThrowIfCancellationRequested();
             var bgmSFX = MajInstances.AudioManager.GetSFX("bgm_select.mp3");
             if (bgmSFX.IsPlaying)
             {
@@ -135,14 +128,12 @@ namespace MajdataPlay.Scenes.Practice
                 _gameInfo.TimeRange = new Range<double>(_startTime, _endTime);
                 MajEnv.SystemSettings.Mod.PlaybackSpeed = _playbackSpeed;
                 MajInstances.SceneSwitcher.SwitchScene("Game", false);
-                throw new OperationCanceledException();
             }
             else if (btnA5State.ClickCompletedThisFrame)
             {
                 _isExited = true;
                 MajEnv.SystemSettings.Mod.PlaybackSpeed = 1;
                 MajInstances.SceneSwitcher.SwitchScene("List", false);
-                throw new OperationCanceledException();
             }
         }
         private void SensorCheck()
@@ -280,6 +271,10 @@ namespace MajdataPlay.Scenes.Practice
             }
             UpdateSBTextMeshProUGUI();
             ButtonCheck();
+            if (_isExited)
+            {
+                return;
+            }
             SensorCheck();
 
             var currentSec = _audioTrack.CurrentSec;
@@ -289,29 +284,29 @@ namespace MajdataPlay.Scenes.Practice
                 _audioTrack.CurrentSec = _startTime;
             }
         }
+        /// <summary>Shows the selection and playhead on the audio timeline used for seeking.</summary>
         private void UpdateSBTextMeshProUGUI()
         {
-            var start = TimeSpan.FromSeconds(_startTime - _simaiFile.Offset);
-            var end = TimeSpan.FromSeconds(_endTime - _simaiFile.Offset);
-            var anarect = chartAnalyzer.GetComponent<RectTransform>().rect;
-            var x = (_startTime - _simaiFile.Offset) / _totalTime * anarect.width;
-            var width = (_endTime - _startTime) / _totalTime * anarect.width;
-
+            var start = TimeSpan.FromSeconds(_startTime);
+            var end = TimeSpan.FromSeconds(_endTime);
+            var rect = chartAnalyzer.GetComponent<RectTransform>().rect;
+            var pixelsPerSecond = _totalTime > 0f ? rect.width / _totalTime : 0f;
             startTimeText.text = ZString.Format(TIME_STRING, start.Minutes, start.Seconds, start.Milliseconds);
             endTimeText.text = ZString.Format(TIME_STRING, end.Minutes, end.Seconds, end.Milliseconds);
-            selectionBox.sizeDelta = new Vector2((float)width, anarect.height);
-            selectionBox.anchoredPosition = new Vector2((float)x, 0);
+            selectionBox.sizeDelta = new Vector2((_endTime - _startTime) * pixelsPerSecond, rect.height);
+            selectionBox.anchoredPosition = new Vector2(_startTime * pixelsPerSecond, 0f);
 
-            var audioLen = _audioTrack.Length;
-            var current = TimeSpan.FromSeconds(_audioTrack.CurrentSec - _simaiFile.Offset);
-            var remaining = audioLen - current;
+            var track = _audioTrack!;
+            var length = track.Length.TotalSeconds;
+            var position = Math.Clamp(track.CurrentSec, 0d, length);
+            var current = TimeSpan.FromSeconds(position);
+            var remaining = TimeSpan.FromSeconds(length - position);
             timeText.text = ZString.Format(TIME_STRING, current.Minutes, current.Seconds, current.Milliseconds);
             rTimeText.text = ZString.Format(TIME_STRING, remaining.Minutes, remaining.Seconds, remaining.Milliseconds);
-            progress.value = ((float)(current.TotalMilliseconds / audioLen.TotalMilliseconds)).Clamp(0, 1);
+            progress.value = length > 0d ? (float)(position / length) : 0f;
         }
         private void OnDestroy()
         {
-            cts?.Cancel();
             InputManager.TouchButtonRingEdge = 5.4f;
             _audioTrack?.Stop();
             _audioTrack = null;
