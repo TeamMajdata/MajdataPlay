@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using NUnit.Framework;
 
 #nullable enable
@@ -71,6 +72,21 @@ namespace MajdataPlay.Tests.Game.Misc.Base
 
             Assert.That(Majdata<SingletonProbe>.Instance, Is.SameAs(probe));
             Assert.That(Majdata<SingletonProbe>.IsSingleton, Is.True);
+        }
+
+        /// <summary>Checks that competing registration and release finish in one consistent state.</summary>
+        [Test]
+        public void SetAsSingleton_RacingFreeLeavesNoUnprotectedInstance()
+        {
+            var probe = new SingletonProbe();
+            for (var i = 0; i < 256; i++)
+            {
+                Majdata<SingletonProbe>.Free();
+                Parallel.Invoke(() => Majdata<SingletonProbe>.SetAsSingleton(probe), Majdata<SingletonProbe>.Free);
+
+                var expected = Majdata<SingletonProbe>.IsSingleton ? probe : null;
+                Assert.That(Majdata<SingletonProbe>.Instance, Is.SameAs(expected));
+            }
         }
 
         /// <summary>Checks that a second singleton registration is rejected.</summary>
