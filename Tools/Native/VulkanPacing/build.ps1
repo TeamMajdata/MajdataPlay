@@ -148,8 +148,13 @@ function Get-SourceHashes {
     return $hashes
 }
 
+# CMake keeps MAJVK_VULKAN_HEADERS in the cache of a reused build directory, so it is always passed explicitly:
+# a directory configured before the headers moved into the MajFFmpeg submodule would otherwise keep the old path.
+$vulkanHeaders = Join-Path $ffmpegTools 'Native\ThirdParty\Vulkan-Headers\include'
+$vulkanHeadersOption = "-DMAJVK_VULKAN_HEADERS=$(ConvertTo-CMakePath $vulkanHeaders)"
+
 function Get-VulkanHeaderVersion {
-    $header = Join-Path $ffmpegTools 'Native\ThirdParty\Vulkan-Headers\include\vulkan\vulkan_core.h'
+    $header = Join-Path $vulkanHeaders 'vulkan\vulkan_core.h'
     return [int](Select-String -Path $header -Pattern '^#define VK_HEADER_VERSION (\d+)').Matches[0].Groups[1].Value
 }
 
@@ -163,7 +168,7 @@ if ($Test) {
     $testBuild = Join-Path $BuildRoot 'tests-x64'
     Invoke-Checked $cmakePath @('-S', $PSScriptRoot, '-B', $testBuild, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$(ConvertTo-CMakePath $ninja)",
         '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_SYSTEM_NAME=Windows', '-DCMAKE_SYSTEM_PROCESSOR=x86_64',
-        "-DCMAKE_CXX_COMPILER=$(ConvertTo-CMakePath "$llvm\bin\x86_64-w64-mingw32-clang++.exe")", '-DMAJVK_BUILD_TESTS=ON')
+        "-DCMAKE_CXX_COMPILER=$(ConvertTo-CMakePath "$llvm\bin\x86_64-w64-mingw32-clang++.exe")", '-DMAJVK_BUILD_TESTS=ON', $vulkanHeadersOption)
     Invoke-Checked $cmakePath @('--build', $testBuild, '--target', 'MajdataPlayVulkanPacingTests')
     Invoke-Checked (Join-Path $testBuild 'MajdataPlayVulkanPacingTests.exe') @()
 }
@@ -178,7 +183,7 @@ foreach ($target in $Targets) {
     $build = Join-Path $BuildRoot $target
     $configure = @('-S', $PSScriptRoot, '-B', $build, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$(ConvertTo-CMakePath $ninja)",
         '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_SYSTEM_NAME=Windows', "-DCMAKE_SYSTEM_PROCESSOR=$processor",
-        "-DCMAKE_CXX_COMPILER=$(ConvertTo-CMakePath $compiler)")
+        "-DCMAKE_CXX_COMPILER=$(ConvertTo-CMakePath $compiler)", $vulkanHeadersOption)
     Invoke-Checked $cmakePath $configure
     Invoke-Checked $cmakePath @('--build', $build, '--target', 'MajdataPlayVulkanPacing')
 
@@ -206,7 +211,7 @@ if ($Probe) {
     $probeBuild = Join-Path $BuildRoot 'probe'
     Invoke-Checked $cmakePath @('-S', $PSScriptRoot, '-B', $probeBuild, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$(ConvertTo-CMakePath $ninja)",
         '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_SYSTEM_NAME=Windows', '-DCMAKE_SYSTEM_PROCESSOR=x86_64',
-        "-DCMAKE_CXX_COMPILER=$(ConvertTo-CMakePath "$llvm\bin\x86_64-w64-mingw32-clang++.exe")", '-DMAJVK_BUILD_PROBE=ON')
+        "-DCMAKE_CXX_COMPILER=$(ConvertTo-CMakePath "$llvm\bin\x86_64-w64-mingw32-clang++.exe")", '-DMAJVK_BUILD_PROBE=ON', $vulkanHeadersOption)
     Invoke-Checked $cmakePath @('--build', $probeBuild, '--target', 'MajdataPlayVulkanPacingProbe')
     # The probe loads the layer from its own folder; ship the DLL that Unity players get.
     Copy-Item (Join-Path $output 'x86_64\MajdataPlayVulkanPacing.dll') $probeBuild -Force
