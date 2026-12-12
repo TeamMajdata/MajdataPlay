@@ -109,6 +109,12 @@ namespace MajdataPlay.FFmpeg
         private Texture? _texture;
         /// <summary>Reuses renderer property storage when assigning video textures.</summary>
         private MaterialPropertyBlock? _materialProperties;
+        /// <summary>Preserves the renderer overrides that were present before the first video frame.</summary>
+        private MaterialPropertyBlock? _originalProperties;
+        /// <summary>Identifies the renderer whose texture is currently overridden by this player.</summary>
+        private Renderer? _boundRenderer;
+        /// <summary>Identifies the property used for the current override.</summary>
+        private string _boundProperty = string.Empty;
         /// <summary>Complete the pending preparation and seek operations, respectively.</summary>
         private TaskCompletionSource<bool>? _prepareCompletion, _seekCompletion;
         /// <summary>Carries cancellation for the pending preparation operation.</summary>
@@ -982,25 +988,63 @@ namespace MajdataPlay.FFmpeg
         /// <param name="value">The value to validate or assign.</param>
         private void SetTexture(Texture? value)
         {
-            if (_texture == value)
+            // A destroyed Unity texture compares equal to null but still needs to be unbound.
+            if (ReferenceEquals(_texture, value))
             {
                 return;
             }
 
+            var previous = _texture;
             _texture = value;
-            if (_targetRenderer != null)
+            if (value == null || _boundRenderer != _targetRenderer || _boundProperty != _textureProperty)
             {
-                if (_materialProperties == null)
+                RestoreRendererProperties(previous);
+            }
+            if (value != null && _targetRenderer != null)
+            {
+                if (_boundRenderer == null)
                 {
-                    _materialProperties = new MaterialPropertyBlock();
+                    _originalProperties ??= new MaterialPropertyBlock();
+                    _targetRenderer.GetPropertyBlock(_originalProperties);
+                    _boundRenderer = _targetRenderer;
+                    _boundProperty = _textureProperty;
                 }
-
+                _materialProperties ??= new MaterialPropertyBlock();
                 _targetRenderer.GetPropertyBlock(_materialProperties);
                 _materialProperties.SetTexture(_textureProperty, value);
                 _targetRenderer.SetPropertyBlock(_materialProperties);
             }
 
             TextureChanged?.Invoke(this, value);
+        }
+
+        /// <summary>Releases the video override unless another writer has already replaced it.</summary>
+        /// <param name="previous">Last video texture assigned to the bound renderer.</param>
+        private void RestoreRendererProperties(Texture? previous)
+        {
+            if (_boundRenderer != null && _originalProperties != null && _materialProperties != null)
+            {
+                _boundRenderer.GetPropertyBlock(_materialProperties);
+                if (_materialProperties.GetTexture(_boundProperty) == previous)
+                {
+                    // MaterialPropertyBlock.SetTexture rejects null. Restore the original block
+                    // when there was no texture override, otherwise keep newer unrelated values.
+                    var original = _originalProperties.GetTexture(_boundProperty);
+                    if (original != null)
+                    {
+                        _materialProperties.SetTexture(_boundProperty, original);
+                        _boundRenderer.SetPropertyBlock(_materialProperties);
+                    }
+                    else
+                    {
+                        _boundRenderer.SetPropertyBlock(_originalProperties.isEmpty ? null : _originalProperties);
+                    }
+                }
+            }
+            _materialProperties?.Clear();
+            _originalProperties?.Clear();
+            _boundRenderer = null;
+            _boundProperty = string.Empty;
         }
 
         /// <summary>Closes failed playback, faults pending tasks, and reports the error to listeners.</summary>
