@@ -32,27 +32,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
-    env:
-      ASSETS_DIR: ${{ runner.temp }}/nightly-assets
-
     steps:
       - name: Resolve the nightly release and its commit
         id: source
         run: |
           set -euo pipefail
-          if ! gh release view "$SOURCE_TAG" >/dev/null 2>&1; then
+          echo "ASSETS_DIR=$RUNNER_TEMP/nightly-assets" >> "$GITHUB_ENV"
+          source="$RUNNER_TEMP/nightly.json"
+          if ! gh release view "$SOURCE_TAG" --json databaseId,body,assets > "$source"; then
             echo "::error::Release '$SOURCE_TAG' does not exist; wait for the next nightly build or point SOURCE_TAG at another release."
             exit 1
           fi
 
-          object_type="$(gh api "repos/$GH_REPO/git/ref/tags/$SOURCE_TAG" --jq '.object.type')"
-          commit_sha="$(gh api "repos/$GH_REPO/git/ref/tags/$SOURCE_TAG" --jq '.object.sha')"
+          ref="$(gh api "repos/$GH_REPO/git/ref/tags/$SOURCE_TAG" --jq '.object | [.type, .sha] | @tsv')"
+          read -r object_type commit_sha <<< "$ref"
           # `nightly` is force-pushed as a lightweight tag; dereference annotated tags too.
           if [[ "$object_type" == "tag" ]]; then
             commit_sha="$(gh api "repos/$GH_REPO/git/tags/$commit_sha" --jq '.object.sha')"
           fi
 
-          asset_count="$(gh release view "$SOURCE_TAG" --json assets --jq '.assets | length')"
+          # main.yml moves the tag before replacing the release. Check the build's own commit.
+          recorded_sha="$(jq -r '.body // ""' "$source" | sed -n 's/^Commit: \([0-9a-f]\{40\}\)[[:space:]]*$/\1/p')"
+          asset_count="$(jq '.assets | length' "$source")"
+          if [[ -n "$recorded_sha" && ( "$recorded_sha" != "$commit_sha" || "$asset_count" == 0 ) ]]; then
+            echo "::error::Nightly publication is incomplete. Retry after the build finishes."
+            exit 1
+          fi
           {
             echo "commit_sha=$commit_sha"
             echo "asset_count=$asset_count"
@@ -71,6 +76,15 @@ jobs:
         id: draft
         run: |
           set -euo pipefail
+          # A replacement release can reuse the exact same file names.
+          gh release view "$SOURCE_TAG" --json databaseId,assets > "$RUNNER_TEMP/nightly-current.json"
+          snapshot='{databaseId, assets: [.assets[].id] | sort}'
+          original="$(jq -c "$snapshot" "$RUNNER_TEMP/nightly.json")"
+          current="$(jq -c "$snapshot" "$RUNNER_TEMP/nightly-current.json")"
+          if [[ "$original" != "$current" ]]; then
+            echo "::error::Nightly assets changed during download. Retry with the new release."
+            exit 1
+          fi
           stamp="$(TZ=Asia/Shanghai date '+%Y%m%d-%H%M%S')"  # e.g. 20261208-001530
           tag="nightly-draft-$stamp"
           # Built from the same stamp so the tag and the title can never disagree.
@@ -106,9 +120,9 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ steps.draft.outputs.tag }}"
-          gh release view "$SOURCE_TAG" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/source-assets.txt"
-          gh release view "$tag" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/draft-assets.txt"
-          # Fails the run when an asset is missing from the copy or was renamed on the way.
+          manifest='.assets[] | [.name, .size, .digest] | @tsv'
+          jq -r "$manifest" "$RUNNER_TEMP/nightly.json" | sort > "$RUNNER_TEMP/source-assets.txt"
+          gh release view "$tag" --json assets | jq -r "$manifest" | sort > "$RUNNER_TEMP/draft-assets.txt"
           diff -u "$RUNNER_TEMP/source-assets.txt" "$RUNNER_TEMP/draft-assets.txt"
           [[ "$(gh release view "$tag" --json isDraft --jq '.isDraft')" == "true" ]]
           echo "Copied $(wc -l < "$RUNNER_TEMP/draft-assets.txt" | tr -d ' ') asset(s) to $tag."
