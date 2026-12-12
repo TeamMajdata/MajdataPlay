@@ -78,7 +78,11 @@ namespace MajdataPlay.Scenes.View
 
         public GameObject LoadingIndicator;
 
-        float _timerStartAt = 0f;
+        /// <summary>Audio position at the last play or resume, in unscaled source seconds.</summary>
+        private double _playbackStartSec;
+
+        /// <summary>Measures wall time only since the last play or resume.</summary>
+        private MajTimer _playbackTimer;
 
         static ViewStatus _state = ViewStatus.Idle;
         static string _errMsg = string.Empty;
@@ -105,10 +109,7 @@ namespace MajdataPlay.Scenes.View
         ChartVisualDisplayer _chartAnalyzer;
 
         SimaiChart? _chart;
-        
 
-        static MajTimer _timer = MajTimeline.CreateTimer();
-        
         protected override void Awake()
         {
             base.Awake();
@@ -161,14 +162,14 @@ namespace MajdataPlay.Scenes.View
             switch (_state)
             {
                 case ViewStatus.Playing:
-                    
-                    var elasped = _timer.UnscaledElapsedSecondsAsFloat;
-                    _thisFrameSec = (elasped - _timerStartAt - Offset / _playbackSpeed) * _playbackSpeed;
+                    _thisFrameSec = GetChartTime(_playbackStartSec, _playbackTimer.UnscaledElapsedSeconds, _playbackSpeed, Offset);
                     if (_audioSample != null)
                     {
-                        _audioTimeNoOffset = (float)_audioSample.CurrentSec * _playbackSpeed;
+                        _audioTimeNoOffset = (float)_audioSample.CurrentSec;
                         if (!_audioSample.IsPlaying)
+                        {
                             StopAsync().Forget();
+                        }
                     }
 
                     _timeDisplayer.OnPreUpdate();
@@ -206,6 +207,26 @@ namespace MajdataPlay.Scenes.View
                     break;
             }
         }
+        /// <summary>Maps an audio seek position and elapsed wall time to chart seconds.</summary>
+        /// <param name="startSec">Source position at play or resume, in seconds.</param>
+        /// <param name="elapsedSec">Wall time elapsed since the last play or resume.</param>
+        /// <param name="speed">Playback rate applied to elapsed wall time.</param>
+        /// <param name="offset">Audio position of chart time zero, in seconds.</param>
+        /// <returns>The current chart position in seconds.</returns>
+        internal static float GetChartTime(double startSec, double elapsedSec, float speed, float offset)
+        {
+            return (float)(startSec + elapsedSec * speed - offset);
+        }
+
+        /// <summary>Publishes a seek or pause on the same timeline used by the playing frame.</summary>
+        /// <param name="positionSec">Current audio position in source seconds.</param>
+        private void SetPlaybackPosition(double positionSec)
+        {
+            _playbackStartSec = positionSec;
+            _audioTimeNoOffset = (float)positionSec;
+            _thisFrameSec = GetChartTime(positionSec, 0d, _playbackSpeed, Offset);
+        }
+
         internal async UniTask<bool> PlayAsync()
         {
             return await PlayAsync(_playbackSpeed);
@@ -220,26 +241,30 @@ namespace MajdataPlay.Scenes.View
                 default:
                     return false;
             }
+            var token = destroyCancellationToken;
             try
             {
-                while (_state is ViewStatus.Busy)
-                    await UniTask.Yield();
                 _state = ViewStatus.Busy;
-                var viewSpeed = speed > 0f ? speed : 1f;
+                var viewSpeed = speed > 0f && !float.IsInfinity(speed) ? speed : 1f;
                 _playbackSpeed = viewSpeed;
-                await UniTask.SwitchToMainThread();
-                await UniTask.Yield();
-                await _noteAudioManager.GenerateAnswerSFX(_chart!, _audioSample!, viewSpeed, 1f / viewSpeed, false, 0);
-                _timerStartAt = _timer.UnscaledElapsedSecondsAsFloat - (float)_audioSample!.CurrentSec;
-                _state = ViewStatus.Playing;
-                _audioTimeNoOffset = (float)_audioSample!.CurrentSec;
-                _audioSample!.Speed = viewSpeed;
-                _noteAudioManager.SeekAnswerTrack(_audioSample.CurrentSec, viewSpeed);
-                _audioSample.Play();
+                await UniTask.Yield(token);
+                var audio = _audioSample!;
+                await _noteAudioManager.GenerateAnswerSFX(_chart!, audio, viewSpeed, 1f / viewSpeed, false, 0);
+                await UniTask.SwitchToMainThread(token);
+                token.ThrowIfCancellationRequested();
+                SetPlaybackPosition(audio.CurrentSec);
+                audio.Speed = viewSpeed;
+                _noteAudioManager.SeekAnswerTrack(_playbackStartSec, viewSpeed);
+                _playbackTimer = MajTimeline.CreateTimer();
+                audio.Play();
                 _noteAudioManager.PlayAnswerTrack();
                 _bgManager.PlayVideo(_audioTimeNoOffset, viewSpeed);
-                await UniTask.SwitchToThreadPool();
+                _state = ViewStatus.Playing;
                 return true;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return false;
             }
             catch (Exception ex)
             {
@@ -257,23 +282,26 @@ namespace MajdataPlay.Scenes.View
                 default:
                     return false;
             }
+            var token = destroyCancellationToken;
             try
             {
-                while (_state is ViewStatus.Busy)
-                    await UniTask.Yield();
                 _state = ViewStatus.Busy;
-                await UniTask.Yield();
+                await UniTask.Yield(token);
                 _audioSample!.Pause();
                 _noteAudioManager.PauseAnswerTrack();
                 _bgManager.PauseVideo();
-                _thisFrameSec = (float)_audioSample.CurrentSec;
+                SetPlaybackPosition(_audioSample.CurrentSec);
                 _state = ViewStatus.Paused;
                 return true;
             }
-            catch(Exception ex) 
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                    MajDebug.LogException(ex);
-                    _state = ViewStatus.Error;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                MajDebug.LogException(ex);
+                _state = ViewStatus.Error;
                 throw;
             }
         }
@@ -287,22 +315,26 @@ namespace MajdataPlay.Scenes.View
                 default:
                     return false;
             }
+            var token = destroyCancellationToken;
             try
             {
-                while (_state is ViewStatus.Busy)
-                    await UniTask.Yield();
                 _state = ViewStatus.Busy;
-                await UniTask.Yield();
+                await UniTask.Yield(token);
                 _audioSample!.Stop();
                 _noteAudioManager.StopAnswerTrack();
                 _thisFrameSec = 0;
+                _audioTimeNoOffset = 0;
                 ClearAll();
                 _bgManager.StopVideo();
                 _bgManager.SetBackgroundPic(null);
                 _state = ViewStatus.Loaded;
                 return true;
             }
-            catch(Exception ex)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return false;
+            }
+            catch (Exception ex)
             {
                 MajDebug.LogException(ex);
                 _state = ViewStatus.Error;
@@ -333,6 +365,7 @@ namespace MajdataPlay.Scenes.View
                 _state = ViewStatus.Busy;
                 await UniTask.Yield();
                 _thisFrameSec = 0;
+                _audioTimeNoOffset = 0;
                 if (_audioSample is not null)
                     _audioSample.Dispose();
                 await SceneManager.LoadSceneAsync("View");
@@ -408,20 +441,31 @@ namespace MajdataPlay.Scenes.View
                 throw;
             }
         }*/
-        internal async Task ParseAndLoadChartAsync(double startAt, string fumen)
+        /// <summary>Prepares a preview chart at a source audio position on the main thread.</summary>
+        /// <param name="startAt">Requested seek position in audio seconds.</param>
+        /// <param name="fumen">Simai chart text.</param>
+        /// <param name="offset">Audio position of chart time zero, in seconds.</param>
+        /// <returns>A task completing when the chart is ready to play.</returns>
+        /// <exception cref="InvalidOperationException">No preview audio has been loaded.</exception>
+        internal async Task ParseAndLoadChartAsync(double startAt, string fumen, float offset)
         {
+            var token = destroyCancellationToken;
             while (_state is ViewStatus.Busy)
-                await UniTask.Yield();
+            {
+                await UniTask.Yield(token);
+            }
             _state = ViewStatus.Busy;
             try
             {
-                _chart = await SimaiParser.ParseChartAsync(string.Empty, string.Empty, fumen);
-                AudioLength = (float)_audioSample!.Length.TotalSeconds;
-                _chartAnalyzer.SetSimaiChart(_chart, (float)_audioSample.Length.TotalSeconds);
-                await UniTask.SwitchToMainThread();
-                var range = new Range<double>(startAt-Offset, double.MaxValue);
-                _chart = _chart.Clamp(range);
-                await UniTask.SwitchToMainThread();
+                var audio = _audioSample ?? throw new InvalidOperationException("Load preview audio before playing a chart.");
+                var chart = await SimaiParser.ParseChartAsync(string.Empty, string.Empty, fumen);
+                await UniTask.SwitchToMainThread(token);
+                token.ThrowIfCancellationRequested();
+                Offset = offset;
+                AudioLength = (float)audio.Length.TotalSeconds;
+                _chartAnalyzer.SetSimaiChart(chart, offset: Offset, length: AudioLength);
+                var range = new Range<double>(startAt - Offset, double.MaxValue);
+                _chart = chart.Clamp(range);
 
                 var tapSpeed = Math.Abs(_setting.Game.TapSpeed);
 
@@ -432,9 +476,9 @@ namespace MajdataPlay.Scenes.View
                 _noteLoader.TouchSpeed = _setting.Game.TouchSpeed;
                 _noteLoader.SlidePathStyle = _setting.Display.SlidePathStyle;
 
-                await _noteLoader.LoadNotesIntoPoolAsync(_chart);
+                await _noteLoader.LoadNotesIntoPoolAsync(_chart, token);
                 await _noteManager.InitAsync();
-                await UniTask.SwitchToMainThread();
+                await UniTask.SwitchToMainThread(token);
                 if (_videoPath.IsNullOrEmpty())
                 {
                     _bgManager.DisableVideo();
@@ -444,9 +488,15 @@ namespace MajdataPlay.Scenes.View
                 {
                     await _bgManager.SetMovieAsync(_videoPath, _bgCover);
                 }
-                _audioSample!.CurrentSec = startAt;
-                await UniTask.SwitchToThreadPool();
+                await UniTask.SwitchToMainThread(token);
+                token.ThrowIfCancellationRequested();
+                audio.CurrentSec = startAt;
+                SetPlaybackPosition(audio.CurrentSec);
                 _state = ViewStatus.Ready;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {

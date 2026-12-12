@@ -245,7 +245,13 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
 
             options.FPSLimit = 75;
             enumerator.Refresh();
-            Assert.That(Application.targetFrameRate, Is.EqualTo(75));
+            Assert.That(options.FPSLimit, Is.EqualTo(90), "The 30 FPS step rounds a midpoint up.");
+            Assert.That(Application.targetFrameRate, Is.EqualTo(90));
+
+            options.FPSLimit = -1;
+            enumerator.Refresh();
+            Assert.That(options.FPSLimit, Is.EqualTo(30));
+            Assert.That(Application.targetFrameRate, Is.EqualTo(30));
         }
     }
 }

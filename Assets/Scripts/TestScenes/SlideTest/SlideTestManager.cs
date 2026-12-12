@@ -462,7 +462,7 @@ namespace MajdataPlay.TestScenes.SlideTest
                 _noteLoader.TouchSpeed = MajEnv.UserSettings.Game.TouchSpeed;
                 _noteLoader.IsSimaiSlideTranslated = _isSimaiSlideTranslated;
                 _noteLoader.SlidePathStyle = _slidePathStyle;
-                Majdata<ChartVisualDisplayer>.Instance?.SetSimaiChart(chart, AudioLength);
+                Majdata<ChartVisualDisplayer>.Instance?.SetSimaiChart(chart, offset: 0f, length: AudioLength);
 
                 // 从这里起音符组件开始保存这张谱面的状态，之后再生成就要重新加载场景
                 _hasLoadedChart = true;

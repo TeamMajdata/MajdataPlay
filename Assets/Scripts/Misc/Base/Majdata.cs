@@ -52,7 +52,7 @@ namespace MajdataPlay
         }
 
         private static int _state = 0;
-        private static T? _instance = null;
+        private static volatile T? _instance = null;
 
         public static void SetAsSingleton(T instance)
         {
@@ -67,11 +67,13 @@ namespace MajdataPlay
                 if (currentState == 1)
                 {
                     throw new InvalidOperationException();
-        }
+                }
 
-                if (currentState == 0 && Interlocked.CompareExchange(ref _state, 1, 0) == 0)
+                // Reserve the same writing state as the setter so Free cannot overtake the assignment.
+                if (currentState == 0 && Interlocked.CompareExchange(ref _state, 2, 0) == 0)
                 {
                     _instance = instance;
+                    Volatile.Write(ref _state, 1);
                     return;
                 }
                 spin.SpinOnce();

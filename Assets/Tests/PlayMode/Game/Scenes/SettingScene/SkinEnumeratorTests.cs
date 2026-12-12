@@ -223,6 +223,22 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             Assert.That(_changes, Is.Empty);
         }
 
+        /// <summary>Checks that a removed choice cannot replace the active skin with null.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator MoveNext_MissingSkinKeepsCurrentSelection()
+        {
+            var skins = InstallSkins("Alpha", "Alpha", "Beta");
+            var enumerator = Create(new SkinProbe());
+            PrivateMember.SetField(_manager, "_loadedSkinArray", new[] { skins[0] });
+
+            Assert.That(enumerator.MoveNext(), Is.True);
+            yield return null;
+
+            Assert.That(_manager.SelectedSkin, Is.SameAs(skins[0]));
+            Assert.That(_changes, Is.Empty);
+        }
+
         /// <summary>Checks that moving forward selects the next skin on the manager, writes the option and wraps around.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

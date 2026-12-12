@@ -68,8 +68,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.CalibratorScene
         /// <summary>Marks the calibration audio as loaded.</summary>
         private void MakeAudioReady()
         {
-            PrivateMember.SetField(_manager, "_calibrationAudio", _track);
-            PrivateMember.SetField(_manager, "_isAudioReady", true);
+            PrivateMember.Invoke(_manager, "AcceptCalibrationAudio", _track);
         }
 
         /// <summary>Checks that Awake clears every result label and missing audio keeps calibration unavailable.</summary>
@@ -96,6 +95,40 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.CalibratorScene
 
             Assert.That(PrivateMember.GetField<bool>(_manager, "_isStartPending"), Is.True);
             Assert.That(PrivateMember.GetField<bool>(_manager, "_isCalibrating"), Is.False);
+        }
+
+        /// <summary>Checks that a queued start runs once when the load finishes in the active scene.</summary>
+        [Test]
+        public void LoadAfterStart_PlaysOnce()
+        {
+            SendA4(true);
+            MakeAudioReady();
+
+            Assert.That(_track.PlayOneShotCount, Is.EqualTo(1));
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_isStartPending"), Is.False);
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_isCalibrating"), Is.True);
+        }
+
+        /// <summary>Checks that leaving cancels a queued start and releases a track arriving during the transition.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LoadAfterExit_DiscardsAudioAndIgnoresStart()
+        {
+            var music = Sfx("bgm_select.mp3");
+            music.Playing = true;
+            SendA4(true);
+            ExpectSceneSwitch();
+            InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A5);
+            yield return null;
+
+            SendA4(true);
+            MakeAudioReady();
+
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_isStartPending"), Is.False);
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_isAudioReady"), Is.False);
+            Assert.That(_track.PlayOneShotCount, Is.Zero);
+            Assert.That(_track.IsDisposed, Is.True);
+            Assert.That(music.PauseCount, Is.Zero);
         }
 
         /// <summary>Checks that four hits are measured against the beats, averaged, and the list music is paused then resumed.</summary>

@@ -14,6 +14,12 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/UniTaskStub.cs" Link="Shared/UniTaskStub.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Base/MajDatabaseHandle.cs" Link="Production/MajDatabaseHandle.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Net/OnlineChartSyncPoint.cs" Link="Production/OnlineChartSyncPoint.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Net/Models/MajNetChartChangeKind.cs" Link="Production/MajNetChartChangeKind.cs" />
+    <Compile Include="../../../../Assets/Plugins/MajdataPlay/Buffers/PooledArray.cs" Link="Production/PooledArray.cs" />
+    <Compile Include="../../../../Assets/Plugins/MajdataPlay/Buffers/PooledDisposable.cs" Link="Production/PooledDisposable.cs" />
     <Compile Include="../../../../Assets/Plugins/MajdataPlay/IO/Storage/*.cs" Link="Production/Storage/%(Filename)%(Extension)" />
     <Compile Include="../../../../Assets/Scripts/Misc/Base/ChartSettingStorage.cs" Link="Production/ChartSettingStorage.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Base/DirectoryIdentity.cs" Link="Production/DirectoryIdentity.cs" />

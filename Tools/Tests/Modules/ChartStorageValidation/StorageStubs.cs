@@ -12,7 +12,7 @@ using MajdataPlay.Net.Models;
 
 namespace MajdataPlay
 {
-    /// <summary>Supplies only the settings needed to compile storage's disabled online branches.</summary>
+    /// <summary>Supplies the switch for online refresh cases.</summary>
     internal sealed class TestOnlineSettings
     {
         /// <summary>Gets or sets whether the stub online branch is enabled.</summary>
@@ -39,7 +39,7 @@ namespace MajdataPlay
         public SongOrder OrderBy { get; } = new SongOrder();
     }
 
-    /// <summary>Compiles unused online chart branches without network or Unity dependencies.</summary>
+    /// <summary>Captures remote metadata and the record selected by production storage.</summary>
     internal sealed class OnlineSongDetail : SongDetail
     {
         /// <summary>Gets constructed remote details so rollback tests can observe unpublished ownership cleanup.</summary>
@@ -47,6 +47,21 @@ namespace MajdataPlay
 
         /// <summary>Gets the endpoint owning this fixture song.</summary>
         public ApiEndpoint ServerInfo { get; }
+
+        /// <summary>Gets the record supplied by the production online collection builder.</summary>
+        public OnlineChartRecord? Record { get; }
+
+        /// <summary>Captures a chart from a list or cached snapshot without downloading resources.</summary>
+        /// <param name="source">The endpoint owning this chart.</param>
+        /// <param name="metadata">The remote list entry.</param>
+        /// <param name="record">The cache record selected by storage.</param>
+        public OnlineSongDetail(ApiEndpoint source, ChartFixture metadata, OnlineChartRecord record) : base(metadata, null)
+        {
+            IsOnline = true;
+            ServerInfo = source;
+            Record = record;
+            CreatedDetails.Enqueue(this);
+        }
 
         /// <summary>Creates fixture metadata while retaining the caller's authoritative song-cache directory.</summary>
         /// <param name="directory">The already-created per-song cache directory and its backend.</param>
@@ -87,11 +102,21 @@ namespace Cysharp.Threading.Tasks.Linq
 
 namespace MajdataPlay.Buffers
 {
-    /// <summary>Supplies the unused storage import without substituting the production pooling code.</summary>
-    internal static class NamespaceMarker
+    /// <summary>Uses the production lease with the framework array pool.</summary>
+    /// <typeparam name="T">The type of the leased elements.</typeparam>
+    internal static class Pool<T>
     {
+        /// <summary>Rents a temporary buffer for chart IDs.</summary>
+        /// <param name="length">The minimum buffer size.</param>
+        /// <param name="clearArrayWhenReturn">Whether to clear the returned array.</param>
+        /// <returns>The leased array.</returns>
+        public static PooledArray<T> Rent(int length, bool clearArrayWhenReturn)
+        {
+            return new PooledArray<T>(length, clearArrayWhenReturn);
+        }
     }
 }
+
 namespace MajdataPlay.Net
 {
     /// <summary>Supplies the endpoint data inspected by production collections and storage.</summary>
@@ -113,7 +138,7 @@ namespace MajdataPlay.Net
     }
 
     /// <summary>Provides explicit in-process chart-list and playlist fixtures without any network execution.</summary>
-    internal static class Online
+    internal static partial class Online
     {
         /// <summary>Gets or sets deterministic offline playlist responses for endpoint refresh cases.</summary>
         public static Func<ApiEndpoint, CancellationToken, Task<MajNetOnlineDanInfo[]?>>? FavoritesHandler { get; set; }
@@ -125,7 +150,7 @@ namespace MajdataPlay.Net
         }
 
         /// <summary>Supplies the chart APIs read by production storage.</summary>
-        internal static class MaiChart
+        internal static partial class MaiChart
         {
             /// <summary>Runs a configured offline chart-list fixture or rejects execution outside this harness's scope.</summary>
             /// <param name="endpoint">The requested endpoint.</param>
@@ -216,10 +241,8 @@ namespace SQLite
     [Flags]
     internal enum SQLiteOpenFlags
     {
-        /// <summary>Allows reads and writes in production.</summary>
-        ReadWrite = 1,
-        /// <summary>Allows file creation in production.</summary>
-        Create = 2,
+        /// <summary>Opens an existing legacy database.</summary>
+        ReadOnly = 1,
         /// <summary>Requests serialized access in production.</summary>
         FullMutex = 4
     }
@@ -241,57 +264,85 @@ namespace SQLite
     {
     }
 
-    /// <summary>Provides an in-memory favorites boundary, not a SQLite integration test.</summary>
-    internal sealed class SQLiteAsyncConnection
+    /// <summary>Holds favorite rows under the production database handle's connection lock.</summary>
+    internal sealed class SQLiteConnection : IDisposable
     {
-        /// <summary>Gets or sets an injected favorites table-query failure.</summary>
+        /// <summary>Gets or sets an injected table-query failure.</summary>
         public static Exception? QueryException { get; set; }
-        /// <summary>Owns the single in-memory favorites table.</summary>
-        private readonly SQLiteConnection _connection = new SQLiteConnection();
 
-        /// <summary>Constructs the in-memory substitute without creating a database file.</summary>
-        /// <param name="path">The unused database path.</param>
-        /// <param name="flags">The unused database flags.</param>
-        public SQLiteAsyncConnection(string path, SQLiteOpenFlags flags)
+        /// <summary>Tracks creation of the only table accessed by the fixture.</summary>
+        private bool _hasTable;
+
+        /// <summary>Creates a new in-memory connection.</summary>
+        public SQLiteConnection()
         {
         }
 
-        /// <summary>Completes table initialization without schema or native database work.</summary>
+        /// <summary>Rejects legacy files so a migration cannot silently succeed with empty rows.</summary>
+        /// <param name="path">The requested file path.</param>
+        /// <param name="flags">The access mode.</param>
+        /// <exception cref="NotSupportedException">Legacy migration requires native SQLite.</exception>
+        public SQLiteConnection(string path, SQLiteOpenFlags flags)
+        {
+            throw new NotSupportedException("Legacy database migration requires SQLite.");
+        }
+
+        /// <summary>Executes a write under the production handle's connection lock.</summary>
+        /// <param name="write">The production write operation.</param>
+        public void RunInTransaction(Action write)
+        {
+            write();
+        }
+
+        /// <summary>Records creation of the favorites table.</summary>
         /// <typeparam name="T">The production row type.</typeparam>
-        /// <returns>A completed task.</returns>
-        public Task CreateTableAsync<T>()
+        public void CreateTable<T>()
         {
-            return Task.CompletedTask;
+            _hasTable = true;
         }
 
-        /// <summary>Exposes the in-memory favorites rows.</summary>
+        /// <summary>Reports whether the favorites table exists.</summary>
+        /// <typeparam name="T">The result type of the table count.</typeparam>
+        /// <param name="query">The table existence query.</param>
+        /// <returns>One for an existing table, otherwise zero.</returns>
+        /// <exception cref="NotSupportedException">The query is outside this fixture.</exception>
+        public T ExecuteScalar<T>(string query)
+        {
+            if (!query.Contains("sqlite_master") || !query.Contains("FavoriteHashes"))
+            {
+                throw new NotSupportedException(query);
+            }
+            return (T)(object)(_hasTable ? 1 : 0);
+        }
+
+        /// <summary>Rejects direct SQL for legacy migration.</summary>
+        /// <param name="query">The unsupported statement.</param>
+        /// <param name="hash">The row to migrate.</param>
+        /// <exception cref="NotSupportedException">Legacy migration requires native SQLite.</exception>
+        public void Execute(string query, string hash)
+        {
+            throw new NotSupportedException(query);
+        }
+
+        /// <summary>Reads the favorites rows or raises an injected failure.</summary>
         /// <typeparam name="T">The production row type.</typeparam>
-        /// <returns>The query substitute.</returns>
-        public TestTableQuery<T> Table<T>()
+        /// <returns>The fixture rows of the requested type.</returns>
+        /// <exception cref="Exception">The exception supplied through QueryException.</exception>
+        public IEnumerable<T> Table<T>()
         {
-            return new TestTableQuery<T>(_connection.Rows.OfType<T>().ToList());
+            if (QueryException is { } failure)
+            {
+                throw failure;
+            }
+            return Rows.OfType<T>();
         }
 
-        /// <summary>Executes a favorites mutation synchronously without emulating SQLite transactions.</summary>
-        /// <param name="action">The favorites mutation.</param>
-        /// <returns>A completed task after the mutation.</returns>
-        public Task RunInTransactionAsync(Action<SQLiteConnection> action)
+        /// <summary>Releases the fixture rows.</summary>
+        public void Dispose()
         {
-            action(_connection);
-            return Task.CompletedTask;
+            Rows.Clear();
         }
 
-        /// <summary>Closes no native resources.</summary>
-        /// <returns>A completed task.</returns>
-        public Task CloseAsync()
-        {
-            return Task.CompletedTask;
-        }
-    }
-
-    /// <summary>Stores fixture favorites using the production Hash property as their key.</summary>
-    internal sealed class SQLiteConnection
-    {
         /// <summary>Gets the in-memory rows.</summary>
         public List<object> Rows { get; } = new List<object>();
 
@@ -317,29 +368,6 @@ namespace SQLite
         public void Delete<T>(string hash)
         {
             Rows.RemoveAll(existing => Equals(existing.GetType().GetProperty("Hash")!.GetValue(existing), hash));
-        }
-    }
-
-    /// <summary>Supplies only materialization of the in-memory favorite rows.</summary>
-    /// <typeparam name="T">The production row type.</typeparam>
-    internal sealed class TestTableQuery<T>
-    {
-        /// <summary>Owns the copied row snapshot.</summary>
-        private readonly List<T> _rows;
-
-        /// <summary>Stores the snapshot returned by the connection boundary.</summary>
-        /// <param name="rows">The current in-memory rows.</param>
-        public TestTableQuery(List<T> rows)
-        {
-            _rows = rows;
-        }
-
-        /// <summary>Returns a copy of the in-memory favorites.</summary>
-        /// <returns>A completed row snapshot.</returns>
-        public Task<List<T>> ToListAsync()
-        {
-            var exception = SQLiteAsyncConnection.QueryException;
-            return exception is null ? Task.FromResult(new List<T>(_rows)) : Task.FromException<List<T>>(exception);
         }
     }
 }

@@ -159,6 +159,21 @@ namespace UnityEngine.UI
 
 namespace MajdataPlay
 {
+    /// <summary>Provides the decoding preference consumed at initialization.</summary>
+    internal static class MajEnv
+    {
+        /// <summary>Exposes the system settings used by the background manager.</summary>
+        internal static class SystemSettings
+        {
+            /// <summary>Models the decoder selection without initializing FFmpeg.</summary>
+            internal static class Decoding
+            {
+                /// <summary>Requests a non-default backend so a missing assignment is observable.</summary>
+                internal const FFmpeg.VideoDecoderType PreferredDecoder = FFmpeg.VideoDecoderType.Hardware;
+            }
+        }
+    }
+
     /// <summary>Provides only the production base lifecycle and fallback resource required by BGManager.</summary>
     public abstract class MajBehaviour : UnityEngine.MonoBehaviour
     {
@@ -188,6 +203,15 @@ namespace MajdataPlay
 
 namespace MajdataPlay.FFmpeg
 {
+    /// <summary>Mirrors the two backend values declared in FFmpegVideoPlayer.cs.</summary>
+    public enum VideoDecoderType
+    {
+        /// <summary>Decode on the CPU.</summary>
+        Software,
+        /// <summary>Use hardware acceleration when available.</summary>
+        Hardware
+    }
+
     /// <summary>Supplies the state checked by the production manager.</summary>
     public enum VideoPlaybackState
     {
@@ -200,6 +224,9 @@ namespace MajdataPlay.FFmpeg
     /// <summary>Observes decoder shutdown and subscriptions without native FFmpeg libraries.</summary>
     public sealed class FFmpegVideoPlayer : UnityEngine.Object
     {
+        /// <summary>Records the decoder selected by BGManager.</summary>
+        public VideoDecoderType PreferredDecoderType { get; set; }
+
         /// <summary>Receives production texture subscription changes.</summary>
         public event Action<FFmpegVideoPlayer, UnityEngine.Texture?>? TextureChanged;
 

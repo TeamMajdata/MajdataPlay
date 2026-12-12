@@ -1540,10 +1540,10 @@ MonoBehaviour:
   m_GameObject: {fileID: 439839395}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f44ef1e05d923c540945f6ab6c06d325, type: 3}
+  m_Script: {fileID: 11500000, guid: 0e92eb0600e32454c9b50af5d83cc768, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  local_key: MAJTEXT_SORTFIND_UseKeyboardHint
+  local_key: MAJTEXT_LOGIN_PASSWORD_PLACEHOLDER
 --- !u!222 &439839399
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -2671,10 +2671,10 @@ MonoBehaviour:
   m_GameObject: {fileID: 1097361890}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f44ef1e05d923c540945f6ab6c06d325, type: 3}
+  m_Script: {fileID: 11500000, guid: 0e92eb0600e32454c9b50af5d83cc768, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  local_key: MAJTEXT_SORTFIND_UseKeyboardHint
+  local_key: MAJTEXT_LOGIN_USERNAME_PLACEHOLDER
 --- !u!222 &1097361894
 CanvasRenderer:
   m_ObjectHideFlags: 0

@@ -8,22 +8,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Cysharp.Threading.Tasks
-{
-    /// <summary>Supplies the awaitable thread-switch boundary without a Unity synchronization context.</summary>
-    internal static class UniTask
-    {
-        /// <summary>Returns an already completed thread-switch task for these sequential storage cases.</summary>
-        /// <param name="cancellationToken">Cancels the no-op thread-switch boundary.</param>
-        /// <returns>A completed task.</returns>
-        public static Task SwitchToThreadPool(CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return Task.CompletedTask;
-        }
-    }
-}
-
 namespace MajdataPlay
 {
     /// <summary>Supplies only the song metadata inspected by the production collection.</summary>
@@ -45,6 +29,8 @@ namespace MajdataPlay
         ReadOnlySpan<string> Designers { get; }
         /// <summary>Gets the difficulty labels used by sorting and filtering.</summary>
         ReadOnlySpan<string> Levels { get; }
+        /// <summary>Gets the chart tags inspected by keyword filters.</summary>
+        ReadOnlySpan<string> Tags { get; }
         /// <summary>Gets the timestamp used by time ordering.</summary>
         DateTime Timestamp { get; }
     }
@@ -102,23 +88,44 @@ namespace MajdataPlay
         public static Net.ApiEndpoint[] ApiEndpoints { get; set; } = Array.Empty<Net.ApiEndpoint>();
         /// <summary>Gets a placeholder for the unused HTTP client boundary.</summary>
         public static object SharedHttpClient { get; } = new object();
-        /// <summary>Gets the runtime settings tree.</summary>
-        public static TestSettings Settings { get; } = new TestSettings();
+        /// <summary>Gets the network settings for the current process.</summary>
+        public static TestSystemSettings SystemSettings { get; } = new TestSystemSettings();
+        /// <summary>Gets the offset settings for the current user.</summary>
+        public static TestUserSettings UserSettings { get; } = new TestUserSettings();
         /// <summary>Defines the production frame duration required for unit conversion.</summary>
         public const float FRAME_LENGTH_SEC = 1f / 60f;
     }
 
-    /// <summary>Supplies the debug settings container used by storage.</summary>
-    internal sealed class TestSettings
+    /// <summary>Exposes the application's shared favorites database handle.</summary>
+    internal static class MajDatabase
     {
-        /// <summary>Gets the offline online-feature configuration.</summary>
+        /// <summary>Uses the production write queue over an in-memory connection.</summary>
+        internal static MajDatabaseHandle Runtime { get; } = new MajDatabaseHandle("runtime", new SQLite.SQLiteConnection());
+    }
+
+    /// <summary>Provides the network settings used during collection refresh.</summary>
+    internal sealed class TestSystemSettings
+    {
+        /// <summary>Gets the network configuration.</summary>
+        public TestNetworkSettings Network { get; } = new TestNetworkSettings();
+    }
+
+    /// <summary>Stores the online feature switch.</summary>
+    internal sealed class TestNetworkSettings
+    {
+        /// <summary>Gets the online configuration.</summary>
         public TestOnlineSettings Online { get; } = new TestOnlineSettings();
-        /// <summary>Gets the debug settings.</summary>
-        public TestDebugSettings Debug { get; } = new TestDebugSettings();
+    }
+
+    /// <summary>Provides per-user chart settings.</summary>
+    internal sealed class TestUserSettings
+    {
+        /// <summary>Gets the timing preferences.</summary>
+        public TestJudgeSettings Judge { get; } = new TestJudgeSettings();
     }
 
     /// <summary>Supplies the offset unit configured for loaded chart settings.</summary>
-    internal sealed class TestDebugSettings
+    internal sealed class TestJudgeSettings
     {
         /// <summary>Gets the fixture's offset unit.</summary>
         public Settings.OffsetUnitOption OffsetUnit { get; } = Settings.OffsetUnitOption.Second;
@@ -178,6 +185,14 @@ namespace MajdataPlay.Diagnostics
         public static void LogError(object? message)
         {
             Console.WriteLine("DIAGNOSTIC " + (message?.ToString() ?? string.Empty).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault());
+        }
+
+        /// <summary>Reports a tagged storage error through the fixture output.</summary>
+        /// <param name="tag">The component reporting the error.</param>
+        /// <param name="message">The error context.</param>
+        public static void LogError(string tag, object? message)
+        {
+            LogError($"[{tag}] {message}");
         }
 
         /// <summary>Reports a warning with its production category to the validation output.</summary>
