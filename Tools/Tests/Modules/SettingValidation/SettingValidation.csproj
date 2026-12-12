@@ -16,6 +16,7 @@
     <NoWarn>CS0649;CS8632</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/UniTaskStub.cs" Link="Shared/UniTaskStub.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/Menu.cs" Link="Production/Menu.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/Option.cs" Link="Production/Option.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/OptionData.cs" Link="Production/OptionData.cs" />

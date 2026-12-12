@@ -15,56 +15,87 @@ namespace MajdataPlay.Tests.ChartStorageValidation
     /// <summary>Checks offline online-collection control flow without issuing any network requests.</summary>
     internal static partial class Program
     {
-        /// <summary>Checks that production online-list loading constructs legacy-named, authoritative per-song cache handles.</summary>
-        /// <param name="rootPath">The owned fixture root for offline online-list responses.</param>
-        /// <returns>A task completing after construction and cached-list fallback assertions.</returns>
-        private static async Task TestOnlineCacheDirectories(string rootPath)
+        /// <summary>Checks the list, incremental and cached paths using one prepared record for each response.</summary>
+        /// <param name="rootPath">The owned fixture root for the endpoint directory.</param>
+        /// <returns>A task completing after all three refresh paths have been checked.</returns>
+        private static async Task TestOnlineCacheRecords(string rootPath)
         {
             var originalCachePath = MajEnv.CacheDirectory;
             var originalHandler = Online.ChartListHandler;
-            var path = CreateFixtureDirectory(rootPath, "OnlineCacheDirectories");
+            var path = CreateFixtureDirectory(rootPath, "OnlineCacheRecords");
             var endpoint = new ApiEndpoint { Name = "Fixture endpoint" };
-            var hashBytes = new byte[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 171, 255 };
-            var metadata = new ChartFixture { Hash = Convert.ToBase64String(hashBytes), Title = "Remote metadata" };
+            var metadata = new ChartFixture { Id = "chart", Hash = "revision", Title = "Remote metadata" };
+            var record = new OnlineChartRecord(metadata.Id);
+            var cache = OnlineChartCache.Shared;
             var method = typeof(SongStorage).GetMethod("GetOnlineCollection", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+            async Task<SongCollection> LoadAsync()
+            {
+                var task = (Task<SongCollection?>)method.Invoke(null, new object?[] { endpoint, null, CancellationToken.None })!;
+                return await task ?? throw new InvalidOperationException("Expected a collection for the fixture endpoint.");
+            }
+
             try
             {
-                var opaquePath = CreateFixtureDirectory(path, "Opaque");
-                var backend = new OpaqueFileSystem(opaquePath);
-                foreach (var fixture in new[]
+                cache.Endpoint = endpoint;
+                cache.Records.Add(metadata.Id, record);
+                var opaque = new OpaqueFileSystem(CreateFixtureDirectory(path, "Opaque"));
+                foreach (var directory in new[] { FileSystem.Directory.Open(path), opaque.Root })
                 {
-                    (Directory: FileSystem.Directory.Open(path), NativePath: path),
-                    (Directory: backend.Root, NativePath: opaquePath)
-                })
-                {
-                    MajEnv.CacheDirectory = fixture.Directory;
+                    MajEnv.CacheDirectory = directory;
                     Online.ChartListHandler = (source, token) =>
                     {
                         token.ThrowIfCancellationRequested();
-                        Require(ReferenceEquals(source, endpoint), "Online metadata must be fetched from the requested endpoint.");
+                        Require(ReferenceEquals(source, endpoint), "The list must be fetched from the requested endpoint.");
                         return Task.FromResult<ChartFixture[]?>(new[] { metadata });
                     };
-                    var collection = await (Task<SongCollection>)method.Invoke(null, new object?[] { endpoint, null, CancellationToken.None })!;
-                    Require(collection.Count == 1 && collection.IsOnline, "A valid offline response must construct an online chart.");
+                    var collection = await LoadAsync();
                     var detail = (OnlineSongDetail)collection.Single();
-                    var cacheName = BitConverter.ToString(hashBytes);
-                    var expectedPath = Path.Combine(fixture.NativePath, "Net", endpoint.Name, cacheName);
-                    var expectedDirectory = fixture.Directory.FindDirectory("Net")!.FindDirectory(endpoint.Name)!.FindDirectory(cacheName)!;
-                    Require(detail.Directory is not null && detail.Directory.Exists && detail.Directory.Location == expectedDirectory.Location, "The constructor must receive an existing per-song directory preserving the legacy uppercase, hyphen-separated hash name.");
-                    Require(ReferenceEquals(fixture.Directory.FileSystem, collection.Directory!.FileSystem)
-                        && ReferenceEquals(collection.Directory.FileSystem, detail.Directory!.FileSystem), "Per-song cache construction must retain the collection cache's backend.");
-                    WriteChart(Path.GetDirectoryName(expectedPath)!, cacheName, metadata);
-                    Online.ChartListHandler = (source, token) => Task.FromResult<ChartFixture[]?>(null);
-                    var cached = await (Task<SongCollection>)method.Invoke(null, new object?[] { endpoint, null, CancellationToken.None })!;
-                    Require(cached.IsOnline && cached.Count == 1 && cached.Single().Hash == metadata.Hash, "An unavailable remote list must scan the same caller-owned per-song cache directories.");
+                    Require(collection.IsOnline && ReferenceEquals(detail.Record, record) && ReferenceEquals(detail.ServerInfo, endpoint),
+                        "The collection must retain the endpoint and its synchronized record.");
+                    Require(Online.MaiChart.RequestedIds.SequenceEqual(new[] { metadata.Id }), "Only the populated ID slice may be sent.");
+                    var expected = directory.FindDirectory("Net")!.FindDirectory(endpoint.Name)!;
+                    Require(ReferenceEquals(collection.Directory!.FileSystem, directory.FileSystem)
+                        && collection.Directory.Location == expected.Location, "The endpoint collection must retain the supplied backend.");
                 }
+
+                var now = DateTime.UtcNow;
+                cache.SyncPoint = new OnlineChartSyncPoint(now, now);
+                var updated = new ChartFixture { Id = "changed", Hash = "updated" };
+                var changed = new OnlineChartRecord(updated.Id);
+                cache.Incremental = new[] { (updated, changed) };
+                Online.MaiChart.Changes = new MajNetChartChanges(now, true, new[]
+                {
+                    new MajNetChartChange("deleted", MajNetChartChangeKind.Deleted),
+                    new MajNetChartChange("changed", MajNetChartChangeKind.Added),
+                    new MajNetChartChange("changed", MajNetChartChangeKind.Modified)
+                });
+                Online.ChartListHandler = (source, token) => throw new InvalidOperationException("Unexpected full refresh.");
+                var refreshed = (OnlineSongDetail)(await LoadAsync()).Single();
+                Require(ReferenceEquals(refreshed.Record, changed) && refreshed.Hash == updated.Hash,
+                    "A complete recent changes page must publish the cache result.");
+                Require(Online.MaiChart.RequestedIds.SequenceEqual(new[] { "changed" }),
+                    "Deleted and duplicate IDs must be excluded from the incremental metadata request.");
+
+                Online.MaiChart.Changes = null;
+                cache.Cached = new[] { (metadata, record) };
+                Online.ChartListHandler = (source, token) => Task.FromResult<ChartFixture[]?>(null);
+                var cached = (OnlineSongDetail)(await LoadAsync()).Single();
+                Require(cached.IsOnline && ReferenceEquals(cached.Record, record) && cached.Hash == metadata.Hash,
+                    "An unavailable list must load the endpoint's cached metadata and record.");
             }
             finally
             {
+                cache.Endpoint = null;
+                cache.Records.Clear();
+                cache.Cached = Array.Empty<(ChartFixture, OnlineChartRecord)>();
+                cache.Incremental = null;
+                cache.SyncPoint = null;
+                Online.MaiChart.Changes = null;
                 Online.ChartListHandler = originalHandler;
                 MajEnv.CacheDirectory = originalCachePath;
             }
-            Console.WriteLine("PASS online cache: directory-based construction, legacy hash names, original backend and cache fallback");
+            Console.WriteLine("PASS online cache: full list, incremental metadata, endpoint backend and offline records");
         }
 
         /// <summary>Checks retained filtered origins, derived-list rebinding and endpoint-specific replacement semantics.</summary>

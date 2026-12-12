@@ -35,8 +35,7 @@ prints its own one-case success marker before the parent's 17-case marker.
 Failures exit with code one and print the exception and
 `CHART_STORAGE_VALIDATION_FAILED`. Expected injected bad-chart, provider,
 playlist and cancellation diagnostics can appear before the success marker;
-those diagnostic lines alone do not indicate a failed run. The linked,
-unchanged chart-settings source currently emits a nullable warning (`CS8602`).
+those diagnostic lines alone do not indicate a failed run.
 
 There are no package references. Restore uses this project's own directory as
 its package source. Build outputs stay under the ignored
@@ -51,8 +50,9 @@ or changed.
 
 ### Existing storage consumers
 
-- Local collection ID creation, persisted reload, malformed ID replacement and
-  truncation; `.MajdataPlay` marker-directory attributes and file collisions.
+- Read-only collection IDs derived from the location until explicit persistence.
+  Reload, malformed ID replacement, truncation, hidden marker directories and
+  file collisions are checked at the persistence boundary.
 - Malformed chart-settings backup beside the source, including its original
   modification time; first-time save and shorter replacement writes without
   stale trailing bytes.
@@ -85,10 +85,10 @@ or changed.
 - Cover names are published as `bg.png` and `bg.jpg`; the shared video table keeps
   legacy `mv.*` names alongside `bg.*` and `pv.*`. Real resource selection in
   `SongDetail`/`OnlineSongDetail` is covered by the separate isolated Unity harness.
-- Offline online-list responses run the production collection-loading branch.
-  Each detail receives an existing per-song `StorageDirectory` retaining its
-  endpoint cache backend and the legacy uppercase, hyphen-separated hash name.
-  An unavailable remote list scans those same local cache directories.
+- Offline responses exercise full-list and incremental loading, including the
+  exact slice of requested IDs, removal of deleted and duplicate IDs, cache
+  record identity and fallback to cached metadata. The endpoint collection
+  retains its original storage backend.
 
 ### Scanner and root scheduler
 
@@ -102,7 +102,8 @@ or changed.
 - Pre-start and active cancellation reach the fake parser; all workers are
   observed before returning and already parsed, unpublished songs are released.
 - Eight collections scan concurrently behind one deterministic parse barrier.
-  Their combined parser concurrency cannot exceed `Environment.ProcessorCount`.
+  Their combined parser concurrency is limited by both `Environment.ProcessorCount`
+  and `SongCollectionScanner.MaxWorkerCount`.
   All charts are loaded after barrier release; disposing a scanner rejects new
   scans but permits admitted scans to finish safely.
 - The actual private
@@ -112,11 +113,12 @@ or changed.
   root folders, reversed provider enumeration, unique stable IDs, exact folder/chart
   membership, name-sorted results, the shared parse ceiling and one terminal
   100-percent progress report. Empty chart roots and cancellation are included.
-- **Collection-level** enumeration and ID-persistence failures fail the entire
-  root scan, drain all admitted workers and release unpublished songs. They must
-  not claim a successful partial library with a missing folder. Throwing progress
-  callbacks also drain workers and release unpublished charts. This is distinct
-  from the intentionally isolated chart-child failures.
+- **Collection-level** enumeration failures fail the entire root scan, drain
+  admitted workers and release unpublished songs. A marker file collision
+  permits reading the collection and fails on explicit persistence. Exceptions
+  at zero percent prevent work from starting. Exceptions at 100 percent release
+  the completed, unpublished charts. Intermediate worker notifications remain
+  best effort.
 
 ### Independent source snapshots
 
@@ -185,12 +187,16 @@ counted/rejected access without depending on host ACLs. These checks detect losi
 `IFileSystem` or deriving child paths from URI text; they are **not Android SAF
 or mobile-device integration tests**.
 
-`Stubs.cs` and `StorageStubs.cs` provide narrow settings/game-model, formatting,
-logging, UniTask, SQLite and online API boundaries. Serialization uses
-`System.Text.Json`, not production Newtonsoft.Json. Online responses are
-in-process fixture callbacks: no actual HTTP request, login or download occurs.
-The recommendation metadata name aliases the existing `ChartFixture` double;
-recommendation requests are rejected and that protocol is not validated.
+The executable links the production `MajDatabaseHandle` write queue and
+`PooledArray` lease. SQLite calls use an in-memory connection. The scripted
+`OnlineChartCache` supplies records and responses without implementing real
+database reconciliation, migration or file downloads. See
+`Assets/Tests/EditMode/Game/Misc/Net/OnlineChartCacheTests.cs` for cache integration.
+The shared UniTask adapter runs on framework tasks. The fixture song loader
+checks file presence in the worker's directory snapshot and reads test JSON.
+Serialization uses `System.Text.Json`. Online responses come from in-process
+callbacks. No HTTP requests, logins or downloads occur. Recommendation metadata
+uses the `ChartFixture` double. The fixture rejects recommendation requests.
 The narrow DanInfo doubles leave absent required JSON fields null, matching the
 production DTO, so malformed-definition isolation is not hidden by test defaults.
 The real storage scheduling, collection publication and lifetime decisions are

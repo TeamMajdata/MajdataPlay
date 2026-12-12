@@ -59,10 +59,10 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                     {
                         identities.Add(collection.Name, collection.Id);
                     }
-                    Require(collection.Id == identities[collection.Name], "Repeated concurrent root scans must preserve each persisted collection identity.");
+                    Require(collection.Id == identities[collection.Name], "Repeated concurrent root scans must preserve each location-derived collection identity.");
                 }
                 Require(collections.Sum(collection => collection.Count) == expectedCount && probe.CompletedCount == expectedCount && probe.StartedCount == expectedCount + 1, "Only successful charts may appear in returned collections, while a bad chart must not discard its siblings.");
-                Require(probe.Active == 0 && probe.MaximumActive <= Math.Max(1, Environment.ProcessorCount), "The root workers must share one bounded production scanner and observe every parse.");
+                Require(probe.Active == 0 && probe.MaximumActive <= Math.Clamp(Environment.ProcessorCount, 1, SongCollectionScanner.MaxWorkerCount), "The root workers must share one bounded production scanner and observe every parse.");
                 Require(probe.Backends.All(item => ReferenceEquals(item, backend)), "Root scans must never reselect a backend for an opaque provider location.");
                 RequireCompletedProgress(progress);
             }
@@ -71,21 +71,13 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             Require((await ScanLocalCollectionsAsync(FileSystem.Directory.Open(emptyPath), emptyProgress)).Count == 0, "A chart root with no collection directories must produce an empty base result.");
             RequireCompletedProgress(emptyProgress);
 
-            var throwingProbe = new ParseProbe(block: true);
+            var throwingProbe = new ParseProbe();
             SongDetail.Probe = throwingProbe;
-            var throwingProgress = new ProgressRecorder(_ => throw new IOException("Injected root-scan progress failure."));
-            var rejectedScan = ScanLocalCollectionsAsync(backend.Root, throwingProgress);
-            try
-            {
-                await throwingProbe.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            }
-            finally
-            {
-                throwingProbe.Gate!.TrySetResult();
-            }
-            await ExpectExceptionAsync<IOException>(() => rejectedScan);
-            Require(throwingProbe.Active == 0 && throwingProbe.Songs.Count > 0 && throwingProbe.Songs.All(song => song.IsDisposed)
-                && !throwingProgress.Messages.Any(IsCompletedProgress), "A throwing scan-progress callback must drain all admitted root workers and release unpublished charts without claiming completion.");
+            var throwingProgress = new ProgressRecorder(_ => throw new IOException("Injected initial progress failure."));
+            await ExpectExceptionAsync<IOException>(() => ScanLocalCollectionsAsync(backend.Root, throwingProgress));
+            Require(throwingProbe.StartedCount == 0 && !throwingProgress.Messages.Any(IsCompletedProgress),
+                "A failure at zero percent must stop the scan before workers start.");
+
             var terminalProbe = new ParseProbe();
             SongDetail.Probe = terminalProbe;
             var terminalProgress = new ProgressRecorder(message =>
@@ -116,12 +108,15 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             Require(SongDetail.Probe.Active == 0 && SongDetail.Probe.Songs.All(song => song.IsDisposed) && !deniedProgress.Messages.Any(IsCompletedProgress), "A collection enumeration error must fail the entire root scan, drain siblings and release unpublished songs without reporting success.");
             backend.EnumerationFailures.TryRemove(deniedLocation, out _);
             var collisionPath = CreateFixtureDirectory(path, "BrokenMarker");
-            WriteChart(collisionPath, "ParsedBeforeIdFailure", new ChartFixture { Hash = "marker-collision", Title = "Must be released" });
+            WriteChart(collisionPath, "ReadOnlyChart", new ChartFixture { Hash = "marker-collision", Title = "Readable" });
             NativeFile.WriteAllText(Path.Combine(collisionPath, ".MajdataPlay"), "preserve this marker collision");
             SongDetail.Probe = new ParseProbe();
-            await ExpectExceptionAsync<IOException>(() => ScanLocalCollectionsAsync(backend.Root, new ProgressRecorder()));
-            Require(SongDetail.Probe.Active == 0 && SongDetail.Probe.Songs.All(song => song.IsDisposed), "A collection ID failure must fail the root scan and release both sibling and constructor-rejected unpublished songs.");
-            Require(NativeFile.ReadAllText(Path.Combine(collisionPath, ".MajdataPlay")) == "preserve this marker collision", "Failing marker creation must not alter the sibling fixture file.");
+            var scanned = await ScanLocalCollectionsAsync(backend.Root, new ProgressRecorder());
+            var readOnly = scanned.Single(collection => collection.Name == "BrokenMarker");
+            Require(!readOnly.IsIdPersisted && readOnly.Single().Hash == "marker-collision",
+                "A marker collision must not prevent a read-only scan.");
+            Require(readOnly.Directory!.FindFile(".MajdataPlay")!.ReadAllText() == "preserve this marker collision",
+                "Scanning must leave a colliding marker file untouched.");
             backend.EnumerationFailures[backend.Root.Location] = new IOException("Injected inaccessible chart root.");
             await ExpectExceptionAsync<IOException>(() => ScanLocalCollectionsAsync(backend.Root, new ProgressRecorder()));
             backend.EnumerationFailures.TryRemove(backend.Root.Location, out _);
@@ -217,14 +212,22 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             NativeFile.WriteAllText(favoritesExport, JsonSerializer.Serialize(new DanInfo { Name = "Uncommitted favorites", SongHashs = new[] { "other" }, IsPlayList = true }));
             await ExpectExceptionAsync<IOException>(() => SongStorage.RefreshLocal(new ThrowOnCleanupProgress()));
             RequireUnchangedStorage(previous, previousAll, previousFavorites, previousCount);
-            var rejectedPath = CreateFixtureDirectory(MajEnv.ChartDirectory.Location, "RejectedCollection");
-            var rejectedMarker = Path.Combine(rejectedPath, ".MajdataPlay");
-            NativeFile.WriteAllText(rejectedMarker, "preserve marker collision");
+            var failingBackend = new OpaqueFileSystem(validRoot.Location);
+            var deniedLocation = failingBackend.Open(Path.Combine(validRoot.Location, "default")).Location;
+            failingBackend.EnumerationFailures[deniedLocation] = new IOException("Injected collection enumeration failure.");
+            MajEnv.ChartDirectory = failingBackend.Root;
             SongDetail.Probe = new ParseProbe();
-            await ExpectExceptionAsync<IOException>(() => RefreshBothSourcesAsync());
-            RequireUnchangedStorage(previous, previousAll, previousFavorites, previousCount);
-            Require(SongDetail.Probe.Active == 0 && SongDetail.Probe.Songs.All(song => song.IsDisposed), "A collection-level refresh failure must drain sibling workers and release every unpublished chart instead of committing a library with a missing folder.");
-            NativeFile.Delete(rejectedMarker);
+            try
+            {
+                await ExpectExceptionAsync<IOException>(() => RefreshBothSourcesAsync());
+                RequireUnchangedStorage(previous, previousAll, previousFavorites, previousCount);
+                Require(SongDetail.Probe.Active == 0 && SongDetail.Probe.Songs.Count > 0 && SongDetail.Probe.Songs.All(song => song.IsDisposed),
+                    "A collection-level refresh failure must drain sibling workers and release every unpublished chart.");
+            }
+            finally
+            {
+                MajEnv.ChartDirectory = validRoot;
+            }
             var goodProgress = new ProgressRecorder();
             await SongStorage.RefreshLocal(goodProgress);
             Require(SongStorage.TotalChartCount == 3 && SongStorage.Collections.Single(collection => collection.Name == "All").Count == 3, "A successful retry must publish the complete new chart total.");
@@ -242,7 +245,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             SongDetail.Probe = serialProbe;
             var firstRefresh = SongStorage.RefreshLocal();
             await serialProbe.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            await WaitUntilAsync(() => serialProbe.Active >= Math.Min(Math.Max(1, Environment.ProcessorCount), 4));
+            await WaitUntilAsync(() => serialProbe.Active >= Math.Min(Math.Clamp(Environment.ProcessorCount, 1, SongCollectionScanner.MaxWorkerCount), 4));
             var admitted = serialProbe.StartedCount;
             var secondRefresh = RefreshBothSourcesAsync();
             await Task.Delay(100);

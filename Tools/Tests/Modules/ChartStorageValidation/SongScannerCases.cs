@@ -169,7 +169,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
         private static async Task TestScannerSharedBudget(string rootPath)
         {
             var path = CreateFixtureDirectory(rootPath, "ScannerBudget");
-            var budget = Math.Max(1, Environment.ProcessorCount);
+            var budget = Math.Clamp(Environment.ProcessorCount, 1, SongCollectionScanner.MaxWorkerCount);
             var collectionCount = 8;
             var chartsPerCollection = Math.Max(8, (budget / collectionCount) + 2);
             var backend = new OpaqueFileSystem(path);

@@ -228,10 +228,16 @@ internal static class Program
         number.Init(typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.FPSLimit)), display);
         display.FPSLimit = 82;
         number.Refresh();
-        Check(Application.targetFrameRate == 82 && number.LocalizedValueText == "82", "FPS limit external change did not apply/synchronize");
+        Check(display.FPSLimit == 90 && Application.targetFrameRate == 90 && number.LocalizedValueText == "90",
+            "FPS menu must align an off-grid external value with the nearest 30 FPS step");
         display.FPSLimit = -1;
         number.Refresh();
-        Check(Application.targetFrameRate == -1 && number.LocalizedValueText == "-1", "unlimited FPS external change did not apply/synchronize");
+        Check(display.FPSLimit == 30 && Application.targetFrameRate == 30 && number.LocalizedValueText == "30",
+            "FPS menu must apply and display its minimum for an external value below 30");
+        Check(!number.MovePrevious() && number.MoveNext(), "FPS menu must stop at the lower bound and step upward");
+        number.Refresh();
+        Check(display.FPSLimit == 60 && Application.targetFrameRate == 60 && number.LocalizedValueText == "60",
+            "FPS menu must apply the next 30 FPS step");
         using var boolean = new EngineBooleanSettingEnumerator();
         boolean.Init(typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.VSync)), display);
         display.VSync = false;

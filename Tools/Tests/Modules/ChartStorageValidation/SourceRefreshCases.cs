@@ -80,7 +80,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             MajEnv.CacheDirectory = FileSystem.Directory.Open(CreateFixtureDirectory(path, "Cache"));
             SongDetail.Probe = new ParseProbe();
             var beforeInitialization = SongStorage.Collections;
-            SQLite.SQLiteAsyncConnection.QueryException = new IOException("Injected initialization favorites-query failure.");
+            SQLite.SQLiteConnection.QueryException = new IOException("Injected initialization favorites-query failure.");
             try
             {
                 await ExpectExceptionAsync<IOException>(() => SongStorage.InitAsync());
@@ -90,7 +90,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             }
             finally
             {
-                SQLite.SQLiteAsyncConnection.QueryException = null;
+                SQLite.SQLiteConnection.QueryException = null;
             }
             await SongStorage.InitAsync();
             Require(ReferenceEquals(SongStorage.Collections, beforeInitialization) && SongStorage.Collections.Length == 0
@@ -122,7 +122,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             Require(SongStorage.WorkingCollection.Id == identity && SongStorage.WorkingCollection.Current.Hash == selectedHash,
                 "The first source refresh must restore the saved collection GUID and chart hash instead of clamping to an empty-library cursor.");
             SongStorage.RemoveFromMyFavorites(selectedHash);
-            SQLite.SQLiteAsyncConnection.QueryException = new IOException("Refresh must not query initialized favorites storage.");
+            SQLite.SQLiteConnection.QueryException = new IOException("Refresh must not query initialized favorites storage.");
             try
             {
                 await SongStorage.RefreshOnline();
@@ -131,7 +131,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             }
             finally
             {
-                SQLite.SQLiteAsyncConnection.QueryException = null;
+                SQLite.SQLiteConnection.QueryException = null;
             }
             var published = SongStorage.Collections;
             await SongStorage.InitAsync();
@@ -151,7 +151,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             var originalEndpoints = MajEnv.ApiEndpoints;
             var originalChartHandler = Online.ChartListHandler;
             var originalFavoritesHandler = Online.FavoritesHandler;
-            var originalQueryException = SQLite.SQLiteAsyncConnection.QueryException;
+            var originalQueryException = SQLite.SQLiteConnection.QueryException;
             var path = CreateFixtureDirectory(rootPath, "IndependentSources");
             var nativeChartRoot = CreateFixtureDirectory(path, "Charts");
             var localPath = CreateFixtureDirectory(nativeChartRoot, "Independent local");
@@ -169,7 +169,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             var requestCount = 0;
             try
             {
-                SQLite.SQLiteAsyncConnection.QueryException = new IOException("Source refreshes must not requery favorites storage.");
+                SQLite.SQLiteConnection.QueryException = new IOException("Source refreshes must not requery favorites storage.");
                 MajEnv.SystemSettings.Network.Online.Enable = false;
                 await SongStorage.RefreshOnline();
                 FileSystem.RegisterContentProvider(backend);
@@ -305,7 +305,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                 MajEnv.SystemSettings.Network.Online.Enable = false;
                 Online.ChartListHandler = originalChartHandler;
                 Online.FavoritesHandler = originalFavoritesHandler;
-                SQLite.SQLiteAsyncConnection.QueryException = originalQueryException;
+                SQLite.SQLiteConnection.QueryException = originalQueryException;
             }
         }
 

@@ -13,6 +13,8 @@ namespace MajdataPlay
     /// <summary>Describes fake maidata JSON; it is deliberately not a Simai chart.</summary>
     internal sealed class ChartFixture
     {
+        /// <summary>Gets the server ID used to match a list entry to its cache record.</summary>
+        public string? Id { get; init; }
         /// <summary>Gets the stable chart hash selected by a regression case.</summary>
         public string Hash { get; init; } = string.Empty;
         /// <summary>Gets the sortable fixture title.</summary>
@@ -135,6 +137,8 @@ namespace MajdataPlay
         public ReadOnlySpan<string> Designers => _metadata.Designers;
         /// <summary>Gets the sortable fixture difficulty labels.</summary>
         public ReadOnlySpan<string> Levels => _metadata.Levels;
+        /// <summary>Gets the empty tags of a local fixture chart.</summary>
+        public ReadOnlySpan<string> Tags => ReadOnlySpan<string>.Empty;
         /// <summary>Gets a deterministic ordering timestamp.</summary>
         public DateTime Timestamp { get; } = DateTime.UnixEpoch;
         /// <summary>Gets whether this fake song belongs to an endpoint.</summary>
@@ -153,14 +157,34 @@ namespace MajdataPlay
             Directory = directory;
         }
 
+        /// <summary>Persists a selected local fixture identity through the production directory helper.</summary>
+        public void PersistId()
+        {
+            if (Directory is not null && !IsOnline)
+            {
+                DirectoryIdentity.GetOrWriteId(Directory, Id);
+            }
+        }
+
+        /// <summary>Checks fixture eligibility against the resource names published by storage.</summary>
+        /// <param name="entries">The directory snapshot supplied by the production scanner.</param>
+        /// <returns>Whether both required fixture files exist.</returns>
+        public static bool IsChartDirectory(FileSystemEntry[] entries)
+        {
+            var files = entries.Where(entry => !entry.IsDirectory).Select(entry => entry.Name);
+            return files.Contains(SongStorage.ChartFileName, StringComparer.OrdinalIgnoreCase)
+                && files.Intersect(SongStorage.SupportedTrackFileNames, StringComparer.OrdinalIgnoreCase).Any();
+        }
+
         /// <summary>Reads fake maidata through the supplied backend and observes injected delay or failure.</summary>
         /// <param name="directory">The original backend-owned chart directory.</param>
+        /// <param name="entries">The snapshot already read by the worker.</param>
         /// <param name="cancellationToken">Cancels fixture reads, delay and the deterministic parse barrier.</param>
         /// <returns>The successfully parsed fixture metadata.</returns>
         /// <exception cref="OperationCanceledException">The parser's token is canceled.</exception>
         /// <exception cref="IOException">The case injected a chart-local parse error.</exception>
         /// <exception cref="JsonException">The fake maidata is malformed JSON.</exception>
-        public static async Task<SongDetail> ParseAsync(StorageDirectory directory, CancellationToken cancellationToken = default)
+        public static SongDetail Load(StorageDirectory directory, FileSystemEntry[] entries, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var probe = Probe;
@@ -169,15 +193,15 @@ namespace MajdataPlay
             {
                 if (probe.Gate is not null)
                 {
-                    await probe.Gate.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    probe.Gate.Task.Wait(cancellationToken);
                 }
-                var entry = directory.EnumerateEntries().First(item => !item.IsDirectory && string.Equals(item.Name, "maidata.txt", StringComparison.OrdinalIgnoreCase));
+                var entry = entries.First(item => !item.IsDirectory && string.Equals(item.Name, SongStorage.ChartFileName, StringComparison.OrdinalIgnoreCase));
                 var file = new StorageFile(directory.FileSystem, entry.Location);
-                var text = await file.ReadAllTextAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+                var text = file.ReadAllText();
                 var metadata = JsonSerializer.Deserialize<ChartFixture>(text) ?? throw new JsonException("The fake maidata must be a JSON object.");
                 if (metadata.DelayMilliseconds > 0)
                 {
-                    await Task.Delay(metadata.DelayMilliseconds, cancellationToken).ConfigureAwait(false);
+                    cancellationToken.WaitHandle.WaitOne(metadata.DelayMilliseconds);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 if (metadata.Fail)
@@ -220,6 +244,13 @@ namespace MajdataPlay.Diagnostics
     /// <summary>Compiles storage diagnostics without recording per-chart debug chatter.</summary>
     internal static partial class MajDebug
     {
+        /// <summary>Accepts the category and message of a tagged storage log.</summary>
+        /// <param name="tag">The production category.</param>
+        /// <param name="message">The message to suppress.</param>
+        public static void LogInfo(string tag, object? message)
+        {
+        }
+
         /// <summary>Suppresses routine storage information in the regression report.</summary>
         /// <param name="message">The production message.</param>
         public static void LogInfo(object? message)
