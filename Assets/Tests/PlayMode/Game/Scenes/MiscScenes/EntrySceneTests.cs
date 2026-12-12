@@ -1,5 +1,7 @@
 using System;
 using System.Collections;
+using System.Threading;
+using System.Threading.Tasks;
 using LitMotion;
 using MajdataPlay.IO;
 using MajdataPlay.Net;
@@ -267,6 +269,85 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             yield return null;
 
             Assert.That(PrivateMember.GetField<ApiEndpoint[]>(login, "_enabledEndpoints"), Is.Empty);
+        }
+
+        /// <summary>Checks that a failed or cancelled poll is consumed once and leaves the slot free.</summary>
+        /// <param name="cancelled">Whether the request is cancelled instead of failing.</param>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Login_FinishedPollIsConsumedOnce(bool cancelled)
+        {
+            var login = CreateLogin();
+            var pending = new TaskCompletionSource<EndpointResponse>();
+            PrivateMember.SetField(login, "_authCheckTask", pending.Task);
+            Assert.That(PrivateMember.Invoke(login, "TakeCompletedAuthCheck"), Is.Null);
+            if (cancelled)
+            {
+                pending.SetCanceled();
+            }
+            else
+            {
+                pending.SetException(new InvalidOperationException("test poll failure"));
+            }
+
+            var result = PrivateMember.Invoke<Task<EndpointResponse>>(login, "TakeCompletedAuthCheck");
+            Assert.That(result, Is.SameAs(pending.Task));
+            Assert.That(result.Exception is null, Is.EqualTo(cancelled));
+            Assert.That(PrivateMember.Invoke(login, "TakeCompletedAuthCheck"), Is.Null);
+            Assert.That(PrivateMember.GetField<Task<EndpointResponse>?>(login, "_authCheckTask"), Is.Null);
+        }
+
+        /// <summary>Checks that a refresh retires the previous poll and resets the interval before a new check.</summary>
+        [Test]
+        public void Login_RefreshIgnoresLatePoll()
+        {
+            var login = CreateLogin();
+            using var scene = new CancellationTokenSource();
+            var first = PrivateMember.Invoke<CancellationToken>(login, "BeginQrSession", scene.Token);
+            var old = new TaskCompletionSource<EndpointResponse>();
+            PrivateMember.SetField(login, "_authCheckTask", old.Task);
+            PrivateMember.SetField(login, "_authCheckCooldownSec", -1d);
+
+            var next = PrivateMember.Invoke<CancellationToken>(login, "BeginQrSession", scene.Token);
+            Assert.That(first.IsCancellationRequested, Is.True);
+            Assert.That(next.IsCancellationRequested, Is.False);
+            Assert.That(PrivateMember.GetField<double>(login, "_authCheckCooldownSec"), Is.EqualTo(2d));
+            old.SetResult(default);
+            Assert.That(PrivateMember.Invoke(login, "TakeCompletedAuthCheck"), Is.Null);
+
+            var current = Task.FromResult(default(EndpointResponse));
+            PrivateMember.SetField(login, "_authCheckTask", current);
+            Assert.That(PrivateMember.Invoke(login, "TakeCompletedAuthCheck"), Is.SameAs(current));
+            scene.Cancel();
+            Assert.That(next.IsCancellationRequested, Is.True);
+            PrivateMember.Invoke(login, "OnDestroy");
+            Assert.That(PrivateMember.GetField<CancellationTokenSource?>(login, "_qrCancellation"), Is.Null);
+        }
+
+        /// <summary>Checks that cleanup releases only the generated QR code, including after the UI changes.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Login_ReleasesOnlyGeneratedTexture()
+        {
+            var login = CreateLogin();
+            var image = PrivateMember.GetField<GameObject>(login, "_qrCodeComponent").GetComponent<RawImage>();
+            PrivateMember.SetField(login, "_qrCodeRawImage", image);
+            var first = Objects.Track(new Texture2D(2, 2));
+            PrivateMember.SetField(login, "_qrTexture", first);
+            image.texture = first;
+            PrivateMember.Invoke(login, "EndQrSession");
+            Assert.That(image.texture, Is.Null);
+
+            var second = Objects.Track(new Texture2D(2, 2));
+            var shared = Objects.Track(new Texture2D(2, 2));
+            PrivateMember.SetField(login, "_qrTexture", second);
+            image.texture = shared;
+            PrivateMember.Invoke(login, "OnDestroy");
+            yield return null;
+
+            Assert.That(first == null && second == null, Is.True);
+            Assert.That(shared != null, Is.True);
+            Assert.That(image.texture, Is.SameAs(shared));
         }
 
         /// <summary>Checks the hint colors and the clear buttons that follow the inputs.</summary>

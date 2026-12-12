@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Text.RegularExpressions;
 using MajdataPlay.IO;
 using MajdataPlay.Numerics;
 using MajdataPlay.Scenes.Game;
@@ -25,6 +24,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.PracticeScene
         /// <summary>The fake song track.</summary>
         private FakeAudioSample _track = null!;
 
+        /// <summary>The charts shared by the offset variants.</summary>
+        private SimaiChart[] _charts = null!;
+
         /// <summary>The practiced song.</summary>
         private FakeSongDetail _song = null!;
 
@@ -37,12 +39,12 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.PracticeScene
             var canvas = CreateCanvas();
             _track = new FakeAudioSample("track", TimeSpan.FromSeconds(60));
             _song = new FakeSongDetail("majtest-practice", "Practice", "1", "2", "3", "4", "13") { AudioTrack = _track };
-            var charts = new SimaiChart[7];
-            for (var i = 0; i < charts.Length; i++)
+            _charts = new SimaiChart[7];
+            for (var i = 0; i < _charts.Length; i++)
             {
-                charts[i] = i == (int)ChartLevel.Master ? SimaiParser.ParseChart("13", "Designer", "(120){4}1,2,3,4,E".AsSpan()) : SimaiChart.Empty;
+                _charts[i] = i == (int)ChartLevel.Master ? SimaiParser.ParseChart("13", "Designer", "(120){4}1,2,3,4,E".AsSpan()) : SimaiChart.Empty;
             }
-            _song.Maidata = new SimaiFile("Practice", "Artist", 0f, "hash", charts, null);
+            _song.Maidata = new SimaiFile("Practice", "Artist", 0f, "hash", _charts, null);
 
             _manager = AddInactiveUi<PracticeManager>("Practice", canvas);
             var visual = AddInactiveUi<ChartVisualDisplayer>("ChartVisual", canvas);
@@ -124,6 +126,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.PracticeScene
         [UnityTest]
         public IEnumerator Start_RestoresRememberedRange()
         {
+            _song.Maidata = new SimaiFile("Practice", "Artist", 2f, "hash", _charts, null);
             yield return StartScene(new Range<double>(5d, 20d));
 
             Assert.That(StartTime, Is.EqualTo(5f));
@@ -213,6 +216,44 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.PracticeScene
             Assert.That(_track.CurrentSec, Is.EqualTo(5d).Within(1e-4));
         }
 
+        /// <summary>Checks that a positive chart offset moves the default start, not the audio endpoint.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PositiveOffset_UsesTheWholeAudioTimeline()
+        {
+            _song.Maidata = new SimaiFile("Practice", "Artist", 2f, "hash", _charts, null);
+            yield return StartScene();
+            _track.CurrentSec = 60;
+            yield return null;
+
+            Assert.That(StartTime, Is.EqualTo(2f));
+            Assert.That(_manager.startTimeText.text, Is.EqualTo("0:02.000"));
+            Assert.That(_manager.endTimeText.text, Is.EqualTo("1:00.000"));
+            Assert.That(_manager.selectionBox.anchoredPosition.x, Is.EqualTo(20f).Within(0.01f));
+            Assert.That(_manager.selectionBox.sizeDelta.x, Is.EqualTo(580f).Within(0.01f));
+            Assert.That(_manager.timeText.text, Is.EqualTo("1:00.000"));
+            Assert.That(_manager.rTimeText.text, Is.EqualTo("0:00.000"));
+            Assert.That(_manager.progress.value, Is.EqualTo(1f));
+        }
+
+        /// <summary>Checks that a negative chart offset cannot move the playhead before the track.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator NegativeOffset_ClampsStartAndKeepsPlayheadAligned()
+        {
+            _song.Maidata = new SimaiFile("Practice", "Artist", -2f, "hash", _charts, null);
+            yield return StartScene();
+            Assert.That(StartTime, Is.Zero);
+            Assert.That(_track.CurrentSec, Is.Zero);
+            _track.CurrentSec = 30;
+            yield return null;
+
+            Assert.That(_manager.selectionBox.anchoredPosition.x, Is.Zero);
+            Assert.That(_manager.timeText.text, Is.EqualTo("0:30.000"));
+            Assert.That(_manager.rTimeText.text, Is.EqualTo("0:30.000"));
+            Assert.That(_manager.progress.value, Is.EqualTo(0.5f));
+        }
+
         /// <summary>Checks that the back button resets the speed and leaves for the list.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -221,7 +262,6 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.PracticeScene
             MajEnv.SystemSettings.Mod.PlaybackSpeed = 1.5f;
             yield return StartScene();
             ExpectSceneSwitch();
-            LogAssert.Expect(LogType.Exception, new Regex("OperationCanceledException"));
 
             InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A5);
             yield return null;
@@ -248,7 +288,6 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.PracticeScene
             Assert.That(EndTime, Is.GreaterThan(StartTime));
 
             ExpectSceneSwitch();
-            LogAssert.Expect(LogType.Exception, new Regex("OperationCanceledException"));
             InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A5);
             yield return null;
             Assert.That(PrivateMember.GetField<bool>(_manager, "_isExited"), Is.True);
@@ -261,7 +300,6 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.PracticeScene
         {
             yield return StartScene(new Range<double>(3d, 9d));
             ExpectSceneSwitch();
-            LogAssert.Expect(LogType.Exception, new Regex("OperationCanceledException"));
 
             InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A4);
             yield return null;
