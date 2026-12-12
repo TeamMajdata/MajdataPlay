@@ -142,6 +142,43 @@ namespace MajdataPlay.Tests.Game.Global
             Assert.That(received, Is.EqualTo(new[] { true, false }));
         }
 
+        /// <summary>Checks that exclusive mode only applies when fullscreen is enabled.</summary>
+        /// <param name="fullScreen">The saved fullscreen flag.</param>
+        /// <param name="exclusive">The effective exclusive fullscreen preference.</param>
+        /// <param name="expected">The mode required for both automatic and explicit resolutions.</param>
+        [TestCase(false, false, FullScreenMode.Windowed)]
+        [TestCase(false, true, FullScreenMode.Windowed)]
+        [TestCase(true, false, FullScreenMode.FullScreenWindow)]
+        [TestCase(true, true, FullScreenMode.ExclusiveFullScreen)]
+        public void GetDesktopWindowMode_RespectsFullscreenPreference(bool fullScreen, bool exclusive, FullScreenMode expected)
+        {
+            Assert.That(GameManager.GetDesktopWindowMode(fullScreen, exclusive), Is.EqualTo(expected));
+        }
+
+#if UNITY_EDITOR_WIN && UNITY_STANDALONE_WIN
+        /// <summary>Checks that a nonmatching callback leaves earlier matches in the enumeration.</summary>
+        [Test]
+        public void EnumWindowsCallback_PreservesEarlierMatches()
+        {
+            var handles = PrivateMember.GetStaticField<List<IntPtr>>(typeof(GameManager), "_windowHandles");
+            var saved = handles.ToArray();
+            try
+            {
+                handles.Clear();
+                var previous = new IntPtr(123);
+                handles.Add(previous);
+                PrivateMember.InvokeStatic(typeof(GameManager), "EnumWindowsCallback", IntPtr.Zero, -1);
+
+                Assert.That(handles, Is.EqualTo(new[] { previous }));
+            }
+            finally
+            {
+                handles.Clear();
+                handles.AddRange(saved);
+            }
+        }
+#endif
+
         /// <summary>Checks that the hardware encoder is chosen from the graphics device vendor.</summary>
         [Test]
         public void DetectHWEncoder_FollowsTheGraphicsVendor()

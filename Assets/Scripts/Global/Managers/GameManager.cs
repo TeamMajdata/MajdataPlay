@@ -312,7 +312,7 @@ namespace MajdataPlay
 #if (!UNITY_EDITOR && UNITY_STANDALONE_WIN)
         void SetWindowTopmost()
         {
-
+            _windowHandles.Clear();
             Win32API.EnumWindows(EnumWindowsCallback, Process.GetCurrentProcess().Id);
             MajDebug.LogDebug($"Found window count: {_windowHandles.Count}");
             foreach (var handle in _windowHandles)
@@ -326,7 +326,6 @@ namespace MajdataPlay
         [MonoPInvokeCallback(typeof(Win32API.EnumWindowsProc))]
         private static bool EnumWindowsCallback(IntPtr hWnd, int lParam)
         {
-            _windowHandles.Clear();
             Win32API.GetWindowThreadProcessId(hWnd, out int processId);
 
             if (processId == lParam && Win32API.IsWindowVisible(hWnd))
@@ -407,6 +406,20 @@ namespace MajdataPlay
 #endif
         }
 
+        /// <summary>Gets the window mode to use for both automatic and explicit desktop resolutions.</summary>
+        /// <param name="fullScreen">Whether the player should run in fullscreen.</param>
+        /// <param name="exclusive">Whether exclusive mode is requested and supported on this platform.</param>
+        /// <returns>The mode to pass to the screen API.</returns>
+        internal static FullScreenMode GetDesktopWindowMode(bool fullScreen, bool exclusive)
+        {
+            if (!fullScreen)
+            {
+                return FullScreenMode.Windowed;
+            }
+            return exclusive ? FullScreenMode.ExclusiveFullScreen : FullScreenMode.FullScreenWindow;
+        }
+
+        /// <summary>Applies the stored desktop resolution and window mode on player startup.</summary>
         private void ApplyScreenConfig()
         {
             // Editor 的输出尺寸由 Game View / Device Simulator 决定，不能套用桌面保存的分辨率。
@@ -416,18 +429,12 @@ namespace MajdataPlay
             if (MajEnv.Mode != RunningMode.View)
             {
                 var fullScreen = SystemSettings.Rendering.FullScreen;
-                var exclusiveFullScreen = SystemSettings.Rendering.ExclusiveFullScreen;
 #if UNITY_STANDALONE_OSX
-                Screen.fullScreen = fullScreen;
-                Screen.fullScreenMode = fullScreen
-                    ? FullScreenMode.FullScreenWindow
-                    : FullScreenMode.Windowed;
+                var mode = GetDesktopWindowMode(fullScreen, false);
 #else
-                Screen.fullScreen = fullScreen;
-                Screen.fullScreenMode = fullScreen
-                    ? exclusiveFullScreen ? FullScreenMode.ExclusiveFullScreen : FullScreenMode.FullScreenWindow
-                    : FullScreenMode.Windowed;
+                var mode = GetDesktopWindowMode(fullScreen, SystemSettings.Rendering.ExclusiveFullScreen);
 #endif
+                Screen.fullScreenMode = mode;
 
                 var resolution = SystemSettings.Rendering.Resolution.ToLower();
 #if UNITY_STANDALONE_OSX
@@ -447,7 +454,7 @@ namespace MajdataPlay
                     {
                         return;
                     }
-                    Screen.SetResolution(width, height, fullScreen);
+                    Screen.SetResolution(width, height, mode);
                 }
             }
 #endif
