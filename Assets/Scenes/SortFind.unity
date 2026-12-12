@@ -1220,7 +1220,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1504056479}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f44ef1e05d923c540945f6ab6c06d325, type: 3}
+  m_Script: {fileID: 11500000, guid: 0e92eb0600e32454c9b50af5d83cc768, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   local_key: MAJTEXT_SORTFIND_UseKeyboardHint
@@ -1839,7 +1839,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1905874006}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f44ef1e05d923c540945f6ab6c06d325, type: 3}
+  m_Script: {fileID: 11500000, guid: 0e92eb0600e32454c9b50af5d83cc768, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   local_key: MAJTEXT_SORTFIND_Search
