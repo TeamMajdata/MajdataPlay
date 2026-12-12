@@ -1,12 +1,13 @@
-﻿using MajdataPlay.Collections;
+﻿using Cysharp.Threading.Tasks;
+using MajdataPlay.Collections;
 using System.Linq;
 
-
+#nullable enable
 namespace MajdataPlay.Settings.OptionEnumerators;
 public sealed class SkinEnumerator : OptionEnumeratorBase, IOptionEnumerator
 {
     int _lastValueIndex = 0;
-    SkinManager _skinManager;
+    SkinManager _skinManager = null!;
     public override bool MoveNext()
     {
         if (IsReadOnly)
@@ -29,15 +30,14 @@ public sealed class SkinEnumerator : OptionEnumeratorBase, IOptionEnumerator
         _lastValueIndex = ValueIndex;
         return true;
     }
-    void SetSkin()
+    /// <summary>Applies the selected name only if that skin is still installed.</summary>
+    private void SetSkin()
     {
-        if(_lastValueIndex == ValueIndex)
+        if (_lastValueIndex == ValueIndex || OptionValues[ValueIndex] is not string skinName)
         {
             return;
         }
-        var skins = _skinManager.LoadedSkins;
-        var newSkin = skins.Find(x => x.Name == OptionValues[ValueIndex].ToString());
-        _skinManager.SelectedSkin = newSkin;
+        _skinManager.ApplySkinFromSettingsAsync(skinName).Forget();
     }
     /// <summary>
     /// Lists the loaded skins and selects the current one.
