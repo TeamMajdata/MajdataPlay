@@ -40,7 +40,10 @@ are recorded in [SOURCE.md](Library/SOURCE.md) and
 record commands against the current camera's resolved scene color. Registration
 and removal run on the main thread. The supplied texture is valid for commands
 recorded during that callback; consumers must not retain it. The bridge depends
-only on Unity Engine. FFmpeg references MRP, not the other way around.
+only on Unity Engine. MRP and the FFmpeg plugin do not reference each other: the
+game registers `MajRenderPipelineFFmpegCaptureBridge`
+(`Assets/Scripts/Misc/Recording`) with the plugin's `FFmpegCaptureBridges`, and
+that bridge forwards the capturer's actions here while MRP is the active pipeline.
 
 While capture is registered, an eligible independent main-display Game camera
 uses a sampleable intermediate color target. MRP ends the scene pass and resolves

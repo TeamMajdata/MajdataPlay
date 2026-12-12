@@ -13,11 +13,11 @@ MajdataPlay 是一个跨平台 Simai 谱面播放器，也是一个 Unity 项目
 - 使用仓库指定的 Unity Editor 版本打开、导入、编译和构建主项目。
 - 根目录的 `.sln`、`.slnx` 和 `.csproj` 是 Unity/IDE 生成物，不得手工维护，也不得用 `dotnet build`、Visual Studio 或普通 MSBuild 将它们当成标准 .NET 项目构建。
 - `Tools/CSharp/**` 和 `Tools/Tests/**` 下明确提供的独立 `.csproj` 是例外；它们按各自 README 使用指定的dotnet版本运行。
-- 克隆后先执行 `git submodule update --init --recursive`。不要在未初始化的子模块上判断缺失类型或自行复制依赖。
+- 克隆后先执行 `git submodule update --init --recursive`（需要已安装 git-lfs：FFmpeg 插件子模块的原生库是 Git LFS 对象，未安装时检出的是指针文件）。不要在未初始化的子模块上判断缺失类型或自行复制依赖。
 - 开始修改前运行 `git status --short`。工作区中的既有修改属于用户；不得覆盖、回退、格式化或清理与任务无关的改动。
 - 不要编辑或提交 Unity/IDE 生成目录和本地数据：`Library/`、`Temp/`、`obj/`、`Build/`、`Logs/`、`UserSettings/`、`.vs/`、`.idea/`、`Cache/`、`RecordOutputs/`，以及根目录生成的解决方案和项目文件。
 - `settings.json`、`system-settings.json`、数据库、谱面、皮肤、日志、密钥和打包产物是本地运行数据或敏感数据，不得纳入提交。
-- `Assets/Plugins/HidSharp`、`Assets/Plugins/ManagedBass`、`Assets/Plugins/MajRadar`、`ThirdParty/UniTask` 和 `ThirdParty/FFmpeg.AutoGen` 是 Git 子模块。除非任务明确要求更新对应依赖，否则不要修改子模块内容或指针。子模块清单以 `git config -f .gitmodules --get-regexp '^submodule\..*\.path$'` 的结果为准，路径会随上游调整。
+- `Assets/Plugins/HidSharp`、`Assets/Plugins/ManagedBass`、`Assets/Plugins/MajRadar`、`Assets/Plugins/MajdataPlay/FFmpeg`（FFmpeg 插件 [MajFFmpeg](https://github.com/TeamMajdata/MajFFmpeg)，内含嵌套子模块 `ThirdParty~/FFmpeg.AutoGen`） 和 `ThirdParty/UniTask` 是 Git 子模块。FFmpeg.AutoGen 绑定（程序集 `FFmpeg.AutoGen`）随 MajFFmpeg 提供，位于 `Assets/Plugins/MajdataPlay/FFmpeg/AutoGen`，不再是本仓库的子模块或 `Packages/manifest.json` 里的包；不要再把 `net.majdata.ffmpeg-autogen` 加回清单，同名程序集会冲突。除非任务明确要求更新对应依赖，否则不要修改子模块内容或指针。子模块清单以 `git config -f .gitmodules --get-regexp '^submodule\..*\.path$'` 的结果为准，路径会随上游调整。
 - `Assets/Packages/` 下是 NuGetForUnity 还原的 NuGet 包（例如 `MajSimai`），属于依赖而不是可手写的源码，不要手工修改其内容。
 - 修改 Unity 资产时必须保留对应 `.meta` 文件。新增、移动或删除资产时让资产与 `.meta` 成对变化，不要重建现有 GUID。
 
@@ -29,13 +29,12 @@ MajdataPlay 是一个跨平台 Simai 谱面播放器，也是一个 Unity 项目
 - `Assets/Scripts/Misc/`：设置、数据库、网络、录制、UI、扩展等共享游戏代码。
 - `Assets/Scripts/Rendering/`：运行时渲染组件。
 - `Assets/Scripts/Editor/`：只在 Unity Editor 中运行的构建和编辑器工具。
-- `Assets/Plugins/MajdataPlay/`：拆分为独立 `.asmdef` 的可复用底层库，包括 Buffers、Collections、Diagnostics、Drawing、FFmpeg、IO、Net、Numerics、Platform、Runtime、Syscall、Threading、UnsafeKit 和 Utils。
+- `Assets/Plugins/MajdataPlay/`：拆分为独立 `.asmdef` 的可复用底层库，包括 Buffers、Collections、Diagnostics、Drawing、FFmpeg、IO、Net、Numerics、Platform、Runtime、Syscall、Threading、UnsafeKit 和 Utils。其中 `FFmpeg` 是子模块 MajFFmpeg：插件、原生库、插件自己的测试（`Tests/`）、构建工具（`Tools~/FFmpeg`）和插件验收程序（`Tools~/Tests`）都在其中，修改按该仓库的说明进行；游戏侧的适配器在 `Assets/Scripts/Misc`。
 - `Assets/Packages/`：NuGetForUnity 还原的 NuGet 包（例如 `MajSimai`、`DiscordRichPresence`），随工程提交但属于依赖。
 - `Assets/Scenes/`：Unity 场景；启用场景以 `ProjectSettings/EditorBuildSettings.asset` 为准。
 - `Assets/Tests/`：主项目与 `Assets/Plugins/MajdataPlay` 的 Unity Test Framework 测试集（EditMode/PlayMode 测试程序集，可在 Unity Test Runner 中运行，也可用 `Tools/Tests/Run-UnityTests.ps1` 在隔离副本中批量运行）。
 - `Packages/`：Unity Package Manager 清单和锁文件。
 - `ProjectSettings/`：共享的 Unity 工程配置。
-- `Tools/FFmpeg/`：FFmpeg 原生库与 Unity 图形桥接的构建工具。
 - `Tools/Tests/`：独立验证程序、隔离 Unity 测试工程脚本（含 `Assets/Tests` 测试集的运行脚本 `Run-UnityTests.ps1`）及对应说明，模块的测试用例放在`Tools/Tests/Modules`。
 - `ThirdParty/`：第三方源码；优先保持上游结构，避免无关格式化。
 
@@ -129,8 +128,8 @@ dotnet run --project Tools/Tests/Modules/IOValidation/IOValidation.csproj
 - RawSprite 绘制模式：`./Tools/Tests/Modules/ValidateRawSpriteDrawModes.ps1`
 - Setting/TMP 集成：按 `Tools/Tests/Modules/SettingTextValidation.md` 运行隔离 Unity 验证。
 - Curl ABI：按 `Tools/Tests/Modules/CurlAbiValidation/README.md`；Android ARMv7 验证需要 Unity Android 支持、NDK、ADB 和真机/设备。
-- FFmpeg 托管、Unity Player、Android、Linux 和 Apple 验证：严格按 `Tools/Tests/Modules/FFmpegValidation/README.md` 选择命令和前置条件。
-- FFmpeg 原生库构建：先读 `Tools/FFmpeg/README.md` 与 `Tools/FFmpeg/Native/README.md`；可先用 `./Tools/FFmpeg/build.ps1 -Probe` 只检查工具链。
+- FFmpeg 插件托管、Unity Player、Android、Linux 和 Apple 验证：严格按子模块中的 `Assets/Plugins/MajdataPlay/FFmpeg/Tools~/Tests/FFmpegValidation/README.md` 选择命令和前置条件，命令在 `Assets/Plugins/MajdataPlay/FFmpeg` 目录中执行。游戏与插件的衔接（日志 sink、输出文件 opener、MRP 捕获桥、MediaCodec 查询）用 `Tools/Tests/Modules/FFmpegGameValidation/README.md` 验证。
+- FFmpeg 原生库构建：先读 `Assets/Plugins/MajdataPlay/FFmpeg/Tools~/FFmpeg/README.md` 与 `Tools~/FFmpeg/Native/README.md`；可先在 `Assets/Plugins/MajdataPlay/FFmpeg` 中用 `./Tools~/FFmpeg/build.ps1 -Probe` 只检查工具链。原生库在 MajFFmpeg 中以 Git LFS 提交，重建后的发布在该仓库进行，本仓库只更新子模块指针。
 
 FFmpeg、Curl、串口/HID、GPU 共享、触摸映射和移动平台改动依赖真实原生库、驱动或硬件。报告结果时区分：托管测试、Unity Editor、Player、目标架构和实机验证；不要把其中一层的结果外推到其他层。
 

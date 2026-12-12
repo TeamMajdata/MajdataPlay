@@ -12,6 +12,7 @@
         "MajdataPlay.Diagnostics",
         "MajdataPlay.Drawing",
         "MajdataPlay.FFmpeg",
+        "MajdataPlay.FFmpeg.Recording",
         "MajdataPlay.IO",
         "MajdataPlay.IO.Ports",
         "MajdataPlay.MajRenderPipe",
