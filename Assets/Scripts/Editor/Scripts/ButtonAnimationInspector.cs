@@ -7,21 +7,19 @@ using UnityEngine;
 #nullable enable
 namespace MajdataPlay.Editor
 {
-    using Editor = UnityEditor.Editor;
-
     [CustomEditor(typeof(ButtonAnimation))]
-    public sealed class ButtonAnimationInspector : Editor
+    public sealed class ButtonAnimationInspector : UnityEditor.Editor
     {
-        double _previewRepaintUntil;
-        bool _isPreviewing;
-        Vector3 _originalScale;
+        private double _previewRepaintUntil;
+        private bool _isPreviewing;
+        private Vector3 _originalScale;
 
-        void OnEnable()
+        private void OnEnable()
         {
             EditorApplication.update += RepaintPreview;
         }
 
-        void OnDisable()
+        private void OnDisable()
         {
             EditorApplication.update -= RepaintPreview;
             FinishPreview();
@@ -61,7 +59,7 @@ namespace MajdataPlay.Editor
                 MessageType.Info);
         }
 
-        void StartPreview(Action<ButtonAnimation> play)
+        private void StartPreview(Action<ButtonAnimation> play)
         {
             FinishPreview();
 
@@ -69,18 +67,18 @@ namespace MajdataPlay.Editor
             _originalScale = animation.transform.localScale;
             play(animation);
             _previewRepaintUntil = EditorApplication.timeSinceStartup
-                                 + Mathf.Max(GetAnimationDuration(), 0f) * 2f
+                                 + (Mathf.Max(GetAnimationDuration(), 0f) * 2f)
                                  + 0.1d;
             _isPreviewing = true;
         }
 
-        float GetAnimationDuration()
+        private float GetAnimationDuration()
         {
             serializedObject.Update();
             return serializedObject.FindProperty("_animationDuration").floatValue;
         }
 
-        void RepaintPreview()
+        private void RepaintPreview()
         {
             if (!_isPreviewing)
             {
@@ -98,7 +96,7 @@ namespace MajdataPlay.Editor
             Repaint();
         }
 
-        void FinishPreview()
+        private void FinishPreview()
         {
             if (!_isPreviewing)
             {
