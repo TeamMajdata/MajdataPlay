@@ -390,6 +390,53 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             Assert.That(animation.Active, Is.True);
             Assert.That(animation.gameObject.layer, Is.EqualTo(shownLayer));
         }
+
+        /// <summary>Checks that the enabled/disabled preview switches through both states and ends enabled.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Preview_EnabledDisabledSwitchesStates()
+        {
+            var (animation, _) = CreateButton(0f);
+            UseSlowAnimation(animation);
+            yield return null;
+            var shownLayer = animation.gameObject.layer;
+
+            animation.PlayEnabledDisabledAnimationPreview();
+
+            Assert.That(animation.Active, Is.False, "the preview starts by entering the disabled state");
+            yield return new WaitForSeconds(0.1f);
+            Assert.That(animation.transform.localScale.x, Is.GreaterThan(0f).And.LessThan(1f));
+            Assert.That(animation.gameObject.layer, Is.EqualTo(shownLayer), "a retracting button has to stay rendered");
+
+            yield return new WaitForSeconds(0.15f);
+            Assert.That(animation.Active, Is.True, "the preview extends back to the enabled state");
+            Assert.That(animation.gameObject.layer, Is.EqualTo(shownLayer));
+
+            yield return new WaitForSeconds(0.25f);
+            Assert.That(animation.transform.localScale.x, Is.EqualTo(1f).Within(1e-3f));
+        }
+
+        /// <summary>Checks that stopping the enabled/disabled preview restores the shown state, layer and scale.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Preview_EnabledDisabledStopRestoresState()
+        {
+            var (animation, _) = CreateButton(0f);
+            UseSlowAnimation(animation);
+            yield return null;
+            var restoredScale = new Vector3(2f, 2f, 2f);
+            const int restoredLayer = 7;
+
+            animation.PlayEnabledDisabledAnimationPreview();
+            yield return new WaitForSeconds(0.05f);
+
+            animation.StopAnimationPreview(restoredScale, false, restoredLayer);
+            yield return new WaitForSeconds(0.1f);
+
+            Assert.That(animation.Active, Is.False);
+            Assert.That(animation.gameObject.layer, Is.EqualTo(restoredLayer));
+            Assert.That(animation.transform.localScale, Is.EqualTo(restoredScale));
+        }
 #endif
     }
 }

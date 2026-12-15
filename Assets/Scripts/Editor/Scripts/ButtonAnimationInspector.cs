@@ -13,6 +13,8 @@ namespace MajdataPlay.Editor
         private double _previewRepaintUntil;
         private bool _isPreviewing;
         private Vector3 _originalScale;
+        private bool _originalActive;
+        private int _originalLayer;
 
         private void OnEnable()
         {
@@ -43,6 +45,10 @@ namespace MajdataPlay.Editor
             {
                 StartPreview(static animation => animation.PlayRetractAnimationPreview());
             }
+            if (GUILayout.Button("Play Enabled/Disabled Animation"))
+            {
+                StartPreview(static animation => animation.PlayEnabledDisabledAnimationPreview());
+            }
 
             using (new EditorGUI.DisabledScope(!_isPreviewing))
             {
@@ -55,7 +61,8 @@ namespace MajdataPlay.Editor
             EditorGUILayout.HelpBox(
                 "Previews one press-and-release cycle with Released Scale, Pressed Scale, Animation Duration, and Ease Type. " +
                 "The extend preview runs towards Released Scale and the retract preview towards Collapsed Scale, the same " +
-                "way SetActive(true) and SetActive(false) animate the button at runtime.",
+                "way SetActive(true) and SetActive(false) animate the button at runtime. The enabled/disabled preview " +
+                "switches the button from enabled to disabled and back to enabled using those transitions.",
                 MessageType.Info);
         }
 
@@ -65,6 +72,8 @@ namespace MajdataPlay.Editor
 
             var animation = (ButtonAnimation)target;
             _originalScale = animation.transform.localScale;
+            _originalActive = animation.Active;
+            _originalLayer = animation.gameObject.layer;
             play(animation);
             _previewRepaintUntil = EditorApplication.timeSinceStartup
                                  + (Mathf.Max(GetAnimationDuration(), 0f) * 2f)
@@ -106,7 +115,7 @@ namespace MajdataPlay.Editor
             _isPreviewing = false;
             if (target != null)
             {
-                ((ButtonAnimation)target).StopAnimationPreview(_originalScale);
+                ((ButtonAnimation)target).StopAnimationPreview(_originalScale, _originalActive, _originalLayer);
             }
             EditorApplication.QueuePlayerLoopUpdate();
             InternalEditorUtility.RepaintAllViews();

@@ -89,7 +89,7 @@ namespace MajdataPlay.Behaviours.UI
         /// </summary>
         private void OnEnable()
         {
-            base.SetActive(true);
+            ApplyShownState(true);
             ResetHoldState();
             PlayExtendAnimation();
         }
@@ -246,39 +246,74 @@ namespace MajdataPlay.Behaviours.UI
         /// </remarks>
         public override void SetActive(bool state)
         {
+            SetActiveInternal(state, true, null);
+        }
+
+        /// <summary>
+        /// Applies a shown or hidden state through the runtime rules, optionally clearing the hold feedback and
+        /// invoking a callback when the scale animation finished.
+        /// </summary>
+        /// <param name="state">Whether the button should be shown.</param>
+        /// <param name="resetHoldState">Whether to clear the hold timer and hold ring before the animation.</param>
+        /// <param name="onComplete">
+        /// The callback invoked when the transition completed naturally, or immediately for an unchanged state.
+        /// </param>
+        private void SetActiveInternal(bool state, bool resetHoldState, Action? onComplete)
+        {
             if (Active == state)
             {
+                onComplete?.Invoke();
                 return;
             }
 
             if (state)
             {
-                base.SetActive(true);
-                ResetHoldState();
-                PlayExtendAnimation();
+                ApplyShownState(true);
+                if (resetHoldState)
+                {
+                    ResetHoldState();
+                }
+                PlayExtendAnimation(onComplete);
                 return;
             }
 
             // The Active flag drops at once so the retracted button stops reacting to input, but the layer is kept
             // visible until the animation ends, otherwise the retract would not be rendered.
             Active = false;
-            ResetHoldState();
-            PlayRetractAnimation();
+            if (resetHoldState)
+            {
+                ResetHoldState();
+            }
+            PlayRetractAnimation(onComplete);
         }
 
         /// <summary>Starts the extend animation from the current scale towards the released scale.</summary>
-        private void PlayExtendAnimation()
+        /// <param name="onComplete">An optional callback invoked only when the animation finishes naturally.</param>
+        private void PlayExtendAnimation(Action? onComplete = null)
         {
-            PlayScaleAnimation(_releasedScale);
+            PlayScaleAnimation(_releasedScale, onComplete);
         }
 
         /// <summary>
         /// Starts the retract animation from the current scale towards the collapsed scale and hides the button
         /// when it finished.
         /// </summary>
-        private void PlayRetractAnimation()
+        /// <param name="onComplete">
+        /// An optional callback invoked after the layer was hidden and the animation finished naturally.
+        /// </param>
+        private void PlayRetractAnimation(Action? onComplete = null)
         {
-            PlayScaleAnimation(_collapsedScale, OnRetractCompleted);
+            if (onComplete is null)
+            {
+                PlayScaleAnimation(_collapsedScale, OnRetractCompleted);
+                return;
+            }
+
+            PlayScaleAnimation(_collapsedScale, () =>
+            {
+                OnRetractCompleted();
+                onComplete();
+            });
         }
 
         /// <summary>Hides the layer of the button after a retract that was not interrupted by a later show.</summary>
@@ -286,8 +321,19 @@ namespace MajdataPlay.Behaviours.UI
         {
             if (!Active)
             {
-                base.SetActive(false);
+                ApplyShownState(false);
             }
+        }
+
+        /// <summary>
+        /// Applies the shown flag and the layer of the button without depending on the references cached by
+        /// <see cref="MajComponent.Awake"/>, so the state preview also works outside Play Mode.
+        /// </summary>
+        /// <param name="state">Whether the button should be shown.</param>
+        private void ApplyShownState(bool state)
+        {
+            Active = state;
+            gameObject.layer = state ? MajEnv.DEFAULT_LAYER : MajEnv.HIDDEN_LAYER;
         }
 
         /// <summary>Starts a scale animation towards a uniform local scale.</summary>
@@ -362,6 +408,11 @@ namespace MajdataPlay.Behaviours.UI
         }
 
 #if UNITY_EDITOR
+        /// <summary>Whether the enabled/disabled preview is still advancing its state transitions.</summary>
+        private bool _isEnabledDisabledPreviewRunning;
+        /// <summary>The number of state transitions that remain in the enabled/disabled preview.</summary>
+        private int _previewTransitionsRemaining;
+
         /// <summary>Previews the press and release cycle without changing the shown state.</summary>
         public void PlayClickAnimationPreview()
         {
@@ -382,12 +433,71 @@ namespace MajdataPlay.Behaviours.UI
             PlayScaleAnimation(_collapsedScale);
         }
 
+        /// <summary>
+        /// Previews the switch between the enabled and the disabled state: the button starts enabled, retracts to the
+        /// disabled state and extends back to the enabled state, changing its layer the same way
+        /// <see cref="SetActive(bool)"/> does.
+        /// </summary>
+        public void PlayEnabledDisabledAnimationPreview()
+        {
+            CancelScaleMotion();
+            ApplyShownState(true);
+            transform.localScale = new Vector3(_releasedScale, _releasedScale, _releasedScale);
+            _isEnabledDisabledPreviewRunning = true;
+            _previewTransitionsRemaining = 2;
+            PlayNextEnabledDisabledPreviewTransition();
+        }
+
+        /// <summary>Starts the next state transition of the enabled/disabled preview, or stops when all are done.</summary>
+        private void PlayNextEnabledDisabledPreviewTransition()
+        {
+            if (!_isEnabledDisabledPreviewRunning)
+            {
+                return;
+            }
+            if (_previewTransitionsRemaining <= 0)
+            {
+                _isEnabledDisabledPreviewRunning = false;
+                return;
+            }
+
+            _previewTransitionsRemaining--;
+            SetActiveInternal(!Active, false, OnEnabledDisabledPreviewTransitionCompleted);
+        }
+
+        /// <summary>Continues the enabled/disabled preview after the current transition finished naturally.</summary>
+        private void OnEnabledDisabledPreviewTransitionCompleted()
+        {
+            PlayNextEnabledDisabledPreviewTransition();
+        }
+
         /// <summary>Stops a running preview and restores the scale it started from.</summary>
         /// <param name="restoreScale">The local scale to restore.</param>
         public void StopAnimationPreview(Vector3 restoreScale)
         {
             CancelScaleMotion();
+            StopEnabledDisabledPreview();
             transform.localScale = restoreScale;
+        }
+
+        /// <summary>Stops a running preview and restores its scale, shown state and layer.</summary>
+        /// <param name="restoreScale">The local scale to restore.</param>
+        /// <param name="restoreActive">The shown state to restore.</param>
+        /// <param name="restoreLayer">The layer to restore.</param>
+        public void StopAnimationPreview(Vector3 restoreScale, bool restoreActive, int restoreLayer)
+        {
+            CancelScaleMotion();
+            StopEnabledDisabledPreview();
+            ApplyShownState(restoreActive);
+            gameObject.layer = restoreLayer;
+            transform.localScale = restoreScale;
+        }
+
+        /// <summary>Cancels the enabled/disabled preview sequence so no pending transition continues.</summary>
+        private void StopEnabledDisabledPreview()
+        {
+            _isEnabledDisabledPreviewRunning = false;
+            _previewTransitionsRemaining = 0;
         }
 #endif
 
