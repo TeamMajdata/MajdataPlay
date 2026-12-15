@@ -20,6 +20,58 @@ MajdataPlay 是一个跨平台 Simai 谱面播放器，也是一个 Unity 项目
 - `Assets/Plugins/HidSharp`、`Assets/Plugins/ManagedBass`、`Assets/Plugins/MajRadar`、`Assets/Plugins/MajdataPlay/FFmpeg`（FFmpeg 插件 [MajFFmpeg](https://github.com/TeamMajdata/MajFFmpeg)，内含嵌套子模块 `ThirdParty~/FFmpeg.AutoGen`） 和 `ThirdParty/UniTask` 是 Git 子模块。FFmpeg.AutoGen 绑定（程序集 `FFmpeg.AutoGen`）随 MajFFmpeg 提供，位于 `Assets/Plugins/MajdataPlay/FFmpeg/AutoGen`，不再是本仓库的子模块或 `Packages/manifest.json` 里的包；不要再把 `net.majdata.ffmpeg-autogen` 加回清单，同名程序集会冲突。除非任务明确要求更新对应依赖，否则不要修改子模块内容或指针。子模块清单以 `git config -f .gitmodules --get-regexp '^submodule\..*\.path$'` 的结果为准，路径会随上游调整。
 - `Assets/Packages/` 下是 NuGetForUnity 还原的 NuGet 包（例如 `MajSimai`），属于依赖而不是可手写的源码，不要手工修改其内容。
 - 修改 Unity 资产时必须保留对应 `.meta` 文件。新增、移动或删除资产时让资产与 `.meta` 成对变化，不要重建现有 GUID。
+- 必须遵守本AGENTS.md内的Git提交规范。
+
+## Git 提交规范
+
+- 所有提交信息必须使用英文；主题与正文都使用英文，不得包含中文。
+- 采用 Conventional Commits 1.0.0：`<type>(<scope>): <subject>`。`scope` 可省略；破坏性变更在 `type` 后加 `!`，并在 footer 写明 `BREAKING CHANGE: ...`。
+- 允许的 `type`：
+  - `feat`：新增功能或新增兼容行为。
+  - `fix`：缺陷修复。
+  - `refactor`：不改变行为的重构。
+  - `perf`：性能优化。
+  - `test`：测试新增或调整。
+  - `docs`：文档。
+  - `build`：构建系统或依赖。
+  - `ci`：持续集成。
+  - `chore`：杂项维护。
+  - `revert`：回滚提交。
+- `scope` 使用小写模块名，例如 `tests`、`docs`。
+- `subject` 使用祈使语气，首字母小写，不以句号结尾，不超过 72 个字符（建议 50 以内）。说明“做了什么”，不要使用 `update`、`fix bug`、`WIP` 这类主题。
+- 主题与正文之间空一行；正文说明动机、行为变化和兼容性影响，每行不超过 72 个字符，不要只重复主题。
+- 正文应使用简短摘要，需要简洁且清晰地描述提交，禁止过长的正文。
+- 使用 footer 关联议题：`Fixes: #123`、`Refs: #456`；破坏性变更使用 `BREAKING CHANGE: <description>`。
+- 一个提交只包含一个逻辑变更；行为修改与其测试放在同一提交；不要混入无关格式化、重命名或依赖升级。
+- 严禁在提交内将AI工具列为共同作者。
+- 提交前检查 `git diff --cached`，确认暂存内容与提交信息一致；除非用户明确要求，不要 amend、rebase、force-push 或改写他人提交。
+
+示例：
+
+```text
+feat(bgp): add RFC 4271 finite state machine
+
+Implement the Idle through Established states and the
+ConnectRetry, Keepalive, and Hold timers against the baseline
+implementation.
+
+Refs: #42
+```
+
+```text
+fix(rip): reject truncated authentication trailers
+
+Validate the packet length before decoding the authentication
+trailer, matching BIRD 2.20.0 behavior.
+
+Fixes: #57
+```
+
+```text
+feat(config)!: require an explicit channel address family
+
+BREAKING CHANGE: implicit IPv4 channels are no longer inferred.
+```
 
 ## 仓库结构
 
@@ -52,7 +104,7 @@ MajdataPlay 是一个跨平台 Simai 谱面播放器，也是一个 Unity 项目
 
 ## 文档更新
 
-- 面向用户的行为、设置项、配置键、默认值或操作流程发生变化时，必须同步更新文档仓库 [MajdataDocs](https://github.com/TeamMajdata/MajdataDocs)（站点 https://docs.majdata.net）。
+- 面向用户的行为、设置项、配置键、默认值或操作流程发生变化时，必须同步更新文档仓库 [MajdataDocs](https://github.com/TeamMajdata/MajdataDocs)（站点 <https://docs.majdata.net）。>
 - 文档站基于 VitePress：中文位于 `src/majdataplay/**`，英文与日文分别位于 `src/en/majdataplay/**` 与 `src/ja/majdataplay/**`。三种语言结构镜像，必须一起修改；sidebar、站内链接与图片资源按该仓库的 `AGENTS.md` 维护。
 - 设置参考页为 `src/<lang>/majdataplay/configuration/configuration.md`。新增、改名设置项或调整默认值时，更新对应分类表格中的行与默认值，并与 `SettingDefaults` 中的实际默认值保持一致。
 - 文档仓库有独立的历史：在 `MajdataDocs` 中单独提交并推送，不要把文档文件放进本仓库，也不要把本仓库的提交混入文档提交。
