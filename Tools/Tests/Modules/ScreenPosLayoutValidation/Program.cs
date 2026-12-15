@@ -32,8 +32,8 @@ internal static class Program
     {
         VerifyDisabledTransformMatchesTemplate();
         VerifyDefaultTransformMatchesTemplate();
-        VerifyMobilePlayAreaOptimization();
         VerifyMainScaleAnchorsAtScreenCenter();
+        VerifyMainScreenOffsetForDisplayGap();
         VerifyTallScreenCoversGaps();
         VerifyWideScreenKeepsVerticalLayout();
         VerifySubDisplayTransform();
@@ -78,33 +78,6 @@ internal static class Program
     }
 
     /// <summary>
-    /// Optimization uses MainScreenScale and maps MainScreenOffset to a 45–90-pixel gap.
-    /// </summary>
-    static void VerifyMobilePlayAreaOptimization()
-    {
-        foreach (var scale in new[] { 0.75f, 0.9f, 1f })
-        {
-            foreach (var offset in new[] { 0f, 0.5f, 1f })
-            {
-                var expectedGap = 45f + (offset * 45f);
-                var layout = Calculate(1080, 1920, false, offset, scale, 0f, 1f, mobilePlayAreaOptimized: true);
-                CheckFloat(layout.ReferenceResolution.x, 1080f / scale, $"optimized scale {scale}: reference width");
-                CheckFloat(layout.ReferenceResolution.y, 1920f / scale, $"optimized scale {scale}: reference height");
-                CheckFloat(layout.SubCover.height * scale, expectedGap, $"optimized offset {offset}: gap is {expectedGap} screen pixels");
-
-                var tallLayout = Calculate(768, 1706, false, offset, scale, 0f, 1f, mobilePlayAreaOptimized: true);
-                CheckFloat(tallLayout.SubCover.height * (768f / 1080f) * scale, expectedGap,
-                    $"tall optimized offset {offset}: gap is {expectedGap} screen pixels");
-            }
-        }
-
-        var invalidScale = Calculate(1080, 1920, false, 0f, 0.74f, 0f, 1f, mobilePlayAreaOptimized: true);
-        CheckVector(invalidScale.ReferenceResolution, 1080f, 1920f, "optimized scale below 75% disables optimization");
-        var invalidOffset = Calculate(1080, 1920, false, -0.01f, 0.9f, 0f, 1f, mobilePlayAreaOptimized: true);
-        CheckVector(invalidOffset.ReferenceResolution, 1080f, 1920f, "optimized offset below zero disables optimization");
-    }
-
-    /// <summary>
     /// Scaling the main display keeps its distance to the screen center proportional.
     /// </summary>
     static void VerifyMainScaleAnchorsAtScreenCenter()
@@ -119,6 +92,30 @@ internal static class Program
         CheckRect(layout.SubCover, -540f, 2040f, 1080f, 390f, "scale 0.5: Sub_Cover");
         CheckRect(layout.SubCoverBottom, -540f, 0f, 1080f, 960f, "scale 0.5: Sub_Cover_Bottom");
         CheckRect(layout.SubCoverTop, -540f, 2880f, 1080f, 960f, "scale 0.5: Sub_Cover_Top");
+    }
+
+    /// <summary>
+    /// The main screen offset calculated for a gap lays the main display that far below the sub display.
+    /// </summary>
+    static void VerifyMainScreenOffsetForDisplayGap()
+    {
+        foreach (var (width, height) in new[] { (1080, 1920), (1080, 2400), (768, 1706), (1920, 1080) })
+        {
+            foreach (var scale in new[] { 0.75f, 0.9f, 1f })
+            {
+                foreach (var gap in new[] { 45f, 90f })
+                {
+                    var offset = ScreenPosCanvasLayout.CalculateMainScreenOffset(
+                        CreateInput(width, height, true, 0f, scale, 0.5f, 1.5f), gap);
+                    var layout = Calculate(width, height, true, offset, scale, 0.5f, 1.5f);
+                    CheckFloat(layout.SubCover.height * scale, gap,
+                        $"{width}x{height} scale {scale}: gap is {gap} canvas units");
+                }
+            }
+        }
+
+        var standard = ScreenPosCanvasLayout.CalculateMainScreenOffset(CreateInput(1080, 1920, true, 0f, 0.9f, 0f, 1f), 45f);
+        CheckFloat(standard, -70f / 270f, "1080x1920 scale 0.9: offset of a 45 canvas unit gap");
     }
 
     /// <summary>
@@ -224,13 +221,9 @@ internal static class Program
         var b = CreateInput(1080, 1920, true, 1f, 1f, 0f, 1f);
         var c = CreateInput(1080, 1920, true, 1f, 1f, 0f, 0.9f);
         var d = CreateInput(1080, 2400, true, 1f, 1f, 0f, 1f);
-        var e = CreateInput(1080, 1920, true, 1f, 1f, 0f, 1f, mobilePlayAreaOptimized: true);
-        var f = CreateInput(1080, 1920, true, 1f, 0.9f, 0f, 1f);
         Check(a.Equals(b) && a.GetHashCode() == b.GetHashCode(), "input: identical inputs are equal");
         Check(!a.Equals(c), "input: a changed sub display scale is detected");
         Check(!a.Equals(d), "input: a changed screen size is detected");
-        Check(!a.Equals(e), "input: a changed mobile optimization setting is detected");
-        Check(!a.Equals(f), "input: a changed main display scale is detected");
         Check(!a.Equals((object)"other"), "input: other types are not equal");
     }
 
@@ -244,7 +237,6 @@ internal static class Program
     /// <param name="mainScale">The main display scale.</param>
     /// <param name="subOffset">The sub display offset.</param>
     /// <param name="subScale">The sub display scale.</param>
-    /// <param name="mobilePlayAreaOptimized">Whether mobile play area optimization is enabled.</param>
     /// <returns>The calculated layout.</returns>
     static ScreenPosCanvasLayout Calculate(int screenWidth,
                                            int screenHeight,
@@ -252,11 +244,9 @@ internal static class Program
                                            float mainOffset,
                                            float mainScale,
                                            float subOffset,
-                                           float subScale,
-                                           bool mobilePlayAreaOptimized = false)
+                                           float subScale)
     {
-        var input = CreateInput(screenWidth, screenHeight, isTransformEnabled, mainOffset, mainScale, subOffset, subScale,
-            mobilePlayAreaOptimized);
+        var input = CreateInput(screenWidth, screenHeight, isTransformEnabled, mainOffset, mainScale, subOffset, subScale);
         return ScreenPosCanvasLayout.Calculate(input);
     }
 
@@ -270,7 +260,6 @@ internal static class Program
     /// <param name="mainScale">The main display scale.</param>
     /// <param name="subOffset">The sub display offset.</param>
     /// <param name="subScale">The sub display scale.</param>
-    /// <param name="mobilePlayAreaOptimized">Whether mobile play area optimization is enabled.</param>
     /// <returns>The layout input.</returns>
     static ScreenPosCanvasLayoutInput CreateInput(int screenWidth,
                                                   int screenHeight,
@@ -278,8 +267,7 @@ internal static class Program
                                                   float mainOffset,
                                                   float mainScale,
                                                   float subOffset,
-                                                  float subScale,
-                                                  bool mobilePlayAreaOptimized = false)
+                                                  float subScale)
     {
         return new ScreenPosCanvasLayoutInput(
             screenWidth,
@@ -289,8 +277,7 @@ internal static class Program
             mainOffset,
             mainScale,
             subOffset,
-            subScale,
-            mobilePlayAreaOptimized);
+            subScale);
     }
 
     /// <summary>

@@ -62,12 +62,10 @@ namespace MajdataPlay.Settings
         private bool _legacyUIBackdropBlur;
         private int _renderScale = SettingDefaults.Rendering.RenderScale;
         private int _fpsLimit = SettingDefaults.Rendering.FPSLimit;
-        /// <summary>Stores whether optimized play-area layout is enabled.</summary>
-        private bool _mobilePlayAreaOptimization = SettingDefaults.Rendering.MobilePlayAreaOptimization;
-        /// <summary>Stores the main play-area scale.</summary>
         private float _mainScreenScale = SettingDefaults.Rendering.MainScreenScale;
-        /// <summary>Stores the main display offset or optimized gap percentage.</summary>
         private float _mainScreenOffset = SettingDefaults.Rendering.MainScreenOffset;
+        /// <summary>Stores whether the main screen scale or offset was assigned, which the mobile play-area defaults must not overwrite.</summary>
+        private bool _hasMainScreenLayout;
         private bool _deserializing;
 
         [ShowInSettingUIWhen(nameof(CompatibilityMode), false)]
@@ -318,23 +316,7 @@ namespace MajdataPlay.Settings
 
         public bool MainScreenTransform { get; set; } = SettingDefaults.Rendering.MainScreenTransform;
 
-        /// <summary>Gets or sets whether the play area uses the optimized size and spacing.</summary>
-        /// <remarks>Enabling the option resets the main screen scale to 90% and the gap percentage to zero.</remarks>
-        public bool MobilePlayAreaOptimization
-        {
-            get => _mobilePlayAreaOptimization;
-            set
-            {
-                if (value && !_mobilePlayAreaOptimization && !_deserializing)
-                {
-                    _mainScreenScale = 0.9f;
-                    _mainScreenOffset = 0f;
-                }
-                _mobilePlayAreaOptimization = value;
-            }
-        }
-
-        /// <summary>Gets or sets the main play-area scale; values below 75% disable play-area optimization.</summary>
+        /// <summary>Gets or sets the scale of the main display.</summary>
         [Step("0.01")]
         [Range("0.05", "1.5")]
         public float MainScreenScale
@@ -343,14 +325,11 @@ namespace MajdataPlay.Settings
             set
             {
                 _mainScreenScale = value;
-                if (!_deserializing && (!(value >= 0.75f) || float.IsInfinity(value)))
-                {
-                    _mobilePlayAreaOptimization = false;
-                }
+                _hasMainScreenLayout = true;
             }
         }
 
-        /// <summary>Gets or sets the main display offset, or the optimized gap percentage from zero to one.</summary>
+        /// <summary>Gets or sets the vertical offset of the main display.</summary>
         [Step("0.01")]
         [Range("-1", "1")]
         public float MainScreenOffset
@@ -359,12 +338,12 @@ namespace MajdataPlay.Settings
             set
             {
                 _mainScreenOffset = value;
-                if (!_deserializing && !(value >= 0f && value <= 1f))
-                {
-                    _mobilePlayAreaOptimization = false;
-                }
+                _hasMainScreenLayout = true;
             }
         }
+
+        /// <summary>Gets whether the main screen scale or offset holds a value that the mobile play-area defaults must not overwrite.</summary>
+        internal bool HasMainScreenLayout => _hasMainScreenLayout;
 
         [HideInSettingUI]
         public float MainScreenCachedScreenCenterY { get; set; } = SettingDefaults.Rendering.MainScreenCachedScreenCenterY;
@@ -461,6 +440,7 @@ namespace MajdataPlay.Settings
         private void OnReading(StreamingContext context)
         {
             _deserializing = true;
+            _hasMainScreenLayout = false;
             _hasSerializedUIOutlineMode = false;
             _legacyUIOutline = false;
             _legacyUIBackgroundMode = LegacyUiBackgroundMode.OriginalAlpha;
@@ -475,12 +455,6 @@ namespace MajdataPlay.Settings
         private void OnRead(StreamingContext context)
         {
             _deserializing = false;
-            if (_mobilePlayAreaOptimization &&
-                (!(_mainScreenScale >= 0.75f) || float.IsInfinity(_mainScreenScale) ||
-                 !(_mainScreenOffset >= 0f && _mainScreenOffset <= 1f)))
-            {
-                _mobilePlayAreaOptimization = false;
-            }
             SystemResolutionScaling = Math.Max(10, Math.Min(100, SystemResolutionScaling));
             if (!Enum.IsDefined(typeof(RenderingQualityOption), _quality))
             {

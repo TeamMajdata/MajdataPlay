@@ -53,16 +53,6 @@ namespace MajdataPlay
         const float SubDisplayOffsetStep = 100f;
 
         /// <summary>
-        /// The minimum pixel gap between the main and sub displays when optimization is active.
-        /// </summary>
-        const float MinimumOptimizedDisplayGapPixels = 45f;
-
-        /// <summary>
-        /// The maximum pixel gap between the main and sub displays when optimization is active.
-        /// </summary>
-        const float MaximumOptimizedDisplayGapPixels = 90f;
-
-        /// <summary>
         /// Gets the reference resolution that the canvas scaler must use to apply the main display scale.
         /// </summary>
         public Vector2 ReferenceResolution { get; }
@@ -147,9 +137,7 @@ namespace MajdataPlay
         /// <returns>The calculated layout.</returns>
         /// <remarks>
         /// The main display is scaled by shrinking the reference resolution and moved so that the scale is anchored at the screen center.
-        /// When play area optimization is enabled with a main scale of at least 75% and an offset from 0 to 1,
-        /// the main display uses those values and the offset maps to a 45–90 screen-pixel gap.
-        /// A non-positive main display scale is treated as no scale when optimization is inactive.
+        /// A non-positive main display scale is treated as no scale.
         /// </remarks>
         public static ScreenPosCanvasLayout Calculate(in ScreenPosCanvasLayoutInput input)
         {
@@ -162,39 +150,18 @@ namespace MajdataPlay
                 input.ScreenHeight / baseScaleFactor);
             var screenCenterY = baseCanvasSize.y / 2f;
 
-            var isMobilePlayAreaOptimized = input.IsMobilePlayAreaOptimized;
-            var isTransformEnabled = input.IsTransformEnabled || isMobilePlayAreaOptimized;
             var mainScale = 1f;
             var mainPosY = MainDisplayOriginalPosY;
             var subPosY = SubDisplayOriginalPosY;
             var subScale = 1f;
-            if (isTransformEnabled)
+            if (input.IsTransformEnabled)
             {
-                var mainOffset = input.MainScreenOffset;
-                if (isMobilePlayAreaOptimized)
-                {
-                    mainScale = input.MainScreenScale;
-                    var gapPixels = Mathf.Lerp(
-                        MinimumOptimizedDisplayGapPixels,
-                        MaximumOptimizedDisplayGapPixels,
-                        input.MainScreenOffset);
-                    var mobileDisplayGap = gapPixels / (baseScaleFactor * mainScale);
-                    var alignedSubBottom = (baseCanvasSize.y / (2f * mainScale)) +
-                                           SubDisplayOriginalPosY +
-                                           (input.SubDisplayOffset * SubDisplayOffsetStep) -
-                                           (SubDisplayHeight * Mathf.Abs(input.SubDisplayScale) / 2f) -
-                                           mobileDisplayGap;
-                    mainOffset = (MainDisplayZeroOffsetPosY +
-                                  (MainDisplayHeight / 2f) +
-                                  (screenCenterY * ((1f / mainScale) - 1f)) -
-                                  alignedSubBottom) / MainDisplayOffsetStep;
-                }
-                else if (input.MainScreenScale > 0f)
+                if (input.MainScreenScale > 0f)
                 {
                     mainScale = input.MainScreenScale;
                 }
                 mainPosY = MainDisplayZeroOffsetPosY -
-                           (mainOffset * MainDisplayOffsetStep) +
+                           (input.MainScreenOffset * MainDisplayOffsetStep) +
                            (screenCenterY * ((1f / mainScale) - 1f));
                 subPosY = SubDisplayOriginalPosY + (input.SubDisplayOffset * SubDisplayOffsetStep);
                 subScale = input.SubDisplayScale;
@@ -224,6 +191,37 @@ namespace MajdataPlay
                 CreateArea(mainLeft, mainRight, mainTop, subBottom),
                 CreateArea(mainLeft, mainRight, 0f, mainBottom),
                 CreateArea(mainLeft, mainRight, subTop, canvasSize.y));
+        }
+
+        /// <summary>
+        /// Calculates the <c>MainScreenOffset</c> that leaves a gap between the top of the main display and the bottom of the sub display.
+        /// </summary>
+        /// <param name="input">
+        /// The screen size, base reference resolution and display settings to use; its own main screen offset is ignored.
+        /// </param>
+        /// <param name="displayGap">The gap in canvas units of the unmodified reference resolution.</param>
+        /// <returns>The main display offset, in setting units, that produces <paramref name="displayGap"/>.</returns>
+        /// <remarks>
+        /// The result inverts <see cref="Calculate"/>: while the display transform is enabled, laying out with it places the
+        /// main display <paramref name="displayGap"/> below the sub display for the screen size, main scale and sub display
+        /// transform of <paramref name="input"/>.
+        /// </remarks>
+        public static float CalculateMainScreenOffset(in ScreenPosCanvasLayoutInput input, float displayGap)
+        {
+            var baseReferenceResolution = input.BaseReferenceResolution;
+            var baseScaleFactor = Mathf.Min(
+                input.ScreenWidth / baseReferenceResolution.x,
+                input.ScreenHeight / baseReferenceResolution.y);
+            var screenCenterY = (input.ScreenHeight / baseScaleFactor) / 2f;
+            var mainScale = input.MainScreenScale > 0f ? input.MainScreenScale : 1f;
+
+            var subBottom = (screenCenterY / mainScale) +
+                            SubDisplayOriginalPosY +
+                            (input.SubDisplayOffset * SubDisplayOffsetStep) -
+                            (SubDisplayHeight * Mathf.Abs(input.SubDisplayScale) / 2f);
+            var mainPosY = subBottom - (displayGap / mainScale) - (MainDisplayHeight / 2f);
+
+            return (MainDisplayZeroOffsetPosY + (screenCenterY * ((1f / mainScale) - 1f)) - mainPosY) / MainDisplayOffsetStep;
         }
 
         /// <summary>
