@@ -3,6 +3,7 @@ using System.Collections;
 using MajdataPlay.Behaviours.UI;
 using MajdataPlay.IO;
 using MajdataPlay.Tests;
+using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -26,56 +27,69 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         /// <summary>The objects created by the test.</summary>
         private TestObjects _objects = null!;
 
-        /// <summary>Creates the object tracker.</summary>
+        /// <summary>The frame duration before the test replaced it.</summary>
+        private float _previousDeltaTime;
+
+        /// <summary>The time provider before the test installed a deterministic clock.</summary>
+        private MajdataPlay.Timer.ITimeProvider _previousTimeProvider = null!;
+
+        /// <summary>The timeline's previous frame-time anchor.</summary>
+        private TimeSpan _previousLastUpdateTime;
+
+        /// <summary>Creates the object tracker, installs the deterministic clock and clears the simulated input.</summary>
         [SetUp]
         public void SetUp()
         {
             _objects = new TestObjects();
-            SetState("_buttonControlStates", (int)ButtonZone.A1, false, false, false);
-            SetState("_sensorControlStates", (int)SensorArea.A1, false, false, false);
+            _previousDeltaTime = MajTimeline.UnscaledDeltaTime;
+            _previousTimeProvider = MajTimeline.TimeProvider;
+            _previousLastUpdateTime = PrivateMember.GetStaticField<TimeSpan>(typeof(MajTimeline), "_lastUpdateTime");
+            MajTimeline.TimeProvider = new FakeTimeProvider { Ticks = TimeSpan.FromSeconds(100).Ticks };
+            InputSimulator.Reset();
         }
 
-        /// <summary>Destroys every object created by the test and clears the simulated input.</summary>
+        /// <summary>Destroys every object created by the test and restores the timeline.</summary>
         [TearDown]
         public void TearDown()
         {
             _objects.Dispose();
-            SetState("_buttonControlStates", (int)ButtonZone.A1, false, false, false);
-            SetState("_sensorControlStates", (int)SensorArea.A1, false, false, false);
+            InputSimulator.Reset();
+            MajTimeline.TimeProvider = _previousTimeProvider;
+            PrivateMember.SetStaticField(typeof(MajTimeline), "_lastUpdateTime", _previousLastUpdateTime);
+            PrivateMember.SetStaticProperty(typeof(MajTimeline), nameof(MajTimeline.UnscaledDeltaTime), _previousDeltaTime);
         }
 
-        /// <summary>Writes one simulated control state.</summary>
-        /// <param name="field">The input manager state array name.</param>
-        /// <param name="index">The button or sensor index.</param>
-        /// <param name="isPressed">Whether the control is held.</param>
-        /// <param name="pressedThisFrame">Whether the control was pressed in this frame.</param>
-        /// <param name="releasedThisFrame">Whether the control was released in this frame.</param>
-        private static void SetState(string field, int index, bool isPressed, bool pressedThisFrame, bool releasedThisFrame)
+        /// <summary>Publishes the same held controls for several input frames and waits one Unity frame per step.</summary>
+        /// <param name="frames">The number of input frames.</param>
+        /// <param name="deltaTime">The duration of each input frame.</param>
+        /// <returns>The coroutine.</returns>
+        private static IEnumerator StepFrames(int frames, float deltaTime = 0.02f)
         {
-            var states = PrivateMember.GetStaticField<Array>(typeof(InputManager), field);
-            var state = Activator.CreateInstance(states.GetType().GetElementType()!)!;
-            PrivateMember.SetProperty(state, "IsPressed", isPressed);
-            PrivateMember.SetProperty(state, "PressedThisFrame", pressedThisFrame);
-            PrivateMember.SetProperty(state, "ReleasedThisFrame", releasedThisFrame);
-            states.SetValue(state, index);
+            for (var i = 0; i < frames; i++)
+            {
+                InputSimulator.Step(deltaTime);
+                yield return null;
+            }
         }
 
-        /// <summary>Simulates the A1 button.</summary>
+        /// <summary>Simulates the A1 button state for one published frame.</summary>
         /// <param name="isPressed">Whether the button is held.</param>
-        /// <param name="pressedThisFrame">Whether it was pressed in this frame.</param>
-        /// <param name="releasedThisFrame">Whether it was released in this frame.</param>
+        /// <param name="pressedThisFrame">Ignored; the edge is derived from the previous published state.</param>
+        /// <param name="releasedThisFrame">Ignored; the edge is derived from the previous published state.</param>
         private static void SetButton(bool isPressed, bool pressedThisFrame, bool releasedThisFrame)
         {
-            SetState("_buttonControlStates", (int)ButtonZone.A1, isPressed, pressedThisFrame, releasedThisFrame);
+            InputSimulator.SetButton(ButtonZone.A1, isPressed);
+            InputSimulator.Step();
         }
 
-        /// <summary>Simulates the A1 sensor.</summary>
+        /// <summary>Simulates the A1 sensor state for one published frame.</summary>
         /// <param name="isPressed">Whether the sensor is held.</param>
-        /// <param name="pressedThisFrame">Whether it was pressed in this frame.</param>
-        /// <param name="releasedThisFrame">Whether it was released in this frame.</param>
+        /// <param name="pressedThisFrame">Ignored; the edge is derived from the previous published state.</param>
+        /// <param name="releasedThisFrame">Ignored; the edge is derived from the previous published state.</param>
         private static void SetSensor(bool isPressed, bool pressedThisFrame, bool releasedThisFrame)
         {
-            SetState("_sensorControlStates", (int)SensorArea.A1, isPressed, pressedThisFrame, releasedThisFrame);
+            InputSimulator.SetSensor(SensorArea.A1, isPressed);
+            InputSimulator.Step();
         }
 
         /// <summary>Creates an animated button bound to the A1 button and sensor with a hold circle.</summary>
@@ -146,8 +160,7 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
 
             SetSensor(true, true, false);
             yield return null;
-            SetSensor(true, false, false);
-            yield return new WaitForSeconds(0.25f);
+            yield return StepFrames(8, 0.02f);
 
             Assert.That(circle.fillAmount, Is.EqualTo(1f));
             Assert.That(animation.transform.localScale.x, Is.LessThan(1f));
@@ -170,8 +183,7 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
 
             SetButton(true, true, false);
             yield return null;
-            SetButton(true, false, false);
-            yield return new WaitForSeconds(0.3f);
+            yield return StepFrames(10, 0.02f);
             Assert.That(circle.fillAmount, Is.GreaterThan(0f));
 
             SetButton(false, false, true);
@@ -181,6 +193,44 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
 
             Assert.That(circle.fillAmount, Is.EqualTo(0f).Within(1e-3f));
             Assert.That(animation.transform.localScale.x, Is.EqualTo(1f).Within(1e-3f));
+        }
+
+        /// <summary>Checks that a second source joining a held action does not reset the first source's hold progress.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Hold_SecondSourcePress_DoesNotResetProgress()
+        {
+            var (animation, _) = CreateButton(0.2f);
+            yield return null;
+
+            SetButton(true, true, false);
+            yield return null;
+            yield return StepFrames(4, 0.02f);
+            var before = PrivateMember.GetField<float>(animation, "_holdTimer");
+            Assert.That(before, Is.GreaterThan(0f));
+
+            SetSensor(true, true, false);
+            yield return null;
+
+            Assert.That(PrivateMember.GetField<float>(animation, "_holdTimer"), Is.GreaterThan(before));
+            Assert.That(PrivateMember.GetField<bool>(animation, "_holdCompleted"), Is.False);
+        }
+
+        /// <summary>Checks that re-reading one published frame does not keep advancing the hold timer.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Hold_SamePublishedFrame_DoesNotAdvanceTimer()
+        {
+            var (animation, _) = CreateButton(0.2f);
+            yield return null;
+
+            SetButton(true, true, false);
+            yield return null;
+            var before = PrivateMember.GetField<float>(animation, "_holdTimer");
+
+            yield return new WaitForSeconds(0.1f);
+
+            Assert.That(PrivateMember.GetField<float>(animation, "_holdTimer"), Is.EqualTo(before).Within(1e-5f));
         }
 
         /// <summary>Checks that disabling the component resets the circle and the scale.</summary>
@@ -193,8 +243,7 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             yield return null;
             SetButton(true, true, false);
             yield return null;
-            SetButton(true, false, false);
-            yield return new WaitForSeconds(0.1f);
+            yield return StepFrames(2, 0.02f);
 
             animation.enabled = false;
 
