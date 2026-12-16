@@ -19,6 +19,51 @@ namespace MajdataPlay.Scenes.Setting
 {
     public class SettingManager : MonoBehaviour
     {
+        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
+        internal static SettingManager? Active { get; private set; }
+
+        /// <summary>The previous-category action on the B8 sensor.</summary>
+        private readonly UiActionBinding _previousCategoryInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B8);
+
+        /// <summary>The next-category action on the B1 sensor.</summary>
+        private readonly UiActionBinding _nextCategoryInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B1);
+
+        /// <summary>The raw held state of either category sensor.</summary>
+        private readonly UiActionBinding _categoryHeldInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, SensorArea.B8, SensorArea.B1);
+
+        /// <summary>The delayed calibration action over the physical and touch A1 controls.</summary>
+        private readonly UiActionBinding _calibratorInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A1, SensorArea.A1);
+
+        /// <summary>The two-channel immediate A8 gesture that stays latched until both channels are released.</summary>
+        private readonly UiActionBinding _advancedInput = new(UiActionSampling.ControlState, UiActionAggregation.LatchedAny, ButtonZone.A8, SensorArea.A8);
+
+        /// <summary>The delayed exit action over the physical A4 and A5 buttons.</summary>
+        private readonly UiActionBinding _exitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4, ButtonZone.A5);
+
+        /// <summary>The raw held navigation controls that interrupt the advanced gesture.</summary>
+        private readonly UiActionBinding _navigationHeldInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, ButtonZone.A1, SensorArea.A1, ButtonZone.A4, ButtonZone.A5);
+
+        /// <summary>The raw held next-option sensors.</summary>
+        private readonly UiActionBinding _nextOptionInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, SensorArea.E4, SensorArea.B4, SensorArea.B3);
+
+        /// <summary>The raw held previous-option sensors.</summary>
+        private readonly UiActionBinding _previousOptionInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, SensorArea.E6, SensorArea.B5, SensorArea.B6);
+
+        /// <summary>The raw held next-menu button.</summary>
+        private readonly UiActionBinding _nextMenuInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, ButtonZone.A3);
+
+        /// <summary>The raw held previous-menu button.</summary>
+        private readonly UiActionBinding _previousMenuInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, ButtonZone.A6);
+
+        /// <summary>The frame number of the last dispatched input frame.</summary>
+        private ulong _lastInputFrame;
+
+        /// <summary>The input generation of the last dispatched input frame.</summary>
+        private uint _lastInputGeneration;
+
+        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
+        private bool _hasInputFrame;
+
         private const float MenuTitleVisibleDistance = 3.5f;
 
         // Metadata survives scene changes, but never retains a setting or ChartSetting instance.
@@ -92,7 +137,6 @@ namespace MajdataPlay.Scenes.Setting
         private CancellationTokenSource? _initializationCancellationSource;
         private OffsetUnitOption _lastOffsetUnit;
         private InputRepeatState _optionInput;
-        private bool _advancedInputHeld;
 
         private readonly SettingConfig _settingConfig = MajEnv.RuntimeConfig?.Setting ?? new();
         private void Awake()
@@ -237,19 +281,27 @@ namespace MajdataPlay.Scenes.Setting
                 return _categoryProperty.GetValue(_rootProperty.GetValue(setting))!;
             }
         }
-        private void Update()
+        /// <summary>Processes the published input frame for navigation, editing and the advanced gesture.</summary>
+        /// <param name="frame">The published input frame.</param>
+        internal void OnPreUpdate(in UiInputFrame frame)
         {
-            if (_isExited || !_isInited)
+            if (_isExited || !_isInited || !frame.IsValid)
             {
                 return;
             }
+            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
+            {
+                return;
+            }
+            _hasInputFrame = true;
+            _lastInputFrame = frame.Frame;
+            _lastInputGeneration = frame.Generation;
+
             var currentMenu = _menus[Index];
-            var previousCategoryTouched = InputManager.IsSensorPressedInThisFrame(SensorArea.B8);
-            var nextCategoryTouched = InputManager.IsSensorPressedInThisFrame(SensorArea.B1);
-            var categoryTouchHeld = InputManager.CheckSensorStatusInThisFrame(SensorArea.B8, SwitchStatus.On) ||
-                                    InputManager.CheckSensorStatusInThisFrame(SensorArea.B1, SwitchStatus.On);
-            var isCalibratorRequested = InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A1) ||
-                                        InputManager.IsSensorClickCompletedInThisFrame(SensorArea.A1);
+            var previousCategoryTouched = _previousCategoryInput.Sample(frame).PressedThisFrame;
+            var nextCategoryTouched = _nextCategoryInput.Sample(frame).PressedThisFrame;
+            var categoryTouchHeld = _categoryHeldInput.Sample(frame).IsPressed;
+            var isCalibratorRequested = _calibratorInput.Sample(frame).ClickCompletedThisFrame;
             if (isCalibratorRequested)
             {
                 currentMenu.ResetRenderingAdvancedInput();
@@ -258,34 +310,16 @@ namespace MajdataPlay.Scenes.Setting
                 MajInstances.SceneSwitcher.SwitchScene("Calibrator");
                 return;
             }
-            var advancedPressedThisFrame = InputManager.IsButtonPressedInThisFrame(ButtonZone.A8) ||
-                                           InputManager.IsSensorPressedInThisFrame(SensorArea.A8);
-            var advancedHeld = InputManager.CheckButtonStatusInThisFrame(ButtonZone.A8, SwitchStatus.On) ||
-                               InputManager.CheckSensorStatusInThisFrame(SensorArea.A8, SwitchStatus.On);
-            // ClickCompleted is a delayed animation notification with one pending slot; rapid
-            // presses can be merged there. The hidden gesture counts immediate press edges.
-            // Keep one latch across contexts until both A8 channels release, so a delayed
-            // second channel or a held key while changing rows cannot count the same press twice.
-            var isAdvancedClicked = advancedPressedThisFrame && !_advancedInputHeld;
-            _advancedInputHeld = advancedHeld;
-            var isExitRequested = InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A4) ||
-                                  InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A5);
+            var advancedPressedThisFrame = _advancedInput.Sample(frame).PressedThisFrame;
+            var isExitRequested = _exitInput.Sample(frame).ClickCompletedThisFrame;
             // Calibration / exit retain their delayed completed-click actions, but a held
             // navigation control must interrupt the consecutive A8 gesture immediately.
-            var sceneNavigationHeld =
-                InputManager.CheckButtonStatusInThisFrame(ButtonZone.A1, SwitchStatus.On) ||
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.A1, SwitchStatus.On) ||
-                InputManager.CheckButtonStatusInThisFrame(ButtonZone.A4, SwitchStatus.On) ||
-                InputManager.CheckButtonStatusInThisFrame(ButtonZone.A5, SwitchStatus.On);
-            var nextOptionPressed = InputManager.CheckButtonStatusInThisFrame(ButtonZone.A3, SwitchStatus.On);
-            var previousOptionPressed = InputManager.CheckButtonStatusInThisFrame(ButtonZone.A6, SwitchStatus.On);
-            var optionValuePressed =
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.E4, SwitchStatus.On) ||
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.B4, SwitchStatus.On) ||
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.B3, SwitchStatus.On) ||
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.E6, SwitchStatus.On) ||
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.B5, SwitchStatus.On) ||
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.B6, SwitchStatus.On);
+            var sceneNavigationHeld = _navigationHeldInput.Sample(frame).IsPressed;
+            var nextOptionValuePressed = _nextOptionInput.Sample(frame).IsPressed;
+            var previousOptionValuePressed = _previousOptionInput.Sample(frame).IsPressed;
+            var optionValuePressed = nextOptionValuePressed || previousOptionValuePressed;
+            var nextOptionPressed = _nextMenuInput.Sample(frame).IsPressed;
+            var previousOptionPressed = _previousMenuInput.Sample(frame).IsPressed;
             var interruptsAdvancedInput = isExitRequested || sceneNavigationHeld ||
                 previousCategoryTouched || nextCategoryTouched || categoryTouchHeld ||
                 nextOptionPressed || previousOptionPressed || optionValuePressed;
@@ -296,7 +330,7 @@ namespace MajdataPlay.Scenes.Setting
             // Navigation / edits discard a simultaneous press rather than postponing it.
             // Unrelated release events do not reset the counter or unlock the A8 latch.
             // A1 keeps its original completed-click calibrator behavior in every context.
-            currentMenu.TryHandleRenderingAdvancedInput(isAdvancedClicked && !interruptsAdvancedInput);
+            currentMenu.TryHandleRenderingAdvancedInput(advancedPressedThisFrame && !interruptsAdvancedInput);
             if (isExitRequested)
             {
                 MajInstances.AudioManager.ReadVolumeFromSettings();
@@ -329,7 +363,7 @@ namespace MajdataPlay.Scenes.Setting
                 _optionInput.SuppressUntilRelease();
                 return;
             }
-            currentMenu.HandleInput();
+            currentMenu.HandleInput(nextOptionValuePressed, previousOptionValuePressed);
             if (UpdateOffsetUnitIfNeeded())
             {
                 currentMenu.RefreshVisibleEnumerators();
@@ -354,6 +388,23 @@ namespace MajdataPlay.Scenes.Setting
                 }
                 return;
             }
+            _optionInput.Reset();
+        }
+
+        /// <summary>Cancels every input binding and repeat timer owned by this manager.</summary>
+        private void CancelInput()
+        {
+            _previousCategoryInput.Cancel();
+            _nextCategoryInput.Cancel();
+            _categoryHeldInput.Cancel();
+            _calibratorInput.Cancel();
+            _advancedInput.Cancel();
+            _exitInput.Cancel();
+            _navigationHeldInput.Cancel();
+            _nextOptionInput.Cancel();
+            _previousOptionInput.Cancel();
+            _nextMenuInput.Cancel();
+            _previousMenuInput.Cancel();
             _optionInput.Reset();
         }
 
@@ -667,6 +718,7 @@ namespace MajdataPlay.Scenes.Setting
         }
         private void OnEnable()
         {
+            Active = this;
             SetNavigationAlpha(1f);
             if (_menuTitleDisplayers.Length > 0)
             {
@@ -681,6 +733,12 @@ namespace MajdataPlay.Scenes.Setting
 
         private void OnDisable()
         {
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null;
+            }
+            CancelInput();
+            _hasInputFrame = false;
             _initializationCancellationSource?.Cancel();
             _menuTitleDisplayerAnim.TryCancel();
             _listCursorPos = _listCursorTarget;
@@ -689,7 +747,12 @@ namespace MajdataPlay.Scenes.Setting
 
         private void OnDestroy()
         {
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null;
+            }
             _isExited = true;
+            CancelInput();
             Localization.OnLanguageChanged -= OnLanguageChanged;
             _menuTitleDisplayerAnim.TryCancel();
             InputManager.TouchButtonRingEdge = 5.4f;

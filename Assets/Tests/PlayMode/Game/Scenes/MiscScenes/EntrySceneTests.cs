@@ -164,11 +164,13 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         public void Title_AreaClick_IgnoresUnrelatedInput()
         {
             var title = CreateTitle();
+            PrivateMember.SetField(title, "_isInputBound", true);
 
             PrivateMember.Invoke(title, "OnAreaClick", null, Event(true, true));
             PrivateMember.Invoke(title, "OnAreaClick", null, Event(true, false, ButtonZone.Test));
             PrivateMember.Invoke(title, "OnAreaClick", null, Event(false, false, area: SensorArea.A8));
             PrivateMember.Invoke(title, "OnAreaClick", null, Event(false, false, area: SensorArea.B1));
+            title.OnPreUpdate(new UiInputFrame(MajTimeline.FrameCount, InputManager.UiInputGeneration));
 
             Assert.That(Sfx("bgm_title.mp3").StopCount, Is.EqualTo(0));
         }
@@ -178,14 +180,34 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         public void Title_AreaClick_ButtonLeavesTitle()
         {
             var title = CreateTitle();
+            PrivateMember.SetField(title, "_isInputBound", true);
             ExpectSceneSwitch();
             PrivateMember.Invoke(title, "OnAreaClick", null, Event(true, false, ButtonZone.A4));
+            title.OnPreUpdate(new UiInputFrame(MajTimeline.FrameCount, InputManager.UiInputGeneration));
             Assert.That(Sfx("bgm_title.mp3").StopCount, Is.EqualTo(1));
 
             MajEnv.SystemSettings.Network.Online.Enable = true;
+            PrivateMember.SetField(title, "_isInputBound", true);
             ExpectSceneSwitch();
             PrivateMember.Invoke(title, "OnAreaClick", null, Event(false, false, area: SensorArea.E4));
+            title.OnPreUpdate(new UiInputFrame(MajTimeline.FrameCount, InputManager.UiInputGeneration));
             Assert.That(Sfx("MajdataPlay.wav").StopCount, Is.EqualTo(2));
+        }
+
+        /// <summary>Checks that the first transition stops later releases recorded in the same frame.</summary>
+        [Test]
+        public void Title_MultipleReleases_StopAfterFirstTransition()
+        {
+            var title = CreateTitle();
+            PrivateMember.SetField(title, "_isInputBound", true);
+            ExpectSceneSwitch();
+
+            PrivateMember.Invoke(title, "OnAreaClick", null, Event(true, false, ButtonZone.A4));
+            PrivateMember.Invoke(title, "OnAreaClick", null, Event(false, false, area: SensorArea.E4));
+            title.OnPreUpdate(new UiInputFrame(MajTimeline.FrameCount, InputManager.UiInputGeneration));
+
+            Assert.That(Sfx("MajdataPlay.wav").StopCount, Is.EqualTo(1));
+            Assert.That(PrivateMember.GetField<bool>(title, "_isInputBound"), Is.False);
         }
 
         /// <summary>Checks that the test button enters test mode once the title is ready.</summary>
@@ -194,6 +216,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         {
             var title = CreateTitle();
             PrivateMember.SetField(title, "_flag", true);
+            PrivateMember.SetField(title, "_isInputBound", true);
 
             var switcher = MajInstances.SceneSwitcher;
             // Leave the transition mask unconfigured so the request reaches the loader synchronously.
@@ -207,6 +230,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             {
                 SceneManagerAPI.overrideAPI = recorder;
                 PrivateMember.Invoke(title, "OnAreaClick", null, Event(true, false, ButtonZone.Test));
+                title.OnPreUpdate(new UiInputFrame(MajTimeline.FrameCount, InputManager.UiInputGeneration));
 
                 Assert.That(recorder.RequestedScene, Is.EqualTo(nameof(MajScenes.Test)));
                 Assert.That(PrivateMember.GetField<bool>(title, "_flag"), Is.False);
@@ -291,6 +315,35 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             Assert.That(PrivateMember.GetField<GameObject>(login, "_passwordClearButton").activeSelf, Is.False);
         }
 
+        /// <summary>Checks that a stage transition drops a delayed cancel that was initiated in the previous stage.</summary>
+        [Test]
+        public void Login_InvalidateInputStage_DropsDelayedCancelFromPreviousStage()
+        {
+            var login = CreateLogin();
+            PrivateMember.SetField(login, "_isReady", true);
+
+            InputSimulator.SetSensor(SensorArea.A5, true);
+            InputSimulator.Step();
+            login.OnPreUpdate(InputManager.CurrentUiFrame);
+            var stage = PrivateMember.GetField<uint>(login, "_authStageGeneration");
+            PrivateMember.Invoke(login, "InvalidateInputStage");
+            Assert.That(PrivateMember.GetField<uint>(login, "_authStageGeneration"), Is.GreaterThan(stage));
+
+            // The new endpoint is ready, but the delayed completion still belongs to the old stage.
+            PrivateMember.SetField(login, "_isReady", true);
+            InputSimulator.SetSensor(SensorArea.A5, false);
+            InputSimulator.Step(0.1f);
+            for (var i = 0; i < 8 && !InputManager.IsSensorClickCompletedInThisFrame(SensorArea.A5); i++)
+            {
+                InputSimulator.Step(0.1f);
+            }
+            login.OnPreUpdate(InputManager.CurrentUiFrame);
+
+            var mailbox = PrivateMember.GetField<UiCommandMailbox>(login, "_commandMailbox");
+            var commands = mailbox.Consume(InputManager.CurrentUiFrame, PrivateMember.GetField<uint>(login, "_authStageGeneration"));
+            Assert.That(commands, Is.EqualTo(UiLoginCommandFlags.None));
+        }
+
         /// <summary>Checks that the clear sensors empty the inputs once the login form is ready.</summary>
         [Test]
         public void Login_ClearSensorsEmptyInputs()
@@ -301,16 +354,13 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             user.text = "name";
             password.text = "secret";
 
-            UnityMessages.Send(login, "Update");
-            Assert.That(user.text, Is.EqualTo("name"));
-
             PrivateMember.SetField(login, "_isReady", true);
             InputSimulator.SetSensor(SensorArea.D3, true);
             InputSimulator.SetSensor(SensorArea.A3, true);
             InputSimulator.SetSensor(SensorArea.C, true);
             InputSimulator.SetSensor(SensorArea.B4, true);
             InputSimulator.Step();
-            UnityMessages.Send(login, "Update");
+            login.OnPreUpdate(InputManager.CurrentUiFrame);
 
             Assert.That(user.text, Is.Empty);
             Assert.That(password.text, Is.Empty);

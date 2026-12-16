@@ -68,6 +68,8 @@
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/Runtime/Enums/TranslationTarget.cs" Link="Production/TranslationTarget.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Base/Extensions/TypeExtensions.cs" Link="Production/TypeExtensions.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/InputState.cs" Link="Production/InputState.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiActionBinding.cs" Link="Production/UiActionBinding.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiInputFrameClock.cs" Link="Production/UiInputFrameClock.cs" />
     <Content Include="../../../../Assets/Resources/Langs/*.json" Exclude="../../../../Assets/Resources/Langs/template.tpl.json" Link="Languages/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />

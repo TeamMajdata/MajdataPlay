@@ -13,6 +13,14 @@ using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes.Skins;
 using MajdataPlay.Scenes.List;
+using MajdataPlay.Scenes.Title;
+using MajdataPlay.Scenes.Login;
+using MajdataPlay.Scenes.Setting;
+using MajdataPlay.Scenes.SortFind;
+using MajdataPlay.Scenes.Practice;
+using MajdataPlay.Scenes.Result;
+using MajdataPlay.Scenes.TotalResult;
+using MajdataPlay.Scenes.Calibrator;
 using MajdataPlay.Settings;
 using MajdataPlay.Settings.Runtime;
 using MajdataPlay.Timer;
@@ -75,6 +83,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
             var timeProvider = MajTimeline.TimeProvider;
             var deltaTime = MajTimeline.UnscaledDeltaTime;
             var timeScale = MajTimeline.TimeScale;
+            var lastUpdateTime = PrivateMember.GetStaticField<TimeSpan>(typeof(MajTimeline), "_lastUpdateTime");
             Clock = new FakeTimeProvider { Ticks = TimeSpan.FromSeconds(100).Ticks };
             MajTimeline.TimeProvider = Clock;
             MajTimeline.TimeScale = 1f;
@@ -84,6 +93,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
                 MajTimeline.TimeProvider = timeProvider;
                 MajTimeline.TimeScale = timeScale;
                 SetDeltaTime(deltaTime);
+                PrivateMember.SetStaticField(typeof(MajTimeline), "_lastUpdateTime", lastUpdateTime);
             });
 
             // Production code logs through MajDebug asynchronously; those logs cannot be attributed to a test.
@@ -143,6 +153,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
             SnapshotSingleton<SkinManager>();
             SnapshotSingleton<AudioManager>();
             SnapshotSingleton<SceneSwitcher>();
+            var currentScene = SceneSwitcher.CurrentScene;
+            _restoreActions.Add(() => PrivateMember.SetStaticProperty(
+                typeof(SceneSwitcher), nameof(SceneSwitcher.CurrentScene), currentScene));
             SnapshotSingleton<BackgroundVideoController>();
             SnapshotSingleton<ListManager>();
             SnapshotSingleton<CoverListManager>();
@@ -215,6 +228,23 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
         /// <param name="component">The component.</param>
         protected static void Activate(Component component)
         {
+            var scene = component switch
+            {
+                TitleManager => MajScenes.Title,
+                ListManager => MajScenes.List,
+                LoginManager => MajScenes.Login,
+                SettingManager => MajScenes.Setting,
+                SortFindManager => MajScenes.SortFind,
+                PracticeManager => MajScenes.Practice,
+                ResultScreenManager => MajScenes.Result,
+                TotalResultManager => MajScenes.TotalResult,
+                CalibratorManager => MajScenes.Calibrator,
+                _ => (MajScenes?)null
+            };
+            if (scene is MajScenes activeScene)
+            {
+                PrivateMember.SetStaticProperty(typeof(SceneSwitcher), nameof(SceneSwitcher.CurrentScene), activeScene);
+            }
             component.gameObject.SetActive(true);
         }
 

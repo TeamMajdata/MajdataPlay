@@ -1,4 +1,13 @@
 using MajdataPlay.Scenes.Game;
+using MajdataPlay.Scenes.Title;
+using MajdataPlay.Scenes.List;
+using MajdataPlay.Scenes.Login;
+using MajdataPlay.Scenes.Setting;
+using MajdataPlay.Scenes.SortFind;
+using MajdataPlay.Scenes.Practice;
+using MajdataPlay.Scenes.Result;
+using MajdataPlay.Scenes.TotalResult;
+using MajdataPlay.Scenes.Calibrator;
 using MajdataPlay.IO;
 using MajdataPlay.UnsafeKit;
 using MajdataPlay.Utils;
@@ -10,6 +19,7 @@ using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Profiling;
+using UnityEngine.SceneManagement;
 using System.Threading;
 using MajdataPlay.Net;
 using MajdataPlay.Diagnostics;
@@ -76,12 +86,20 @@ namespace MajdataPlay
         {
             var timeProvider = MajTimeline.TimeProvider;
             var frameInputTicks = MajTimeline.OnPreUpdate();
+            var sceneBeforeInput = SceneSwitcher.CurrentScene;
             InputManager.OnPreUpdate();
             var inputCutoffTicks = InputClock.Now;
             _dummyTouchPanelRenderer.OnPreUpdate();
             try
             {
-                switch (SceneSwitcher.CurrentScene)
+                var currentScene = SceneSwitcher.CurrentScene;
+                var uiFrame = InputManager.CurrentUiFrame;
+                var canDispatchMenuInput = uiFrame.IsValid && sceneBeforeInput == currentScene;
+                if (canDispatchMenuInput)
+                {
+                    DispatchSceneInput(uiFrame);
+                }
+                switch (currentScene)
                 {
                     case MajScenes.Game:
                         Majdata<GamePlayManager>.Instance?.OnPreUpdate(timeProvider, frameInputTicks, inputCutoffTicks);
@@ -92,6 +110,110 @@ namespace MajdataPlay
             {
                 MajDebug.LogException(e);
             }
+        }
+
+        /// <summary>Dispatches one published frame to the enabled manager of the current menu scene.</summary>
+        /// <param name="frame">The published input frame.</param>
+        internal static void DispatchSceneInput(in UiInputFrame frame)
+        {
+            if (!frame.IsValid)
+            {
+                return;
+            }
+            var activeScene = SceneManager.GetActiveScene();
+            switch (SceneSwitcher.CurrentScene)
+            {
+                case MajScenes.Title:
+                    {
+                        var manager = TitleManager.Active;
+                        if (IsCurrentSceneObject(manager, activeScene))
+                        {
+                            manager!.OnPreUpdate(frame);
+                        }
+                        break;
+                    }
+                case MajScenes.List:
+                    {
+                        var manager = Majdata<ListManager>.Instance;
+                        if (IsCurrentSceneObject(manager, activeScene))
+                        {
+                            manager!.OnPreUpdate(frame);
+                        }
+                        break;
+                    }
+                case MajScenes.Login:
+                    {
+                        var manager = LoginManager.Active;
+                        if (IsCurrentSceneObject(manager, activeScene))
+                        {
+                            manager!.OnPreUpdate(frame);
+                        }
+                        break;
+                    }
+                case MajScenes.Setting:
+                    {
+                        var manager = SettingManager.Active;
+                        if (IsCurrentSceneObject(manager, activeScene))
+                        {
+                            manager!.OnPreUpdate(frame);
+                        }
+                        break;
+                    }
+                case MajScenes.SortFind:
+                    {
+                        var manager = SortFindManager.Active;
+                        if (IsCurrentSceneObject(manager, activeScene))
+                        {
+                            manager!.OnPreUpdate(frame);
+                        }
+                        break;
+                    }
+                case MajScenes.Practice:
+                    {
+                        var manager = PracticeManager.Active;
+                        if (IsCurrentSceneObject(manager, activeScene))
+                        {
+                            manager!.OnPreUpdate(frame);
+                        }
+                        break;
+                    }
+                case MajScenes.Result:
+                    {
+                        var manager = ResultScreenManager.Active;
+                        if (IsCurrentSceneObject(manager, activeScene))
+                        {
+                            manager!.OnPreUpdate(frame);
+                        }
+                        break;
+                    }
+                case MajScenes.TotalResult:
+                    {
+                        var manager = TotalResultManager.Active;
+                        if (IsCurrentSceneObject(manager, activeScene))
+                        {
+                            manager!.OnPreUpdate(frame);
+                        }
+                        break;
+                    }
+                case MajScenes.Calibrator:
+                    {
+                        var manager = CalibratorManager.Active;
+                        if (IsCurrentSceneObject(manager, activeScene))
+                        {
+                            manager!.OnPreUpdate(frame);
+                        }
+                        break;
+                    }
+            }
+        }
+
+        /// <summary>Checks that a manager is a live, enabled object in the active Unity scene.</summary>
+        /// <param name="manager">The manager to validate.</param>
+        /// <param name="activeScene">The active Unity scene.</param>
+        /// <returns>True when the manager can receive this frame.</returns>
+        private static bool IsCurrentSceneObject(MonoBehaviour? manager, Scene activeScene)
+        {
+            return manager != null && manager.isActiveAndEnabled && manager.gameObject.scene == activeScene;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void OnUpdate()
@@ -151,7 +273,11 @@ namespace MajdataPlay
             {
                 MajDebug.LogException(e);
             }
-            Profiler.EndSample();
+            finally
+            {
+                UiInputFrameClock.OnLateUpdate();
+                Profiler.EndSample();
+            }
         }
     }
 }

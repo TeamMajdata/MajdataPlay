@@ -11,6 +11,21 @@ namespace MajdataPlay.Scenes.Calibrator
 {
     internal sealed class CalibratorManager : MonoBehaviour
     {
+        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
+        internal static CalibratorManager? Active { get; private set; }
+
+        /// <summary>The exit action over the physical and touch A5 controls.</summary>
+        private readonly UiActionBinding _exitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5, SensorArea.A5);
+
+        /// <summary>The frame number of the last dispatched input frame.</summary>
+        private ulong _lastInputFrame;
+
+        /// <summary>The input generation of the last dispatched input frame.</summary>
+        private uint _lastInputGeneration;
+
+        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
+        private bool _hasInputFrame;
+
         const string CALIBRATION_AUDIO_FILE_NAME = "calibrate.ogg";
         const string SETTINGS_BACKGROUND_MUSIC = "bgm_select.mp3";
         const string EMPTY_OFFSET = "--";
@@ -40,6 +55,23 @@ namespace MajdataPlay.Scenes.Calibrator
             ResetResults();
             InputManager.BindArea(OnCalibrationAreaDown, ButtonZone.A4);
             LoadCalibrationAudioAsync().Forget();
+        }
+
+        /// <summary>Registers this manager as the receiver for the Calibrator scene.</summary>
+        void OnEnable()
+        {
+            Active = this;
+        }
+
+        /// <summary>Unregisters this manager and cancels its pending exit action.</summary>
+        void OnDisable()
+        {
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null;
+            }
+            _exitInput.Cancel();
+            _hasInputFrame = false;
         }
 
         async UniTaskVoid LoadCalibrationAudioAsync()
@@ -74,7 +106,7 @@ namespace MajdataPlay.Scenes.Calibrator
 
         void OnCalibrationAreaDown(object? sender, InputEventArgs e)
         {
-            if (!e.IsDown)
+            if (!e.IsDown || _isExited || !isActiveAndEnabled)
             {
                 return;
             }
@@ -153,17 +185,6 @@ namespace MajdataPlay.Scenes.Calibrator
             {
                 return;
             }
-            var isExitRequested = InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A5) ||
-                                  InputManager.IsSensorClickCompletedInThisFrame(SensorArea.A5);
-            if (isExitRequested)
-            {
-                _isExited = true;
-                _isCalibrating = false;
-                _calibrationAudio.Stop();
-                ResumeSettingsBackgroundMusic();
-                MajInstances.SceneSwitcher.SwitchScene("Setting");
-                return;
-            }
             if (_isCalibrating && !_calibrationAudio.IsPlaying)
             {
                 _isCalibrating = false;
@@ -171,8 +192,38 @@ namespace MajdataPlay.Scenes.Calibrator
             }
         }
 
+        /// <summary>Processes the sampled exit action after the input frame has been published.</summary>
+        /// <param name="frame">The published input frame.</param>
+        internal void OnPreUpdate(in UiInputFrame frame)
+        {
+            if (_isExited || !frame.IsValid)
+            {
+                return;
+            }
+            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
+            {
+                return;
+            }
+            _hasInputFrame = true;
+            _lastInputFrame = frame.Frame;
+            _lastInputGeneration = frame.Generation;
+
+            if (_exitInput.Sample(frame).ClickCompletedThisFrame)
+            {
+                _isExited = true;
+                _isCalibrating = false;
+                _calibrationAudio.Stop();
+                ResumeSettingsBackgroundMusic();
+                MajInstances.SceneSwitcher.SwitchScene("Setting");
+            }
+        }
+
         void OnDestroy()
         {
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null;
+            }
             InputManager.UnbindArea(OnCalibrationAreaDown, ButtonZone.A4);
             _calibrationAudio.Dispose();
         }

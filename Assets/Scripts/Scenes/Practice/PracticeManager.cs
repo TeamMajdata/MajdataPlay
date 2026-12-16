@@ -18,6 +18,54 @@ namespace MajdataPlay.Scenes.Practice
 #nullable enable
     public class PracticeManager : MonoBehaviour
     {
+        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
+        internal static PracticeManager? Active { get; private set; }
+
+        /// <summary>The confirm action over the physical A4 button.</summary>
+        private readonly UiActionBinding _confirmInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
+
+        /// <summary>The back action over the physical A5 button.</summary>
+        private readonly UiActionBinding _backInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5);
+
+        /// <summary>The start-time decrease action on the A6 sensor.</summary>
+        private readonly UiActionBinding _startDecreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.A6);
+
+        /// <summary>The start-time increase action on the B5 sensor.</summary>
+        private readonly UiActionBinding _startIncreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B5);
+
+        /// <summary>The end-time decrease action on the B4 sensor.</summary>
+        private readonly UiActionBinding _endDecreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B4);
+
+        /// <summary>The end-time increase action on the A3 sensor.</summary>
+        private readonly UiActionBinding _endIncreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.A3);
+
+        /// <summary>The playback-speed increase action on the E2 and B2 sensors.</summary>
+        private readonly UiActionBinding _speedIncreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.E2, SensorArea.B2);
+
+        /// <summary>The playback-speed decrease action on the E8 and B7 sensors.</summary>
+        private readonly UiActionBinding _speedDecreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.E8, SensorArea.B7);
+
+        /// <summary>The frame number of the last dispatched input frame.</summary>
+        private ulong _lastInputFrame;
+
+        /// <summary>The input generation of the last dispatched input frame.</summary>
+        private uint _lastInputGeneration;
+
+        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
+        private bool _hasInputFrame;
+
+        /// <summary>Tracks how long the start-time decrease sensor has been held.</summary>
+        private UiHoldState _startDecreaseHold;
+
+        /// <summary>Tracks how long the start-time increase sensor has been held.</summary>
+        private UiHoldState _startIncreaseHold;
+
+        /// <summary>Tracks how long the end-time decrease sensor has been held.</summary>
+        private UiHoldState _endDecreaseHold;
+
+        /// <summary>Tracks how long the end-time increase sensor has been held.</summary>
+        private UiHoldState _endIncreaseHold;
+
         public TextMeshProUGUI startTimeText;
         public TextMeshProUGUI endTimeText;
         public ChartVisualDisplayer chartAnalyzer;
@@ -32,14 +80,11 @@ namespace MajdataPlay.Scenes.Practice
         private float _endTime = 0;
         private float _totalTime = 0;
         private InputRepeatState _playbackSpeedInput;
-        private float _startDecreaseHeldDuration;
-        private float _startIncreaseHeldDuration;
-        private float _endDecreaseHeldDuration;
-        private float _endIncreaseHeldDuration;
         private AudioSampleWrap? _audioTrack = AudioSampleWrap.Empty;
 
         [SerializeField]
         private TextMeshProUGUI _playbackSpeedTitle;
+
         [SerializeField]
         private TextMeshPro _playbackSpeedValue;
 
@@ -124,43 +169,69 @@ namespace MajdataPlay.Scenes.Practice
             _playbackSpeedInput.SuppressUntilRelease();
             _isInited = true;
         }
-        private void ButtonCheck()
+        /// <summary>Registers this manager as the receiver for the Practice scene.</summary>
+        private void OnEnable()
         {
-            ref readonly var btnA4State = ref InputManager.GetButtonState(ButtonZone.A4);
-            ref readonly var btnA5State = ref InputManager.GetButtonState(ButtonZone.A5);
+            Active = this;
+        }
 
+        /// <summary>Unregisters this manager and cancels its pending input actions.</summary>
+        private void OnDisable()
+        {
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null;
+            }
+            CancelInput();
+            _hasInputFrame = false;
+        }
+
+        /// <summary>Processes the sampled confirm, back, range, speed and hold actions.</summary>
+        /// <param name="frame">The published input frame.</param>
+        internal void OnPreUpdate(in UiInputFrame frame)
+        {
+            if (!_isInited || _isExited || _audioTrack is null || !frame.IsValid)
+            {
+                return;
+            }
+            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
+            {
+                return;
+            }
+            _hasInputFrame = true;
+            _lastInputFrame = frame.Frame;
+            _lastInputGeneration = frame.Generation;
+
+            var btnA4State = _confirmInput.Sample(frame);
+            var btnA5State = _backInput.Sample(frame);
             if (btnA4State.ClickCompletedThisFrame && _startTime < _endTime)
             {
                 _isExited = true;
                 _gameInfo.TimeRange = new Range<double>(_startTime, _endTime);
                 MajEnv.SystemSettings.Mod.PlaybackSpeed = _playbackSpeed;
                 MajInstances.SceneSwitcher.SwitchScene("Game", false);
-                throw new OperationCanceledException();
+                return;
             }
-            else if (btnA5State.ClickCompletedThisFrame)
+            if (btnA5State.ClickCompletedThisFrame)
             {
                 _isExited = true;
                 MajEnv.SystemSettings.Mod.PlaybackSpeed = 1;
                 MajInstances.SceneSwitcher.SwitchScene("List", false);
-                throw new OperationCanceledException();
+                return;
             }
-        }
-        private void SensorCheck()
-        {
+
             // Start Time "<"
-            ref readonly var e6State = ref InputManager.GetSensorState(SensorArea.A6);
+            var e6State = _startDecreaseInput.Sample(frame);
             // Start Time ">"
-            ref readonly var b5State = ref InputManager.GetSensorState(SensorArea.B5);
+            var b5State = _startIncreaseInput.Sample(frame);
             // End Time "<"
-            ref readonly var b4State = ref InputManager.GetSensorState(SensorArea.B4);
+            var b4State = _endDecreaseInput.Sample(frame);
             // End Time ">"
-            ref readonly var e4State = ref InputManager.GetSensorState(SensorArea.A3);
+            var e4State = _endIncreaseInput.Sample(frame);
             //Playback Speed "<"
-            ref readonly var e8State = ref InputManager.GetSensorState(SensorArea.E8);
-            ref readonly var b7State = ref InputManager.GetSensorState(SensorArea.B7);
+            var e8State = _speedDecreaseInput.Sample(frame);
             //Playback Speed ">"
-            ref readonly var e2State = ref InputManager.GetSensorState(SensorArea.E2);
-            ref readonly var b2State = ref InputManager.GetSensorState(SensorArea.B2);
+            var e2State = _speedIncreaseInput.Sample(frame);
 
             if (e6State.PressedThisFrame)
             {
@@ -184,8 +255,8 @@ namespace MajdataPlay.Scenes.Practice
             }
 
             var needUpdatePBSValue = false;
-            var increaseSpeedPressed = e2State.IsPressed || b2State.IsPressed;
-            var decreaseSpeedPressed = e8State.IsPressed || b7State.IsPressed;
+            var increaseSpeedPressed = e2State.IsPressed;
+            var decreaseSpeedPressed = e8State.IsPressed;
             var iterationSpeed = MajEnv.SystemSettings.Common.MenuOptionIterationSpeed;
             var repeatInterval = 1f / (iterationSpeed is 0 ? 15 : iterationSpeed);
             if (_playbackSpeedInput.Update(
@@ -208,11 +279,11 @@ namespace MajdataPlay.Scenes.Practice
             }
             var pressTime = Mathf.Max(
                 Mathf.Max(
-                    UpdateHeldDuration(ref _startDecreaseHeldDuration, e6State.IsPressed),
-                    UpdateHeldDuration(ref _startIncreaseHeldDuration, b5State.IsPressed)),
+                    AdvanceHold(ref _startDecreaseHold, e6State.IsPressed),
+                    AdvanceHold(ref _startIncreaseHold, b5State.IsPressed)),
                 Mathf.Max(
-                    UpdateHeldDuration(ref _endDecreaseHeldDuration, b4State.IsPressed),
-                    UpdateHeldDuration(ref _endIncreaseHeldDuration, e4State.IsPressed)));
+                    AdvanceHold(ref _endDecreaseHold, b4State.IsPressed),
+                    AdvanceHold(ref _endIncreaseHold, e4State.IsPressed)));
             if (pressTime < 0.5f)
             {
                 return;
@@ -262,16 +333,43 @@ namespace MajdataPlay.Scenes.Practice
             {
                 return;
             }
-            value = (value + (_step * MajTimeline.DeltaTime * ratio * direction)).Clamp(minValue, maxValue);
+            var deltaTime = MajTimeline.DeltaTime;
+            if (float.IsFinite(deltaTime) && deltaTime > 0f)
+            {
+                value = (value + (_step * deltaTime * ratio * direction)).Clamp(minValue, maxValue);
+            }
 
             _audioTrack.CurrentSec = value;
             _audioTrack.Play();
         }
-        private static float UpdateHeldDuration(ref float heldDuration, bool isPressed)
+
+        /// <summary>Advances one directional hold timer with the current timeline delta.</summary>
+        /// <param name="hold">The hold state to advance.</param>
+        /// <param name="isPressed">Whether the direction is held.</param>
+        /// <returns>The held duration after the update.</returns>
+        private static float AdvanceHold(ref UiHoldState hold, bool isPressed)
         {
-            heldDuration = isPressed ? heldDuration + MajTimeline.DeltaTime : 0f;
-            return heldDuration;
+            return hold.Advance(isPressed, MajTimeline.DeltaTime);
         }
+
+        /// <summary>Cancels every input binding and repeat timer owned by this manager.</summary>
+        private void CancelInput()
+        {
+            _confirmInput.Cancel();
+            _backInput.Cancel();
+            _startDecreaseInput.Cancel();
+            _startIncreaseInput.Cancel();
+            _endDecreaseInput.Cancel();
+            _endIncreaseInput.Cancel();
+            _speedIncreaseInput.Cancel();
+            _speedDecreaseInput.Cancel();
+            _playbackSpeedInput.Reset();
+            _startDecreaseHold.Cancel();
+            _startIncreaseHold.Cancel();
+            _endDecreaseHold.Cancel();
+            _endIncreaseHold.Cancel();
+        }
+
         private void Update()
         {
             if (!_isInited || _isExited || _audioTrack is null)
@@ -279,8 +377,6 @@ namespace MajdataPlay.Scenes.Practice
                 return;
             }
             UpdateSBTextMeshProUGUI();
-            ButtonCheck();
-            SensorCheck();
 
             var currentSec = _audioTrack.CurrentSec;
 
@@ -311,6 +407,11 @@ namespace MajdataPlay.Scenes.Practice
         }
         private void OnDestroy()
         {
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null;
+            }
+            CancelInput();
             cts?.Cancel();
             InputManager.TouchButtonRingEdge = 5.4f;
             _audioTrack?.Stop();

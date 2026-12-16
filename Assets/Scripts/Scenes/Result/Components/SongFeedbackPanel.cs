@@ -15,6 +15,27 @@ namespace MajdataPlay.Scenes.Result.Components
 {
     public sealed class SongFeedbackPanel : MonoBehaviour
     {
+        /// <summary>The held like sensor.</summary>
+        private readonly UiActionBinding _likeInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.C);
+
+        /// <summary>The merged dislike sensor region.</summary>
+        private readonly UiActionBinding _dislikeInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B2, SensorArea.B3, SensorArea.E3);
+
+        /// <summary>The comment clear sensor.</summary>
+        private readonly UiActionBinding _clearInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.A3);
+
+        /// <summary>The comment focus sensor region.</summary>
+        private readonly UiActionBinding _focusInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B4, SensorArea.B5, SensorArea.E4, SensorArea.E5, SensorArea.E6, SensorArea.D4);
+
+        /// <summary>The frame number of the last dispatched input frame.</summary>
+        private ulong _lastInputFrame;
+
+        /// <summary>The input generation of the last dispatched input frame.</summary>
+        private uint _lastInputGeneration;
+
+        /// <summary>Whether an input frame has been dispatched to this panel.</summary>
+        private bool _hasInputFrame;
+
         [SerializeField] GameObject _panel = null!;
         [SerializeField] GameObject _songResult = null!;
         [SerializeField] GameObject _scoreIndicators = null!;
@@ -416,28 +437,64 @@ namespace MajdataPlay.Scenes.Result.Components
             _commentInput.MoveTextEnd(false);
         }
 
-        void Update()
+        /// <summary>Cancels the panel's input bindings, treating held contacts as old until they release.</summary>
+        internal void CancelInput()
         {
+            _likeInput.Cancel();
+            _dislikeInput.Cancel();
+            _clearInput.Cancel();
+            _focusInput.Cancel();
+            _hasInputFrame = false;
+            _likeHeld = InputManager.CheckSensorStatusInThisFrame(SensorArea.C, SwitchStatus.On);
+            _dislikeHeld =
+                InputManager.CheckSensorStatusInThisFrame(SensorArea.B2, SwitchStatus.On) ||
+                InputManager.CheckSensorStatusInThisFrame(SensorArea.B3, SwitchStatus.On) ||
+                InputManager.CheckSensorStatusInThisFrame(SensorArea.E3, SwitchStatus.On);
+        }
+
+        /// <summary>Processes the published frame for vote, clear and focus actions.</summary>
+        /// <param name="frame">The published input frame.</param>
+        internal void OnPreUpdate(in UiInputFrame frame)
+        {
+            if (!frame.IsValid)
+            {
+                return;
+            }
+            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
+            {
+                return;
+            }
+            _hasInputFrame = true;
+            _lastInputFrame = frame.Frame;
+            _lastInputGeneration = frame.Generation;
+
             // Mouse and touchscreen presses already enter this same sensor pipeline.
             // Merge the entire dislike region before detecting its press edge.
-            UpdateVoteSensors(InputManager.GetSensorState(SensorArea.C).IsPressed,
-                InputManager.GetSensorState(SensorArea.B2).IsPressed
-                || InputManager.GetSensorState(SensorArea.B3).IsPressed
-                || InputManager.GetSensorState(SensorArea.E3).IsPressed);
-            if (!IsOpen || IsBusy) return;
+            // Cancelled bindings hide old held contacts until they release, which also resynchronizes
+            // these two held trackers without a special skipped frame.
+            UpdateVoteSensors(_likeInput.Sample(frame).IsPressed, _dislikeInput.Sample(frame).IsPressed);
+            if (!IsOpen || IsBusy)
+            {
+                return;
+            }
             // A3 here is the touch sensor over the input's clear icon, not cabinet button 3.
-            if (InputManager.IsSensorPressedInThisFrame(SensorArea.A3)) ClearComment();
-            else if (InputManager.IsSensorPressedInThisFrame(SensorArea.B4)
-                  || InputManager.IsSensorPressedInThisFrame(SensorArea.B5)
-                  || InputManager.IsSensorPressedInThisFrame(SensorArea.E4)
-                  || InputManager.IsSensorPressedInThisFrame(SensorArea.E5)
-                  || InputManager.IsSensorPressedInThisFrame(SensorArea.E6)
-                  || InputManager.IsSensorPressedInThisFrame(SensorArea.D4)) FocusComment();
+            if (_clearInput.Sample(frame).PressedThisFrame)
+            {
+                ClearComment();
+            }
+            else if (_focusInput.Sample(frame).PressedThisFrame)
+            {
+                FocusComment();
+            }
         }
 
         void OnDestroy()
         {
             _fade.TryCancel();
+            _likeInput.Cancel();
+            _dislikeInput.Cancel();
+            _clearInput.Cancel();
+            _focusInput.Cancel();
         }
     }
 }

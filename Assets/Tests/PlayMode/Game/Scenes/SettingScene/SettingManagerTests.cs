@@ -51,7 +51,8 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             yield return WaitUntil(() => PrivateMember.GetField<bool>(_manager, "_isInited"), 30);
             Assert.That(PrivateMember.GetField<bool>(_manager, "_isInited"), Is.True, "The manager did not finish initializing.");
 
-            // One idle frame releases the input repeaters that initialization suppresses.
+            // One explicit idle input frame releases the input repeaters that initialization suppresses.
+            InputSimulator.Step();
             yield return null;
         }
 
@@ -659,6 +660,37 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             yield return null;
 
             Assert.That(PrivateMember.GetField<int>(Current, "_renderingAdvancedClickCount"), Is.EqualTo(0));
+        }
+
+        /// <summary>Checks that overlapping A8 button and sensor channels count as one gesture until both release.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator AdvancedGesture_DualChannelOverlapCountsOnce()
+        {
+            MajEnv.RuntimeConfig!.Setting.SelectedMenu = nameof(SystemSetting.Rendering);
+            MajEnv.RuntimeConfig.Setting.SelectedOption = nameof(RenderingOptions.RenderQuality);
+            yield return StartManager();
+
+            InputSimulator.SetButton(ButtonZone.A8, true);
+            InputSimulator.SetSensor(SensorArea.A8, true);
+            InputSimulator.Step();
+            yield return null;
+            Assert.That(PrivateMember.GetField<int>(Current, "_renderingAdvancedClickCount"), Is.EqualTo(1));
+
+            InputSimulator.SetButton(ButtonZone.A8, false);
+            InputSimulator.Step();
+            yield return null;
+            Assert.That(PrivateMember.GetField<int>(Current, "_renderingAdvancedClickCount"), Is.EqualTo(1));
+
+            InputSimulator.SetSensor(SensorArea.A8, false);
+            InputSimulator.Step();
+            yield return null;
+            InputSimulator.SetSensor(SensorArea.A8, true);
+            InputSimulator.Step();
+            yield return null;
+            Assert.That(PrivateMember.GetField<int>(Current, "_renderingAdvancedClickCount"), Is.EqualTo(2));
+            InputSimulator.SetSensor(SensorArea.A8, false);
+            InputSimulator.Step();
         }
 
         /// <summary>Checks that the exit button restores volumes and leaves for the list.</summary>

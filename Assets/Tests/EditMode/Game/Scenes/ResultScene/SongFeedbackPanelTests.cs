@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using Cysharp.Threading.Tasks;
+using MajdataPlay.IO;
 using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
 using MajdataPlay.Scenes.Result.Components;
@@ -348,6 +349,68 @@ namespace MajdataPlay.Tests.Game.Scenes.ResultScene
             }
 
             Assert.That(missing.ToString(), Is.Empty, $"The panel face has no glyph for: {missing}");
+        }
+
+        /// <summary>
+        /// Checks that re-enabling the panel while the like contact stays held does not vote until the contact releases
+        /// and a new press arrives.
+        /// </summary>
+        [Test]
+        public void OnPreUpdate_ContinuousLikeHoldAcrossCancel_DoesNotVote()
+        {
+            PrivateMember.SetField(_panel, "_loaded", true);
+            try
+            {
+                SetSensorState(SensorArea.C, isPressed: true, releasedThisFrame: false, pressVersion: 1);
+                _panel.CancelInput();
+                _panel.OnPreUpdate(new UiInputFrame(10, 1));
+                Assert.That(PrivateMember.GetField<int>(_panel, "_vote"), Is.EqualTo(0));
+
+                SetSensorState(SensorArea.C, isPressed: true, releasedThisFrame: false, pressVersion: 1);
+                _panel.OnPreUpdate(new UiInputFrame(11, 1));
+                Assert.That(PrivateMember.GetField<int>(_panel, "_vote"), Is.EqualTo(0), "a held contact after reopening is not a new press");
+
+                SetSensorState(SensorArea.C, isPressed: false, releasedThisFrame: true, pressVersion: 1);
+                _panel.OnPreUpdate(new UiInputFrame(12, 1));
+                SetSensorState(SensorArea.C, isPressed: true, pressedThisFrame: true, pressVersion: 2);
+                _panel.OnPreUpdate(new UiInputFrame(13, 1));
+                Assert.That(PrivateMember.GetField<int>(_panel, "_vote"), Is.EqualTo(1), "a real release and new press votes again");
+            }
+            finally
+            {
+                ClearSensorStates();
+            }
+        }
+
+        /// <summary>Writes one simulated sensor control state for the panel vote binding.</summary>
+        /// <param name="area">The sensor.</param>
+        /// <param name="isPressed">Whether the sensor is held.</param>
+        /// <param name="pressedThisFrame">Whether a new press is reported.</param>
+        /// <param name="releasedThisFrame">Whether a release is reported.</param>
+        /// <param name="pressVersion">The press version owned by the state.</param>
+        private static void SetSensorState(
+            SensorArea area,
+            bool isPressed,
+            bool pressedThisFrame = false,
+            bool releasedThisFrame = false,
+            uint pressVersion = 0)
+        {
+            var states = PrivateMember.GetStaticField<Array>(typeof(InputManager), "_sensorControlStates");
+            var state = Activator.CreateInstance(states.GetType().GetElementType()!)!;
+            PrivateMember.SetProperty(state, nameof(InputControlState.IsPressed), isPressed);
+            PrivateMember.SetProperty(state, nameof(InputControlState.PressedThisFrame), pressedThisFrame);
+            PrivateMember.SetProperty(state, nameof(InputControlState.ReleasedThisFrame), releasedThisFrame);
+            PrivateMember.SetProperty(state, nameof(InputControlState.PressVersion), pressVersion);
+            states.SetValue(state, (int)area);
+        }
+
+        /// <summary>Clears every simulated sensor control state.</summary>
+        private static void ClearSensorStates()
+        {
+            var states = (Array)typeof(InputManager)
+                .GetField("_sensorControlStates", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(null)!;
+            Array.Clear(states, 0, states.Length);
         }
 
         /// <summary>Loads the font the labels of the panel are drawn with.</summary>

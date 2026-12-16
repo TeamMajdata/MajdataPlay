@@ -475,12 +475,12 @@ namespace MajdataPlay.Collections
     }
 }
 namespace MajdataPlay.Diagnostics { public static class MajDebug { public static void LogWarning(string message) { } public static void LogError(string message) { } public static void LogWarning(string tag, string message) { } public static void LogError(string tag, string message) { } } }
-namespace MajdataPlay { public static class MajTimeline { public static float DeltaTime = 1f / 60; } }
+namespace MajdataPlay { public static class MajTimeline { public static float DeltaTime = 1f / 60; public static ulong FrameCount; } }
 namespace MajdataPlay.IO
 {
-    public enum SensorArea { A1, A8, E4, B4, B3, E6, B5, B6, B1, B8 }
+    public enum SensorArea { A1, A8, E4, B4, B3, E6, B6, B5, B1, B8 }
     public enum ButtonZone { A1, A2, A3, A4, A5, A6, A7, A8 }
-    public enum SwitchStatus { On }
+    public enum SwitchStatus { Off, On }
     public static class InputManager
     {
         public const float UI_CLICK_ANIMATION_DURATION_SEC = .1f;
@@ -492,9 +492,105 @@ namespace MajdataPlay.IO
         public static readonly HashSet<SensorArea> CompletedSensors = new();
         public static readonly HashSet<ButtonZone> PressedThisFrameButtons = new();
         public static readonly HashSet<SensorArea> PressedThisFrameSensors = new();
-        public static bool CheckSensorStatusInThisFrame(SensorArea area, SwitchStatus status) => PressedSensors.Contains(area) ||
-            (area == SensorArea.E4 ? PositivePressed : area == SensorArea.E6 && NegativePressed);
-        public static bool CheckButtonStatusInThisFrame(ButtonZone zone, SwitchStatus status) => PressedButtons.Contains(zone);
+        static readonly Dictionary<ButtonZone, uint> ButtonPressVersions = new();
+        static readonly Dictionary<SensorArea, uint> SensorPressVersions = new();
+
+        public static ulong Frame;
+        public static uint UiInputGeneration => 1;
+        internal static UiInputFrame CurrentUiFrame => new UiInputFrame(Frame, UiInputGeneration);
+
+        /// <summary>Advances the harness frame and press-version counters before the manager samples one frame.</summary>
+        public static void BeginFrame()
+        {
+            Frame++;
+            foreach (var zone in PressedThisFrameButtons)
+            {
+                ButtonPressVersions[zone] = NextVersion(ButtonPressVersions.TryGetValue(zone, out var version) ? version : 0);
+            }
+            foreach (var area in PressedThisFrameSensors)
+            {
+                SensorPressVersions[area] = NextVersion(SensorPressVersions.TryGetValue(area, out var version) ? version : 0);
+            }
+        }
+
+        static uint NextVersion(uint current)
+        {
+            current++;
+            return current == 0 ? 1u : current;
+        }
+
+        public static bool CheckSensorStatusInThisFrame(SensorArea area, SwitchStatus status)
+        {
+            return IsSensorOn(area);
+        }
+
+        public static bool CheckButtonStatusInThisFrame(ButtonZone zone, SwitchStatus status)
+        {
+            return PressedButtons.Contains(zone);
+        }
+
+        public static SwitchStatus GetButtonStatusInThisFrame(ButtonZone zone)
+        {
+            return PressedButtons.Contains(zone) ? SwitchStatus.On : SwitchStatus.Off;
+        }
+
+        public static SwitchStatus GetButtonStatusInPreviousFrame(ButtonZone zone)
+        {
+            return GetButtonStatusInThisFrame(zone);
+        }
+
+        public static SwitchStatus GetSensorStatusInThisFrame(SensorArea area)
+        {
+            return IsSensorOn(area) ? SwitchStatus.On : SwitchStatus.Off;
+        }
+
+        public static SwitchStatus GetSensorStatusInPreviousFrame(SensorArea area)
+        {
+            return GetSensorStatusInThisFrame(area);
+        }
+
+        static bool IsSensorOn(SensorArea area)
+        {
+            return PressedSensors.Contains(area) ||
+                (area == SensorArea.E4 && PositivePressed) ||
+                (area == SensorArea.E6 && NegativePressed);
+        }
+
+        internal static InputControlState GetButtonState(ButtonZone zone)
+        {
+            return CreateControlState(
+                PressedButtons.Contains(zone),
+                PressedThisFrameButtons.Contains(zone),
+                CompletedButtons.Contains(zone),
+                ButtonPressVersions.TryGetValue(zone, out var version) ? version : 0);
+        }
+
+        internal static InputControlState GetSensorState(SensorArea area)
+        {
+            return CreateControlState(
+                IsSensorOn(area),
+                PressedThisFrameSensors.Contains(area),
+                CompletedSensors.Contains(area),
+                SensorPressVersions.TryGetValue(area, out var version) ? version : 0);
+        }
+
+        static InputControlState CreateControlState(bool isPressed, bool pressedThisFrame, bool clickCompleted, uint pressVersion)
+        {
+            object state = new InputControlState();
+            SetStateProperty(state, nameof(InputControlState.IsPressed), isPressed);
+            SetStateProperty(state, nameof(InputControlState.PressedThisFrame), pressedThisFrame);
+            SetStateProperty(state, nameof(InputControlState.ClickCompletedThisFrame), clickCompleted);
+            SetStateProperty(state, nameof(InputControlState.PressVersion), pressVersion);
+            SetStateProperty(state, nameof(InputControlState.ClickCompletedPressVersion), clickCompleted ? pressVersion : 0u);
+            return (InputControlState)state;
+        }
+
+        static void SetStateProperty(object state, string name, object value)
+        {
+            var property = typeof(InputControlState).GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            property.SetValue(state, value);
+        }
+
         public static bool IsButtonClickCompletedInThisFrame(ButtonZone zone) => CompletedButtons.Contains(zone);
         public static bool IsSensorClickCompletedInThisFrame(SensorArea area) => CompletedSensors.Contains(area);
         public static bool IsButtonPressedInThisFrame(ButtonZone zone) => PressedThisFrameButtons.Contains(zone);
@@ -606,6 +702,7 @@ namespace MajdataPlay
         public static int SaveRequests;
         public static object LastSaveRequester;
         public static void ApplyRenderingSettings() => RenderingApplies++;
+        public static void SetFrameRate(int fps) => UnityEngine.Application.targetFrameRate = fps;
         public static void RequestSave(object value) { SaveRequests++; LastSaveRequester = value; }
     }
     public static class Translations
@@ -620,8 +717,14 @@ namespace MajdataPlay
             if (!_renderingTranslations.TryGetValue(language.Code, out var table))
             {
                 using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Languages", language.Code + ".json")));
-                table = json.RootElement.GetProperty("Translations").EnumerateObject()
-                    .Where(property => IsRenderingKey(property.Name)).ToDictionary(property => property.Name, property => property.Value.GetString());
+                table = new Dictionary<string, string>();
+                foreach (var property in json.RootElement.GetProperty("Translations").EnumerateObject())
+                {
+                    if (IsRenderingKey(property.Name))
+                    {
+                        table[property.Name] = property.Value.GetString();
+                    }
+                }
                 _renderingTranslations.Add(language.Code, table);
             }
             return table.TryGetValue(value, out var text) ? text : null;

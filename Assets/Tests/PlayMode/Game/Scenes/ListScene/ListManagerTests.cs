@@ -74,6 +74,8 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             Activate(_manager);
             yield return WaitUntil(() => PrivateMember.GetField<bool>(_manager, "_isInited"), 5f);
             Assert.That(PrivateMember.GetField<bool>(_manager, "_isInited"), Is.True, "The list did not initialize.");
+            // Initialization suppresses navigation until one explicit input frame observes no input.
+            InputSimulator.Step();
             yield return null;
         }
 
@@ -221,16 +223,16 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             InputSimulator.SetSensor(SensorArea.C, true);
             for (var i = 0; i < 5; i++)
             {
-                InputSimulator.Step();
+                InputSimulator.Step(0.5f);
                 yield return null;
             }
-            var pressTime = PrivateMember.GetField<float>(_manager, "_cAreaPressTime");
+            var pressTime = PrivateMember.GetField<UiHoldState>(_manager, "_centerHold").HeldDuration;
             InputSimulator.SetSensor(SensorArea.C, false);
             InputSimulator.Step();
             yield return null;
 
             Assert.That(pressTime, Is.LessThan(1f));
-            Assert.That(PrivateMember.GetField<float>(_manager, "_cAreaPressTime"), Is.EqualTo(-1f));
+            Assert.That(PrivateMember.GetField<UiHoldState>(_manager, "_centerHold").IsHeld, Is.False);
             Assert.That(Array.IndexOf(_songs, _covers.SelectedSong), Is.GreaterThanOrEqualTo(0));
         }
 
@@ -487,7 +489,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             yield return StartScene(onlineEnabled: true);
             PrivateMember.SetField(_manager, "_inactiveTimeSec", 100f);
-            PrivateMember.Invoke(_manager, "OnAnyInput", null, default(InputEventArgs));
+            InputSimulator.SetSensor(SensorArea.D1, true);
+            InputSimulator.Step();
+            InputSimulator.SetSensor(SensorArea.D1, false);
             Assert.That(PrivateMember.GetField<float>(_manager, "_inactiveTimeSec"), Is.LessThan(1f));
             ExpectSceneSwitch();
 

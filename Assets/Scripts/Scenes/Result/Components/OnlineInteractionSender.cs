@@ -14,6 +14,18 @@ namespace MajdataPlay.Scenes.Result.Components
 {
     public class OnlineInteractionSender : MonoBehaviour
     {
+        /// <summary>The immediate score-submit action on the D4 and A3 sensors.</summary>
+        private readonly UiActionBinding _submitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.D4, SensorArea.A3);
+
+        /// <summary>The frame number of the last dispatched input frame.</summary>
+        private ulong _lastInputFrame;
+
+        /// <summary>The input generation of the last dispatched input frame.</summary>
+        private uint _lastInputGeneration;
+
+        /// <summary>Whether an input frame has been dispatched to this component.</summary>
+        private bool _hasInputFrame;
+
         [SerializeField]
         [FormerlySerializedAs("scoreUploadIndicator")]
         private ScoreUploadIndicator _scoreUploadIndicator;
@@ -49,22 +61,37 @@ namespace MajdataPlay.Scenes.Result.Components
             _score = score;
             _onlineDetail = onlineDetail;
         }
-        private void Update()
+        /// <summary>Cancels the pending submit input when the result screen is disabled.</summary>
+        internal void CancelInput()
         {
-            if (!_isInited || _onlineDetail is null || _isLocalOrGuest)
+            _submitInput.Cancel();
+            _hasInputFrame = false;
+        }
+
+        /// <summary>Processes the published frame for the manual score-submit gesture.</summary>
+        /// <param name="frame">The published input frame.</param>
+        internal void OnPreUpdate(in UiInputFrame frame)
+        {
+            if (!_isInited || _onlineDetail is null || _isLocalOrGuest || !frame.IsValid)
             {
                 return;
             }
+            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
+            {
+                return;
+            }
+            _hasInputFrame = true;
+            _lastInputFrame = frame.Frame;
+            _lastInputGeneration = frame.Generation;
             if (!_isScorePosted && !MajInstances.GameManager.SystemSettings.Mod.IsAnyModActive() &&
-                (InputManager.IsSensorPressedInThisFrame(SensorArea.D4) ||
-                InputManager.IsSensorPressedInThisFrame(SensorArea.A3))
-                )
+                _submitInput.Sample(frame).PressedThisFrame)
             {
                 _ = SendScoreAsync();
             }
         }
         private void OnDestroy()
         {
+            _submitInput.Cancel();
             _cts.Cancel();
         }
 

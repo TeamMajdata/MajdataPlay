@@ -62,11 +62,11 @@ internal static class Program
     static void ClickNext(Option option)
     {
         InputManager.PositivePressed = false;
-        option.HandleInput();
+        option.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         InputManager.PositivePressed = true;
-        option.HandleInput();
+        option.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         InputManager.PositivePressed = false;
-        option.HandleInput();
+        option.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
     }
 
     static void PoolNavigation()
@@ -141,10 +141,10 @@ internal static class Program
         menu.ToOption(nameof(Values.Number));
         numeric = View(nameof(Values.Number));
         InputManager.PositivePressed = false;
-        numeric.HandleInput();
+        numeric.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         settings.Number = 80;
         InputManager.PositivePressed = true;
-        numeric.HandleInput();
+        numeric.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         InputManager.PositivePressed = false;
         Check(settings.Number == 81, "input before LateUpdate incremented stale numeric state");
         menu.ToOption(nameof(Values.Flag));
@@ -226,12 +226,12 @@ internal static class Program
         var display = new RenderingOptions();
         using var number = new EngineNumberSettingEnumerator();
         number.Init(typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.FPSLimit)), display);
-        display.FPSLimit = 82;
+        display.FPSLimit = 90;
         number.Refresh();
-        Check(Application.targetFrameRate == 82 && number.LocalizedValueText == "82", "FPS limit external change did not apply/synchronize");
+        Check(Application.targetFrameRate == 90 && number.LocalizedValueText == "90", "FPS limit external change did not apply/synchronize");
         display.FPSLimit = -1;
         number.Refresh();
-        Check(Application.targetFrameRate == -1 && number.LocalizedValueText == "-1", "unlimited FPS external change did not apply/synchronize");
+        Check(Application.targetFrameRate == 30 && number.LocalizedValueText == "30", "off-grid FPS limit did not snap and apply");
         using var boolean = new EngineBooleanSettingEnumerator();
         boolean.Init(typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.VSync)), display);
         display.VSync = false;
@@ -692,6 +692,7 @@ internal static class Program
             using var fixture = new Fixture(context == "other category" ? new ManySettings() : settings);
             if (context == "compatibility row") fixture.Menus[0].ToOption("CompatibilityMode");
             if (context == "custom detail") fixture.Menus[0].ToOption("AntiAliasing");
+            InputManager.PressedThisFrameSensors.Add(SensorArea.A1);
             InputManager.CompletedSensors.Add(SensorArea.A1);
             ManagerFrame(fixture.Manager);
             Check(MajInstances.SceneSwitcher.SwitchedScenes.SequenceEqual(new[] { "Calibrator" }),
@@ -716,6 +717,7 @@ internal static class Program
         using (var fixture = new Fixture(settings))
         {
             for (var click = 0; click < 9; click++) PressAdvanced(fixture.Manager);
+            InputManager.PressedThisFrameButtons.Add(ButtonZone.A1);
             InputManager.CompletedButtons.Add(ButtonZone.A1);
             QueueAdvancedPress();
             ManagerFrame(fixture.Manager);
@@ -729,6 +731,7 @@ internal static class Program
         {
             for (var click = 0; click < 9; click++) PressAdvanced(fixture.Manager);
             QueueAdvancedPress();
+            InputManager.PressedThisFrameButtons.Add(ButtonZone.A4);
             InputManager.CompletedButtons.Add(ButtonZone.A4);
             ManagerFrame(fixture.Manager);
             Check(settings.RenderQuality != RenderingQualityOption.Custom && GameManager.SaveRequests == 0 &&
@@ -1056,9 +1059,9 @@ internal static class Program
                 "external diagnostic changes must refresh the current output enum label: " + status);
             ClickNext(view);
             InputManager.NegativePressed = true;
-            view.HandleInput();
+            view.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
             InputManager.NegativePressed = false;
-            view.HandleInput();
+            view.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
             Check(settings.CurrentOutputPath == status && RenderingSignature(settings) == snapshot &&
                 GameManager.RenderingApplies == 0 && GameManager.SaveRequests == 0,
                 "editing the status row changed a setting, requested Apply or saved: " + status);
@@ -1255,7 +1258,8 @@ internal static class Program
 
     static void ManagerFrame(SettingManager manager)
     {
-        Call(manager, "Update");
+        InputManager.BeginFrame();
+        manager.OnPreUpdate(InputManager.CurrentUiFrame);
         Frame();
         InputManager.ClearFrame();
     }
@@ -1312,11 +1316,11 @@ internal static class Program
     static void ClickMenuNext(Menu menu)
     {
         InputManager.PositivePressed = false;
-        menu.HandleInput();
+        menu.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         InputManager.PositivePressed = true;
-        menu.HandleInput();
+        menu.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         InputManager.PositivePressed = false;
-        menu.HandleInput();
+        menu.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         Frame();
     }
 

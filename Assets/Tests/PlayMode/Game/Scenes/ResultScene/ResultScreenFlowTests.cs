@@ -309,6 +309,37 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             Assert.That(Sfx("bgm_result.mp3").StopCount, Is.EqualTo(1));
         }
 
+        /// <summary>Checks that the same-frame navigation gate blocks both the pre-update and post-update orderings.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Navigation_SameFrameDuplicateIsBlockedInBothOrders()
+        {
+            InstallGame(GameMode.Normal, 99, JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 1))), Array.Empty<float>());
+            var manager = CreateScreen();
+            Activate(manager);
+            yield return null;
+            CompleteAnimations(manager);
+            yield return WaitUntil(() => PrivateMember.GetField<bool>(manager, "_isAllTaskFinished"), 8f);
+            Assert.That(SongStorage.IsInMyFavorites(_song), Is.False);
+
+            InputSimulator.SetButton(ButtonZone.A5, true);
+            InputSimulator.Step();
+            Assert.That(SongStorage.IsInMyFavorites(_song), Is.True, "the input frame toggles the favorite");
+            manager.BackOrFavorite();
+            Assert.That(SongStorage.IsInMyFavorites(_song), Is.True, "a UI callback after the frame update is deduplicated");
+
+            InputSimulator.SetButton(ButtonZone.A5, false);
+            InputSimulator.Step();
+            UiInputFrameClock.OnLateUpdate();
+            manager.BackOrFavorite();
+            Assert.That(SongStorage.IsInMyFavorites(_song), Is.False, "a UI callback before the next frame update runs");
+            InputSimulator.SetButton(ButtonZone.A5, true);
+            InputSimulator.Step();
+            Assert.That(SongStorage.IsInMyFavorites(_song), Is.False, "the same input frame cannot repeat the navigation");
+            InputSimulator.SetButton(ButtonZone.A5, false);
+            InputSimulator.Step();
+        }
+
         /// <summary>Checks that the last song of a dan course leaves for the course summary.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

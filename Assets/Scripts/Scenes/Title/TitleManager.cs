@@ -19,6 +19,37 @@ namespace MajdataPlay.Scenes.Title
 {
     public class TitleManager : MonoBehaviour
     {
+        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
+        internal static TitleManager? Active { get; private set; }
+
+        /// <summary>One recorded any-area release, in callback arrival order.</summary>
+        private struct PendingAreaEvent
+        {
+            /// <summary>Gets or sets whether the event came from a button.</summary>
+            public bool IsButton { get; set; }
+
+            /// <summary>Gets or sets the button zone of a button event.</summary>
+            public ButtonZone Zone { get; set; }
+
+            /// <summary>Gets or sets the sensor area of a sensor event.</summary>
+            public SensorArea Area { get; set; }
+        }
+
+        /// <summary>The recorded releases of the current input frame.</summary>
+        private readonly PendingAreaEvent[] _pendingAreaEvents = new PendingAreaEvent[64];
+
+        /// <summary>The number of recorded releases.</summary>
+        private int _pendingAreaEventCount;
+
+        /// <summary>The timeline frame of the recorded releases.</summary>
+        private ulong _pendingAreaEventFrame;
+
+        /// <summary>The input generation of the recorded releases.</summary>
+        private uint _pendingAreaEventGeneration;
+
+        /// <summary>Whether any-area input is currently subscribed.</summary>
+        private bool _isInputBound;
+
         [SerializeField]
         RectTransform _xxlbRect = null!;
 
@@ -62,6 +93,22 @@ namespace MajdataPlay.Scenes.Title
         const float ECHO_TEXT_DELAY_SEC = 122f / 60f;
         const float ECHO_TEXT_FADE_DURATION_SEC = 20f / 60f;
         const float LOADING_ROTATION_DURATION_SEC = 3f;
+
+        /// <summary>Registers this manager as the receiver for the Title scene.</summary>
+        void OnEnable()
+        {
+            Active = this;
+        }
+
+        /// <summary>Unregisters this manager and drops input recorded for a disabled timer.</summary>
+        void OnDisable()
+        {
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null;
+            }
+            _pendingAreaEventCount = 0;
+        }
 
         void Awake()
         {
@@ -134,6 +181,8 @@ namespace MajdataPlay.Scenes.Title
                         else
                         {
                             _echoText.text = "MAJTEXT_PRESS_ANY_KEY".i18n();
+                            _isInputBound = true;
+                            _pendingAreaEventCount = 0;
                             InputManager.BindAnyArea(OnAreaClick);
 
                             var list = new string[] { "game_init.wav", "game_init_2.wav", "game_init_3.wav" };
@@ -308,43 +357,107 @@ namespace MajdataPlay.Scenes.Title
             graphic.color = color;
         }
 
+        /// <summary>Records an any-area release for the next published frame without performing business logic.</summary>
         private void OnAreaClick(object sender, InputEventArgs e)
         {
-            if (e.IsDown)
+            if (!_isInputBound || e.IsDown)
+            {
                 return;
-            if (e.IsButton)
+            }
+            var frame = MajTimeline.FrameCount;
+            var generation = InputManager.UiInputGeneration;
+            if (_pendingAreaEventCount > 0
+                && (_pendingAreaEventFrame != frame || _pendingAreaEventGeneration != generation))
             {
-                switch (e.BZone)
+                _pendingAreaEventCount = 0;
+            }
+            if (_pendingAreaEventCount == 0)
+            {
+                _pendingAreaEventFrame = frame;
+                _pendingAreaEventGeneration = generation;
+            }
+            if (_pendingAreaEventCount >= _pendingAreaEvents.Length)
+            {
+                return;
+            }
+            _pendingAreaEvents[_pendingAreaEventCount] = new PendingAreaEvent
+            {
+                IsButton = e.IsButton,
+                Zone = e.BZone,
+                Area = e.SArea
+            };
+            _pendingAreaEventCount++;
+        }
+
+        /// <summary>Processes the releases recorded during the published input frame in arrival order.</summary>
+        /// <param name="frame">The published input frame.</param>
+        internal void OnPreUpdate(in UiInputFrame frame)
+        {
+            if (!_isInputBound || _pendingAreaEventCount == 0 || !frame.IsValid)
+            {
+                return;
+            }
+            if (_pendingAreaEventFrame != frame.Frame || _pendingAreaEventGeneration != frame.Generation)
+            {
+                _pendingAreaEventCount = 0;
+                return;
+            }
+            var count = _pendingAreaEventCount;
+            _pendingAreaEventCount = 0;
+            for (var i = 0; i < count; i++)
+            {
+                if (HandleAreaEvent(_pendingAreaEvents[i]))
                 {
-                    case ButtonZone.Test:
-                        if (_flag)
-                        {
-                            EnterTestMode();
-                        }
-                        return;
+                    return;
+                }
+            }
+        }
+
+        /// <summary>Executes one recorded release, matching the original any-area callback order.</summary>
+        /// <param name="areaEvent">The recorded release.</param>
+        /// <returns>Whether the event started a scene transition.</returns>
+        private bool HandleAreaEvent(in PendingAreaEvent areaEvent)
+        {
+            if (!_isInputBound)
+            {
+                return true;
+            }
+            if (areaEvent.IsButton)
+            {
+                if (areaEvent.Zone == ButtonZone.Test)
+                {
+                    if (_flag)
+                    {
+                        EnterTestMode();
+                        return true;
+                    }
+                    return false;
                 }
                 NextScene();
+                return true;
             }
-            else
-            {
 #if UNITY_ANDROID || UNITY_IOS
-                NextScene();
+            NextScene();
+            return true;
 #else
-                switch (e.SArea)
-                {
-                    case SensorArea.A8:
-                        MajInstances.AudioManager.OpenAsioPannel();
-                        break;
-                    case SensorArea.E4:
-                        NextScene();
-                        break;
-                }
-#endif
+            switch (areaEvent.Area)
+            {
+                case SensorArea.A8:
+                    MajInstances.AudioManager.OpenAsioPannel();
+                    return false;
+                case SensorArea.E4:
+                    NextScene();
+                    return true;
+                default:
+                    return false;
             }
+#endif
         }
 
         void EnterTestMode()
         {
+            _isInputBound = false;
+            _pendingAreaEventCount = 0;
             InputManager.UnbindAnyArea(OnAreaClick);
             _flag = false;
             MajInstances.AudioManager.StopSFX("bgm_title.mp3");
@@ -353,6 +466,8 @@ namespace MajdataPlay.Scenes.Title
         }
         void NextScene()
         {
+            _isInputBound = false;
+            _pendingAreaEventCount = 0;
             InputManager.UnbindAnyArea(OnAreaClick);
             _flag = false;
             MajInstances.AudioManager.StopSFX("bgm_title.mp3");
@@ -369,6 +484,16 @@ namespace MajdataPlay.Scenes.Title
 
         void OnDestroy()
         {
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null;
+            }
+            if (_isInputBound)
+            {
+                _isInputBound = false;
+                _pendingAreaEventCount = 0;
+                InputManager.UnbindAnyArea(OnAreaClick);
+            }
             _titleEntranceMotions.Cancel();
             _loadingRotationMotion.TryCancel();
         }

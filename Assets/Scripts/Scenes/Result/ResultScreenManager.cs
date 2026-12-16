@@ -36,6 +36,27 @@ namespace MajdataPlay.Scenes.Result
 {
     public partial class ResultScreenManager : MajBehaviour
     {
+        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
+        internal static ResultScreenManager? Active { get; private set; }
+
+        /// <summary>The immediate back/favorite action on the physical A5 button.</summary>
+        private readonly UiActionBinding _backInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5);
+
+        /// <summary>The delayed advance action on the physical A4 button.</summary>
+        private readonly UiActionBinding _advanceInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
+
+        /// <summary>The delayed feedback-open action on the B4 and E4 sensors.</summary>
+        private readonly UiActionBinding _feedbackInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B4, SensorArea.E4);
+
+        /// <summary>The frame number of the last dispatched input frame.</summary>
+        private ulong _lastInputFrame;
+
+        /// <summary>The input generation of the last dispatched input frame.</summary>
+        private uint _lastInputGeneration;
+
+        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
+        private bool _hasInputFrame;
+
         public bool IsDebug;
         public TextMeshProUGUI title;
         public TextMeshProUGUI artist;
@@ -100,7 +121,8 @@ namespace MajdataPlay.Scenes.Result
         private SongFeedbackPanel _feedbackPanel;
 
         private bool _isAdvancePending;
-        private int _lastNavigationFrame = -1;
+        private ulong _lastNavigationFrame;
+        private bool _hasNavigated;
 
         private GameInfo _gameInfo = Majdata<GameInfo>.Instance!;
 
@@ -129,6 +151,95 @@ namespace MajdataPlay.Scenes.Result
         private const int JUDGE_TEXT_ROW_COUNT = 5;
         private const float JUDGE_TEXT_FADE_DURATION_SEC = ACHIEVEMENT_ROLL_DURATION_SEC / JUDGE_TEXT_ROW_COUNT;
         private const float CLEAR_MARK_START_SCALE_MULTIPLIER = 5f;
+
+        /// <summary>Registers this manager as the receiver for the Result scene.</summary>
+        private void OnEnable()
+        {
+            Active = this;
+        }
+
+        /// <summary>Unregisters this manager and cancels its pending actions and child input.</summary>
+        private void OnDisable()
+        {
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null;
+            }
+            _backInput.Cancel();
+            _advanceInput.Cancel();
+            _feedbackInput.Cancel();
+            _hasInputFrame = false;
+            if (_feedbackPanel != null)
+            {
+                _feedbackPanel.CancelInput();
+            }
+            if (_onlineInteractionSender != null)
+            {
+                _onlineInteractionSender.CancelInput();
+            }
+        }
+
+        /// <summary>Processes the published input frame for the result screen and its child input components.</summary>
+        /// <param name="frame">The published input frame.</param>
+        internal void OnPreUpdate(in UiInputFrame frame)
+        {
+            if (_isExited || !frame.IsValid)
+            {
+                return;
+            }
+            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
+            {
+                return;
+            }
+            _hasInputFrame = true;
+            _lastInputFrame = frame.Frame;
+            _lastInputGeneration = frame.Generation;
+
+            // Poll the child views before this frame may open the feedback panel, so edges that opened it
+            // are not consumed by the newly opened panel in the same frame.
+            if (_feedbackPanel != null && _feedbackPanel.isActiveAndEnabled)
+            {
+                _feedbackPanel.OnPreUpdate(frame);
+            }
+            if (_onlineInteractionSender != null && _onlineInteractionSender.enabled && _onlineInteractionSender.isActiveAndEnabled)
+            {
+                _onlineInteractionSender.OnPreUpdate(frame);
+            }
+            if (!_isInited)
+            {
+                return;
+            }
+
+            var backPressed = _backInput.Sample(frame).PressedThisFrame;
+            var advanceCompleted = _advanceInput.Sample(frame).ClickCompletedThisFrame;
+            var feedbackCompleted = _feedbackInput.Sample(frame).ClickCompletedThisFrame;
+            if (backPressed)
+            {
+                BackOrFavorite();
+            }
+            if (advanceCompleted)
+            {
+                Advance();
+            }
+            else if (feedbackCompleted)
+            {
+                OpenFeedback();
+            }
+        }
+
+        /// <summary>Claims the current navigation frame, suppressing a duplicate action in the same frame.</summary>
+        /// <returns>Whether the caller may perform its navigation action.</returns>
+        private bool TryClaimNavigation()
+        {
+            var frame = UiInputFrameClock.GetNavigationFrame();
+            if (_hasNavigated && _lastNavigationFrame == frame)
+            {
+                return false;
+            }
+            _hasNavigated = true;
+            _lastNavigationFrame = frame;
+            return true;
+        }
 
         protected override void Awake()
         {
@@ -568,36 +679,13 @@ namespace MajdataPlay.Scenes.Result
             }
         }
 
-        private void Update()
-        {
-            if (!_isInited || _isExited)
-            {
-                return;
-            }
-
-            if (InputManager.IsButtonPressedInThisFrame(ButtonZone.A5))
-            {
-                BackOrFavorite();
-            }
-            if (InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A4))
-            {
-                Advance();
-            }
-            else if (InputManager.IsSensorClickCompletedInThisFrame(SensorArea.B4)
-                  || InputManager.IsSensorClickCompletedInThisFrame(SensorArea.E4))
-            {
-                OpenFeedback();
-            }
-        }
-
         public void BackOrFavorite()
         {
-            if (!_isInited || _isExited || _isAdvancePending || _lastNavigationFrame == Time.frameCount)
+            if (!_isInited || _isExited || _isAdvancePending || !TryClaimNavigation())
             {
                 return;
             }
 
-            _lastNavigationFrame = Time.frameCount;
             if (_feedbackPanel.IsOpen)
             {
                 ExitResults();
@@ -611,12 +699,11 @@ namespace MajdataPlay.Scenes.Result
         public void Advance()
         {
             if (!_isInited || !_isAllTaskFinished || _isExited || _isAdvancePending
-             || _lastNavigationFrame == Time.frameCount)
+             || !TryClaimNavigation())
             {
                 return;
             }
 
-            _lastNavigationFrame = Time.frameCount;
             if (_feedbackPanel.IsAvailable && _feedbackPanel.IsFirstPlay && !_feedbackPanel.IsOpen)
             {
                 OpenFeedbackAsync().Forget();
@@ -634,12 +721,11 @@ namespace MajdataPlay.Scenes.Result
         {
             if (!_isInited || !_isAllTaskFinished || _isExited || _isAdvancePending
              || !_feedbackPanel.IsAvailable || _feedbackPanel.IsFirstPlay || _feedbackPanel.IsOpen
-             || _lastNavigationFrame == Time.frameCount)
+             || !TryClaimNavigation())
             {
                 return;
             }
 
-            _lastNavigationFrame = Time.frameCount;
             OpenFeedbackAsync().Forget();
         }
 
@@ -693,6 +779,13 @@ namespace MajdataPlay.Scenes.Result
         }
         private void OnDestroy()
         {
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null;
+            }
+            _backInput.Cancel();
+            _advanceInput.Cancel();
+            _feedbackInput.Cancel();
             _achievementRollAnim.TryCancel();
             _judgeTextFadeAnims.Cancel();
             _clearMarkAnims.Cancel();

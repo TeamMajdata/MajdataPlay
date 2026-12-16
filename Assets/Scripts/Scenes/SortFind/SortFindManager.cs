@@ -10,6 +10,36 @@ namespace MajdataPlay.Scenes.SortFind
     /// <summary>Edits a pending search and sort choice, applying it only when explicitly confirmed.</summary>
     public class SortFindManager : MonoBehaviour
     {
+        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
+        internal static SortFindManager? Active { get; private set; }
+
+        /// <summary>The confirm action over the physical and touch A4 controls.</summary>
+        private readonly UiActionBinding _confirmInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4, SensorArea.A4);
+
+        /// <summary>The cancel action over the physical and touch A5 controls.</summary>
+        private readonly UiActionBinding _cancelInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5, SensorArea.A5);
+
+        /// <summary>The decrement action over the E6 and B5 sensors.</summary>
+        private readonly UiActionBinding _previousSortInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.E6, SensorArea.B5);
+
+        /// <summary>The increment action over the B4 and E4 sensors.</summary>
+        private readonly UiActionBinding _nextSortInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B4, SensorArea.E4);
+
+        /// <summary>The clear-keyword action on the E3 sensor.</summary>
+        private readonly UiActionBinding _clearInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.E3);
+
+        /// <summary>The focus action over the search field's touch sensors.</summary>
+        private readonly UiActionBinding _focusInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.E7, SensorArea.B7, SensorArea.C, SensorArea.B2);
+
+        /// <summary>The frame number of the last dispatched input frame.</summary>
+        private ulong _lastInputFrame;
+
+        /// <summary>The input generation of the last dispatched input frame.</summary>
+        private uint _lastInputGeneration;
+
+        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
+        private bool _hasInputFrame;
+
         /// <summary>Displays the pending sort order without changing stored selection.</summary>
         [SerializeField]
         [FormerlySerializedAs("SlotText")]
@@ -73,26 +103,50 @@ namespace MajdataPlay.Scenes.SortFind
             Focus(_searchBar);
         }
 
-        private void Update()
+        /// <summary>Registers this manager as the receiver for the SortFind scene.</summary>
+        private void OnEnable()
         {
-            if (_isExited)
+            Active = this;
+        }
+
+        /// <summary>Unregisters this manager and cancels its pending input actions.</summary>
+        private void OnDisable()
+        {
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null;
+            }
+            CancelInput();
+            _hasInputFrame = false;
+        }
+
+        /// <summary>Processes the sampled input frame for sort, search and focus actions.</summary>
+        /// <param name="frame">The published input frame.</param>
+        internal void OnPreUpdate(in UiInputFrame frame)
+        {
+            if (_isExited || !frame.IsValid)
             {
                 return;
             }
-            if (InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A5) ||
-                InputManager.IsSensorClickCompletedInThisFrame(SensorArea.A5))
+            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
+            {
+                return;
+            }
+            _hasInputFrame = true;
+            _lastInputFrame = frame.Frame;
+            _lastInputGeneration = frame.Generation;
+
+            if (_cancelInput.Sample(frame).ClickCompletedThisFrame)
             {
                 Exit(false);
                 return;
             }
-            if (InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A4) ||
-                InputManager.IsSensorClickCompletedInThisFrame(SensorArea.A4))
+            if (_confirmInput.Sample(frame).ClickCompletedThisFrame)
             {
                 SortAndExit();
                 return;
             }
-            if (InputManager.IsSensorPressedInThisFrame(SensorArea.E6) ||
-                InputManager.IsSensorPressedInThisFrame(SensorArea.B5))
+            if (_previousSortInput.Sample(frame).PressedThisFrame)
             {
                 _selectIndex--;
                 if (_selectIndex < 0)
@@ -101,8 +155,7 @@ namespace MajdataPlay.Scenes.SortFind
                 }
                 SetActiveSort((SortType)_selectIndex);
             }
-            else if (InputManager.IsSensorPressedInThisFrame(SensorArea.B4) ||
-                     InputManager.IsSensorPressedInThisFrame(SensorArea.E4))
+            else if (_nextSortInput.Sample(frame).PressedThisFrame)
             {
                 _selectIndex++;
                 if (_selectIndex > _slots.Length - 1)
@@ -112,21 +165,33 @@ namespace MajdataPlay.Scenes.SortFind
                 SetActiveSort((SortType)_selectIndex);
             }
 
-            if (InputManager.IsSensorPressedInThisFrame(SensorArea.E3))
+            if (_clearInput.Sample(frame).PressedThisFrame)
             {
                 _searchBar.text = string.Empty;
             }
-            else if (InputManager.IsSensorPressedInThisFrame(SensorArea.E7) ||
-                     InputManager.IsSensorPressedInThisFrame(SensorArea.B7) ||
-                     InputManager.IsSensorPressedInThisFrame(SensorArea.C) ||
-                     InputManager.IsSensorPressedInThisFrame(SensorArea.B2))
+            else if (_focusInput.Sample(frame).PressedThisFrame)
             {
                 Focus(_searchBar);
             }
         }
 
+        /// <summary>Cancels every pending input action of this manager.</summary>
+        private void CancelInput()
+        {
+            _confirmInput.Cancel();
+            _cancelInput.Cancel();
+            _previousSortInput.Cancel();
+            _nextSortInput.Cancel();
+            _clearInput.Cancel();
+            _focusInput.Cancel();
+        }
+
         private void OnDestroy()
         {
+            if (ReferenceEquals(Active, this))
+            {
+                Active = null;
+            }
             InputManager.TouchButtonRingEdge = 5.4f;
             if (_searchBar != null)
             {

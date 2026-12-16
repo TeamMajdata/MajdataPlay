@@ -29,9 +29,6 @@ namespace MajdataPlay.Scenes.List
         }
         public static List<Task> AllBackgroundTasks { get; } = new(8192);
 
-        private float _pressTime = 0;
-        private bool _isPressed = false;
-
         // Update control
         private bool _isInited = false;
         private bool _isExited = false;
@@ -40,9 +37,6 @@ namespace MajdataPlay.Scenes.List
 
         private bool _isPlayedExplosion = false;
 
-        private float _enterPracticeTimer = 0f;
-        private float _logoutTimer = 0f;
-        private float _refreshTimer = 0f;
         private float _recommendRefreshTimer = 0f;
         private float _inactiveTimeSec = 0f;
 
@@ -75,13 +69,64 @@ namespace MajdataPlay.Scenes.List
         private int _quickSlideDirection = 0;
         private MotionHandle _quickSlideAnim;
 
-        private float _cAreaPressTime = -1f;
-
         private readonly ListConfig _listConfig = MajEnv.RuntimeConfig.List;
         private readonly CancellationTokenSource _cts = new();
         private readonly QuickSlideJudge _quickSlideJudge = new();
         private InputRepeatState _listSlideInput;
 
+        /// <summary>Tracks how long the center sensor has been held for random selection.</summary>
+        private UiHoldState _centerHold;
+
+        /// <summary>Tracks how long the A4 button has been held for practice entry.</summary>
+        private UiHoldState _practiceHold;
+
+        /// <summary>Tracks how long the A5 button has been held for logout.</summary>
+        private UiHoldState _logoutHold;
+
+        /// <summary>Tracks how long the P1 button has been held for refresh.</summary>
+        private UiHoldState _refreshHold;
+
+        /// <summary>All buttons sampled from the published control state, indexed by <see cref="ButtonZone"/>.</summary>
+        private readonly UiActionBinding _buttons = UiActionBinding.AllButtons(UiActionSampling.ControlState, UiActionAggregation.PerSource);
+
+        /// <summary>All sensors sampled from the published control state, indexed by <see cref="SensorArea"/>.</summary>
+        private readonly UiActionBinding _sensors = UiActionBinding.AllSensors(UiActionSampling.ControlState, UiActionAggregation.PerSource);
+
+        /// <summary>All sensors sampled from the raw previous/current statuses, indexed by <see cref="SensorArea"/>.</summary>
+        private readonly UiActionBinding _rawSensors = UiActionBinding.AllSensors(UiActionSampling.RawState, UiActionAggregation.PerSource);
+
+        /// <summary>Whether an any-area callback was recorded for the current input frame.</summary>
+        private bool _hasAnyInputSignal;
+
+        /// <summary>The frame of the recorded any-area callback.</summary>
+        private ulong _anyInputFrame;
+
+        /// <summary>The input generation of the recorded any-area callback.</summary>
+        private uint _anyInputGeneration;
+
+        /// <summary>The frame number of the last dispatched input frame.</summary>
+        private ulong _lastInputFrame;
+
+        /// <summary>The input generation of the last dispatched input frame.</summary>
+        private uint _lastInputGeneration;
+
+        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
+        private bool _hasInputFrame;
+
+        /// <summary>The interpolated quick-slide progress, written only by the motion binding.</summary>
+        private float _quickSlideProgress;
+
+        /// <summary>The signed integer target of the active quick-slide motion.</summary>
+        private float _quickSlideMotionTarget;
+
+        /// <summary>The integer direction applied by the active quick-slide motion.</summary>
+        private int _quickSlideMotionDirection;
+
+        /// <summary>The number of steps already applied by the active quick-slide motion.</summary>
+        private int _quickSlideAppliedSteps;
+
+        /// <summary>Whether a quick-slide motion is currently being consumed.</summary>
+        private bool _quickSlideMotionActive;
 
         private void Awake()
         {
@@ -154,6 +199,32 @@ namespace MajdataPlay.Scenes.List
                 CabinetLed.SetButtonLight(Color.yellow, 1);
             }
         }
+        /// <summary>Unregisters this manager's input actions when the scene component is disabled.</summary>
+        private void OnDisable()
+        {
+            CancelInput();
+            _hasInputFrame = false;
+            _hasAnyInputSignal = false;
+        }
+
+        /// <summary>Cancels every input binding and timer owned by this manager.</summary>
+        private void CancelInput()
+        {
+            _buttons.Cancel();
+            _sensors.Cancel();
+            _rawSensors.Cancel();
+            _listSlideInput.Reset();
+            _centerHold.Cancel();
+            _practiceHold.Cancel();
+            _logoutHold.Cancel();
+            _refreshHold.Cancel();
+            _quickSlideAnim.TryCancel();
+            _quickSlideMotionActive = false;
+            _quickSlideRemaining = 0;
+            _quickSlideDirection = 0;
+            _quickSlideProgress = 0f;
+        }
+
         private void OnDestroy()
         {
             _isExited = true;
@@ -161,7 +232,10 @@ namespace MajdataPlay.Scenes.List
 
             InputManager.TouchButtonRingEdge = 5.4f;
             InputManager.UnbindAnyArea(OnAnyInput);
-            Majdata<ListManager>.Free();
+            if (ReferenceEquals(Majdata<ListManager>.Instance, this))
+            {
+                Majdata<ListManager>.Free();
+            }
             MajEnv.SharedHttpClient.CancelPendingRequests();
         }
         private void Update()
@@ -170,13 +244,99 @@ namespace MajdataPlay.Scenes.List
             {
                 return;
             }
-            _recommendRefreshTimer += MajTimeline.UnscaledDeltaTime;
+            var deltaTime = MajTimeline.UnscaledDeltaTime;
+            if (float.IsFinite(deltaTime) && deltaTime > 0f)
+            {
+                _recommendRefreshTimer += deltaTime;
+            }
             if (_recommendRefreshTimer >= RECOMMEND_REFRESH_CHECK_SEC)
             {
                 _recommendRefreshTimer = 0f;
                 _ = SongStorage.RefreshStaleRecommendAsync();
             }
-            _quickSlideJudge.OnUpdate();
+            ApplyQuickSlideMotion();
+            if (_quickSlideRemaining == 0)
+            {
+                if (float.IsFinite(deltaTime) && deltaTime > 0f)
+                {
+                    _inactiveTimeSec += deltaTime;
+                }
+                if (_isOnlineEnabled && TimeSpan.FromSeconds(_inactiveTimeSec) > TimeSpan.FromMinutes(MAX_ALLOWED_INACTIVE_TIME_MIN))
+                {
+                    EnterLogin();
+                    return;
+                }
+            }
+        }
+
+        /// <summary>Applies the steps crossed by the motion's interpolated value without performing business in the motion callback.</summary>
+        private void ApplyQuickSlideMotion()
+        {
+            if (!_quickSlideMotionActive)
+            {
+                return;
+            }
+            var progress = _quickSlideProgress;
+            var completedSteps = Mathf.FloorToInt(Mathf.Abs(progress) + 0.0001f);
+            var targetSteps = Mathf.RoundToInt(Mathf.Abs(_quickSlideMotionTarget));
+            while (_quickSlideAppliedSteps < completedSteps && _quickSlideRemaining > 0)
+            {
+                _quickSlideAppliedSteps++;
+                _quickSlideRemaining--;
+                _coverListManager.SlideList(_quickSlideMotionDirection, loadDelayMS: 1000);
+            }
+            if (completedSteps >= targetSteps)
+            {
+                _quickSlideMotionActive = false;
+                _quickSlideRemaining = 0;
+                _quickSlideDirection = 0;
+            }
+        }
+
+        /// <summary>Starts a motion that only interpolates the slide progress value.</summary>
+        private void StartQuickSlideMotion()
+        {
+            _quickSlideAnim.TryCancel();
+            _quickSlideProgress = 0f;
+            _quickSlideAppliedSteps = 0;
+            _quickSlideMotionTarget = _quickSlideRemaining * _quickSlideDirection;
+            _quickSlideMotionDirection = _quickSlideDirection;
+            _quickSlideMotionActive = true;
+            _quickSlideAnim = LMotion.Create(0f, _quickSlideMotionTarget, QUICK_SLIDE_DURATION_SEC)
+                                     .WithEase(Ease.Linear)
+                                     .Bind(x => _quickSlideProgress = x);
+        }
+
+        /// <summary>Processes the published input frame for quick slides, sensors and buttons.</summary>
+        /// <param name="frame">The published input frame.</param>
+        internal void OnPreUpdate(in UiInputFrame frame)
+        {
+            if (!frame.IsValid)
+            {
+                return;
+            }
+            if (_hasAnyInputSignal && _anyInputFrame == frame.Frame && _anyInputGeneration == frame.Generation)
+            {
+                _inactiveTimeSec = 0f;
+            }
+            _hasAnyInputSignal = false;
+            if (_isExited || !_isInited)
+            {
+                return;
+            }
+            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
+            {
+                return;
+            }
+            _hasInputFrame = true;
+            _lastInputFrame = frame.Frame;
+            _lastInputGeneration = frame.Generation;
+
+            var buttons = _buttons.Sample(frame);
+            var sensors = _sensors.Sample(frame);
+            var rawSensors = _rawSensors.Sample(frame);
+
+            _quickSlideJudge.OnUpdate(rawSensors, _rawSensors);
             var isMathed = false;
             if (_quickSlideJudge.IsLeftMatch)
             {
@@ -218,64 +378,41 @@ namespace MajdataPlay.Scenes.List
             }
             if (isMathed)
             {
-                _quickSlideAnim.TryCancel();
-                var lastIndex = 0;
-                _quickSlideAnim = LMotion.Create(0, _quickSlideRemaining * _quickSlideDirection, QUICK_SLIDE_DURATION_SEC)
-                                         .WithEase(Ease.Linear)
-                                         .WithOnComplete(() =>
-                                         {
-                                             _quickSlideRemaining = 0;
-                                             _quickSlideDirection = 0;
-                                         })
-                                         .Bind(x =>
-                                         {
-                                             if (x == lastIndex)
-                                             {
-                                                 return;
-                                             }
-                                             lastIndex = x;
-                                             _quickSlideRemaining -= 1;
-                                             _coverListManager.SlideList(1 * _quickSlideDirection, loadDelayMS: 1000);
-                                         });
+                StartQuickSlideMotion();
             }
             if (_quickSlideRemaining == 0)
             {
                 var areaIgnoreList = (stackalloc bool[33]);
                 _quickSlideJudge.GenerateIgnoreAreaList(areaIgnoreList);
-                SensorCheck(areaIgnoreList);
-                ButtonCheck();
-                _inactiveTimeSec += MajTimeline.UnscaledDeltaTime;
-                if (_isOnlineEnabled && TimeSpan.FromSeconds(_inactiveTimeSec) > TimeSpan.FromMinutes(MAX_ALLOWED_INACTIVE_TIME_MIN))
-                {
-                    EnterLogin();
-                    return;
-                }
+                SensorCheck(areaIgnoreList, sensors, rawSensors);
+                ButtonCheck(buttons);
             }
         }
         private void OnAnyInput(object? sender, InputEventArgs args)
         {
-            _inactiveTimeSec = 0;
+            _hasAnyInputSignal = true;
+            _anyInputFrame = MajTimeline.FrameCount;
+            _anyInputGeneration = InputManager.UiInputGeneration;
         }
-        private void SensorCheck(ReadOnlySpan<bool> areaIgnoreList)
+        private void SensorCheck(ReadOnlySpan<bool> areaIgnoreList, in UiActionSnapshot sensors, in UiActionSnapshot rawSensors)
         {
             if (_isExited || !_isInited)
             {
                 return;
             }
 
-            if (InputManager.IsSensorPressedInThisFrame(SensorArea.B8))
+            if (_sensors.WasPressed(sensors, SensorArea.B8))
             {
                 _collectionListManager.PreviousCollection();
                 return;
             }
-            else if (InputManager.IsSensorPressedInThisFrame(SensorArea.B1))
+            else if (_sensors.WasPressed(sensors, SensorArea.B1))
             {
                 _collectionListManager.NextCollection();
                 return;
             }
 
-            if (InputManager.IsSensorPressedInThisFrame(SensorArea.D5) ||
-                InputManager.IsSensorPressedInThisFrame(SensorArea.E5))
+            if (_sensors.WasPressed(sensors, SensorArea.D5) || _sensors.WasPressed(sensors, SensorArea.E5))
             {
                 var list = new string[]
                 {
@@ -294,64 +431,64 @@ namespace MajdataPlay.Scenes.List
             {
                 _favoriteAdder.SetState(false);
             }
-            else if (!_favoriteAdder.State && InputManager.IsSensorClickedInThisFrame(SensorArea.B2))
+            else if (!_favoriteAdder.State && _rawSensors.WasPressed(rawSensors, SensorArea.B2))
             {
                 _favoriteAdder.SetState(true);
             }
-            else if (_favoriteAdder.State && InputManager.CheckSensorStatusInThisFrame(SensorArea.B2, SwitchStatus.Off))
+            else if (_favoriteAdder.State && !_rawSensors.IsHeld(rawSensors, SensorArea.B2))
             {
                 _favoriteAdder.SetState(false);
             }
             if (!areaIgnoreList[(int)SensorArea.C])
             {
-                if (_cAreaPressTime == -1f)
+                if (!_centerHold.IsHeld)
                 {
-                    if (InputManager.IsSensorClickedInThisFrame(SensorArea.C))
+                    if (_rawSensors.WasPressed(rawSensors, SensorArea.C))
                     {
-                        _cAreaPressTime = 0f;
+                        _centerHold.Begin();
                     }
                 }
-                else if (InputManager.CheckSensorStatusInThisFrame(SensorArea.C, SwitchStatus.On))
+                else if (_rawSensors.IsHeld(rawSensors, SensorArea.C))
                 {
-                    if (_cAreaPressTime >= 1f)
+                    if (_centerHold.IsAtLeast(1f))
                     {
-                        _cAreaPressTime = -1f;
+                        _centerHold.Cancel();
                         _coverListManager.RandomSelect();
                     }
                     else
                     {
-                        _cAreaPressTime += MajTimeline.DeltaTime;
+                        _centerHold.Advance(true, MajTimeline.DeltaTime);
                     }
                 }
                 else
                 {
-                    _cAreaPressTime = -1f;
+                    _centerHold.Cancel();
                 }
             }
         }
-        private void ButtonCheck()
+        private void ButtonCheck(in UiActionSnapshot buttons)
         {
             if (_isExited || !_isInited)
             {
                 return;
             }
 
-            ref readonly var a1State = ref InputManager.GetButtonState(ButtonZone.A1);
-            ref readonly var a2State = ref InputManager.GetButtonState(ButtonZone.A2);
-            ref readonly var a3State = ref InputManager.GetButtonState(ButtonZone.A3);
-            ref readonly var a4State = ref InputManager.GetButtonState(ButtonZone.A4);
-            ref readonly var a5State = ref InputManager.GetButtonState(ButtonZone.A5);
-            ref readonly var a6State = ref InputManager.GetButtonState(ButtonZone.A6);
-            ref readonly var a7State = ref InputManager.GetButtonState(ButtonZone.A7);
-            ref readonly var a8State = ref InputManager.GetButtonState(ButtonZone.A8);
-            ref readonly var p1State = ref InputManager.GetButtonState(ButtonZone.P1);
+            var deltaTime = MajTimeline.DeltaTime;
+            var a1Pressed = _buttons.WasPressed(buttons, ButtonZone.A1);
+            var a3Held = _buttons.IsHeld(buttons, ButtonZone.A3);
+            var a4Held = _buttons.IsHeld(buttons, ButtonZone.A4);
+            var a5Held = _buttons.IsHeld(buttons, ButtonZone.A5);
+            var a6Held = _buttons.IsHeld(buttons, ButtonZone.A6);
+            var a8Pressed = _buttons.WasPressed(buttons, ButtonZone.A8);
+            var p1Held = _buttons.IsHeld(buttons, ButtonZone.P1);
 
-            _logoutTimer = a5State.IsPressed ? _logoutTimer + MajTimeline.DeltaTime : 0f;
-            _refreshTimer = p1State.IsPressed ? _refreshTimer + MajTimeline.DeltaTime : 0f;
+            _logoutHold.Advance(a5Held, deltaTime);
+            _refreshHold.Advance(p1Held, deltaTime);
 
-            if (a4State.ReleaseCompletedThisFrame)
+            if (_buttons.WasReleaseCompleted(buttons, ButtonZone.A4))
             {
-                if (a4State.ReleaseHeldDuration > 1f && _coverListManager.SelectedSong is not null)
+                var releasedHeldDuration = _buttons.GetSourceReleaseHeldDuration(ButtonZone.A4);
+                if (releasedHeldDuration > 1f && _coverListManager.SelectedSong is not null)
                 {
                     EnterPractice();
                 }
@@ -365,18 +502,18 @@ namespace MajdataPlay.Scenes.List
                 }
                 return;
             }
-            if (p1State.ReleaseCompletedThisFrame)
+            if (_buttons.WasReleaseCompleted(buttons, ButtonZone.P1))
             {
                 EnterSortAndFind();
                 return;
             }
 
-            if (a3State.IsPressed || a6State.IsPressed)
+            if (a3Held || a6Held)
             {
                 if (_listSlideInput.Update(
-                    a3State.IsPressed,
-                    a6State.IsPressed,
-                    MajTimeline.DeltaTime,
+                    a3Held,
+                    a6Held,
+                    deltaTime,
                     AUTO_SLIDE_TRIGGER_TIME_SEC,
                     AUTO_SLIDE_INTERVAL_SEC,
                     out var direction))
@@ -390,26 +527,27 @@ namespace MajdataPlay.Scenes.List
                 _listSlideInput.Reset();
             }
 
-            if (a4State.IsPressed && _coverListManager.SelectedSong is not null)
+            if (a4Held && _coverListManager.SelectedSong is not null)
             {
                 if (!_isPlayedExplosion)
                 {
-                    if (_enterPracticeTimer > 1f)
+                    if (_practiceHold.IsGreaterThan(1f))
                     {
                         MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
                         _isPlayedExplosion = true;
                     }
                 }
-                if (_enterPracticeTimer > 1.6f)
+                if (_practiceHold.IsGreaterThan(1.6f))
                 {
                     EnterPractice();
+                    return;
                 }
-                _enterPracticeTimer += MajTimeline.DeltaTime;
+                _practiceHold.Advance(true, deltaTime);
                 return;
             }
-            else if (a5State.IsPressed)
+            else if (a5Held)
             {
-                if (_isOnlineEnabled && _logoutTimer >= LOGOUT_TRIGGER_TIME_SEC)
+                if (_isOnlineEnabled && _logoutHold.IsAtLeast(LOGOUT_TRIGGER_TIME_SEC))
                 {
                     EnterLogin();
                 }
@@ -417,36 +555,36 @@ namespace MajdataPlay.Scenes.List
             }
             else
             {
-                _enterPracticeTimer = 0f;
+                _practiceHold.Cancel();
             }
 
-            if (p1State.IsPressed)
+            if (p1Held)
             {
-                if (_refreshTimer >= 3f)
+                if (_refreshHold.IsAtLeast(3f))
                 {
                     RefreshList();
                 }
                 return;
             }
-            if (a2State.ClickCompletedThisFrame)
+            if (_buttons.WasClickCompleted(buttons, ButtonZone.A2))
             {
                 EnterSortAndFind();
                 return;
             }
-            else if (a7State.ClickCompletedThisFrame)
+            else if (_buttons.WasClickCompleted(buttons, ButtonZone.A7))
             {
                 MajInstances.SceneSwitcher.SwitchScene("Setting", false);
                 _isExited = true;
                 return;
             }
 
-            if (a8State.PressedThisFrame)
+            if (a8Pressed)
             {
                 _collectionListManager.SlideDifficulty(-1);
                 var list = new string[] { "easy.wav", "basic.wav", "advanced.wav", "expert.wav", "master.wav", "remaster.wav", "original.wav" };
                 MajInstances.AudioManager.PlaySFX(list[(int)_listConfig.SelectedDiff]);
             }
-            else if (a1State.PressedThisFrame)
+            else if (a1Pressed)
             {
                 _collectionListManager.SlideDifficulty(1);
                 var list = new string[] { "easy.wav", "basic.wav", "advanced.wav", "expert.wav", "master.wav", "remaster.wav", "original.wav" };
@@ -472,7 +610,6 @@ namespace MajdataPlay.Scenes.List
             RecommendImpressions.Commit(_collectionListManager.SelectedCollection, _coverListManager.SelectedSong, recommendRefresh);
             var info = new GameInfo(GameMode.Normal, charts, levels);
             Majdata<GameInfo>.Instance = info;
-            _pressTime = 0;
             _isExited = true;
             MajInstances.SceneSwitcher.SwitchScene("Game", false);
         }
@@ -498,7 +635,6 @@ namespace MajdataPlay.Scenes.List
             }
 
             Majdata<GameInfo>.Instance = info;
-            _pressTime = 0;
             _isExited = true;
             MajInstances.SceneSwitcher.SwitchScene("Practice", false);
         }
@@ -512,7 +648,6 @@ namespace MajdataPlay.Scenes.List
         {
             _cts.Cancel();
             MajInstances.AudioManager.StopSFX("bgm_select.mp3");
-            _pressTime = 0;
             _isExited = true;
             RefreshListBackgroundAsync();
         }
@@ -615,7 +750,6 @@ namespace MajdataPlay.Scenes.List
         private void EnterLogin()
         {
             _cts.Cancel();
-            _pressTime = 0;
             _isExited = true;
             MajInstances.AudioManager.StopSFX("bgm_select.mp3");
             ScoreManager.UnloadOnlineScores();
@@ -713,7 +847,7 @@ namespace MajdataPlay.Scenes.List
                 new Path(SensorArea.D7, SensorArea.E7, new SensorArea[] { SensorArea.B6, SensorArea.C }),
             };
 
-            public void OnUpdate()
+            public void OnUpdate(in UiActionSnapshot rawSensors, UiActionBinding rawBinding)
             {
                 IsLeftMatch = false;
                 IsRightMatch = false;
@@ -727,7 +861,7 @@ namespace MajdataPlay.Scenes.List
                     }
                     else
                     {
-                        path.OnUpdate();
+                        path.OnUpdate(rawSensors, rawBinding);
                         IsLeftMatch |= path.IsMatch;
                     }
                 }
@@ -740,7 +874,7 @@ namespace MajdataPlay.Scenes.List
                     }
                     else
                     {
-                        path.OnUpdate();
+                        path.OnUpdate(rawSensors, rawBinding);
                         IsRightMatch |= path.IsMatch;
                     }
                 }
@@ -787,7 +921,7 @@ namespace MajdataPlay.Scenes.List
                     _timeout = timeout;
                 }
 
-                public void OnUpdate()
+                public void OnUpdate(in UiActionSnapshot rawSensors, UiActionBinding rawBinding)
                 {
                     if (IsMatch)
                     {
@@ -796,7 +930,7 @@ namespace MajdataPlay.Scenes.List
                     var currentTimestamp = MajTimeline.UnscaledTime;
                     if (_state == 0)
                     {
-                        if (InputManager.IsSensorClickedInThisFrame(_headArea))
+                        if (rawBinding.WasPressed(rawSensors, _headArea))
                         {
                             _state = 1;
                             _detectStartAt = currentTimestamp;
@@ -813,7 +947,7 @@ namespace MajdataPlay.Scenes.List
                     }
                     if ((_state & (1 << 1)) == 0)
                     {
-                        if (InputManager.IsSensorClickedInThisFrame(_area2))
+                        if (rawBinding.WasPressed(rawSensors, _area2))
                         {
                             _state |= 1 << 1;
                         }
@@ -830,7 +964,7 @@ namespace MajdataPlay.Scenes.List
                         allFinished |= mask;
                         if ((_state & mask) == 0)
                         {
-                            if (InputManager.IsSensorClickedInThisFrame(area))
+                            if (rawBinding.WasPressed(rawSensors, area))
                             {
                                 _state |= mask;
                             }
