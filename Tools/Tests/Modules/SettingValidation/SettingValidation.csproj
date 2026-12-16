@@ -10,12 +10,94 @@
     <LangVersion>preview</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>UNITY_STANDALONE</DefineConstants>
     <RestoreSources>$(MSBuildThisFileDirectory)</RestoreSources>
     <NuGetAudit>false</NuGetAudit>
     <NoWarn>CS0649;CS8632</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Application.cs" />
+    <Compile Include="AtlasPopulationMode.cs" />
+    <Compile Include="AudioManager.cs" />
+    <Compile Include="AudioOptions.cs" />
+    <Compile Include="ButtonZone.cs" />
+    <Compile Include="CabinetLed.cs" />
+    <Compile Include="Canvas.cs" />
+    <Compile Include="CanvasGroup.cs" />
+    <Compile Include="CanvasRenderer.cs" />
+    <Compile Include="ChartDiscoveryProbeAttribute.cs" />
+    <Compile Include="ChartSetting.cs" />
+    <Compile Include="ChartSettingStorage.cs" />
+    <Compile Include="Color.cs" />
+    <Compile Include="Component.cs" />
+    <Compile Include="CountingEnumerator.cs" />
+    <Compile Include="DiscoveryProbeAttribute.cs" />
+    <Compile Include="Ease.cs" />
+    <Compile Include="Enumerables.cs" />
+    <Compile Include="FormerlySerializedAsAttribute.cs" />
+    <Compile Include="GameManager.cs" />
+    <Compile Include="GameObject.cs" />
+    <Compile Include="GameOptions.cs" />
+    <Compile Include="InputManager.cs" />
+    <Compile Include="Integers.cs" />
+    <Compile Include="JsonIgnoreAttribute.cs" />
+    <Compile Include="JsonPropertyAttribute.cs" />
+    <Compile Include="JudgeOptions.cs" />
+    <Compile Include="Language.cs" />
+    <Compile Include="LanguageEnumerator.cs" />
+    <Compile Include="ListConfig.cs" />
+    <Compile Include="LMotion.cs" />
+    <Compile Include="Localization.cs" />
+    <Compile Include="MajAndroidDisplayResolution.cs" />
+    <Compile Include="MajDebug.cs" />
+    <Compile Include="MajEnv.cs" />
+    <Compile Include="MajInstances.cs" />
+    <Compile Include="MajTimeline.cs" />
+    <Compile Include="Mathf.cs" />
+    <Compile Include="MenuTitleDisplayer.cs" />
+    <Compile Include="MonoBehaviour.cs" />
+    <Compile Include="Motion.cs" />
+    <Compile Include="MotionBuilder.cs" />
+    <Compile Include="MotionHandle.cs" />
+    <Compile Include="MotionScheduler.cs" />
+    <Compile Include="Object.cs" />
+    <Compile Include="OffsetUnitOption.cs" />
+    <Compile Include="Placeholder.cs" />
+    <Compile Include="PreserveAttribute.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="QualitySettings.cs" />
+    <Compile Include="ReadOnlyFieldAttribute.cs" />
+    <Compile Include="Recorder.cs" />
+    <Compile Include="RectTransform.cs" />
+    <Compile Include="RunningMode.cs" />
+    <Compile Include="RuntimeConfig.cs" />
+    <Compile Include="SceneSwitcher.cs" />
+    <Compile Include="SensorArea.cs" />
+    <Compile Include="SerializeField.cs" />
+    <Compile Include="SettingConfig.cs" />
+    <Compile Include="SkinEnumerator.cs" />
+    <Compile Include="SongStorage.cs" />
+    <Compile Include="SwitchStatus.cs" />
+    <Compile Include="SystemSetting.cs" />
+    <Compile Include="TextMeshProUGUI.cs" />
+    <Compile Include="TMP_Character.cs" />
+    <Compile Include="TMP_FontAsset.cs" />
+    <Compile Include="TMP_Settings.cs" />
+    <Compile Include="TMP_TextInfo.cs" />
+    <Compile Include="Transform.cs" />
+    <Compile Include="Translations.cs" />
+    <Compile Include="UniTask.cs" />
+    <Compile Include="UniTaskMethodBuilder.cs" />
+    <Compile Include="UserSetting.cs" />
+    <Compile Include="Utf16PreparedFormat_T.cs" />
+    <Compile Include="Utf16PreparedFormat_T_U.cs" />
+    <Compile Include="Vector3.cs" />
+    <Compile Include="VolumeOptions.cs" />
+    <Compile Include="WarmupEnumerator.cs" />
+    <Compile Include="ZString.cs" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/Menu.cs" Link="Production/Menu.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/Option.cs" Link="Production/Option.cs" />

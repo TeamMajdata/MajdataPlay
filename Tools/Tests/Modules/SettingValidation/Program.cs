@@ -1423,38 +1423,3 @@ internal static class Program
         [HideInSettingUI] public int Hidden { get; set; }
     }
 }
-
-public sealed class CountingEnumerator : DefaultNumberEnumerator
-{
-    public static int Created, Disposed;
-    public CountingEnumerator() => Created++;
-    public override void Dispose() => Disposed++;
-}
-
-[AttributeUsage(AttributeTargets.Property)]
-public sealed class DiscoveryProbeAttribute : Attribute
-{
-    public static int Created;
-    public DiscoveryProbeAttribute() => Created++;
-}
-
-[AttributeUsage(AttributeTargets.Property)]
-public sealed class ChartDiscoveryProbeAttribute : Attribute
-{
-    public static int Created;
-    public ChartDiscoveryProbeAttribute() => Created++;
-}
-
-public sealed class WarmupEnumerator : DefaultNumberEnumerator
-{
-    public static int Created, Initialized, Disposed;
-    public WarmupEnumerator() => Created++;
-    protected override void InitInternal()
-    {
-        Initialized++;
-        if (GetCustomAttribute<DiscoveryProbeAttribute>() == null)
-            throw new InvalidOperationException("Enumerator did not receive its cached option attributes.");
-        base.InitInternal();
-    }
-    public override void Dispose() => Disposed++;
-}
