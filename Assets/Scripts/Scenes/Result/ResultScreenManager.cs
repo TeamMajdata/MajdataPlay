@@ -8,13 +8,11 @@ using MajdataPlay.Collections;
 using System.Linq;
 using System;
 using SkiaSharp;
-using System.Collections.Generic;
 using MajdataPlay.Drawing;
 using Random = UnityEngine.Random;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.List;
 using MajdataPlay.Numerics;
-using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Settings;
 using System.Threading.Tasks;
 using MajdataPlay.Recording;
@@ -82,52 +80,52 @@ namespace MajdataPlay.Scenes.Result
 
         [SerializeField]
         [FormerlySerializedAs("levelCircleDisplayer")]
-        Image _levelCircleDisplayer;
+        private Image _levelCircleDisplayer;
 
         [SerializeField]
         [FormerlySerializedAs("levelBGDisplayer")]
-        Image _levelBGDisplayer;
+        private Image _levelBGDisplayer;
 
         [SerializeField]
         [FormerlySerializedAs("dxScoreDisplayer")]
-        DXScoreDisplayer _dxScoreDisplayer;
+        private DXScoreDisplayer _dxScoreDisplayer;
 
         [SerializeField]
         [FormerlySerializedAs("onlineInteractionSender")]
-        OnlineInteractionSender _onlineInteractionSender;
+        private OnlineInteractionSender _onlineInteractionSender;
 
         [SerializeField]
-        SongFeedbackPanel _feedbackPanel;
+        private SongFeedbackPanel _feedbackPanel;
 
-        bool _isAdvancePending;
-        int _lastNavigationFrame = -1;
+        private bool _isAdvancePending;
+        private int _lastNavigationFrame = -1;
 
-        GameInfo _gameInfo = Majdata<GameInfo>.Instance!;
+        private GameInfo _gameInfo = Majdata<GameInfo>.Instance!;
 
-        Task _scoreSaveTask = Task.CompletedTask;
-        bool _isAllTaskFinished = false;
-        bool _isInited = false;
-        bool _isExited = false;
+        private Task _scoreSaveTask = Task.CompletedTask;
+        private bool _isAllTaskFinished = false;
+        private bool _isInited = false;
+        private bool _isExited = false;
 #if UNITY_EDITOR
-        bool _hasAchievementRollTarget = false;
-        bool _achievementRollIsClassic = false;
-        double _achievementRollTarget = 0d;
+        private bool _hasAchievementRollTarget = false;
+        private bool _achievementRollIsClassic = false;
+        private double _achievementRollTarget = 0d;
 #endif
-        MotionHandle _achievementRollAnim;
-        readonly CompositeMotionHandle _judgeTextFadeAnims = new(5);
-        readonly CompositeMotionHandle _clearMarkAnims = new(2);
-        bool _isClearMarkScaleCached;
-        Vector3 _clearMarkOriginalScale;
+        private MotionHandle _achievementRollAnim;
+        private readonly CompositeMotionHandle _judgeTextFadeAnims = new(5);
+        private readonly CompositeMotionHandle _clearMarkAnims = new(2);
+        private bool _isClearMarkScaleCached;
+        private Vector3 _clearMarkOriginalScale;
 
-        const string PERFECT_COUNT_TEXT_TEMPLATE = "<line-height=60%>{0}\n<size=24>(-{1})</size>";
+        private const string PERFECT_COUNT_TEXT_TEMPLATE = "<line-height=60%>{0}\n<size=24>(-{1})</size>";
         public const float ACHIEVEMENT_ROLL_DURATION_SEC = 1.5f;
         public const float CLEAR_MARK_APPEAR_DURATION_SEC = 0.4f;
 #if UNITY_EDITOR
         public const float RESULT_ANIMATION_DURATION_SEC = ACHIEVEMENT_ROLL_DURATION_SEC + CLEAR_MARK_APPEAR_DURATION_SEC;
 #endif
-        const int JUDGE_TEXT_ROW_COUNT = 5;
-        const float JUDGE_TEXT_FADE_DURATION_SEC = ACHIEVEMENT_ROLL_DURATION_SEC / JUDGE_TEXT_ROW_COUNT;
-        const float CLEAR_MARK_START_SCALE_MULTIPLIER = 5f;
+        private const int JUDGE_TEXT_ROW_COUNT = 5;
+        private const float JUDGE_TEXT_FADE_DURATION_SEC = ACHIEVEMENT_ROLL_DURATION_SEC / JUDGE_TEXT_ROW_COUNT;
+        private const float CLEAR_MARK_START_SCALE_MULTIPLIER = 5f;
 
         protected override void Awake()
         {
@@ -140,11 +138,13 @@ namespace MajdataPlay.Scenes.Result
                 Localization.Init();
                 if (!Localization.SetLang(MajEnv.UserSettings.Display.Language)
                  && !Localization.SetLangByCode(Application.systemLanguage.ToLocale()))
+                {
                     Localization.SetLangByCode("en-US");
+                }
             }
 #endif
         }
-        void Start()
+        private void Start()
         {
             if (IsDebug)
             {
@@ -160,10 +160,10 @@ namespace MajdataPlay.Scenes.Result
                 for (int i = 0; i < sampleCount; i++)
                 {
                     // 在 -150 .. 150 范围内生成随机浮点数
-                    arr[i] = (float)(rng.NextDouble() * 300.0 - 150.0);
+                    arr[i] = (float)((rng.NextDouble() * 300.0) - 150.0);
                 }
                 var testSpan = new ReadOnlySpan<float>(arr);
-                
+
 
                 _noteJudgeDiffGraph.texture = DrawNoteJudgeDiffGraph(testSpan, height, width);
                 return;
@@ -226,7 +226,7 @@ namespace MajdataPlay.Scenes.Result
 
             var rect = _noteJudgeDiffGraph.GetComponent<RectTransform>().rect;
             _noteJudgeDiffGraph.texture = DrawNoteJudgeDiffGraph(result.NoteJudgeDiffs.Span, (int)rect.height, (int)rect.width);
-            if(MajEnv.UserSettings.Judge.OffsetUnit == OffsetUnitOption.Second)
+            if (MajEnv.UserSettings.Judge.OffsetUnit == OffsetUnitOption.Second)
             {
                 if (result.NoteJudgeDiffs.IsEmpty)
                 {
@@ -249,7 +249,7 @@ namespace MajdataPlay.Scenes.Result
                 }
             }
 
-            
+
             LoadCover(song).Forget();
 
             var breakJudgeInfo = JudgeDetail.UnpackJudgeRecord(result.JudgeRecord[ScoreNoteType.Break]);
@@ -268,7 +268,8 @@ namespace MajdataPlay.Scenes.Result
             }
             else if (totalJudgeRecord.IsFullCombo)
             {
-                if (totalJudgeRecord.IsFullComboPlus) { 
+                if (totalJudgeRecord.IsFullComboPlus)
+                {
                     clearText.text = "FC+";
                 }
                 else
@@ -283,10 +284,10 @@ namespace MajdataPlay.Scenes.Result
             PlayClearMarkAnimation();
 
             MajInstances.AudioManager.PlaySFX("bgm_result.mp3", true);
-            PlayVoice(result.Acc.DX, 
+            PlayVoice(result.Acc.DX,
                 song,
-                totalJudgeRecord.IsAllPerfect, 
-                totalJudgeRecord.IsFullCombo, 
+                totalJudgeRecord.IsAllPerfect,
+                totalJudgeRecord.IsFullCombo,
                 gameObject.GetCancellationTokenOnDestroy()).Forget();
             if (!MajInstances.GameManager.SystemSettings.Mod.IsAnyModActive())
             {
@@ -303,7 +304,7 @@ namespace MajdataPlay.Scenes.Result
             }
             WaitForTaskAsync().Forget();
         }
-        void PlayResultAnimation(double targetAchievement, bool isClassic)
+        private void PlayResultAnimation(double targetAchievement, bool isClassic)
         {
             PlayAchievementRollAnimation(targetAchievement, isClassic);
             PlayJudgeTextFadeInAnimation();
@@ -347,7 +348,7 @@ namespace MajdataPlay.Scenes.Result
             return true;
         }
 #endif
-        void PlayJudgeTextFadeInAnimation()
+        private void PlayJudgeTextFadeInAnimation()
         {
             _judgeTextFadeAnims.Cancel();
             var judgeRows = new[]
@@ -376,7 +377,7 @@ namespace MajdataPlay.Scenes.Result
                        .AddTo(_judgeTextFadeAnims);
             }
         }
-        void PlayClearMarkAnimation()
+        private void PlayClearMarkAnimation()
         {
             _clearMarkAnims.Cancel();
             var clearMarkTransform = clearText.transform;
@@ -434,20 +435,20 @@ namespace MajdataPlay.Scenes.Result
             SetTextAlpha(clearText, string.IsNullOrEmpty(clearText.text) ? 0f : 1f);
         }
 #endif
-        static void SetTextAlpha(TextMeshProUGUI text, float alpha)
+        private static void SetTextAlpha(TextMeshProUGUI text, float alpha)
         {
             var color = text.color;
             color.a = alpha;
             text.color = color;
         }
-        static string FormatAchievement(double achievement, bool isClassic)
+        private static string FormatAchievement(double achievement, bool isClassic)
         {
             var precision = isClassic ? 100d : 10000d;
             var digits = isClassic ? 2 : 4;
             var truncatedAchievement = Math.Floor(achievement * precision) / precision;
             return $"{truncatedAchievement.ToString($"F{digits}")}%";
         }
-        async UniTask WaitForTaskAsync()
+        private async UniTask WaitForTaskAsync()
         {
             await UniTask.Delay(3000);
             _isInited = true;
@@ -465,14 +466,14 @@ namespace MajdataPlay.Scenes.Result
             _isAllTaskFinished = true;
             CabinetLed.SetButtonLight(Color.green, 3);
         }
-        async UniTask LoadCover(ISongDetail song)
+        private async UniTask LoadCover(ISongDetail song)
         {
             var cover = await song.GetCoverAsync(true);
             await UniTask.SwitchToMainThread();
             coverImg.sprite = cover;
         }
 
-        async UniTask PlayVoice(double dxacc, ISongDetail song, bool isAP, bool isFC, CancellationToken token = default)
+        private async UniTask PlayVoice(double dxacc, ISongDetail song, bool isAP, bool isFC, CancellationToken token = default)
         {
             try
             {
@@ -480,7 +481,10 @@ namespace MajdataPlay.Scenes.Result
                 if (dxacc >= 97)
                 {
                     lastSample = MajInstances.AudioManager.PlaySFX("clear.wav")!;
-                    while (lastSample.IsPlaying) await UniTask.Yield(token, true);
+                    while (lastSample.IsPlaying)
+                    {
+                        await UniTask.Yield(token, true);
+                    }
                 }
                 if (dxacc >= 100.5f)
                 {
@@ -523,11 +527,12 @@ namespace MajdataPlay.Scenes.Result
                     var list = new string[] { "ap_comment.wav", "ap_comment_2.wav" };
                     lastSample = MajInstances.AudioManager.PlaySFX(list[Random.Range(0, list.Length)]);
                 }
-                else if(isFC)
+                else if (isFC)
                 {
                     var list = new string[] { "fc_comment.wav", "fc_comment_2.wav" };
                     lastSample = MajInstances.AudioManager.PlaySFX(list[Random.Range(0, list.Length)]);
-                }else if (dxacc >= 97f)
+                }
+                else if (dxacc >= 97f)
                 {
                     var list = new string[] { "clear_comment.wav", "clear_comment_2.wav", "clear_comment_3.wav", "clear_comment_4.wav" };
                     lastSample = MajInstances.AudioManager.PlaySFX(list[Random.Range(0, list.Length)]);
@@ -549,14 +554,18 @@ namespace MajdataPlay.Scenes.Result
                 }
             }
             catch (Exception e)
-            { 
-                MajDebug.LogException(e); 
+            {
+                MajDebug.LogException(e);
             }
         }
 
-        void Update()
+        private void Update()
         {
-            if (!_isInited || _isExited) return;
+            if (!_isInited || _isExited)
+            {
+                return;
+            }
+
             if (InputManager.IsButtonPressedInThisFrame(ButtonZone.A5))
             {
                 BackOrFavorite();
@@ -574,7 +583,11 @@ namespace MajdataPlay.Scenes.Result
 
         public void BackOrFavorite()
         {
-            if (!_isInited || _isExited || _isAdvancePending || _lastNavigationFrame == Time.frameCount) return;
+            if (!_isInited || _isExited || _isAdvancePending || _lastNavigationFrame == Time.frameCount)
+            {
+                return;
+            }
+
             _lastNavigationFrame = Time.frameCount;
             if (_feedbackPanel.IsOpen)
             {
@@ -589,7 +602,11 @@ namespace MajdataPlay.Scenes.Result
         public void Advance()
         {
             if (!_isInited || !_isAllTaskFinished || _isExited || _isAdvancePending
-             || _lastNavigationFrame == Time.frameCount) return;
+             || _lastNavigationFrame == Time.frameCount)
+            {
+                return;
+            }
+
             _lastNavigationFrame = Time.frameCount;
             if (_feedbackPanel.IsAvailable && _feedbackPanel.IsFirstPlay && !_feedbackPanel.IsOpen)
             {
@@ -608,12 +625,16 @@ namespace MajdataPlay.Scenes.Result
         {
             if (!_isInited || !_isAllTaskFinished || _isExited || _isAdvancePending
              || !_feedbackPanel.IsAvailable || _feedbackPanel.IsFirstPlay || _feedbackPanel.IsOpen
-             || _lastNavigationFrame == Time.frameCount) return;
+             || _lastNavigationFrame == Time.frameCount)
+            {
+                return;
+            }
+
             _lastNavigationFrame = Time.frameCount;
             OpenFeedbackAsync().Forget();
         }
 
-        async UniTask OpenFeedbackAsync()
+        private async UniTask OpenFeedbackAsync()
         {
             _isAdvancePending = true;
             _onlineInteractionSender.enabled = false;
@@ -628,7 +649,7 @@ namespace MajdataPlay.Scenes.Result
             }
         }
 
-        async UniTask SubmitFeedbackAsync()
+        private async UniTask SubmitFeedbackAsync()
         {
             _isAdvancePending = true;
             try
@@ -644,9 +665,13 @@ namespace MajdataPlay.Scenes.Result
             }
         }
 
-        void ExitResults()
+        private void ExitResults()
         {
-            if (_isExited) return;
+            if (_isExited)
+            {
+                return;
+            }
+
             var canNextRound = _gameInfo.NextRound();
             _isExited = true;
             if (_gameInfo.IsDanMode && !canNextRound)
@@ -657,7 +682,7 @@ namespace MajdataPlay.Scenes.Result
             MajInstances.AudioManager.StopSFX("bgm_result.mp3");
             MajInstances.SceneSwitcher.SwitchScene(_gameInfo.IsDanMode ? "Game" : "List", false);
         }
-        void OnDestroy()
+        private void OnDestroy()
         {
             _achievementRollAnim.TryCancel();
             _judgeTextFadeAnims.Cancel();
@@ -665,7 +690,7 @@ namespace MajdataPlay.Scenes.Result
             InputManager.TouchButtonRingEdge = 5.4f;
             DestroyImmediate(_noteJudgeDiffGraph.texture, true);
         }
-        Texture DrawNoteJudgeDiffGraph(ReadOnlySpan<float> dataset,
+        private Texture DrawNoteJudgeDiffGraph(ReadOnlySpan<float> dataset,
                                int height,
                                int width)
         {
@@ -678,7 +703,7 @@ namespace MajdataPlay.Scenes.Result
             const int CHART_PADDING_TOP = 0;
             const int CHART_PADDING_BOTTOM = 0;
 
-            const int BAR_COUNT = 72; 
+            const int BAR_COUNT = 72;
 
             var chartWidth = width - CHART_PADDING_LEFT - CHART_PADDING_RIGHT;
             var chartHeight = height - CHART_PADDING_TOP - CHART_PADDING_BOTTOM;
@@ -732,14 +757,17 @@ namespace MajdataPlay.Scenes.Result
             var binWidthDiff = DIFF_RANGE / (float)BAR_COUNT; // 每个 bin 覆盖的 diff 范围
             for (int i = 0; i < BAR_COUNT; i++)
             {
-                var binCenter = DIFF_MIN + (i + 0.5f) * binWidthDiff;
-                var binStart = DIFF_MIN + i * binWidthDiff;
+                var binCenter = DIFF_MIN + ((i + 0.5f) * binWidthDiff);
+                var binStart = DIFF_MIN + (i * binWidthDiff);
                 var binEnd = binStart + binWidthDiff;
                 var range = new Range<float>(binStart, binEnd, ContainsType.Closed);
                 var samples = dataset.FindAll(x => range.InRange(x));
                 var sampleCount = samples.Length;
 
-                if (sampleCount > maxSampleCount) maxSampleCount = sampleCount;
+                if (sampleCount > maxSampleCount)
+                {
+                    maxSampleCount = sampleCount;
+                }
 
                 points[i] = new Point()
                 {
@@ -771,7 +799,7 @@ namespace MajdataPlay.Scenes.Result
                 var drawHeight = normalizedHeight * chartHeight;
 
                 // 计算 x 位置：从左 padding 开始，按宽度+间距排列
-                var x = CHART_PADDING_LEFT + i * (barWidth + barSpacing);
+                var x = CHART_PADDING_LEFT + (i * (barWidth + barSpacing));
                 var yTop = CHART_PADDING_TOP + (chartHeight - drawHeight);
                 var rect = new SKRect(x, yTop, x + barWidth, CHART_PADDING_TOP + chartHeight);
 
@@ -779,13 +807,21 @@ namespace MajdataPlay.Scenes.Result
                 var absDiff = Math.Abs(origin.Diff);
                 SKPaint paintToUse;
                 if (absDiff <= MajEnv.FRAME_LENGTH_MSEC)
+                {
                     paintToUse = critPaint;
+                }
                 else if (absDiff <= MajEnv.FRAME_LENGTH_MSEC * 3)
+                {
                     paintToUse = perfectPaint;
+                }
                 else if (absDiff <= MajEnv.FRAME_LENGTH_MSEC * 6)
+                {
                     paintToUse = greatPaint;
+                }
                 else
+                {
                     paintToUse = goodPaint;
+                }
 
                 // 如果你想跳过空桶：保持 continue；否则可绘制浅色占位
                 if (origin.IsEmpty)
@@ -842,7 +878,7 @@ namespace MajdataPlay.Scenes.Result
             return surface.ToTexture2D(imageInfo);
         }
 
-        readonly struct Point
+        private readonly struct Point
         {
             public float X { get; init; }
             public float Y { get; init; }
