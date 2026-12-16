@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using MajdataPlay.Rendering;
 using MajdataPlay.Settings;
+using MajdataPlay.Settings.OptionEnumerators;
 using MajdataPlay.Utils;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -84,7 +86,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
 #endif
         }
 
-        /// <summary>Checks that the detector writes the mobile defaults once and leaves saved values untouched.</summary>
+        /// <summary>Checks that the detector writes the mobile defaults once, inside the range of the option, and leaves saved values untouched.</summary>
         [Test]
         public void MobilePlayAreaDefaults_WriteScreenSpecificGapOnceAndKeepSavedValues()
         {
@@ -95,8 +97,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(MobilePlayAreaDefaults.Apply(standard, 1080, 1920, reference), Is.True);
 
             Assert.That(standard.MainScreenScale, Is.EqualTo(0.9f));
-            Assert.That(standard.MainScreenOffset, Is.EqualTo(-70f / 270f).Within(1e-4f));
-            Assert.That(DisplayGap(standard, 1080, 1920, reference), Is.EqualTo(MobilePlayAreaDefaults.DisplayGap).Within(1e-2f));
+            Assert.That(standard.MainScreenOffset, Is.EqualTo(-0.26f), "the offset is snapped onto the step grid of the option");
+            Assert.That(DisplayGap(standard, 1080, 1920, reference), Is.EqualTo(MobilePlayAreaDefaults.DisplayGap).Within(1.3f));
+            AssertKeptBySettingUI(standard.MainScreenOffset);
 
             var writtenOffset = standard.MainScreenOffset;
             Assert.That(MobilePlayAreaDefaults.Apply(standard, 1080, 1920, reference), Is.False, "the defaults are written once");
@@ -106,8 +109,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(MobilePlayAreaDefaults.Apply(tall, 1080, 2400, reference), Is.True);
 
             Assert.That(tall.MainScreenScale, Is.EqualTo(0.9f));
-            Assert.That(tall.MainScreenOffset, Is.Not.EqualTo(writtenOffset), "the offset depends on the screen size");
-            Assert.That(DisplayGap(tall, 1080, 2400, reference), Is.EqualTo(MobilePlayAreaDefaults.DisplayGap).Within(1e-2f));
+            Assert.That(tall.MainScreenOffset, Is.EqualTo(-1f), "the offset stays inside the range of the option");
+            Assert.That(DisplayGap(tall, 1080, 2400, reference), Is.EqualTo(81f).Within(1e-2f));
+            AssertKeptBySettingUI(tall.MainScreenOffset);
 
             var withoutSavedLayout = Read("{}");
             Assert.That(MobilePlayAreaDefaults.Apply(withoutSavedLayout, 1080, 2400, reference), Is.True);
@@ -147,6 +151,18 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
                 screenWidth, screenHeight, reference, true, options.MainScreenOffset, options.MainScreenScale,
                 options.SubDisplayOffset, options.SubDisplayScale));
             return layout.SubCover.height * options.MainScreenScale;
+        }
+
+        /// <summary>Checks that the setting UI keeps an offset instead of snapping or clamping it.</summary>
+        /// <param name="offset">The offset the detector wrote.</param>
+        private static void AssertKeptBySettingUI(float offset)
+        {
+            var property = typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.MainScreenOffset))!;
+            var range = property.GetCustomAttribute<RangeAttribute>()!;
+            var step = property.GetCustomAttribute<StepAttribute>()!;
+
+            Assert.That((decimal)offset, Is.InRange(range.Min, range.Max));
+            Assert.That(DefaultNumberEnumerator.Snap((decimal)offset, step.Value, range.Min, range.Max), Is.EqualTo((decimal)offset));
         }
 #endif
 
