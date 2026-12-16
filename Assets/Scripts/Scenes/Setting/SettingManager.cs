@@ -19,9 +19,6 @@ namespace MajdataPlay.Scenes.Setting
 {
     public class SettingManager : MonoBehaviour
     {
-        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
-        internal static SettingManager? Active { get; private set; }
-
         /// <summary>The previous-category action on the B8 sensor.</summary>
         private readonly UiActionBinding _previousCategoryInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B8);
 
@@ -141,6 +138,7 @@ namespace MajdataPlay.Scenes.Setting
         private readonly SettingConfig _settingConfig = MajEnv.RuntimeConfig?.Setting ?? new();
         private void Awake()
         {
+            Majdata<SettingManager>.Instance = this;
             InputManager.TouchButtonRingEdge = 4.8f;
             _lastOffsetUnit = Setting.User.Judge.OffsetUnit;
         }
@@ -718,7 +716,6 @@ namespace MajdataPlay.Scenes.Setting
         }
         private void OnEnable()
         {
-            Active = this;
             SetNavigationAlpha(1f);
             if (_menuTitleDisplayers.Length > 0)
             {
@@ -733,10 +730,6 @@ namespace MajdataPlay.Scenes.Setting
 
         private void OnDisable()
         {
-            if (ReferenceEquals(Active, this))
-            {
-                Active = null;
-            }
             CancelInput();
             _hasInputFrame = false;
             _initializationCancellationSource?.Cancel();
@@ -747,9 +740,9 @@ namespace MajdataPlay.Scenes.Setting
 
         private void OnDestroy()
         {
-            if (ReferenceEquals(Active, this))
+            if (ReferenceEquals(Majdata<SettingManager>.Instance, this))
             {
-                Active = null;
+                Majdata<SettingManager>.Free();
             }
             _isExited = true;
             CancelInput();

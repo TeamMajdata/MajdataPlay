@@ -36,9 +36,6 @@ namespace MajdataPlay.Scenes.Result
 {
     public partial class ResultScreenManager : MajBehaviour
     {
-        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
-        internal static ResultScreenManager? Active { get; private set; }
-
         /// <summary>The immediate back/favorite action on the physical A5 button.</summary>
         private readonly UiActionBinding _backInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5);
 
@@ -152,19 +149,9 @@ namespace MajdataPlay.Scenes.Result
         private const float JUDGE_TEXT_FADE_DURATION_SEC = ACHIEVEMENT_ROLL_DURATION_SEC / JUDGE_TEXT_ROW_COUNT;
         private const float CLEAR_MARK_START_SCALE_MULTIPLIER = 5f;
 
-        /// <summary>Registers this manager as the receiver for the Result scene.</summary>
-        private void OnEnable()
-        {
-            Active = this;
-        }
-
-        /// <summary>Unregisters this manager and cancels its pending actions and child input.</summary>
+        /// <summary>Cancels its pending actions and child input when the manager is disabled.</summary>
         private void OnDisable()
         {
-            if (ReferenceEquals(Active, this))
-            {
-                Active = null;
-            }
             _backInput.Cancel();
             _advanceInput.Cancel();
             _feedbackInput.Cancel();
@@ -244,6 +231,7 @@ namespace MajdataPlay.Scenes.Result
         protected override void Awake()
         {
             base.Awake();
+            Majdata<ResultScreenManager>.Instance = this;
             InputManager.TouchButtonRingEdge = 4.8f;
 #if UNITY_EDITOR
             // Direct scene previews bypass the startup scene's localization setup.
@@ -779,9 +767,9 @@ namespace MajdataPlay.Scenes.Result
         }
         private void OnDestroy()
         {
-            if (ReferenceEquals(Active, this))
+            if (ReferenceEquals(Majdata<ResultScreenManager>.Instance, this))
             {
-                Active = null;
+                Majdata<ResultScreenManager>.Free();
             }
             _backInput.Cancel();
             _advanceInput.Cancel();

@@ -19,9 +19,6 @@ namespace MajdataPlay.Scenes.Title
 {
     public class TitleManager : MonoBehaviour
     {
-        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
-        internal static TitleManager? Active { get; private set; }
-
         /// <summary>One recorded any-area release, in callback arrival order.</summary>
         private struct PendingAreaEvent
         {
@@ -94,24 +91,15 @@ namespace MajdataPlay.Scenes.Title
         const float ECHO_TEXT_FADE_DURATION_SEC = 20f / 60f;
         const float LOADING_ROTATION_DURATION_SEC = 3f;
 
-        /// <summary>Registers this manager as the receiver for the Title scene.</summary>
-        void OnEnable()
-        {
-            Active = this;
-        }
-
-        /// <summary>Unregisters this manager and drops input recorded for a disabled timer.</summary>
+        /// <summary>Drops input recorded for a disabled timer.</summary>
         void OnDisable()
         {
-            if (ReferenceEquals(Active, this))
-            {
-                Active = null;
-            }
             _pendingAreaEventCount = 0;
         }
 
         void Awake()
         {
+            Majdata<TitleManager>.Instance = this;
             _xxlbTargetX = _xxlbRect.anchoredPosition.x;
             _majdataPlayTargetX = _majdataPlayRect.anchoredPosition.x;
             _echoBackgroundTargetWidth = _echoBackground.sizeDelta.x;
@@ -484,9 +472,9 @@ namespace MajdataPlay.Scenes.Title
 
         void OnDestroy()
         {
-            if (ReferenceEquals(Active, this))
+            if (ReferenceEquals(Majdata<TitleManager>.Instance, this))
             {
-                Active = null;
+                Majdata<TitleManager>.Free();
             }
             if (_isInputBound)
             {

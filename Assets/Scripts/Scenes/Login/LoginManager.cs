@@ -22,9 +22,6 @@ namespace MajdataPlay.Scenes.Login
 {
     internal class LoginManager : MonoBehaviour
     {
-        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
-        internal static LoginManager? Active { get; private set; }
-
         /// <summary>The username field focus sensors.</summary>
         private readonly UiActionBinding _usernameFocusInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B2, SensorArea.C, SensorArea.E3);
 
@@ -114,6 +111,7 @@ namespace MajdataPlay.Scenes.Login
 
         private void Awake()
         {
+            Majdata<LoginManager>.Instance = this;
             _apiEndpoints = MajEnv.ApiEndpoints;
             _qrCodeRawImage = _qrCodeComponent.GetComponent<RawImage>();
             using var rentedApiEndpoints = new PooledList<ApiEndpoint>();
@@ -138,19 +136,9 @@ namespace MajdataPlay.Scenes.Login
             UpdateClearButtons();
             LoginProcessor().Forget();
         }
-        /// <summary>Registers this manager as the receiver for the Login scene.</summary>
-        private void OnEnable()
-        {
-            Active = this;
-        }
-
-        /// <summary>Unregisters this manager and invalidates its pending login input.</summary>
+        /// <summary>Invalidates pending login input when the manager is disabled.</summary>
         private void OnDisable()
         {
-            if (ReferenceEquals(Active, this))
-            {
-                Active = null;
-            }
             CancelInput();
             InvalidateInputStage();
         }
@@ -158,9 +146,9 @@ namespace MajdataPlay.Scenes.Login
         /// <summary>Releases input state when the manager is destroyed.</summary>
         private void OnDestroy()
         {
-            if (ReferenceEquals(Active, this))
+            if (ReferenceEquals(Majdata<LoginManager>.Instance, this))
             {
-                Active = null;
+                Majdata<LoginManager>.Free();
             }
             _isExited = true;
             CancelInput();

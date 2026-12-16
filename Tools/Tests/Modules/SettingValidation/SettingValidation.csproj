@@ -10,6 +10,7 @@
     <LangVersion>preview</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>UNITY_STANDALONE</DefineConstants>
     <RestoreSources>$(MSBuildThisFileDirectory)</RestoreSources>
     <NuGetAudit>false</NuGetAudit>
@@ -22,6 +23,7 @@
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/SettingTextTint.cs" Link="Production/SettingTextTint.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/SettingFontWarmup.cs" Link="Production/SettingFontWarmup.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/SettingManager.cs" Link="Production/SettingManager.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Base/Majdata.cs" Link="Production/Majdata.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/OptionEnumerators/OptionEnumeratorBase.cs" Link="Production/OptionEnumeratorBase.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/OptionEnumerators/Default*.cs" Link="Production/%(Filename)%(Extension)" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/OptionEnumerators/Engine*Enumerator.cs" Link="Production/%(Filename)%(Extension)" />

@@ -11,9 +11,6 @@ namespace MajdataPlay.Scenes.Calibrator
 {
     internal sealed class CalibratorManager : MonoBehaviour
     {
-        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
-        internal static CalibratorManager? Active { get; private set; }
-
         /// <summary>The exit action over the physical and touch A5 controls.</summary>
         private readonly UiActionBinding _exitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5, SensorArea.A5);
 
@@ -52,24 +49,15 @@ namespace MajdataPlay.Scenes.Calibrator
 
         void Awake()
         {
+            Majdata<CalibratorManager>.Instance = this;
             ResetResults();
             InputManager.BindArea(OnCalibrationAreaDown, ButtonZone.A4);
             LoadCalibrationAudioAsync().Forget();
         }
 
-        /// <summary>Registers this manager as the receiver for the Calibrator scene.</summary>
-        void OnEnable()
-        {
-            Active = this;
-        }
-
-        /// <summary>Unregisters this manager and cancels its pending exit action.</summary>
+        /// <summary>Cancels its pending exit action when the manager is disabled.</summary>
         void OnDisable()
         {
-            if (ReferenceEquals(Active, this))
-            {
-                Active = null;
-            }
             _exitInput.Cancel();
             _hasInputFrame = false;
         }
@@ -220,9 +208,9 @@ namespace MajdataPlay.Scenes.Calibrator
 
         void OnDestroy()
         {
-            if (ReferenceEquals(Active, this))
+            if (ReferenceEquals(Majdata<CalibratorManager>.Instance, this))
             {
-                Active = null;
+                Majdata<CalibratorManager>.Free();
             }
             InputManager.UnbindArea(OnCalibrationAreaDown, ButtonZone.A4);
             _calibrationAudio.Dispose();

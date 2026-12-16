@@ -18,9 +18,6 @@ namespace MajdataPlay.Scenes.Practice
 #nullable enable
     public class PracticeManager : MonoBehaviour
     {
-        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
-        internal static PracticeManager? Active { get; private set; }
-
         /// <summary>The confirm action over the physical A4 button.</summary>
         private readonly UiActionBinding _confirmInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
 
@@ -104,6 +101,7 @@ namespace MajdataPlay.Scenes.Practice
 
         private void Awake()
         {
+            Majdata<PracticeManager>.Instance = this;
             InputManager.TouchButtonRingEdge = 4.8f;
             _touchSimulationRadius = MajEnv.UserSettings.Touch.TouchSimulationRadius;
             MajEnv.UserSettings.Touch.TouchSimulationRadius = 0;
@@ -169,19 +167,9 @@ namespace MajdataPlay.Scenes.Practice
             _playbackSpeedInput.SuppressUntilRelease();
             _isInited = true;
         }
-        /// <summary>Registers this manager as the receiver for the Practice scene.</summary>
-        private void OnEnable()
-        {
-            Active = this;
-        }
-
-        /// <summary>Unregisters this manager and cancels its pending input actions.</summary>
+        /// <summary>Cancels its pending input actions when the manager is disabled.</summary>
         private void OnDisable()
         {
-            if (ReferenceEquals(Active, this))
-            {
-                Active = null;
-            }
             CancelInput();
             _hasInputFrame = false;
         }
@@ -407,9 +395,9 @@ namespace MajdataPlay.Scenes.Practice
         }
         private void OnDestroy()
         {
-            if (ReferenceEquals(Active, this))
+            if (ReferenceEquals(Majdata<PracticeManager>.Instance, this))
             {
-                Active = null;
+                Majdata<PracticeManager>.Free();
             }
             CancelInput();
             cts?.Cancel();

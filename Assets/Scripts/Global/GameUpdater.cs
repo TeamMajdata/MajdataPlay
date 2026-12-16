@@ -125,7 +125,7 @@ namespace MajdataPlay
             {
                 case MajScenes.Title:
                     {
-                        var manager = TitleManager.Active;
+                        var manager = Majdata<TitleManager>.Instance;
                         if (IsCurrentSceneObject(manager, activeScene))
                         {
                             manager!.OnPreUpdate(frame);
@@ -143,7 +143,7 @@ namespace MajdataPlay
                     }
                 case MajScenes.Login:
                     {
-                        var manager = LoginManager.Active;
+                        var manager = Majdata<LoginManager>.Instance;
                         if (IsCurrentSceneObject(manager, activeScene))
                         {
                             manager!.OnPreUpdate(frame);
@@ -152,7 +152,7 @@ namespace MajdataPlay
                     }
                 case MajScenes.Setting:
                     {
-                        var manager = SettingManager.Active;
+                        var manager = Majdata<SettingManager>.Instance;
                         if (IsCurrentSceneObject(manager, activeScene))
                         {
                             manager!.OnPreUpdate(frame);
@@ -161,7 +161,7 @@ namespace MajdataPlay
                     }
                 case MajScenes.SortFind:
                     {
-                        var manager = SortFindManager.Active;
+                        var manager = Majdata<SortFindManager>.Instance;
                         if (IsCurrentSceneObject(manager, activeScene))
                         {
                             manager!.OnPreUpdate(frame);
@@ -170,7 +170,7 @@ namespace MajdataPlay
                     }
                 case MajScenes.Practice:
                     {
-                        var manager = PracticeManager.Active;
+                        var manager = Majdata<PracticeManager>.Instance;
                         if (IsCurrentSceneObject(manager, activeScene))
                         {
                             manager!.OnPreUpdate(frame);
@@ -179,7 +179,7 @@ namespace MajdataPlay
                     }
                 case MajScenes.Result:
                     {
-                        var manager = ResultScreenManager.Active;
+                        var manager = Majdata<ResultScreenManager>.Instance;
                         if (IsCurrentSceneObject(manager, activeScene))
                         {
                             manager!.OnPreUpdate(frame);
@@ -188,7 +188,7 @@ namespace MajdataPlay
                     }
                 case MajScenes.TotalResult:
                     {
-                        var manager = TotalResultManager.Active;
+                        var manager = Majdata<TotalResultManager>.Instance;
                         if (IsCurrentSceneObject(manager, activeScene))
                         {
                             manager!.OnPreUpdate(frame);
@@ -197,7 +197,7 @@ namespace MajdataPlay
                     }
                 case MajScenes.Calibrator:
                     {
-                        var manager = CalibratorManager.Active;
+                        var manager = Majdata<CalibratorManager>.Instance;
                         if (IsCurrentSceneObject(manager, activeScene))
                         {
                             manager!.OnPreUpdate(frame);

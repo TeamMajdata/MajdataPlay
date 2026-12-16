@@ -10,9 +10,6 @@ namespace MajdataPlay.Scenes.SortFind
     /// <summary>Edits a pending search and sort choice, applying it only when explicitly confirmed.</summary>
     public class SortFindManager : MonoBehaviour
     {
-        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
-        internal static SortFindManager? Active { get; private set; }
-
         /// <summary>The confirm action over the physical and touch A4 controls.</summary>
         private readonly UiActionBinding _confirmInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4, SensorArea.A4);
 
@@ -82,6 +79,7 @@ namespace MajdataPlay.Scenes.SortFind
 
         private void Awake()
         {
+            Majdata<SortFindManager>.Instance = this;
             InputManager.TouchButtonRingEdge = 4.8f;
         }
 
@@ -103,19 +101,9 @@ namespace MajdataPlay.Scenes.SortFind
             Focus(_searchBar);
         }
 
-        /// <summary>Registers this manager as the receiver for the SortFind scene.</summary>
-        private void OnEnable()
-        {
-            Active = this;
-        }
-
-        /// <summary>Unregisters this manager and cancels its pending input actions.</summary>
+        /// <summary>Cancels its pending input actions when the manager is disabled.</summary>
         private void OnDisable()
         {
-            if (ReferenceEquals(Active, this))
-            {
-                Active = null;
-            }
             CancelInput();
             _hasInputFrame = false;
         }
@@ -188,9 +176,9 @@ namespace MajdataPlay.Scenes.SortFind
 
         private void OnDestroy()
         {
-            if (ReferenceEquals(Active, this))
+            if (ReferenceEquals(Majdata<SortFindManager>.Instance, this))
             {
-                Active = null;
+                Majdata<SortFindManager>.Free();
             }
             InputManager.TouchButtonRingEdge = 5.4f;
             if (_searchBar != null)

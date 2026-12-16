@@ -158,6 +158,14 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
                 typeof(SceneSwitcher), nameof(SceneSwitcher.CurrentScene), currentScene));
             SnapshotSingleton<BackgroundVideoController>();
             SnapshotSingleton<ListManager>();
+            SnapshotSingleton<TitleManager>();
+            SnapshotSingleton<LoginManager>();
+            SnapshotSingleton<SettingManager>();
+            SnapshotSingleton<SortFindManager>();
+            SnapshotSingleton<PracticeManager>();
+            SnapshotSingleton<ResultScreenManager>();
+            SnapshotSingleton<TotalResultManager>();
+            SnapshotSingleton<CalibratorManager>();
             SnapshotSingleton<CoverListManager>();
             SnapshotSingleton<CollectionListManager>();
             SnapshotSingleton<GameInfo>();

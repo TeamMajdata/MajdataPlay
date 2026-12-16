@@ -17,9 +17,6 @@ namespace MajdataPlay.Scenes.TotalResult
 {
     public class TotalResultManager : MonoBehaviour
     {
-        /// <summary>Gets the enabled manager instance that receives the current scene's input frames.</summary>
-        internal static TotalResultManager? Active { get; private set; }
-
         /// <summary>Gets whether the exit action completed for the processed input frame.</summary>
         private readonly UiActionBinding _exitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
 
@@ -63,6 +60,7 @@ namespace MajdataPlay.Scenes.TotalResult
         bool _isInited = false;
         void Awake()
         {
+            Majdata<TotalResultManager>.Instance = this;
             InputManager.TouchButtonRingEdge = 4.8f;
             CabinetLed.SetAllLight(Color.white);
 
@@ -143,19 +141,9 @@ namespace MajdataPlay.Scenes.TotalResult
             CabinetLed.SetButtonLight(Color.green, 3);
             _isInited = true;
         }
-        /// <summary>Registers this manager as the receiver for the TotalResult scene.</summary>
-        private void OnEnable()
-        {
-            Active = this;
-        }
-
-        /// <summary>Unregisters this manager and cancels its pending input actions.</summary>
+        /// <summary>Cancels its pending input actions when the manager is disabled.</summary>
         private void OnDisable()
         {
-            if (ReferenceEquals(Active, this))
-            {
-                Active = null;
-            }
             _exitInput.Cancel();
             _hasInputFrame = false;
         }
@@ -185,9 +173,9 @@ namespace MajdataPlay.Scenes.TotalResult
         }
         void OnDestroy()
         {
-            if (ReferenceEquals(Active, this))
+            if (ReferenceEquals(Majdata<TotalResultManager>.Instance, this))
             {
-                Active = null;
+                Majdata<TotalResultManager>.Free();
             }
             InputManager.TouchButtonRingEdge = 5.4f;
         }
