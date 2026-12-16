@@ -15,7 +15,8 @@ namespace MajdataPlay.Settings
     /// The migration edits the JSON documents before they are deserialized, so the setting classes only describe the
     /// current layout and never carry members that exist only for compatibility. Keys of the current layout always win
     /// over legacy keys, and every migrated legacy key is removed, so the next save writes the current layout only.
-    /// Migrating current documents changes nothing.
+    /// Migrating current documents changes nothing, except that a mobile document without a chosen play-area layout
+    /// receives the mobile play-area defaults.
     /// </para>
     /// <para>
     /// Older versions stored every category in settings.json. The categories that now belong to
@@ -34,6 +35,10 @@ namespace MajdataPlay.Settings
     /// category, except its <c>UseProxy</c> and <c>Proxy</c> keys, which become the <c>Enable</c> and <c>Url</c> keys of
     /// the <c>Proxy</c> options. The <c>Player</c> key of the <c>InputDevice</c> options in the <c>IO</c> category moves
     /// up to the <c>IO</c> category itself.
+    /// </para>
+    /// <para>
+    /// On mobile, a document whose play-area layout was never chosen receives the mobile play-area defaults, which are
+    /// written to the document so that the next save keeps them.
     /// </para>
     /// </remarks>
     internal static class SettingMigration
@@ -177,8 +182,113 @@ namespace MajdataPlay.Settings
             {
                 changed |= MoveLegacyOptions(user, system, move);
             }
+#if UNITY_ANDROID || UNITY_IOS
+            changed |= ApplyMobilePlayAreaDefaults(system, UnityEngine.Screen.width, UnityEngine.Screen.height);
+#endif
             return changed;
         }
+
+#if UNITY_ANDROID || UNITY_IOS
+        /// <summary>The main screen scale that every install before the mobile play-area defaults was saved with.</summary>
+        private const double LegacyMainScreenScale = 1d;
+
+        /// <summary>The main screen offset that every install before the mobile play-area defaults was saved with.</summary>
+        private const double LegacyMainScreenOffset = 1d;
+
+        /// <summary>
+        /// Gives a mobile install that never chose a play-area layout the mobile defaults.
+        /// </summary>
+        /// <param name="system">The root object of system-settings.json.</param>
+        /// <param name="screenWidth">The screen width in pixels.</param>
+        /// <param name="screenHeight">The screen height in pixels.</param>
+        /// <returns>True when the document was changed.</returns>
+        /// <remarks>
+        /// A layout that still holds the values of earlier versions is replaced by the mobile defaults calculated for the
+        /// current screen. While the screen size is unknown the two keys are removed instead, which leaves the layout unset
+        /// for <see cref="MobilePlayAreaDefaults.Apply"/> to derive once the game is shown on its screen.
+        /// </remarks>
+        internal static bool ApplyMobilePlayAreaDefaults(JObject system, int screenWidth, int screenHeight)
+        {
+            var renderingToken = system[nameof(SystemSetting.Rendering)];
+            if (renderingToken is not null && renderingToken is not JObject)
+            {
+                return false;
+            }
+            var rendering = renderingToken as JObject;
+            if (!HoldsLegacyValue(rendering, nameof(RenderingOptions.MainScreenScale), LegacyMainScreenScale) ||
+                !HoldsLegacyValue(rendering, nameof(RenderingOptions.MainScreenOffset), LegacyMainScreenOffset))
+            {
+                return false;
+            }
+
+            if (screenWidth <= 0 || screenHeight <= 0)
+            {
+                if (rendering is null)
+                {
+                    return false;
+                }
+                var removed = rendering.Remove(nameof(RenderingOptions.MainScreenScale));
+                removed |= rendering.Remove(nameof(RenderingOptions.MainScreenOffset));
+                if (removed)
+                {
+                    MajDebug.LogInfo(nameof(SettingMigration), "The mobile play-area defaults are applied once the screen size is known");
+                }
+                return removed;
+            }
+
+            if (rendering is null)
+            {
+                rendering = new JObject();
+                system[nameof(SystemSetting.Rendering)] = rendering;
+            }
+            var subDisplayOffset = TryGetNumber(rendering, nameof(RenderingOptions.SubDisplayOffset), out var storedSubDisplayOffset)
+                ? (float)storedSubDisplayOffset : SettingDefaults.Rendering.SubDisplayOffset;
+            var subDisplayScale = TryGetNumber(rendering, nameof(RenderingOptions.SubDisplayScale), out var storedSubDisplayScale)
+                ? (float)storedSubDisplayScale : SettingDefaults.Rendering.SubDisplayScale;
+            var offset = MobilePlayAreaDefaults.CalculateOffset(screenWidth, screenHeight,
+                ScreenPosCanvasLayoutProvider.DefaultReferenceResolution, subDisplayOffset, subDisplayScale);
+            rendering[nameof(RenderingOptions.MainScreenScale)] = SettingDefaults.Rendering.MainScreenScale;
+            rendering[nameof(RenderingOptions.MainScreenOffset)] = offset;
+            MajDebug.LogInfo(nameof(SettingMigration),
+                $"Applied the mobile play-area defaults for {screenWidth}x{screenHeight}: scale {SettingDefaults.Rendering.MainScreenScale}, offset {offset}");
+            return true;
+        }
+
+        /// <summary>
+        /// Checks whether a category holds a number, or no value at all, that equals a value of an earlier version.
+        /// </summary>
+        /// <param name="category">The category to read, or null when the document has none.</param>
+        /// <param name="key">The key of the value.</param>
+        /// <param name="legacyValue">The value of an earlier version.</param>
+        /// <returns>True when the key is absent or holds <paramref name="legacyValue"/>; false for any other value.</returns>
+        private static bool HoldsLegacyValue(JObject? category, string key, double legacyValue)
+        {
+            if (category is null || !category.TryGetValue(key, out var token) || token.Type is JTokenType.Null)
+            {
+                return true;
+            }
+            return TryGetNumber(category, key, out var value) && value == legacyValue;
+        }
+
+        /// <summary>
+        /// Reads the number stored under a key.
+        /// </summary>
+        /// <param name="category">The category to read, or null when the document has none.</param>
+        /// <param name="key">The key of the value.</param>
+        /// <param name="value">Receives the stored number, or zero when the key holds no number.</param>
+        /// <returns>True when the key holds a number.</returns>
+        private static bool TryGetNumber(JObject? category, string key, out double value)
+        {
+            value = 0d;
+            if (category is null || !category.TryGetValue(key, out var token) ||
+                token.Type is not (JTokenType.Integer or JTokenType.Float))
+            {
+                return false;
+            }
+            value = token.Value<double>();
+            return true;
+        }
+#endif
 
         /// <summary>
         /// Removes the setting categories whose value is <c>null</c>.

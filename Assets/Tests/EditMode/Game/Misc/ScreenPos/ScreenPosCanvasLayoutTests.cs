@@ -89,6 +89,29 @@ namespace MajdataPlay.Tests.Game.Misc.ScreenPos
             AssertRect(layout.SubCoverTop, -540f, 3305f, 540f, 3840f);
         }
 
+        /// <summary>Checks that the main screen offset calculated for a gap places the main display that far below the sub display.</summary>
+        /// <param name="width">The screen width.</param>
+        /// <param name="height">The screen height.</param>
+        /// <param name="mainScale">The main display scale.</param>
+        /// <param name="subOffset">The sub display offset.</param>
+        /// <param name="subScale">The sub display scale.</param>
+        /// <param name="gap">The requested gap in canvas units.</param>
+        [TestCase(1080, 1920, 0.9f, 0f, 1f, 45f)]
+        [TestCase(1080, 2400, 0.9f, 0f, 1f, 45f)]
+        [TestCase(768, 1706, 0.9f, 0f, 1f, 45f)]
+        [TestCase(1920, 1080, 0.75f, 0.5f, 1.5f, 30f)]
+        public void CalculateMainScreenOffset_InvertsCalculate(int width, int height, float mainScale, float subOffset, float subScale, float gap)
+        {
+            var input = CreateInput(true, mainOffset: 0f, mainScale: mainScale, subOffset: subOffset, subScale: subScale,
+                                    width: width, height: height);
+
+            var offset = ScreenPosCanvasLayout.CalculateMainScreenOffset(input, gap);
+
+            var layout = ScreenPosCanvasLayout.Calculate(CreateInput(true, mainOffset: offset, mainScale: mainScale, subOffset: subOffset,
+                                                                    subScale: subScale, width: width, height: height));
+            Assert.That(layout.SubCover.height * mainScale, Is.EqualTo(gap).Within(1e-2f));
+        }
+
         /// <summary>Checks that a non-positive main scale is treated as no scale.</summary>
         /// <param name="scale">The invalid scale.</param>
         [TestCase(0f)]

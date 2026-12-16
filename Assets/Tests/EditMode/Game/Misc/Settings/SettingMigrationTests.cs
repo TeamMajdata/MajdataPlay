@@ -365,7 +365,11 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(rendering.UIOutlineMode, Is.EqualTo(UiOutlineMode.All));
             Assert.That(rendering.FPSLimit, Is.EqualTo(120));
             Assert.That(rendering.VSync, Is.True);
+#if UNITY_ANDROID || UNITY_IOS
+            Assert.That(rendering.MainScreenScale, Is.EqualTo(0.9f));
+#else
             Assert.That(rendering.MainScreenScale, Is.EqualTo(1f));
+#endif
         }
 
         /// <summary>Checks that an existing Rendering category wins over legacy keys, including the frame pacing it stores.</summary>
@@ -612,8 +616,8 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [Test]
         public void Migrate_IgnoresIOWithoutInputDeviceOptions()
         {
-            var withoutInputDevice = JObject.Parse("{\"IO\":{\"Player\":2}}");
-            var invalidInputDevice = JObject.Parse("{\"IO\":{\"InputDevice\":5}}");
+            var withoutInputDevice = JObject.Parse("{\"IO\":{\"Player\":2},\"Rendering\":{\"MainScreenScale\":0.8,\"MainScreenOffset\":0.5}}");
+            var invalidInputDevice = JObject.Parse("{\"IO\":{\"InputDevice\":5},\"Rendering\":{\"MainScreenScale\":0.8,\"MainScreenOffset\":0.5}}");
             var originalWithout = withoutInputDevice.DeepClone();
             var originalInvalid = invalidInputDevice.DeepClone();
 
@@ -683,6 +687,79 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
 
             Assert.That(() => Read(document), Throws.InstanceOf<JsonException>());
         }
+
+#if UNITY_ANDROID || UNITY_IOS
+        /// <summary>Checks that a mobile install whose play-area layout still holds the values of earlier versions gets the mobile defaults.</summary>
+        [Test]
+        public void ApplyMobilePlayAreaDefaults_ReplacesTheLegacyLayout()
+        {
+            var system = JObject.Parse("{\"Rendering\":{\"MainScreenScale\":1.0,\"MainScreenOffset\":1.0}}");
+
+            var changed = SettingMigration.ApplyMobilePlayAreaDefaults(system, 1080, 2400);
+
+            var rendering = (JObject)system["Rendering"]!;
+            Assert.That(changed, Is.True);
+            Assert.That(rendering["MainScreenScale"]!.Value<float>(), Is.EqualTo(0.9f));
+            Assert.That(rendering["MainScreenOffset"]!.Value<float>(), Is.EqualTo(-1f));
+            Assert.That(SettingMigration.ApplyMobilePlayAreaDefaults(system, 1080, 2400), Is.False, "a chosen layout is kept");
+        }
+
+        /// <summary>Checks that a mobile install without a saved play-area layout gets the mobile defaults.</summary>
+        [Test]
+        public void ApplyMobilePlayAreaDefaults_FillsAnUnsetLayout()
+        {
+            var system = new JObject();
+
+            var changed = SettingMigration.ApplyMobilePlayAreaDefaults(system, 1080, 1920);
+
+            var rendering = (JObject)system["Rendering"]!;
+            Assert.That(changed, Is.True);
+            Assert.That(rendering["MainScreenScale"]!.Value<float>(), Is.EqualTo(0.9f));
+            Assert.That(rendering["MainScreenOffset"]!.Value<float>(), Is.EqualTo(-0.26f));
+        }
+
+        /// <summary>Checks that a chosen play-area layout is kept.</summary>
+        /// <param name="json">The saved system settings.</param>
+        [TestCase("{\"Rendering\":{\"MainScreenScale\":0.8,\"MainScreenOffset\":0.5}}")]
+        [TestCase("{\"Rendering\":{\"MainScreenScale\":1.0,\"MainScreenOffset\":0.5}}")]
+        [TestCase("{\"Rendering\":{\"MainScreenScale\":0.9,\"MainScreenOffset\":1.0}}")]
+        [TestCase("{\"Rendering\":{\"MainScreenScale\":\"custom\"}}")]
+        public void ApplyMobilePlayAreaDefaults_KeepsAChosenLayout(string json)
+        {
+            var system = JObject.Parse(json);
+            var original = system.DeepClone();
+
+            Assert.That(SettingMigration.ApplyMobilePlayAreaDefaults(system, 1080, 2400), Is.False);
+            Assert.That(JToken.DeepEquals(system, original), Is.True);
+        }
+
+        /// <summary>Checks that an unknown screen size leaves the layout unset for the runtime detector.</summary>
+        [Test]
+        public void ApplyMobilePlayAreaDefaults_UnsetsTheLayoutWhileTheScreenIsUnknown()
+        {
+            var system = JObject.Parse("{\"Rendering\":{\"MainScreenScale\":1.0,\"MainScreenOffset\":1.0}}");
+            var withoutRendering = new JObject();
+
+            var changed = SettingMigration.ApplyMobilePlayAreaDefaults(system, 0, 0);
+            var unchanged = SettingMigration.ApplyMobilePlayAreaDefaults(withoutRendering, 0, 0);
+
+            Assert.That(changed, Is.True);
+            Assert.That(((JObject)system["Rendering"]!).ContainsKey("MainScreenScale"), Is.False);
+            Assert.That(((JObject)system["Rendering"]!).ContainsKey("MainScreenOffset"), Is.False);
+            Assert.That(unchanged, Is.False);
+            Assert.That(withoutRendering.ContainsKey("Rendering"), Is.False);
+        }
+
+        /// <summary>Checks that a Rendering category that is not an object is left for the deserializer to reject.</summary>
+        [Test]
+        public void ApplyMobilePlayAreaDefaults_KeepsInvalidRenderingForTheDeserializer()
+        {
+            var system = JObject.Parse("{\"Rendering\":5}");
+
+            Assert.That(SettingMigration.ApplyMobilePlayAreaDefaults(system, 1080, 2400), Is.False);
+            Assert.That(system["Rendering"]!.Value<int>(), Is.EqualTo(5));
+        }
+#endif
 
         /// <summary>Checks the argument validation.</summary>
         [Test]

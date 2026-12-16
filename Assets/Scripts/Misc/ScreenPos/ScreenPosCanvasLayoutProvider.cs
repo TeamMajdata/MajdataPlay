@@ -17,9 +17,10 @@ namespace MajdataPlay
     public sealed class ScreenPosCanvasLayoutProvider : MonoBehaviour
     {
         /// <summary>
-        /// The reference resolution used when <c>GlobalCanvas</c> has no <see cref="CanvasScaler"/>.
+        /// The reference resolution of <c>CanvasTemplate</c>, used when <c>GlobalCanvas</c> has no <see cref="CanvasScaler"/>
+        /// and by code that runs before the canvas exists.
         /// </summary>
-        private static readonly Vector2 s_defaultReferenceResolution = new Vector2(1080f, 1920f);
+        internal static readonly Vector2 DefaultReferenceResolution = new Vector2(1080f, 1920f);
 
         /// <summary>
         /// Gets a value indicating whether <see cref="Layout"/> has been calculated at least once.
@@ -51,7 +52,7 @@ namespace MajdataPlay
             Majdata<ScreenPosCanvasLayoutProvider>.SetAsSingleton(this);
             // Read before any applier changes the scaler; appliers only write in LateUpdate.
             var canvasScaler = GetComponent<CanvasScaler>();
-            _baseReferenceResolution = canvasScaler != null ? canvasScaler.referenceResolution : s_defaultReferenceResolution;
+            _baseReferenceResolution = canvasScaler != null ? canvasScaler.referenceResolution : DefaultReferenceResolution;
         }
 
         private void LateUpdate()
@@ -67,6 +68,9 @@ namespace MajdataPlay
             {
                 return;
             }
+#if UNITY_ANDROID || UNITY_IOS
+            MobilePlayAreaDefaults.Apply(renderingOptions, screenWidth, screenHeight, _baseReferenceResolution);
+#endif
 
             var input = CreateInput(screenWidth, screenHeight, renderingOptions);
             if (HasLayout && input.Equals(_lastInput))

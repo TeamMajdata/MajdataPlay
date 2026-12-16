@@ -51,11 +51,14 @@ namespace MajdataPlay.Settings
 
 #if UNITY_ANDROID || UNITY_IOS
             public const bool MainScreenTransform = true;
+
+            /// <summary>Uses a smaller main display by default on mobile.</summary>
+            public const float MainScreenScale = 0.9f;
 #else
             public const bool MainScreenTransform = false;
-#endif
 
             public const float MainScreenScale = 1f;
+#endif
 
             public const float MainScreenOffset = 1f;
 
