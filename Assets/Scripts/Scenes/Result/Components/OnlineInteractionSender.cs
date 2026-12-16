@@ -16,17 +16,17 @@ namespace MajdataPlay.Scenes.Result.Components
     {
         [SerializeField]
         [FormerlySerializedAs("scoreUploadIndicator")]
-        ScoreUploadIndicator _scoreUploadIndicator;
+        private ScoreUploadIndicator _scoreUploadIndicator;
 
-        OnlineSongDetail? _onlineDetail;
-        OnlineMaiScore? _score;
+        private OnlineSongDetail? _onlineDetail;
+        private OnlineMaiScore? _score;
 
-        bool _isLocalOrGuest = false;
-        bool _isInited = false;
-        bool _isScorePosted = false;
+        private bool _isLocalOrGuest = false;
+        private bool _isInited = false;
+        private bool _isScorePosted = false;
 
-        readonly AsyncLock _sendScoreLock = new();
-        readonly CancellationTokenSource _cts = new();
+        private readonly AsyncLock _sendScoreLock = new();
+        private readonly CancellationTokenSource _cts = new();
 
         /// <summary>Prepares one online score for manual submission within this component's lifetime.</summary>
         /// <param name="song">The chart that was played.</param>
@@ -38,7 +38,7 @@ namespace MajdataPlay.Scenes.Result.Components
                 _isLocalOrGuest = true;
                 return;
             }
-                
+
             var serverInfo = onlineDetail.ServerInfo;
             if (serverInfo is null || serverInfo.RuntimeConfig.AuthMethod == NetAuthMethodOption.None)
             {
@@ -49,9 +49,9 @@ namespace MajdataPlay.Scenes.Result.Components
             _score = score;
             _onlineDetail = onlineDetail;
         }
-        void Update()
+        private void Update()
         {
-            if(!_isInited || _onlineDetail is null || _isLocalOrGuest)
+            if (!_isInited || _onlineDetail is null || _isLocalOrGuest)
             {
                 return;
             }
@@ -70,7 +70,7 @@ namespace MajdataPlay.Scenes.Result.Components
 
         public async Task SendScoreAsync(CancellationToken token = default)
         {
-            if(!_isInited || _onlineDetail is null || _score is null || _isScorePosted || _isLocalOrGuest)
+            if (!_isInited || _onlineDetail is null || _score is null || _isScorePosted || _isLocalOrGuest)
             {
                 return;
             }
@@ -80,7 +80,7 @@ namespace MajdataPlay.Scenes.Result.Components
             {
                 using (await _sendScoreLock.LockAsync(token))
                 {
-                    if(_isScorePosted)
+                    if (_isScorePosted)
                     {
                         return;
                     }
@@ -100,7 +100,7 @@ namespace MajdataPlay.Scenes.Result.Components
                     else
                     {
                         _scoreUploadIndicator.SetError();
-                        if(rsp.StatusCode is HttpStatusCode.Unauthorized)
+                        if (rsp.StatusCode is HttpStatusCode.Unauthorized)
                         {
                             _scoreUploadIndicator.SetText("MAJTEXT_LOGIN_SESSION_EXPIRED".i18n());
                         }
