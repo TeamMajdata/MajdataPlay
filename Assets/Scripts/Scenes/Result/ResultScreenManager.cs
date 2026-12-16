@@ -23,6 +23,8 @@ using System.Threading;
 using LitMotion;
 using LitMotion.Extensions;
 using MajdataPlay.Diagnostics;
+using MajdataPlay.Behaviours.UI;
+
 
 #if UNITY_EDITOR
 using System.Globalization;
@@ -116,6 +118,7 @@ namespace MajdataPlay.Scenes.Result
         private readonly CompositeMotionHandle _clearMarkAnims = new(2);
         private bool _isClearMarkScaleCached;
         private Vector3 _clearMarkOriginalScale;
+        private ButtonAnimation _confirmBtnAnim;
 
         private const string PERFECT_COUNT_TEXT_TEMPLATE = "<line-height=60%>{0}\n<size=24>(-{1})</size>";
         public const float ACHIEVEMENT_ROLL_DURATION_SEC = 1.5f;
@@ -143,6 +146,8 @@ namespace MajdataPlay.Scenes.Result
                 }
             }
 #endif
+            _confirmBtnAnim = GameObject.Find("Button4").GetComponent<ButtonAnimation>();
+            _confirmBtnAnim.SetActive(false);
         }
         private void Start()
         {
@@ -348,6 +353,10 @@ namespace MajdataPlay.Scenes.Result
             return true;
         }
 #endif
+        private void EnableConfirmButton()
+        {
+            _confirmBtnAnim.SetActive(true);
+        }
         private void PlayJudgeTextFadeInAnimation()
         {
             _judgeTextFadeAnims.Cancel();
