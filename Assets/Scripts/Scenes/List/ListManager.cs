@@ -74,7 +74,8 @@ namespace MajdataPlay.Scenes.List
 
         private readonly ListConfig _listConfig = MajEnv.RuntimeConfig.List;
         private readonly CancellationTokenSource _cts = new();
-        private readonly QuickSlideJudge _quickSlideJudge = new();
+        /// <summary>Ordered quick-slide candidates for this scene lifetime.</summary>
+        private readonly QuickSlideRecognizer _quickSlide = new();
         private InputRepeatState _listSlideInput;
 
         /// <summary>Tracks how long the center sensor has been held for random selection.</summary>
@@ -195,25 +196,31 @@ namespace MajdataPlay.Scenes.List
         /// <inheritdoc/>
         void IUiInputHandler.CancelInput()
         {
-            CancelInput();
-        }
-
-        /// <summary>Cancels every input binding and timer owned by this manager.</summary>
-        private void CancelInput()
-        {
             _buttons.Cancel();
             _sensors.Cancel();
             _rawSensors.Cancel();
-            _listSlideInput.Reset();
-            _centerHold.Cancel();
-            _practiceHold.Cancel();
-            _logoutHold.Cancel();
-            _refreshHold.Cancel();
+            _quickSlide.Reset();
+            CancelHolds();
             _quickSlideAnim.TryCancel();
             _quickSlideMotionActive = false;
             _quickSlideRemaining = 0;
             _quickSlideDirection = 0;
             _quickSlideProgress = 0f;
+        }
+
+        /// <summary>Disarms independent interactions as soon as a swipe takes ownership.</summary>
+        private void CancelHolds()
+        {
+            _listSlideInput.Reset();
+            _isPlayedExplosion = false;
+            _centerHold.Cancel();
+            _practiceHold.Cancel();
+            _logoutHold.Cancel();
+            _refreshHold.Cancel();
+            if (_favoriteAdder != null)
+            {
+                _favoriteAdder.CancelHold();
+            }
         }
 
         private void OnDestroy()
@@ -318,63 +325,50 @@ namespace MajdataPlay.Scenes.List
             var sensors = _sensors.Sample(frame);
             var rawSensors = _rawSensors.Sample(frame);
 
-            _quickSlideJudge.OnUpdate(rawSensors, _rawSensors);
-            var isMathed = false;
-            if (_quickSlideJudge.IsLeftMatch)
+            var direction = _quickSlide.Update(rawSensors.PressedMask, MajTimeline.UnscaledTime);
+            if (direction != 0)
             {
-                isMathed = true;
-                if (_quickSlideDirection == -1)
+                CancelHolds();
+                _buttons.Cancel(frame);
+                var pending = _quickSlideRemaining * _quickSlideDirection + direction * QUICK_SLIDE_POSITION_INCREASE;
+                _quickSlideDirection = Math.Sign(pending);
+                _quickSlideRemaining = Math.Abs(pending);
+                if (pending == 0)
                 {
-                    _quickSlideRemaining -= QUICK_SLIDE_POSITION_INCREASE;
-                    if (_quickSlideRemaining < 0)
-                    {
-                        _quickSlideDirection = 1;
-                        _quickSlideRemaining *= -1;
-                    }
+                    _quickSlideAnim.TryCancel();
+                    _quickSlideMotionActive = false;
                 }
                 else
                 {
-                    _quickSlideDirection = 1;
-                    _quickSlideRemaining += QUICK_SLIDE_POSITION_INCREASE;
+                    StartQuickSlideMotion();
                 }
-                MajDebug.LogDebug($"[List] Quick slide remaining: {_quickSlideRemaining}");
-            }
-            else if (_quickSlideJudge.IsRightMatch)
-            {
-                isMathed = true;
-                if (_quickSlideDirection == 1)
-                {
-                    _quickSlideRemaining -= QUICK_SLIDE_POSITION_INCREASE;
-                    if (_quickSlideRemaining < 0)
-                    {
-                        _quickSlideDirection = -1;
-                        _quickSlideRemaining *= -1;
-                    }
-                }
-                else
-                {
-                    _quickSlideDirection = -1;
-                    _quickSlideRemaining += QUICK_SLIDE_POSITION_INCREASE;
-                }
-                MajDebug.LogDebug($"[List] Quick slide remaining: {_quickSlideRemaining}");
-            }
-            if (isMathed)
-            {
-                StartQuickSlideMotion();
-            }
-            if (_quickSlideRemaining == 0)
-            {
-                var areaIgnoreList = (stackalloc bool[33]);
-                _quickSlideJudge.GenerateIgnoreAreaList(areaIgnoreList);
-                SensorCheck(areaIgnoreList, sensors, rawSensors);
-                ButtonCheck(buttons);
-            }
-        }
-        private void SensorCheck(ReadOnlySpan<bool> areaIgnoreList, in UiActionSnapshot sensors, in UiActionSnapshot rawSensors)
-        {
-            if (_isExited || !_isInited)
-            {
                 return;
+            }
+            if (_quickSlideRemaining != 0)
+            {
+                if (buttons.PressedMask != 0)
+                {
+                    _buttons.Cancel(frame);
+                }
+                return;
+            }
+
+            SensorCheck(sensors, rawSensors);
+            ButtonCheck(buttons);
+        }
+
+        /// <summary>Applies ordinary touch actions after excluding contacts captured by a swipe.</summary>
+        /// <param name="sensors">Control states in logical sensor order.</param>
+        /// <param name="rawSensors">Physical touch edges and held states.</param>
+        private void SensorCheck(in UiActionSnapshot sensors, in UiActionSnapshot rawSensors)
+        {
+            if (_quickSlide.IsReserved(SensorArea.B2))
+            {
+                _favoriteAdder.CancelHold();
+            }
+            if (_quickSlide.IsReserved(SensorArea.C))
+            {
+                _centerHold.Cancel();
             }
 
             if (_sensors.WasPressed(sensors, SensorArea.B8))
@@ -403,43 +397,38 @@ namespace MajdataPlay.Scenes.List
                 MajInstances.AudioManager.PlaySFX(list[UnityEngine.Random.Range(0, list.Length)]);
                 XxlbAnimation.instance.PlayTouchAnimation();
             }
-            if (areaIgnoreList[(int)SensorArea.B2])
+            if (!_quickSlide.IsReserved(SensorArea.B2))
             {
-                _favoriteAdder.SetState(false);
-            }
-            else if (!_favoriteAdder.State && _rawSensors.WasPressed(rawSensors, SensorArea.B2))
-            {
-                _favoriteAdder.SetState(true);
-            }
-            else if (_favoriteAdder.State && !_rawSensors.IsHeld(rawSensors, SensorArea.B2))
-            {
-                _favoriteAdder.SetState(false);
-            }
-            if (!areaIgnoreList[(int)SensorArea.C])
-            {
-                if (!_centerHold.IsHeld)
+                if (_rawSensors.WasPressed(rawSensors, SensorArea.B2))
                 {
-                    if (_rawSensors.WasPressed(rawSensors, SensorArea.C))
-                    {
-                        _centerHold.Begin();
-                    }
+                    _favoriteAdder.SetState(true);
                 }
-                else if (_rawSensors.IsHeld(rawSensors, SensorArea.C))
+                else if (!_rawSensors.IsHeld(rawSensors, SensorArea.B2))
                 {
-                    if (_centerHold.IsAtLeast(1f))
-                    {
-                        _centerHold.Cancel();
-                        _coverListManager.RandomSelect();
-                    }
-                    else
-                    {
-                        _centerHold.Advance(true, MajTimeline.DeltaTime);
-                    }
+                    _favoriteAdder.SetState(false);
                 }
-                else
-                {
-                    _centerHold.Cancel();
-                }
+            }
+
+            if (_quickSlide.IsReserved(SensorArea.C))
+            {
+                return;
+            }
+            if (_rawSensors.WasPressed(rawSensors, SensorArea.C))
+            {
+                _centerHold.Begin();
+            }
+            else if (!_rawSensors.IsHeld(rawSensors, SensorArea.C))
+            {
+                _centerHold.Cancel();
+            }
+            else if (_centerHold.IsAtLeast(1f))
+            {
+                _centerHold.Cancel();
+                _coverListManager.RandomSelect();
+            }
+            else if (_centerHold.IsHeld)
+            {
+                _centerHold.Advance(true, MajTimeline.DeltaTime);
             }
         }
         private void ButtonCheck(in UiActionSnapshot buttons)
@@ -532,6 +521,7 @@ namespace MajdataPlay.Scenes.List
             else
             {
                 _practiceHold.Cancel();
+                _isPlayedExplosion = false;
             }
 
             if (p1Held)
@@ -778,212 +768,6 @@ namespace MajdataPlay.Scenes.List
                 return Task.CompletedTask;
             }
             return Task.WhenAll(tasks);
-        }
-
-        private class QuickSlideJudge
-        {
-            public bool IsLeftMatch { get; private set; }
-            public bool IsRightMatch { get; private set; }
-
-            private readonly Path[] _leftPathList = new Path[]
-            {
-                // Left
-                new Path(SensorArea.C, SensorArea.B7, new SensorArea[] { SensorArea.E7 }),
-                new Path(SensorArea.C, SensorArea.B6, new SensorArea[] { SensorArea.E7 }),
-
-                new Path(SensorArea.B2, SensorArea.C, new SensorArea[] { SensorArea.B7 }),
-                new Path(SensorArea.B2, SensorArea.C, new SensorArea[] { SensorArea.B6 }),
-
-                new Path(SensorArea.B3, SensorArea.C, new SensorArea[] { SensorArea.B7 }),
-                new Path(SensorArea.B3, SensorArea.C, new SensorArea[] { SensorArea.B6 }),
-
-                new Path(SensorArea.B2, SensorArea.C, new SensorArea[] { SensorArea.B7 }),
-                new Path(SensorArea.B3, SensorArea.C, new SensorArea[] { SensorArea.B6 }),
-
-                new Path(SensorArea.E3, SensorArea.B2, new SensorArea[] { SensorArea.C }),
-                new Path(SensorArea.E3, SensorArea.B3, new SensorArea[] { SensorArea.C }),
-
-
-                new Path(SensorArea.D3, SensorArea.E3, new SensorArea[] { SensorArea.B2, SensorArea.C }),
-                new Path(SensorArea.D3, SensorArea.E3, new SensorArea[] { SensorArea.B3, SensorArea.C }),
-            };
-            private readonly Path[] _rightPathList = new Path[]
-            {
-                // Right
-                new Path(SensorArea.C, SensorArea.B2, new SensorArea[] { SensorArea.E3 }),
-                new Path(SensorArea.C, SensorArea.B3, new SensorArea[] { SensorArea.E3 }),
-
-                new Path(SensorArea.B7, SensorArea.C, new SensorArea[] { SensorArea.B2 }),
-                new Path(SensorArea.B7, SensorArea.C, new SensorArea[] { SensorArea.B3 }),
-
-                new Path(SensorArea.B6, SensorArea.C, new SensorArea[] { SensorArea.B3 }),
-                new Path(SensorArea.B6, SensorArea.C, new SensorArea[] { SensorArea.B2 }),
-
-                new Path(SensorArea.D7, SensorArea.E7, new SensorArea[] { SensorArea.B7, SensorArea.C }),
-                new Path(SensorArea.D7, SensorArea.E7, new SensorArea[] { SensorArea.B6, SensorArea.C }),
-            };
-
-            public void OnUpdate(in UiActionSnapshot rawSensors, UiActionBinding rawBinding)
-            {
-                IsLeftMatch = false;
-                IsRightMatch = false;
-
-                for (var i = 0; i < _leftPathList.Length; i++)
-                {
-                    ref var path = ref _leftPathList[i];
-                    if (IsLeftMatch || IsRightMatch)
-                    {
-                        path.Reset();
-                    }
-                    else
-                    {
-                        path.OnUpdate(rawSensors, rawBinding);
-                        IsLeftMatch |= path.IsMatch;
-                    }
-                }
-                for (var i = 0; i < _rightPathList.Length; i++)
-                {
-                    ref var path = ref _rightPathList[i];
-                    if (IsLeftMatch || IsRightMatch)
-                    {
-                        path.Reset();
-                    }
-                    else
-                    {
-                        path.OnUpdate(rawSensors, rawBinding);
-                        IsRightMatch |= path.IsMatch;
-                    }
-                }
-            }
-            public void GenerateIgnoreAreaList(Span<bool> areaList)
-            {
-                for (var i = 0; i < 33; i++)
-                {
-                    var area = (SensorArea)i;
-                    for (var x = 0; x < _leftPathList.Length; x++)
-                    {
-                        var path = _leftPathList[x];
-                        areaList[i] |= path.IsShouldBeIgnored(area);
-                    }
-                    for (var x = 0; x < _rightPathList.Length; x++)
-                    {
-                        var path = _rightPathList[x];
-                        areaList[i] |= path.IsShouldBeIgnored(area);
-                    }
-                }
-            }
-
-            private struct Path
-            {
-                public bool IsMatch { get; private set; }
-
-                private byte _state;
-                private TimeSpan _detectStartAt;
-
-                private readonly SensorArea _headArea;
-                private readonly SensorArea _area2;
-                private readonly SensorArea[] _tailAreaList;
-                private readonly TimeSpan _timeout;
-                public Path(SensorArea headArea, SensorArea area2, SensorArea[] tailAreaList)
-                    : this(headArea, area2, tailAreaList, TimeSpan.FromMilliseconds(300))
-                {
-
-                }
-                public Path(SensorArea headArea, SensorArea area2, SensorArea[] tailAreaList, TimeSpan timeout)
-                {
-                    _headArea = headArea;
-                    _area2 = area2;
-                    _tailAreaList = tailAreaList;
-                    _timeout = timeout;
-                }
-
-                public void OnUpdate(in UiActionSnapshot rawSensors, UiActionBinding rawBinding)
-                {
-                    if (IsMatch)
-                    {
-                        Reset();
-                    }
-                    var currentTimestamp = MajTimeline.UnscaledTime;
-                    if (_state == 0)
-                    {
-                        if (rawBinding.WasPressed(rawSensors, _headArea))
-                        {
-                            _state = 1;
-                            _detectStartAt = currentTimestamp;
-                        }
-                        else
-                        {
-                            return;
-                        }
-                    }
-                    else if (currentTimestamp - _detectStartAt > _timeout)
-                    {
-                        Reset();
-                        return;
-                    }
-                    if ((_state & (1 << 1)) == 0)
-                    {
-                        if (rawBinding.WasPressed(rawSensors, _area2))
-                        {
-                            _state |= 1 << 1;
-                        }
-                        else
-                        {
-                            return;
-                        }
-                    }
-                    var allFinished = 0b0000_0011;
-                    for (var i = 0; i < _tailAreaList.Length; i++)
-                    {
-                        var area = _tailAreaList[i];
-                        var mask = (byte)(1 << (i + 2));
-                        allFinished |= mask;
-                        if ((_state & mask) == 0)
-                        {
-                            if (rawBinding.WasPressed(rawSensors, area))
-                            {
-                                _state |= mask;
-                            }
-                            else
-                            {
-                                break;
-                            }
-                        }
-                    }
-                    if (_state == allFinished)
-                    {
-                        IsMatch = true;
-                    }
-                }
-                public void Reset()
-                {
-                    IsMatch = false;
-                    _state = 0;
-                    _detectStartAt = TimeSpan.Zero;
-                }
-                public bool IsShouldBeIgnored(SensorArea area)
-                {
-                    if ((_state & (1 << 1)) == 0)
-                    {
-                        return false;
-                    }
-                    if (area == _area2 || area == _headArea)
-                    {
-                        return true;
-                    }
-                    else
-                    {
-                        for (var i = 0; i < _tailAreaList.Length; i++)
-                        {
-                            if (area == _tailAreaList[i] && ((_state & (1 << (i + 2))) != 0))
-                            {
-                                return true;
-                            }
-                        }
-                        return false;
-                    }
-                }
-            }
         }
     }
 }
