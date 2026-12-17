@@ -220,6 +220,24 @@ Run the menu regression set from the repository root with PowerShell 7.
 ./Tools/Tests/Run-UnityTests.ps1 -TestFilter 'MajdataPlay.Tests.Game.Scenes.;MajdataPlay.Tests.Game.Global.PlayMode.;InputManagerTests;InputStateTests;UiInputStackTests;ButtonAnimationTests'
 ```
 
+### Gameplay shortcuts and hold notes
+
+Game uses the same UI publication as menus. `GameUpdater` defers Game dispatch until the note
+updates have finished. `HoldDrop` and `TouchHoldDrop` report their physical controls during judgment,
+and `NoteManager` blocks those sources in the UI context before the scene checks its commands.
+Use `TryConsumeChord` to claim all required contacts together. A partial or blocked chord leaves
+its other contacts available. After the tail, a contact that is still down stays reserved until release.
+
+[FnControllerTests](EditMode/Game/GamePlay/Manager/FnControllerTests.cs) covers the input policies,
+timing, cancellation and warmed allocation checks. For a new note interaction, follow
+[HoldShortcutTests](PlayMode/Game/Notes/HoldShortcutTests.cs) and give both the gameplay rig and
+[GamePlayInputFrames](PlayMode/Game/GamePlay/Support/GamePlayInputFrames.cs) the same physical states.
+Verify the note grade as well as the blocked command, an unrelated command and a fresh press.
+
+```powershell
+./Tools/Tests/Run-UnityTests.ps1 -CheckNativeLeaks -TestFilter 'FnControllerTests;GamePlayManagerTests;UiInputStackTests;HoldShortcutTests;HoldDropTests;TouchHoldDropTests;NoteManagerTests;SkipButtonPlayModeTests;SceneInputDispatchPlayModeTests;UiInputRouterTests'
+```
+
 ### LitMotion allocator lifetime
 
 [LitMotionLifetimeTests](PlayMode/Game/Global/LitMotionLifetimeTests.cs) exercises the five

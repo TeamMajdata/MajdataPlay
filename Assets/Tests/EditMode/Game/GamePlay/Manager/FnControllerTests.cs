@@ -4,7 +4,9 @@ using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Settings;
 using MajdataPlay.Tests.Game.GamePlay.PlayMode.Support;
 using NUnit.Framework;
+using UnityEngine.TestTools.Constraints;
 using Action = MajdataPlay.Scenes.Game.FnController.FnAction;
+using Is = UnityEngine.TestTools.Constraints.Is;
 using P1Behavior = MajdataPlay.Settings.GameplaySubScreenClickBehaviorOption;
 
 #nullable enable
@@ -390,6 +392,32 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             Assert.That(Step("3456", elapsed: 1f), Is.EqualTo(Action.None));
             Step();
             Assert.That(Step("3456", elapsed: 0.5f), Is.EqualTo(Action.FastRetry));
+        }
+
+        /// <summary>Measures the warmed note reservation and shortcut path across changing physical chords.</summary>
+        [Test]
+        public void GameRoot_HoldReservationsAndChordChangesDoNotAllocate()
+        {
+            var notes = _objects.Add<NoteManager>();
+            PrivateMember.SetField(_manager, "_noteManager", notes);
+            PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Running);
+            var root = (IUiInputHandler)_manager;
+            var blocked = Mask("2367");
+            var retry = Mask("3456");
+            Arm();
+
+            TestDelegate dispatch = () =>
+            {
+                for (var i = 0; i < 128; i++)
+                {
+                    notes.ReportHoldInput(SensorArea.A2, ButtonZone.A2);
+                    var context = new UiInputContext(_input.Publish(i % 2 == 0 ? blocked : retry));
+                    root.HandleInput(ref context);
+                }
+            };
+            dispatch();
+            Assert.That(dispatch, Is.Not.AllocatingGCMemory());
+            Assert.That(_manager.State, Is.EqualTo(GamePlayStatus.Running));
         }
 
         /// <summary>Completes the startup delay and publishes a released frame.</summary>
