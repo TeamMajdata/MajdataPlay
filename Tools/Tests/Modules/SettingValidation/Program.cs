@@ -1256,7 +1256,10 @@ internal static class Program
             "menu interaction replaced the shared position enum metadata");
     }
 
-    static void ManagerFrame(SettingManager manager)
+#nullable enable
+    /// <summary>Publishes one input frame and drives the setting menu through its production input contract.</summary>
+    /// <param name="manager">The active fixture's menu root.</param>
+    private static void ManagerFrame(SettingManager manager)
     {
         InputManager.BeginFrame();
         var context = new UiInputContext(InputManager.CurrentUiFrame);
@@ -1264,6 +1267,7 @@ internal static class Program
         Frame();
         InputManager.ClearFrame();
     }
+#nullable restore
 
     static void RenderingLocalizationWarmup()
     {
@@ -1336,7 +1340,7 @@ internal static class Program
             UObject.Objects.Clear();
             UObject.InstantiateCount = 0;
             LMotion.Motions.Clear();
-            InputManager.ClearFrame();
+            InputManager.Reset();
             MajEnv.UserSettings = new UserSetting();
             MajEnv.SystemSettings = new SystemSetting();
             MajEnv.Mode = RunningMode.Normal;

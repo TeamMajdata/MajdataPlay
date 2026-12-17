@@ -22,7 +22,6 @@
     <Compile Include="AtlasPopulationMode.cs" />
     <Compile Include="AudioManager.cs" />
     <Compile Include="AudioOptions.cs" />
-    <Compile Include="ButtonZone.cs" />
     <Compile Include="CabinetLed.cs" />
     <Compile Include="Canvas.cs" />
     <Compile Include="CanvasGroup.cs" />
@@ -74,12 +73,10 @@
     <Compile Include="RunningMode.cs" />
     <Compile Include="RuntimeConfig.cs" />
     <Compile Include="SceneSwitcher.cs" />
-    <Compile Include="SensorArea.cs" />
     <Compile Include="SerializeField.cs" />
     <Compile Include="SettingConfig.cs" />
     <Compile Include="SkinEnumerator.cs" />
     <Compile Include="SongStorage.cs" />
-    <Compile Include="SwitchStatus.cs" />
     <Compile Include="SystemSetting.cs" />
     <Compile Include="TextMeshProUGUI.cs" />
     <Compile Include="TMP_Character.cs" />
@@ -153,6 +150,8 @@
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/SettingPlatform.cs" Link="Production/SettingPlatform.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/Runtime/Enums/TranslationTarget.cs" Link="Production/TranslationTarget.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Base/Extensions/TypeExtensions.cs" Link="Production/TypeExtensions.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Enums/ButtonZone.cs" Link="Production/ButtonZone.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Enums/SensorArea.cs" Link="Production/SensorArea.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/InputState.cs" Link="Production/InputState.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/InputRepeatState.cs" Link="Production/InputRepeatState.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/UI/UiClickDelay.cs" Link="Production/UiClickDelay.cs" />
