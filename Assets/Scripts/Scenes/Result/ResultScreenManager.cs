@@ -634,7 +634,7 @@ namespace MajdataPlay.Scenes.Result
 
         public void BackOrFavorite()
         {
-            if (!_isInited || _isExited || _isAdvancePending || !isActiveAndEnabled || !_navigation.TryClaim())
+            if (!_isInited || _isExited || _isAdvancePending || !UiInputRouter.IsCurrentRoot(this) || !_navigation.TryClaim())
             {
                 return;
             }
@@ -652,7 +652,7 @@ namespace MajdataPlay.Scenes.Result
         public void Advance()
         {
             if (!_isInited || !_isAllTaskFinished || _isExited || _isAdvancePending
-             || !isActiveAndEnabled || !_navigation.TryClaim())
+             || !UiInputRouter.IsCurrentRoot(this) || !_navigation.TryClaim())
             {
                 return;
             }
@@ -674,7 +674,7 @@ namespace MajdataPlay.Scenes.Result
         {
             if (!_isInited || !_isAllTaskFinished || _isExited || _isAdvancePending
              || !_feedbackPanel.IsAvailable || _feedbackPanel.IsFirstPlay || _feedbackPanel.IsOpen
-             || !isActiveAndEnabled || !_navigation.TryClaim())
+             || !UiInputRouter.IsCurrentRoot(this) || !_navigation.TryClaim())
             {
                 return;
             }

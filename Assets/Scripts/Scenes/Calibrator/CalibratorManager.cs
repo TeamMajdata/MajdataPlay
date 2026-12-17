@@ -45,23 +45,25 @@ namespace MajdataPlay.Scenes.Calibrator
         {
             Majdata<CalibratorManager>.Instance = this;
             ResetResults();
-            InputManager.BindArea(OnCalibrationAreaDown, ButtonZone.A4);
             LoadCalibrationAudioAsync().Forget();
         }
 
         private void OnEnable()
         {
             UiInputRouter.Register(this);
+            InputManager.BindArea(OnCalibrationAreaDown, ButtonZone.A4);
         }
 
         private void OnDisable()
         {
+            InputManager.UnbindArea(OnCalibrationAreaDown, ButtonZone.A4);
             UiInputRouter.Unregister(this);
         }
 
         /// <inheritdoc/>
         void IUiInputHandler.CancelInput()
         {
+            _isStartPending = false;
             _exitInput.Cancel();
         }
 
@@ -97,7 +99,7 @@ namespace MajdataPlay.Scenes.Calibrator
 
         void OnCalibrationAreaDown(object? sender, InputEventArgs e)
         {
-            if (!e.IsDown || _isExited || !isActiveAndEnabled)
+            if (!e.IsDown || _isExited || !UiInputRouter.IsCurrentRoot(this))
             {
                 return;
             }
@@ -192,7 +194,7 @@ namespace MajdataPlay.Scenes.Calibrator
             {
                 return;
             }
-            if (_exitInput.Sample(frame).ClickCompletedThisFrame)
+            if (context.TryConsume(_exitInput, UiTrigger.ClickCompleted))
             {
                 _isExited = true;
                 _isCalibrating = false;
@@ -208,7 +210,6 @@ namespace MajdataPlay.Scenes.Calibrator
             {
                 Majdata<CalibratorManager>.Free();
             }
-            InputManager.UnbindArea(OnCalibrationAreaDown, ButtonZone.A4);
             _calibrationAudio.Dispose();
         }
 

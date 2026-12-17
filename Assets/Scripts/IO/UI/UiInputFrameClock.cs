@@ -1,56 +1,42 @@
-using System;
-
 #nullable enable
 namespace MajdataPlay.IO
 {
-    /// <summary>
-    /// Tracks whether the current update has published an input frame and provides the frame token used to deduplicate
-    /// navigation actions that may run before or after the frame update in the same Unity frame.
-    /// </summary>
+    /// <summary>Aligns native UI callbacks before, during and after sampling with the same navigation frame.</summary>
     internal static class UiInputFrameClock
     {
-        /// <summary>The most recently published input frame.</summary>
-        private static UiInputFrame _current;
+        /// <summary>The current update's timeline frame once its clock has advanced.</summary>
+        private static ulong? s_navigationFrame;
 
-        /// <summary>Whether the current update has published its input frame.</summary>
-        private static bool _isPublishedThisUpdate;
+        /// <summary>Marks the timeline advance before the input system can invoke synchronous callbacks.</summary>
+        internal static void OnSamplingStarted()
+        {
+            s_navigationFrame = MajTimeline.FrameCount;
+        }
 
-        /// <summary>Gets the most recently published input frame.</summary>
-        internal static UiInputFrame Current => _current;
-
-        /// <summary>Records a newly published input frame.</summary>
-        /// <param name="frame">The frame that was published.</param>
+        /// <summary>Records a completed update, including frames published directly by the test simulator.</summary>
+        /// <param name="frame">The publication identifying this update.</param>
         internal static void OnInputFramePublished(in UiInputFrame frame)
         {
-            _current = frame;
-            _isPublishedThisUpdate = frame.IsValid;
+            s_navigationFrame = frame.IsValid ? frame.Frame : null;
         }
 
-        /// <summary>Clears the publication marker after the update callbacks of the current Unity frame finished.</summary>
+        /// <summary>Associates subsequent callbacks with the upcoming update.</summary>
         internal static void OnLateUpdate()
         {
-            _isPublishedThisUpdate = false;
+            s_navigationFrame = null;
         }
 
-        /// <summary>Clears the current frame when a scene reset invalidates it.</summary>
+        /// <summary>Forgets the previous scene's update.</summary>
         internal static void OnSceneReset()
         {
-            _current = default;
-            _isPublishedThisUpdate = false;
+            s_navigationFrame = null;
         }
 
-        /// <summary>
-        /// Gets the timeline frame token of the current update. Before the input frame is published the token names the
-        /// upcoming frame, so a UI callback that runs earlier in the same Unity frame matches the frame it precedes.
-        /// </summary>
-        /// <returns>The frame token used to deduplicate navigation actions.</returns>
+        /// <summary>Resolves the navigation slot of an input or Unity UI callback.</summary>
+        /// <returns>The current timeline frame, or the upcoming frame before the timeline advances.</returns>
         internal static ulong GetNavigationFrame()
         {
-            if (_isPublishedThisUpdate)
-            {
-                return _current.Frame;
-            }
-            return MajTimeline.FrameCount + 1;
+            return s_navigationFrame ?? (MajTimeline.FrameCount + 1);
         }
     }
 }

@@ -41,6 +41,8 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
             Activate(first);
             InputSimulator.Step();
             Activate(second);
+            Assert.That(UiInputRouter.IsCurrentRoot(first), Is.False);
+            Assert.That(UiInputRouter.IsCurrentRoot(second), Is.True);
             first.enabled = false;
             InputSimulator.Step();
             Assert.That(first.Deliveries, Is.EqualTo(1));
@@ -69,9 +71,11 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
             SceneManager.MoveGameObjectToScene(root.gameObject, other);
             Activate(root);
             InputSimulator.Step();
+            var eligible = UiInputRouter.IsCurrentRoot(root);
             var deliveries = root.Deliveries;
             yield return SceneManager.UnloadSceneAsync(other);
             Assert.That(deliveries, Is.Zero);
+            Assert.That(eligible, Is.False);
         }
     }
 }

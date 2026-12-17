@@ -203,7 +203,7 @@ namespace MajdataPlay.Scenes.SortFind
         /// <param name="applyOrder">Whether the pending keyword and sort choice should replace the stored values.</param>
         private void Exit(bool applyOrder)
         {
-            if (_isExited || !isActiveAndEnabled)
+            if (_isExited || !UiInputRouter.IsCurrentRoot(this))
             {
                 return;
             }

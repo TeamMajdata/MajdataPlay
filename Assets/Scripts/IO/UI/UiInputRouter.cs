@@ -72,6 +72,24 @@ namespace MajdataPlay.IO
             }
         }
 
+        /// <summary>Checks synchronous callbacks that can occur before the frame is dispatched.</summary>
+        /// <param name="root">The requesting manager.</param>
+        /// <returns>True only for a registered enabled owner of the active scene.</returns>
+        internal static bool IsCurrentRoot(IUiInputRoot root)
+        {
+            return IsEligible(root, SceneManager.GetActiveScene()) && s_roots.Contains(root);
+        }
+
+        /// <summary>Checks the logical scene as well as the Unity scene that owns the component.</summary>
+        /// <param name="root">The registered manager.</param>
+        /// <param name="activeScene">The active Unity scene.</param>
+        /// <returns>True if this component may receive input.</returns>
+        private static bool IsEligible(IUiInputRoot root, Scene activeScene)
+        {
+            return root is MonoBehaviour component && component != null && component.isActiveAndEnabled &&
+                root.InputScene == SceneSwitcher.CurrentScene && component.gameObject.scene == activeScene;
+        }
+
         /// <summary>Delivers one current publication to the active menu on the main thread.</summary>
         /// <param name="frame">The completed input update.</param>
         internal static void Dispatch(in UiInputFrame frame)
@@ -85,9 +103,7 @@ namespace MajdataPlay.IO
             for (var i = s_roots.Count - 1; i >= 0; i--)
             {
                 var root = s_roots[i];
-                var component = (MonoBehaviour)root;
-                if (component == null || !component.isActiveAndEnabled ||
-                    root.InputScene != SceneSwitcher.CurrentScene || component.gameObject.scene != scene)
+                if (!IsEligible(root, scene))
                 {
                     continue;
                 }

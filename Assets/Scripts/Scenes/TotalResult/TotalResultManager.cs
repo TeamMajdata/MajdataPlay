@@ -160,7 +160,7 @@ namespace MajdataPlay.Scenes.TotalResult
             {
                 return;
             }
-            if (_exitInput.Sample(frame).ClickCompletedThisFrame)
+            if (context.TryConsume(_exitInput, UiTrigger.ClickCompleted))
             {
                 MajInstances.AudioManager.StopSFX("bgm_dan.mp3");
                 _isExited = true;

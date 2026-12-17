@@ -538,9 +538,13 @@ namespace MajdataPlay.Tests.Game.IO
                 var upcoming = originalFrame + 1;
                 Assert.That(UiInputFrameClock.GetNavigationFrame(), Is.EqualTo(upcoming));
 
-                // The input publication happens after the timeline advanced to this upcoming frame.
+                var gate = default(UiNavigationGate);
+                Assert.That(gate.TryClaim(), Is.True);
                 PrivateMember.SetStaticField(typeof(MajTimeline), "_frameCount", upcoming);
+                UiInputFrameClock.OnSamplingStarted();
+                Assert.That(gate.TryClaim(), Is.False, "a synchronous input callback belongs to the same frame");
                 UiInputFrameClock.OnInputFramePublished(Publish(upcoming, InputManager.UiInputGeneration));
+                Assert.That(gate.TryClaim(), Is.False, "publication cannot grant a second navigation");
                 Assert.That(UiInputFrameClock.GetNavigationFrame(), Is.EqualTo(upcoming));
 
                 UiInputFrameClock.OnLateUpdate();

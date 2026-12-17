@@ -208,6 +208,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.CalibratorScene
             }
             Activate(newer);
             Assert.That(Majdata<CalibratorManager>.Instance, Is.SameAs(newer));
+            SendA4(true);
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_isStartPending"), Is.False,
+                "a replaced calibration listener cannot queue a hit while it awaits destruction");
 
             Object.DestroyImmediate(_manager.gameObject);
 

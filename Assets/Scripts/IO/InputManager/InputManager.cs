@@ -344,6 +344,7 @@ namespace MajdataPlay.IO
         {
             using (UnityProfiler.Create("InputManager.OnPreUpdate"))
             {
+                UiInputFrameClock.OnSamplingStarted();
                 s_uiBuffer.Invalidate();
                 _publishedUiFrame = default;
                 var inputGeneration = _uiInputGeneration;
