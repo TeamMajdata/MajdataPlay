@@ -1,5 +1,6 @@
 using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game;
+using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Settings;
 using MajdataPlay.Tests.Game.GamePlay.PlayMode.Support;
 using NUnit.Framework;
@@ -338,6 +339,44 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             Assert.That(Step("P", elapsed: 1f), Is.EqualTo(Action.None));
             Step();
             Assert.That(Step("P", elapsed: 1f), Is.EqualTo(Action.QuickTrackSkip));
+        }
+
+        /// <summary>Checks that note ownership is applied before an otherwise winning shortcut in the same frame.</summary>
+        [Test]
+        public void GameRoot_NoteReservationInterruptsTheChordAtItsThreshold()
+        {
+            var notes = _objects.Add<NoteManager>();
+            PrivateMember.SetField(_manager, "_noteManager", notes);
+            PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Running);
+            Arm();
+            Step("2367");
+            notes.ReportHoldInput(SensorArea.A2, ButtonZone.A2);
+            var context = Publish("2367");
+            ((IUiInputHandler)_manager).HandleInput(ref context);
+            Assert.That(context.Consumed, Is.EqualTo(Mask("2", "2")));
+            Assert.That(_manager.State, Is.EqualTo(GamePlayStatus.Running));
+
+            notes.Clear();
+            var next = Publish("2367");
+            notes.BlockUiInput(ref next);
+            Assert.That(next.Consumed, Is.Zero);
+            Assert.That(_controller.UpdateInputState(ref next, 0.25f), Is.EqualTo(Action.None));
+            Assert.That(Step("2367"), Is.EqualTo(Action.TrackSkip));
+        }
+
+        /// <summary>Checks that blocking a higher priority chord leaves unrelated combinations and P1 usable.</summary>
+        [Test]
+        public void UpdateInputState_ClaimsOnlyAnUnblockedAlternative()
+        {
+            Arm();
+            var context = Publish("12345678");
+            context.BlockSources(Mask("2", "2"));
+            Assert.That(_controller.UpdateInputState(ref context, 0.5f), Is.EqualTo(Action.FastRetry));
+            Assert.That(context.Consumed, Is.EqualTo(Mask("23456", "2")));
+            Step();
+            var subScreen = Publish("P12345678");
+            subScreen.BlockSources(Mask("12345678", "12345678"));
+            Assert.That(_controller.UpdateInputState(ref subScreen, 1f), Is.EqualTo(Action.QuickTrackSkip));
         }
 
         /// <summary>Completes the startup delay and publishes a released frame.</summary>

@@ -1233,6 +1233,10 @@ namespace MajdataPlay.Scenes.Game
                 ((IUiInputHandler)this).CancelInput();
                 return;
             }
+            if (_noteManager != null)
+            {
+                _noteManager.BlockUiInput(ref context);
+            }
             if (_fnController == null || !_fnController.isActiveAndEnabled)
             {
                 return;

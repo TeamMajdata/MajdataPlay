@@ -59,6 +59,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
 
         INoteTimeProvider? _noteTimeProvider;
 
+        /// <summary>Physical sources reserved by every active hold during the current judgment pass.</summary>
+        private ulong _holdSources;
+
+        /// <summary>Held contacts that still belong to a note until their original press ends.</summary>
+        private ulong _heldUntilRelease;
+
+        /// <summary>Input reset generation that owns the retained contacts.</summary>
+        private uint _holdGeneration;
+
         /// <summary>The most recently received real input frame.</summary>
         private InputClickFrame.View _frameClicks;
 
@@ -134,6 +143,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         {
             using (UnityProfiler.Create("NoteManager.OnPreUpdate"))
             {
+                // Rebuild reservations from live notes so ending or recycling a note needs no unregister.
+                _holdSources = 0;
                 if (USERSETTING_IS_AUTOPLAY)
                 {
                     Array.Clear(_buttonClickCursors, 0, _buttonClickCursors.Length);
@@ -245,8 +256,40 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
 #endif
             }
         }
+        /// <summary>Reserves the physical sources that can judge this hold without consuming gameplay clicks.</summary>
+        /// <param name="sensor">The already rotated touch area of the note.</param>
+        /// <param name="button">The corresponding ring button when it can also judge this note.</param>
+        internal void ReportHoldInput(SensorArea sensor, ButtonZone? button)
+        {
+            _holdSources |= UiInputSource.From(sensor).Bit;
+            if (button is { } zone)
+            {
+                _holdSources |= UiInputSource.From(zone).Bit;
+            }
+        }
+
+        /// <summary>Blocks note input for UI commands, including a hold that outlasts its note tail.</summary>
+        /// <param name="context">The scene dispatch following the current judgment pass.</param>
+        internal void BlockUiInput(ref UiInputContext context)
+        {
+            if (!context.Frame.IsValid)
+            {
+                return;
+            }
+            if (_holdGeneration != context.Frame.Generation)
+            {
+                _holdGeneration = context.Frame.Generation;
+                _heldUntilRelease = 0;
+            }
+            var blocked = _holdSources | (_heldUntilRelease & ~context.Frame.PressedSources);
+            _heldUntilRelease = blocked & context.Frame.HeldSources;
+            context.BlockSources(blocked);
+        }
+
         public async UniTask InitAsync()
         {
+            _holdSources = 0;
+            _heldUntilRelease = 0;
             _tapUpdater.Init();
             _holdUpdater.Init();
             _slideUpdater.Init();
@@ -257,6 +300,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         }
         internal void Clear()
         {
+            _holdSources = 0;
+            _heldUntilRelease = 0;
             //_tapUpdater.Clear();
             //_holdUpdater.Clear();
             //_slideUpdater.Clear();
