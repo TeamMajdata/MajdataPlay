@@ -45,7 +45,6 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
         public void SetUp()
         {
             _canvas = CreateCanvas();
-            CreateResultConfirmButton(_canvas);
             CreateRuntimeDatabase();
             CreateGameManagerStub();
             CreateSceneSwitcherStub();
@@ -90,6 +89,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
         private ResultScreenManager CreateScreen()
         {
             var manager = AddInactiveUi<ResultScreenManager>("Result", _canvas);
+            CreateResultConfirmButton(manager);
             foreach (var field in new[]
             {
                 "title", "artist", "designer", "level", "accDX", "accHistory", "rank", "criticalCount", "perfectCount", "greatCount",

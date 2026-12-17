@@ -1,5 +1,7 @@
 using System.Linq;
+using MajdataPlay.Behaviours.UI;
 using MajdataPlay.i18n;
+using MajdataPlay.Scenes.Result;
 using NUnit.Framework;
 using TMPro;
 using UnityEditor;
@@ -60,6 +62,32 @@ namespace MajdataPlay.Tests.Game.EditorTools
                     .ToArray();
                 Assert.That(keys, Does.Contain("MAJTEXT_SORTFIND_Search"));
                 Assert.That(keys, Does.Contain("MAJTEXT_SORTFIND_UseKeyboardHint"));
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(scene);
+            }
+        }
+
+        /// <summary>Checks that the actual result screen animates the button containing both confirmation visuals.</summary>
+        [Test]
+        public void Result_ConfirmAnimationOwnsIconAndLabel()
+        {
+            var scene = EditorSceneManager.OpenPreviewScene("Assets/Scenes/Result.unity");
+            try
+            {
+                var manager = scene.GetRootGameObjects()
+                    .SelectMany(root => root.GetComponentsInChildren<ResultScreenManager>(true))
+                    .Single();
+                using var screen = new SerializedObject(manager);
+                var confirm = screen.FindProperty("_confirmBtnAnim").objectReferenceValue as ButtonAnimation;
+                Assert.That(confirm, Is.Not.Null);
+                Assert.That(confirm!.transform, Is.EqualTo(manager.transform.Find("Buttons/Button4")));
+                using var feedback = new SerializedObject(screen.FindProperty("_feedbackPanel").objectReferenceValue);
+                var icon = (GameObject)feedback.FindProperty("_nextIcon").objectReferenceValue;
+                var label = (TMP_Text)feedback.FindProperty("_nextLabel").objectReferenceValue;
+                Assert.That(icon.transform.IsChildOf(confirm.transform), Is.True);
+                Assert.That(label.transform.IsChildOf(confirm.transform), Is.True);
             }
             finally
             {

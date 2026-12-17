@@ -244,11 +244,12 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
             component.gameObject.SetActive(true);
         }
 
-        /// <summary>Supplies the active confirmation animation resolved by the result manager in Awake.</summary>
-        /// <param name="parent">The result canvas.</param>
-        protected void CreateResultConfirmButton(Transform parent)
+        /// <summary>Wires the result manager to its own confirmation button before activation.</summary>
+        /// <param name="manager">The inactive result screen containing the button.</param>
+        protected void CreateResultConfirmButton(ResultScreenManager manager)
         {
-            var confirm = AddInactiveUi<ButtonAnimation>("Button4", parent);
+            var confirm = AddInactiveUi<ButtonAnimation>("Button4", manager.transform);
+            PrivateMember.SetField(manager, "_confirmBtnAnim", confirm);
             PrivateMember.SetField(confirm, "_bindButton", new[] { ButtonZone.A4 });
             Activate(confirm);
         }

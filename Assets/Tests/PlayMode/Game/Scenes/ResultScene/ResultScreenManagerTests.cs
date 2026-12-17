@@ -35,7 +35,6 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
         public void SetUp()
         {
             var canvas = CreateCanvas();
-            CreateResultConfirmButton(canvas);
             CreateRuntimeDatabase();
             _graph = Objects.Add<RawImage>("Graph", canvas);
             _graph.rectTransform.sizeDelta = new Vector2(144, 48);
@@ -45,6 +44,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             Activate(_dxScore);
 
             _manager = AddInactive<ResultScreenManager>("ResultScreen", canvas);
+            CreateResultConfirmButton(_manager);
             _manager.IsDebug = true;
             _manager.accDX = CreateText("Acc", canvas);
             _manager.criticalLabel = CreateText("CriticalLabel", canvas);

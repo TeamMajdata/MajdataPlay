@@ -33881,6 +33881,17 @@ RectTransform:
   m_CorrespondingSourceObject: {fileID: 8647141364730774082, guid: 246320a2741b25248ab6e94bc499d92a, type: 3}
   m_PrefabInstance: {fileID: 1923144233}
   m_PrefabAsset: {fileID: 0}
+--- !u!114 &1923144237 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 5317505558870171490, guid: 246320a2741b25248ab6e94bc499d92a, type: 3}
+  m_PrefabInstance: {fileID: 1923144233}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3ae676a105b153c449b10f977d8a884e, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: MajdataPlay.Core::MajdataPlay.Behaviours.UI.ButtonAnimation
 --- !u!43 &1933131489
 Mesh:
   m_ObjectHideFlags: 0
@@ -36756,6 +36767,7 @@ MonoBehaviour:
   _dxScoreDisplayer: {fileID: 408631054}
   _onlineInteractionSender: {fileID: 3234089997214234530}
   _feedbackPanel: {fileID: 3234089997214234527}
+  _confirmBtnAnim: {fileID: 1923144237}
 --- !u!114 &3234089997214234527
 MonoBehaviour:
   m_ObjectHideFlags: 0
