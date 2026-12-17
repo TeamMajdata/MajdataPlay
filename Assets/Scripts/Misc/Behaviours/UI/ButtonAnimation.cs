@@ -105,6 +105,8 @@ namespace MajdataPlay.Behaviours.UI
         private float _shownAlpha;
         /// <summary>Whether a subsequent enable should show the button again.</summary>
         private bool _hasEnabled;
+        /// <summary>Whether the initial fade is waiting for the scene mask to reveal the button ring.</summary>
+        private bool _waitingForReveal;
 
         protected override void Awake()
         {
@@ -133,12 +135,25 @@ namespace MajdataPlay.Behaviours.UI
             if (show)
             {
                 ApplyShownState(true);
-                PlayVisibilityAnimation(true);
+                _waitingForReveal = _animationDuration > 0f && IsSceneCovered();
+                if (!_waitingForReveal)
+                {
+                    PlayVisibilityAnimation(true);
+                }
             }
+        }
+
+        /// <summary>Checks the transition mask without requiring a switcher in standalone scenes.</summary>
+        /// <returns>True while the button ring is behind the scene overlay.</returns>
+        private static bool IsSceneCovered()
+        {
+            var switcher = Majdata<SceneSwitcher>.Instance;
+            return switcher != null && switcher.IsOuterRingCovered;
         }
 
         private void OnDisable()
         {
+            _waitingForReveal = false;
             CancelScaleMotion();
             _visibilityMotion.TryCancel();
             _inputBinding?.Cancel();
@@ -179,6 +194,12 @@ namespace MajdataPlay.Behaviours.UI
 
         private void LateUpdate()
         {
+            if (_waitingForReveal && !IsSceneCovered())
+            {
+                _waitingForReveal = false;
+                PlayVisibilityAnimation(true);
+            }
+
             var frame = InputManager.CurrentUiFrame;
             if (!Active || !_inputGate.TryEnter(frame))
             {
@@ -362,6 +383,7 @@ namespace MajdataPlay.Behaviours.UI
             // The Active flag drops at once so the retracted button stops reacting to input, but the layer is kept
             // visible until the animation ends, otherwise the retract would not be rendered.
             Active = false;
+            _waitingForReveal = false;
             _inputBinding?.Cancel();
             if (resetHoldState)
             {

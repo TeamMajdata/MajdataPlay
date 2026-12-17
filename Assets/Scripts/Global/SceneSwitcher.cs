@@ -30,6 +30,9 @@ namespace MajdataPlay
         public static MajScenes CurrentScene { get; private set; } = MajScenes.Init;
         public static MajScenes LastScene { get; private set; } = MajScenes.Init;
 
+        /// <summary>Whether the radial transition still covers the outermost row of triangles.</summary>
+        internal bool IsOuterRingCovered => _maskProgress > _triangleFadeSpan;
+
         private Canvas _canvas;
 
         [SerializeField]
