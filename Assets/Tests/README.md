@@ -110,6 +110,7 @@ asserting timings.
 | `-AssemblyNames` | Semicolon separated test assemblies, passed to Unity's `-assemblyNames`. Default: all. |
 | `-TestFilter` | Passed to Unity's `-testFilter`, e.g. a namespace, fixture or test name. Default: all. |
 | `-Coverage` | Collects coverage of the `MajdataPlay.*` production assemblies with `com.unity.testtools.codecoverage` and writes an HTML report. |
+| `-CheckNativeLeaks` | Enables Unity Collections allocation stacks and fails on native leaks reported through Editor shutdown. |
 | `-SkipProjectSync` | Reuses the staged project as is; repository changes since the last sync, including test changes, are not picked up. |
 | `-NoLibrarySeed` | Imports from scratch instead of seeding a missing staged `Library` from the main project. |
 | `-NoGraphics` | Passes `-nographics`; tests that need a graphics device then fail. |
@@ -123,6 +124,11 @@ lines are printed) or times out. Outputs under the work root:
 - `Results/EditMode.xml`, `Results/PlayMode.xml`: NUnit 3 results.
 - `Logs/EditMode.log`, `Logs/PlayMode.log`: Unity editor logs.
 - `Coverage/Report/index.html`: merged EditMode and PlayMode coverage report (`-Coverage`).
+
+Use `-CheckNativeLeaks` to check the complete Editor log after the process exits. The switch asks
+Unity Collections to record allocation stacks for that invocation. It also fails if the log cannot
+confirm stack tracing or the Editor exits abnormally. Inspect the allocation stacks in the indicated
+log even when all NUnit cases pass. Stack tracing adds overhead, so leave it off for benchmarks.
 
 The default work root is short and outside OneDrive or other synced folders on purpose: Unity package
 paths in `Library/PackageCache` reach about 200 characters, so a deep root exceeds the Windows `MAX_PATH`
