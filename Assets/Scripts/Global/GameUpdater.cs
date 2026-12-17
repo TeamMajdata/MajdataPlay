@@ -1,13 +1,4 @@
 using MajdataPlay.Scenes.Game;
-using MajdataPlay.Scenes.Title;
-using MajdataPlay.Scenes.List;
-using MajdataPlay.Scenes.Login;
-using MajdataPlay.Scenes.Setting;
-using MajdataPlay.Scenes.SortFind;
-using MajdataPlay.Scenes.Practice;
-using MajdataPlay.Scenes.Result;
-using MajdataPlay.Scenes.TotalResult;
-using MajdataPlay.Scenes.Calibrator;
 using MajdataPlay.IO;
 using MajdataPlay.UnsafeKit;
 using MajdataPlay.Utils;
@@ -19,7 +10,6 @@ using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Profiling;
-using UnityEngine.SceneManagement;
 using System.Threading;
 using MajdataPlay.Net;
 using MajdataPlay.Diagnostics;
@@ -97,7 +87,7 @@ namespace MajdataPlay
                 var canDispatchMenuInput = uiFrame.IsValid && sceneBeforeInput == currentScene;
                 if (canDispatchMenuInput)
                 {
-                    DispatchSceneInput(uiFrame);
+                    UiInputRouter.Dispatch(uiFrame);
                 }
                 switch (currentScene)
                 {
@@ -112,109 +102,6 @@ namespace MajdataPlay
             }
         }
 
-        /// <summary>Dispatches one published frame to the enabled manager of the current menu scene.</summary>
-        /// <param name="frame">The published input frame.</param>
-        internal static void DispatchSceneInput(in UiInputFrame frame)
-        {
-            if (!frame.IsValid)
-            {
-                return;
-            }
-            var activeScene = SceneManager.GetActiveScene();
-            switch (SceneSwitcher.CurrentScene)
-            {
-                case MajScenes.Title:
-                    {
-                        var manager = Majdata<TitleManager>.Instance;
-                        if (IsCurrentSceneObject(manager, activeScene))
-                        {
-                            manager!.OnPreUpdate(frame);
-                        }
-                        break;
-                    }
-                case MajScenes.List:
-                    {
-                        var manager = Majdata<ListManager>.Instance;
-                        if (IsCurrentSceneObject(manager, activeScene))
-                        {
-                            manager!.OnPreUpdate(frame);
-                        }
-                        break;
-                    }
-                case MajScenes.Login:
-                    {
-                        var manager = Majdata<LoginManager>.Instance;
-                        if (IsCurrentSceneObject(manager, activeScene))
-                        {
-                            manager!.OnPreUpdate(frame);
-                        }
-                        break;
-                    }
-                case MajScenes.Setting:
-                    {
-                        var manager = Majdata<SettingManager>.Instance;
-                        if (IsCurrentSceneObject(manager, activeScene))
-                        {
-                            manager!.OnPreUpdate(frame);
-                        }
-                        break;
-                    }
-                case MajScenes.SortFind:
-                    {
-                        var manager = Majdata<SortFindManager>.Instance;
-                        if (IsCurrentSceneObject(manager, activeScene))
-                        {
-                            manager!.OnPreUpdate(frame);
-                        }
-                        break;
-                    }
-                case MajScenes.Practice:
-                    {
-                        var manager = Majdata<PracticeManager>.Instance;
-                        if (IsCurrentSceneObject(manager, activeScene))
-                        {
-                            manager!.OnPreUpdate(frame);
-                        }
-                        break;
-                    }
-                case MajScenes.Result:
-                    {
-                        var manager = Majdata<ResultScreenManager>.Instance;
-                        if (IsCurrentSceneObject(manager, activeScene))
-                        {
-                            manager!.OnPreUpdate(frame);
-                        }
-                        break;
-                    }
-                case MajScenes.TotalResult:
-                    {
-                        var manager = Majdata<TotalResultManager>.Instance;
-                        if (IsCurrentSceneObject(manager, activeScene))
-                        {
-                            manager!.OnPreUpdate(frame);
-                        }
-                        break;
-                    }
-                case MajScenes.Calibrator:
-                    {
-                        var manager = Majdata<CalibratorManager>.Instance;
-                        if (IsCurrentSceneObject(manager, activeScene))
-                        {
-                            manager!.OnPreUpdate(frame);
-                        }
-                        break;
-                    }
-            }
-        }
-
-        /// <summary>Checks that a manager is a live, enabled object in the active Unity scene.</summary>
-        /// <param name="manager">The manager to validate.</param>
-        /// <param name="activeScene">The active Unity scene.</param>
-        /// <returns>True when the manager can receive this frame.</returns>
-        private static bool IsCurrentSceneObject(MonoBehaviour? manager, Scene activeScene)
-        {
-            return manager != null && manager.isActiveAndEnabled && manager.gameObject.scene == activeScene;
-        }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void OnUpdate()
         {

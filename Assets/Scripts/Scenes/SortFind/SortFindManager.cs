@@ -8,8 +8,11 @@ using UnityEngine.Serialization;
 namespace MajdataPlay.Scenes.SortFind
 {
     /// <summary>Edits a pending search and sort choice, applying it only when explicitly confirmed.</summary>
-    public class SortFindManager : MonoBehaviour
+    public class SortFindManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.SortFind;
+
         /// <summary>The confirm action over the physical and touch A4 controls.</summary>
         private readonly UiActionBinding _confirmInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4, SensorArea.A4);
 
@@ -27,15 +30,6 @@ namespace MajdataPlay.Scenes.SortFind
 
         /// <summary>The focus action over the search field's touch sensors.</summary>
         private readonly UiActionBinding _focusInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.E7, SensorArea.B7, SensorArea.C, SensorArea.B2);
-
-        /// <summary>The frame number of the last dispatched input frame.</summary>
-        private ulong _lastInputFrame;
-
-        /// <summary>The input generation of the last dispatched input frame.</summary>
-        private uint _lastInputGeneration;
-
-        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
-        private bool _hasInputFrame;
 
         /// <summary>Displays the pending sort order without changing stored selection.</summary>
         [SerializeField]
@@ -101,29 +95,31 @@ namespace MajdataPlay.Scenes.SortFind
             Focus(_searchBar);
         }
 
-        /// <summary>Cancels its pending input actions when the manager is disabled.</summary>
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
         private void OnDisable()
         {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
             CancelInput();
-            _hasInputFrame = false;
         }
 
         /// <summary>Processes the sampled input frame for sort, search and focus actions.</summary>
-        /// <param name="frame">The published input frame.</param>
-        internal void OnPreUpdate(in UiInputFrame frame)
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
+            var frame = context.Frame;
             if (_isExited || !frame.IsValid)
             {
                 return;
             }
-            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
-            {
-                return;
-            }
-            _hasInputFrame = true;
-            _lastInputFrame = frame.Frame;
-            _lastInputGeneration = frame.Generation;
-
             if (_cancelInput.Sample(frame).ClickCompletedThisFrame)
             {
                 Exit(false);

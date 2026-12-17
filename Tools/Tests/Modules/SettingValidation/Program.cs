@@ -1259,7 +1259,8 @@ internal static class Program
     static void ManagerFrame(SettingManager manager)
     {
         InputManager.BeginFrame();
-        manager.OnPreUpdate(InputManager.CurrentUiFrame);
+        var context = new UiInputContext(InputManager.CurrentUiFrame);
+        ((IUiInputHandler)manager).HandleInput(ref context);
         Frame();
         InputManager.ClearFrame();
     }

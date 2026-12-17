@@ -99,7 +99,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
             }
             InputManager.UpdateControlStates(deltaTime);
             InputManager.PublishCurrentUiInputFrame();
-            GameUpdater.DispatchSceneInput(InputManager.CurrentUiFrame);
+            UiInputRouter.Dispatch(InputManager.CurrentUiFrame);
         }
 
         /// <summary>Raises one any-area event in the same order as the device state updates.</summary>

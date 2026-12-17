@@ -17,8 +17,11 @@ using MajdataPlay.Diagnostics;
 #nullable enable
 namespace MajdataPlay.Scenes.Title
 {
-    public class TitleManager : MonoBehaviour
+    public class TitleManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Title;
+
         /// <summary>Whether the title is ready to accept releases.</summary>
         private bool _acceptInput;
 
@@ -65,6 +68,22 @@ namespace MajdataPlay.Scenes.Title
         const float ECHO_TEXT_DELAY_SEC = 122f / 60f;
         const float ECHO_TEXT_FADE_DURATION_SEC = 20f / 60f;
         const float LOADING_ROTATION_DURATION_SEC = 3f;
+
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            // Releases are read directly from the frame, with no pending actions.
+        }
 
         void Awake()
         {
@@ -313,9 +332,10 @@ namespace MajdataPlay.Scenes.Title
         }
 
         /// <summary>Processes releases in device order, stopping at the first transition.</summary>
-        /// <param name="frame">The published input frame.</param>
-        internal void OnPreUpdate(in UiInputFrame frame)
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
+            var frame = context.Frame;
             if (!_acceptInput || !frame.IsValid)
             {
                 return;

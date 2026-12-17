@@ -237,22 +237,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
         /// <param name="component">The component.</param>
         protected static void Activate(Component component)
         {
-            var scene = component switch
+            if (component is IUiInputRoot root)
             {
-                TitleManager => MajScenes.Title,
-                ListManager => MajScenes.List,
-                LoginManager => MajScenes.Login,
-                SettingManager => MajScenes.Setting,
-                SortFindManager => MajScenes.SortFind,
-                PracticeManager => MajScenes.Practice,
-                ResultScreenManager => MajScenes.Result,
-                TotalResultManager => MajScenes.TotalResult,
-                CalibratorManager => MajScenes.Calibrator,
-                _ => (MajScenes?)null
-            };
-            if (scene is MajScenes activeScene)
-            {
-                PrivateMember.SetStaticProperty(typeof(SceneSwitcher), nameof(SceneSwitcher.CurrentScene), activeScene);
+                PrivateMember.SetStaticProperty(typeof(SceneSwitcher), nameof(SceneSwitcher.CurrentScene), root.InputScene);
             }
             component.gameObject.SetActive(true);
         }

@@ -34,8 +34,11 @@ using MajdataPlay.i18n;
 #nullable enable
 namespace MajdataPlay.Scenes.Result
 {
-    public partial class ResultScreenManager : MajBehaviour
+    public partial class ResultScreenManager : MajBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Result;
+
         /// <summary>The immediate back/favorite action on the physical A5 button.</summary>
         private readonly UiActionBinding _backInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5);
 
@@ -44,15 +47,6 @@ namespace MajdataPlay.Scenes.Result
 
         /// <summary>The delayed feedback-open action on the B4 and E4 sensors.</summary>
         private readonly UiActionBinding _feedbackInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B4, SensorArea.E4);
-
-        /// <summary>The frame number of the last dispatched input frame.</summary>
-        private ulong _lastInputFrame;
-
-        /// <summary>The input generation of the last dispatched input frame.</summary>
-        private uint _lastInputGeneration;
-
-        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
-        private bool _hasInputFrame;
 
         public bool IsDebug;
         public TextMeshProUGUI title;
@@ -149,13 +143,22 @@ namespace MajdataPlay.Scenes.Result
         private const float JUDGE_TEXT_FADE_DURATION_SEC = ACHIEVEMENT_ROLL_DURATION_SEC / JUDGE_TEXT_ROW_COUNT;
         private const float CLEAR_MARK_START_SCALE_MULTIPLIER = 5f;
 
-        /// <summary>Cancels its pending actions and child input when the manager is disabled.</summary>
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
         private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
         {
             _backInput.Cancel();
             _advanceInput.Cancel();
             _feedbackInput.Cancel();
-            _hasInputFrame = false;
             if (_feedbackPanel != null)
             {
                 _feedbackPanel.CancelInput();
@@ -167,21 +170,14 @@ namespace MajdataPlay.Scenes.Result
         }
 
         /// <summary>Processes the published input frame for the result screen and its child input components.</summary>
-        /// <param name="frame">The published input frame.</param>
-        internal void OnPreUpdate(in UiInputFrame frame)
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
+            var frame = context.Frame;
             if (_isExited || !frame.IsValid)
             {
                 return;
             }
-            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
-            {
-                return;
-            }
-            _hasInputFrame = true;
-            _lastInputFrame = frame.Frame;
-            _lastInputGeneration = frame.Generation;
-
             // Poll the child views before this frame may open the feedback panel, so edges that opened it
             // are not consumed by the newly opened panel in the same frame.
             if (_feedbackPanel != null && _feedbackPanel.isActiveAndEnabled)

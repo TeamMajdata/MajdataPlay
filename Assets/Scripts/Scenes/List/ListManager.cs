@@ -17,8 +17,11 @@ using UnityEngine.Serialization;
 #nullable enable
 namespace MajdataPlay.Scenes.List
 {
-    public class ListManager : MonoBehaviour, ISceneManager
+    public class ListManager : MonoBehaviour, ISceneManager, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.List;
+
         private const int MAX_ALLOWED_INACTIVE_TIME_MIN = 5;
         public CancellationToken CancellationToken
         {
@@ -94,15 +97,6 @@ namespace MajdataPlay.Scenes.List
 
         /// <summary>All sensors sampled from the raw previous/current statuses, indexed by <see cref="SensorArea"/>.</summary>
         private readonly UiActionBinding _rawSensors = UiActionBinding.AllSensors(UiActionSampling.RawState, UiActionAggregation.PerSource);
-
-        /// <summary>The frame number of the last dispatched input frame.</summary>
-        private ulong _lastInputFrame;
-
-        /// <summary>The input generation of the last dispatched input frame.</summary>
-        private uint _lastInputGeneration;
-
-        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
-        private bool _hasInputFrame;
 
         /// <summary>The interpolated quick-slide progress, written only by the motion binding.</summary>
         private float _quickSlideProgress;
@@ -188,11 +182,20 @@ namespace MajdataPlay.Scenes.List
                 CabinetLed.SetButtonLight(Color.yellow, 1);
             }
         }
-        /// <summary>Unregisters this manager's input actions when the scene component is disabled.</summary>
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
         private void OnDisable()
         {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
             CancelInput();
-            _hasInputFrame = false;
         }
 
         /// <summary>Cancels every input binding and timer owned by this manager.</summary>
@@ -295,9 +298,10 @@ namespace MajdataPlay.Scenes.List
         }
 
         /// <summary>Processes the published input frame for quick slides, sensors and buttons.</summary>
-        /// <param name="frame">The published input frame.</param>
-        internal void OnPreUpdate(in UiInputFrame frame)
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
+            var frame = context.Frame;
             if (!frame.IsValid)
             {
                 return;
@@ -310,14 +314,6 @@ namespace MajdataPlay.Scenes.List
             {
                 return;
             }
-            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
-            {
-                return;
-            }
-            _hasInputFrame = true;
-            _lastInputFrame = frame.Frame;
-            _lastInputGeneration = frame.Generation;
-
             var buttons = _buttons.Sample(frame);
             var sensors = _sensors.Sample(frame);
             var rawSensors = _rawSensors.Sample(frame);

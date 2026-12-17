@@ -9,19 +9,13 @@ using UnityEngine;
 #nullable enable
 namespace MajdataPlay.Scenes.Calibrator
 {
-    internal sealed class CalibratorManager : MonoBehaviour
+    internal sealed class CalibratorManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Calibrator;
+
         /// <summary>The exit action over the physical and touch A5 controls.</summary>
         private readonly UiActionBinding _exitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5, SensorArea.A5);
-
-        /// <summary>The frame number of the last dispatched input frame.</summary>
-        private ulong _lastInputFrame;
-
-        /// <summary>The input generation of the last dispatched input frame.</summary>
-        private uint _lastInputGeneration;
-
-        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
-        private bool _hasInputFrame;
 
         const string CALIBRATION_AUDIO_FILE_NAME = "calibrate.ogg";
         const string SETTINGS_BACKGROUND_MUSIC = "bgm_select.mp3";
@@ -55,11 +49,20 @@ namespace MajdataPlay.Scenes.Calibrator
             LoadCalibrationAudioAsync().Forget();
         }
 
-        /// <summary>Cancels its pending exit action when the manager is disabled.</summary>
-        void OnDisable()
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
         {
             _exitInput.Cancel();
-            _hasInputFrame = false;
         }
 
         async UniTaskVoid LoadCalibrationAudioAsync()
@@ -181,21 +184,14 @@ namespace MajdataPlay.Scenes.Calibrator
         }
 
         /// <summary>Processes the sampled exit action after the input frame has been published.</summary>
-        /// <param name="frame">The published input frame.</param>
-        internal void OnPreUpdate(in UiInputFrame frame)
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
+            var frame = context.Frame;
             if (_isExited || !frame.IsValid)
             {
                 return;
             }
-            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
-            {
-                return;
-            }
-            _hasInputFrame = true;
-            _lastInputFrame = frame.Frame;
-            _lastInputGeneration = frame.Generation;
-
             if (_exitInput.Sample(frame).ClickCompletedThisFrame)
             {
                 _isExited = true;

@@ -154,6 +154,11 @@
     <Compile Include="../../../../Assets/Scripts/IO/Base/InputState.cs" Link="Production/InputState.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/InputRepeatState.cs" Link="Production/InputRepeatState.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/UI/UiClickDelay.cs" Link="Production/UiClickDelay.cs" />
+    <Compile Include="UiInputRouter.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/IUiInputHandler.cs" Link="Production/IUiInputHandler.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/IUiInputRoot.cs" Link="Production/IUiInputRoot.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiInputContext.cs" Link="Production/UiInputContext.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Base/Enums/MajScenes.cs" Link="Production/MajScenes.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/UI/UiActionBinding.cs" Link="Production/UiActionBinding.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/UI/UiInputSource.cs" Link="Production/UiInputSource.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/UI/UiActionSampling.cs" Link="Production/UiActionSampling.cs" />

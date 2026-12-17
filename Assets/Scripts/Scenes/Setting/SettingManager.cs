@@ -17,8 +17,11 @@ using UnityEngine.Serialization;
 
 namespace MajdataPlay.Scenes.Setting
 {
-    public class SettingManager : MonoBehaviour
+    public class SettingManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Setting;
+
         /// <summary>The previous-category action on the B8 sensor.</summary>
         private readonly UiActionBinding _previousCategoryInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B8);
 
@@ -51,15 +54,6 @@ namespace MajdataPlay.Scenes.Setting
 
         /// <summary>The raw held previous-menu button.</summary>
         private readonly UiActionBinding _previousMenuInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, ButtonZone.A6);
-
-        /// <summary>The frame number of the last dispatched input frame.</summary>
-        private ulong _lastInputFrame;
-
-        /// <summary>The input generation of the last dispatched input frame.</summary>
-        private uint _lastInputGeneration;
-
-        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
-        private bool _hasInputFrame;
 
         private const float MenuTitleVisibleDistance = 3.5f;
 
@@ -280,21 +274,14 @@ namespace MajdataPlay.Scenes.Setting
             }
         }
         /// <summary>Processes the published input frame for navigation, editing and the advanced gesture.</summary>
-        /// <param name="frame">The published input frame.</param>
-        internal void OnPreUpdate(in UiInputFrame frame)
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
+            var frame = context.Frame;
             if (_isExited || !_isInited || !frame.IsValid)
             {
                 return;
             }
-            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
-            {
-                return;
-            }
-            _hasInputFrame = true;
-            _lastInputFrame = frame.Frame;
-            _lastInputGeneration = frame.Generation;
-
             var currentMenu = _menus[Index];
             var previousCategoryTouched = _previousCategoryInput.Sample(frame).PressedThisFrame;
             var nextCategoryTouched = _nextCategoryInput.Sample(frame).PressedThisFrame;
@@ -716,6 +703,7 @@ namespace MajdataPlay.Scenes.Setting
         }
         private void OnEnable()
         {
+            UiInputRouter.Register(this);
             SetNavigationAlpha(1f);
             if (_menuTitleDisplayers.Length > 0)
             {
@@ -730,12 +718,17 @@ namespace MajdataPlay.Scenes.Setting
 
         private void OnDisable()
         {
-            CancelInput();
-            _hasInputFrame = false;
+            UiInputRouter.Unregister(this);
             _initializationCancellationSource?.Cancel();
             _menuTitleDisplayerAnim.TryCancel();
             _listCursorPos = _listCursorTarget;
             SetNavigationAlpha(1f);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            CancelInput();
         }
 
         private void OnDestroy()

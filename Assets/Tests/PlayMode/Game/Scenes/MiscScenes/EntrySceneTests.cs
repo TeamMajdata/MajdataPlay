@@ -141,6 +141,15 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             Assert.That(play.SimaiFumen, Is.EqualTo("1,E"));
         }
 
+        /// <summary>Drives a deliberately inactive view without registering it in the running scene.</summary>
+        /// <param name="handler">The test view.</param>
+        /// <param name="frame">The test publication.</param>
+        private static void Dispatch(IUiInputHandler handler, in UiInputFrame frame)
+        {
+            var context = new UiInputContext(frame);
+            handler.HandleInput(ref context);
+        }
+
         /// <summary>Publishes real release edges for the requested sources without device callbacks.</summary>
         /// <param name="sources">The contacts released together.</param>
         /// <returns>A frame containing the requested releases and an unrelated A1 press.</returns>
@@ -168,7 +177,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             var title = CreateTitle();
             PrivateMember.SetField(title, "_acceptInput", true);
 
-            title.OnPreUpdate(Releases(ButtonZone.Test, SensorArea.A8, SensorArea.B1));
+            Dispatch(title, Releases(ButtonZone.Test, SensorArea.A8, SensorArea.B1));
 
             Assert.That(Sfx("bgm_title.mp3").StopCount, Is.EqualTo(0));
         }
@@ -180,13 +189,13 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             var title = CreateTitle();
             PrivateMember.SetField(title, "_acceptInput", true);
             ExpectSceneSwitch();
-            title.OnPreUpdate(Releases(ButtonZone.A4));
+            Dispatch(title, Releases(ButtonZone.A4));
             Assert.That(Sfx("bgm_title.mp3").StopCount, Is.EqualTo(1));
 
             MajEnv.SystemSettings.Network.Online.Enable = true;
             PrivateMember.SetField(title, "_acceptInput", true);
             ExpectSceneSwitch();
-            title.OnPreUpdate(Releases(SensorArea.E4));
+            Dispatch(title, Releases(SensorArea.E4));
             Assert.That(Sfx("MajdataPlay.wav").StopCount, Is.EqualTo(2));
         }
 
@@ -198,7 +207,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             PrivateMember.SetField(title, "_acceptInput", true);
             ExpectSceneSwitch();
 
-            title.OnPreUpdate(Releases(ButtonZone.A4, SensorArea.E4));
+            Dispatch(title, Releases(ButtonZone.A4, SensorArea.E4));
 
             Assert.That(Sfx("MajdataPlay.wav").StopCount, Is.EqualTo(1));
             Assert.That(PrivateMember.GetField<bool>(title, "_acceptInput"), Is.False);
@@ -223,7 +232,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             try
             {
                 SceneManagerAPI.overrideAPI = recorder;
-                title.OnPreUpdate(Releases(ButtonZone.Test));
+                Dispatch(title, Releases(ButtonZone.Test));
 
                 Assert.That(recorder.RequestedScene, Is.EqualTo(nameof(MajScenes.Test)));
                 Assert.That(PrivateMember.GetField<bool>(title, "_flag"), Is.False);
@@ -317,7 +326,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
 
             InputSimulator.SetSensor(SensorArea.A5, true);
             InputSimulator.Step();
-            login.OnPreUpdate(InputManager.CurrentUiFrame);
+            Dispatch(login, InputManager.CurrentUiFrame);
             var stage = PrivateMember.GetField<uint>(login, "_authStageGeneration");
             PrivateMember.Invoke(login, "InvalidateInputStage");
             Assert.That(PrivateMember.GetField<uint>(login, "_authStageGeneration"), Is.GreaterThan(stage));
@@ -330,7 +339,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             {
                 InputSimulator.Step(0.1f);
             }
-            login.OnPreUpdate(InputManager.CurrentUiFrame);
+            Dispatch(login, InputManager.CurrentUiFrame);
 
             var mailbox = PrivateMember.GetField<UiCommandMailbox>(login, "_commandMailbox");
             var commands = mailbox.Consume(InputManager.CurrentUiFrame, PrivateMember.GetField<uint>(login, "_authStageGeneration"));
@@ -353,7 +362,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             InputSimulator.SetSensor(SensorArea.C, true);
             InputSimulator.SetSensor(SensorArea.B4, true);
             InputSimulator.Step();
-            login.OnPreUpdate(InputManager.CurrentUiFrame);
+            Dispatch(login, InputManager.CurrentUiFrame);
 
             Assert.That(user.text, Is.Empty);
             Assert.That(password.text, Is.Empty);

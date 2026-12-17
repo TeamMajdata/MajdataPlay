@@ -20,8 +20,11 @@ using static QRCoder.QRCodeGenerator;
 #nullable enable
 namespace MajdataPlay.Scenes.Login
 {
-    internal class LoginManager : MonoBehaviour
+    internal class LoginManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Login;
+
         /// <summary>The username field focus sensors.</summary>
         private readonly UiActionBinding _usernameFocusInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B2, SensorArea.C, SensorArea.E3);
 
@@ -51,15 +54,6 @@ namespace MajdataPlay.Scenes.Login
 
         /// <summary>The generation of the current authorization session, advanced on every stage transition.</summary>
         private uint _authSessionGeneration = 1;
-
-        /// <summary>The frame number of the last dispatched input frame.</summary>
-        private ulong _lastInputFrame;
-
-        /// <summary>The input generation of the last dispatched input frame.</summary>
-        private uint _lastInputGeneration;
-
-        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
-        private bool _hasInputFrame;
 
         [SerializeField]
         private TextMeshProUGUI _sceneTitle;
@@ -136,10 +130,19 @@ namespace MajdataPlay.Scenes.Login
             UpdateClearButtons();
             LoginProcessor().Forget();
         }
-        /// <summary>Invalidates pending login input when the manager is disabled.</summary>
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
         private void OnDisable()
         {
-            CancelInput();
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
             InvalidateInputStage();
         }
 
@@ -165,7 +168,6 @@ namespace MajdataPlay.Scenes.Login
             _refreshQrInput.Cancel();
             _cancelInput.Cancel();
             _submitInput.Cancel();
-            _hasInputFrame = false;
         }
 
         /// <summary>Checks that this manager is still a live, enabled object.</summary>
@@ -201,20 +203,14 @@ namespace MajdataPlay.Scenes.Login
         }
 
         /// <summary>Processes the published frame for field focus, clearing and login commands.</summary>
-        /// <param name="frame">The published input frame.</param>
-        internal void OnPreUpdate(in UiInputFrame frame)
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
+            var frame = context.Frame;
             if (!frame.IsValid)
             {
                 return;
             }
-            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
-            {
-                return;
-            }
-            _hasInputFrame = true;
-            _lastInputFrame = frame.Frame;
-            _lastInputGeneration = frame.Generation;
             _commandMailbox.Expire(frame);
             if (!_isReady || _isExited)
             {

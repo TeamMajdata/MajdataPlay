@@ -16,8 +16,11 @@ using UnityEngine.UI;
 namespace MajdataPlay.Scenes.Practice
 {
 #nullable enable
-    public class PracticeManager : MonoBehaviour
+    public class PracticeManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Practice;
+
         /// <summary>The confirm action over the physical A4 button.</summary>
         private readonly UiActionBinding _confirmInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
 
@@ -41,15 +44,6 @@ namespace MajdataPlay.Scenes.Practice
 
         /// <summary>The playback-speed decrease action on the E8 and B7 sensors.</summary>
         private readonly UiActionBinding _speedDecreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.E8, SensorArea.B7);
-
-        /// <summary>The frame number of the last dispatched input frame.</summary>
-        private ulong _lastInputFrame;
-
-        /// <summary>The input generation of the last dispatched input frame.</summary>
-        private uint _lastInputGeneration;
-
-        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
-        private bool _hasInputFrame;
 
         /// <summary>Tracks how long the start-time decrease sensor has been held.</summary>
         private UiHoldState _startDecreaseHold;
@@ -167,29 +161,31 @@ namespace MajdataPlay.Scenes.Practice
             _playbackSpeedInput.SuppressUntilRelease();
             _isInited = true;
         }
-        /// <summary>Cancels its pending input actions when the manager is disabled.</summary>
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
         private void OnDisable()
         {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
             CancelInput();
-            _hasInputFrame = false;
         }
 
         /// <summary>Processes the sampled confirm, back, range, speed and hold actions.</summary>
-        /// <param name="frame">The published input frame.</param>
-        internal void OnPreUpdate(in UiInputFrame frame)
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
+            var frame = context.Frame;
             if (!_isInited || _isExited || _audioTrack is null || !frame.IsValid)
             {
                 return;
             }
-            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
-            {
-                return;
-            }
-            _hasInputFrame = true;
-            _lastInputFrame = frame.Frame;
-            _lastInputGeneration = frame.Generation;
-
             var btnA4State = _confirmInput.Sample(frame);
             var btnA5State = _backInput.Sample(frame);
             if (btnA4State.ClickCompletedThisFrame && _startTime < _endTime)

@@ -15,19 +15,13 @@ using System;
 #nullable enable
 namespace MajdataPlay.Scenes.TotalResult
 {
-    public class TotalResultManager : MonoBehaviour
+    public class TotalResultManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.TotalResult;
+
         /// <summary>Gets whether the exit action completed for the processed input frame.</summary>
         private readonly UiActionBinding _exitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
-
-        /// <summary>The frame number of the last dispatched input frame.</summary>
-        private ulong _lastInputFrame;
-
-        /// <summary>The input generation of the last dispatched input frame.</summary>
-        private uint _lastInputGeneration;
-
-        /// <summary>Whether an input frame has been dispatched to this manager.</summary>
-        private bool _hasInputFrame;
 
         [SerializeField]
         [FormerlySerializedAs("hpDisplayer")]
@@ -141,29 +135,31 @@ namespace MajdataPlay.Scenes.TotalResult
             CabinetLed.SetButtonLight(Color.green, 3);
             _isInited = true;
         }
-        /// <summary>Cancels its pending input actions when the manager is disabled.</summary>
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
         private void OnDisable()
         {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
             _exitInput.Cancel();
-            _hasInputFrame = false;
         }
 
         /// <summary>Handles the frame's exit action after the input has been sampled.</summary>
-        /// <param name="frame">The published input frame.</param>
-        internal void OnPreUpdate(in UiInputFrame frame)
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
+            var frame = context.Frame;
             if (_isExited || !_isInited || !frame.IsValid)
             {
                 return;
             }
-            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
-            {
-                return;
-            }
-            _hasInputFrame = true;
-            _lastInputFrame = frame.Frame;
-            _lastInputGeneration = frame.Generation;
-
             if (_exitInput.Sample(frame).ClickCompletedThisFrame)
             {
                 MajInstances.AudioManager.StopSFX("bgm_dan.mp3");
