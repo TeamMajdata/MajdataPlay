@@ -1411,7 +1411,6 @@ GameObject:
   m_Component:
   - component: {fileID: 439839396}
   - component: {fileID: 439839399}
-  - component: {fileID: 439839398}
   - component: {fileID: 439839397}
   m_Layer: 5
   m_Name: Placeholder
@@ -1531,19 +1530,6 @@ MonoBehaviour:
   m_hasFontAssetChanged: 0
   m_baseMaterial: {fileID: 0}
   m_maskOffset: {x: 0, y: 0, z: 0, w: 0}
---- !u!114 &439839398
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 439839395}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f44ef1e05d923c540945f6ab6c06d325, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  local_key: MAJTEXT_SORTFIND_UseKeyboardHint
 --- !u!222 &439839399
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -2634,7 +2620,6 @@ GameObject:
   m_Component:
   - component: {fileID: 1097361891}
   - component: {fileID: 1097361894}
-  - component: {fileID: 1097361892}
   - component: {fileID: 1097361895}
   m_Layer: 5
   m_Name: Placeholder
@@ -2662,19 +2647,6 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: -40, y: -30}
   m_Pivot: {x: 0.5, y: 0.5}
---- !u!114 &1097361892
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1097361890}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f44ef1e05d923c540945f6ab6c06d325, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  local_key: MAJTEXT_SORTFIND_UseKeyboardHint
 --- !u!222 &1097361894
 CanvasRenderer:
   m_ObjectHideFlags: 0

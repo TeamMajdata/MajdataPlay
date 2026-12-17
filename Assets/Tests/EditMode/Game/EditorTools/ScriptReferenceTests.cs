@@ -1,0 +1,68 @@
+using System.Linq;
+using MajdataPlay.i18n;
+using NUnit.Framework;
+using TMPro;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+#nullable enable
+namespace MajdataPlay.Tests.Game.EditorTools
+{
+    /// <summary>Checks script bindings on imported assets, including inactive objects and nested prefabs.</summary>
+    public sealed class ScriptReferenceTests
+    {
+        /// <summary>Checks the repaired scenes without changing the user's open scenes.</summary>
+        /// <param name="path">The scene asset to inspect.</param>
+        [TestCase("Assets/Scenes/Login.unity")]
+        [TestCase("Assets/Scenes/Result.unity")]
+        [TestCase("Assets/Scenes/SortFind.unity")]
+        public void Scene_HasNoMissingScripts(string path)
+        {
+            var scene = EditorSceneManager.OpenPreviewScene(path);
+            try
+            {
+                foreach (var root in scene.GetRootGameObjects())
+                {
+                    AssertNoMissingScripts(root);
+                }
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(scene);
+            }
+        }
+
+        /// <summary>Checks that both search texts still have live localization components.</summary>
+        [Test]
+        public void SortFind_RetainsSearchLabelAndPlaceholderLocalization()
+        {
+            var scene = EditorSceneManager.OpenPreviewScene("Assets/Scenes/SortFind.unity");
+            try
+            {
+                var keys = scene.GetRootGameObjects()
+                    .SelectMany(root => root.GetComponentsInChildren<LocalizeTMP>(true))
+                    .Where(label => label.enabled && label.GetComponent<TMP_Text>() != null)
+                    .Select(label => label.local_key)
+                    .ToArray();
+                Assert.That(keys, Does.Contain("MAJTEXT_SORTFIND_Search"));
+                Assert.That(keys, Does.Contain("MAJTEXT_SORTFIND_UseKeyboardHint"));
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(scene);
+            }
+        }
+
+        /// <summary>Reports each object with a broken script binding by hierarchy path.</summary>
+        /// <param name="root">The hierarchy to inspect.</param>
+        private static void AssertNoMissingScripts(GameObject root)
+        {
+            var missing = root.GetComponentsInChildren<Transform>(true)
+                .Where(child => GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(child.gameObject) > 0)
+                .Select(child => AnimationUtility.CalculateTransformPath(child, null))
+                .ToArray();
+            Assert.That(missing, Is.Empty);
+        }
+    }
+}
