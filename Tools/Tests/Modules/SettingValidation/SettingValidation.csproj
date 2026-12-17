@@ -153,6 +153,7 @@
     <Compile Include="../../../../Assets/Scripts/Misc/Base/Extensions/TypeExtensions.cs" Link="Production/TypeExtensions.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/InputState.cs" Link="Production/InputState.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/InputRepeatState.cs" Link="Production/InputRepeatState.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiClickDelay.cs" Link="Production/UiClickDelay.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/UI/UiActionBinding.cs" Link="Production/UiActionBinding.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/UI/UiInputSource.cs" Link="Production/UiInputSource.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/UI/UiActionSampling.cs" Link="Production/UiActionSampling.cs" />

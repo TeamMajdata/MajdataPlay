@@ -38,6 +38,12 @@ namespace MajdataPlay.IO
         /// <summary>Whether a sample has been taken for the current frame.</summary>
         private bool _hasSample;
 
+        /// <summary>Whether the reset generation has been observed independently of the sample cache.</summary>
+        private bool _hasGeneration;
+
+        /// <summary>Click windows owned by this binding, cleared when it loses focus.</summary>
+        private readonly UiClickDelay[] _clickDelays;
+
         /// <summary>The aggregate held state observed by the previous sample.</summary>
         private bool _latchedWasPressed;
 
@@ -77,6 +83,7 @@ namespace MajdataPlay.IO
             _aggregation = aggregation;
             _sourceReleaseHeldDurations = new float[sources.Length];
             _cancelPressVersions = new uint[sources.Length];
+            _clickDelays = new UiClickDelay[sources.Length];
         }
 
         /// <summary>Declares a binding over every physical game button in enum order.</summary>
@@ -124,12 +131,13 @@ namespace MajdataPlay.IO
                 return _snapshot;
             }
 
-            if (!_hasSample || _sampledGeneration != frame.Generation)
+            if (_hasGeneration && _sampledGeneration != frame.Generation)
             {
                 _latchedWasPressed = false;
                 _freshPressMask = 0;
                 _staleHeldMask = 0;
                 Array.Clear(_cancelPressVersions, 0, _cancelPressVersions.Length);
+                Array.Clear(_clickDelays, 0, _clickDelays.Length);
                 _hasSample = false;
                 _snapshot = default;
             }
@@ -186,10 +194,13 @@ namespace MajdataPlay.IO
                     }
                     var ownerPressVersion = state.PressVersion;
                     var isFresh = (_freshPressMask & bit) != 0;
-                    // Delayed pulses are owned by the press that started them. A later press or a
-                    // cancellation cannot release the previous press's click or release pulse.
-                    clickCompleted = isFresh && ownerPressVersion != 0u &&
-                        state.ClickCompletedThisFrame && state.ClickCompletedPressVersion == ownerPressVersion;
+                    // A late press must neither steal the first click nor revive a cancelled one.
+                    // Keep an independent window so a new focus can accept a press while the
+                    // physical control is still completing an earlier interaction.
+                    clickCompleted = _clickDelays[i].Advance(
+                        state.Elapsed,
+                        pressed ? ownerPressVersion : 0u,
+                        state.ClickCompletedPressVersion) != 0;
                     releaseCompleted = isFresh && ownerPressVersion != 0u &&
                         state.ReleaseCompletedThisFrame && state.ReleaseCompletedPressVersion == ownerPressVersion;
                     if (releaseCompleted)
@@ -202,12 +213,15 @@ namespace MajdataPlay.IO
                     _sources[i].GetRawState(out held, out pressed, out released);
                     if (isStale)
                     {
+                        if (held && _sources[i].GetControlState().PressVersion == _cancelPressVersions[i])
+                        {
+                            continue;
+                        }
+                        _staleHeldMask &= ~bit;
                         if (!held)
                         {
-                            _staleHeldMask &= ~bit;
-                            _freshPressMask &= ~bit;
+                            continue;
                         }
-                        continue;
                     }
                 }
 
@@ -261,6 +275,7 @@ namespace MajdataPlay.IO
             _hasSample = true;
             _sampledFrame = frame.Frame;
             _sampledGeneration = frame.Generation;
+            _hasGeneration = true;
             _snapshot = new UiActionSnapshot(
                 anyPressed,
                 pressedThisFrame,
@@ -352,6 +367,7 @@ namespace MajdataPlay.IO
             _latchedWasPressed = false;
             _freshPressMask = 0;
             _staleHeldMask = 0;
+            Array.Clear(_clickDelays, 0, _clickDelays.Length);
             Array.Clear(_sourceReleaseHeldDurations, 0, _sourceReleaseHeldDurations.Length);
             Array.Clear(_cancelPressVersions, 0, _cancelPressVersions.Length);
             for (var i = 0; i < _sources.Length; i++)
@@ -372,6 +388,7 @@ namespace MajdataPlay.IO
                     if (held)
                     {
                         _staleHeldMask |= bit;
+                        _cancelPressVersions[i] = _sources[i].GetControlState().PressVersion;
                     }
                 }
             }

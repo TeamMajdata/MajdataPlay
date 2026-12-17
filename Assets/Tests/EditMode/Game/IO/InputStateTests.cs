@@ -393,6 +393,79 @@ namespace MajdataPlay.Tests.Game.IO
             }
         }
 
+        /// <summary>Checks suppression even before the binding has cached its first raw sample.</summary>
+        [Test]
+        public void ActionBinding_CancelBeforeSampling_SwallowsRawHoldAndRelease()
+        {
+            using var scope = new InputManagerScope();
+            var current = PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInThisFrame");
+            var previous = PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInPreviousFrame");
+            var binding = new UiActionBinding(UiActionSampling.RawState, UiActionAggregation.PerSource, SensorArea.B2);
+            var index = (int)SensorArea.B2;
+            current[index] = SwitchStatus.On;
+            binding.Cancel();
+            Assert.That(binding.Sample(new UiInputFrame(1, 1)).IsPressed, Is.False);
+            previous[index] = SwitchStatus.On;
+            current[index] = SwitchStatus.Off;
+            Assert.That(binding.Sample(new UiInputFrame(2, 1)).ReleasedThisFrame, Is.False);
+            previous[index] = SwitchStatus.Off;
+            current[index] = SwitchStatus.On;
+            Assert.That(binding.Sample(new UiInputFrame(3, 1)).PressedThisFrame, Is.True);
+        }
+
+        /// <summary>Checks a new physical press when the old release occurred while the action was disabled.</summary>
+        [Test]
+        public void ActionBinding_RawCancel_RecognizesNextPressAfterSkippedRelease()
+        {
+            using var scope = new InputManagerScope();
+            var current = PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInThisFrame");
+            var binding = new UiActionBinding(UiActionSampling.RawState, UiActionAggregation.PerSource, SensorArea.B2);
+            current[(int)SensorArea.B2] = SwitchStatus.On;
+            SetSensorState(SensorArea.B2, true, true, false, pressVersion: 1);
+            binding.Cancel();
+            Assert.That(binding.Sample(new UiInputFrame(1, 1)).PressedThisFrame, Is.False);
+            SetSensorState(SensorArea.B2, true, true, false, pressVersion: 2);
+            Assert.That(binding.Sample(new UiInputFrame(3, 1)).PressedThisFrame, Is.True);
+        }
+
+        /// <summary>Exercises real control timers and binding windows across two rapid taps.</summary>
+        /// <param name="cancel">Whether focus changed between the first and second taps.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ActionBinding_RapidTaps_ConfirmOnceForTheFirstAcceptedPress(bool cancel)
+        {
+            using var scope = new InputManagerScope();
+            var states = PrivateMember.GetStaticField<InputControlState[]>(typeof(InputManager), "_buttonControlStates");
+            var binding = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
+            var completions = 0;
+            var releases = 0;
+            for (var i = 0; i < 15; i++)
+            {
+                var pressed = i == 0 || i == 2;
+                var released = i == 1 || i == 3;
+                states[(int)ButtonZone.A4].Update(pressed, pressed, released, 0.0625f);
+                var frame = new UiInputFrame((ulong)i, 1);
+                var result = binding.Sample(frame);
+                Assert.That(binding.Sample(frame).ClickCompletedThisFrame, Is.EqualTo(result.ClickCompletedThisFrame));
+                if (result.ClickCompletedThisFrame)
+                {
+                    completions++;
+                    Assert.That(i, Is.EqualTo(cancel ? 7 : 5));
+                }
+                if (result.ReleaseCompletedThisFrame)
+                {
+                    releases++;
+                    Assert.That(i, Is.EqualTo(6), "only the second tap can finish a release");
+                }
+                if (cancel && i == 1)
+                {
+                    binding.Cancel();
+                }
+            }
+            Assert.That(completions, Is.EqualTo(1));
+            Assert.That(releases, Is.EqualTo(1));
+        }
+
         /// <summary>Checks that cancellation does not swallow the first genuine press that follows it.</summary>
         [Test]
         public void ActionBinding_Cancel_AllowsTheFirstNewPress()
