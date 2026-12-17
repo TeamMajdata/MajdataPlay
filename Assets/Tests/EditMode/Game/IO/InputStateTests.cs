@@ -8,12 +8,12 @@ namespace MajdataPlay.Tests.Game.IO
     /// <summary>Verifies the per-frame UI input state machines <see cref="InputControlState"/> and <see cref="InputRepeatState"/>.</summary>
     public class InputStateTests
     {
-        /// <summary>The click animation duration used by the state machine.</summary>
-        private const float Click = InputManager.UI_CLICK_ANIMATION_DURATION_SEC;
+        /// <summary>A 100 ms step, half of the expected menu confirmation delay.</summary>
+        private const float StepSeconds = 0.1f;
 
-        /// <summary>Checks that a press is reported in its frame and the click completes after twice the animation time.</summary>
+        /// <summary>Checks that a press is reported in its frame and the click completes after 200 ms of unscaled time.</summary>
         [Test]
-        public void ControlState_Press_CompletesClickAfterTwoAnimationDurations()
+        public void ControlState_Press_CompletesClickAfterTwoHundredMilliseconds()
         {
             var state = default(InputControlState);
 
@@ -23,11 +23,11 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(state.ReleasedThisFrame, Is.False);
             Assert.That(state.ClickCompletedThisFrame, Is.False);
 
-            state.Update(true, false, false, Click);
+            state.Update(true, false, false, StepSeconds);
             Assert.That(state.PressedThisFrame, Is.False);
             Assert.That(state.ClickCompletedThisFrame, Is.False);
 
-            state.Update(true, false, false, Click);
+            state.Update(true, false, false, StepSeconds);
             Assert.That(state.ClickCompletedThisFrame, Is.False, "completion is published on the next frame");
 
             state.Update(true, false, false, 0.01f);
@@ -37,7 +37,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(state.ClickCompletedThisFrame, Is.False, "completion lasts a single frame");
         }
 
-        /// <summary>Checks that a release completes after one animation duration and reports how long the control was held.</summary>
+        /// <summary>Checks that a release completes after 100 ms and reports how long the control was held.</summary>
         [Test]
         public void ControlState_Release_ReportsHeldDuration()
         {
@@ -50,7 +50,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(state.ReleasedThisFrame, Is.True);
             Assert.That(state.ReleaseCompletedThisFrame, Is.False);
 
-            state.Update(false, false, false, Click);
+            state.Update(false, false, false, StepSeconds);
             Assert.That(state.ReleaseCompletedThisFrame, Is.False);
             Assert.That(state.ReleaseHeldDuration, Is.EqualTo(0f));
 
@@ -69,8 +69,8 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var state = default(InputControlState);
             state.Update(true, true, false, 0f);
-            state.Update(false, false, true, Click);
-            state.Update(true, true, false, Click);
+            state.Update(false, false, true, StepSeconds);
+            state.Update(true, true, false, StepSeconds);
             Assert.That(state.ClickCompletedThisFrame, Is.False);
 
             state.Update(true, false, false, 0f);
@@ -224,8 +224,10 @@ namespace MajdataPlay.Tests.Game.IO
             state.Update(true, false, false, float.NaN);
             state.Update(true, false, false, float.PositiveInfinity);
             state.Update(true, false, false, float.NegativeInfinity);
-            state.Update(true, false, false, Click);
+            state.Update(true, false, false, StepSeconds);
             Assert.That(state.ClickCompletedThisFrame, Is.False, "only positive finite time advances the delay");
+            state.Update(true, false, false, StepSeconds);
+            Assert.That(state.ClickCompletedThisFrame, Is.False, "the pulse is published on the following frame");
 
             state.Update(true, false, false, 0.01f);
             Assert.That(state.ClickCompletedThisFrame, Is.True);
