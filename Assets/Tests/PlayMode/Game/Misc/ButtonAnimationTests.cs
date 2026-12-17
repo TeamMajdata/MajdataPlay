@@ -98,7 +98,9 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         private (ButtonAnimation Animation, Image Circle) CreateButton(float holdTriggerTime)
         {
             var circle = _objects.Add<Image>("Circle");
-            var animation = _objects.Add<ButtonAnimation>("Button");
+            var button = _objects.Create("Button");
+            button.SetActive(false);
+            var animation = button.AddComponent<ButtonAnimation>();
             PrivateMember.SetField(animation, "_bindButton", new[] { ButtonZone.A1 });
             PrivateMember.SetField(animation, "_bindSensor", new[] { SensorArea.A1 });
             PrivateMember.SetField(animation, "_holdCircle", circle);
@@ -106,6 +108,7 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             PrivateMember.SetField(animation, "_animationDuration", 0.05f);
             PrivateMember.SetField(animation, "_startColor", Color.white);
             PrivateMember.SetField(animation, "_endColor", Color.green);
+            button.SetActive(true);
             return (animation, circle);
         }
 
@@ -114,6 +117,76 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         private static void UseSlowAnimation(ButtonAnimation animation)
         {
             PrivateMember.SetField(animation, "_animationDuration", 0.2f);
+        }
+
+        /// <summary>Checks that an initially active button starts transparent and restores its authored opacity.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Awake_ActiveFadesInFromCollapsedScale()
+        {
+            var button = _objects.Create("Button");
+            button.SetActive(false);
+            var group = button.AddComponent<CanvasGroup>();
+            group.alpha = 0.6f;
+            var animation = button.AddComponent<ButtonAnimation>();
+            PrivateMember.SetField(animation, "_collapsedScale", 0.25f);
+            UseSlowAnimation(animation);
+
+            button.SetActive(true);
+
+            Assert.That(animation.Active, Is.True);
+            Assert.That(button.layer, Is.EqualTo(ShownLayer));
+            Assert.That(group.alpha, Is.Zero);
+            Assert.That(button.transform.localScale, Is.EqualTo(Vector3.one * 0.25f));
+            yield return new WaitForSeconds(0.06f);
+            Assert.That(group.alpha, Is.InRange(0.001f, 0.599f));
+            Assert.That(button.transform.localScale.x, Is.GreaterThan(0.25f).And.LessThan(1f));
+            yield return new WaitForSeconds(0.3f);
+            Assert.That(group.alpha, Is.EqualTo(0.6f).Within(1e-4f));
+            Assert.That(button.transform.localScale, Is.EqualTo(Vector3.one));
+        }
+
+        /// <summary>Checks that the first enable honors a hidden button until it is explicitly shown.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Awake_InactiveStaysHiddenUntilShown()
+        {
+            var button = _objects.Create("Button");
+            button.SetActive(false);
+            var animation = button.AddComponent<ButtonAnimation>();
+            animation.Active = false;
+            button.SetActive(true);
+            var group = button.GetComponent<CanvasGroup>();
+
+            yield return new WaitForSeconds(0.2f);
+            Assert.That(animation.Active, Is.False);
+            Assert.That(button.layer, Is.EqualTo(HiddenLayer));
+            Assert.That(group.alpha, Is.Zero);
+            Assert.That(button.transform.localScale, Is.EqualTo(Vector3.zero));
+
+            animation.SetActive(true);
+            yield return new WaitForSeconds(0.2f);
+            Assert.That(group.alpha, Is.EqualTo(1f));
+            Assert.That(button.transform.localScale, Is.EqualTo(Vector3.one));
+        }
+
+        /// <summary>Checks that a same-frame hide cancels the entrance and zero-duration transitions settle immediately.</summary>
+        [Test]
+        public void Awake_ImmediateHideDoesNotFlash()
+        {
+            var (animation, _) = CreateButton(0f);
+            var group = animation.GetComponent<CanvasGroup>();
+            animation.SetActive(false);
+            Assert.That(animation.gameObject.layer, Is.EqualTo(HiddenLayer));
+            Assert.That(group.alpha, Is.Zero);
+
+            PrivateMember.SetField(animation, "_animationDuration", 0f);
+            animation.SetActive(true);
+            Assert.That(group.alpha, Is.EqualTo(1f));
+            Assert.That(animation.transform.localScale, Is.EqualTo(Vector3.one));
+            animation.SetActive(false);
+            Assert.That(group.alpha, Is.Zero);
+            Assert.That(animation.gameObject.layer, Is.EqualTo(HiddenLayer));
         }
 
         /// <summary>Checks that the hold circle is configured as an empty radial fill on start.</summary>
@@ -147,6 +220,7 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             Assert.That(animation.transform.localScale.x, Is.LessThan(1f));
 
             yield return new WaitForSeconds(0.3f);
+            Assert.That(animation.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
             Assert.That(animation.transform.localScale.x, Is.EqualTo(1f).Within(1e-3f));
         }
 
@@ -292,7 +366,7 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         {
             var (animation, _) = CreateButton(0f);
             UseSlowAnimation(animation);
-            yield return null;
+            yield return new WaitForSeconds(0.15f);
             var shownLayer = animation.gameObject.layer;
 
             animation.SetActive(false);
@@ -314,7 +388,7 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         {
             var (animation, _) = CreateButton(0f);
             UseSlowAnimation(animation);
-            yield return null;
+            yield return new WaitForSeconds(0.15f);
 
             animation.SetActive(false);
             yield return new WaitForSeconds(0.4f);
@@ -338,16 +412,22 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         {
             var (animation, _) = CreateButton(0f);
             UseSlowAnimation(animation);
-            yield return null;
+            yield return new WaitForSeconds(0.15f);
 
             animation.SetActive(false);
             yield return new WaitForSeconds(0.08f);
+            var group = animation.GetComponent<CanvasGroup>();
+            var retractedAlpha = group.alpha;
+            Assert.That(retractedAlpha, Is.GreaterThan(0f).And.LessThan(1f));
             var retractedScale = animation.transform.localScale.x;
             Assert.That(retractedScale, Is.GreaterThan(0f).And.LessThan(1f));
 
             animation.SetActive(true);
+            Assert.That(group.alpha, Is.EqualTo(retractedAlpha));
+            Assert.That(animation.transform.localScale.x, Is.EqualTo(retractedScale));
 
             yield return new WaitForSeconds(0.05f);
+            Assert.That(group.alpha, Is.GreaterThan(retractedAlpha));
             Assert.That(
                 animation.transform.localScale.x,
                 Is.GreaterThan(retractedScale),
@@ -365,19 +445,25 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         {
             var (animation, _) = CreateButton(0f);
             UseSlowAnimation(animation);
-            yield return null;
+            yield return new WaitForSeconds(0.15f);
 
             animation.SetActive(false);
             yield return new WaitForSeconds(0.4f);
 
             animation.SetActive(true);
             yield return new WaitForSeconds(0.08f);
+            var group = animation.GetComponent<CanvasGroup>();
+            var extendedAlpha = group.alpha;
+            Assert.That(extendedAlpha, Is.GreaterThan(0f).And.LessThan(1f));
             var extendedScale = animation.transform.localScale.x;
             Assert.That(extendedScale, Is.GreaterThan(0f).And.LessThan(1f));
 
             animation.SetActive(false);
+            Assert.That(group.alpha, Is.EqualTo(extendedAlpha));
+            Assert.That(animation.transform.localScale.x, Is.EqualTo(extendedScale));
 
             yield return new WaitForSeconds(0.05f);
+            Assert.That(group.alpha, Is.LessThan(extendedAlpha));
             Assert.That(animation.transform.localScale.x, Is.LessThan(extendedScale));
 
             yield return new WaitForSeconds(0.5f);
@@ -415,7 +501,7 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
         {
             var (animation, _) = CreateButton(0f);
             UseSlowAnimation(animation);
-            yield return null;
+            yield return new WaitForSeconds(0.15f);
 
             animation.SetActive(false);
             yield return new WaitForSeconds(0.4f);

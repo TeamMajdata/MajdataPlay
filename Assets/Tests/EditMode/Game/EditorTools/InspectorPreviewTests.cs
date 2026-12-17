@@ -142,10 +142,7 @@ namespace MajdataPlay.Tests.Game.EditorTools
             PrivateMember.SetField(button, "_collapsedScale", 0.25f);
             PrivateMember.SetField(button, "_animationDuration", 0.4f);
             button.transform.localScale = new Vector3(2f, 2f, 2f);
-            if (originalActive)
-            {
-                button.SetActive(true);
-            }
+            button.Active = originalActive;
             button.gameObject.layer = 7;
             var inspector = _objects.Track((ButtonAnimationInspector)UnityEditor.Editor.CreateEditor(button));
 

@@ -10,8 +10,8 @@ using UnityEngine.UI;
 namespace MajdataPlay.Behaviours.UI
 {
     /// <summary>
-    /// Animates the scale of a UI button: the press, hold and release feedback, and the extend and retract
-    /// transitions between the shown and the hidden state driven by <see cref="SetActive(bool)"/>.
+    /// Animates button presses and holds, and combines scale and opacity for transitions
+    /// between the shown and hidden states driven by <see cref="SetActive(bool)"/>.
     /// </summary>
     /// <remarks>
     /// The component follows the <see cref="MajComponent"/> contract: <see cref="SetActive(bool)"/> toggles the
@@ -47,6 +47,7 @@ namespace MajdataPlay.Behaviours.UI
 
         /// <summary>The uniform local scale the button retracts to when it is hidden.</summary>
         [SerializeField]
+        [FormerlySerializedAs("CollapsedScale")]
         private float _collapsedScale = 0f;
 
         /// <summary>The duration in seconds of the press, release and extend animations.</summary>
@@ -90,35 +91,64 @@ namespace MajdataPlay.Behaviours.UI
         private bool _isPressObserved;
         /// <summary>The motion that fills the hold ring.</summary>
         private MotionHandle _holdMotion;
-        /// <summary>The motion that drives the local scale of the button.</summary>
+        /// <summary>The independent press or release animation.</summary>
         private MotionHandle _scaleMotion;
+        /// <summary>The reversible transition between hidden and shown.</summary>
+        private MotionHandle _visibilityMotion;
+        /// <summary>The linear position along the visibility transition, from hidden to shown.</summary>
+        private float _visibility = 1f;
+        /// <summary>The scale the button would have at full visibility, including press feedback.</summary>
+        private float _feedbackScale;
+        /// <summary>The runtime opacity control shared by the button and its children.</summary>
+        private CanvasGroup? _canvasGroup;
+        /// <summary>The authored opacity to restore when fully shown.</summary>
+        private float _shownAlpha;
+        /// <summary>Whether a subsequent enable should show the button again.</summary>
+        private bool _hasEnabled;
 
-        /// <summary>
-        /// Shows and extends the button whenever the GameObject becomes enabled, so an activation of the GameObject
-        /// looks the same as <see cref="SetActive(bool)"/> with <see langword="true"/>.
-        /// </summary>
+        protected override void Awake()
+        {
+            // MajComponent initializes Active from activeSelf, even for logically hidden buttons.
+            var initiallyActive = Active;
+            base.Awake();
+            ApplyShownState(initiallyActive);
+
+            if (!TryGetComponent<CanvasGroup>(out var group))
+            {
+                group = gameObject.AddComponent<CanvasGroup>();
+            }
+            _canvasGroup = group;
+            _shownAlpha = group.alpha;
+            _feedbackScale = _releasedScale;
+            ApplyVisibility(initiallyActive && !enabled ? 1f : 0f);
+        }
+
         private void OnEnable()
         {
-            ApplyShownState(true);
+            var show = _hasEnabled || Active;
+            _hasEnabled = true;
             _inputBinding = null;
             _inputGate = default;
             ResetHoldState();
-            PlayExtendAnimation();
+            if (show)
+            {
+                ApplyShownState(true);
+                PlayVisibilityAnimation(true);
+            }
         }
 
-        /// <summary>
-        /// Stops every running animation and leaves the button at the scale of its current state.
-        /// </summary>
         private void OnDisable()
         {
             CancelScaleMotion();
+            _visibilityMotion.TryCancel();
             _inputBinding?.Cancel();
             _inputBinding = null;
             _inputGate = default;
             ResetHoldState();
 
-            var restingScale = Active ? _releasedScale : _collapsedScale;
-            transform.localScale = new Vector3(restingScale, restingScale, restingScale);
+            _feedbackScale = _releasedScale;
+            ApplyShownState(Active);
+            ApplyVisibility(Active ? 1f : 0f);
         }
 
         private void Start()
@@ -216,7 +246,6 @@ namespace MajdataPlay.Behaviours.UI
             // -------------------------
             if (isUp && !isPressed && _holdTriggerTime > 0f)
             {
-                CancelScaleMotion();
                 PlayReleaseScaleAnimation();
 
                 _holdState.Cancel();
@@ -290,6 +319,15 @@ namespace MajdataPlay.Behaviours.UI
         /// </remarks>
         public override void SetActive(bool state)
         {
+            if (_canvasGroup == null || !isActiveAndEnabled)
+            {
+                ApplyShownState(state);
+                if (_canvasGroup != null)
+                {
+                    ApplyVisibility(state ? 1f : 0f);
+                }
+                return;
+            }
             SetActiveInternal(state, true, null);
         }
 
@@ -317,7 +355,7 @@ namespace MajdataPlay.Behaviours.UI
                 {
                     ResetHoldState();
                 }
-                PlayExtendAnimation(onComplete);
+                PlayVisibilityAnimation(true, onComplete);
                 return;
             }
 
@@ -329,32 +367,21 @@ namespace MajdataPlay.Behaviours.UI
             {
                 ResetHoldState();
             }
-            PlayRetractAnimation(onComplete);
-        }
-
-        /// <summary>Starts the extend animation from the current scale towards the released scale.</summary>
-        /// <param name="onComplete">An optional callback invoked only when the animation finishes naturally.</param>
-        private void PlayExtendAnimation(Action? onComplete = null)
-        {
-            PlayScaleAnimation(_releasedScale, onComplete);
-        }
-
-        /// <summary>
-        /// Starts the retract animation from the current scale towards the collapsed scale and hides the button
-        /// when it finished.
-        /// </summary>
-        /// <param name="onComplete">
-        /// An optional callback invoked after the layer was hidden and the animation finished naturally.
-        /// </param>
-        private void PlayRetractAnimation(Action? onComplete = null)
-        {
+            if (_feedbackScale == _releasedScale)
+            {
+                CancelScaleMotion();
+            }
+            else
+            {
+                PlayReleaseScaleAnimation();
+            }
             if (onComplete is null)
             {
-                PlayScaleAnimation(_collapsedScale, OnRetractCompleted);
+                PlayVisibilityAnimation(false, OnRetractCompleted);
                 return;
             }
 
-            PlayScaleAnimation(_collapsedScale, () =>
+            PlayVisibilityAnimation(false, () =>
             {
                 OnRetractCompleted();
                 onComplete();
@@ -381,75 +408,85 @@ namespace MajdataPlay.Behaviours.UI
             gameObject.layer = state ? MajEnv.DEFAULT_LAYER : MajEnv.HIDDEN_LAYER;
         }
 
-        /// <summary>Starts a scale animation towards a uniform local scale.</summary>
-        /// <param name="targetScale">The uniform local scale to reach.</param>
-        /// <param name="onComplete">An optional callback invoked only when the animation finishes naturally.</param>
-        private void PlayScaleAnimation(float targetScale, Action? onComplete = null)
+        /// <summary>Traverses the same easing curves in either direction from the current position.</summary>
+        /// <param name="show">Whether to extend and fade in.</param>
+        /// <param name="onComplete">The callback for a completed, uninterrupted transition.</param>
+        private void PlayVisibilityAnimation(bool show, Action? onComplete = null)
         {
-            CancelScaleMotion();
+            _visibilityMotion.TryCancel();
+            var target = show ? 1f : 0f;
+            var duration = _animationDuration * Mathf.Abs(target - _visibility);
+            if (duration <= 0f)
+            {
+                ApplyVisibility(target);
+                onComplete?.Invoke();
+                return;
+            }
 
-            var target = new Vector3(targetScale, targetScale, targetScale);
-            var builder = LMotion
-                .Create(transform.localScale, target, GetScaleAnimationDuration(targetScale))
-                .WithEase(_easeType);
+            var builder = LMotion.Create(_visibility, target, duration);
             if (onComplete is not null)
             {
                 builder = builder.WithOnComplete(onComplete);
             }
-            _scaleMotion = builder.BindToLocalScale(transform);
+            _visibilityMotion = builder.Bind(this, static (value, button) => button.ApplyVisibility(value));
         }
 
-        /// <summary>
-        /// Calculates how long the animation towards a scale should last.
-        /// </summary>
-        /// <param name="targetScale">The uniform local scale to reach.</param>
-        /// <returns>
-        /// The remaining share of <see cref="_animationDuration"/>, so an interrupted animation travels the rest of
-        /// the way at the same speed instead of slowing down.
-        /// </returns>
-        private float GetScaleAnimationDuration(float targetScale)
+        /// <summary>Fades the whole button smoothly even when the scale easing overshoots.</summary>
+        /// <param name="progress">The linear visibility from zero to one.</param>
+        private void ApplyVisibility(float progress)
         {
-            if (_animationDuration <= 0f)
+            _visibility = progress;
+            if (_canvasGroup != null)
             {
-                return 0f;
+                _canvasGroup.alpha = Mathf.SmoothStep(0f, _shownAlpha, progress);
             }
-
-            var span = Mathf.Abs(_releasedScale - _collapsedScale);
-            if (span <= Mathf.Epsilon)
-            {
-                return _animationDuration;
-            }
-
-            var remaining = Mathf.Abs(targetScale - transform.localScale.x);
-            return _animationDuration * Mathf.Clamp01(remaining / span);
+            ApplyScale();
         }
 
-        /// <summary>Starts the press animation, optionally releasing the button when it finished.</summary>
+        /// <summary>Combines the current press feedback with the extend or retract transition.</summary>
+        private void ApplyScale()
+        {
+            var progress = EaseUtility.Evaluate(_visibility, _easeType);
+            transform.localScale = Vector3.one * Mathf.LerpUnclamped(_collapsedScale, _feedbackScale, progress);
+        }
+
+        /// <summary>Starts the press animation, optionally releasing the button when it finishes.</summary>
         /// <param name="autoRelease">Whether the button releases itself after the press.</param>
         private void PlayPressScaleAnimation(bool autoRelease)
         {
-            var pressedScale = new Vector3(_pressedScale, _pressedScale, _pressedScale);
-            CancelScaleMotion();
-            _scaleMotion = LMotion.Create(transform.localScale, pressedScale, _animationDuration)
-                .WithEase(_easeType)
-                .WithOnComplete(() =>
-                {
-                    if (autoRelease)
-                    {
-                        PlayReleaseScaleAnimation();
-                    }
-                })
-                .BindToLocalScale(transform);
+            PlayFeedbackAnimation(_pressedScale, autoRelease ? PlayReleaseScaleAnimation : null);
         }
 
-        /// <summary>Starts the release animation towards the released scale.</summary>
+        /// <summary>Restores the released scale without interrupting a fade.</summary>
         private void PlayReleaseScaleAnimation()
         {
-            var releasedScale = new Vector3(_releasedScale, _releasedScale, _releasedScale);
+            PlayFeedbackAnimation(_releasedScale, null);
+        }
+
+        /// <summary>Animates press feedback independently of visibility.</summary>
+        /// <param name="target">The target scale at full visibility.</param>
+        /// <param name="onComplete">The optional release callback after a click.</param>
+        private void PlayFeedbackAnimation(float target, Action? onComplete)
+        {
             CancelScaleMotion();
-            _scaleMotion = LMotion.Create(transform.localScale, releasedScale, _animationDuration)
-                .WithEase(_easeType)
-                .BindToLocalScale(transform);
+            if (_animationDuration <= 0f)
+            {
+                _feedbackScale = target;
+                ApplyScale();
+                onComplete?.Invoke();
+                return;
+            }
+
+            var builder = LMotion.Create(_feedbackScale, target, _animationDuration).WithEase(_easeType);
+            if (onComplete is not null)
+            {
+                builder = builder.WithOnComplete(onComplete);
+            }
+            _scaleMotion = builder.Bind(this, static (value, button) =>
+            {
+                button._feedbackScale = value;
+                button.ApplyScale();
+            });
         }
 
 #if UNITY_EDITOR
@@ -458,24 +495,35 @@ namespace MajdataPlay.Behaviours.UI
         /// <summary>The number of state transitions that remain in the enabled/disabled preview.</summary>
         private int _previewTransitionsRemaining;
 
+        /// <summary>Starts each preview from a known endpoint without adding components in Edit Mode.</summary>
+        /// <param name="shown">Whether to start fully shown.</param>
+        private void PreparePreview(bool shown)
+        {
+            CancelScaleMotion();
+            _visibilityMotion.TryCancel();
+            _feedbackScale = _releasedScale;
+            ApplyVisibility(shown ? 1f : 0f);
+        }
+
         /// <summary>Previews the press and release cycle without changing the shown state.</summary>
         public void PlayClickAnimationPreview()
         {
-            CancelScaleMotion();
-            transform.localScale = new Vector3(_releasedScale, _releasedScale, _releasedScale);
+            PreparePreview(true);
             PlayPressScaleAnimation(true);
         }
 
         /// <summary>Previews the extend animation without changing the shown state.</summary>
         public void PlayExtendAnimationPreview()
         {
-            PlayExtendAnimation();
+            PreparePreview(false);
+            PlayVisibilityAnimation(true);
         }
 
         /// <summary>Previews the retract animation without changing the shown state.</summary>
         public void PlayRetractAnimationPreview()
         {
-            PlayScaleAnimation(_collapsedScale);
+            PreparePreview(true);
+            PlayVisibilityAnimation(false);
         }
 
         /// <summary>
@@ -485,9 +533,8 @@ namespace MajdataPlay.Behaviours.UI
         /// </summary>
         public void PlayEnabledDisabledAnimationPreview()
         {
-            CancelScaleMotion();
+            PreparePreview(true);
             ApplyShownState(true);
-            transform.localScale = new Vector3(_releasedScale, _releasedScale, _releasedScale);
             _isEnabledDisabledPreviewRunning = true;
             _previewTransitionsRemaining = 2;
             PlayNextEnabledDisabledPreviewTransition();
@@ -520,7 +567,7 @@ namespace MajdataPlay.Behaviours.UI
         /// <param name="restoreScale">The local scale to restore.</param>
         public void StopAnimationPreview(Vector3 restoreScale)
         {
-            CancelScaleMotion();
+            PreparePreview(Active);
             StopEnabledDisabledPreview();
             transform.localScale = restoreScale;
         }
@@ -531,11 +578,9 @@ namespace MajdataPlay.Behaviours.UI
         /// <param name="restoreLayer">The layer to restore.</param>
         public void StopAnimationPreview(Vector3 restoreScale, bool restoreActive, int restoreLayer)
         {
-            CancelScaleMotion();
-            StopEnabledDisabledPreview();
             ApplyShownState(restoreActive);
             gameObject.layer = restoreLayer;
-            transform.localScale = restoreScale;
+            StopAnimationPreview(restoreScale);
         }
 
         /// <summary>Cancels the enabled/disabled preview sequence so no pending transition continues.</summary>
