@@ -35,6 +35,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
         public void SetUp()
         {
             var canvas = CreateCanvas();
+            CreateResultConfirmButton(canvas);
             CreateRuntimeDatabase();
             _graph = Objects.Add<RawImage>("Graph", canvas);
             _graph.rectTransform.sizeDelta = new Vector2(144, 48);

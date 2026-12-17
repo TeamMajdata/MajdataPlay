@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using MajdataPlay.Behaviours.UI;
 using MajdataPlay.Collections;
 using MajdataPlay.Databases;
 using MajdataPlay.Diagnostics;
@@ -254,6 +255,15 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
                 PrivateMember.SetStaticProperty(typeof(SceneSwitcher), nameof(SceneSwitcher.CurrentScene), activeScene);
             }
             component.gameObject.SetActive(true);
+        }
+
+        /// <summary>Supplies the active confirmation animation resolved by the result manager in Awake.</summary>
+        /// <param name="parent">The result canvas.</param>
+        protected void CreateResultConfirmButton(Transform parent)
+        {
+            var confirm = AddInactiveUi<ButtonAnimation>("Button4", parent);
+            PrivateMember.SetField(confirm, "_bindButton", new[] { ButtonZone.A4 });
+            Activate(confirm);
         }
 
         /// <summary>Creates an active canvas so TextMeshPro can generate meshes for children.</summary>

@@ -432,6 +432,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             var game = MenuIndex(nameof(UserSetting.Game));
             var judge = ListOnlyWithSensorDisplay(nameof(UserSetting.Judge));
             var display = MenuIndex(nameof(UserSetting.Display));
+            InputSimulator.Step();
             yield return null;
 
             Assert.That(Titles[judge].gameObject.activeSelf, Is.False);
@@ -444,6 +445,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             Assert.That(CursorPosition, Is.EqualTo(1f));
 
             MajEnv.UserSettings.Display.DisplaySensor = true;
+            InputSimulator.Step();
             yield return null;
 
             Assert.That(Titles[judge].gameObject.activeSelf, Is.True);
@@ -463,6 +465,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             var game = MenuIndex(nameof(UserSetting.Game));
             var judge = ListOnlyWithSensorDisplay(nameof(UserSetting.Judge));
             var display = MenuIndex(nameof(UserSetting.Display));
+            InputSimulator.Step();
             yield return null;
 
             Assert.That((game, judge, display), Is.EqualTo((0, 1, 2)));
@@ -583,6 +586,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             MajEnv.SystemSettings.Debug.DisplayOffset = 60f;
 
             settings.Judge.OffsetUnit = OffsetUnitOption.Second;
+            InputSimulator.Step();
             yield return null;
 
             Assert.That(settings.Judge.AudioOffset, Is.EqualTo(0.1f).Within(1e-6f));
@@ -590,6 +594,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             Assert.That(MajEnv.SystemSettings.Debug.DisplayOffset, Is.EqualTo(1f).Within(1e-6f));
 
             settings.Judge.OffsetUnit = OffsetUnitOption.Frame;
+            InputSimulator.Step();
             yield return null;
 
             Assert.That(settings.Judge.AudioOffset, Is.EqualTo(6f).Within(1e-6f));

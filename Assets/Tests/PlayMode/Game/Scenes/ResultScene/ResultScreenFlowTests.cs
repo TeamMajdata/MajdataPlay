@@ -45,6 +45,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
         public void SetUp()
         {
             _canvas = CreateCanvas();
+            CreateResultConfirmButton(_canvas);
             CreateRuntimeDatabase();
             CreateGameManagerStub();
             CreateSceneSwitcherStub();
