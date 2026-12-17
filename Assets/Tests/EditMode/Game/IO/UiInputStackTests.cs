@@ -1,6 +1,9 @@
 using System;
 using MajdataPlay.IO;
+using MajdataPlay.Scenes.Setting;
 using NUnit.Framework;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.IO
@@ -162,6 +165,56 @@ namespace MajdataPlay.Tests.Game.IO
             stack.Dispatch(ref held);
             Assert.That(dialog.Deliveries, Is.EqualTo(1));
             Assert.That(dialog.Actions, Is.Zero);
+        }
+
+        /// <summary>Checks a map cancels delayed, latched and raw inputs together without dropping the next press.</summary>
+        [Test]
+        public void ActionMap_CancelsEveryKindOfBindingAtOneBoundary()
+        {
+            var actions = new SettingInputActions();
+            var first = Step(ButtonZone.A4, ButtonZone.A8, ButtonZone.A3);
+            Assert.That(first.TryConsume(actions.Advanced, UiTrigger.Pressed), Is.True);
+            Assert.That(first.TryConsume(actions.NextOption, UiTrigger.Held), Is.True);
+            Assert.That(first.TryConsume(actions.Exit, UiTrigger.ClickCompleted), Is.False);
+            actions.CancelAll(first.Frame);
+            for (var i = 0; i < 8; i++)
+            {
+                var held = Step(ButtonZone.A4, ButtonZone.A8, ButtonZone.A3);
+                Assert.That(held.TryConsume(actions.Advanced, UiTrigger.Held), Is.False);
+                Assert.That(held.TryConsume(actions.NextOption, UiTrigger.Held), Is.False);
+                Assert.That(held.TryConsume(actions.Exit, UiTrigger.ClickCompleted), Is.False);
+            }
+            var idle = Step();
+            Assert.That(idle.TryConsume(actions.NextOption, UiTrigger.Released), Is.False);
+            var next = Step(ButtonZone.A8, ButtonZone.A3);
+            Assert.That(next.TryConsume(actions.Advanced, UiTrigger.Pressed), Is.True);
+            Assert.That(next.TryConsume(actions.NextOption, UiTrigger.Held), Is.True);
+        }
+
+        /// <summary>Verifies warmed publication, scope dispatch and action sampling allocate no managed memory.</summary>
+        [Test]
+        public void Dispatch_WarmedFramesDoNotAllocate()
+        {
+            var stack = new UiInputStack();
+            var view = new Probe(UiTrigger.Pressed);
+            using var scope = stack.PushOverlay(view);
+            var down = new UiInputSource[] { SensorArea.A3 };
+            var up = Array.Empty<UiInputSource>();
+            TestDelegate process = () =>
+            {
+                for (var i = 0; i < 128; i++)
+                {
+                    var context = Step(i % 2 == 0 ? down : up);
+                    stack.Dispatch(ref context);
+                }
+            };
+            process();
+            Assert.That(() =>
+            {
+                GC.KeepAlive(new byte[64]);
+            }, Is.AllocatingGCMemory());
+            Assert.That(process, Is.Not.AllocatingGCMemory());
+            Assert.That(view.Actions, Is.EqualTo(128));
         }
 
         /// <summary>Counts deliveries separately from acquired actions.</summary>

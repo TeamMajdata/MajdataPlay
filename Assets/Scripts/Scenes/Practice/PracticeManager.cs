@@ -21,29 +21,8 @@ namespace MajdataPlay.Scenes.Practice
         /// <inheritdoc/>
         MajScenes IUiInputRoot.InputScene => MajScenes.Practice;
 
-        /// <summary>The confirm action over the physical A4 button.</summary>
-        private readonly UiActionBinding _confirmInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
-
-        /// <summary>The back action over the physical A5 button.</summary>
-        private readonly UiActionBinding _backInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5);
-
-        /// <summary>The start-time decrease action on the A6 sensor.</summary>
-        private readonly UiActionBinding _startDecreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.A6);
-
-        /// <summary>The start-time increase action on the B5 sensor.</summary>
-        private readonly UiActionBinding _startIncreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B5);
-
-        /// <summary>The end-time decrease action on the B4 sensor.</summary>
-        private readonly UiActionBinding _endDecreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B4);
-
-        /// <summary>The end-time increase action on the A3 sensor.</summary>
-        private readonly UiActionBinding _endIncreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.A3);
-
-        /// <summary>The playback-speed increase action on the E2 and B2 sensors.</summary>
-        private readonly UiActionBinding _speedIncreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.E2, SensorArea.B2);
-
-        /// <summary>The playback-speed decrease action on the E8 and B7 sensors.</summary>
-        private readonly UiActionBinding _speedDecreaseInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.E8, SensorArea.B7);
+        /// <summary>Input actions owned by this view.</summary>
+        private readonly PracticeInputActions _actions = new();
 
         /// <summary>Tracks how long the start-time decrease sensor has been held.</summary>
         private UiHoldState _startDecreaseHold;
@@ -186,9 +165,9 @@ namespace MajdataPlay.Scenes.Practice
             {
                 return;
             }
-            var btnA4State = _confirmInput.Sample(frame);
-            var btnA5State = _backInput.Sample(frame);
-            if (btnA4State.ClickCompletedThisFrame && _startTime < _endTime)
+            var confirm = context.TryConsume(_actions.Confirm, UiTrigger.ClickCompleted);
+            var back = context.TryConsume(_actions.Back, UiTrigger.ClickCompleted);
+            if (confirm && _startTime < _endTime)
             {
                 _isExited = true;
                 _gameInfo.TimeRange = new Range<double>(_startTime, _endTime);
@@ -196,7 +175,7 @@ namespace MajdataPlay.Scenes.Practice
                 MajInstances.SceneSwitcher.SwitchScene("Game", false);
                 return;
             }
-            if (btnA5State.ClickCompletedThisFrame)
+            if (back)
             {
                 _isExited = true;
                 MajEnv.SystemSettings.Mod.PlaybackSpeed = 1;
@@ -204,43 +183,35 @@ namespace MajdataPlay.Scenes.Practice
                 return;
             }
 
-            // Start Time "<"
-            var e6State = _startDecreaseInput.Sample(frame);
-            // Start Time ">"
-            var b5State = _startIncreaseInput.Sample(frame);
-            // End Time "<"
-            var b4State = _endDecreaseInput.Sample(frame);
-            // End Time ">"
-            var e4State = _endIncreaseInput.Sample(frame);
-            //Playback Speed "<"
-            var e8State = _speedDecreaseInput.Sample(frame);
-            //Playback Speed ">"
-            var e2State = _speedIncreaseInput.Sample(frame);
+            var startDecrease = context.Read(_actions.StartDecrease);
+            var startIncrease = context.Read(_actions.StartIncrease);
+            var endDecrease = context.Read(_actions.EndDecrease);
+            var endIncrease = context.Read(_actions.EndIncrease);
 
-            if (e6State.PressedThisFrame)
+            if (startDecrease.PressedThisFrame)
             {
                 _startTime = Mathf.Clamp(_startTime - 0.2f, 0, _totalTime);
                 _audioTrack.CurrentSec = _startTime;
             }
-            else if (b5State.PressedThisFrame)
+            else if (startIncrease.PressedThisFrame)
             {
                 _startTime = Mathf.Clamp(_startTime + 0.2f, 0, _endTime);
                 _audioTrack.CurrentSec = _startTime;
             }
-            else if (b4State.PressedThisFrame)
+            else if (endDecrease.PressedThisFrame)
             {
                 _endTime = Mathf.Clamp(_endTime - 0.2f, _startTime, _totalTime);
                 _audioTrack.CurrentSec = _endTime;
             }
-            else if (e4State.PressedThisFrame)
+            else if (endIncrease.PressedThisFrame)
             {
                 _endTime = Mathf.Clamp(_endTime + 0.2f, 0, _totalTime);
                 _audioTrack.CurrentSec = _endTime;
             }
 
             var needUpdatePBSValue = false;
-            var increaseSpeedPressed = e2State.IsPressed;
-            var decreaseSpeedPressed = e8State.IsPressed;
+            var increaseSpeedPressed = context.TryConsume(_actions.SpeedIncrease, UiTrigger.Held);
+            var decreaseSpeedPressed = context.TryConsume(_actions.SpeedDecrease, UiTrigger.Held);
             var iterationSpeed = MajEnv.SystemSettings.Common.MenuOptionIterationSpeed;
             var repeatInterval = 1f / (iterationSpeed is 0 ? 15 : iterationSpeed);
             if (_playbackSpeedInput.Update(
@@ -263,11 +234,11 @@ namespace MajdataPlay.Scenes.Practice
             }
             var pressTime = Mathf.Max(
                 Mathf.Max(
-                    AdvanceHold(ref _startDecreaseHold, e6State.IsPressed),
-                    AdvanceHold(ref _startIncreaseHold, b5State.IsPressed)),
+                    AdvanceHold(ref _startDecreaseHold, startDecrease.IsPressed),
+                    AdvanceHold(ref _startIncreaseHold, startIncrease.IsPressed)),
                 Mathf.Max(
-                    AdvanceHold(ref _endDecreaseHold, b4State.IsPressed),
-                    AdvanceHold(ref _endIncreaseHold, e4State.IsPressed)));
+                    AdvanceHold(ref _endDecreaseHold, endDecrease.IsPressed),
+                    AdvanceHold(ref _endIncreaseHold, endIncrease.IsPressed)));
             if (pressTime < 0.5f)
             {
                 return;
@@ -285,28 +256,28 @@ namespace MajdataPlay.Scenes.Practice
             var direction = 0;
             var minValue = 0f;
             var maxValue = 0f;
-            if (e6State.IsPressed)
+            if (startDecrease.IsPressed)
             {
                 value = ref _startTime;
                 direction = -1;
                 maxValue = _endTime;
                 minValue = 0;
             }
-            else if (b5State.IsPressed)
+            else if (startIncrease.IsPressed)
             {
                 value = ref _startTime;
                 direction = 1;
                 maxValue = _endTime;
                 minValue = 0;
             }
-            else if (b4State.IsPressed)
+            else if (endDecrease.IsPressed)
             {
                 value = ref _endTime;
                 direction = -1;
                 maxValue = _totalTime;
                 minValue = _startTime;
             }
-            else if (e4State.IsPressed)
+            else if (endIncrease.IsPressed)
             {
                 value = ref _endTime;
                 direction = 1;
@@ -339,14 +310,7 @@ namespace MajdataPlay.Scenes.Practice
         /// <summary>Cancels every input binding and repeat timer owned by this manager.</summary>
         private void CancelInput()
         {
-            _confirmInput.Cancel();
-            _backInput.Cancel();
-            _startDecreaseInput.Cancel();
-            _startIncreaseInput.Cancel();
-            _endDecreaseInput.Cancel();
-            _endIncreaseInput.Cancel();
-            _speedIncreaseInput.Cancel();
-            _speedDecreaseInput.Cancel();
+            _actions.CancelAll();
             _playbackSpeedInput.Reset();
             _startDecreaseHold.Cancel();
             _startIncreaseHold.Cancel();

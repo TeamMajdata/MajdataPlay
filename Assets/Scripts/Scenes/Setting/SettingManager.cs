@@ -22,38 +22,8 @@ namespace MajdataPlay.Scenes.Setting
         /// <inheritdoc/>
         MajScenes IUiInputRoot.InputScene => MajScenes.Setting;
 
-        /// <summary>The previous-category action on the B8 sensor.</summary>
-        private readonly UiActionBinding _previousCategoryInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B8);
-
-        /// <summary>The next-category action on the B1 sensor.</summary>
-        private readonly UiActionBinding _nextCategoryInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B1);
-
-        /// <summary>The raw held state of either category sensor.</summary>
-        private readonly UiActionBinding _categoryHeldInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, SensorArea.B8, SensorArea.B1);
-
-        /// <summary>The delayed calibration action over the physical and touch A1 controls.</summary>
-        private readonly UiActionBinding _calibratorInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A1, SensorArea.A1);
-
-        /// <summary>The two-channel immediate A8 gesture that stays latched until both channels are released.</summary>
-        private readonly UiActionBinding _advancedInput = new(UiActionSampling.ControlState, UiActionAggregation.LatchedAny, ButtonZone.A8, SensorArea.A8);
-
-        /// <summary>The delayed exit action over the physical A4 and A5 buttons.</summary>
-        private readonly UiActionBinding _exitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4, ButtonZone.A5);
-
-        /// <summary>The raw held navigation controls that interrupt the advanced gesture.</summary>
-        private readonly UiActionBinding _navigationHeldInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, ButtonZone.A1, SensorArea.A1, ButtonZone.A4, ButtonZone.A5);
-
-        /// <summary>The raw held next-option sensors.</summary>
-        private readonly UiActionBinding _nextOptionInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, SensorArea.E4, SensorArea.B4, SensorArea.B3);
-
-        /// <summary>The raw held previous-option sensors.</summary>
-        private readonly UiActionBinding _previousOptionInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, SensorArea.E6, SensorArea.B5, SensorArea.B6);
-
-        /// <summary>The raw held next-menu button.</summary>
-        private readonly UiActionBinding _nextMenuInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, ButtonZone.A3);
-
-        /// <summary>The raw held previous-menu button.</summary>
-        private readonly UiActionBinding _previousMenuInput = new(UiActionSampling.RawState, UiActionAggregation.PerSource, ButtonZone.A6);
+        /// <summary>Input actions owned by this view.</summary>
+        private readonly SettingInputActions _actions = new();
 
         private const float MenuTitleVisibleDistance = 3.5f;
 
@@ -283,10 +253,10 @@ namespace MajdataPlay.Scenes.Setting
                 return;
             }
             var currentMenu = _menus[Index];
-            var previousCategoryTouched = _previousCategoryInput.Sample(frame).PressedThisFrame;
-            var nextCategoryTouched = _nextCategoryInput.Sample(frame).PressedThisFrame;
-            var categoryTouchHeld = _categoryHeldInput.Sample(frame).IsPressed;
-            var isCalibratorRequested = _calibratorInput.Sample(frame).ClickCompletedThisFrame;
+            var previousCategoryTouched = context.TryConsume(_actions.PreviousCategory, UiTrigger.Pressed);
+            var nextCategoryTouched = context.TryConsume(_actions.NextCategory, UiTrigger.Pressed);
+            var categoryTouchHeld = context.Read(_actions.CategoryHeld).IsPressed;
+            var isCalibratorRequested = context.TryConsume(_actions.Calibrator, UiTrigger.ClickCompleted);
             if (isCalibratorRequested)
             {
                 currentMenu.ResetRenderingAdvancedInput();
@@ -295,16 +265,16 @@ namespace MajdataPlay.Scenes.Setting
                 MajInstances.SceneSwitcher.SwitchScene("Calibrator");
                 return;
             }
-            var advancedPressedThisFrame = _advancedInput.Sample(frame).PressedThisFrame;
-            var isExitRequested = _exitInput.Sample(frame).ClickCompletedThisFrame;
+            var advancedPressedThisFrame = context.TryConsume(_actions.Advanced, UiTrigger.Pressed);
+            var isExitRequested = context.TryConsume(_actions.Exit, UiTrigger.ClickCompleted);
             // Calibration / exit retain their delayed completed-click actions, but a held
             // navigation control must interrupt the consecutive A8 gesture immediately.
-            var sceneNavigationHeld = _navigationHeldInput.Sample(frame).IsPressed;
-            var nextOptionValuePressed = _nextOptionInput.Sample(frame).IsPressed;
-            var previousOptionValuePressed = _previousOptionInput.Sample(frame).IsPressed;
+            var sceneNavigationHeld = context.Read(_actions.NavigationHeld).IsPressed;
+            var nextOptionValuePressed = context.TryConsume(_actions.IncreaseValue, UiTrigger.Held);
+            var previousOptionValuePressed = context.TryConsume(_actions.DecreaseValue, UiTrigger.Held);
             var optionValuePressed = nextOptionValuePressed || previousOptionValuePressed;
-            var nextOptionPressed = _nextMenuInput.Sample(frame).IsPressed;
-            var previousOptionPressed = _previousMenuInput.Sample(frame).IsPressed;
+            var nextOptionPressed = context.TryConsume(_actions.NextOption, UiTrigger.Held);
+            var previousOptionPressed = context.TryConsume(_actions.PreviousOption, UiTrigger.Held);
             var interruptsAdvancedInput = isExitRequested || sceneNavigationHeld ||
                 previousCategoryTouched || nextCategoryTouched || categoryTouchHeld ||
                 nextOptionPressed || previousOptionPressed || optionValuePressed;
@@ -379,17 +349,7 @@ namespace MajdataPlay.Scenes.Setting
         /// <summary>Cancels every input binding and repeat timer owned by this manager.</summary>
         private void CancelInput()
         {
-            _previousCategoryInput.Cancel();
-            _nextCategoryInput.Cancel();
-            _categoryHeldInput.Cancel();
-            _calibratorInput.Cancel();
-            _advancedInput.Cancel();
-            _exitInput.Cancel();
-            _navigationHeldInput.Cancel();
-            _nextOptionInput.Cancel();
-            _previousOptionInput.Cancel();
-            _nextMenuInput.Cancel();
-            _previousMenuInput.Cancel();
+            _actions.CancelAll();
             _optionInput.Reset();
         }
 

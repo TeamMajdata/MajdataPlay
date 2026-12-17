@@ -13,23 +13,8 @@ namespace MajdataPlay.Scenes.SortFind
         /// <inheritdoc/>
         MajScenes IUiInputRoot.InputScene => MajScenes.SortFind;
 
-        /// <summary>The confirm action over the physical and touch A4 controls.</summary>
-        private readonly UiActionBinding _confirmInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4, SensorArea.A4);
-
-        /// <summary>The cancel action over the physical and touch A5 controls.</summary>
-        private readonly UiActionBinding _cancelInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5, SensorArea.A5);
-
-        /// <summary>The decrement action over the E6 and B5 sensors.</summary>
-        private readonly UiActionBinding _previousSortInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.E6, SensorArea.B5);
-
-        /// <summary>The increment action over the B4 and E4 sensors.</summary>
-        private readonly UiActionBinding _nextSortInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B4, SensorArea.E4);
-
-        /// <summary>The clear-keyword action on the E3 sensor.</summary>
-        private readonly UiActionBinding _clearInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.E3);
-
-        /// <summary>The focus action over the search field's touch sensors.</summary>
-        private readonly UiActionBinding _focusInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.E7, SensorArea.B7, SensorArea.C, SensorArea.B2);
+        /// <summary>Input actions owned by this view.</summary>
+        private readonly SortFindInputActions _actions = new();
 
         /// <summary>Displays the pending sort order without changing stored selection.</summary>
         [SerializeField]
@@ -108,7 +93,7 @@ namespace MajdataPlay.Scenes.SortFind
         /// <inheritdoc/>
         void IUiInputHandler.CancelInput()
         {
-            CancelInput();
+            _actions.CancelAll();
         }
 
         /// <summary>Processes the sampled input frame for sort, search and focus actions.</summary>
@@ -120,17 +105,17 @@ namespace MajdataPlay.Scenes.SortFind
             {
                 return;
             }
-            if (_cancelInput.Sample(frame).ClickCompletedThisFrame)
+            if (context.TryConsume(_actions.Cancel, UiTrigger.ClickCompleted))
             {
                 Exit(false);
                 return;
             }
-            if (_confirmInput.Sample(frame).ClickCompletedThisFrame)
+            if (context.TryConsume(_actions.Confirm, UiTrigger.ClickCompleted))
             {
                 SortAndExit();
                 return;
             }
-            if (_previousSortInput.Sample(frame).PressedThisFrame)
+            if (context.TryConsume(_actions.PreviousSort, UiTrigger.Pressed))
             {
                 _selectIndex--;
                 if (_selectIndex < 0)
@@ -139,7 +124,7 @@ namespace MajdataPlay.Scenes.SortFind
                 }
                 SetActiveSort((SortType)_selectIndex);
             }
-            else if (_nextSortInput.Sample(frame).PressedThisFrame)
+            else if (context.TryConsume(_actions.NextSort, UiTrigger.Pressed))
             {
                 _selectIndex++;
                 if (_selectIndex > _slots.Length - 1)
@@ -149,25 +134,14 @@ namespace MajdataPlay.Scenes.SortFind
                 SetActiveSort((SortType)_selectIndex);
             }
 
-            if (_clearInput.Sample(frame).PressedThisFrame)
+            if (context.TryConsume(_actions.Clear, UiTrigger.Pressed))
             {
                 _searchBar.text = string.Empty;
             }
-            else if (_focusInput.Sample(frame).PressedThisFrame)
+            else if (context.TryConsume(_actions.Focus, UiTrigger.Pressed))
             {
                 Focus(_searchBar);
             }
-        }
-
-        /// <summary>Cancels every pending input action of this manager.</summary>
-        private void CancelInput()
-        {
-            _confirmInput.Cancel();
-            _cancelInput.Cancel();
-            _previousSortInput.Cancel();
-            _nextSortInput.Cancel();
-            _clearInput.Cancel();
-            _focusInput.Cancel();
         }
 
         private void OnDestroy()
@@ -229,7 +203,7 @@ namespace MajdataPlay.Scenes.SortFind
         /// <param name="applyOrder">Whether the pending keyword and sort choice should replace the stored values.</param>
         private void Exit(bool applyOrder)
         {
-            if (_isExited)
+            if (_isExited || !isActiveAndEnabled)
             {
                 return;
             }

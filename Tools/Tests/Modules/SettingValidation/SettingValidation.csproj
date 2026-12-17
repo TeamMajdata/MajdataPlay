@@ -104,6 +104,8 @@
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/OptionData.cs" Link="Production/OptionData.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/SettingTextTint.cs" Link="Production/SettingTextTint.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/SettingFontWarmup.cs" Link="Production/SettingFontWarmup.cs" />
+    <Compile Include="../../../../Assets/Scripts/Scenes/Setting/SettingInputActions.cs" Link="Production/SettingInputActions.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiActionMap.cs" Link="Production/UiActionMap.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/SettingManager.cs" Link="Production/SettingManager.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Base/Majdata.cs" Link="Production/Majdata.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/OptionEnumerators/OptionEnumeratorBase.cs" Link="Production/OptionEnumeratorBase.cs" />

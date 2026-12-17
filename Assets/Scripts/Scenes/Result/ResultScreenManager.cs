@@ -39,14 +39,8 @@ namespace MajdataPlay.Scenes.Result
         /// <inheritdoc/>
         MajScenes IUiInputRoot.InputScene => MajScenes.Result;
 
-        /// <summary>The immediate back/favorite action on the physical A5 button.</summary>
-        private readonly UiActionBinding _backInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5);
-
-        /// <summary>The delayed advance action on the physical A4 button.</summary>
-        private readonly UiActionBinding _advanceInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
-
-        /// <summary>The delayed feedback-open action on the B4 and E4 sensors.</summary>
-        private readonly UiActionBinding _feedbackInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B4, SensorArea.E4);
+        /// <summary>Input actions owned by this view.</summary>
+        private readonly ResultInputActions _actions = new();
 
         public bool IsDebug;
         public TextMeshProUGUI title;
@@ -162,16 +156,8 @@ namespace MajdataPlay.Scenes.Result
         /// <inheritdoc/>
         void IUiInputHandler.CancelInput()
         {
-            CancelNavigation();
+            _actions.CancelAll();
             _views.CancelInput();
-        }
-
-        /// <summary>Discards delayed navigation when the same controls acquire a new meaning.</summary>
-        private void CancelNavigation()
-        {
-            _backInput.Cancel();
-            _advanceInput.Cancel();
-            _feedbackInput.Cancel();
         }
 
         /// <inheritdoc/>
@@ -185,8 +171,8 @@ namespace MajdataPlay.Scenes.Result
             // Only A4 and A5 are shared across the result and feedback views.
             if (_isInited)
             {
-                var back = context.TryConsume(_backInput, UiTrigger.Pressed);
-                var advance = context.TryConsume(_advanceInput, UiTrigger.ClickCompleted);
+                var back = context.TryConsume(_actions.BackOrFavorite, UiTrigger.Pressed);
+                var advance = context.TryConsume(_actions.Advance, UiTrigger.ClickCompleted);
                 if (back)
                 {
                     BackOrFavorite();
@@ -199,7 +185,7 @@ namespace MajdataPlay.Scenes.Result
                 }
             }
             if (_views.Dispatch(ref context) && _isInited &&
-                context.TryConsume(_feedbackInput, UiTrigger.ClickCompleted))
+                context.TryConsume(_actions.OpenFeedback, UiTrigger.ClickCompleted))
             {
                 OpenFeedback();
             }
@@ -698,7 +684,7 @@ namespace MajdataPlay.Scenes.Result
         private async UniTask OpenFeedbackAsync()
         {
             _isAdvancePending = true;
-            CancelNavigation();
+            _actions.CancelAll();
             _feedbackScope = _views.PushModal(_feedbackPanel);
             try
             {
@@ -719,7 +705,7 @@ namespace MajdataPlay.Scenes.Result
         private async UniTask SubmitFeedbackAsync()
         {
             _isAdvancePending = true;
-            CancelNavigation();
+            _actions.CancelAll();
             try
             {
                 if (await _feedbackPanel.SubmitAsync() && this != null)

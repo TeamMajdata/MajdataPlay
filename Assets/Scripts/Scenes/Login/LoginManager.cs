@@ -25,26 +25,8 @@ namespace MajdataPlay.Scenes.Login
         /// <inheritdoc/>
         MajScenes IUiInputRoot.InputScene => MajScenes.Login;
 
-        /// <summary>The username field focus sensors.</summary>
-        private readonly UiActionBinding _usernameFocusInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B2, SensorArea.C, SensorArea.E3);
-
-        /// <summary>The password field focus sensors.</summary>
-        private readonly UiActionBinding _passwordFocusInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B3, SensorArea.B4, SensorArea.E4);
-
-        /// <summary>The username clear sensor.</summary>
-        private readonly UiActionBinding _usernameClearInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.D3);
-
-        /// <summary>The password clear sensor.</summary>
-        private readonly UiActionBinding _passwordClearInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.A3);
-
-        /// <summary>The QR-code refresh sensors.</summary>
-        private readonly UiActionBinding _refreshQrInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.A6, SensorArea.B6, SensorArea.E7);
-
-        /// <summary>The delayed cancel action over the physical and touch A5 controls.</summary>
-        private readonly UiActionBinding _cancelInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5, SensorArea.A5);
-
-        /// <summary>The delayed submit action over the physical and touch A4 controls.</summary>
-        private readonly UiActionBinding _submitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4, SensorArea.A4);
+        /// <summary>Input actions owned by this view.</summary>
+        private readonly LoginInputActions _actions = new();
 
         /// <summary>The pending command slot shared with the authorization loop.</summary>
         private UiCommandMailbox _commandMailbox;
@@ -154,20 +136,7 @@ namespace MajdataPlay.Scenes.Login
                 Majdata<LoginManager>.Free();
             }
             _isExited = true;
-            CancelInput();
             InvalidateInputStage();
-        }
-
-        /// <summary>Cancels every input binding and forgets the current dispatched frame.</summary>
-        private void CancelInput()
-        {
-            _usernameFocusInput.Cancel();
-            _passwordFocusInput.Cancel();
-            _usernameClearInput.Cancel();
-            _passwordClearInput.Cancel();
-            _refreshQrInput.Cancel();
-            _cancelInput.Cancel();
-            _submitInput.Cancel();
         }
 
         /// <summary>Checks that this manager is still a live, enabled object.</summary>
@@ -198,7 +167,7 @@ namespace MajdataPlay.Scenes.Login
             }
             _commandMailbox.Clear();
             _isReady = false;
-            CancelInput();
+            _actions.CancelAll();
             return _authStageGeneration;
         }
 
@@ -217,10 +186,10 @@ namespace MajdataPlay.Scenes.Login
                 return;
             }
 
-            var isUsernameInputClicked = _usernameFocusInput.Sample(frame).PressedThisFrame;
-            var isPasswordInputClicked = _passwordFocusInput.Sample(frame).PressedThisFrame;
-            var isUsernameClearBtnClicked = _usernameClearInput.Sample(frame).PressedThisFrame;
-            var isPasswordClearBtnClicked = _passwordClearInput.Sample(frame).PressedThisFrame;
+            var isUsernameInputClicked = context.TryConsume(_actions.UsernameFocus, UiTrigger.Pressed);
+            var isPasswordInputClicked = context.TryConsume(_actions.PasswordFocus, UiTrigger.Pressed);
+            var isUsernameClearBtnClicked = context.TryConsume(_actions.UsernameClear, UiTrigger.Pressed);
+            var isPasswordClearBtnClicked = context.TryConsume(_actions.PasswordClear, UiTrigger.Pressed);
             if (isUsernameInputClicked)
             {
                 Focus(_usernameInput);
@@ -241,15 +210,15 @@ namespace MajdataPlay.Scenes.Login
             }
 
             var commands = UiLoginCommandFlags.None;
-            if (_refreshQrInput.Sample(frame).PressedThisFrame)
+            if (context.TryConsume(_actions.RefreshQr, UiTrigger.Pressed))
             {
                 commands |= UiLoginCommandFlags.RefreshQrCode;
             }
-            if (_cancelInput.Sample(frame).ClickCompletedThisFrame)
+            if (context.TryConsume(_actions.Cancel, UiTrigger.ClickCompleted))
             {
                 commands |= UiLoginCommandFlags.Cancel;
             }
-            if (_submitInput.Sample(frame).ClickCompletedThisFrame)
+            if (context.TryConsume(_actions.Submit, UiTrigger.ClickCompleted))
             {
                 commands |= UiLoginCommandFlags.Submit;
             }

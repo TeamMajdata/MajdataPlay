@@ -15,17 +15,8 @@ namespace MajdataPlay.Scenes.Result.Components
 {
     public sealed class SongFeedbackPanel : MonoBehaviour, IUiInputHandler
     {
-        /// <summary>The held like sensor.</summary>
-        private readonly UiActionBinding _likeInput = new(UiActionSampling.ControlState, UiActionAggregation.LatchedAny, SensorArea.C);
-
-        /// <summary>The merged dislike sensor region.</summary>
-        private readonly UiActionBinding _dislikeInput = new(UiActionSampling.ControlState, UiActionAggregation.LatchedAny, SensorArea.B2, SensorArea.B3, SensorArea.E3);
-
-        /// <summary>The comment clear sensor.</summary>
-        private readonly UiActionBinding _clearInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.A3);
-
-        /// <summary>The comment focus sensor region.</summary>
-        private readonly UiActionBinding _focusInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B4, SensorArea.B5, SensorArea.E4, SensorArea.E5, SensorArea.E6, SensorArea.D4);
+        /// <summary>Input actions owned by this view.</summary>
+        private readonly FeedbackInputActions _actions = new();
 
         [SerializeField] GameObject _panel = null!;
         [SerializeField] GameObject _songResult = null!;
@@ -415,30 +406,21 @@ namespace MajdataPlay.Scenes.Result.Components
 
         private void OnDisable()
         {
-            CancelInput();
+            _actions.CancelAll();
         }
 
         /// <inheritdoc/>
         void IUiInputHandler.CancelInput()
         {
-            CancelInput();
-        }
-
-        /// <summary>Disarms the panel's interactions when it loses focus or stops receiving input.</summary>
-        private void CancelInput()
-        {
-            _likeInput.Cancel();
-            _dislikeInput.Cancel();
-            _clearInput.Cancel();
-            _focusInput.Cancel();
+            _actions.CancelAll();
         }
 
         /// <inheritdoc/>
         void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
             // Track each region even while loading so an existing hold cannot vote on becoming ready.
-            var like = context.TryConsume(_likeInput, UiTrigger.Pressed);
-            var dislike = context.TryConsume(_dislikeInput, UiTrigger.Pressed);
+            var like = context.TryConsume(_actions.Like, UiTrigger.Pressed);
+            var dislike = context.TryConsume(_actions.Dislike, UiTrigger.Pressed);
             if (!IsOpen || IsBusy)
             {
                 return;
@@ -451,11 +433,11 @@ namespace MajdataPlay.Scenes.Result.Components
             {
                 SelectVote(-1);
             }
-            if (context.TryConsume(_clearInput, UiTrigger.Pressed))
+            if (context.TryConsume(_actions.Clear, UiTrigger.Pressed))
             {
                 ClearComment();
             }
-            else if (context.TryConsume(_focusInput, UiTrigger.Pressed))
+            else if (context.TryConsume(_actions.Focus, UiTrigger.Pressed))
             {
                 FocusComment();
             }
