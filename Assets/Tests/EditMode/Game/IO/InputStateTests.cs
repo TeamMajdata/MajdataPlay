@@ -8,6 +8,26 @@ namespace MajdataPlay.Tests.Game.IO
     /// <summary>Verifies the per-frame UI input state machines <see cref="InputControlState"/> and <see cref="InputRepeatState"/>.</summary>
     public class InputStateTests
     {
+        /// <summary>Test-local publisher independent of the live input manager.</summary>
+        private readonly UiInputFrame.Buffer _buffer = new();
+
+        /// <summary>Simulated cabinet buttons.</summary>
+        private readonly InputControlState[] _buttons = new InputControlState[UiInputSource.ButtonCount];
+
+        /// <summary>Simulated touch sensors.</summary>
+        private readonly InputControlState[] _sensors = new InputControlState[UiInputSource.SensorCount];
+
+        /// <summary>Publishes the simulated controls and optional physical masks.</summary>
+        /// <param name="frame">The timeline frame.</param>
+        /// <param name="generation">The scene reset generation.</param>
+        /// <param name="previous">Previous raw statuses.</param>
+        /// <param name="current">Current raw statuses.</param>
+        /// <returns>The current test frame.</returns>
+        private UiInputFrame Publish(ulong frame, uint generation, ulong previous = 0, ulong current = 0)
+        {
+            return _buffer.Publish(frame, generation, _buttons, _sensors, previous, current);
+        }
+
         /// <summary>A 100 ms step, half of the expected menu confirmation delay.</summary>
         private const float StepSeconds = 0.1f;
 
@@ -262,28 +282,21 @@ namespace MajdataPlay.Tests.Game.IO
         public void ActionBinding_SingleSource_ReportsSignalsAndCachesFrame()
         {
             var binding = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.A1);
-            try
-            {
-                var frame = new UiInputFrame(1, 1);
-                SetSensorState(SensorArea.A1, true, true, false);
-                var first = binding.Sample(frame);
-                Assert.That(first.IsPressed, Is.True);
-                Assert.That(first.PressedThisFrame, Is.True);
-                Assert.That(first.ReleasedThisFrame, Is.False);
+            SetSensorState(SensorArea.A1, true, true, false);
+            var frame = Publish(1, 1);
+            var first = binding.Sample(frame);
+            Assert.That(first.IsPressed, Is.True);
+            Assert.That(first.PressedThisFrame, Is.True);
+            Assert.That(first.ReleasedThisFrame, Is.False);
 
-                SetSensorState(SensorArea.A1, true, false, false, clickCompleted: true);
-                var cached = binding.Sample(frame);
-                Assert.That(cached.ClickCompletedThisFrame, Is.False, "the same published frame is sampled once");
-                Assert.That(cached.PressedThisFrame, Is.True);
+            SetSensorState(SensorArea.A1, true, false, false, clickCompleted: true);
+            var cached = binding.Sample(frame);
+            Assert.That(cached.ClickCompletedThisFrame, Is.False, "the same published frame is sampled once");
+            Assert.That(cached.PressedThisFrame, Is.True);
 
-                var next = binding.Sample(new UiInputFrame(2, 1));
-                Assert.That(next.PressedThisFrame, Is.False);
-                Assert.That(next.ClickCompletedThisFrame, Is.True);
-            }
-            finally
-            {
-                ClearControlStates();
-            }
+            var next = binding.Sample(Publish(2, 1));
+            Assert.That(next.PressedThisFrame, Is.False);
+            Assert.That(next.ClickCompletedThisFrame, Is.True);
         }
 
         /// <summary>Checks that a multi-source immediate action presses once and releases only after every source releases.</summary>
@@ -291,29 +304,22 @@ namespace MajdataPlay.Tests.Game.IO
         public void ActionBinding_LatchedAny_OverlapAndRelayDoNotRetrigger()
         {
             var binding = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.LatchedAny, SensorArea.A1, SensorArea.A2);
-            try
-            {
-                SetSensorState(SensorArea.A1, true, true, false);
-                Assert.That(binding.Sample(new UiInputFrame(1, 1)).PressedThisFrame, Is.True);
+            SetSensorState(SensorArea.A1, true, true, false);
+            Assert.That(binding.Sample(Publish(1, 1)).PressedThisFrame, Is.True);
 
-                SetSensorState(SensorArea.A1, false, false, true);
-                SetSensorState(SensorArea.A2, true, true, false);
-                var relay = binding.Sample(new UiInputFrame(2, 1));
-                Assert.That(relay.IsPressed, Is.True);
-                Assert.That(relay.PressedThisFrame, Is.False, "the relay keeps the action held");
-                Assert.That(relay.ReleasedThisFrame, Is.False);
+            SetSensorState(SensorArea.A1, false, false, true);
+            SetSensorState(SensorArea.A2, true, true, false);
+            var relay = binding.Sample(Publish(2, 1));
+            Assert.That(relay.IsPressed, Is.True);
+            Assert.That(relay.PressedThisFrame, Is.False, "the relay keeps the action held");
+            Assert.That(relay.ReleasedThisFrame, Is.False);
 
-                SetSensorState(SensorArea.A2, false, false, true);
-                var released = binding.Sample(new UiInputFrame(3, 1));
-                Assert.That(released.ReleasedThisFrame, Is.True);
+            SetSensorState(SensorArea.A2, false, false, true);
+            var released = binding.Sample(Publish(3, 1));
+            Assert.That(released.ReleasedThisFrame, Is.True);
 
-                SetSensorState(SensorArea.A1, true, true, false);
-                Assert.That(binding.Sample(new UiInputFrame(4, 1)).PressedThisFrame, Is.True);
-            }
-            finally
-            {
-                ClearControlStates();
-            }
+            SetSensorState(SensorArea.A1, true, true, false);
+            Assert.That(binding.Sample(Publish(4, 1)).PressedThisFrame, Is.True);
         }
 
         /// <summary>Checks that the explicit compatibility aggregation keeps independent source pulses in one frame.</summary>
@@ -321,24 +327,17 @@ namespace MajdataPlay.Tests.Game.IO
         public void ActionBinding_PerSource_KeepsLegacyPulsesAndMergesSameFrame()
         {
             var binding = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.A1, SensorArea.A2);
-            try
-            {
-                SetSensorState(SensorArea.A1, true, true, false);
-                Assert.That(binding.Sample(new UiInputFrame(1, 1)).PressedThisFrame, Is.True);
+            SetSensorState(SensorArea.A1, true, true, false);
+            Assert.That(binding.Sample(Publish(1, 1)).PressedThisFrame, Is.True);
 
-                SetSensorState(SensorArea.A1, false, false, true);
-                SetSensorState(SensorArea.A2, true, true, false);
-                var relay = binding.Sample(new UiInputFrame(2, 1));
-                Assert.That(relay.PressedThisFrame, Is.True);
-                Assert.That(relay.ReleasedThisFrame, Is.True);
+            SetSensorState(SensorArea.A1, false, false, true);
+            SetSensorState(SensorArea.A2, true, true, false);
+            var relay = binding.Sample(Publish(2, 1));
+            Assert.That(relay.PressedThisFrame, Is.True);
+            Assert.That(relay.ReleasedThisFrame, Is.True);
 
-                SetSensorState(SensorArea.A2, false, false, true);
-                Assert.That(binding.Sample(new UiInputFrame(3, 1)).ReleasedThisFrame, Is.True);
-            }
-            finally
-            {
-                ClearControlStates();
-            }
+            SetSensorState(SensorArea.A2, false, false, true);
+            Assert.That(binding.Sample(Publish(3, 1)).ReleasedThisFrame, Is.True);
         }
 
         /// <summary>Checks that delayed release completions carry the duration of the released source.</summary>
@@ -346,24 +345,17 @@ namespace MajdataPlay.Tests.Game.IO
         public void ActionBinding_ReleaseCompleted_CarriesHeldDuration()
         {
             var binding = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A2);
-            try
-            {
-                SetButtonState(ButtonZone.A2, true, true, false);
-                binding.Sample(new UiInputFrame(1, 1));
-                SetButtonState(ButtonZone.A2, false, false, true);
-                binding.Sample(new UiInputFrame(2, 1));
-                SetButtonState(ButtonZone.A2, false, false, false, releaseCompleted: true, releaseDuration: 0.75f);
+            SetButtonState(ButtonZone.A2, true, true, false);
+            binding.Sample(Publish(1, 1));
+            SetButtonState(ButtonZone.A2, false, false, true);
+            binding.Sample(Publish(2, 1));
+            SetButtonState(ButtonZone.A2, false, false, false, releaseCompleted: true, releaseDuration: 0.75f);
 
-                var snapshot = binding.Sample(new UiInputFrame(3, 1));
+            var snapshot = binding.Sample(Publish(3, 1));
 
-                Assert.That(snapshot.ReleaseCompletedThisFrame, Is.True);
-                Assert.That(snapshot.ReleaseHeldDuration, Is.EqualTo(0.75f).Within(1e-5f));
-                Assert.That(snapshot.ReleaseCompletedMask, Is.EqualTo(1UL));
-            }
-            finally
-            {
-                ClearControlStates();
-            }
+            Assert.That(snapshot.ReleaseCompletedThisFrame, Is.True);
+            Assert.That(snapshot.ReleaseHeldDuration, Is.EqualTo(0.75f).Within(1e-5f));
+            Assert.That(snapshot.ReleaseCompletedMask, Is.EqualTo(1UL));
         }
 
         /// <summary>Checks that a cancelled hold must release and press again before it acts.</summary>
@@ -371,63 +363,81 @@ namespace MajdataPlay.Tests.Game.IO
         public void ActionBinding_Cancel_HoldsStaySuppressedUntilPhysicalRelease()
         {
             var binding = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A2);
-            try
-            {
-                SetButtonState(ButtonZone.A2, true, true, false, pressVersion: 1);
-                Assert.That(binding.Sample(new UiInputFrame(1, 1)).PressedThisFrame, Is.True);
+            SetButtonState(ButtonZone.A2, true, true, false, pressVersion: 1);
+            Assert.That(binding.Sample(Publish(1, 1)).PressedThisFrame, Is.True);
 
-                binding.Cancel();
-                var staleHeld = binding.Sample(new UiInputFrame(2, 1));
-                Assert.That(staleHeld.IsPressed, Is.False);
-                Assert.That(staleHeld.PressedThisFrame, Is.False);
+            binding.Cancel(Publish(1, 1));
+            var staleHeld = binding.Sample(Publish(2, 1));
+            Assert.That(staleHeld.IsPressed, Is.False);
+            Assert.That(staleHeld.PressedThisFrame, Is.False);
 
-                SetButtonState(ButtonZone.A2, false, false, true, pressVersion: 1);
-                var staleRelease = binding.Sample(new UiInputFrame(3, 1));
-                Assert.That(staleRelease.ReleasedThisFrame, Is.False, "the old hold's release is not a new action");
-                Assert.That(staleRelease.IsPressed, Is.False);
+            SetButtonState(ButtonZone.A2, false, false, true, pressVersion: 1);
+            var staleRelease = binding.Sample(Publish(3, 1));
+            Assert.That(staleRelease.ReleasedThisFrame, Is.False, "the old hold's release is not a new action");
+            Assert.That(staleRelease.IsPressed, Is.False);
 
-                SetButtonState(ButtonZone.A2, true, true, false, pressVersion: 2);
-                Assert.That(binding.Sample(new UiInputFrame(4, 1)).PressedThisFrame, Is.True, "a new press after release works");
-            }
-            finally
-            {
-                ClearControlStates();
-            }
+            SetButtonState(ButtonZone.A2, true, true, false, pressVersion: 2);
+            Assert.That(binding.Sample(Publish(4, 1)).PressedThisFrame, Is.True, "a new press after release works");
         }
 
         /// <summary>Checks suppression even before the binding has cached its first raw sample.</summary>
         [Test]
         public void ActionBinding_CancelBeforeSampling_SwallowsRawHoldAndRelease()
         {
-            using var scope = new InputManagerScope();
-            var current = PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInThisFrame");
-            var previous = PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInPreviousFrame");
             var binding = new UiActionBinding(UiActionSampling.RawState, UiActionAggregation.PerSource, SensorArea.B2);
-            var index = (int)SensorArea.B2;
-            current[index] = SwitchStatus.On;
-            binding.Cancel();
-            Assert.That(binding.Sample(new UiInputFrame(1, 1)).IsPressed, Is.False);
-            previous[index] = SwitchStatus.On;
-            current[index] = SwitchStatus.Off;
-            Assert.That(binding.Sample(new UiInputFrame(2, 1)).ReleasedThisFrame, Is.False);
-            previous[index] = SwitchStatus.Off;
-            current[index] = SwitchStatus.On;
-            Assert.That(binding.Sample(new UiInputFrame(3, 1)).PressedThisFrame, Is.True);
+            var bit = UiInputSource.From(SensorArea.B2).Bit;
+            var frame = Publish(1, 1, 0, bit);
+            binding.Cancel(frame);
+            Assert.That(binding.Sample(frame).IsPressed, Is.False);
+            Assert.That(binding.Sample(Publish(2, 1, bit, 0)).ReleasedThisFrame, Is.False);
+            Assert.That(binding.Sample(Publish(3, 1, 0, bit)).PressedThisFrame, Is.True);
         }
 
         /// <summary>Checks a new physical press when the old release occurred while the action was disabled.</summary>
         [Test]
         public void ActionBinding_RawCancel_RecognizesNextPressAfterSkippedRelease()
         {
-            using var scope = new InputManagerScope();
-            var current = PrivateMember.GetStaticField<SwitchStatus[]>(typeof(InputManager), "_sensorStatusInThisFrame");
             var binding = new UiActionBinding(UiActionSampling.RawState, UiActionAggregation.PerSource, SensorArea.B2);
-            current[(int)SensorArea.B2] = SwitchStatus.On;
+            var bit = UiInputSource.From(SensorArea.B2).Bit;
             SetSensorState(SensorArea.B2, true, true, false, pressVersion: 1);
-            binding.Cancel();
-            Assert.That(binding.Sample(new UiInputFrame(1, 1)).PressedThisFrame, Is.False);
+            var frame = Publish(1, 1, 0, bit);
+            binding.Cancel(frame);
+            Assert.That(binding.Sample(frame).PressedThisFrame, Is.False);
             SetSensorState(SensorArea.B2, true, true, false, pressVersion: 2);
-            Assert.That(binding.Sample(new UiInputFrame(3, 1)).PressedThisFrame, Is.True);
+            Assert.That(binding.Sample(Publish(3, 1, 0, bit)).PressedThisFrame, Is.True);
+        }
+
+        /// <summary>Checks a snapshot is isolated from live state and expires even on a repeated frame number.</summary>
+        [Test]
+        public void Frame_RepublishingInvalidatesOldViewsAndBindingCaches()
+        {
+            var binding = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A2);
+            SetButtonState(ButtonZone.A2, true, true, false);
+            var first = Publish(10, 1, 0, UiInputSource.From(ButtonZone.A2).Bit);
+            SetButtonState(ButtonZone.A2, false, false, true);
+            Assert.That(first.HasActivity, Is.True);
+            Assert.That(first.GetState(ButtonZone.A2).IsPressed, Is.True);
+            Assert.That(binding.Sample(first).PressedThisFrame, Is.True);
+            var second = Publish(10, 1);
+            Assert.That(first.IsValid, Is.False);
+            Assert.That(first.GetState(ButtonZone.A2).ReleasedThisFrame, Is.False);
+            Assert.That(binding.Sample(first).PressedThisFrame, Is.False);
+            Assert.That(binding.Sample(second).ReleasedThisFrame, Is.True);
+            _buffer.Invalidate();
+            Assert.That(second.IsValid, Is.False);
+            Assert.That(binding.Sample(second).ReleasedThisFrame, Is.False);
+        }
+
+        /// <summary>Checks a scene reset discards pending clicks and the previous aggregate latch.</summary>
+        [Test]
+        public void Frame_NewGenerationStartsWithFreshActions()
+        {
+            var binding = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.LatchedAny, ButtonZone.A2);
+            SetButtonState(ButtonZone.A2, true, true, false);
+            var first = Publish(10, 1);
+            Assert.That(binding.Sample(first).PressedThisFrame, Is.True);
+            binding.Cancel(first);
+            Assert.That(binding.Sample(Publish(10, 2)).PressedThisFrame, Is.True);
         }
 
         /// <summary>Exercises real control timers and binding windows across two rapid taps.</summary>
@@ -436,8 +446,6 @@ namespace MajdataPlay.Tests.Game.IO
         [TestCase(true)]
         public void ActionBinding_RapidTaps_ConfirmOnceForTheFirstAcceptedPress(bool cancel)
         {
-            using var scope = new InputManagerScope();
-            var states = PrivateMember.GetStaticField<InputControlState[]>(typeof(InputManager), "_buttonControlStates");
             var binding = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
             var completions = 0;
             var releases = 0;
@@ -445,8 +453,8 @@ namespace MajdataPlay.Tests.Game.IO
             {
                 var pressed = i == 0 || i == 2;
                 var released = i == 1 || i == 3;
-                states[(int)ButtonZone.A4].Update(pressed, pressed, released, 0.0625f);
-                var frame = new UiInputFrame((ulong)i, 1);
+                _buttons[(int)ButtonZone.A4].Update(pressed, pressed, released, 0.0625f);
+                var frame = Publish((ulong)i, 1);
                 var result = binding.Sample(frame);
                 Assert.That(binding.Sample(frame).ClickCompletedThisFrame, Is.EqualTo(result.ClickCompletedThisFrame));
                 if (result.ClickCompletedThisFrame)
@@ -461,7 +469,7 @@ namespace MajdataPlay.Tests.Game.IO
                 }
                 if (cancel && i == 1)
                 {
-                    binding.Cancel();
+                    binding.Cancel(frame);
                 }
             }
             Assert.That(completions, Is.EqualTo(1));
@@ -473,21 +481,14 @@ namespace MajdataPlay.Tests.Game.IO
         public void ActionBinding_Cancel_AllowsTheFirstNewPress()
         {
             var binding = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A2);
-            try
-            {
-                binding.Sample(new UiInputFrame(1, 1));
-                binding.Cancel();
+            binding.Sample(Publish(1, 1));
+            binding.Cancel(Publish(1, 1));
 
-                SetButtonState(ButtonZone.A2, true, true, false, pressVersion: 2);
-                var snapshot = binding.Sample(new UiInputFrame(2, 1));
+            SetButtonState(ButtonZone.A2, true, true, false, pressVersion: 2);
+            var snapshot = binding.Sample(Publish(2, 1));
 
-                Assert.That(snapshot.PressedThisFrame, Is.True);
-                Assert.That(snapshot.IsPressed, Is.True);
-            }
-            finally
-            {
-                ClearControlStates();
-            }
+            Assert.That(snapshot.PressedThisFrame, Is.True);
+            Assert.That(snapshot.IsPressed, Is.True);
         }
 
         /// <summary>Checks that delayed pulses owned by a cancelled press cannot pass through a new press.</summary>
@@ -495,41 +496,34 @@ namespace MajdataPlay.Tests.Game.IO
         public void ActionBinding_Cancel_DropsOldPendingPulsesAfterNewPress()
         {
             var binding = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A2);
-            try
-            {
-                SetButtonState(ButtonZone.A2, true, true, false, pressVersion: 1);
-                binding.Sample(new UiInputFrame(1, 1));
-                binding.Cancel();
+            SetButtonState(ButtonZone.A2, true, true, false, pressVersion: 1);
+            binding.Sample(Publish(1, 1));
+            binding.Cancel(Publish(1, 1));
 
-                SetButtonState(
-                    ButtonZone.A2,
-                    isPressed: true,
-                    pressedThisFrame: true,
-                    releasedThisFrame: false,
-                    clickCompleted: true,
-                    releaseCompleted: true,
-                    pressVersion: 2,
-                    clickOwnerVersion: 1,
-                    releaseOwnerVersion: 1);
-                var newPress = binding.Sample(new UiInputFrame(2, 1));
-                Assert.That(newPress.PressedThisFrame, Is.True);
-                Assert.That(newPress.ClickCompletedThisFrame, Is.False, "the old click pulse still belongs to press one");
-                Assert.That(newPress.ReleaseCompletedThisFrame, Is.False, "the old release pulse still belongs to press one");
+            SetButtonState(
+                ButtonZone.A2,
+                isPressed: true,
+                pressedThisFrame: true,
+                releasedThisFrame: false,
+                clickCompleted: true,
+                releaseCompleted: true,
+                pressVersion: 2,
+                clickOwnerVersion: 1,
+                releaseOwnerVersion: 1);
+            var newPress = binding.Sample(Publish(2, 1));
+            Assert.That(newPress.PressedThisFrame, Is.True);
+            Assert.That(newPress.ClickCompletedThisFrame, Is.False, "the old click pulse still belongs to press one");
+            Assert.That(newPress.ReleaseCompletedThisFrame, Is.False, "the old release pulse still belongs to press one");
 
-                SetButtonState(
-                    ButtonZone.A2,
-                    isPressed: true,
-                    pressedThisFrame: false,
-                    releasedThisFrame: false,
-                    clickCompleted: true,
-                    pressVersion: 2,
-                    clickOwnerVersion: 2);
-                Assert.That(binding.Sample(new UiInputFrame(3, 1)).ClickCompletedThisFrame, Is.True, "the new press's pulse is accepted");
-            }
-            finally
-            {
-                ClearControlStates();
-            }
+            SetButtonState(
+                ButtonZone.A2,
+                isPressed: true,
+                pressedThisFrame: false,
+                releasedThisFrame: false,
+                clickCompleted: true,
+                pressVersion: 2,
+                clickOwnerVersion: 2);
+            Assert.That(binding.Sample(Publish(3, 1)).ClickCompletedThisFrame, Is.True, "the new press's pulse is accepted");
         }
 
         /// <summary>Checks that a navigation token is stable before and after the input frame is published in one update.</summary>
@@ -546,7 +540,7 @@ namespace MajdataPlay.Tests.Game.IO
 
                 // The input publication happens after the timeline advanced to this upcoming frame.
                 PrivateMember.SetStaticField(typeof(MajTimeline), "_frameCount", upcoming);
-                UiInputFrameClock.OnInputFramePublished(new UiInputFrame(upcoming, InputManager.UiInputGeneration));
+                UiInputFrameClock.OnInputFramePublished(Publish(upcoming, InputManager.UiInputGeneration));
                 Assert.That(UiInputFrameClock.GetNavigationFrame(), Is.EqualTo(upcoming));
 
                 UiInputFrameClock.OnLateUpdate();
@@ -564,39 +558,32 @@ namespace MajdataPlay.Tests.Game.IO
         public void ActionBinding_NewPress_RejectsPreviousPressDelayedPulse()
         {
             var binding = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A2);
-            try
-            {
-                SetButtonState(ButtonZone.A2, true, true, false, pressVersion: 1);
-                binding.Sample(new UiInputFrame(1, 1));
-                SetButtonState(ButtonZone.A2, false, false, true, pressVersion: 1);
-                binding.Sample(new UiInputFrame(2, 1));
+            SetButtonState(ButtonZone.A2, true, true, false, pressVersion: 1);
+            binding.Sample(Publish(1, 1));
+            SetButtonState(ButtonZone.A2, false, false, true, pressVersion: 1);
+            binding.Sample(Publish(2, 1));
 
-                SetButtonState(
-                    ButtonZone.A2,
-                    isPressed: true,
-                    pressedThisFrame: true,
-                    releasedThisFrame: false,
-                    releaseCompleted: true,
-                    pressVersion: 2,
-                    releaseOwnerVersion: 1);
-                var newPress = binding.Sample(new UiInputFrame(3, 1));
-                Assert.That(newPress.PressedThisFrame, Is.True);
-                Assert.That(newPress.ReleaseCompletedThisFrame, Is.False, "the pending release belongs to press one");
+            SetButtonState(
+                ButtonZone.A2,
+                isPressed: true,
+                pressedThisFrame: true,
+                releasedThisFrame: false,
+                releaseCompleted: true,
+                pressVersion: 2,
+                releaseOwnerVersion: 1);
+            var newPress = binding.Sample(Publish(3, 1));
+            Assert.That(newPress.PressedThisFrame, Is.True);
+            Assert.That(newPress.ReleaseCompletedThisFrame, Is.False, "the pending release belongs to press one");
 
-                SetButtonState(
-                    ButtonZone.A2,
-                    isPressed: true,
-                    pressedThisFrame: false,
-                    releasedThisFrame: false,
-                    clickCompleted: true,
-                    pressVersion: 2,
-                    clickOwnerVersion: 2);
-                Assert.That(binding.Sample(new UiInputFrame(4, 1)).ClickCompletedThisFrame, Is.True);
-            }
-            finally
-            {
-                ClearControlStates();
-            }
+            SetButtonState(
+                ButtonZone.A2,
+                isPressed: true,
+                pressedThisFrame: false,
+                releasedThisFrame: false,
+                clickCompleted: true,
+                pressVersion: 2,
+                clickOwnerVersion: 2);
+            Assert.That(binding.Sample(Publish(4, 1)).ClickCompletedThisFrame, Is.True);
         }
 
         /// <summary>Checks the login command mailbox merges one frame, requires the stage, and clears on consume.</summary>
@@ -604,7 +591,7 @@ namespace MajdataPlay.Tests.Game.IO
         public void CommandMailbox_MergesSameFrameAndRejectsStaleStage()
         {
             var mailbox = default(UiCommandMailbox);
-            var frame = new UiInputFrame(7, 3);
+            var frame = Publish(7, 3);
             mailbox.Enqueue(frame, 4, UiLoginCommandFlags.RefreshQrCode);
             mailbox.Enqueue(frame, 4, UiLoginCommandFlags.Cancel);
             Assert.That(mailbox.Consume(frame, 4), Is.EqualTo(UiLoginCommandFlags.RefreshQrCode | UiLoginCommandFlags.Cancel));
@@ -613,7 +600,7 @@ namespace MajdataPlay.Tests.Game.IO
             mailbox.Enqueue(frame, 5, UiLoginCommandFlags.Submit);
             Assert.That(mailbox.Consume(frame, 6), Is.EqualTo(UiLoginCommandFlags.None), "another authorization stage cannot replay it");
             mailbox.Enqueue(frame, 5, UiLoginCommandFlags.Submit);
-            mailbox.Expire(new UiInputFrame(8, 3));
+            mailbox.Expire(Publish(8, 3));
             Assert.That(mailbox.Consume(frame, 5), Is.EqualTo(UiLoginCommandFlags.None), "an expired frame is cleared");
         }
 
@@ -628,7 +615,7 @@ namespace MajdataPlay.Tests.Game.IO
         /// <param name="pressVersion">The simulated press version, or zero to infer one for non-idle states.</param>
         /// <param name="clickOwnerVersion">The press version that owns the completed click.</param>
         /// <param name="releaseOwnerVersion">The press version that owns the completed release.</param>
-        private static void SetSensorState(
+        private void SetSensorState(
             SensorArea area,
             bool isPressed,
             bool pressedThisFrame,
@@ -640,10 +627,10 @@ namespace MajdataPlay.Tests.Game.IO
             uint clickOwnerVersion = 0,
             uint releaseOwnerVersion = 0)
         {
-            var states = PrivateMember.GetStaticField<Array>(typeof(InputManager), "_sensorControlStates");
-            var state = Activator.CreateInstance(states.GetType().GetElementType()!)!;
+            var states = _sensors;
+            object state = new InputControlState();
             SetControlState(state, isPressed, pressedThisFrame, releasedThisFrame, clickCompleted, releaseCompleted, releaseDuration, pressVersion, clickOwnerVersion, releaseOwnerVersion);
-            states.SetValue(state, (int)area);
+            states[(int)area] = (InputControlState)state;
         }
 
         /// <summary>Writes one simulated button control state.</summary>
@@ -657,7 +644,7 @@ namespace MajdataPlay.Tests.Game.IO
         /// <param name="pressVersion">The simulated press version, or zero to infer one for non-idle states.</param>
         /// <param name="clickOwnerVersion">The press version that owns the completed click.</param>
         /// <param name="releaseOwnerVersion">The press version that owns the completed release.</param>
-        private static void SetButtonState(
+        private void SetButtonState(
             ButtonZone zone,
             bool isPressed,
             bool pressedThisFrame,
@@ -669,10 +656,10 @@ namespace MajdataPlay.Tests.Game.IO
             uint clickOwnerVersion = 0,
             uint releaseOwnerVersion = 0)
         {
-            var states = PrivateMember.GetStaticField<Array>(typeof(InputManager), "_buttonControlStates");
-            var state = Activator.CreateInstance(states.GetType().GetElementType()!)!;
+            var states = _buttons;
+            object state = new InputControlState();
             SetControlState(state, isPressed, pressedThisFrame, releasedThisFrame, clickCompleted, releaseCompleted, releaseDuration, pressVersion, clickOwnerVersion, releaseOwnerVersion);
-            states.SetValue(state, (int)zone);
+            states[(int)zone] = (InputControlState)state;
         }
 
         /// <summary>Fills the public read-only properties of a boxed control state.</summary>
@@ -711,13 +698,13 @@ namespace MajdataPlay.Tests.Game.IO
             PrivateMember.SetProperty(state, nameof(InputControlState.ReleaseCompletedPressVersion), releaseCompleted ? (releaseOwnerVersion != 0u ? releaseOwnerVersion : version) : 0u);
         }
 
-        /// <summary>Clears every simulated button and sensor control state.</summary>
-        private static void ClearControlStates()
+        /// <summary>Resets the test controls before every test case.</summary>
+        [SetUp]
+        public void ClearControlStates()
         {
-            var buttonStates = (Array)typeof(InputManager).GetField("_buttonControlStates", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
-            var sensorStates = (Array)typeof(InputManager).GetField("_sensorControlStates", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
-            Array.Clear(buttonStates, 0, buttonStates.Length);
-            Array.Clear(sensorStates, 0, sensorStates.Length);
+            Array.Clear(_buttons, 0, _buttons.Length);
+            Array.Clear(_sensors, 0, _sensors.Length);
+            _buffer.Invalidate();
         }
     }
 }

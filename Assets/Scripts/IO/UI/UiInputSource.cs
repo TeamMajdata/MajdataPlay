@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.CompilerServices;
 
 #nullable enable
 namespace MajdataPlay.IO
@@ -9,8 +8,13 @@ namespace MajdataPlay.IO
     {
         /// <summary>Initializes a source that refers to a physical or keyboard button.</summary>
         /// <param name="zone">The button zone.</param>
+        /// <exception cref="ArgumentOutOfRangeException">The source is outside the cabinet layout.</exception>
         private UiInputSource(ButtonZone zone)
         {
+            if ((uint)zone >= ButtonCount)
+            {
+                throw new ArgumentOutOfRangeException(nameof(zone));
+            }
             Button = zone;
             Sensor = default;
             IsButton = true;
@@ -18,8 +22,13 @@ namespace MajdataPlay.IO
 
         /// <summary>Initializes a source that refers to a touch sensor.</summary>
         /// <param name="area">The sensor area.</param>
+        /// <exception cref="ArgumentOutOfRangeException">The source is outside the cabinet layout.</exception>
         private UiInputSource(SensorArea area)
         {
+            if ((uint)area >= SensorCount)
+            {
+                throw new ArgumentOutOfRangeException(nameof(area));
+            }
             Button = default;
             Sensor = area;
             IsButton = false;
@@ -74,38 +83,19 @@ namespace MajdataPlay.IO
             return new UiInputSource(area);
         }
 
-        /// <summary>Reads the published control state of this source.</summary>
-        /// <returns>A copy of the source's control state for the current input frame.</returns>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal InputControlState GetControlState()
-        {
-            return IsButton
-                ? InputManager.GetButtonState(Button)
-                : InputManager.GetSensorState(Sensor);
-        }
+        /// <summary>Number of cabinet buttons, including service controls.</summary>
+        internal const int ButtonCount = 12;
 
-        /// <summary>Reads the raw status edges of this source, matching the legacy frame queries.</summary>
-        /// <param name="isPressed">Receives whether the source is currently on.</param>
-        /// <param name="pressedThisFrame">Receives whether the source changed from off to on this frame.</param>
-        /// <param name="releasedThisFrame">Receives whether the source changed from on to off this frame.</param>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal void GetRawState(out bool isPressed, out bool pressedThisFrame, out bool releasedThisFrame)
-        {
-            if (IsButton)
-            {
-                var current = InputManager.GetButtonStatusInThisFrame(Button);
-                var previous = InputManager.GetButtonStatusInPreviousFrame(Button);
-                isPressed = current == SwitchStatus.On;
-                pressedThisFrame = previous == SwitchStatus.Off && current == SwitchStatus.On;
-                releasedThisFrame = previous == SwitchStatus.On && current == SwitchStatus.Off;
-                return;
-            }
+        /// <summary>Number of logical touch areas, with both center halves merged.</summary>
+        internal const int SensorCount = 33;
 
-            var sensorCurrent = InputManager.GetSensorStatusInThisFrame(Sensor);
-            var sensorPrevious = InputManager.GetSensorStatusInPreviousFrame(Sensor);
-            isPressed = sensorCurrent == SwitchStatus.On;
-            pressedThisFrame = sensorPrevious == SwitchStatus.Off && sensorCurrent == SwitchStatus.On;
-            releasedThisFrame = sensorPrevious == SwitchStatus.On && sensorCurrent == SwitchStatus.Off;
-        }
+        /// <summary>Number of physical sources addressed by a global input mask.</summary>
+        internal const int SourceCount = ButtonCount + SensorCount;
+
+        /// <summary>Gets the global index, distinct from an action's local binding order.</summary>
+        internal int Index => IsButton ? (int)Button : ButtonCount + (int)Sensor;
+
+        /// <summary>Gets the global bit shared by every binding targeting this physical source.</summary>
+        internal ulong Bit => 1UL << Index;
     }
 }

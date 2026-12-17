@@ -95,15 +95,6 @@ namespace MajdataPlay.Scenes.List
         /// <summary>All sensors sampled from the raw previous/current statuses, indexed by <see cref="SensorArea"/>.</summary>
         private readonly UiActionBinding _rawSensors = UiActionBinding.AllSensors(UiActionSampling.RawState, UiActionAggregation.PerSource);
 
-        /// <summary>Whether an any-area callback was recorded for the current input frame.</summary>
-        private bool _hasAnyInputSignal;
-
-        /// <summary>The frame of the recorded any-area callback.</summary>
-        private ulong _anyInputFrame;
-
-        /// <summary>The input generation of the recorded any-area callback.</summary>
-        private uint _anyInputGeneration;
-
         /// <summary>The frame number of the last dispatched input frame.</summary>
         private ulong _lastInputFrame;
 
@@ -149,8 +140,6 @@ namespace MajdataPlay.Scenes.List
             _favoriteAdder.PressToRemoveTime = 0.5f;
 
             SongStorage.RestoreSelection();
-
-            InputManager.BindAnyArea(OnAnyInput);
         }
         private void Start()
         {
@@ -204,7 +193,6 @@ namespace MajdataPlay.Scenes.List
         {
             CancelInput();
             _hasInputFrame = false;
-            _hasAnyInputSignal = false;
         }
 
         /// <summary>Cancels every input binding and timer owned by this manager.</summary>
@@ -231,7 +219,6 @@ namespace MajdataPlay.Scenes.List
             _cts.Cancel();
 
             InputManager.TouchButtonRingEdge = 5.4f;
-            InputManager.UnbindAnyArea(OnAnyInput);
             if (ReferenceEquals(Majdata<ListManager>.Instance, this))
             {
                 Majdata<ListManager>.Free();
@@ -315,11 +302,10 @@ namespace MajdataPlay.Scenes.List
             {
                 return;
             }
-            if (_hasAnyInputSignal && _anyInputFrame == frame.Frame && _anyInputGeneration == frame.Generation)
+            if (frame.HasActivity)
             {
                 _inactiveTimeSec = 0f;
             }
-            _hasAnyInputSignal = false;
             if (_isExited || !_isInited)
             {
                 return;
@@ -387,12 +373,6 @@ namespace MajdataPlay.Scenes.List
                 SensorCheck(areaIgnoreList, sensors, rawSensors);
                 ButtonCheck(buttons);
             }
-        }
-        private void OnAnyInput(object? sender, InputEventArgs args)
-        {
-            _hasAnyInputSignal = true;
-            _anyInputFrame = MajTimeline.FrameCount;
-            _anyInputGeneration = InputManager.UiInputGeneration;
         }
         private void SensorCheck(ReadOnlySpan<bool> areaIgnoreList, in UiActionSnapshot sensors, in UiActionSnapshot rawSensors)
         {

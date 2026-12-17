@@ -29,17 +29,11 @@ namespace MajdataPlay.IO
         /// <summary>The snapshot published for the latest sampled frame.</summary>
         private UiActionSnapshot _snapshot;
 
-        /// <summary>The timeline frame number of the latest sample.</summary>
-        private ulong _sampledFrame;
+        /// <summary>The last sampled publication, also used for generation and latch transitions.</summary>
+        private UiInputFrame _sampledFrame;
 
-        /// <summary>The input generation of the latest sample.</summary>
-        private uint _sampledGeneration;
-
-        /// <summary>Whether a sample has been taken for the current frame.</summary>
+        /// <summary>Whether a previous sample exists even if its backing buffer has expired.</summary>
         private bool _hasSample;
-
-        /// <summary>Whether the reset generation has been observed independently of the sample cache.</summary>
-        private bool _hasGeneration;
 
         /// <summary>Click windows owned by this binding, cleared when it loses focus.</summary>
         private readonly UiClickDelay[] _clickDelays;
@@ -92,7 +86,7 @@ namespace MajdataPlay.IO
         /// <returns>The binding whose source indexes match <see cref="ButtonZone"/> values.</returns>
         internal static UiActionBinding AllButtons(UiActionSampling sampling, UiActionAggregation aggregation)
         {
-            var sources = new UiInputSource[12];
+            var sources = new UiInputSource[UiInputSource.ButtonCount];
             for (var i = 0; i < sources.Length; i++)
             {
                 sources[i] = UiInputSource.From((ButtonZone)i);
@@ -106,7 +100,7 @@ namespace MajdataPlay.IO
         /// <returns>The binding whose source indexes match <see cref="SensorArea"/> values.</returns>
         internal static UiActionBinding AllSensors(UiActionSampling sampling, UiActionAggregation aggregation)
         {
-            var sources = new UiInputSource[33];
+            var sources = new UiInputSource[UiInputSource.SensorCount];
             for (var i = 0; i < sources.Length; i++)
             {
                 sources[i] = UiInputSource.From((SensorArea)i);
@@ -126,12 +120,12 @@ namespace MajdataPlay.IO
             {
                 return default;
             }
-            if (_hasSample && _sampledFrame == frame.Frame && _sampledGeneration == frame.Generation)
+            if (_hasSample && _sampledFrame.Matches(frame))
             {
                 return _snapshot;
             }
 
-            if (_hasGeneration && _sampledGeneration != frame.Generation)
+            if (_sampledFrame.Generation != 0 && _sampledFrame.Generation != frame.Generation)
             {
                 _latchedWasPressed = false;
                 _freshPressMask = 0;
@@ -164,7 +158,7 @@ namespace MajdataPlay.IO
 
                 if (_sampling == UiActionSampling.ControlState)
                 {
-                    var state = _sources[i].GetControlState();
+                    var state = frame.GetState(_sources[i]);
                     if (isStale)
                     {
                         if (!state.IsPressed)
@@ -210,10 +204,10 @@ namespace MajdataPlay.IO
                 }
                 else
                 {
-                    _sources[i].GetRawState(out held, out pressed, out released);
+                    frame.GetRawState(_sources[i], out held, out pressed, out released);
                     if (isStale)
                     {
-                        if (held && _sources[i].GetControlState().PressVersion == _cancelPressVersions[i])
+                        if (held && frame.GetState(_sources[i]).PressVersion == _cancelPressVersions[i])
                         {
                             continue;
                         }
@@ -273,9 +267,7 @@ namespace MajdataPlay.IO
             }
 
             _hasSample = true;
-            _sampledFrame = frame.Frame;
-            _sampledGeneration = frame.Generation;
-            _hasGeneration = true;
+            _sampledFrame = frame;
             _snapshot = new UiActionSnapshot(
                 anyPressed,
                 pressedThisFrame,
@@ -362,6 +354,14 @@ namespace MajdataPlay.IO
         /// </summary>
         internal void Cancel()
         {
+            Cancel(InputManager.CurrentUiFrame);
+        }
+
+        /// <summary>Cancels the binding at the specified publication, including controls not yet sampled.</summary>
+        /// <param name="frame">The frame owning the contacts to suppress.</param>
+        internal void Cancel(in UiInputFrame frame)
+        {
+            _sampledFrame = frame;
             _hasSample = false;
             _snapshot = default;
             _latchedWasPressed = false;
@@ -375,7 +375,7 @@ namespace MajdataPlay.IO
                 var bit = 1UL << i;
                 if (_sampling == UiActionSampling.ControlState)
                 {
-                    var state = _sources[i].GetControlState();
+                    var state = frame.GetState(_sources[i]);
                     if (state.IsPressed)
                     {
                         _staleHeldMask |= bit;
@@ -384,11 +384,11 @@ namespace MajdataPlay.IO
                 }
                 else
                 {
-                    _sources[i].GetRawState(out var held, out _, out _);
+                    frame.GetRawState(_sources[i], out var held, out _, out _);
                     if (held)
                     {
                         _staleHeldMask |= bit;
-                        _cancelPressVersions[i] = _sources[i].GetControlState().PressVersion;
+                        _cancelPressVersions[i] = frame.GetState(_sources[i]).PressVersion;
                     }
                 }
             }

@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     public static class InputManager
@@ -26,7 +27,17 @@ namespace MajdataPlay.IO
 
         public static ulong Frame;
         public static uint UiInputGeneration => 1;
-        internal static UiInputFrame CurrentUiFrame => new UiInputFrame(Frame, UiInputGeneration);
+        /// <summary>Reuses the production publisher while the harness supplies synthetic control values.</summary>
+        private static readonly UiInputFrame.Buffer s_buffer = new();
+
+        /// <summary>Staged button states.</summary>
+        private static readonly InputControlState[] s_buttons = new InputControlState[UiInputSource.ButtonCount];
+
+        /// <summary>Staged touch states.</summary>
+        private static readonly InputControlState[] s_sensors = new InputControlState[UiInputSource.SensorCount];
+
+        /// <summary>Gets the most recently completed harness publication.</summary>
+        internal static UiInputFrame CurrentUiFrame { get; private set; }
 
         /// <summary>Advances the harness frame and press-version counters before the manager samples one frame.</summary>
         public static void BeginFrame()
@@ -40,6 +51,25 @@ namespace MajdataPlay.IO
             {
                 SensorPressVersions[area] = NextVersion(SensorPressVersions.TryGetValue(area, out var version) ? version : 0);
             }
+
+            var held = 0UL;
+            for (var i = 0; i < s_buttons.Length; i++)
+            {
+                s_buttons[i] = GetButtonState((ButtonZone)i);
+                if (s_buttons[i].IsPressed)
+                {
+                    held |= UiInputSource.From((ButtonZone)i).Bit;
+                }
+            }
+            for (var i = 0; i < s_sensors.Length; i++)
+            {
+                s_sensors[i] = GetSensorState((SensorArea)i);
+                if (s_sensors[i].IsPressed)
+                {
+                    held |= UiInputSource.From((SensorArea)i).Bit;
+                }
+            }
+            CurrentUiFrame = s_buffer.Publish(Frame, UiInputGeneration, s_buttons, s_sensors, s_buffer.Current, held);
         }
 
         static uint NextVersion(uint current)
@@ -117,7 +147,7 @@ namespace MajdataPlay.IO
         static void SetStateProperty(object state, string name, object value)
         {
             var property = typeof(InputControlState).GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            property.SetValue(state, value);
+            property!.SetValue(state, value);
         }
 
         public static bool IsButtonClickCompletedInThisFrame(ButtonZone zone) => CompletedButtons.Contains(zone);

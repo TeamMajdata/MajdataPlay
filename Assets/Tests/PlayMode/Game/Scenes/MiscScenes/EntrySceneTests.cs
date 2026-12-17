@@ -141,22 +141,24 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             Assert.That(play.SimaiFumen, Is.EqualTo("1,E"));
         }
 
-        /// <summary>Creates a key event.</summary>
-        /// <param name="isButton">Whether a button produced the event.</param>
-        /// <param name="isDown">Whether it is a press.</param>
-        /// <param name="zone">The button.</param>
-        /// <param name="area">The sensor.</param>
-        /// <returns>The event.</returns>
-        private static InputEventArgs Event(bool isButton, bool isDown, ButtonZone zone = ButtonZone.A1, SensorArea area = SensorArea.A1)
+        /// <summary>Publishes real release edges for the requested sources without device callbacks.</summary>
+        /// <param name="sources">The contacts released together.</param>
+        /// <returns>A frame containing the requested releases and an unrelated A1 press.</returns>
+        private static UiInputFrame Releases(params UiInputSource[] sources)
         {
-            return new InputEventArgs
+            var buttons = new InputControlState[UiInputSource.ButtonCount];
+            var sensors = new InputControlState[UiInputSource.SensorCount];
+            buttons[(int)ButtonZone.A1].Update(true, true, false, 0.01f);
+            var previous = 0UL;
+            foreach (var source in sources)
             {
-                IsButton = isButton,
-                BZone = zone,
-                SArea = area,
-                OldStatus = isDown ? SwitchStatus.Off : SwitchStatus.On,
-                Status = isDown ? SwitchStatus.On : SwitchStatus.Off,
-            };
+                var states = source.IsButton ? buttons : sensors;
+                var index = source.IsButton ? (int)source.Button : (int)source.Sensor;
+                states[index].Update(true, true, false, 0.01f);
+                states[index].Update(false, false, true, 0.01f);
+                previous |= source.Bit;
+            }
+            return new UiInputFrame.Buffer().Publish(1, 1, buttons, sensors, previous, UiInputSource.From(ButtonZone.A1).Bit);
         }
 
         /// <summary>Checks that presses, the test button without the ready flag and unrelated sensors do not leave the title.</summary>
@@ -164,13 +166,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         public void Title_AreaClick_IgnoresUnrelatedInput()
         {
             var title = CreateTitle();
-            PrivateMember.SetField(title, "_isInputBound", true);
+            PrivateMember.SetField(title, "_acceptInput", true);
 
-            PrivateMember.Invoke(title, "OnAreaClick", null, Event(true, true));
-            PrivateMember.Invoke(title, "OnAreaClick", null, Event(true, false, ButtonZone.Test));
-            PrivateMember.Invoke(title, "OnAreaClick", null, Event(false, false, area: SensorArea.A8));
-            PrivateMember.Invoke(title, "OnAreaClick", null, Event(false, false, area: SensorArea.B1));
-            title.OnPreUpdate(new UiInputFrame(MajTimeline.FrameCount, InputManager.UiInputGeneration));
+            title.OnPreUpdate(Releases(ButtonZone.Test, SensorArea.A8, SensorArea.B1));
 
             Assert.That(Sfx("bgm_title.mp3").StopCount, Is.EqualTo(0));
         }
@@ -180,17 +178,15 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         public void Title_AreaClick_ButtonLeavesTitle()
         {
             var title = CreateTitle();
-            PrivateMember.SetField(title, "_isInputBound", true);
+            PrivateMember.SetField(title, "_acceptInput", true);
             ExpectSceneSwitch();
-            PrivateMember.Invoke(title, "OnAreaClick", null, Event(true, false, ButtonZone.A4));
-            title.OnPreUpdate(new UiInputFrame(MajTimeline.FrameCount, InputManager.UiInputGeneration));
+            title.OnPreUpdate(Releases(ButtonZone.A4));
             Assert.That(Sfx("bgm_title.mp3").StopCount, Is.EqualTo(1));
 
             MajEnv.SystemSettings.Network.Online.Enable = true;
-            PrivateMember.SetField(title, "_isInputBound", true);
+            PrivateMember.SetField(title, "_acceptInput", true);
             ExpectSceneSwitch();
-            PrivateMember.Invoke(title, "OnAreaClick", null, Event(false, false, area: SensorArea.E4));
-            title.OnPreUpdate(new UiInputFrame(MajTimeline.FrameCount, InputManager.UiInputGeneration));
+            title.OnPreUpdate(Releases(SensorArea.E4));
             Assert.That(Sfx("MajdataPlay.wav").StopCount, Is.EqualTo(2));
         }
 
@@ -199,15 +195,13 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         public void Title_MultipleReleases_StopAfterFirstTransition()
         {
             var title = CreateTitle();
-            PrivateMember.SetField(title, "_isInputBound", true);
+            PrivateMember.SetField(title, "_acceptInput", true);
             ExpectSceneSwitch();
 
-            PrivateMember.Invoke(title, "OnAreaClick", null, Event(true, false, ButtonZone.A4));
-            PrivateMember.Invoke(title, "OnAreaClick", null, Event(false, false, area: SensorArea.E4));
-            title.OnPreUpdate(new UiInputFrame(MajTimeline.FrameCount, InputManager.UiInputGeneration));
+            title.OnPreUpdate(Releases(ButtonZone.A4, SensorArea.E4));
 
             Assert.That(Sfx("MajdataPlay.wav").StopCount, Is.EqualTo(1));
-            Assert.That(PrivateMember.GetField<bool>(title, "_isInputBound"), Is.False);
+            Assert.That(PrivateMember.GetField<bool>(title, "_acceptInput"), Is.False);
         }
 
         /// <summary>Checks that the test button enters test mode once the title is ready.</summary>
@@ -216,7 +210,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         {
             var title = CreateTitle();
             PrivateMember.SetField(title, "_flag", true);
-            PrivateMember.SetField(title, "_isInputBound", true);
+            PrivateMember.SetField(title, "_acceptInput", true);
 
             var switcher = MajInstances.SceneSwitcher;
             // Leave the transition mask unconfigured so the request reaches the loader synchronously.
@@ -229,8 +223,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             try
             {
                 SceneManagerAPI.overrideAPI = recorder;
-                PrivateMember.Invoke(title, "OnAreaClick", null, Event(true, false, ButtonZone.Test));
-                title.OnPreUpdate(new UiInputFrame(MajTimeline.FrameCount, InputManager.UiInputGeneration));
+                title.OnPreUpdate(Releases(ButtonZone.Test));
 
                 Assert.That(recorder.RequestedScene, Is.EqualTo(nameof(MajScenes.Test)));
                 Assert.That(PrivateMember.GetField<bool>(title, "_flag"), Is.False);

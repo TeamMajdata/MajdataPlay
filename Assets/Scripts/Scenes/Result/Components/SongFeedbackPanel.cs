@@ -16,10 +16,10 @@ namespace MajdataPlay.Scenes.Result.Components
     public sealed class SongFeedbackPanel : MonoBehaviour
     {
         /// <summary>The held like sensor.</summary>
-        private readonly UiActionBinding _likeInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.C);
+        private readonly UiActionBinding _likeInput = new(UiActionSampling.ControlState, UiActionAggregation.LatchedAny, SensorArea.C);
 
         /// <summary>The merged dislike sensor region.</summary>
-        private readonly UiActionBinding _dislikeInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B2, SensorArea.B3, SensorArea.E3);
+        private readonly UiActionBinding _dislikeInput = new(UiActionSampling.ControlState, UiActionAggregation.LatchedAny, SensorArea.B2, SensorArea.B3, SensorArea.E3);
 
         /// <summary>The comment clear sensor.</summary>
         private readonly UiActionBinding _clearInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.A3);
@@ -75,8 +75,6 @@ namespace MajdataPlay.Scenes.Result.Components
         /// vote even when it equals <see cref="_submittedVote"/>.
         /// </summary>
         bool _isVoteUnconfirmed;
-        bool _likeHeld;
-        bool _dislikeHeld;
         MotionHandle _fade;
 
         void Awake()
@@ -309,19 +307,6 @@ namespace MajdataPlay.Scenes.Result.Components
             RefreshControls();
         }
 
-        void UpdateVoteSensors(bool likeHeld, bool dislikeHeld)
-        {
-            var likePressed = likeHeld && !_likeHeld;
-            var dislikePressed = dislikeHeld && !_dislikeHeld;
-            _likeHeld = likeHeld;
-            _dislikeHeld = dislikeHeld;
-
-            // Keep tracking held contacts while hidden/loading so enabling feedback cannot vote.
-            if (!IsOpen || IsBusy || _loading) return;
-            if (likePressed) SelectVote(1);
-            else if (dislikePressed) SelectVote(-1);
-        }
-
         /// <summary>
         /// Sends the vote when it changed or its last request failed, then the comment when one was written. The vote
         /// states the wanted result, so it is safe to send again; the comment is sent once.
@@ -445,11 +430,6 @@ namespace MajdataPlay.Scenes.Result.Components
             _clearInput.Cancel();
             _focusInput.Cancel();
             _hasInputFrame = false;
-            _likeHeld = InputManager.CheckSensorStatusInThisFrame(SensorArea.C, SwitchStatus.On);
-            _dislikeHeld =
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.B2, SwitchStatus.On) ||
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.B3, SwitchStatus.On) ||
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.E3, SwitchStatus.On);
         }
 
         /// <summary>Processes the published frame for vote, clear and focus actions.</summary>
@@ -468,14 +448,20 @@ namespace MajdataPlay.Scenes.Result.Components
             _lastInputFrame = frame.Frame;
             _lastInputGeneration = frame.Generation;
 
-            // Mouse and touchscreen presses already enter this same sensor pipeline.
-            // Merge the entire dislike region before detecting its press edge.
-            // Cancelled bindings hide old held contacts until they release, which also resynchronizes
-            // these two held trackers without a special skipped frame.
-            UpdateVoteSensors(_likeInput.Sample(frame).IsPressed, _dislikeInput.Sample(frame).IsPressed);
+            // Observe the entire region even while loading so a held vote cannot retrigger.
+            var like = _likeInput.Sample(frame);
+            var dislike = _dislikeInput.Sample(frame);
             if (!IsOpen || IsBusy)
             {
                 return;
+            }
+            if (like.PressedThisFrame)
+            {
+                SelectVote(1);
+            }
+            else if (dislike.PressedThisFrame)
+            {
+                SelectVote(-1);
             }
             // A3 here is the touch sensor over the input's clear icon, not cabinet button 3.
             if (_clearInput.Sample(frame).PressedThisFrame)
