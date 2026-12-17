@@ -157,6 +157,7 @@
     <Compile Include="UiInputRouter.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/UI/IUiInputHandler.cs" Link="Production/IUiInputHandler.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/UI/IUiInputRoot.cs" Link="Production/IUiInputRoot.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiTrigger.cs" Link="Production/UiTrigger.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/UI/UiInputContext.cs" Link="Production/UiInputContext.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Base/Enums/MajScenes.cs" Link="Production/MajScenes.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/UI/UiActionBinding.cs" Link="Production/UiActionBinding.cs" />

@@ -108,6 +108,36 @@ namespace MajdataPlay.IO
             return new UiActionBinding(sampling, aggregation, sources);
         }
 
+        /// <summary>Converts a local snapshot mask to physical identities shared by all bindings.</summary>
+        /// <param name="localMask">Bits in binding declaration order.</param>
+        /// <returns>The corresponding global button and touch bits.</returns>
+        internal ulong GetPhysicalMask(ulong localMask)
+        {
+            var mask = 0UL;
+            for (var i = 0; i < _sources.Length && localMask != 0; i++, localMask >>= 1)
+            {
+                if ((localMask & 1UL) != 0)
+                {
+                    mask |= _sources[i].Bit;
+                }
+            }
+            return mask;
+        }
+
+        /// <summary>Clears the delayed interactions whose presses belong to a higher layer.</summary>
+        /// <param name="sources">Already claimed physical contacts.</param>
+        internal void Suppress(ulong sources)
+        {
+            for (var i = 0; i < _sources.Length; i++)
+            {
+                if ((sources & _sources[i].Bit) != 0)
+                {
+                    _clickDelays[i] = default;
+                    _freshPressMask &= ~(1UL << i);
+                }
+            }
+        }
+
         /// <summary>Gets the number of declared sources.</summary>
         internal int SourceCount => _sources.Length;
 

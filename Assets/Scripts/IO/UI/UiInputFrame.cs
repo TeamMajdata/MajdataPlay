@@ -36,6 +36,9 @@ namespace MajdataPlay.IO
         /// <summary>Gets whether any physical input changed, including suppressed contacts.</summary>
         internal bool HasActivity => IsValid && _buffer!.Current != _buffer.Previous;
 
+        /// <summary>Gets fresh physical contacts in cabinet order, used to retire old ownership.</summary>
+        internal ulong PressedSources => IsValid ? _buffer!.Current & ~_buffer.Previous : 0;
+
         /// <summary>Checks whether another view refers to the same publication.</summary>
         /// <param name="other">The view to compare.</param>
         /// <returns>True for matching, live publications.</returns>
