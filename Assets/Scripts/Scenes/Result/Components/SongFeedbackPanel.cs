@@ -13,7 +13,7 @@ using UnityEngine.UI;
 #nullable enable
 namespace MajdataPlay.Scenes.Result.Components
 {
-    public sealed class SongFeedbackPanel : MonoBehaviour
+    public sealed class SongFeedbackPanel : MonoBehaviour, IUiInputHandler
     {
         /// <summary>The held like sensor.</summary>
         private readonly UiActionBinding _likeInput = new(UiActionSampling.ControlState, UiActionAggregation.LatchedAny, SensorArea.C);
@@ -26,15 +26,6 @@ namespace MajdataPlay.Scenes.Result.Components
 
         /// <summary>The comment focus sensor region.</summary>
         private readonly UiActionBinding _focusInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.B4, SensorArea.B5, SensorArea.E4, SensorArea.E5, SensorArea.E6, SensorArea.D4);
-
-        /// <summary>The frame number of the last dispatched input frame.</summary>
-        private ulong _lastInputFrame;
-
-        /// <summary>The input generation of the last dispatched input frame.</summary>
-        private uint _lastInputGeneration;
-
-        /// <summary>Whether an input frame has been dispatched to this panel.</summary>
-        private bool _hasInputFrame;
 
         [SerializeField] GameObject _panel = null!;
         [SerializeField] GameObject _songResult = null!;
@@ -422,53 +413,49 @@ namespace MajdataPlay.Scenes.Result.Components
             _commentInput.MoveTextEnd(false);
         }
 
-        /// <summary>Cancels the panel's input bindings, treating held contacts as old until they release.</summary>
-        internal void CancelInput()
+        private void OnDisable()
+        {
+            CancelInput();
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            CancelInput();
+        }
+
+        /// <summary>Disarms the panel's interactions when it loses focus or stops receiving input.</summary>
+        private void CancelInput()
         {
             _likeInput.Cancel();
             _dislikeInput.Cancel();
             _clearInput.Cancel();
             _focusInput.Cancel();
-            _hasInputFrame = false;
         }
 
-        /// <summary>Processes the published frame for vote, clear and focus actions.</summary>
-        /// <param name="frame">The published input frame.</param>
-        internal void OnPreUpdate(in UiInputFrame frame)
+        /// <inheritdoc/>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
-            if (!frame.IsValid)
-            {
-                return;
-            }
-            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
-            {
-                return;
-            }
-            _hasInputFrame = true;
-            _lastInputFrame = frame.Frame;
-            _lastInputGeneration = frame.Generation;
-
-            // Observe the entire region even while loading so a held vote cannot retrigger.
-            var like = _likeInput.Sample(frame);
-            var dislike = _dislikeInput.Sample(frame);
+            // Track each region even while loading so an existing hold cannot vote on becoming ready.
+            var like = context.TryConsume(_likeInput, UiTrigger.Pressed);
+            var dislike = context.TryConsume(_dislikeInput, UiTrigger.Pressed);
             if (!IsOpen || IsBusy)
             {
                 return;
             }
-            if (like.PressedThisFrame)
+            if (like)
             {
                 SelectVote(1);
             }
-            else if (dislike.PressedThisFrame)
+            else if (dislike)
             {
                 SelectVote(-1);
             }
-            // A3 here is the touch sensor over the input's clear icon, not cabinet button 3.
-            if (_clearInput.Sample(frame).PressedThisFrame)
+            if (context.TryConsume(_clearInput, UiTrigger.Pressed))
             {
                 ClearComment();
             }
-            else if (_focusInput.Sample(frame).PressedThisFrame)
+            else if (context.TryConsume(_focusInput, UiTrigger.Pressed))
             {
                 FocusComment();
             }
@@ -477,10 +464,10 @@ namespace MajdataPlay.Scenes.Result.Components
         void OnDestroy()
         {
             _fade.TryCancel();
-            _likeInput.Cancel();
-            _dislikeInput.Cancel();
-            _clearInput.Cancel();
-            _focusInput.Cancel();
+            if (_clearButton != null)
+            {
+                _clearButton.onClick.RemoveListener(ClearComment);
+            }
         }
     }
 }

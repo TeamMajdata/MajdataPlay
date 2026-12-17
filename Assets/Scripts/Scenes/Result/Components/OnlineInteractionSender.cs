@@ -12,19 +12,10 @@ using UnityEngine.Serialization;
 #nullable enable
 namespace MajdataPlay.Scenes.Result.Components
 {
-    public class OnlineInteractionSender : MonoBehaviour
+    public class OnlineInteractionSender : MonoBehaviour, IUiInputHandler
     {
         /// <summary>The immediate score-submit action on the D4 and A3 sensors.</summary>
         private readonly UiActionBinding _submitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.D4, SensorArea.A3);
-
-        /// <summary>The frame number of the last dispatched input frame.</summary>
-        private ulong _lastInputFrame;
-
-        /// <summary>The input generation of the last dispatched input frame.</summary>
-        private uint _lastInputGeneration;
-
-        /// <summary>Whether an input frame has been dispatched to this component.</summary>
-        private bool _hasInputFrame;
 
         [SerializeField]
         [FormerlySerializedAs("scoreUploadIndicator")]
@@ -61,34 +52,32 @@ namespace MajdataPlay.Scenes.Result.Components
             _score = score;
             _onlineDetail = onlineDetail;
         }
-        /// <summary>Cancels the pending submit input when the result screen is disabled.</summary>
-        internal void CancelInput()
+
+        private void OnDisable()
         {
             _submitInput.Cancel();
-            _hasInputFrame = false;
         }
 
-        /// <summary>Processes the published frame for the manual score-submit gesture.</summary>
-        /// <param name="frame">The published input frame.</param>
-        internal void OnPreUpdate(in UiInputFrame frame)
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
         {
-            if (!_isInited || _onlineDetail is null || _isLocalOrGuest || !frame.IsValid)
+            _submitInput.Cancel();
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            if (!_isInited || _onlineDetail is null || _isLocalOrGuest || _isScorePosted)
             {
                 return;
             }
-            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
+            if (!MajInstances.GameManager.SystemSettings.Mod.IsAnyModActive() &&
+                context.TryConsume(_submitInput, UiTrigger.Pressed))
             {
-                return;
-            }
-            _hasInputFrame = true;
-            _lastInputFrame = frame.Frame;
-            _lastInputGeneration = frame.Generation;
-            if (!_isScorePosted && !MajInstances.GameManager.SystemSettings.Mod.IsAnyModActive() &&
-                _submitInput.Sample(frame).PressedThisFrame)
-            {
-                _ = SendScoreAsync();
+                SendScoreAsync(_cts.Token).AsUniTask().Forget();
             }
         }
+
         private void OnDestroy()
         {
             _submitInput.Cancel();

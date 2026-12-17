@@ -112,8 +112,14 @@ namespace MajdataPlay.Scenes.Result
         private SongFeedbackPanel _feedbackPanel;
 
         private bool _isAdvancePending;
-        private ulong _lastNavigationFrame;
-        private bool _hasNavigated;
+        /// <summary>Arbitrates native UI and cabinet navigation in either update order.</summary>
+        private UiNavigationGate _navigation;
+
+        /// <summary>Routes score submission and the exclusive feedback view.</summary>
+        private readonly UiInputStack _views = new();
+
+        /// <summary>Ownership of the feedback panel while opening, editing or submitting.</summary>
+        private UiInputScope? _feedbackScope;
 
         private GameInfo _gameInfo = Majdata<GameInfo>.Instance!;
 
@@ -156,72 +162,47 @@ namespace MajdataPlay.Scenes.Result
         /// <inheritdoc/>
         void IUiInputHandler.CancelInput()
         {
+            CancelNavigation();
+            _views.CancelInput();
+        }
+
+        /// <summary>Discards delayed navigation when the same controls acquire a new meaning.</summary>
+        private void CancelNavigation()
+        {
             _backInput.Cancel();
             _advanceInput.Cancel();
             _feedbackInput.Cancel();
-            if (_feedbackPanel != null)
-            {
-                _feedbackPanel.CancelInput();
-            }
-            if (_onlineInteractionSender != null)
-            {
-                _onlineInteractionSender.CancelInput();
-            }
         }
 
-        /// <summary>Processes the published input frame for the result screen and its child input components.</summary>
-        /// <param name="context">The active input dispatch.</param>
+        /// <inheritdoc/>
         void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
-            var frame = context.Frame;
-            if (_isExited || !frame.IsValid)
-            {
-                return;
-            }
-            // Poll the child views before this frame may open the feedback panel, so edges that opened it
-            // are not consumed by the newly opened panel in the same frame.
-            if (_feedbackPanel != null && _feedbackPanel.isActiveAndEnabled)
-            {
-                _feedbackPanel.OnPreUpdate(frame);
-            }
-            if (_onlineInteractionSender != null && _onlineInteractionSender.enabled && _onlineInteractionSender.isActiveAndEnabled)
-            {
-                _onlineInteractionSender.OnPreUpdate(frame);
-            }
-            if (!_isInited)
+            if (_isExited || _isAdvancePending || !context.Frame.IsValid)
             {
                 return;
             }
 
-            var backPressed = _backInput.Sample(frame).PressedThisFrame;
-            var advanceCompleted = _advanceInput.Sample(frame).ClickCompletedThisFrame;
-            var feedbackCompleted = _feedbackInput.Sample(frame).ClickCompletedThisFrame;
-            if (backPressed)
+            // Only A4 and A5 are shared across the result and feedback views.
+            if (_isInited)
             {
-                BackOrFavorite();
+                var back = context.TryConsume(_backInput, UiTrigger.Pressed);
+                var advance = context.TryConsume(_advanceInput, UiTrigger.ClickCompleted);
+                if (back)
+                {
+                    BackOrFavorite();
+                    return;
+                }
+                if (advance)
+                {
+                    Advance();
+                    return;
+                }
             }
-            if (advanceCompleted)
-            {
-                Advance();
-            }
-            else if (feedbackCompleted)
+            if (_views.Dispatch(ref context) && _isInited &&
+                context.TryConsume(_feedbackInput, UiTrigger.ClickCompleted))
             {
                 OpenFeedback();
             }
-        }
-
-        /// <summary>Claims the current navigation frame, suppressing a duplicate action in the same frame.</summary>
-        /// <returns>Whether the caller may perform its navigation action.</returns>
-        private bool TryClaimNavigation()
-        {
-            var frame = UiInputFrameClock.GetNavigationFrame();
-            if (_hasNavigated && _lastNavigationFrame == frame)
-            {
-                return false;
-            }
-            _hasNavigated = true;
-            _lastNavigationFrame = frame;
-            return true;
         }
 
         protected override void Awake()
@@ -285,6 +266,7 @@ namespace MajdataPlay.Scenes.Result
             _levelCircleDisplayer.color = diffColor;
             _levelBGDisplayer.color = diffColor;
             _onlineInteractionSender.Init(song, score);
+            _views.PushOverlay(_onlineInteractionSender);
             favoriteAdder.SetSong(song);
             _feedbackPanel.InitAsync(song, !_gameInfo.IsDanMode).Forget();
             userInfoDisplayer.DisplayFromSong(song);
@@ -665,7 +647,7 @@ namespace MajdataPlay.Scenes.Result
 
         public void BackOrFavorite()
         {
-            if (!_isInited || _isExited || _isAdvancePending || !TryClaimNavigation())
+            if (!_isInited || _isExited || _isAdvancePending || !isActiveAndEnabled || !_navigation.TryClaim())
             {
                 return;
             }
@@ -683,7 +665,7 @@ namespace MajdataPlay.Scenes.Result
         public void Advance()
         {
             if (!_isInited || !_isAllTaskFinished || _isExited || _isAdvancePending
-             || !TryClaimNavigation())
+             || !isActiveAndEnabled || !_navigation.TryClaim())
             {
                 return;
             }
@@ -705,7 +687,7 @@ namespace MajdataPlay.Scenes.Result
         {
             if (!_isInited || !_isAllTaskFinished || _isExited || _isAdvancePending
              || !_feedbackPanel.IsAvailable || _feedbackPanel.IsFirstPlay || _feedbackPanel.IsOpen
-             || !TryClaimNavigation())
+             || !isActiveAndEnabled || !_navigation.TryClaim())
             {
                 return;
             }
@@ -716,7 +698,8 @@ namespace MajdataPlay.Scenes.Result
         private async UniTask OpenFeedbackAsync()
         {
             _isAdvancePending = true;
-            _onlineInteractionSender.enabled = false;
+            CancelNavigation();
+            _feedbackScope = _views.PushModal(_feedbackPanel);
             try
             {
                 await _feedbackPanel.OpenAsync();
@@ -724,6 +707,11 @@ namespace MajdataPlay.Scenes.Result
             catch (OperationCanceledException) when (this == null) { }
             finally
             {
+                if (this != null && !_feedbackPanel.IsOpen)
+                {
+                    _feedbackScope?.Dispose();
+                    _feedbackScope = null;
+                }
                 _isAdvancePending = false;
             }
         }
@@ -731,6 +719,7 @@ namespace MajdataPlay.Scenes.Result
         private async UniTask SubmitFeedbackAsync()
         {
             _isAdvancePending = true;
+            CancelNavigation();
             try
             {
                 if (await _feedbackPanel.SubmitAsync() && this != null)
@@ -767,9 +756,8 @@ namespace MajdataPlay.Scenes.Result
             {
                 Majdata<ResultScreenManager>.Free();
             }
-            _backInput.Cancel();
-            _advanceInput.Cancel();
-            _feedbackInput.Cancel();
+            _feedbackScope?.Dispose();
+            _feedbackScope = null;
             _achievementRollAnim.TryCancel();
             _judgeTextFadeAnims.Cancel();
             _clearMarkAnims.Cancel();

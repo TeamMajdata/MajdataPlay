@@ -341,6 +341,53 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             InputSimulator.Step();
         }
 
+        /// <summary>Checks the opening contact cannot confirm or vote in the newly focused panel.</summary>
+        /// <returns>The result and panel transition coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Feedback_CancelsPendingConfirmAndCapturesHeldContacts()
+        {
+            InstallGame(GameMode.Normal, 99, JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 1))), Array.Empty<float>());
+            var manager = CreateScreen();
+            Activate(manager);
+            yield return null;
+            CompleteAnimations(manager);
+            yield return WaitUntil(() => PrivateMember.GetField<bool>(manager, "_isAllTaskFinished"), 8f);
+            var panel = PrivateMember.GetField<SongFeedbackPanel>(manager, "_feedbackPanel");
+            var sender = PrivateMember.GetField<OnlineInteractionSender>(manager, "_onlineInteractionSender");
+            PrivateMember.SetProperty(panel, nameof(SongFeedbackPanel.IsAvailable), true);
+            PrivateMember.SetField(panel, "_loaded", true);
+            PrivateMember.SetField(panel, "_canSend", true);
+
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.SetSensor(SensorArea.C, true);
+            InputSimulator.Step();
+            manager.OpenFeedback();
+            yield return WaitUntil(() => panel.IsOpen && !panel.IsBusy, 2f);
+            Assert.That(panel.IsOpen, Is.True);
+            Assert.That(sender.enabled, Is.True, "the modal owns input without disabling the upload component");
+            for (var i = 0; i < 8; i++)
+            {
+                InputSimulator.Step(0.05f);
+            }
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.False);
+            Assert.That(PrivateMember.GetField<int>(panel, "_vote"), Is.Zero);
+            InputSimulator.SetButton(ButtonZone.A4, false);
+            InputSimulator.SetSensor(SensorArea.C, false);
+            InputSimulator.Step();
+            InputSimulator.SetSensor(SensorArea.C, true);
+            InputSimulator.Step();
+            Assert.That(PrivateMember.GetField<int>(panel, "_vote"), Is.EqualTo(1));
+            var comment = PrivateMember.GetField<TMP_InputField>(panel, "_commentInput");
+            comment.text = "test";
+            InputSimulator.SetSensor(SensorArea.A3, true);
+            InputSimulator.Step();
+            Assert.That(comment.text, Is.Empty);
+            ExpectSceneSwitch();
+            InputSimulator.SetButton(ButtonZone.A5, true);
+            InputSimulator.Step();
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.True);
+        }
+
         /// <summary>Checks that the last song of a dan course leaves for the course summary.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
