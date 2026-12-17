@@ -3,7 +3,9 @@ using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Settings;
+using MajdataPlay.Tests.Game.GamePlay.PlayMode.Support;
 using MajdataPlay.Tests.Game.Notes.PlayMode.Support;
+using static MajdataPlay.Tests.Game.GamePlay.PlayMode.Support.GamePlayInputFrames;
 using NUnit.Framework;
 using UnityEngine.TestTools;
 using FnAction = MajdataPlay.Scenes.Game.FnController.FnAction;
@@ -20,20 +22,8 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         /// <summary>The real gameplay shortcut recognizer.</summary>
         private FnController _shortcuts = null!;
 
-        /// <summary>Reusable storage for isolated UI publications.</summary>
-        private readonly UiInputFrame.Buffer _frames = new();
-
-        /// <summary>Button states for the simulated publication.</summary>
-        private readonly InputControlState[] _buttons = new InputControlState[UiInputSource.ButtonCount];
-
-        /// <summary>Touch states for the simulated publication.</summary>
-        private readonly InputControlState[] _sensors = new InputControlState[UiInputSource.SensorCount];
-
-        /// <summary>Monotonically increasing publication number.</summary>
-        private ulong _frame;
-
-        /// <summary>The contacts held on the previous frame.</summary>
-        private ulong _previous;
+        /// <summary>Input publications shared by note judgment and the scene UI.</summary>
+        private GamePlayInputFrames _input = null!;
 
         /// <summary>Sources claimed by the notes before shortcut recognition.</summary>
         private ulong _blocked;
@@ -43,8 +33,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         [UnitySetUp]
         public IEnumerator SetUp()
         {
-            _frame = 0;
-            _previous = 0;
+            _input = new GamePlayInputFrames();
             _rig = new GameplayRig();
             _rig.ClearInput();
             var settings = _rig.Environment.UserSettings.Game;
@@ -242,55 +231,30 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             for (var i = 0; i < UiInputSource.SourceCount; i++)
             {
                 var bit = 1UL << i;
-                var before = (_previous & bit) != 0;
+                var before = (_input.HeldSources & bit) != 0;
                 var now = (held & bit) != 0;
+                if (before == now)
+                {
+                    continue;
+                }
                 var previous = before ? SwitchStatus.On : SwitchStatus.Off;
                 var current = now ? SwitchStatus.On : SwitchStatus.Off;
-                if (i < _buttons.Length)
+                if (i < UiInputSource.ButtonCount)
                 {
                     _rig.SetButton((ButtonZone)i, previous, current);
-                    _buttons[i].Update(now, now && !before, before && !now, elapsed);
                 }
                 else
                 {
-                    var sensor = i - _buttons.Length;
+                    var sensor = i - UiInputSource.ButtonCount;
                     _rig.SetSensor((SensorArea)sensor, previous, current);
-                    _sensors[sensor].Update(now, now && !before, before && !now, elapsed);
                 }
             }
-            var frame = _frames.Publish(++_frame, 1, _buttons, _sensors, _previous, held);
-            _previous = held;
+            var frame = _input.Publish(held, elapsed);
             _rig.Step(time);
             var context = new UiInputContext(frame);
             _rig.NoteManager.BlockUiInput(ref context);
             _blocked = context.Consumed;
             return _shortcuts.UpdateInputState(ref context, elapsed);
-        }
-
-        /// <summary>Combines the specified ring button positions.</summary>
-        /// <param name="positions">One-based ring position digits.</param>
-        /// <returns>The button mask in cabinet order.</returns>
-        private static ulong Buttons(string positions)
-        {
-            var mask = 0UL;
-            foreach (var position in positions)
-            {
-                mask |= UiInputSource.From((ButtonZone)(position - '1')).Bit;
-            }
-            return mask;
-        }
-
-        /// <summary>Combines the specified outer touch positions.</summary>
-        /// <param name="positions">One-based outer touch position digits.</param>
-        /// <returns>The sensor mask in cabinet order.</returns>
-        private static ulong Sensors(string positions)
-        {
-            var mask = 0UL;
-            foreach (var position in positions)
-            {
-                mask |= UiInputSource.From((SensorArea)(position - '1')).Bit;
-            }
-            return mask;
         }
     }
 }

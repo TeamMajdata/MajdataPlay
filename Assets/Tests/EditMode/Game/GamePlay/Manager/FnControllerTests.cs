@@ -25,23 +25,8 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         /// <summary>The shortcut recognizer hosted by the manager.</summary>
         private FnController _controller = null!;
 
-        /// <summary>Local publication storage independent of the live input manager.</summary>
-        private readonly UiInputFrame.Buffer _buffer = new();
-
-        /// <summary>Button state slots required for a complete publication.</summary>
-        private readonly InputControlState[] _buttons = new InputControlState[UiInputSource.ButtonCount];
-
-        /// <summary>Sensor state slots required for a complete publication.</summary>
-        private readonly InputControlState[] _sensors = new InputControlState[UiInputSource.SensorCount];
-
-        /// <summary>Sequence number of the next simulated input frame.</summary>
-        private ulong _frame;
-
-        /// <summary>Device reset generation of the simulated input.</summary>
-        private uint _generation;
-
-        /// <summary>Raw sources held in the preceding publication.</summary>
-        private ulong _previous;
+        /// <summary>Input publications isolated from the global device manager.</summary>
+        private GamePlayInputFrames _input = null!;
 
         /// <summary>Installs an independent scene root and enables all three ring shortcuts.</summary>
         [SetUp]
@@ -54,9 +39,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             _settings.UserSettings.Game.FastPractice = true;
             _settings.UserSettings.Game.GameplaySubScreenClickBehavior = P1Behavior.TrackSkip_1_Sec_Delay;
             _settings.SetDeltaTime(0.25f);
-            _frame = 0;
-            _generation = 1;
-            _previous = 0;
+            _input = new GamePlayInputFrames();
             _manager = _objects.Add<GamePlayManager>();
             _controller = _manager.gameObject.AddComponent<FnController>();
             _controller.Init();
@@ -330,7 +313,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             Step("P", elapsed: 0.75f);
             if (reset)
             {
-                _generation++;
+                _input.Generation++;
             }
             else
             {
@@ -379,6 +362,36 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             Assert.That(_controller.UpdateInputState(ref subScreen, 1f), Is.EqualTo(Action.QuickTrackSkip));
         }
 
+        /// <summary>Checks that manual start accepts a fresh A4 edge and cannot carry it into a retry.</summary>
+        /// <param name="touch">Whether the start contact is on the touch panel.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GameRoot_ManualStartWaitsForANewUnclaimedPress(bool touch)
+        {
+            var root = (IUiInputHandler)_manager;
+            PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Loading);
+            Arm();
+            PrivateMember.SetField(_manager, "_waitingForManualStart", true);
+            var buttons = touch ? "" : "4";
+            var sensors = touch ? "4" : "";
+            var blocked = Publish(buttons, sensors);
+            blocked.BlockSources(blocked.Frame.HeldSources);
+            root.HandleInput(ref blocked);
+            var held = Publish(buttons, sensors);
+            root.HandleInput(ref held);
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_waitingForManualStart"), Is.True);
+
+            var release = Publish("");
+            root.HandleInput(ref release);
+            var start = Publish(buttons, sensors);
+            root.HandleInput(ref start);
+            Assert.That(start.Consumed, Is.EqualTo(start.Frame.HeldSources));
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_waitingForManualStart"), Is.False);
+            Assert.That(Step("3456", elapsed: 1f), Is.EqualTo(Action.None));
+            Step();
+            Assert.That(Step("3456", elapsed: 0.5f), Is.EqualTo(Action.FastRetry));
+        }
+
         /// <summary>Completes the startup delay and publishes a released frame.</summary>
         private void Arm()
         {
@@ -403,10 +416,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         /// <returns>A context scoped to this frame.</returns>
         private UiInputContext Publish(string buttons, string sensors = "")
         {
-            var held = Mask(buttons, sensors);
-            var frame = _buffer.Publish(++_frame, _generation, _buttons, _sensors, _previous, held);
-            _previous = held;
-            return new UiInputContext(frame);
+            return new UiInputContext(_input.Publish(Mask(buttons, sensors)));
         }
 
         /// <summary>Encodes the specified device states in cabinet order.</summary>
@@ -415,17 +425,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         /// <returns>The global physical contact mask.</returns>
         private static ulong Mask(string buttons, string sensors = "")
         {
-            var held = 0UL;
-            foreach (var key in buttons)
-            {
-                var button = key == 'P' ? ButtonZone.P1 : (ButtonZone)(key - '1');
-                held |= UiInputSource.From(button).Bit;
-            }
-            foreach (var key in sensors)
-            {
-                held |= UiInputSource.From((SensorArea)(key - '1')).Bit;
-            }
-            return held;
+            return GamePlayInputFrames.Buttons(buttons) | GamePlayInputFrames.Sensors(sensors);
         }
     }
 }

@@ -156,6 +156,16 @@ namespace MajdataPlay.Scenes.Game
         /// <summary>The controller that owns gameplay shortcut input and hold state.</summary>
         private FnController _fnController = null!;
 
+        /// <summary>Recognizes the end-of-track prompt when it is visible.</summary>
+        private SkipButton? _skipButton;
+
+        /// <summary>Accepts a new A4 button or sensor press at the manual start prompt.</summary>
+        private readonly UiActionBinding _manualStart = new(UiActionSampling.ControlState,
+            UiActionAggregation.PerSource, ButtonZone.A4, SensorArea.A4);
+
+        /// <summary>Whether the loading sequence is waiting for a manual start command.</summary>
+        private bool _waitingForManualStart;
+
         private Accurate _historyAccurate;
 
         private bool _isEnforceFastRetry = false;
@@ -317,6 +327,7 @@ namespace MajdataPlay.Scenes.Game
             MajInstances.BackgroundVideo.Hide();
 
             _chartInfoDisplayer.SetMetadata(_songDetail, _gameInfo.CurrentLevel);
+            _skipButton = _skipBtn.GetComponent<SkipButton>();
             _fnController = GetComponent<FnController>();
             _fnController.Init();
         }
@@ -1008,13 +1019,18 @@ namespace MajdataPlay.Scenes.Game
             if (_isManualStartGame)
             {
                 _sceneSwitcher.SetLoadingText($"{"MAJTEXT_GAME_PRESS_4TH_BUTTON_TO_CONTINUE".i18n()}...");
-                do
+                _waitingForManualStart = true;
+                try
                 {
-                    // Read the shared scene input after GameUpdater has sampled this frame.
-                    await UniTask.Yield(PlayerLoopTiming.LastUpdate, token);
+                    while (_waitingForManualStart)
+                    {
+                        await UniTask.Yield(PlayerLoopTiming.LastUpdate, token);
+                    }
                 }
-                while (!(InputManager.IsButtonPressedInThisFrame(ButtonZone.A4) ||
-                         InputManager.IsSensorPressedInThisFrame(SensorArea.A4)));
+                finally
+                {
+                    _waitingForManualStart = false;
+                }
                 _sceneSwitcher.SetLoadingText("Loading...");
                 await UniTask.Yield(token);
             }
@@ -1218,6 +1234,7 @@ namespace MajdataPlay.Scenes.Game
         /// <summary>Clears pending shortcut progress when the scene loses input ownership.</summary>
         void IUiInputHandler.CancelInput()
         {
+            _manualStart.Cancel();
             if (_fnController != null)
             {
                 _fnController.CancelInput();
@@ -1236,6 +1253,18 @@ namespace MajdataPlay.Scenes.Game
             if (_noteManager != null)
             {
                 _noteManager.BlockUiInput(ref context);
+            }
+            if (_waitingForManualStart && context.TryConsume(_manualStart, UiTrigger.Pressed))
+            {
+                _waitingForManualStart = false;
+                // The start press must not double as the A4 contact of a retry chord.
+                ((IUiInputHandler)this).CancelInput();
+                return;
+            }
+            if (State == GamePlayStatus.WaitForEnd && _skipButton != null && _skipButton.TryConsume(ref context))
+            {
+                EndGame().Forget();
+                return;
             }
             if (_fnController == null || !_fnController.isActiveAndEnabled)
             {
