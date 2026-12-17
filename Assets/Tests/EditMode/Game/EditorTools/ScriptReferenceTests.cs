@@ -12,11 +12,24 @@ namespace MajdataPlay.Tests.Game.EditorTools
     /// <summary>Checks script bindings on imported assets, including inactive objects and nested prefabs.</summary>
     public sealed class ScriptReferenceTests
     {
+        /// <summary>Checks the legacy list prefabs without instantiating them in the active scene.</summary>
+        /// <param name="path">The prefab asset to inspect.</param>
+        [TestCase("Assets/Prefabs/List/DanImageSmall.prefab")]
+        [TestCase("Assets/Prefabs/List/DirImageSmall.prefab")]
+        [TestCase("Assets/Prefabs/List/Danmaku.prefab")]
+        public void ListPrefab_HasNoMissingScripts(string path)
+        {
+            var root = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            Assert.That(root, Is.Not.Null, path);
+            AssertNoMissingScripts(root);
+        }
+
         /// <summary>Checks the repaired scenes without changing the user's open scenes.</summary>
         /// <param name="path">The scene asset to inspect.</param>
         [TestCase("Assets/Scenes/Login.unity")]
         [TestCase("Assets/Scenes/Result.unity")]
         [TestCase("Assets/Scenes/SortFind.unity")]
+        [TestCase("Assets/Scenes/unused/SampleScene.unity")]
         public void Scene_HasNoMissingScripts(string path)
         {
             var scene = EditorSceneManager.OpenPreviewScene(path);
