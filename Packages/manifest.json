@@ -1,7 +1,7 @@
 {
   "dependencies": {
     "com.ammariqais.skiaforunity": "file:../ThirdParty/SkiaForUnity",
-    "com.annulusgames.lit-motion": "https://github.com/annulusgames/LitMotion.git?path=src/LitMotion/Assets/LitMotion",
+    "com.annulusgames.lit-motion": "https://github.com/annulusgames/LitMotion.git?path=src/LitMotion/Assets/LitMotion#14be0d9514ea02e0e0fe1fe0e85a965a332ee2b8",
     "com.coplaydev.unity-mcp": "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#main",
     "com.cysharp.unitask": "file:../ThirdParty/UniTask/src/UniTask/Assets/Plugins/UniTask",
     "com.gilzoide.sqlite-net": "https://github.com/gilzoide/unity-sqlite-net.git#1.3.2",

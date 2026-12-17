@@ -9,7 +9,7 @@
       }
     },
     "com.annulusgames.lit-motion": {
-      "version": "https://github.com/annulusgames/LitMotion.git?path=src/LitMotion/Assets/LitMotion",
+      "version": "https://github.com/annulusgames/LitMotion.git?path=src/LitMotion/Assets/LitMotion#14be0d9514ea02e0e0fe1fe0e85a965a332ee2b8",
       "depth": 0,
       "source": "git",
       "dependencies": {
@@ -17,7 +17,7 @@
         "com.unity.collections": "1.5.1",
         "com.unity.mathematics": "1.0.1"
       },
-      "hash": "ab6e92bfe78ff911def2fd3c4e9c79bb5a186946"
+      "hash": "14be0d9514ea02e0e0fe1fe0e85a965a332ee2b8"
     },
     "com.coplaydev.unity-mcp": {
       "version": "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#main",
