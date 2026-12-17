@@ -185,6 +185,35 @@ Staging steps:
 - Do not change production code from a test change. A test that documents a known production defect is
   marked `[Ignore("Known issue: ...")]` and reported.
 
+### Menu input and list gestures
+
+Use a local `UiInputFrame.Buffer` for EditMode tests. Advance the production `InputControlState` values,
+then publish both the control arrays and the previous/current physical masks. The next publication or
+reset invalidates the old view. An asynchronous consumer should retain a command and its stage identifier.
+See [InputStateTests](EditMode/Game/IO/InputStateTests.cs) and
+[UiInputStackTests](EditMode/Game/IO/UiInputStackTests.cs) for reproducible examples.
+
+For a PlayMode menu, activate the manager through `SceneTestBase.Activate`. It selects the logical scene
+declared by `IUiInputRoot`. Use [InputSimulator](PlayMode/Game/Scenes/Support/InputSimulator.cs) to set
+contacts and call `Step` for each input frame, including neutral frames. A coroutine yield advances Unity
+animations but does not drive the simulated input clock. Check both a held contact across a focus change
+and the first new press after release.
+
+- Use `UiInputContext.TryConsume` for commands and `Read` for observation. Verify conflicts with bindings
+  that list the same physical sources in different orders. A modal stops lower handlers even on idle frames.
+- For swipe paths, feed raw press bits in `SensorArea` order and explicit unscaled timestamps to
+  [QuickSlideRecognizer](../Scripts/Scenes/List/QuickSlideRecognizer.cs). Test tied edges, the inclusive
+  deadline and the next gesture after cancellation. Use PlayMode to verify selection and animation.
+- The [router fixture](PlayMode/Game/Global/UiInputRouterTests.cs) covers registration and replacement.
+  [SceneInputDispatchPlayModeTests](PlayMode/Game/Global/SceneInputDispatchPlayModeTests.cs) exercises
+  the actual updater with a fake device.
+
+Run the menu regression set from the repository root with PowerShell 7.
+
+```powershell
+./Tools/Tests/Run-UnityTests.ps1 -TestFilter 'MajdataPlay.Tests.Game.Scenes.;MajdataPlay.Tests.Game.Global.PlayMode.;InputManagerTests;InputStateTests;UiInputStackTests;ButtonAnimationTests'
+```
+
 ## Limitations
 
 - The suite runs in the Windows (or host) Editor. Branches under `UNITY_ANDROID`, `UNITY_IOS`,
