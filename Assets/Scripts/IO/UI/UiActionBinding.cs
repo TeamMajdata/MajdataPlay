@@ -35,6 +35,9 @@ namespace MajdataPlay.IO
         /// <summary>Whether a previous sample exists even if its backing buffer has expired.</summary>
         private bool _hasSample;
 
+        /// <summary>Whether the next sample must discard holds started while this view lacked focus.</summary>
+        private bool _resuming;
+
         /// <summary>Click windows owned by this binding, cleared when it loses focus.</summary>
         private readonly UiClickDelay[] _clickDelays;
 
@@ -212,35 +215,46 @@ namespace MajdataPlay.IO
                 var clickCompleted = false;
                 var releaseCompleted = false;
                 var sourceReleaseHeldDuration = 0f;
-                var isStale = (_staleHeldMask & bit) != 0;
                 _sourceReleaseHeldDurations[i] = 0f;
+                var state = frame.GetState(_sources[i]);
+                if (_sampling == UiActionSampling.ControlState)
+                {
+                    held = state.IsPressed;
+                    pressed = state.PressedThisFrame;
+                    released = state.ReleasedThisFrame;
+                }
+                else
+                {
+                    frame.GetRawState(_sources[i], out held, out pressed, out released);
+                }
+
+                // A version change while disabled is not a press in the newly focused view.
+                // A real press edge on the first enabled frame must still be delivered.
+                if (_resuming && !pressed && held)
+                {
+                    _staleHeldMask |= bit;
+                    _cancelPressVersions[i] = state.PressVersion;
+                }
+                if ((_staleHeldMask & bit) != 0)
+                {
+                    if (!held)
+                    {
+                        _staleHeldMask &= ~bit;
+                        continue;
+                    }
+                    if (!pressed || state.PressVersion == _cancelPressVersions[i])
+                    {
+                        continue;
+                    }
+                    _staleHeldMask &= ~bit;
+                }
+                if (_resuming && released)
+                {
+                    continue;
+                }
 
                 if (_sampling == UiActionSampling.ControlState)
                 {
-                    var state = frame.GetState(_sources[i]);
-                    if (isStale)
-                    {
-                        if (!state.IsPressed)
-                        {
-                            // The old hold ended; its release is not a new action.
-                            _staleHeldMask &= ~bit;
-                            _freshPressMask &= ~bit;
-                            continue;
-                        }
-                        if (state.PressVersion == _cancelPressVersions[i])
-                        {
-                            // The old hold remains suppressed until its physical release.
-                            continue;
-                        }
-
-                        // A new press happened after the cancelled hold without an observed release frame.
-                        _staleHeldMask &= ~bit;
-                        _freshPressMask &= ~bit;
-                        pressed = true;
-                    }
-                    held = state.IsPressed;
-                    pressed |= state.PressedThisFrame;
-                    released = state.ReleasedThisFrame;
                     if (pressed)
                     {
                         _freshPressMask |= bit;
@@ -259,22 +273,6 @@ namespace MajdataPlay.IO
                     if (releaseCompleted)
                     {
                         sourceReleaseHeldDuration = state.ReleaseHeldDuration;
-                    }
-                }
-                else
-                {
-                    frame.GetRawState(_sources[i], out held, out pressed, out released);
-                    if (isStale)
-                    {
-                        if (held && frame.GetState(_sources[i]).PressVersion == _cancelPressVersions[i])
-                        {
-                            continue;
-                        }
-                        _staleHeldMask &= ~bit;
-                        if (!held)
-                        {
-                            continue;
-                        }
                     }
                 }
 
@@ -325,6 +323,7 @@ namespace MajdataPlay.IO
                 _latchedWasPressed = anyPressed;
             }
 
+            _resuming = false;
             _hasSample = true;
             _sampledFrame = frame;
             _claimed = 0;
@@ -423,6 +422,7 @@ namespace MajdataPlay.IO
         {
             _sampledFrame = frame;
             _claimed = 0;
+            _resuming = true;
             _hasSample = false;
             _snapshot = default;
             _latchedWasPressed = false;
@@ -434,23 +434,16 @@ namespace MajdataPlay.IO
             for (var i = 0; i < _sources.Length; i++)
             {
                 var bit = 1UL << i;
-                if (_sampling == UiActionSampling.ControlState)
+                var state = frame.GetState(_sources[i]);
+                var held = state.IsPressed;
+                if (_sampling == UiActionSampling.RawState)
                 {
-                    var state = frame.GetState(_sources[i]);
-                    if (state.IsPressed)
-                    {
-                        _staleHeldMask |= bit;
-                        _cancelPressVersions[i] = state.PressVersion;
-                    }
+                    frame.GetRawState(_sources[i], out held, out _, out _);
                 }
-                else
+                if (held)
                 {
-                    frame.GetRawState(_sources[i], out var held, out _, out _);
-                    if (held)
-                    {
-                        _staleHeldMask |= bit;
-                        _cancelPressVersions[i] = frame.GetState(_sources[i]).PressVersion;
-                    }
+                    _staleHeldMask |= bit;
+                    _cancelPressVersions[i] = state.PressVersion;
                 }
             }
         }

@@ -111,6 +111,34 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(release.TryConsume(action, UiTrigger.Released), Is.False);
         }
 
+        /// <summary>Checks that a new hold started while unfocused does not arm a delayed confirmation on resume.</summary>
+        /// <param name="raw">Whether the binding reads physical statuses.</param>
+        /// <param name="initiallyHeld">Whether a previous hold existed when the view lost focus.</param>
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void Context_PressWhileDisabledMustReleaseBeforeActing(bool raw, bool initiallyHeld)
+        {
+            var sampling = raw ? UiActionSampling.RawState : UiActionSampling.ControlState;
+            var action = new UiActionBinding(sampling, UiActionAggregation.PerSource, SensorArea.A3);
+            var initial = initiallyHeld ? Step(SensorArea.A3) : Step();
+            initial.Read(action);
+            action.Cancel(initial.Frame);
+            Step();
+            Step(SensorArea.A3);
+            for (var i = 0; i < 8; i++)
+            {
+                var resumed = Step(SensorArea.A3);
+                var sample = resumed.Read(action);
+                Assert.That(sample.IsPressed || sample.PressedThisFrame || sample.ClickCompletedThisFrame, Is.False);
+            }
+            var released = Step();
+            Assert.That(released.Read(action).ReleasedThisFrame, Is.False);
+            var fresh = Step(SensorArea.A3);
+            Assert.That(fresh.TryConsume(action, UiTrigger.Pressed), Is.True);
+        }
+
         /// <summary>Checks a partial overlap leaves the other physical source available exactly once.</summary>
         [Test]
         public void Context_BlockLeavesUnrelatedSourcesAvailable()

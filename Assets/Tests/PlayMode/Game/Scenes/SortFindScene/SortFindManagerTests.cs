@@ -290,6 +290,10 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SortFindScene
             InputSimulator.Step();
             _manager.enabled = false;
             _search.onSubmit.Invoke(_search.text);
+            InputSimulator.SetButton(ButtonZone.A4, false);
+            InputSimulator.Step();
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.Step();
             _manager.enabled = true;
             for (var i = 0; i < 8; i++)
             {
