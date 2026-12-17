@@ -73,7 +73,13 @@ namespace MajdataPlay.IO
             {
                 var layer = _layers[i];
                 layer.Dispatch(ref context);
-                if (revision != _revision || !context.Frame.IsValid || layer.IsModal)
+                if (revision != _revision)
+                {
+                    // The current handler may have disposed itself before its scope recorded the claim.
+                    _retired |= context.Consumed;
+                    return false;
+                }
+                if (!context.Frame.IsValid || layer.IsModal)
                 {
                     return false;
                 }

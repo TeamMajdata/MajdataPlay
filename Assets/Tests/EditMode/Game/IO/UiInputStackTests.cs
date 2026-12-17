@@ -75,6 +75,42 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(context.TryConsume(button, UiTrigger.Pressed), Is.False);
         }
 
+        /// <summary>Checks a repeated query cannot cancel a delayed signal already owned by the same binding.</summary>
+        [Test]
+        public void Context_SecondClaimDoesNotDisarmTheOwnersClick()
+        {
+            var action = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.A3);
+            var press = Step(SensorArea.A3);
+            Assert.That(press.TryConsume(action, UiTrigger.Pressed), Is.True);
+            Assert.That(press.TryConsume(action, UiTrigger.Pressed), Is.False);
+            var clicks = 0;
+            for (var i = 0; i < 8; i++)
+            {
+                var idle = Step();
+                if (idle.TryConsume(action, UiTrigger.ClickCompleted))
+                {
+                    clicks++;
+                }
+            }
+            Assert.That(clicks, Is.EqualTo(1));
+        }
+
+        /// <summary>Checks cancellation also retires a release already published for the current frame.</summary>
+        /// <param name="raw">Whether the binding reads physical status edges.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Context_CancellingOnReleaseCannotReplayTheSameFrame(bool raw)
+        {
+            var sampling = raw ? UiActionSampling.RawState : UiActionSampling.ControlState;
+            var action = new UiActionBinding(sampling, UiActionAggregation.PerSource, SensorArea.A3);
+            var down = Step(SensorArea.A3);
+            down.Read(action);
+            var release = Step();
+            Assert.That(release.Read(action).ReleasedThisFrame, Is.True);
+            action.Cancel(release.Frame);
+            Assert.That(release.TryConsume(action, UiTrigger.Released), Is.False);
+        }
+
         /// <summary>Checks a partial overlap leaves the other physical source available exactly once.</summary>
         [Test]
         public void Context_BlockLeavesUnrelatedSourcesAvailable()
@@ -116,6 +152,28 @@ namespace MajdataPlay.Tests.Game.IO
             var up = Step();
             stack.Dispatch(ref up);
             Assert.That(release.Actions, Is.EqualTo(1));
+        }
+
+        /// <summary>Checks the closing press stays owned even when disposal happens inside the handler.</summary>
+        [Test]
+        public void Modal_DisposedInsideHandlerDoesNotLeakItsRelease()
+        {
+            var stack = new UiInputStack();
+            var underlying = new Probe(UiTrigger.Released);
+            var modal = new Probe(UiTrigger.Pressed);
+            using var bottom = stack.PushOverlay(underlying);
+            var top = stack.PushModal(modal);
+            modal.OnPress = top.Dispose;
+            var press = Step(SensorArea.A3);
+            Assert.That(stack.Dispatch(ref press), Is.False);
+            var release = Step();
+            Assert.That(stack.Dispatch(ref release), Is.True);
+            Assert.That(underlying.Actions, Is.Zero);
+            var next = Step(SensorArea.A3);
+            stack.Dispatch(ref next);
+            var nextRelease = Step();
+            stack.Dispatch(ref nextRelease);
+            Assert.That(underlying.Actions, Is.EqualTo(1));
         }
 
         /// <summary>Checks nested modals, observer cancellation and the return to the previously focused view.</summary>

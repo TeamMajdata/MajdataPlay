@@ -41,6 +41,9 @@ namespace MajdataPlay.IO
         /// <summary>The aggregate held state observed by the previous sample.</summary>
         private bool _latchedWasPressed;
 
+        /// <summary>Physical sources acquired by this binding in the latest publication.</summary>
+        private ulong _claimed;
+
         /// <summary>Sources that have reported a press since the binding was cancelled or created.</summary>
         private ulong _freshPressMask;
 
@@ -124,18 +127,28 @@ namespace MajdataPlay.IO
             return mask;
         }
 
-        /// <summary>Clears the delayed interactions whose presses belong to a higher layer.</summary>
-        /// <param name="sources">Already claimed physical contacts.</param>
-        internal void Suppress(ulong sources)
+        /// <summary>Acquires available signals and drops pending pulses owned by a different binding.</summary>
+        /// <param name="signals">The matching local signal mask.</param>
+        /// <param name="consumed">Physical sources already claimed in this dispatch.</param>
+        /// <returns>Previously unclaimed physical sources contributing to this trigger.</returns>
+        internal ulong Claim(ulong signals, ulong consumed)
         {
-            for (var i = 0; i < _sources.Length; i++)
+            var unavailable = consumed & ~_claimed;
+            if (unavailable != 0)
             {
-                if ((sources & _sources[i].Bit) != 0)
+                for (var i = 0; i < _sources.Length; i++)
                 {
-                    _clickDelays[i] = default;
-                    _freshPressMask &= ~(1UL << i);
+                    if ((unavailable & _sources[i].Bit) != 0)
+                    {
+                        _clickDelays[i] = default;
+                        _freshPressMask &= ~(1UL << i);
+                    }
                 }
             }
+
+            var available = GetPhysicalMask(signals) & ~consumed;
+            _claimed |= available;
+            return available;
         }
 
         /// <summary>Gets the number of declared sources.</summary>
@@ -165,9 +178,10 @@ namespace MajdataPlay.IO
             {
                 return default;
             }
-            if (TryGetSnapshot(frame, out var cached))
+            if (_sampledFrame.Matches(frame))
             {
-                return cached;
+                // Cancellation retires the whole publication, including its release edge.
+                return _snapshot;
             }
 
             if (_sampledFrame.Generation != 0 && _sampledFrame.Generation != frame.Generation)
@@ -313,6 +327,7 @@ namespace MajdataPlay.IO
 
             _hasSample = true;
             _sampledFrame = frame;
+            _claimed = 0;
             _snapshot = new UiActionSnapshot(
                 anyPressed,
                 pressedThisFrame,
@@ -407,6 +422,7 @@ namespace MajdataPlay.IO
         internal void Cancel(in UiInputFrame frame)
         {
             _sampledFrame = frame;
+            _claimed = 0;
             _hasSample = false;
             _snapshot = default;
             _latchedWasPressed = false;

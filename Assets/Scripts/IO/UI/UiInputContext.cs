@@ -32,11 +32,11 @@ namespace MajdataPlay.IO
         /// <returns>True if this handler acquired at least one new physical source.</returns>
         internal bool TryConsume(UiActionBinding action, UiTrigger trigger)
         {
-            var snapshot = Read(action);
-            if (Consumed != 0)
+            if (!Frame.IsValid)
             {
-                action.Suppress(Consumed);
+                return false;
             }
+            var snapshot = Read(action);
             var signals = trigger switch
             {
                 UiTrigger.Pressed when snapshot.PressedThisFrame => snapshot.PressedMask,
@@ -46,7 +46,7 @@ namespace MajdataPlay.IO
                 UiTrigger.ReleaseCompleted => snapshot.ReleaseCompletedMask,
                 _ => 0UL
             };
-            var available = action.GetPhysicalMask(signals) & ~Consumed;
+            var available = action.Claim(signals, Consumed);
             Consumed |= available;
             return available != 0;
         }
