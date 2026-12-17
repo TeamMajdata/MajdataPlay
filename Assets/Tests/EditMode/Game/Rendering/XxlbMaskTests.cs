@@ -18,6 +18,7 @@ namespace MajdataPlay.Tests.Game.Rendering
         [TestCase("List")]
         [TestCase("Practice")]
         [TestCase("Result")]
+        [TestCase("TotalResult")]
         [Category("GPU")]
         public void GlobalMask_OccludesXxlbOutsideCircle(string sceneName)
         {
@@ -58,7 +59,7 @@ namespace MajdataPlay.Tests.Game.Rendering
                 EditorSceneManager.ClosePreviewScene(init);
             }
 
-            var model = CreateModel(objects, sceneName);
+            var model = CreateModel(objects, sceneName, camera);
 
             var previous = RenderTexture.active;
             try
@@ -107,18 +108,29 @@ namespace MajdataPlay.Tests.Game.Rendering
             }
         }
 
-        /// <summary>Copies the model with its authored root transform.</summary>
+        /// <summary>Copies the authored pose, preserving the root or sub-display coordinate space.</summary>
         /// <param name="objects">Tracks temporary objects for disposal.</param>
         /// <param name="sceneName">The scene containing the model instance.</param>
+        /// <param name="camera">The test camera used to position the sub-display plane.</param>
         /// <returns>The live model instance.</returns>
-        private static GameObject CreateModel(TestObjects objects, string sceneName)
+        private static GameObject CreateModel(TestObjects objects, string sceneName, Camera camera)
         {
             var scene = EditorSceneManager.OpenPreviewScene("Assets/Scenes/" + sceneName + ".unity");
             try
             {
                 var source = scene.GetRootGameObjects()
                     .SelectMany(root => root.GetComponentsInChildren<CubismPlatformController>(true)).Single();
-                return objects.Track(Object.Instantiate(source.gameObject));
+                if (source.transform.parent == null)
+                {
+                    return objects.Track(Object.Instantiate(source.gameObject));
+                }
+
+                // Move the sub-display into the same test view at its authored depth and reference scale.
+                var display = source.GetComponentInParent<Canvas>().rootCanvas;
+                var parent = objects.Create("Sub_Display").transform;
+                parent.position = new Vector3(0f, -4f, camera.transform.position.z + display.planeDistance);
+                parent.localScale = Vector3.one * (2f * camera.orthographicSize / 1080f);
+                return Object.Instantiate(source.gameObject, parent, false);
             }
             finally
             {
