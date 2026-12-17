@@ -51,6 +51,19 @@ namespace MajdataPlay.IO
             return available != 0;
         }
 
+        /// <summary>Claims a complete raw chord without taking any of a partial or blocked combination.</summary>
+        /// <param name="sources">The required physical button or sensor bits in cabinet order.</param>
+        /// <returns>True if every requested contact was held and available to this handler.</returns>
+        internal bool TryConsumeChord(ulong sources)
+        {
+            if (sources == 0 || (sources & Consumed) != 0 || (Frame.HeldSources & sources) != sources)
+            {
+                return false;
+            }
+            Consumed |= sources;
+            return true;
+        }
+
         /// <summary>Reserves all sources of a logical action without invoking its business command.</summary>
         /// <param name="action">The binding whose sources are unavailable to subsequent handlers.</param>
         internal void Block(UiActionBinding action)

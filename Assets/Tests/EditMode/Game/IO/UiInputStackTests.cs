@@ -75,6 +75,45 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(context.TryConsume(button, UiTrigger.Pressed), Is.False);
         }
 
+        /// <summary>Checks that a partial or blocked chord leaves its other sources available to the next handler.</summary>
+        [Test]
+        public void Context_ChordsRequireEveryContactAndConsumeAtomically()
+        {
+            var first = UiInputSource.From(ButtonZone.A2).Bit;
+            var second = UiInputSource.From(ButtonZone.A3).Bit;
+            var chord = first | second;
+            var partial = Step(ButtonZone.A2, SensorArea.A3);
+            Assert.That(partial.TryConsumeChord(0), Is.False);
+            Assert.That(partial.TryConsumeChord(chord), Is.False);
+            Assert.That(partial.Consumed, Is.Zero);
+
+            var blocked = Step(ButtonZone.A2, ButtonZone.A3, SensorArea.A2);
+            blocked.BlockSources(first);
+            Assert.That(blocked.TryConsumeChord(chord), Is.False);
+            Assert.That(blocked.Consumed, Is.EqualTo(first));
+            Assert.That(blocked.TryConsumeChord(second), Is.True);
+            Assert.That(blocked.TryConsumeChord(UiInputSource.From(SensorArea.A2).Bit), Is.True);
+
+            var complete = Step(ButtonZone.A2, ButtonZone.A3, ButtonZone.A4);
+            Assert.That(complete.TryConsumeChord(chord), Is.True);
+            Assert.That(complete.Consumed, Is.EqualTo(chord));
+            Assert.That(complete.TryConsumeChord(chord), Is.False);
+            var action = new UiActionBinding(UiActionSampling.RawState, UiActionAggregation.PerSource, ButtonZone.A3);
+            Assert.That(complete.TryConsume(action, UiTrigger.Held), Is.False);
+            Assert.That(complete.Read(action).IsPressed, Is.True);
+        }
+
+        /// <summary>Checks that a chord cannot claim keys from a superseded publication.</summary>
+        [Test]
+        public void Context_ExpiredChordHasNoHeldSources()
+        {
+            var expired = Step(ButtonZone.P1);
+            Step(ButtonZone.P1);
+            Assert.That(expired.Frame.HeldSources, Is.Zero);
+            Assert.That(expired.TryConsumeChord(UiInputSource.From(ButtonZone.P1).Bit), Is.False);
+            Assert.That(expired.Consumed, Is.Zero);
+        }
+
         /// <summary>Checks a repeated query cannot cancel a delayed signal already owned by the same binding.</summary>
         [Test]
         public void Context_SecondClaimDoesNotDisarmTheOwnersClick()

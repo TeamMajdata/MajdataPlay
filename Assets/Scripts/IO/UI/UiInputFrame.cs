@@ -36,6 +36,9 @@ namespace MajdataPlay.IO
         /// <summary>Gets whether any physical input changed, including suppressed contacts.</summary>
         internal bool HasActivity => IsValid && _buffer!.Current != _buffer.Previous;
 
+        /// <summary>Gets raw contacts currently held in cabinet order, or zero for an expired publication.</summary>
+        internal ulong HeldSources => IsValid ? _buffer!.Current : 0;
+
         /// <summary>Gets fresh physical contacts in cabinet order, used to retire old ownership.</summary>
         internal ulong PressedSources => IsValid ? _buffer!.Current & ~_buffer.Previous : 0;
 
