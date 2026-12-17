@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using LitMotion;
+using MajdataPlay.Behaviours.UI;
 using MajdataPlay.Collections;
 using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game;
@@ -282,6 +283,52 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             Assert.That(manager.accDX.text, Is.EqualTo((98d).ToString("F2") + "%"));
         }
 
+        /// <summary>Checks that a press during saving cannot skip the entrance or trigger a delayed exit.</summary>
+        /// <returns>The confirmation button coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ConfirmButton_WaitsForSaveThenAnimatesFreshPress()
+        {
+            InstallGame(GameMode.Normal, 99, JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 1))), Array.Empty<float>());
+            var manager = CreateScreen();
+            Activate(manager);
+            yield return null;
+            CompleteAnimations(manager);
+            var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            var group = confirm.GetComponent<CanvasGroup>();
+            Assert.That(confirm.Active, Is.False);
+            Assert.That(group.alpha, Is.Zero);
+
+            var save = new System.Threading.Tasks.TaskCompletionSource<bool>();
+            PrivateMember.SetField(manager, "_scoreSaveTask", save.Task);
+            yield return WaitUntil(() => PrivateMember.GetField<bool>(manager, "_isInited"), 5f);
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isInited"), Is.True);
+            Assert.That(confirm.Active, Is.False);
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.Step();
+            save.SetResult(true);
+            yield return WaitUntil(() => confirm.Active, 5f);
+            Assert.That(confirm.Active, Is.True);
+            yield return new WaitForSeconds(0.2f);
+            Assert.That(group.alpha, Is.EqualTo(1f));
+            Assert.That(confirm.transform.localScale, Is.EqualTo(Vector3.one));
+
+            InputSimulator.SetButton(ButtonZone.A4, false);
+            for (var i = 0; i < 5; i++)
+            {
+                InputSimulator.Step(0.1f);
+            }
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.False);
+
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.Step();
+            yield return new WaitForSeconds(0.05f);
+            Assert.That(confirm.transform.localScale.x, Is.LessThan(1f));
+            InputSimulator.SetButton(ButtonZone.A4, false);
+            InputSimulator.Step();
+            yield return new WaitForSeconds(0.3f);
+            Assert.That(confirm.transform.localScale, Is.EqualTo(Vector3.one));
+        }
+
         /// <summary>Checks that once the save finishes, the favorite button works and the start button returns to the list.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -308,6 +355,10 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
 
             Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.True);
             Assert.That(Sfx("bgm_result.mp3").StopCount, Is.EqualTo(1));
+            var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            Assert.That(confirm.Active, Is.False);
+            yield return new WaitForSeconds(0.2f);
+            Assert.That(confirm.GetComponent<CanvasGroup>().alpha, Is.Zero);
         }
 
         /// <summary>Checks that the same-frame navigation gate blocks both the pre-update and post-update orderings.</summary>
@@ -361,9 +412,13 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             InputSimulator.SetButton(ButtonZone.A4, true);
             InputSimulator.SetSensor(SensorArea.C, true);
             InputSimulator.Step();
+            var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            Assert.That(confirm.Active, Is.True);
             manager.OpenFeedback();
+            Assert.That(confirm.Active, Is.False);
             yield return WaitUntil(() => panel.IsOpen && !panel.IsBusy, 2f);
             Assert.That(panel.IsOpen, Is.True);
+            Assert.That(confirm.Active, Is.True, "the submit button returns after the transition");
             Assert.That(sender.enabled, Is.True, "the modal owns input without disabling the upload component");
             for (var i = 0; i < 8; i++)
             {

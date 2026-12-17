@@ -110,6 +110,9 @@ namespace MajdataPlay.Scenes.Result
         [FormerlySerializedAs("ConfirmButtonAnimation")]
         private ButtonAnimation _confirmBtnAnim = null!;
 
+        /// <summary>Whether the result screen can currently accept a confirmation.</summary>
+        private bool CanAdvance => _isInited && _isAllTaskFinished && !_isExited && !_isAdvancePending;
+
         private bool _isAdvancePending;
         /// <summary>Arbitrates native UI and cabinet navigation in either update order.</summary>
         private UiNavigationGate _navigation;
@@ -176,7 +179,7 @@ namespace MajdataPlay.Scenes.Result
             if (_isInited)
             {
                 var back = context.TryConsume(_actions.BackOrFavorite, UiTrigger.Pressed);
-                var advance = context.TryConsume(_actions.Advance, UiTrigger.ClickCompleted);
+                var advance = CanAdvance && context.TryConsume(_actions.Advance, UiTrigger.ClickCompleted);
                 if (back)
                 {
                     BackOrFavorite();
@@ -374,7 +377,7 @@ namespace MajdataPlay.Scenes.Result
                     _scoreSaveTask = localScoreSaveTask;
                 }
             }
-            WaitForTaskAsync().Forget();
+            WaitForTaskAsync(destroyCancellationToken).Forget();
         }
         private void PlayResultAnimation(double targetAchievement, bool isClassic)
         {
@@ -420,10 +423,6 @@ namespace MajdataPlay.Scenes.Result
             return true;
         }
 #endif
-        private void EnableConfirmButton()
-        {
-            _confirmBtnAnim.SetActive(true);
-        }
         private void PlayJudgeTextFadeInAnimation()
         {
             _judgeTextFadeAnims.Cancel();
@@ -524,22 +523,24 @@ namespace MajdataPlay.Scenes.Result
             var truncatedAchievement = Math.Floor(achievement * precision) / precision;
             return $"{truncatedAchievement.ToString($"F{digits}")}%";
         }
-        private async UniTask WaitForTaskAsync()
+        /// <summary>Reveals confirmation once the result delay, score save and recording have finished.</summary>
+        /// <param name="token">Cancels the wait when the result screen is destroyed.</param>
+        /// <returns>The wait for confirmation to become available.</returns>
+        /// <exception cref="OperationCanceledException">The screen was destroyed during the wait.</exception>
+        private async UniTask WaitForTaskAsync(CancellationToken token)
         {
-            await UniTask.Delay(3000);
+            await UniTask.Delay(3000, cancellationToken: token);
             _isInited = true;
             CabinetLed.SetButtonLight(Color.yellow, 4);
-            var t1 = _scoreSaveTask;
+            var scoreSave = _scoreSaveTask;
             if (Recorder.IsEnabled)
             {
-                await UniTask.Delay(3000);
+                await UniTask.Delay(3000, cancellationToken: token);
             }
-            var t2 = Recorder.StopRecordAsync();
-            while (!t1.IsCompleted || !t2.IsCompleted)
-            {
-                await UniTask.Yield();
-            }
+            var stopRecording = Recorder.StopRecordAsync();
+            await UniTask.WaitUntil(() => scoreSave.IsCompleted && stopRecording.IsCompleted, cancellationToken: token);
             _isAllTaskFinished = true;
+            _confirmBtnAnim.SetActive(CanAdvance);
             CabinetLed.SetButtonLight(Color.green, 3);
         }
         private async UniTask LoadCover(ISongDetail song)
@@ -654,7 +655,7 @@ namespace MajdataPlay.Scenes.Result
 
         public void Advance()
         {
-            if (!_isInited || !_isAllTaskFinished || _isExited || _isAdvancePending
+            if (!CanAdvance
              || !UiInputRouter.IsCurrentRoot(this) || !_navigation.TryClaim())
             {
                 return;
@@ -675,7 +676,7 @@ namespace MajdataPlay.Scenes.Result
 
         public void OpenFeedback()
         {
-            if (!_isInited || !_isAllTaskFinished || _isExited || _isAdvancePending
+            if (!CanAdvance
              || !_feedbackPanel.IsAvailable || _feedbackPanel.IsFirstPlay || _feedbackPanel.IsOpen
              || !UiInputRouter.IsCurrentRoot(this) || !_navigation.TryClaim())
             {
@@ -685,10 +686,24 @@ namespace MajdataPlay.Scenes.Result
             OpenFeedbackAsync().Forget();
         }
 
+        /// <summary>Hides confirmation while the feedback view changes or submits, then restores it for retries.</summary>
+        /// <param name="pending">Whether a feedback operation owns navigation.</param>
+        private void SetAdvancePending(bool pending)
+        {
+            _isAdvancePending = pending;
+            if (pending)
+            {
+                _actions.CancelAll();
+            }
+            if (this != null && !_isExited)
+            {
+                _confirmBtnAnim.SetActive(CanAdvance);
+            }
+        }
+
         private async UniTask OpenFeedbackAsync()
         {
-            _isAdvancePending = true;
-            _actions.CancelAll();
+            SetAdvancePending(true);
             _feedbackScope = _views.PushModal(_feedbackPanel);
             try
             {
@@ -702,14 +717,13 @@ namespace MajdataPlay.Scenes.Result
                     _feedbackScope?.Dispose();
                     _feedbackScope = null;
                 }
-                _isAdvancePending = false;
+                SetAdvancePending(false);
             }
         }
 
         private async UniTask SubmitFeedbackAsync()
         {
-            _isAdvancePending = true;
-            _actions.CancelAll();
+            SetAdvancePending(true);
             try
             {
                 if (await _feedbackPanel.SubmitAsync() && this != null)
@@ -719,7 +733,7 @@ namespace MajdataPlay.Scenes.Result
             }
             finally
             {
-                _isAdvancePending = false;
+                SetAdvancePending(false);
             }
         }
 
@@ -732,6 +746,7 @@ namespace MajdataPlay.Scenes.Result
 
             var canNextRound = _gameInfo.NextRound();
             _isExited = true;
+            _confirmBtnAnim.SetActive(false);
             if (_gameInfo.IsDanMode && !canNextRound)
             {
                 MajInstances.SceneSwitcher.SwitchScene("TotalResult");
