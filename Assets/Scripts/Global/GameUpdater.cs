@@ -50,10 +50,11 @@ namespace MajdataPlay
         //}
         void Update()
         {
+            var gameplayInput = default(UiInputFrame);
             Profiler.BeginSample("GameUpdater.PreUpdate");
             try
             {
-                OnPreUpdate();
+                gameplayInput = OnPreUpdate();
             }
             catch(Exception e)
             {
@@ -63,7 +64,7 @@ namespace MajdataPlay
             Profiler.BeginSample("GameUpdater.Update");
             try
             {
-                OnUpdate();
+                OnUpdate(gameplayInput);
             }
             catch (Exception e)
             {
@@ -71,8 +72,10 @@ namespace MajdataPlay
             }
             Profiler.EndSample();
         }
+        /// <summary>Samples devices and dispatches menus before updating the rest of the frame.</summary>
+        /// <returns>The Game publication deferred until notes have updated, or an empty frame.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void OnPreUpdate()
+        private UiInputFrame OnPreUpdate()
         {
             var timeProvider = MajTimeline.TimeProvider;
             var frameInputTicks = MajTimeline.OnPreUpdate();
@@ -80,30 +83,24 @@ namespace MajdataPlay
             InputManager.OnPreUpdate();
             var inputCutoffTicks = InputClock.Now;
             _dummyTouchPanelRenderer.OnPreUpdate();
-            try
+            var currentScene = SceneSwitcher.CurrentScene;
+            var uiFrame = sceneBeforeInput == currentScene ? InputManager.CurrentUiFrame : default;
+            if (currentScene == MajScenes.Game)
             {
-                var currentScene = SceneSwitcher.CurrentScene;
-                var uiFrame = InputManager.CurrentUiFrame;
-                var canDispatchMenuInput = uiFrame.IsValid && sceneBeforeInput == currentScene;
-                if (canDispatchMenuInput)
-                {
-                    UiInputRouter.Dispatch(uiFrame);
-                }
-                switch (currentScene)
-                {
-                    case MajScenes.Game:
-                        Majdata<GamePlayManager>.Instance?.OnPreUpdate(timeProvider, frameInputTicks, inputCutoffTicks);
-                        break;
-                }
+                Majdata<GamePlayManager>.Instance?.OnPreUpdate(timeProvider, frameInputTicks, inputCutoffTicks);
+                return uiFrame;
             }
-            catch (Exception e)
+            if (uiFrame.IsValid)
             {
-                MajDebug.LogException(e);
+                UiInputRouter.Dispatch(uiFrame);
             }
+            return default;
         }
 
+        /// <summary>Runs gameplay and then delivers its input to the active root.</summary>
+        /// <param name="gameplayInput">The frame captured before note judgment.</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void OnUpdate()
+        private void OnUpdate(in UiInputFrame gameplayInput)
         {
             try
             {
@@ -134,6 +131,10 @@ namespace MajdataPlay
                 {
                     case MajScenes.Game:
                         Majdata<GamePlayManager>.Instance?.OnUpdate();
+                        if (gameplayInput.IsValid && SceneSwitcher.CurrentScene == MajScenes.Game)
+                        {
+                            UiInputRouter.Dispatch(gameplayInput);
+                        }
                         break;
                 }
             }

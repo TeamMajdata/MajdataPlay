@@ -1,7 +1,7 @@
 #nullable enable
 namespace MajdataPlay.IO
 {
-    /// <summary>Stack-bound input shared by the handlers of a single menu dispatch.</summary>
+    /// <summary>Stack-bound input shared by the handlers of a single scene dispatch.</summary>
     internal ref struct UiInputContext
     {
         /// <summary>Creates a context for one published frame.</summary>

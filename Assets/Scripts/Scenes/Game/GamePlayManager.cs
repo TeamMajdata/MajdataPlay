@@ -31,8 +31,11 @@ using UnityEngine.UI;
 namespace MajdataPlay.Scenes.Game
 {
 #nullable enable
-    public class GamePlayManager : MajBehaviour, INoteController
+    public class GamePlayManager : MajBehaviour, INoteController, IUiInputRoot
     {
+        /// <summary>Gets the logical scene that owns these gameplay controls.</summary>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Game;
+
         public float NoteSpeed { get; private set; } = 7f;
         public float TouchSpeed { get; private set; } = 7f;
         public bool IsClassicMode
@@ -315,7 +318,7 @@ namespace MajdataPlay.Scenes.Game
 
             _chartInfoDisplayer.SetMetadata(_songDetail, _gameInfo.CurrentLevel);
             _fnController = GetComponent<FnController>();
-            _fnController.Init(this);
+            _fnController.Init();
         }
         private void Start()
         {
@@ -1193,14 +1196,64 @@ namespace MajdataPlay.Scenes.Game
                 ComponentPreUpdate();
             }
         }
+        /// <summary>Finishes note updates before Game receives the current UI publication.</summary>
         internal void OnUpdate()
         {
             using (UnityProfiler.Create("GamePlayManager.OnUpdate"))
             {
                 NoteManagerUpdate();
-                _fnController.OnUpdate();
             }
         }
+
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <summary>Clears pending shortcut progress when the scene loses input ownership.</summary>
+        void IUiInputHandler.CancelInput()
+        {
+            if (_fnController != null)
+            {
+                _fnController.CancelInput();
+            }
+        }
+
+        /// <summary>Executes at most one gameplay shortcut after the notes have processed this frame.</summary>
+        /// <param name="context">The current scene input and its physical ownership mask.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            if (State == GamePlayStatus.Ended)
+            {
+                ((IUiInputHandler)this).CancelInput();
+                return;
+            }
+            if (_fnController == null || !_fnController.isActiveAndEnabled)
+            {
+                return;
+            }
+            switch (_fnController.UpdateInputState(ref context, MajTimeline.DeltaTime))
+            {
+                case FnController.FnAction.TrackSkip:
+                    SkipTrack().Forget();
+                    break;
+                case FnController.FnAction.QuickTrackSkip:
+                    SkipTrack(quickReturn: true).Forget();
+                    break;
+                case FnController.FnAction.FastRetry:
+                    FastRetry().Forget();
+                    break;
+                case FnController.FnAction.FastPractice:
+                    FastPractice();
+                    break;
+            }
+        }
+
         internal void OnLateUpdate()
         {
             using (UnityProfiler.Create("GamePlayManager.OnLateUpdate"))

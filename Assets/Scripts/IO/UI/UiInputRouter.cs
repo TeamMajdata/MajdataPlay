@@ -90,7 +90,7 @@ namespace MajdataPlay.IO
                 root.InputScene == SceneSwitcher.CurrentScene && component.gameObject.scene == activeScene;
         }
 
-        /// <summary>Delivers one current publication to the active menu on the main thread.</summary>
+        /// <summary>Delivers one current publication to the active scene on the main thread.</summary>
         /// <param name="frame">The completed input update.</param>
         internal static void Dispatch(in UiInputFrame frame)
         {

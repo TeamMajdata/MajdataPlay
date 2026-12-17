@@ -16,7 +16,7 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
 {
     /// <summary>
     /// Verifies that the real <see cref="GameUpdater"/> publishes the sampled input frame and dispatches it to the enabled
-    /// manager of the active menu scene.
+    /// manager of the active scene.
     /// </summary>
     public class SceneInputDispatchPlayModeTests : SceneTestBase
     {
@@ -77,6 +77,32 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
                 MajdataPlay.Majdata<DummyTouchPanelRenderer>.Free();
             }
             _assets.Dispose();
+        }
+
+        /// <summary>Checks that Game gets one publication after the note phase and cannot replay an expired frame.</summary>
+        [Test]
+        public void GameUpdater_DefersGameDispatchUntilAfterNoteUpdates()
+        {
+            var root = AddInactive<TestUiInputRoot>();
+            root.InputScene = MajScenes.Game;
+            Activate(root);
+            var touch = AddInactive<DummyTouchPanelRenderer>();
+            Activate(touch);
+            var updater = AddInactive<GameUpdater>();
+            PrivateMember.SetField(updater, "_dummyTouchPanelRenderer", touch);
+            _device.Buttons[(int)ButtonZone.A2] = true;
+
+            var first = PrivateMember.Invoke<UiInputFrame>(updater, "OnPreUpdate");
+            Assert.That(first.HeldSources & UiInputSource.From(ButtonZone.A2).Bit, Is.Not.Zero);
+            Assert.That(root.Deliveries, Is.Zero);
+            PrivateMember.Invoke(updater, "OnUpdate", first);
+            PrivateMember.Invoke(updater, "OnUpdate", first);
+            Assert.That(root.Deliveries, Is.EqualTo(1));
+
+            var expired = PrivateMember.Invoke<UiInputFrame>(updater, "OnPreUpdate");
+            InputManager.ResetUIInputForSceneChange();
+            PrivateMember.Invoke(updater, "OnUpdate", expired);
+            Assert.That(root.Deliveries, Is.EqualTo(1));
         }
 
         /// <summary>Checks that a completed A5 click reaches the enabled calibrator manager through the real updater.</summary>

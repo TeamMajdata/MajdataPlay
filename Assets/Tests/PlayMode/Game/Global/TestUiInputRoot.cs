@@ -8,7 +8,7 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
     internal sealed class TestUiInputRoot : MonoBehaviour, IUiInputRoot
     {
         /// <inheritdoc/>
-        public MajScenes InputScene => MajScenes.List;
+        public MajScenes InputScene { get; set; } = MajScenes.List;
 
         /// <summary>Gets the number of publications delivered.</summary>
         internal int Deliveries { get; private set; }

@@ -1,7 +1,7 @@
 #nullable enable
 namespace MajdataPlay.IO
 {
-    /// <summary>Owns the input actions of a menu or a focused view.</summary>
+    /// <summary>Owns the input actions of a scene or a focused view.</summary>
     internal interface IUiInputHandler
     {
         /// <summary>Handles input synchronously while the publication is valid.</summary>
