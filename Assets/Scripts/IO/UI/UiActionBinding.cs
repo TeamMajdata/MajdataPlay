@@ -141,6 +141,21 @@ namespace MajdataPlay.IO
         /// <summary>Gets the number of declared sources.</summary>
         internal int SourceCount => _sources.Length;
 
+        /// <summary>Observes the owner's sample without advancing the action or arming any delayed pulse.</summary>
+        /// <param name="frame">The publication the observer is rendering.</param>
+        /// <param name="snapshot">Receives the cached action, or an idle snapshot when the owner skipped this frame.</param>
+        /// <returns>True if the owner sampled the binding and has not cancelled it.</returns>
+        internal bool TryGetSnapshot(in UiInputFrame frame, out UiActionSnapshot snapshot)
+        {
+            if (_hasSample && _sampledFrame.Matches(frame))
+            {
+                snapshot = _snapshot;
+                return true;
+            }
+            snapshot = default;
+            return false;
+        }
+
         /// <summary>Samples the binding for a published input frame, returning the cached result for repeated reads.</summary>
         /// <param name="frame">The published input frame to sample.</param>
         /// <returns>The action snapshot for the frame, or an empty snapshot for an unpublished frame.</returns>
@@ -150,9 +165,9 @@ namespace MajdataPlay.IO
             {
                 return default;
             }
-            if (_hasSample && _sampledFrame.Matches(frame))
+            if (TryGetSnapshot(frame, out var cached))
             {
-                return _snapshot;
+                return cached;
             }
 
             if (_sampledFrame.Generation != 0 && _sampledFrame.Generation != frame.Generation)

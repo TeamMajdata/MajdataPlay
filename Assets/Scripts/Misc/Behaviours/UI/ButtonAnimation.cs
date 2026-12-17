@@ -52,7 +52,7 @@ namespace MajdataPlay.Behaviours.UI
         /// <summary>The duration in seconds of the press, release and extend animations.</summary>
         [SerializeField]
         [FormerlySerializedAs("AnimationDuration")]
-        private float _animationDuration = InputManager.UI_CLICK_ANIMATION_DURATION_SEC;
+        private float _animationDuration = 0.1f;
 
         /// <summary>The easing applied to every scale animation.</summary>
         [SerializeField]
@@ -82,12 +82,10 @@ namespace MajdataPlay.Behaviours.UI
         private UiHoldState _holdState;
         /// <summary>The binding built from the serialized button and sensor arrays, or null when the button has no source.</summary>
         private UiActionBinding? _inputBinding;
-        /// <summary>The frame number of the last consumed input frame.</summary>
-        private ulong _lastInputFrame;
-        /// <summary>The input generation of the last consumed input frame.</summary>
-        private uint _lastInputGeneration;
-        /// <summary>Whether an input frame has been consumed by this component.</summary>
-        private bool _hasInputFrame;
+        /// <summary>Optional action owned by the active view, observed without sampling or cancelling it.</summary>
+        private UiActionBinding? _observedAction;
+        /// <summary>Restricts presentation updates to one per published input frame.</summary>
+        private UiFrameGate _inputGate;
         /// <summary>Whether the current hold started with a press observed after activation.</summary>
         private bool _isPressObserved;
         /// <summary>The motion that fills the hold ring.</summary>
@@ -103,8 +101,7 @@ namespace MajdataPlay.Behaviours.UI
         {
             ApplyShownState(true);
             _inputBinding = null;
-            _hasInputFrame = false;
-            _isPressObserved = false;
+            _inputGate = default;
             ResetHoldState();
             PlayExtendAnimation();
         }
@@ -117,8 +114,7 @@ namespace MajdataPlay.Behaviours.UI
             CancelScaleMotion();
             _inputBinding?.Cancel();
             _inputBinding = null;
-            _hasInputFrame = false;
-            _isPressObserved = false;
+            _inputGate = default;
             ResetHoldState();
 
             var restingScale = Active ? _releasedScale : _collapsedScale;
@@ -141,46 +137,51 @@ namespace MajdataPlay.Behaviours.UI
             _holdCircle.color = _startColor;
         }
 
+        /// <summary>Uses a view's action for feedback, or restores the serialized fallback layout.</summary>
+        /// <param name="action">The business action to observe, or null for independent feedback.</param>
+        internal void Observe(UiActionBinding? action)
+        {
+            _observedAction = action;
+            _inputBinding?.Cancel();
+            _inputBinding = null;
+            ResetHoldState();
+        }
+
         private void LateUpdate()
         {
-            // A retracted button stays enabled, so its input has to be ignored explicitly.
-            if (!Active)
-            {
-                return;
-            }
             var frame = InputManager.CurrentUiFrame;
-            if (!frame.IsValid)
+            if (!Active || !_inputGate.TryEnter(frame))
             {
                 return;
             }
-            // Consume every published input frame exactly once. LateUpdate runs after GameUpdater publishes the
-            // frame, so script order cannot delay the press or release feedback by a frame.
-            if (_hasInputFrame && _lastInputFrame == frame.Frame && _lastInputGeneration == frame.Generation)
+            if (_observedAction != null)
             {
-                return;
-            }
-            if (_inputBinding is null)
-            {
-                _inputBinding = CreateInputBinding();
-                if (_inputBinding is null)
+                if (_observedAction.TryGetSnapshot(frame, out var snapshot))
                 {
-                    return;
+                    ApplyInput(snapshot);
                 }
+                else if (_isPressObserved)
+                {
+                    ResetHoldState();
+                    PlayReleaseScaleAnimation();
+                }
+                return;
             }
 
-            var snapshot = _inputBinding.Sample(frame);
-            var isNewFrame = !_hasInputFrame
-                || _lastInputFrame != frame.Frame
-                || _lastInputGeneration != frame.Generation;
-            var isDown = isNewFrame && snapshot.PressedThisFrame;
-            var isUp = isNewFrame && snapshot.ReleasedThisFrame;
-            var isPressed = snapshot.IsPressed;
-            if (isNewFrame)
+            _inputBinding ??= CreateInputBinding();
+            if (_inputBinding != null)
             {
-                _hasInputFrame = true;
-                _lastInputFrame = frame.Frame;
-                _lastInputGeneration = frame.Generation;
+                ApplyInput(_inputBinding.Sample(frame));
             }
+        }
+
+        /// <summary>Applies a logical action to the button scale and optional progress ring.</summary>
+        /// <param name="snapshot">The active view's action or the standalone button's local sample.</param>
+        private void ApplyInput(in UiActionSnapshot snapshot)
+        {
+            var isDown = snapshot.PressedThisFrame;
+            var isUp = snapshot.ReleasedThisFrame;
+            var isPressed = snapshot.IsPressed;
             if (isDown)
             {
                 _isPressObserved = true;
@@ -323,6 +324,7 @@ namespace MajdataPlay.Behaviours.UI
             // The Active flag drops at once so the retracted button stops reacting to input, but the layer is kept
             // visible until the animation ends, otherwise the retract would not be rendered.
             Active = false;
+            _inputBinding?.Cancel();
             if (resetHoldState)
             {
                 ResetHoldState();
@@ -558,11 +560,11 @@ namespace MajdataPlay.Behaviours.UI
             var sources = new UiInputSource[buttonCount + sensorCount];
             for (var i = 0; i < buttonCount; i++)
             {
-                sources[i] = UiInputSource.From(_bindButton[i]);
+                sources[i] = UiInputSource.From(_bindButton![i]);
             }
             for (var i = 0; i < sensorCount; i++)
             {
-                sources[buttonCount + i] = UiInputSource.From(_bindSensor[i]);
+                sources[buttonCount + i] = UiInputSource.From(_bindSensor![i]);
             }
             return new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.LatchedAny, sources);
         }
@@ -576,6 +578,7 @@ namespace MajdataPlay.Behaviours.UI
         /// <summary>Clears the hold timer and the progress of the hold ring.</summary>
         private void ResetHoldState()
         {
+            _isPressObserved = false;
             _holdState.Cancel();
             _holdTimer = 0f;
             _holdCompleted = false;

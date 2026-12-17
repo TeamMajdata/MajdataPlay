@@ -209,6 +209,7 @@ namespace MajdataPlay.Scenes.Result
             }
 #endif
             _confirmBtnAnim = GameObject.Find("Button4").GetComponent<ButtonAnimation>();
+            _confirmBtnAnim.Observe(_actions.Advance);
             _confirmBtnAnim.SetActive(false);
         }
         private void Start()
@@ -744,6 +745,10 @@ namespace MajdataPlay.Scenes.Result
             }
             _feedbackScope?.Dispose();
             _feedbackScope = null;
+            if (_confirmBtnAnim != null)
+            {
+                _confirmBtnAnim.Observe(null);
+            }
             _achievementRollAnim.TryCancel();
             _judgeTextFadeAnims.Cancel();
             _clearMarkAnims.Cancel();

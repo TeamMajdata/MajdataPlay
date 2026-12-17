@@ -14,8 +14,6 @@ namespace MajdataPlay.IO
 {
     internal static unsafe partial class InputManager
     {
-        internal const float UI_CLICK_ANIMATION_DURATION_SEC = 0.1f;
-
         /// <summary>Gets whether the focused text field consumes keyboard game-button input.</summary>
         public static bool SuppressKeyboardGameButtons
         {

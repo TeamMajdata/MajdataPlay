@@ -233,6 +233,39 @@ namespace MajdataPlay.Tests.Game.Misc.PlayMode
             Assert.That(PrivateMember.GetField<float>(animation, "_holdTimer"), Is.EqualTo(before).Within(1e-5f));
         }
 
+        /// <summary>Checks that a view-owned action drives feedback without an observer advancing or cancelling it.</summary>
+        /// <returns>The button feedback coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Observe_OnlyDisplaysTheOwnersSample()
+        {
+            var (animation, _) = CreateButton(1f);
+            var action = new UiActionBinding(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
+            animation.Observe(action);
+            InputSimulator.SetButton(ButtonZone.A1, true);
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.Step();
+            yield return null;
+            Assert.That(action.TryGetSnapshot(InputManager.CurrentUiFrame, out _), Is.False);
+            Assert.That(PrivateMember.GetField<float>(animation, "_holdTimer"), Is.Zero);
+
+            InputSimulator.SetButton(ButtonZone.A4, false);
+            InputSimulator.Step();
+            action.Sample(InputManager.CurrentUiFrame);
+            yield return null;
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.Step(0.1f);
+            action.Sample(InputManager.CurrentUiFrame);
+            yield return null;
+            Assert.That(PrivateMember.GetField<float>(animation, "_holdTimer"), Is.GreaterThan(0f));
+            animation.enabled = false;
+            Assert.That(action.TryGetSnapshot(InputManager.CurrentUiFrame, out var snapshot), Is.True);
+            Assert.That(snapshot.IsPressed, Is.True);
+            animation.enabled = true;
+            InputSimulator.Step();
+            yield return null;
+            Assert.That(PrivateMember.GetField<float>(animation, "_holdTimer"), Is.Zero);
+        }
+
         /// <summary>Checks that disabling the component resets the circle and the scale.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

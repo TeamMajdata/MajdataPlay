@@ -13,7 +13,6 @@ namespace MajdataPlay.IO
 {
     public static class InputManager
     {
-        public const float UI_CLICK_ANIMATION_DURATION_SEC = .1f;
         public static float TouchButtonRingEdge;
         public static bool PositivePressed, NegativePressed;
         public static readonly HashSet<ButtonZone> PressedButtons = new();
