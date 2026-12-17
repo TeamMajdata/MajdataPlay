@@ -38,8 +38,6 @@ namespace MajdataPlay.Scenes.List
 
         private bool _isOnlineEnabled = false;
 
-        private bool _isPlayedExplosion = false;
-
         private float _recommendRefreshTimer = 0f;
         private float _inactiveTimeSec = 0f;
 
@@ -59,9 +57,19 @@ namespace MajdataPlay.Scenes.List
         [FormerlySerializedAs("favoriteAdder")]
         private FavoriteAdder _favoriteAdder;
 
-        private const float AUTO_SLIDE_INTERVAL_SEC = 0.15f;
-        private const float AUTO_SLIDE_TRIGGER_TIME_SEC = 0.4f;
-        private const float LOGOUT_TRIGGER_TIME_SEC = 1f;
+        /// <summary>Difficulty announcements in chart level order.</summary>
+        private static readonly string[] s_difficultyVoices =
+        {
+            "easy.wav", "basic.wav", "advanced.wav", "expert.wav", "master.wav", "remaster.wav", "original.wav"
+        };
+
+        /// <summary>Voice variants for the lower mascot touch area.</summary>
+        private static readonly string[] s_touchVoices =
+        {
+            "no_touch.wav", "no_touch_2.wav", "no_touch_3.wav", "no_touch_4.wav",
+            "no_touch_5.wav", "no_touch_6.wav", "no_touch_7.wav"
+        };
+
         // How often the List checks for recommendation feeds to fetch again (SongStorage refetches those older
         // than 10 minutes), so the server's 30-minute impression window does not lapse while the player browses
         private const float RECOMMEND_REFRESH_CHECK_SEC = 60f;
@@ -76,28 +84,15 @@ namespace MajdataPlay.Scenes.List
         private readonly CancellationTokenSource _cts = new();
         /// <summary>Ordered quick-slide candidates for this scene lifetime.</summary>
         private readonly QuickSlideRecognizer _quickSlide = new();
-        private InputRepeatState _listSlideInput;
+
+        /// <summary>Resolves holds, directional repeats and release priority.</summary>
+        private ListButtonGestures _buttonGestures;
 
         /// <summary>Tracks how long the center sensor has been held for random selection.</summary>
         private UiHoldState _centerHold;
 
-        /// <summary>Tracks how long the A4 button has been held for practice entry.</summary>
-        private UiHoldState _practiceHold;
-
-        /// <summary>Tracks how long the A5 button has been held for logout.</summary>
-        private UiHoldState _logoutHold;
-
-        /// <summary>Tracks how long the P1 button has been held for refresh.</summary>
-        private UiHoldState _refreshHold;
-
-        /// <summary>All buttons sampled from the published control state, indexed by <see cref="ButtonZone"/>.</summary>
-        private readonly UiActionBinding _buttons = UiActionBinding.AllButtons(UiActionSampling.ControlState, UiActionAggregation.PerSource);
-
-        /// <summary>All sensors sampled from the published control state, indexed by <see cref="SensorArea"/>.</summary>
-        private readonly UiActionBinding _sensors = UiActionBinding.AllSensors(UiActionSampling.ControlState, UiActionAggregation.PerSource);
-
-        /// <summary>All sensors sampled from the raw previous/current statuses, indexed by <see cref="SensorArea"/>.</summary>
-        private readonly UiActionBinding _rawSensors = UiActionBinding.AllSensors(UiActionSampling.RawState, UiActionAggregation.PerSource);
+        /// <summary>All physical bindings owned by the selection screen.</summary>
+        private readonly ListInputActions _actions = new();
 
         /// <summary>The interpolated quick-slide progress, written only by the motion binding.</summary>
         private float _quickSlideProgress;
@@ -173,7 +168,7 @@ namespace MajdataPlay.Scenes.List
             finally
             {
                 MajInstances.SceneSwitcher.FadeOut();
-                _listSlideInput.SuppressUntilRelease();
+                _buttonGestures.SuppressSelectionUntilRelease();
                 _isInited = true;
                 CabinetLed.SetButtonLight(Color.green, 3);
                 CabinetLed.SetButtonLight(Color.red, 4);
@@ -196,9 +191,7 @@ namespace MajdataPlay.Scenes.List
         /// <inheritdoc/>
         void IUiInputHandler.CancelInput()
         {
-            _buttons.Cancel();
-            _sensors.Cancel();
-            _rawSensors.Cancel();
+            _actions.CancelAll();
             _quickSlide.Reset();
             CancelHolds();
             _quickSlideAnim.TryCancel();
@@ -211,12 +204,8 @@ namespace MajdataPlay.Scenes.List
         /// <summary>Disarms independent interactions as soon as a swipe takes ownership.</summary>
         private void CancelHolds()
         {
-            _listSlideInput.Reset();
-            _isPlayedExplosion = false;
+            _buttonGestures = default;
             _centerHold.Cancel();
-            _practiceHold.Cancel();
-            _logoutHold.Cancel();
-            _refreshHold.Cancel();
             if (_favoriteAdder != null)
             {
                 _favoriteAdder.CancelHold();
@@ -321,15 +310,12 @@ namespace MajdataPlay.Scenes.List
             {
                 return;
             }
-            var buttons = _buttons.Sample(frame);
-            var sensors = _sensors.Sample(frame);
-            var rawSensors = _rawSensors.Sample(frame);
-
+            var rawSensors = context.Read(_actions.Swipe);
             var direction = _quickSlide.Update(rawSensors.PressedMask, MajTimeline.UnscaledTime);
             if (direction != 0)
             {
                 CancelHolds();
-                _buttons.Cancel(frame);
+                _actions.CancelAll(frame);
                 var pending = _quickSlideRemaining * _quickSlideDirection + direction * QUICK_SLIDE_POSITION_INCREASE;
                 _quickSlideDirection = Math.Sign(pending);
                 _quickSlideRemaining = Math.Abs(pending);
@@ -346,78 +332,63 @@ namespace MajdataPlay.Scenes.List
             }
             if (_quickSlideRemaining != 0)
             {
-                if (buttons.PressedMask != 0)
+                if (frame.PressedSources != 0)
                 {
-                    _buttons.Cancel(frame);
+                    _actions.CancelAll(frame);
                 }
                 return;
             }
 
-            SensorCheck(sensors, rawSensors);
-            ButtonCheck(buttons);
+            HandleTouches(ref context);
+            var command = _buttonGestures.Update(ref context, _actions, MajTimeline.DeltaTime,
+                _coverListManager.SelectedSong is not null, _isOnlineEnabled);
+            ApplyButtonCommand(command);
         }
 
-        /// <summary>Applies ordinary touch actions after excluding contacts captured by a swipe.</summary>
-        /// <param name="sensors">Control states in logical sensor order.</param>
-        /// <param name="rawSensors">Physical touch edges and held states.</param>
-        private void SensorCheck(in UiActionSnapshot sensors, in UiActionSnapshot rawSensors)
+        /// <summary>Routes ordinary touch actions after excluding contacts captured by a swipe.</summary>
+        /// <param name="context">The active input dispatch.</param>
+        private void HandleTouches(ref UiInputContext context)
         {
             if (_quickSlide.IsReserved(SensorArea.B2))
             {
+                context.Block(_actions.Favorite);
                 _favoriteAdder.CancelHold();
             }
             if (_quickSlide.IsReserved(SensorArea.C))
             {
+                context.Block(_actions.Random);
                 _centerHold.Cancel();
             }
 
-            if (_sensors.WasPressed(sensors, SensorArea.B8))
+            if (context.TryConsume(_actions.PreviousCollection, UiTrigger.Pressed))
             {
                 _collectionListManager.PreviousCollection();
                 return;
             }
-            else if (_sensors.WasPressed(sensors, SensorArea.B1))
+            if (context.TryConsume(_actions.NextCollection, UiTrigger.Pressed))
             {
                 _collectionListManager.NextCollection();
                 return;
             }
-
-            if (_sensors.WasPressed(sensors, SensorArea.D5) || _sensors.WasPressed(sensors, SensorArea.E5))
+            if (context.TryConsume(_actions.TouchMascot, UiTrigger.Pressed))
             {
-                var list = new string[]
-                {
-                    "no_touch.wav",
-                    "no_touch_2.wav",
-                    "no_touch_3.wav",
-                    "no_touch_4.wav",
-                    "no_touch_5.wav",
-                    "no_touch_6.wav",
-                    "no_touch_7.wav"
-                };
-                MajInstances.AudioManager.PlaySFX(list[UnityEngine.Random.Range(0, list.Length)]);
+                MajInstances.AudioManager.PlaySFX(s_touchVoices[UnityEngine.Random.Range(0, s_touchVoices.Length)]);
                 XxlbAnimation.instance.PlayTouchAnimation();
             }
-            if (!_quickSlide.IsReserved(SensorArea.B2))
+            if (context.TryConsume(_actions.Favorite, UiTrigger.Pressed))
             {
-                if (_rawSensors.WasPressed(rawSensors, SensorArea.B2))
-                {
-                    _favoriteAdder.SetState(true);
-                }
-                else if (!_rawSensors.IsHeld(rawSensors, SensorArea.B2))
-                {
-                    _favoriteAdder.SetState(false);
-                }
+                _favoriteAdder.SetState(true);
+            }
+            else if (!context.Read(_actions.Favorite).IsPressed)
+            {
+                _favoriteAdder.SetState(false);
             }
 
-            if (_quickSlide.IsReserved(SensorArea.C))
-            {
-                return;
-            }
-            if (_rawSensors.WasPressed(rawSensors, SensorArea.C))
+            if (context.TryConsume(_actions.Random, UiTrigger.Pressed))
             {
                 _centerHold.Begin();
             }
-            else if (!_rawSensors.IsHeld(rawSensors, SensorArea.C))
+            else if (!context.Read(_actions.Random).IsPressed)
             {
                 _centerHold.Cancel();
             }
@@ -431,132 +402,54 @@ namespace MajdataPlay.Scenes.List
                 _centerHold.Advance(true, MajTimeline.DeltaTime);
             }
         }
-        private void ButtonCheck(in UiActionSnapshot buttons)
+
+        /// <summary>Applies the winning command after all button gestures have been evaluated.</summary>
+        /// <param name="command">The command selected for this frame.</param>
+        private void ApplyButtonCommand(ListButtonCommand command)
         {
-            if (_isExited || !_isInited)
+            switch (command)
             {
-                return;
-            }
-
-            var deltaTime = MajTimeline.DeltaTime;
-            var a1Pressed = _buttons.WasPressed(buttons, ButtonZone.A1);
-            var a3Held = _buttons.IsHeld(buttons, ButtonZone.A3);
-            var a4Held = _buttons.IsHeld(buttons, ButtonZone.A4);
-            var a5Held = _buttons.IsHeld(buttons, ButtonZone.A5);
-            var a6Held = _buttons.IsHeld(buttons, ButtonZone.A6);
-            var a8Pressed = _buttons.WasPressed(buttons, ButtonZone.A8);
-            var p1Held = _buttons.IsHeld(buttons, ButtonZone.P1);
-
-            _logoutHold.Advance(a5Held, deltaTime);
-            _refreshHold.Advance(p1Held, deltaTime);
-
-            if (_buttons.WasReleaseCompleted(buttons, ButtonZone.A4))
-            {
-                var releasedHeldDuration = _buttons.GetSourceReleaseHeldDuration(ButtonZone.A4);
-                if (releasedHeldDuration > 1f && _coverListManager.SelectedSong is not null)
-                {
-                    EnterPractice();
-                }
-                else if (_collectionListManager.SelectedCollection.Type == ChartStorageType.Dan)
-                {
-                    EnterDan();
-                }
-                else if (_coverListManager.SelectedSong is not null)
-                {
-                    EnterGame();
-                }
-                return;
-            }
-            if (_buttons.WasReleaseCompleted(buttons, ButtonZone.P1))
-            {
-                EnterSortAndFind();
-                return;
-            }
-
-            if (a3Held || a6Held)
-            {
-                if (_listSlideInput.Update(
-                    a3Held,
-                    a6Held,
-                    deltaTime,
-                    AUTO_SLIDE_TRIGGER_TIME_SEC,
-                    AUTO_SLIDE_INTERVAL_SEC,
-                    out var direction))
-                {
-                    _coverListManager.SlideList(direction);
-                }
-                return;
-            }
-            else
-            {
-                _listSlideInput.Reset();
-            }
-
-            if (a4Held && _coverListManager.SelectedSong is not null)
-            {
-                if (!_isPlayedExplosion)
-                {
-                    if (_practiceHold.IsGreaterThan(1f))
+                case ListButtonCommand.Start:
+                    if (_collectionListManager.SelectedCollection.Type == ChartStorageType.Dan)
                     {
-                        MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
-                        _isPlayedExplosion = true;
+                        EnterDan();
                     }
-                }
-                if (_practiceHold.IsGreaterThan(1.6f))
-                {
+                    else if (_coverListManager.SelectedSong is not null)
+                    {
+                        EnterGame();
+                    }
+                    break;
+                case ListButtonCommand.PracticeCue:
+                    MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
+                    break;
+                case ListButtonCommand.Practice:
                     EnterPractice();
-                    return;
-                }
-                _practiceHold.Advance(true, deltaTime);
-                return;
-            }
-            else if (a5Held)
-            {
-                if (_isOnlineEnabled && _logoutHold.IsAtLeast(LOGOUT_TRIGGER_TIME_SEC))
-                {
-                    EnterLogin();
-                }
-                return;
-            }
-            else
-            {
-                _practiceHold.Cancel();
-                _isPlayedExplosion = false;
-            }
-
-            if (p1Held)
-            {
-                if (_refreshHold.IsAtLeast(3f))
-                {
+                    break;
+                case ListButtonCommand.Search:
+                    EnterSortAndFind();
+                    break;
+                case ListButtonCommand.Refresh:
                     RefreshList();
-                }
-                return;
-            }
-            if (_buttons.WasClickCompleted(buttons, ButtonZone.A2))
-            {
-                EnterSortAndFind();
-                return;
-            }
-            else if (_buttons.WasClickCompleted(buttons, ButtonZone.A7))
-            {
-                MajInstances.SceneSwitcher.SwitchScene("Setting", false);
-                _isExited = true;
-                return;
-            }
-
-            if (a8Pressed)
-            {
-                _collectionListManager.SlideDifficulty(-1);
-                var list = new string[] { "easy.wav", "basic.wav", "advanced.wav", "expert.wav", "master.wav", "remaster.wav", "original.wav" };
-                MajInstances.AudioManager.PlaySFX(list[(int)_listConfig.SelectedDiff]);
-            }
-            else if (a1Pressed)
-            {
-                _collectionListManager.SlideDifficulty(1);
-                var list = new string[] { "easy.wav", "basic.wav", "advanced.wav", "expert.wav", "master.wav", "remaster.wav", "original.wav" };
-                MajInstances.AudioManager.PlaySFX(list[(int)_listConfig.SelectedDiff]);
+                    break;
+                case ListButtonCommand.Logout:
+                    EnterLogin();
+                    break;
+                case ListButtonCommand.Settings:
+                    _isExited = true;
+                    MajInstances.SceneSwitcher.SwitchScene("Setting", false);
+                    break;
+                case ListButtonCommand.NextSong:
+                case ListButtonCommand.PreviousSong:
+                    _coverListManager.SlideList(command == ListButtonCommand.NextSong ? 1 : -1);
+                    break;
+                case ListButtonCommand.NextDifficulty:
+                case ListButtonCommand.PreviousDifficulty:
+                    _collectionListManager.SlideDifficulty(command == ListButtonCommand.NextDifficulty ? 1 : -1);
+                    MajInstances.AudioManager.PlaySFX(s_difficultyVoices[(int)_listConfig.SelectedDiff]);
+                    break;
             }
         }
+
         private void EnterGame()
         {
             _cts.Cancel();
