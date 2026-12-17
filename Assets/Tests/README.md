@@ -231,11 +231,11 @@ runner checks for leaks because the Editor reports them after the Test Runner ha
 ./Tools/Tests/Run-UnityTests.ps1 -TestPlatform PlayMode -TestFilter 'LitMotionLifetimeTests' -CheckNativeLeaks
 ```
 
-LitMotion at `ab6e92b` releases its allocators on assembly reload. The Editor can also quit without
-a final reload. [LitMotionEditorCleanup](../Scripts/Editor/LitMotionEditorCleanup.cs) binds the same
-cleanup to Editor shutdown. Keep allocator disposal out of scene teardown and Play Mode exit because
-cached motion storage may be reused. When taking a LitMotion revision that handles Editor shutdown itself,
-remove the bridge and rerun the check.
+The [pinned LitMotion revision](../../Packages/manifest.json) includes the
+[upstream shutdown fix](https://github.com/annulusgames/LitMotion/commit/524e7148a54d3d0436aaa1c3a376cf45d48cb9be).
+LitMotion releases its update buffers and curve allocators on assembly reload and Editor shutdown.
+Scene teardown can clear motions while keeping the cached storage available for reuse. Rerun the
+leak check when changing the Git revision, even if the package version shown by Unity stays the same.
 
 ## Limitations
 
