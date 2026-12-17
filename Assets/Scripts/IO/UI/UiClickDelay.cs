@@ -10,6 +10,9 @@ namespace MajdataPlay.IO
         /// <summary>The accepted press, or zero when idle.</summary>
         private uint _owner;
 
+        /// <summary>Last observed press in this window if the publisher advanced while sampling paused.</summary>
+        private uint _latest;
+
         /// <summary>Time remaining before the completion frame.</summary>
         private float _remaining;
 
@@ -20,6 +23,10 @@ namespace MajdataPlay.IO
         /// <returns>The completed press identifier, or zero while idle or waiting.</returns>
         internal uint Advance(float elapsed, uint pressVersion, uint publishedVersion = 0)
         {
+            if (pressVersion != 0)
+            {
+                _latest = pressVersion;
+            }
             if (_owner == 0)
             {
                 if (pressVersion == 0 || pressVersion == publishedVersion)
@@ -30,7 +37,7 @@ namespace MajdataPlay.IO
                 _remaining = ConfirmationDelaySeconds;
                 return 0;
             }
-            if (_owner != publishedVersion && _remaining > 0f)
+            if (_owner != publishedVersion && _latest != publishedVersion && _remaining > 0f)
             {
                 _remaining -= elapsed;
                 return 0;
