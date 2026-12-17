@@ -220,6 +220,23 @@ Run the menu regression set from the repository root with PowerShell 7.
 ./Tools/Tests/Run-UnityTests.ps1 -TestFilter 'MajdataPlay.Tests.Game.Scenes.;MajdataPlay.Tests.Game.Global.PlayMode.;InputManagerTests;InputStateTests;UiInputStackTests;ButtonAnimationTests'
 ```
 
+### LitMotion allocator lifetime
+
+[LitMotionLifetimeTests](PlayMode/Game/Global/LitMotionLifetimeTests.cs) exercises the five
+`MotionStorage` instances used by scene transitions, the List cover and radar, and the result score.
+It checks storage reuse and samples a native animation curve after clearing the dispatcher. The batch
+runner checks for leaks because the Editor reports them after the Test Runner has finished.
+
+```powershell
+./Tools/Tests/Run-UnityTests.ps1 -TestPlatform PlayMode -TestFilter 'LitMotionLifetimeTests' -CheckNativeLeaks
+```
+
+LitMotion at `ab6e92b` releases its allocators on assembly reload. The Editor can also quit without
+a final reload. [LitMotionEditorCleanup](../Scripts/Editor/LitMotionEditorCleanup.cs) binds the same
+cleanup to Editor shutdown. Keep allocator disposal out of scene teardown and Play Mode exit because
+cached motion storage may be reused. When taking a LitMotion revision that handles Editor shutdown itself,
+remove the bridge and rerun the check.
+
 ## Limitations
 
 - The suite runs in the Windows (or host) Editor. Branches under `UNITY_ANDROID`, `UNITY_IOS`,
