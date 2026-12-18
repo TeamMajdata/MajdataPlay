@@ -3,6 +3,7 @@ using System.Collections;
 using System.Threading.Tasks;
 using MajdataPlay.FFmpeg;
 using MajdataPlay.IO;
+using MajdataPlay.Settings;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -156,7 +157,7 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
             var overlay = _objects.Add<TouchRadiusOverlay>();
             TestDelegate draw = () =>
             {
-                TouchRadiusFrame.Begin(true);
+                TouchRadiusFrame.Begin(TouchRadiusMode.All);
                 for (var finger = 0; finger < 10; finger++)
                 {
                     TouchRadiusFrame.Add(new Vector2(finger - 5f, 0f), 0.5f, 1UL << 12, 0f, 0f, 0.25f, 0.2f, 0.1f);
@@ -172,7 +173,7 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
             }
             finally
             {
-                TouchRadiusFrame.Begin(false);
+                TouchRadiusFrame.Begin(TouchRadiusMode.Disable);
             }
         }
 

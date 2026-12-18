@@ -1237,15 +1237,18 @@ internal static class Program
             }
             defaults.SensorOpacity = 20;
             menu.ToOption(nameof(DisplayOptions.TouchRadiusDisplay));
-            Frame();
-            Check(!defaults.TouchRadiusDisplay, "touch radii must default to hidden");
             Check(!string.IsNullOrWhiteSpace(Translations.LookupRendering("MAJSETTING_PROPERTY_TouchRadiusDisplay_DESC", language)),
                 "missing touch radius legend for " + language.Code);
-            ClickNext(View(nameof(DisplayOptions.TouchRadiusDisplay)));
-            Check(defaults.TouchRadiusDisplay && !defaults.DisplaySensor, "touch radii must be independent of sensor highlighting");
-            Frame();
-            ClickNext(View(nameof(DisplayOptions.TouchRadiusDisplay)));
-            Check(!defaults.TouchRadiusDisplay, "touch radii must switch off with a second click");
+            foreach (var mode in new[] { TouchRadiusMode.Disable, TouchRadiusMode.Base, TouchRadiusMode.All })
+            {
+                Frame();
+                var label = Translations.LookupRendering("MAJSETTING_PROPERTY_TouchRadiusDisplay_OPTION_" + mode, language);
+                Check(defaults.TouchRadiusDisplay == mode && !string.IsNullOrWhiteSpace(label) &&
+                    Value(View(nameof(DisplayOptions.TouchRadiusDisplay))) == label, "unexpected touch radius mode " + mode);
+                ClickNext(View(nameof(DisplayOptions.TouchRadiusDisplay)));
+            }
+            Check(defaults.TouchRadiusDisplay == TouchRadiusMode.Disable && !defaults.DisplaySensor,
+                "touch radius display must wrap to disabled independently of sensor highlighting");
             menu.ToOption(nameof(DisplayOptions.SensorStyle));
             Frame();
         }

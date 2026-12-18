@@ -1,3 +1,4 @@
+using MajdataPlay.Settings;
 using System;
 using UnityEngine;
 
@@ -16,18 +17,21 @@ namespace MajdataPlay.IO
         /// <summary>Number of contacts in the current input update.</summary>
         private static int s_count;
 
+        /// <summary>Display mode captured before any device is sampled.</summary>
+        private static TouchRadiusMode s_mode;
+
         /// <summary>Gets whether this frame should collect contacts.</summary>
-        internal static bool Enabled { get; private set; }
+        internal static bool Enabled => s_mode is TouchRadiusMode.Base or TouchRadiusMode.All;
 
         /// <summary>Gets the recorded contacts until the next input update.</summary>
         internal static ReadOnlySpan<Sample> Samples => s_samples.AsSpan(0, s_count);
 
         /// <summary>Discards previous contacts even if input sampling is interrupted.</summary>
-        /// <param name="enabled">Whether the overlay is enabled at the start of the frame.</param>
-        internal static void Begin(bool enabled)
+        /// <param name="mode">The overlay mode for all contacts in this frame.</param>
+        internal static void Begin(TouchRadiusMode mode)
         {
             s_count = 0;
-            Enabled = enabled;
+            s_mode = mode;
         }
 
         /// <summary>Records one mapped contact before it merges with the other fingers.</summary>
@@ -49,7 +53,8 @@ namespace MajdataPlay.IO
             }
 
             s_samples ??= new Sample[Capacity];
-            s_samples[s_count++] = new Sample(position, radius, packed, extraA, extraB, extraC, extraD, extraE);
+            s_samples[s_count++] = new Sample(position, radius, packed, extraA, extraB, extraC, extraD, extraE,
+                includeGroups: s_mode == TouchRadiusMode.All);
         }
 
         /// <summary>Describes the sampling boundary and hit state of one physical sensor group.</summary>

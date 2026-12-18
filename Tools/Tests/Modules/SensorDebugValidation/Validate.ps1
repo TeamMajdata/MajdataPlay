@@ -29,6 +29,7 @@ $sources = @(
     'Assets/Scripts/Misc/Settings/Defaults/SettingDefaults.Display.cs',
     'Assets/Scripts/Misc/Settings/Enums/SensorDebugStyle.cs',
     'Assets/Scripts/Misc/Settings/Enums/SensorDebugPosition.cs',
+    'Assets/Scripts/Misc/Settings/Enums/TouchRadiusMode.cs',
     'Assets/Scripts/Misc/Settings/Enums/SlidePathStyle.cs',
     'Assets/Scripts/Misc/Settings/Enums/TouchFeedbackLevel.cs',
     'Assets/Scripts/Misc/Settings/Enums/BGInfoOption.cs',

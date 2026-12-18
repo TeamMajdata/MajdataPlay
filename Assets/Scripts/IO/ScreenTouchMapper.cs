@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using MajdataPlay.Diagnostics;
+using MajdataPlay.Settings;
 using MajdataPlay.UnsafeKit;
 using UnityEngine;
 using UnityEngine.InputSystem.EnhancedTouch;
@@ -175,7 +176,7 @@ namespace MajdataPlay.IO
         public static void Dispose()
         {
             if (!IsInitialized) return;
-            TouchRadiusFrame.Begin(false);
+            TouchRadiusFrame.Begin(TouchRadiusMode.Disable);
             UnsafeHelper.Free(_posData);
             _posData = null;
             _unitCircle = ReadOnlyMemory<Vector4>.Empty;

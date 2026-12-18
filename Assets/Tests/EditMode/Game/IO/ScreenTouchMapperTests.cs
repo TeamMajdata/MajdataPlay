@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using MajdataPlay.IO;
+using MajdataPlay.Settings;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -98,7 +99,7 @@ namespace MajdataPlay.Tests.Game.IO
         [TearDown]
         public void ClearRadiusFrame()
         {
-            TouchRadiusFrame.Begin(false);
+            TouchRadiusFrame.Begin(TouchRadiusMode.Disable);
         }
 
         /// <summary>Checks that simultaneous contacts keep separate positions and final targets.</summary>
@@ -106,7 +107,7 @@ namespace MajdataPlay.Tests.Game.IO
         public void RadiusFrame_TracksEachMappedPointerAndClearsOnRelease()
         {
             var state = new PointerInputState();
-            TouchRadiusFrame.Begin(true);
+            TouchRadiusFrame.Begin(TouchRadiusMode.All);
             state.BeginFrame();
             state.AddPointer(1, ScreenPoint(-1.5f, 2f), 0f, false, _camera);
             state.AddPointer(2, ScreenPoint(2.6f, 5.35f), 0f, false, _camera);
@@ -123,9 +124,9 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(state.SensorClickedCount[WrittenSensor], Is.EqualTo(1));
             Assert.That(state.ButtonClickedCount[0], Is.EqualTo(1));
 
-            TouchRadiusFrame.Begin(true);
+            TouchRadiusFrame.Begin(TouchRadiusMode.All);
             Assert.That(TouchRadiusFrame.Samples.IsEmpty, Is.True);
-            TouchRadiusFrame.Begin(false);
+            TouchRadiusFrame.Begin(TouchRadiusMode.Disable);
             Map(ScreenPoint(-1.5f, 2f));
             Assert.That(TouchRadiusFrame.Samples.IsEmpty, Is.True);
         }
@@ -134,13 +135,13 @@ namespace MajdataPlay.Tests.Game.IO
         [Test]
         public void RadiusFrame_UsesFinalSensorRouting()
         {
-            TouchRadiusFrame.Begin(true);
+            TouchRadiusFrame.Begin(TouchRadiusMode.All);
             ScreenTouchMapper.UseGameplayTouchEnhancementFeatures = true;
             var state = new PointerInputState();
             state.BeginFrame();
             state.AddPointer(5, ScreenPoint(-1.5f, 2f), 0f, false, _camera);
             state.EndFrame();
-            TouchRadiusFrame.Begin(true);
+            TouchRadiusFrame.Begin(TouchRadiusMode.All);
             state.BeginFrame();
             state.AddPointer(5, ScreenPoint(2.6f, 5.35f), 0f, false, _camera);
             state.EndFrame();
@@ -166,7 +167,7 @@ namespace MajdataPlay.Tests.Game.IO
                 touch.TouchRadiusAdjust = 0.5f;
                 ScreenTouchMapper.Override_TouchCAreaExtraRadius = 0.2f;
                 ScreenTouchMapper.OnPreUpdate();
-                TouchRadiusFrame.Begin(true);
+                TouchRadiusFrame.Begin(TouchRadiusMode.All);
                 var state = new PointerInputState();
                 state.BeginFrame();
                 state.AddPointer(7, ScreenPoint(0f, 0f), 2f, false, _camera);
@@ -183,11 +184,36 @@ namespace MajdataPlay.Tests.Game.IO
             }
         }
 
+        /// <summary>Changing modes drops old rings without changing the contact's target or base radius.</summary>
+        [Test]
+        public void RadiusFrame_BaseSkipsAllGroupsAndPreservesRouting()
+        {
+            TouchRadiusFrame.Begin(TouchRadiusMode.All);
+            TouchRadiusFrame.Add(Vector2.left, 0.3f, SensorBit(16), 0f, 0f, 0.25f, 0.2f, 0.1f);
+            Assert.That(TouchRadiusFrame.Samples[0].C.Hit, Is.True);
+
+            TouchRadiusFrame.Begin(TouchRadiusMode.Base);
+            TouchRadiusFrame.Add(Vector2.left, 0.3f, SensorBit(16), 0f, 0f, 0.25f, 0.2f, 0.1f);
+            TouchRadiusFrame.Add(Vector2.right, 0.5f, 1UL, 0f, 0f, 0.25f, 0.2f, 0.1f);
+            var samples = TouchRadiusFrame.Samples;
+            Assert.That(samples.Length, Is.EqualTo(2));
+            Assert.That(samples[0].IsSensor && samples[1].IsButton, Is.True);
+            Assert.That(samples[0].Radius, Is.EqualTo(0.3f));
+            Assert.That(samples[1].Radius, Is.EqualTo(0.5f));
+            foreach (var sample in samples)
+            {
+                Assert.That(sample.A.Reach + sample.B.Reach + sample.C.Reach + sample.D.Reach + sample.E.Reach, Is.Zero);
+            }
+
+            TouchRadiusFrame.Begin(TouchRadiusMode.Disable);
+            Assert.That(TouchRadiusFrame.Samples.IsEmpty, Is.True);
+        }
+
         /// <summary>Checks both edges of each physical group, including both halves of C.</summary>
         [Test]
         public void RadiusFrame_IdentifiesAllGroupsOnEveryPointer()
         {
-            TouchRadiusFrame.Begin(true);
+            TouchRadiusFrame.Begin(TouchRadiusMode.All);
             for (var i = 0; i < 34; i++)
             {
                 TouchRadiusFrame.Add(Vector2.zero, 0.5f, SensorBit(i), 0f, 0.1f, 0.25f, 0.2f, 0.4f);
