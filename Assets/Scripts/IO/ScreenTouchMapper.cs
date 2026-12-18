@@ -360,16 +360,7 @@ namespace MajdataPlay.IO
             rawPositionData = newP;
             if (TouchRadiusFrame.Enabled)
             {
-                var extra = TouchRadiusFrame.Mode switch
-                {
-                    Settings.TouchRadiusMode.A => a_extraRad,
-                    Settings.TouchRadiusMode.B => b_extraRad,
-                    Settings.TouchRadiusMode.C => c_extraRad,
-                    Settings.TouchRadiusMode.D => d_extraRad,
-                    Settings.TouchRadiusMode.E => e_extraRad,
-                    _ => 0f
-                };
-                TouchRadiusFrame.Add(cubeRay, userRad, extra, newP);
+                TouchRadiusFrame.Add(cubeRay, userRad, newP, a_extraRad, b_extraRad, c_extraRad, d_extraRad, e_extraRad);
             }
         }
 

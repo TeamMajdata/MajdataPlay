@@ -118,7 +118,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(samples.Length, Is.EqualTo(3));
             Assert.That(samples[0].Position.x, Is.EqualTo(-1.5f).Within(0.001f));
             Assert.That(samples[0].Position.y, Is.EqualTo(2f).Within(0.001f));
-            Assert.That(samples[0].IsSensor && samples[0].GroupHit, Is.True);
+            Assert.That(samples[0].IsSensor && samples[0].B.Hit, Is.True);
             Assert.That(samples[1].IsButton && !samples[1].IsSensor, Is.True);
             Assert.That(samples[2].IsButton || samples[2].IsSensor, Is.False);
             Assert.That(state.SensorClickedCount[WrittenSensor], Is.EqualTo(1));
@@ -150,14 +150,14 @@ namespace MajdataPlay.Tests.Game.IO
             foreach (var sample in TouchRadiusFrame.Samples)
             {
                 Assert.That(sample.IsButton, Is.False);
-                Assert.That(sample.IsSensor && sample.GroupHit, Is.True);
+                Assert.That(sample.IsSensor && sample.A.Hit, Is.True);
             }
             Assert.That(TouchRadiusFrame.Samples.Length, Is.EqualTo(2));
         }
 
         /// <summary>Checks the physical radius multiplier, overrides and the mapper's last sampled ring.</summary>
         [Test]
-        public void RadiusFrame_UsesAdjustedRadiusAndSelectedGroupSteps()
+        public void RadiusFrame_UsesAdjustedRadiusAndGroupSteps()
         {
             var touch = _settings.UserSettings.Touch;
             var adjust = touch.TouchRadiusAdjust;
@@ -174,7 +174,7 @@ namespace MajdataPlay.Tests.Game.IO
                 state.EndFrame();
                 var sample = TouchRadiusFrame.Samples[0];
                 Assert.That(sample.Radius, Is.EqualTo(0.2f).Within(0.0001f));
-                Assert.That(sample.Reach, Is.EqualTo(0.5f), "0.4 rounds up to the fourth 0.125 step");
+                Assert.That(sample.C.Reach, Is.EqualTo(0.5f), "0.4 rounds up to the fourth 0.125 step");
             }
             finally
             {
@@ -185,22 +185,24 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>Checks both edges of each physical group, including both halves of C.</summary>
-        /// <param name="mode">The selected group.</param>
-        /// <param name="first">First physical sensor in the group.</param>
-        /// <param name="last">Last physical sensor in the group.</param>
-        [TestCase(TouchRadiusMode.A, 0, 7)]
-        [TestCase(TouchRadiusMode.B, 8, 15)]
-        [TestCase(TouchRadiusMode.C, 16, 17)]
-        [TestCase(TouchRadiusMode.D, 18, 25)]
-        [TestCase(TouchRadiusMode.E, 26, 33)]
-        public void RadiusFrame_IdentifiesSelectedSensors(TouchRadiusMode mode, int first, int last)
+        [Test]
+        public void RadiusFrame_IdentifiesAllGroupsOnEveryPointer()
         {
-            TouchRadiusFrame.Begin(mode);
+            TouchRadiusFrame.Begin(TouchRadiusMode.Base);
             for (var i = 0; i < 34; i++)
             {
-                TouchRadiusFrame.Add(Vector2.zero, 0.5f, 0.25f, SensorBit(i));
-                Assert.That(TouchRadiusFrame.Samples[i].GroupHit, Is.EqualTo(i >= first && i <= last));
-                Assert.That(TouchRadiusFrame.Samples[i].Reach, Is.EqualTo(0.75f));
+                TouchRadiusFrame.Add(Vector2.zero, 0.5f, SensorBit(i), 0f, 0.1f, 0.25f, 0.2f, 0.4f);
+                var sample = TouchRadiusFrame.Samples[i];
+                Assert.That(sample.A.Hit, Is.EqualTo(i < 8));
+                Assert.That(sample.B.Hit, Is.EqualTo(i >= 8 && i < 16));
+                Assert.That(sample.C.Hit, Is.EqualTo(i == 16 || i == 17));
+                Assert.That(sample.D.Hit, Is.EqualTo(i >= 18 && i < 26));
+                Assert.That(sample.E.Hit, Is.EqualTo(i >= 26));
+                Assert.That(sample.A.Reach, Is.EqualTo(0.5f));
+                Assert.That(sample.B.Reach, Is.EqualTo(0.625f));
+                Assert.That(sample.C.Reach, Is.EqualTo(0.75f));
+                Assert.That(sample.D.Reach, Is.EqualTo(0.75f));
+                Assert.That(sample.E.Reach, Is.EqualTo(1f));
             }
         }
 

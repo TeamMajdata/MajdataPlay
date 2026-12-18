@@ -80,15 +80,15 @@ namespace MajdataPlay
             {
                 ref readonly var sample = ref samples[i];
                 // Leave space for the outline and the centre marker even at zero radius.
-                var extent = Mathf.Max(0.1f, Mathf.Max(sample.Radius, sample.Reach)) + 0.08f;
-                var target = new Vector3(sample.IsButton ? 1f : 0f, sample.IsSensor ? 1f : 0f, sample.GroupHit ? 1f : 0f);
+                var extent = Mathf.Max(0.1f, Mathf.Max(sample.Radius, sample.Selected.Reach)) + 0.08f;
+                var target = new Vector3(sample.IsButton ? 1f : 0f, sample.IsSensor ? 1f : 0f, sample.Selected.Hit ? 1f : 0f);
                 for (var corner = 0; corner < 4; corner++)
                 {
                     var x = corner == 0 || corner == 3 ? -extent : extent;
                     var y = corner < 2 ? -extent : extent;
                     var vertex = (i * 4) + corner;
                     _vertices[vertex] = new Vector3(sample.Position.x + x, sample.Position.y + y, -1f);
-                    _geometry[vertex] = new Vector4(x, y, sample.Radius, sample.Reach);
+                    _geometry[vertex] = new Vector4(x, y, sample.Radius, sample.Selected.Reach);
                     _targets[vertex] = target;
                 }
             }

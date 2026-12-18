@@ -118,8 +118,8 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
             var overlay = _objects.Add<TouchRadiusOverlay>();
             var contacts = new[]
             {
-                new TouchRadiusFrame.Sample(Vector2.left, 0.5f, 0.75f, false, true, true),
-                new TouchRadiusFrame.Sample(Vector2.right, 0f, 0f, true, false, false)
+                new TouchRadiusFrame.Sample(Vector2.left, 0.5f, 1UL << 28, 0f, 0f, 0.25f, 0.2f, 0.1f),
+                new TouchRadiusFrame.Sample(Vector2.right, 0f, 1UL, 0f, 0f, 0f, 0f, 0f)
             };
             overlay.Draw(contacts);
             var mesh = overlay.GetComponent<MeshFilter>().sharedMesh;
@@ -159,7 +159,7 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
                 TouchRadiusFrame.Begin(Settings.TouchRadiusMode.A);
                 for (var finger = 0; finger < 10; finger++)
                 {
-                    TouchRadiusFrame.Add(new Vector2(finger - 5f, 0f), 0.5f, 0.2f, 1UL << 12);
+                    TouchRadiusFrame.Add(new Vector2(finger - 5f, 0f), 0.5f, 1UL << 12, 0f, 0f, 0.25f, 0.2f, 0.1f);
                 }
                 overlay.Draw(TouchRadiusFrame.Samples);
             };
@@ -197,10 +197,11 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
             camera.targetTexture = _objects.Track(new RenderTexture(size, size, 24));
             var reader = _objects.Track(new Texture2D(size, size, TextureFormat.RGBA32, false));
             var overlay = _objects.Add<TouchRadiusOverlay>();
+            TouchRadiusFrame.Begin(Settings.TouchRadiusMode.C);
             overlay.Draw(new[]
             {
-                new TouchRadiusFrame.Sample(Vector2.left, 0.5f, 0.75f, false, true, true),
-                new TouchRadiusFrame.Sample(Vector2.right, 0.5f, 0f, true, false, false)
+                new TouchRadiusFrame.Sample(Vector2.left, 0.5f, 1UL << 28, 0f, 0f, 0.25f, 0.2f, 0.1f),
+                new TouchRadiusFrame.Sample(Vector2.right, 0.5f, 1UL, 0f, 0f, 0f, 0f, 0f)
             });
 
             var previous = RenderTexture.active;
@@ -221,6 +222,7 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
             }
             finally
             {
+                TouchRadiusFrame.Begin(Settings.TouchRadiusMode.Off);
                 RenderTexture.active = previous;
                 camera.targetTexture = null;
             }

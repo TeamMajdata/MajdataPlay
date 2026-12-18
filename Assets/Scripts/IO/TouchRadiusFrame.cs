@@ -37,43 +37,46 @@ namespace MajdataPlay.IO
         /// <summary>Records one mapped contact before it merges with the other fingers.</summary>
         /// <param name="position">World XY used for the sensor lookup.</param>
         /// <param name="radius">Base radius after overrides and physical touch adjustment.</param>
-        /// <param name="extra">Extra radius of the selected sensor group.</param>
         /// <param name="packed">Final pointer bits, including any sensor-only rerouting.</param>
-        internal static void Add(Vector2 position, float radius, float extra, ulong packed)
+        /// <param name="extraA">Extra radius for group A.</param>
+        /// <param name="extraB">Extra radius for group B.</param>
+        /// <param name="extraC">Extra radius for group C.</param>
+        /// <param name="extraD">Extra radius for group D.</param>
+        /// <param name="extraE">Extra radius for group E.</param>
+        internal static void Add(Vector2 position, float radius, ulong packed,
+            float extraA, float extraB, float extraC, float extraD, float extraE)
         {
-            if (!Enabled || s_count == Capacity || !float.IsFinite(radius) || !float.IsFinite(extra) ||
+            if (!Enabled || s_count == Capacity || !float.IsFinite(radius) ||
                 !float.IsFinite(position.x) || !float.IsFinite(position.y))
             {
                 return;
             }
 
-            // The mapper keeps routed A buttons in bits 0-7 and marks sensor-only contacts with bit 63.
-            var buttons = packed & 0xffUL;
-            var sensors = (packed >> 12) & ((1UL << 34) - 1);
-            if ((packed & (1UL << 63)) != 0)
-            {
-                sensors |= buttons;
-                buttons = 0;
-            }
-            var groupMask = Mode switch
-            {
-                TouchRadiusMode.A => 0xffUL,
-                TouchRadiusMode.B => 0xffUL << 8,
-                TouchRadiusMode.C => 3UL << 16,
-                TouchRadiusMode.D => 0xffUL << 18,
-                TouchRadiusMode.E => 0xffUL << 26,
-                _ => 0UL
-            };
-
-            // PositionHandle samples (i + 1) * step while i < groupRadius / step.
-            const float step = ScreenTouchMapper.FINGER_RADIUS_SEGMENT_LENGTH;
-            var reach = groupMask == 0 ? 0f : Mathf.Ceil(Mathf.Max(radius, radius + extra) / step) * step;
-            if (!float.IsFinite(reach))
-            {
-                return;
-            }
             s_samples ??= new Sample[Capacity];
-            s_samples[s_count++] = new Sample(position, radius, reach, buttons != 0, sensors != 0, (sensors & groupMask) != 0);
+            s_samples[s_count++] = new Sample(position, radius, packed, extraA, extraB, extraC, extraD, extraE);
+        }
+
+        /// <summary>Describes the sampling boundary and hit state of one physical sensor group.</summary>
+        internal readonly struct GroupRadius
+        {
+            /// <summary>Gets the distance to the group's outermost sampled ring.</summary>
+            internal float Reach { get; }
+
+            /// <summary>Gets whether this contact triggered a sensor in the group.</summary>
+            internal bool Hit { get; }
+
+            /// <summary>Matches the radial steps in MobileTouchPanelHelper.PositionHandle.</summary>
+            /// <param name="radius">Adjusted base radius.</param>
+            /// <param name="extra">Additional reach for this group.</param>
+            /// <param name="hits">Sensor bits remaining after applying the group mask.</param>
+            internal GroupRadius(float radius, float extra, ulong hits)
+            {
+                // The mapper samples (i + 1) * step while i < groupRadius / step.
+                const float step = ScreenTouchMapper.FINGER_RADIUS_SEGMENT_LENGTH;
+                var reach = Mathf.Ceil(Mathf.Max(radius, radius + extra) / step) * step;
+                Reach = float.IsFinite(reach) ? reach : 0f;
+                Hit = hits != 0;
+            }
         }
 
         /// <summary>Describes one contact independently of any other fingers on the same sensor.</summary>
@@ -85,33 +88,68 @@ namespace MajdataPlay.IO
             /// <summary>Gets the adjusted base radius in world units.</summary>
             internal float Radius { get; }
 
-            /// <summary>Gets the outermost sample distance for the selected group, or zero in base mode.</summary>
-            internal float Reach { get; }
-
             /// <summary>Gets whether the contact triggered an outer button.</summary>
             internal bool IsButton { get; }
 
             /// <summary>Gets whether the contact triggered an inner sensor.</summary>
             internal bool IsSensor { get; }
 
-            /// <summary>Gets whether a sensor in the selected group was triggered.</summary>
-            internal bool GroupHit { get; }
+            /// <summary>Gets the sampling result for group A.</summary>
+            internal GroupRadius A { get; }
 
-            /// <summary>Stores a contact for the current frame.</summary>
+            /// <summary>Gets the sampling result for group B.</summary>
+            internal GroupRadius B { get; }
+
+            /// <summary>Gets the sampling result for group C.</summary>
+            internal GroupRadius C { get; }
+
+            /// <summary>Gets the sampling result for group D.</summary>
+            internal GroupRadius D { get; }
+
+            /// <summary>Gets the sampling result for group E.</summary>
+            internal GroupRadius E { get; }
+
+            /// <summary>Gets the group selected for display in this frame.</summary>
+            internal GroupRadius Selected => Mode switch
+            {
+                TouchRadiusMode.A => A,
+                TouchRadiusMode.B => B,
+                TouchRadiusMode.C => C,
+                TouchRadiusMode.D => D,
+                TouchRadiusMode.E => E,
+                _ => default
+            };
+
+            /// <summary>Stores final routing and all five sample distances for a single contact.</summary>
             /// <param name="position">Playfield coordinates.</param>
             /// <param name="radius">Adjusted base radius.</param>
-            /// <param name="reach">Selected group sample distance.</param>
-            /// <param name="isButton">Whether an outer button was pressed.</param>
-            /// <param name="isSensor">Whether an inner sensor was pressed.</param>
-            /// <param name="groupHit">Whether a selected sensor was pressed.</param>
-            internal Sample(Vector2 position, float radius, float reach, bool isButton, bool isSensor, bool groupHit)
+            /// <param name="packed">Final sensor, button and routing bits.</param>
+            /// <param name="extraA">Extra radius for group A.</param>
+            /// <param name="extraB">Extra radius for group B.</param>
+            /// <param name="extraC">Extra radius for group C.</param>
+            /// <param name="extraD">Extra radius for group D.</param>
+            /// <param name="extraE">Extra radius for group E.</param>
+            internal Sample(Vector2 position, float radius, ulong packed,
+                float extraA, float extraB, float extraC, float extraD, float extraE)
             {
+                // Routed A buttons remain in bits 0-7 with bit 63 set for sensor-only contacts.
+                var buttons = packed & 0xffUL;
+                var sensors = (packed >> 12) & ((1UL << 34) - 1);
+                if ((packed & (1UL << 63)) != 0)
+                {
+                    sensors |= buttons;
+                    buttons = 0;
+                }
+
                 Position = position;
                 Radius = radius;
-                Reach = reach;
-                IsButton = isButton;
-                IsSensor = isSensor;
-                GroupHit = groupHit;
+                IsButton = buttons != 0;
+                IsSensor = sensors != 0;
+                A = new GroupRadius(radius, extraA, sensors & 0xffUL);
+                B = new GroupRadius(radius, extraB, sensors & (0xffUL << 8));
+                C = new GroupRadius(radius, extraC, sensors & (3UL << 16));
+                D = new GroupRadius(radius, extraD, sensors & (0xffUL << 18));
+                E = new GroupRadius(radius, extraE, sensors & (0xffUL << 26));
             }
         }
     }
