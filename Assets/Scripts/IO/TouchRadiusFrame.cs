@@ -105,7 +105,7 @@ namespace MajdataPlay.IO
             /// <summary>Gets the sampling result for group E.</summary>
             internal GroupRadius E { get; }
 
-            /// <summary>Stores final routing and all five sample distances for a single contact.</summary>
+            /// <summary>Stores final routing and optionally the five group radii for a single contact.</summary>
             /// <param name="position">Playfield coordinates.</param>
             /// <param name="radius">Adjusted base radius.</param>
             /// <param name="packed">Final sensor, button and routing bits.</param>
@@ -114,8 +114,10 @@ namespace MajdataPlay.IO
             /// <param name="extraC">Extra radius for group C.</param>
             /// <param name="extraD">Extra radius for group D.</param>
             /// <param name="extraE">Extra radius for group E.</param>
+            /// <param name="includeGroups">Whether to calculate the five sampled group rings.</param>
             internal Sample(Vector2 position, float radius, ulong packed,
-                float extraA, float extraB, float extraC, float extraD, float extraE)
+                float extraA, float extraB, float extraC, float extraD, float extraE, bool includeGroups = true)
+                : this()
             {
                 // Routed A buttons remain in bits 0-7 with bit 63 set for sensor-only contacts.
                 var buttons = packed & 0xffUL;
@@ -130,6 +132,12 @@ namespace MajdataPlay.IO
                 Radius = radius;
                 IsButton = buttons != 0;
                 IsSensor = sensors != 0;
+                if (!includeGroups)
+                {
+                    // Zero reach suppresses each dashed ring, including those coincident with the base.
+                    return;
+                }
+
                 A = new GroupRadius(radius, extraA, sensors & 0xffUL);
                 B = new GroupRadius(radius, extraB, sensors & (0xffUL << 8));
                 C = new GroupRadius(radius, extraC, sensors & (3UL << 16));

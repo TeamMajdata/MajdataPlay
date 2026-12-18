@@ -238,6 +238,22 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
                 Assert.That(gap.r, Is.EqualTo(button.r).Within(0.06f));
                 Assert.That(gap.g, Is.EqualTo(button.g).Within(0.06f));
                 Assert.That(reader.GetPixel(480, 256).maxColorComponent, Is.LessThan(0.1f), "no artificial radius offsets");
+
+                // Switch the same mesh to base-only with both overlapping and distinct group radii.
+                overlay.Draw(new[]
+                {
+                    new TouchRadiusFrame.Sample(Vector2.left, 0.5f, 1UL << 28, 0f, 0f, 0.25f, 0.2f, 0.1f, includeGroups: false),
+                    new TouchRadiusFrame.Sample(Vector2.right, 0.5f, 1UL, 0f, 0f, 0f, 0f, 0f, includeGroups: false)
+                });
+                camera.Render();
+                RenderTexture.active = camera.targetTexture;
+                reader.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+                Assert.That(reader.GetPixel(128, 256), Is.EqualTo(sensor));
+                Assert.That(reader.GetPixel(384, 256), Is.EqualTo(button));
+                Assert.That(ReadArc(reader, 128, 96, 22.5f).maxColorComponent, Is.LessThan(0.1f));
+                Assert.That(ReadArc(reader, 128, 80, 15f).maxColorComponent, Is.LessThan(0.1f));
+                Assert.That(ReadArc(reader, 128, 64, 22.5f).b, Is.GreaterThan(0.7f));
+                Assert.That(ReadArc(reader, 384, 64, 45f).r, Is.GreaterThan(0.7f));
             }
             finally
             {
