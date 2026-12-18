@@ -1757,14 +1757,15 @@ namespace MajdataPlay.Scenes.Game
             {
                 return;
             }
+            await MajInstances.SceneSwitcher.FadeInAsync();
             State = GamePlayStatus.Ended;
+            _sceneSwitcher.SetLoadingText($"{"MAJTEXT_WAITING_FOR_RECORDER".i18n()}...");
             var wait4Recorder = Recording.Recorder.StopRecordAsync();
             while (!wait4Recorder.IsCompleted)
             {
-                _sceneSwitcher.SetLoadingText($"{"MAJTEXT_WAITING_FOR_RECORDER".i18n()}...");
                 await UniTask.Yield();
             }
-            MajInstances.SceneSwitcher.FadeIn();
+            _sceneSwitcher.SetLoadingText(string.Empty);
             await UniTask.Delay(400);
             ClearAllResources();
             MajInstances.SceneSwitcher.SwitchScene("Game", false);
