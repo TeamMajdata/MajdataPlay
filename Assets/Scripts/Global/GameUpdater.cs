@@ -23,6 +23,9 @@ namespace MajdataPlay
         DummyTouchPanelRenderer _dummyTouchPanelRenderer;
         DummyLedRenderer _dummyLedRenderer;
 
+        /// <summary>Owns a single dynamic mesh for all screen and mouse contacts.</summary>
+        private TouchRadiusOverlay? _touchRadiusOverlay;
+
         MajScenes _lastScene = MajScenes.Init;
         MajScenes _currentScene = MajScenes.Init;
         Task _onlineHeartbeatTask = Task.CompletedTask;
@@ -143,6 +146,29 @@ namespace MajdataPlay
                 MajDebug.LogException(e);
             }
         }
+        /// <summary>Creates the overlay only after a visible contact and reuses it across scenes.</summary>
+        private void UpdateTouchRadii()
+        {
+            var samples = TouchRadiusFrame.Samples;
+            if (samples.IsEmpty)
+            {
+                _touchRadiusOverlay?.Hide();
+                return;
+            }
+            if (_touchRadiusOverlay == null)
+            {
+                var overlay = new GameObject(nameof(TouchRadiusOverlay));
+                overlay.transform.SetParent(Transform, false);
+                _touchRadiusOverlay = overlay.AddComponent<TouchRadiusOverlay>();
+            }
+            _touchRadiusOverlay.Draw(samples);
+        }
+
+        private void OnDisable()
+        {
+            _touchRadiusOverlay?.Hide();
+        }
+
         void LateUpdate()
         {
             Profiler.BeginSample("GameUpdater.LateUpdate");
@@ -156,6 +182,7 @@ namespace MajdataPlay
                 }
                 CabinetLed.OnLateUpdate();
                 _dummyLedRenderer.OnLateUpdate();
+                UpdateTouchRadii();
             }
             catch (Exception e)
             {

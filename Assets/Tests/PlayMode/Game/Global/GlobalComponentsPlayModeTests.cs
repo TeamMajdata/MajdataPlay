@@ -5,7 +5,10 @@ using MajdataPlay.FFmpeg;
 using MajdataPlay.IO;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.TestTools;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.Global.PlayMode
@@ -104,6 +107,122 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
             finally
             {
                 saved.CopyTo(raw);
+            }
+        }
+
+        /// <summary>Checks one reusable mesh for simultaneous contacts, release, hiding and cleanup.</summary>
+        /// <returns>The lifecycle test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator TouchRadiusOverlay_ReusesOneMesh()
+        {
+            var overlay = _objects.Add<TouchRadiusOverlay>();
+            var contacts = new[]
+            {
+                new TouchRadiusFrame.Sample(Vector2.left, 0.5f, 0.75f, false, true, true),
+                new TouchRadiusFrame.Sample(Vector2.right, 0f, 0f, true, false, false)
+            };
+            overlay.Draw(contacts);
+            var mesh = overlay.GetComponent<MeshFilter>().sharedMesh;
+            var renderer = overlay.GetComponent<MeshRenderer>();
+            var material = renderer.sharedMaterial;
+            Assert.That(mesh.vertexCount, Is.EqualTo(8));
+            Assert.That(mesh.GetIndexCount(0), Is.EqualTo(12));
+            Assert.That(renderer.sortingLayerName, Is.EqualTo("Debug"));
+            Assert.That(material.renderQueue, Is.EqualTo(5000));
+            Assert.That(renderer.enabled, Is.True);
+            yield return null;
+
+            overlay.Draw(contacts.AsSpan(1));
+            Assert.That(mesh.vertexCount, Is.EqualTo(4));
+            Assert.That(mesh.GetIndexCount(0), Is.EqualTo(6));
+            Assert.That(mesh.bounds.center.x, Is.EqualTo(1f).Within(0.001f));
+            overlay.Draw(contacts.AsSpan(0, 1));
+            Assert.That(mesh.bounds.center.x, Is.EqualTo(-1f).Within(0.001f));
+            overlay.Hide();
+            Assert.That(renderer.enabled, Is.False);
+            overlay.Draw(contacts);
+            Assert.That(overlay.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(mesh));
+            Assert.That(renderer.sharedMaterial, Is.SameAs(material));
+            UnityEngine.Object.Destroy(overlay.gameObject);
+            yield return null;
+            yield return null;
+            Assert.That(mesh == null && material == null, Is.True);
+        }
+
+        /// <summary>Checks that warmed ten-finger capture and mesh updates do not allocate managed memory.</summary>
+        [Test]
+        public void TouchRadiusOverlay_WarmFramesDoNotAllocate()
+        {
+            var overlay = _objects.Add<TouchRadiusOverlay>();
+            TestDelegate draw = () =>
+            {
+                TouchRadiusFrame.Begin(Settings.TouchRadiusMode.A);
+                for (var finger = 0; finger < 10; finger++)
+                {
+                    TouchRadiusFrame.Add(new Vector2(finger - 5f, 0f), 0.5f, 0.2f, 1UL << 12);
+                }
+                overlay.Draw(TouchRadiusFrame.Samples);
+            };
+            try
+            {
+                draw();
+                draw();
+                Assert.That(draw, Is.Not.AllocatingGCMemory());
+                Assert.That(overlay.GetComponent<MeshFilter>().sharedMesh.vertexCount, Is.EqualTo(40));
+            }
+            finally
+            {
+                TouchRadiusFrame.Begin(Settings.TouchRadiusMode.Off);
+            }
+        }
+
+        /// <summary>Reads back the two routing colors, base circle and selected group ring through MRP.</summary>
+        [Test]
+        [Category("GPU")]
+        public void TouchRadiusOverlay_RendersBothTargetsAndGroupReach()
+        {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+            {
+                Assert.Ignore("Touch overlay readback requires a graphics device.");
+            }
+
+            const int size = 512;
+            var camera = _objects.Add<Camera>();
+            camera.enabled = false;
+            camera.orthographic = true;
+            camera.orthographicSize = 2f;
+            camera.transform.position = new Vector3(0f, 0f, -10f);
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = Color.black;
+            camera.targetTexture = _objects.Track(new RenderTexture(size, size, 24));
+            var reader = _objects.Track(new Texture2D(size, size, TextureFormat.RGBA32, false));
+            var overlay = _objects.Add<TouchRadiusOverlay>();
+            overlay.Draw(new[]
+            {
+                new TouchRadiusFrame.Sample(Vector2.left, 0.5f, 0.75f, false, true, true),
+                new TouchRadiusFrame.Sample(Vector2.right, 0.5f, 0f, true, false, false)
+            });
+
+            var previous = RenderTexture.active;
+            try
+            {
+                camera.Render();
+                RenderTexture.active = camera.targetTexture;
+                reader.ReadPixels(new Rect(0, 0, size, size), 0, 0);
+                var sensor = reader.GetPixel(128, 256);
+                var button = reader.GetPixel(384, 256);
+                var ring = reader.GetPixel(192, 256);
+                var reach = reader.GetPixel(224, 256);
+                Assert.That(sensor.b, Is.GreaterThan(sensor.r + 0.3f), "cyan sensor");
+                Assert.That(button.r, Is.GreaterThan(button.b + 0.3f), "orange button");
+                Assert.That(ring.b, Is.GreaterThan(0.7f), "base radius at 64 pixels");
+                Assert.That(reach.g, Is.GreaterThan(reach.b + 0.25f), "selected group at 96 pixels");
+                Assert.That(reader.GetPixel(480, 256).maxColorComponent, Is.LessThan(0.1f), "base only");
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                camera.targetTexture = null;
             }
         }
 
