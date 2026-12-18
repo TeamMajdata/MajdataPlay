@@ -38,7 +38,7 @@ namespace MajdataPlay.Settings
             public const int SensorOpacity = 20;
 
             /// <summary>Leave the touch radius overlay disabled on first launch.</summary>
-            public const TouchRadiusMode TouchRadiusDisplay = TouchRadiusMode.Off;
+            public const bool TouchRadiusDisplay = false;
         }
     }
 }

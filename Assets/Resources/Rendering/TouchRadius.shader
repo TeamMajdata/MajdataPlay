@@ -10,7 +10,7 @@ Shader "Maj/Debug/TouchRadius"
             ZWrite Off
             ZTest Always
             Cull Off
-            Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
+            Blend One OneMinusSrcAlpha
 
             HLSLPROGRAM
             #pragma target 3.0
@@ -22,14 +22,16 @@ Shader "Maj/Debug/TouchRadius"
             {
                 float3 positionOS : POSITION;
                 float4 geometry : TEXCOORD0;
-                half3 target : TEXCOORD1;
+                float4 groups : TEXCOORD1;
+                half2 target : TEXCOORD2;
             };
 
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
                 float4 geometry : TEXCOORD0;
-                half3 target : TEXCOORD1;
+                float4 groups : TEXCOORD1;
+                half2 target : TEXCOORD2;
             };
 
             Varyings Vert(Attributes input)
@@ -37,6 +39,7 @@ Shader "Maj/Debug/TouchRadius"
                 Varyings output;
                 output.positionCS = TransformObjectToHClip(input.positionOS);
                 output.geometry = input.geometry;
+                output.groups = input.groups;
                 output.target = input.target;
                 return output;
             }
@@ -45,7 +48,6 @@ Shader "Maj/Debug/TouchRadius"
             {
                 float2 p = input.geometry.xy;
                 float radius = input.geometry.z;
-                float reach = input.geometry.w;
                 float r = length(p);
                 float pixel = max(length(ddx(p)), 0.0001);
                 float width = max(0.012, pixel);
@@ -58,17 +60,61 @@ Shader "Maj/Debug/TouchRadius"
                 float marker = lerp(r, (abs(p.x) + abs(p.y)) * 0.76, button) - 3.1 * width;
                 float ring = radius > 0 ? abs(r - radius) - width : 1.0;
                 float ink = min(ring, marker);
+                // A negative distance marks a hit. Find only the rings under this pixel.
+                float4 groups = input.groups;
+                float groupE = input.geometry.w;
+                float4 distances = abs(r - abs(groups));
+                float distanceE = abs(r - abs(groupE));
+                float nearest = min(min(distances.x, distances.y), min(distances.z, distances.w));
+                nearest = min(nearest, distanceE);
                 float dashes = 1.0;
-                if (reach > 0)
+                half3 accent = tint;
+                if (nearest < 3.5 * width && r > pixel)
                 {
-                    // Four double-angle steps give 16 evenly spaced dashes without atan2.
-                    float wave = p.x / max(r, pixel);
-                    [unroll]
-                    for (int i = 0; i < 4; i++)
+                    // Split a shared circumference in A-E order. Gaps reveal the solid base
+                    // even when all five groups have exactly the same reach as the base.
+                    float4 matches = step(distances, nearest + 0.0001) * step(0.0001, abs(groups));
+                    float matchE = step(distanceE, nearest + 0.0001) * step(0.0001, abs(groupE));
+                    float count = dot(matches, float4(1, 1, 1, 1)) + matchE;
+                    if (count > 0)
                     {
-                        wave = 2.0 * wave * wave - 1.0;
+                        float turns = atan2(p.x, p.y) * 0.159154943;
+                        float repeats = count == 1 ? 12.0 : 4.0;
+                        // Keep short arcs legible on small circles and low-resolution displays.
+                        float reach = (dot(matches, abs(groups)) + matchE * abs(groupE)) / count;
+                        repeats = min(repeats, max(1.0, floor(reach * 0.5 / (count * pixel) + 0.5)));
+                        float sector = frac(turns * repeats) * count;
+                        float selected;
+                        if (sector < matches.x)
+                        {
+                            accent = half3(1.0, 0.06, 0.12);
+                            selected = groups.x;
+                        }
+                        else if (sector < matches.x + matches.y)
+                        {
+                            accent = half3(0.06, 0.32, 1.0);
+                            selected = groups.y;
+                        }
+                        else if (sector < matches.x + matches.y + matches.z)
+                        {
+                            accent = half3(0.15, 1.0, 0.18);
+                            selected = groups.z;
+                        }
+                        else if (sector < count - matchE)
+                        {
+                            accent = half3(1.0, 0.84, 0.04);
+                            selected = groups.w;
+                        }
+                        else
+                        {
+                            accent = half3(0.68, 0.12, 1.0);
+                            selected = groupE;
+                        }
+                        float arcLength = 6.2831853 * abs(selected) / (repeats * count);
+                        float arcEdge = (abs(frac(sector) - 0.5) - 0.34) * arcLength;
+                        float thickness = selected < 0 ? 1.65 * width : width;
+                        dashes = max(nearest - thickness, arcEdge);
                     }
-                    dashes = max(abs(r - reach) - width, (-wave - 0.12) * reach / 16.0);
                 }
 
                 // A dark keyline keeps both rings visible over bright charts and sensor highlights.
@@ -76,11 +122,12 @@ Shader "Maj/Debug/TouchRadius"
                 half outline = saturate(0.5 + (width - stroke) / pixel);
                 half foreground = saturate(0.5 - stroke / pixel);
                 half dash = saturate(0.5 - dashes / pixel);
-                half3 accent = lerp(half3(1.0, 1.0, 1.0), half3(0.55, 1.0, 0.12), input.target.z);
                 half3 color = lerp(tint, accent, dash);
-                half fill = saturate((radius - r) / pixel) * 0.12;
-                color = lerp(color, half3(0.015, 0.03, 0.08), outline - foreground);
-                return half4(color, max(fill, max(outline * 0.76, foreground)));
+                // Premultiply each coverage band so partially covered outline pixels stay dark.
+                half border = (outline - foreground) * 0.76;
+                half fill = saturate((radius - r) / pixel) * 0.12 * (1.0 - outline);
+                half3 rgb = color * foreground + half3(0.015, 0.03, 0.08) * border + tint * fill;
+                return half4(rgb, foreground + border + fill);
             }
             ENDHLSL
         }

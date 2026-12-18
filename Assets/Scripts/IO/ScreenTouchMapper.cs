@@ -175,7 +175,7 @@ namespace MajdataPlay.IO
         public static void Dispose()
         {
             if (!IsInitialized) return;
-            TouchRadiusFrame.Begin(Settings.TouchRadiusMode.Off);
+            TouchRadiusFrame.Begin(false);
             UnsafeHelper.Free(_posData);
             _posData = null;
             _unitCircle = ReadOnlyMemory<Vector4>.Empty;

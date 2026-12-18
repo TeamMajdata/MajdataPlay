@@ -54,6 +54,6 @@ namespace MajdataPlay.Settings
         public int SensorOpacity { get; set; } = SettingDefaults.Display.SensorOpacity;
 
         /// <summary>Gets or sets the touch radius overlay independently of sensor highlighting.</summary>
-        public TouchRadiusMode TouchRadiusDisplay { get; set; } = SettingDefaults.Display.TouchRadiusDisplay;
+        public bool TouchRadiusDisplay { get; set; } = SettingDefaults.Display.TouchRadiusDisplay;
     }
 }

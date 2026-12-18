@@ -1,4 +1,3 @@
-using MajdataPlay.Settings;
 using System;
 using UnityEngine;
 
@@ -17,21 +16,18 @@ namespace MajdataPlay.IO
         /// <summary>Number of contacts in the current input update.</summary>
         private static int s_count;
 
-        /// <summary>Gets the selected comparison group for this input update.</summary>
-        internal static TouchRadiusMode Mode { get; private set; }
-
         /// <summary>Gets whether this frame should collect contacts.</summary>
-        internal static bool Enabled => Mode != TouchRadiusMode.Off;
+        internal static bool Enabled { get; private set; }
 
         /// <summary>Gets the recorded contacts until the next input update.</summary>
         internal static ReadOnlySpan<Sample> Samples => s_samples.AsSpan(0, s_count);
 
         /// <summary>Discards previous contacts even if input sampling is interrupted.</summary>
-        /// <param name="mode">The display mode at the start of the frame.</param>
-        internal static void Begin(TouchRadiusMode mode)
+        /// <param name="enabled">Whether the overlay is enabled at the start of the frame.</param>
+        internal static void Begin(bool enabled)
         {
             s_count = 0;
-            Mode = mode is >= TouchRadiusMode.Base and <= TouchRadiusMode.E ? mode : TouchRadiusMode.Off;
+            Enabled = enabled;
         }
 
         /// <summary>Records one mapped contact before it merges with the other fingers.</summary>
@@ -108,17 +104,6 @@ namespace MajdataPlay.IO
 
             /// <summary>Gets the sampling result for group E.</summary>
             internal GroupRadius E { get; }
-
-            /// <summary>Gets the group selected for display in this frame.</summary>
-            internal GroupRadius Selected => Mode switch
-            {
-                TouchRadiusMode.A => A,
-                TouchRadiusMode.B => B,
-                TouchRadiusMode.C => C,
-                TouchRadiusMode.D => D,
-                TouchRadiusMode.E => E,
-                _ => default
-            };
 
             /// <summary>Stores final routing and all five sample distances for a single contact.</summary>
             /// <param name="position">Playfield coordinates.</param>

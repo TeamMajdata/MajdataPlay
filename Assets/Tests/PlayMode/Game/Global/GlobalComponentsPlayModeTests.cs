@@ -156,7 +156,7 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
             var overlay = _objects.Add<TouchRadiusOverlay>();
             TestDelegate draw = () =>
             {
-                TouchRadiusFrame.Begin(Settings.TouchRadiusMode.A);
+                TouchRadiusFrame.Begin(true);
                 for (var finger = 0; finger < 10; finger++)
                 {
                     TouchRadiusFrame.Add(new Vector2(finger - 5f, 0f), 0.5f, 1UL << 12, 0f, 0f, 0.25f, 0.2f, 0.1f);
@@ -172,11 +172,11 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
             }
             finally
             {
-                TouchRadiusFrame.Begin(Settings.TouchRadiusMode.Off);
+                TouchRadiusFrame.Begin(false);
             }
         }
 
-        /// <summary>Reads back the two routing colors, base circle and selected group ring through MRP.</summary>
+        /// <summary>Checks partially and fully coincident group rings and both routing markers through MRP.</summary>
         [Test]
         [Category("GPU")]
         public void TouchRadiusOverlay_RendersBothTargetsAndGroupReach()
@@ -197,7 +197,6 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
             camera.targetTexture = _objects.Track(new RenderTexture(size, size, 24));
             var reader = _objects.Track(new Texture2D(size, size, TextureFormat.RGBA32, false));
             var overlay = _objects.Add<TouchRadiusOverlay>();
-            TouchRadiusFrame.Begin(Settings.TouchRadiusMode.C);
             overlay.Draw(new[]
             {
                 new TouchRadiusFrame.Sample(Vector2.left, 0.5f, 1UL << 28, 0f, 0f, 0.25f, 0.2f, 0.1f),
@@ -213,19 +212,51 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
                 var sensor = reader.GetPixel(128, 256);
                 var button = reader.GetPixel(384, 256);
                 var ring = reader.GetPixel(192, 256);
-                var reach = reader.GetPixel(224, 256);
                 Assert.That(sensor.b, Is.GreaterThan(sensor.r + 0.3f), "cyan sensor");
                 Assert.That(button.r, Is.GreaterThan(button.b + 0.3f), "orange button");
                 Assert.That(ring.b, Is.GreaterThan(0.7f), "base radius at 64 pixels");
-                Assert.That(reach.g, Is.GreaterThan(reach.b + 0.25f), "selected group at 96 pixels");
-                Assert.That(reader.GetPixel(480, 256).maxColorComponent, Is.LessThan(0.1f), "base only");
+                // The default C and D offsets both reach 0.75 while E reaches 0.625.
+                var c = ReadArc(reader, 128, 96, 22.5f);
+                var d = ReadArc(reader, 128, 96, 67.5f);
+                var e = ReadArc(reader, 128, 80, 15f);
+                Assert.That(c.g, Is.GreaterThan(c.r + 0.3f), "C shares the outer ring with D");
+                Assert.That(d.r, Is.GreaterThan(d.b + 0.3f), "D shares the outer ring with C");
+                Assert.That(e.b, Is.GreaterThan(e.g + 0.3f), "E keeps its own radius");
+
+                // With zero extras all five colors and the orange base must fit on the same circle.
+                var red = ReadArc(reader, 384, 64, 9f);
+                var blue = ReadArc(reader, 384, 64, 27f);
+                var green = ReadArc(reader, 384, 64, 45f);
+                var yellow = ReadArc(reader, 384, 64, 63f);
+                var purple = ReadArc(reader, 384, 64, 81f);
+                var gap = ReadArc(reader, 384, 64, 90f);
+                Assert.That(red.r, Is.GreaterThan(Mathf.Max(red.g, red.b) + 0.3f), "A");
+                Assert.That(blue.b, Is.GreaterThan(blue.r + 0.5f), "B");
+                Assert.That(green.g, Is.GreaterThan(Mathf.Max(green.r, green.b) + 0.3f), "C");
+                Assert.That(Mathf.Min(yellow.r, yellow.g), Is.GreaterThan(yellow.b + 0.4f), "D");
+                Assert.That(Mathf.Min(purple.r, purple.b), Is.GreaterThan(purple.g + 0.3f), "E");
+                Assert.That(gap.r, Is.EqualTo(button.r).Within(0.06f));
+                Assert.That(gap.g, Is.EqualTo(button.g).Within(0.06f));
+                Assert.That(reader.GetPixel(480, 256).maxColorComponent, Is.LessThan(0.1f), "no artificial radius offsets");
             }
             finally
             {
-                TouchRadiusFrame.Begin(Settings.TouchRadiusMode.Off);
                 RenderTexture.active = previous;
                 camera.targetTexture = null;
             }
+        }
+
+        /// <summary>Samples a point clockwise from the top of a rendered test contact.</summary>
+        /// <param name="reader">The 512-pixel render readback.</param>
+        /// <param name="centerX">Horizontal contact center in pixels.</param>
+        /// <param name="radius">Distance from the center in pixels.</param>
+        /// <param name="degrees">Clockwise angle from the top.</param>
+        /// <returns>The sampled pixel color.</returns>
+        private static Color ReadArc(Texture2D reader, int centerX, int radius, float degrees)
+        {
+            var angle = degrees * Mathf.Deg2Rad;
+            return reader.GetPixel(Mathf.FloorToInt(centerX + (radius * Mathf.Sin(angle))),
+                Mathf.FloorToInt(256 + (radius * Mathf.Cos(angle))));
         }
 
         /// <summary>Checks that hiding and showing the background video disables and enables its renderer.</summary>

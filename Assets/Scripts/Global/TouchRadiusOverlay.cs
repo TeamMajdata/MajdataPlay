@@ -13,11 +13,14 @@ namespace MajdataPlay
         /// <summary>Playfield positions of the quad corners.</summary>
         private readonly Vector3[] _vertices = new Vector3[TouchRadiusFrame.Capacity * 4];
 
-        /// <summary>Local XY offsets, base radius and outermost group sample distance.</summary>
+        /// <summary>Local XY offsets, base radius and signed group E radius.</summary>
         private readonly Vector4[] _geometry = new Vector4[TouchRadiusFrame.Capacity * 4];
 
-        /// <summary>Button, sensor and selected group flags for each vertex.</summary>
-        private readonly Vector3[] _targets = new Vector3[TouchRadiusFrame.Capacity * 4];
+        /// <summary>Signed sample distances of groups A through D.</summary>
+        private readonly Vector4[] _groups = new Vector4[TouchRadiusFrame.Capacity * 4];
+
+        /// <summary>Button and sensor routing flags for each vertex.</summary>
+        private readonly Vector2[] _targets = new Vector2[TouchRadiusFrame.Capacity * 4];
 
         /// <summary>Fixed triangle list shared by successive frames.</summary>
         private readonly int[] _indices = new int[TouchRadiusFrame.Capacity * 6];
@@ -68,6 +71,14 @@ namespace MajdataPlay
             }
         }
 
+        /// <summary>Uses the radius sign to indicate hits without an extra vertex channel.</summary>
+        /// <param name="group">Sampling result for one sensor group.</param>
+        /// <returns>The reach, negated for a hit.</returns>
+        private static float SignedRadius(TouchRadiusFrame.GroupRadius group)
+        {
+            return group.Hit ? -group.Reach : group.Reach;
+        }
+
         /// <summary>Uploads the active quads and updates the mesh bounds for camera culling.</summary>
         /// <param name="samples">Nonempty contact span from the current input frame.</param>
         internal void Draw(ReadOnlySpan<TouchRadiusFrame.Sample> samples)
@@ -80,15 +91,21 @@ namespace MajdataPlay
             {
                 ref readonly var sample = ref samples[i];
                 // Leave space for the outline and the centre marker even at zero radius.
-                var extent = Mathf.Max(0.1f, Mathf.Max(sample.Radius, sample.Selected.Reach)) + 0.08f;
-                var target = new Vector3(sample.IsButton ? 1f : 0f, sample.IsSensor ? 1f : 0f, sample.Selected.Hit ? 1f : 0f);
+                var outerAB = Mathf.Max(sample.A.Reach, sample.B.Reach);
+                var outerCD = Mathf.Max(sample.C.Reach, sample.D.Reach);
+                var outer = Mathf.Max(Mathf.Max(outerAB, outerCD), sample.E.Reach);
+                var extent = Mathf.Max(0.1f, Mathf.Max(sample.Radius, outer)) + 0.08f;
+                var groups = new Vector4(SignedRadius(sample.A), SignedRadius(sample.B), SignedRadius(sample.C), SignedRadius(sample.D));
+                var groupE = SignedRadius(sample.E);
+                var target = new Vector2(sample.IsButton ? 1f : 0f, sample.IsSensor ? 1f : 0f);
                 for (var corner = 0; corner < 4; corner++)
                 {
                     var x = corner == 0 || corner == 3 ? -extent : extent;
                     var y = corner < 2 ? -extent : extent;
                     var vertex = (i * 4) + corner;
                     _vertices[vertex] = new Vector3(sample.Position.x + x, sample.Position.y + y, -1f);
-                    _geometry[vertex] = new Vector4(x, y, sample.Radius, sample.Selected.Reach);
+                    _geometry[vertex] = new Vector4(x, y, sample.Radius, groupE);
+                    _groups[vertex] = groups;
                     _targets[vertex] = target;
                 }
             }
@@ -101,7 +118,8 @@ namespace MajdataPlay
             }
             _mesh.SetVertices(_vertices, 0, vertexCount);
             _mesh.SetUVs(0, _geometry, 0, vertexCount);
-            _mesh.SetUVs(1, _targets, 0, vertexCount);
+            _mesh.SetUVs(1, _groups, 0, vertexCount);
+            _mesh.SetUVs(2, _targets, 0, vertexCount);
             if (resized)
             {
                 _mesh.SetTriangles(_indices, 0, samples.Length * 6, 0, false);
