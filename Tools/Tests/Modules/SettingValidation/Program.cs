@@ -1236,6 +1236,16 @@ internal static class Program
                 Frame();
             }
             defaults.SensorOpacity = 20;
+            menu.ToOption(nameof(DisplayOptions.TouchRadiusDisplay));
+            foreach (var mode in Enum.GetValues<TouchRadiusMode>())
+            {
+                Frame();
+                var label = Translations.LookupRendering("MAJSETTING_PROPERTY_TouchRadiusDisplay_OPTION_" + mode, language);
+                Check(defaults.TouchRadiusDisplay == mode && !string.IsNullOrWhiteSpace(label) &&
+                    Value(View(nameof(DisplayOptions.TouchRadiusDisplay))) == label, "unexpected touch radius mode " + mode);
+                ClickNext(View(nameof(DisplayOptions.TouchRadiusDisplay)));
+            }
+            Check(defaults.TouchRadiusDisplay == TouchRadiusMode.Off, "touch radius menu must wrap to off");
             menu.ToOption(nameof(DisplayOptions.SensorStyle));
             Frame();
         }

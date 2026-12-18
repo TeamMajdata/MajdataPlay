@@ -15,7 +15,7 @@ namespace MajdataPlay
         static readonly Dictionary<string, Dictionary<string, string>> _renderingTranslations = new();
         // Keep old stub behavior for unrelated tests; rendering uses the four actual project tables.
         public static bool IsRenderingKey(string value) => value == "MAJSETTING_CATEGORY_Rendering" ||
-            new[] { "RenderQuality", "AntiAliasing", "TextureQuality", "UIOutlineMode", "UIBackdropStyle", "RenderScale", "OutputMode", "CompatibilityMode", "SystemResolutionScaling", "FPSLimit", "VSync", "SystemScalingStatus", "DisplayBufferResolution", "SceneRenderResolution", "CurrentOutputPath", "SensorPosition", "SensorStyle", "SensorOpacity", "DisplaySensor" }
+            new[] { "RenderQuality", "AntiAliasing", "TextureQuality", "UIOutlineMode", "UIBackdropStyle", "RenderScale", "OutputMode", "CompatibilityMode", "SystemResolutionScaling", "FPSLimit", "VSync", "SystemScalingStatus", "DisplayBufferResolution", "SceneRenderResolution", "CurrentOutputPath", "SensorPosition", "SensorStyle", "SensorOpacity", "DisplaySensor", "TouchRadiusDisplay" }
                 .Any(property => value == "MAJSETTING_PROPERTY_" + property || value.StartsWith("MAJSETTING_PROPERTY_" + property + "_", StringComparison.Ordinal));
         public static string LookupRendering(string value, global::MajdataPlay.i18n.Language language)
         {

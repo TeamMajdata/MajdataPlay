@@ -58,6 +58,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(user.Display.SlidePathStyle, Is.EqualTo(SlidePathStyle.Classic));
             Assert.That(user.Display.BGInfo, Is.EqualTo(BGInfoOption.Combo));
             Assert.That(user.Display.DisplaySensor, Is.False);
+            Assert.That(user.Display.TouchRadiusDisplay, Is.EqualTo(TouchRadiusMode.Off));
             Assert.That(user.Volume.Global, Is.EqualTo(0.3f));
             Assert.That(user.Touch.TouchSimulationRadius, Is.EqualTo(0.5f));
             Assert.That(user.Touch.TouchCAreaExtraRadius, Is.EqualTo(0.25f));
@@ -126,6 +127,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             user.Judge.AudioOffset = -1.5f;
             user.Display.Skin = "custom";
             user.Display.SensorOpacity = 40;
+            user.Display.TouchRadiusDisplay = TouchRadiusMode.D;
             user.Touch.TouchRadiusAdjust = 0.35f;
             system.Common.RecordMode = RecordModeOption.FFmpeg;
             system.Rendering.RenderQuality = RenderingQualityOption.Beautiful;
@@ -150,6 +152,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(restoredUser.Judge.AudioOffset, Is.EqualTo(-1.5f));
             Assert.That(restoredUser.Display.Skin, Is.EqualTo("custom"));
             Assert.That(restoredUser.Display.SensorOpacity, Is.EqualTo(40));
+            Assert.That(restoredUser.Display.TouchRadiusDisplay, Is.EqualTo(TouchRadiusMode.D));
             Assert.That(restoredUser.Touch.TouchRadiusAdjust, Is.EqualTo(0.35f));
             Assert.That(restoredSystem.Common.RecordMode, Is.EqualTo(RecordModeOption.FFmpeg));
             Assert.That(restoredSystem.Rendering.RenderQuality, Is.EqualTo(RenderingQualityOption.Beautiful));
