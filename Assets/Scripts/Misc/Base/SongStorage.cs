@@ -1263,6 +1263,7 @@ namespace MajdataPlay
             {
                 var chartCache = OnlineChartCache.Shared;
                 var syncPoint = await Task.Run(() => chartCache.GetSyncPoint(api), cancellationToken).ConfigureAwait(false);
+                var queriedServer = chartCache.GetServerKey(api);
                 var changesResponse = await Online.MaiChart.GetChangesAsync(api, GetChangesQueryStart(syncPoint), null, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (IsUnreachable(changesResponse))
@@ -1270,14 +1271,14 @@ namespace MajdataPlay
                     return await GetUnreachableOnlineCollectionAsync(api, cacheDirectory, progressReporter, cancellationToken).ConfigureAwait(false);
                 }
                 var changes = ReadChanges(api, changesResponse);
-                await ResolveOnlineServerAsync(api, cancellationToken).ConfigureAwait(false);
+                var resolvedServer = await ResolveOnlineServerAsync(api, cancellationToken).ConfigureAwait(false);
 
-                if (changes is { IsComplete: true } && syncPoint is { } point && DateTime.UtcNow - point.FullSyncAt < s_onlineFullRefreshInterval)
+                if (changes is { IsComplete: true } && syncPoint is { } point && queriedServer == resolvedServer
+                    && DateTime.UtcNow - point.FullSyncAt < s_onlineFullRefreshInterval)
                 {
-                    var listed = await ApplyOnlineChartChangesAsync(api, changes, cancellationToken).ConfigureAwait(false);
-                    if (listed is not null)
+                    var refreshed = await ApplyOnlineChartChangesAsync(api, cacheDirectory, changes, cancellationToken).ConfigureAwait(false);
+                    if (refreshed is not null)
                     {
-                        var refreshed = CreateOnlineSongCollection(api, cacheDirectory, listed, cancellationToken);
                         MajDebug.LogInfo(nameof(SongStorage), $"Loaded online charts list from {changes.Changes.Length} changes:" + refreshed.Count);
                         return refreshed;
                     }
@@ -1299,7 +1300,9 @@ namespace MajdataPlay
                         : chartCache.CreateTransientRecord(api, chart);
                     charts[i] = (chart, record);
                 }
-                var loaded = CreateOnlineSongCollection(api, cacheDirectory, charts, cancellationToken);
+                // A full response with duplicate or missing identities cannot be matched to the unique cached rows.
+                var version = records.Count == chartList.Length ? chartCache.GetListVersion(api) : null;
+                var loaded = CreateOnlineSongCollection(api, cacheDirectory, charts, cancellationToken, version);
                 MajDebug.LogInfo(nameof(SongStorage), "Loaded online charts list:" + loaded.Count);
                 return loaded;
             }
@@ -1321,18 +1324,19 @@ namespace MajdataPlay
         /// <summary>Fetches the identity of the server an endpoint reaches and resolves the key its charts are cached under.</summary>
         /// <param name="api">The endpoint.</param>
         /// <param name="cancellationToken">Cancels fetching the identity.</param>
-        /// <returns>A task completing when the server is resolved.</returns>
+        /// <returns>The server key to which this endpoint currently resolves.</returns>
         /// <remarks>
         /// The records are keyed by the server, so every address of one server, such as a reverse proxy, shares them;
         /// without a reported identity, the key remembered for the endpoint is kept.
         /// </remarks>
         /// <exception cref="OperationCanceledException">The caller canceled fetching.</exception>
-        private static async Task ResolveOnlineServerAsync(ApiEndpoint api, CancellationToken cancellationToken)
+        private static async Task<string> ResolveOnlineServerAsync(ApiEndpoint api, CancellationToken cancellationToken)
         {
             var serverInfo = await Online.GetServerInfoAsync(api, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var server = OnlineChartCache.Shared.ResolveServer(api, serverInfo);
             MajDebug.LogInfo(nameof(SongStorage), $"[Online]{api.Url.OriginalString} records its charts as server {server}");
+            return server;
         }
 
         /// <summary>Gets where the next chart changes query of a server starts.</summary>
@@ -1375,14 +1379,15 @@ namespace MajdataPlay
 
         /// <summary>Applies a complete range of chart changes to the cached chart list of an endpoint's server.</summary>
         /// <param name="api">The endpoint which answered the query.</param>
+        /// <param name="cacheDirectory">The directory holding the collection identity.</param>
         /// <param name="changes">The complete range of changes.</param>
-        /// <param name="cancellationToken">Cancels fetching the info of the added and modified charts.</param>
+        /// <param name="cancellationToken">Cancels the info request, cache update and list construction.</param>
         /// <returns>
-        /// The listed charts after the changes, or null when the info of the added and modified charts could not be
-        /// fetched or the cache could not be written, so the whole list has to be read instead.
+        /// The updated collection, or null when unavailable chart info or a database error requires a full refresh.
         /// </returns>
-        /// <exception cref="OperationCanceledException">The caller canceled fetching.</exception>
-        private static async Task<IReadOnlyList<(MajnetSongDetail Detail, OnlineChartRecord Record)>?> ApplyOnlineChartChangesAsync(ApiEndpoint api, MajNetChartChanges changes, CancellationToken cancellationToken)
+        /// <exception cref="OperationCanceledException">The caller canceled the refresh.</exception>
+        /// <exception cref="IOException">The collection identity could not be accessed.</exception>
+        private static async Task<OnlineSongCollection?> ApplyOnlineChartChangesAsync(ApiEndpoint api, StorageDirectory cacheDirectory, MajNetChartChanges changes, CancellationToken cancellationToken)
         {
             var chartIds = changes.Changes.Where(change => change.Kind != MajNetChartChangeKind.Deleted && !string.IsNullOrWhiteSpace(change.ChartId))
                                           .Select(change => (string?)change.ChartId)
@@ -1400,7 +1405,23 @@ namespace MajdataPlay
                 }
                 AddInfos(infos, infoList);
             }
-            return await OnlineChartCache.Shared.ApplyChangesAsync(api, changes, infos).ConfigureAwait(false);
+            var cache = OnlineChartCache.Shared;
+            var update = await cache.ApplyChangesAsync(api, changes, infos, cancellationToken).ConfigureAwait(false);
+            if (update is null)
+            {
+                return null;
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var listed = await cache.LoadListedAsync(api, infos, cancellationToken).ConfigureAwait(false);
+                return CreateOnlineSongCollection(api, cacheDirectory, listed, cancellationToken, update.Version);
+            }
+            catch (SQLiteException e)
+            {
+                MajDebug.LogWarning(nameof(SongStorage), $"Failed to read the updated chart list of {api.Name}: {e.Message}");
+                return null;
+            }
         }
 
         /// <summary>Adds chart info to a dictionary keyed by chart identity, skipping info without an identity.</summary>
@@ -1505,10 +1526,11 @@ namespace MajdataPlay
         /// <param name="cacheDirectory">The endpoint's cache directory, which holds the collection identity.</param>
         /// <param name="charts">The metadata and record of every chart, in list order.</param>
         /// <param name="cancellationToken">Cancels creating the songs.</param>
+        /// <param name="version">The complete chart list revision, or null when these songs cannot be reused.</param>
         /// <returns>The online collection.</returns>
         /// <exception cref="OperationCanceledException">Creating the songs was canceled.</exception>
         /// <exception cref="IOException">The collection identity could not be accessed.</exception>
-        private static OnlineSongCollection CreateOnlineSongCollection(ApiEndpoint api, StorageDirectory cacheDirectory, IReadOnlyList<(MajnetSongDetail Detail, OnlineChartRecord Record)> charts, CancellationToken cancellationToken)
+        private static OnlineSongCollection CreateOnlineSongCollection(ApiEndpoint api, StorageDirectory cacheDirectory, IReadOnlyList<(MajnetSongDetail Detail, OnlineChartRecord Record)> charts, CancellationToken cancellationToken, object? version = null)
         {
             var songs = new ISongDetail[charts.Count];
             try
@@ -1518,7 +1540,7 @@ namespace MajdataPlay
                     cancellationToken.ThrowIfCancellationRequested();
                     songs[i] = new OnlineSongDetail(api, charts[i].Detail, charts[i].Record);
                 }
-                return new OnlineSongCollection(api, cacheDirectory, api.Name, songs);
+                return new OnlineSongCollection(api, cacheDirectory, api.Name, songs) { ListVersion = version };
             }
             catch
             {

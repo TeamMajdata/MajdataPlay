@@ -24,7 +24,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
 {
     /// <summary>
     /// Covers the published song library of <see cref="SongStorage"/>: initialization, local refreshes, playlists,
-    /// favorites, selection restoration and the recommendation folder helpers. Online services stay disabled.
+    /// favorites, selection restoration and online refreshes using a stub HTTP handler.
     /// </summary>
     public class SongStorageTests
     {
@@ -996,12 +996,42 @@ namespace MajdataPlay.Tests.Game.Misc.Base
 
                 var offline = (OnlineSongDetail)cached.Single();
                 Assert.That(cached.IsOnline, Is.True);
+                Assert.That(((OnlineSongCollection)cached).ListVersion, Is.Null);
                 Assert.That(offline.Id, Is.EqualTo(ids[1]));
                 Assert.That(offline.Title, Is.EqualTo($"Title {ids[1]}"));
                 Assert.That(offline.ServerInfo, Is.SameAs(endpoint));
                 Assert.That(offline.Record.TryGetDigest(OnlineChartResourceKind.Track, out var track), Is.True);
                 Assert.That(track.Sha256, Is.EqualTo(DigestOf(ids[1], "track")));
                 offline.Dispose();
+            });
+        }
+
+        /// <summary>Checks that a cursor from an earlier server at the same address cannot drive an incremental refresh.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator GetOnlineCollection_ChangedServerRequiresFullList()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var http = new StubHttpScope();
+                var endpoint = new ApiEndpoint { Name = "Server", Url = new Uri("https://api.invalid/api/") };
+                var cache = OnlineChartCache.Shared;
+                cache.ResolveServer(endpoint, new MajNetServerInfo { Id = "old" });
+                await cache.SyncAsync(endpoint, new[] { new MajnetSongDetail { Id = "old-chart" } }, null, DateTime.UtcNow.AddDays(-1));
+                var changes = new MajNetChartChanges { IsComplete = true, To = DateTime.UtcNow };
+                http.Responder = request => StubHttpScope.Respond(System.Net.HttpStatusCode.OK, request.RequestUri!.AbsolutePath switch
+                {
+                    var path when path.EndsWith("maichart/changes") => Serializer.Json.Serialize(changes),
+                    var path when path.EndsWith("maichart/list") => ChartListJson("new-chart"),
+                    var path when path.EndsWith("maichart/info") => ChartInfoJson("new-chart"),
+                    _ => "{\"id\":\"new\"}"
+                });
+
+                using var song = (OnlineSongDetail)(await GetOnlineCollectionAsync(endpoint)).Single();
+
+                Assert.That(song.Id, Is.EqualTo("new-chart"));
+                Assert.That(song.Record.Server, Is.EqualTo("new"));
+                Assert.That(CountOnlineChartRows("old-chart"), Is.EqualTo(1));
             });
         }
 

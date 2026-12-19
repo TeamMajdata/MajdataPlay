@@ -9,6 +9,9 @@ namespace MajdataPlay.Collections
         /// <summary>Gets the online endpoint supplying this collection's songs.</summary>
         public ApiEndpoint Source { get; init; }
 
+        /// <summary>Gets the cache revision of a complete online chart list, or null for offline and derived collections.</summary>
+        internal object? ListVersion { get; init; }
+
         /// <summary>Gets the complete requested course or playlist definition, including hashes not currently available.</summary>
         /// <remarks>Local-only refreshes use this definition to restore temporarily missing songs without a new network request.</remarks>
         internal DanInfo? Definition { get; init; }
