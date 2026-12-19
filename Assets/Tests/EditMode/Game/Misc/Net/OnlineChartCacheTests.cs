@@ -453,6 +453,103 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             });
         }
 
+        /// <summary>Checks ordering, record identity, download URLs and level hashes across uneven worker ranges.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LoadListedAsync_LargeListKeepsOrderAndSkipsInvalidRows()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var charts = Enumerable.Range(0, 1025).Select(i => Chart($"id-{i}", $"hash-{i}")).ToArray();
+                charts[1].Description = new string('音', 4096) + "\n\"end\"";
+                charts[513].Description = new string('曲', 2048);
+                var track = Resource("track");
+                var infos = charts.ToDictionary(chart => chart.Id, chart => new MajNetChartInfo
+                {
+                    Metadata = chart,
+                    LevelHashes = new string?[] { null, track.Sha256 },
+                    Resources = new MajNetChartResources { Track = track }
+                });
+                await _cache.SyncAsync(_endpoint, charts, infos);
+                var version = _cache.GetListVersion(_endpoint);
+
+                var complete = await _cache.LoadListedAsync(_endpoint, infos);
+
+                Assert.That(complete.Select(pair => pair.Detail.Id), Is.EqualTo(charts.Select(chart => chart.Id)));
+                Assert.That(complete.Select(pair => pair.Detail.Description), Is.EqualTo(charts.Select(chart => chart.Description)));
+                Assert.That(complete.All(pair => pair.Record.ChartId == pair.Detail.Id && pair.Record.ChartHash == pair.Detail.Hash), Is.True);
+                Assert.That(complete.All(pair => pair.Record.LevelHashes[1] == track.Sha256 && pair.Record.GetUrl(OnlineChartResourceKind.Track) == track.Url), Is.True);
+                Assert.That(_cache.GetListVersion(_endpoint), Is.SameAs(version));
+
+                MajDatabase.Runtime.Write(connection =>
+                {
+                    connection.Execute("UPDATE OnlineChartCache SET Detail = '{' WHERE ListOrder IN (0, 255, 512, 1024)");
+                    connection.Execute("UPDATE OnlineChartCache SET Detail = '{}' WHERE ListOrder IN (256, 511, 768)");
+                    connection.Execute("UPDATE OnlineChartCache SET Detail = Detail || '{}' WHERE ListOrder = 1023");
+                    connection.Execute("UPDATE OnlineChartCache SET LevelHashes = 'invalid' WHERE ListOrder = 1");
+                });
+
+                var partial = await _cache.LoadListedAsync(_endpoint, infos);
+
+                var invalid = new HashSet<int> { 0, 255, 256, 511, 512, 768, 1023, 1024 };
+                Assert.That(partial.Select(pair => pair.Detail.Id), Is.EqualTo(charts.Where((_, index) => !invalid.Contains(index)).Select(chart => chart.Id)));
+                Assert.That(partial[0].Record.LevelHashes.IsEmpty, Is.True);
+                Assert.That(partial[1].Record.LevelHashes[1], Is.EqualTo(track.Sha256));
+                Assert.That(_cache.GetListVersion(_endpoint), Is.Null);
+            });
+        }
+
+        /// <summary>Requests cancellation as soon as a worker looks up the first decoded chart's file info.</summary>
+        private sealed class CancelingInfos : Dictionary<string, MajNetChartInfo>, IReadOnlyDictionary<string, MajNetChartInfo>
+        {
+            /// <summary>Stores the token source shared with the list read.</summary>
+            private readonly CancellationTokenSource _source;
+
+            /// <summary>Creates an empty info map which cancels a read already in progress.</summary>
+            /// <param name="source">The source to cancel during lookup.</param>
+            public CancelingInfos(CancellationTokenSource source)
+            {
+                _source = source;
+            }
+
+            /// <summary>Signals cancellation during the first lookup, independently of worker scheduling.</summary>
+            /// <param name="key">The decoded chart identity.</param>
+            /// <param name="value">The info of the chart, if present.</param>
+            /// <returns>False because this info map is empty.</returns>
+            bool IReadOnlyDictionary<string, MajNetChartInfo>.TryGetValue(string key, out MajNetChartInfo value)
+            {
+                _source.Cancel();
+                return TryGetValue(key, out value);
+            }
+        }
+
+        /// <summary>Checks that canceling during deserialization propagates cancellation and leaves the list readable.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LoadListedAsync_CanceledDuringDecodeDoesNotReturnPartialList()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var charts = Enumerable.Range(0, 513).Select(i => Chart(i.ToString())).ToArray();
+                await _cache.SyncAsync(_endpoint, charts, null);
+                var version = _cache.GetListVersion(_endpoint);
+                using var source = new CancellationTokenSource();
+                try
+                {
+                    await _cache.LoadListedAsync(_endpoint, new CancelingInfos(source), source.Token);
+                    Assert.Fail("A canceled decode must not return a partial list.");
+                }
+                catch (OperationCanceledException e)
+                {
+                    Assert.That(e.CancellationToken, Is.EqualTo(source.Token));
+                }
+
+                var restored = await _cache.LoadListedAsync(_endpoint, new Dictionary<string, MajNetChartInfo>());
+                Assert.That(restored.Select(pair => pair.Detail.Id), Is.EqualTo(charts.Select(chart => chart.Id)));
+                Assert.That(_cache.GetListVersion(_endpoint), Is.SameAs(version));
+            });
+        }
+
         /// <summary>Checks that a list with unreadable metadata is never used as the basis for a later repair.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

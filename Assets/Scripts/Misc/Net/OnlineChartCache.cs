@@ -2,8 +2,10 @@ using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Net.Models;
 using MajdataPlay.Utils;
+using Newtonsoft.Json;
 using SQLite;
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -67,6 +69,10 @@ namespace MajdataPlay.Net
         private const string ListIndexName = "IX_OnlineChartCache_Server_IsListed_ListOrder_Id";
         /// <summary>Bounds the number of chart parameters in each lookup on all supported SQLite builds.</summary>
         private const int ChangeBatchSize = 500;
+        /// <summary>Limits concurrent JSON readers and their temporary buffers while restoring a chart list.</summary>
+        private const int MaxListWorkers = 2;
+        /// <summary>Minimum number of cached rows per worker before parallel restoration is worthwhile.</summary>
+        private const int MinRowsPerListWorker = 128;
         /// <summary>The column that held the endpoint URL before charts were keyed by server.</summary>
         private const string LegacyEndpointColumnName = "Endpoint";
         /// <summary>The unique index on the chart identity and the endpoint URL before charts were keyed by server.</summary>
@@ -564,7 +570,7 @@ namespace MajdataPlay.Net
 
         /// <summary>Restores the whole online list when there is no current collection to reuse.</summary>
         /// <param name="api">The endpoint serving the collection.</param>
-        /// <param name="infos">The info of this range, which supplies direct download URIs.</param>
+        /// <param name="infos">The session info supplying direct download URIs. Workers read this map concurrently until the task finishes.</param>
         /// <param name="token">Cancels materialization between rows.</param>
         /// <returns>All readable listed charts, in server order.</returns>
         /// <exception cref="SQLiteException">The list could not be read.</exception>
@@ -583,20 +589,125 @@ namespace MajdataPlay.Net
                 .OrderBy(row => row.ListOrder)
                 .ThenBy(row => row.Id)
                 .ToList()).ConfigureAwait(false);
-            var charts = new List<(MajnetSongDetail, OnlineChartRecord)>(rows.Count);
-            foreach (var row in rows)
+            return RestoreListedCharts(rows, infos, server, token);
+        }
+
+        /// <summary>Decodes disjoint ranges of an ordered snapshot after the database lock has been released.</summary>
+        /// <param name="rows">The listed rows in display order.</param>
+        /// <param name="infos">Read-only session info supplying direct download URIs for changed charts.</param>
+        /// <param name="server">The server whose list revision is invalidated if any metadata is unreadable.</param>
+        /// <param name="token">Cancels decoding between rows.</param>
+        /// <returns>The readable charts in their original order.</returns>
+        /// <exception cref="OperationCanceledException">The caller canceled the read.</exception>
+        private (MajnetSongDetail Detail, OnlineChartRecord Record)[] RestoreListedCharts(List<OnlineChartRow> rows,
+            IReadOnlyDictionary<string, MajNetChartInfo> infos, string server, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (rows.Count == 0)
             {
-                token.ThrowIfCancellationRequested();
-                if (!Serializer.Json.TryDeserialize<MajnetSongDetail>(row.Detail, out var detail, out var exception) || detail is null || detail.Id != row.ChartId)
+                return Array.Empty<(MajnetSongDetail, OnlineChartRecord)>();
+            }
+            var charts = new (MajnetSongDetail Detail, OnlineChartRecord Record)[rows.Count];
+            var workers = Math.Min(Math.Min(Environment.ProcessorCount, MaxListWorkers), rows.Count / MinRowsPerListWorker);
+            if (workers <= 1)
+            {
+                RestoreRange(0, rows.Count);
+            }
+            else
+            {
+                var options = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = token };
+                Parallel.For(0, workers, options, worker =>
                 {
-                    // A later edit may repair this row in place. A partial list cannot receive that replacement.
-                    _listVersions.TryRemove(server, out _);
-                    MajDebug.LogWarning(nameof(OnlineChartCache), $"Skipped the listed chart {row.ChartId}, whose metadata cannot be read: {exception?.Message}");
-                    continue;
-                }
-                charts.Add((detail, CreateRecord(row, FindInfo(infos, row.ChartId), true)));
+                    var start = (int)((long)rows.Count * worker / workers);
+                    var end = (int)((long)rows.Count * (worker + 1) / workers);
+                    RestoreRange(start, end);
+                });
+            }
+
+            token.ThrowIfCancellationRequested();
+            // Only corrupt rows leave empty slots. A partial list cannot receive a later in-place repair.
+            if (Array.Exists(charts, static chart => chart.Detail is null))
+            {
+                _listVersions.TryRemove(server, out _);
+                return Array.FindAll(charts, static chart => chart.Detail is not null);
             }
             return charts;
+
+            // Each worker owns its serializer. Match Serializer.Json's replacement and trailing-content checks.
+            void RestoreRange(int start, int end)
+            {
+                var serializer = JsonSerializer.CreateDefault();
+                serializer.ObjectCreationHandling = ObjectCreationHandling.Replace;
+                serializer.CheckAdditionalContent = true;
+                for (var i = start; i < end; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var row = rows[i];
+                    if (!TryReadCachedJson<MajnetSongDetail>(serializer, row.Detail, out var detail, out var exception)
+                        || detail is null || detail.Id != row.ChartId)
+                    {
+                        MajDebug.LogWarning(nameof(OnlineChartCache), $"Skipped the listed chart {row.ChartId}, whose metadata cannot be read: {exception?.Message}");
+                        continue;
+                    }
+                    charts[i] = (detail, CreateRecord(row, FindInfo(infos, row.ChartId), true, serializer));
+                }
+            }
+        }
+
+        /// <summary>Adapts the shared character pool to the temporary buffers used by JSON readers.</summary>
+        private sealed class ChartJsonPool : IArrayPool<char>
+        {
+            /// <summary>Gets the stateless adapter shared by the list workers.</summary>
+            public static ChartJsonPool Instance { get; } = new();
+
+            /// <summary>Rents a temporary JSON buffer.</summary>
+            /// <param name="minimumLength">The minimum number of characters.</param>
+            /// <returns>A buffer large enough for the read.</returns>
+            /// <exception cref="ArgumentOutOfRangeException">The length is negative.</exception>
+            public char[] Rent(int minimumLength)
+            {
+                return ArrayPool<char>.Shared.Rent(minimumLength);
+            }
+
+            /// <summary>Returns a buffer when the JSON reader is closed or resized.</summary>
+            /// <param name="array">The rented buffer, if any.</param>
+            /// <exception cref="ArgumentException">The buffer does not belong to this pool.</exception>
+            public void Return(char[]? array)
+            {
+                if (array is not null)
+                {
+                    ArrayPool<char>.Shared.Return(array);
+                }
+            }
+        }
+
+        /// <summary>Decodes one cache value with the current worker's serializer, isolating malformed rows.</summary>
+        /// <typeparam name="T">The stored metadata or hash array type.</typeparam>
+        /// <param name="serializer">The worker's serializer, or null for individual record lookups.</param>
+        /// <param name="json">The stored JSON string.</param>
+        /// <param name="value">The decoded value, or null on failure.</param>
+        /// <param name="exception">The read error, or null on success.</param>
+        /// <returns>True if deserialization completed.</returns>
+        private static bool TryReadCachedJson<T>(JsonSerializer? serializer, string json, out T? value, out Exception? exception) where T : class
+        {
+            if (serializer is null)
+            {
+                return Serializer.Json.TryDeserialize(json, out value, out exception);
+            }
+            try
+            {
+                using var input = new StringReader(json);
+                using var reader = new JsonTextReader(input) { ArrayPool = ChartJsonPool.Instance };
+                value = serializer.Deserialize<T>(reader);
+                exception = null;
+                return true;
+            }
+            catch (Exception e)
+            {
+                value = null;
+                exception = e;
+                return false;
+            }
         }
 
         /// <summary>Gets the record of a chart outside the chart list, such as a recommended chart, creating its row when needed.</summary>
@@ -1019,12 +1130,13 @@ namespace MajdataPlay.Net
         /// <param name="row">The row.</param>
         /// <param name="info">The info of this session, which supplies the direct download URIs, or null.</param>
         /// <param name="isPersistent">Whether digests learned later are written to the row.</param>
+        /// <param name="serializer">The list worker's reusable serializer, or null for an individual record.</param>
         /// <returns>The record.</returns>
-        private OnlineChartRecord CreateRecord(OnlineChartRow row, MajNetChartInfo? info, bool isPersistent)
+        private OnlineChartRecord CreateRecord(OnlineChartRow row, MajNetChartInfo? info, bool isPersistent, JsonSerializer? serializer = null)
         {
             var record = new OnlineChartRecord(this, row.Server, row.ChartId, row.ChartHash, row.IsResolved, isPersistent);
             if (!string.IsNullOrEmpty(row.LevelHashes)
-                && Serializer.Json.TryDeserialize<string?[]>(row.LevelHashes, out var hashes, out _)
+                && TryReadCachedJson<string?[]>(serializer, row.LevelHashes, out var hashes, out _)
                 && hashes is not null)
             {
                 record.LoadLevelHashes(hashes);
