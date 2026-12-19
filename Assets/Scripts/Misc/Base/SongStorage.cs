@@ -1428,7 +1428,9 @@ namespace MajdataPlay
             try
             {
                 var listed = await cache.LoadListedAsync(api, infos, cancellationToken).ConfigureAwait(false);
-                return CreateOnlineSongCollection(api, cacheDirectory, listed, cancellationToken, update.Version);
+                // A skipped corrupt row invalidates the revision while the cache is being decoded.
+                var version = ReferenceEquals(cache.GetListVersion(api), update.Version) ? update.Version : null;
+                return CreateOnlineSongCollection(api, cacheDirectory, listed, cancellationToken, version);
             }
             catch (SQLiteException e)
             {
@@ -1448,39 +1450,58 @@ namespace MajdataPlay
         private static OnlineSongCollection MergeOnlineCharts(OnlineSongCollection previous, StorageDirectory cacheDirectory,
             OnlineChartCache.ListUpdate update, CancellationToken cancellationToken)
         {
-            var origin = previous.GetOriginSnapshot();
-            // The origin snapshot is a private copy. Without additions it can be compacted in place.
-            var songs = update.Added.Count == 0 ? origin : new ISongDetail[origin.Length + update.Added.Count];
-            var count = 0;
-            var created = new List<ISongDetail>(update.Added.Count + update.Replacements.Count);
+            cancellationToken.ThrowIfCancellationRequested();
+            // Only a matching, versioned base list can reach this method. Its index is independent of visible filters.
+            var positions = previous.Positions!;
+            var removed = new List<int>();
+            foreach (var edit in update.Replacements)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (edit.Value is null)
+                {
+                    var position = positions.IndexOf(edit.Key);
+                    // A song added and deleted in this range was never in the published list.
+                    if (position >= 0)
+                    {
+                        removed.Add(position);
+                    }
+                }
+            }
+            removed.Sort();
+            var added = update.Added.Count;
+            var songs = previous.CopyForMerge(added, removed, cancellationToken);
+            var created = new List<ISongDetail>(added + update.Replacements.Count);
             try
             {
-                foreach (var chart in update.Added)
+                for (var i = 0; i < added; i++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    var chart = update.Added[i];
                     var song = new OnlineSongDetail(previous.Source, chart.Detail, chart.Record);
                     created.Add(song);
-                    songs[count++] = song;
+                    songs[i] = song;
                 }
-                foreach (var song in origin)
+                if (added != 0 || removed.Count != 0)
+                {
+                    positions = positions.WithChanges(previous, songs, added, removed, cancellationToken);
+                }
+                foreach (var edit in update.Replacements)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (!update.Replacements.TryGetValue(song.Id, out var replacement))
+                    if (edit.Value is not { } chart)
                     {
-                        songs[count++] = song;
+                        continue;
                     }
-                    else if (replacement is { } chart)
+                    var position = positions.IndexOf(edit.Key);
+                    if (position >= 0)
                     {
-                        var changed = new OnlineSongDetail(previous.Source, chart.Detail, chart.Record);
-                        created.Add(changed);
-                        songs[count++] = changed;
+                        var song = new OnlineSongDetail(previous.Source, chart.Detail, chart.Record);
+                        created.Add(song);
+                        songs[position] = song;
                     }
                 }
-                if (count != songs.Length)
-                {
-                    Array.Resize(ref songs, count);
-                }
-                return new OnlineSongCollection(previous.Source, cacheDirectory, previous.Name, songs) { ListVersion = update.Version };
+                cancellationToken.ThrowIfCancellationRequested();
+                return new OnlineSongCollection(previous.Source, cacheDirectory, previous.Name, songs, update.Version, cancellationToken, positions);
             }
             catch
             {
@@ -1605,7 +1626,7 @@ namespace MajdataPlay
                     cancellationToken.ThrowIfCancellationRequested();
                     songs[i] = new OnlineSongDetail(api, charts[i].Detail, charts[i].Record);
                 }
-                return new OnlineSongCollection(api, cacheDirectory, api.Name, songs) { ListVersion = version };
+                return new OnlineSongCollection(api, cacheDirectory, api.Name, songs, version, cancellationToken);
             }
             catch
             {
