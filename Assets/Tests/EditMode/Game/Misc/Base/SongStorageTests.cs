@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Collections;
@@ -48,11 +49,15 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             /// <summary>Gets the reported messages.</summary>
             public ConcurrentQueue<string> Messages { get; } = new();
 
+            /// <summary>Gets or sets the optional synchronous callback for canceling at a specific refresh stage.</summary>
+            public Action? OnReport { get; set; }
+
             /// <summary>Records one message.</summary>
             /// <param name="value">The message.</param>
             public void Report(string value)
             {
                 Messages.Enqueue(value);
+                OnReport?.Invoke();
             }
         }
 
@@ -1062,7 +1067,11 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 };
                 int CountRequests(string route) => http.Requests.Count(request => request.Uri.AbsolutePath.EndsWith(route));
 
-                var first = (await GetOnlineCollectionAsync(endpoint)).Cast<OnlineSongDetail>().ToArray();
+                var initial = await GetOnlineCollectionAsync(endpoint);
+                var first = initial.Cast<OnlineSongDetail>().ToArray();
+                PrivateMember.SetStaticProperty(typeof(SongStorage), nameof(SongStorage.Collections), new[] { initial });
+                initial.SortAndFilter(new SongOrder { Keyword = "no songs match this" });
+                Assert.That(initial.Count, Is.Zero);
 
                 Assert.That(first.Select(song => song.Id), Is.EqualTo(ids));
                 Assert.That(CountRequests("maichart/list"), Is.EqualTo(1));
@@ -1079,6 +1088,8 @@ namespace MajdataPlay.Tests.Game.Misc.Base
 
                 var requests = http.Requests.Skip(before).ToArray();
                 Assert.That(second.Select(song => song.Id), Is.EqualTo(new[] { added, ids[0], ids[2] }));
+                Assert.That(second[1], Is.SameAs(first[0]));
+                Assert.That(second[2], Is.Not.SameAs(first[2]));
                 Assert.That(requests.Any(request => request.Uri.AbsolutePath.EndsWith("maichart/list")), Is.False);
                 Assert.That(requests[0].Uri.Query, Is.EqualTo("?from=2026-11-01T23:58:00.000Z"));
                 var infoRequest = requests.Single(request => request.Uri.AbsolutePath.EndsWith("maichart/info"));
@@ -1100,6 +1111,76 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 {
                     song.Dispose();
                 }
+            });
+        }
+
+        /// <summary>Checks that a canceled publication cannot release live songs or hide an already committed change.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator RefreshOnline_ReusesUnchangedSongsAndRecoversAfterCanceledPublication()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var http = new StubHttpScope();
+                var endpoint = new ApiEndpoint { Name = "Server", Url = new Uri("https://api.invalid/api/") };
+                _environment.Set(nameof(MajEnv.ApiEndpoints), new[] { endpoint });
+                MajEnv.SystemSettings.Network.Online.Enable = true;
+                await SongStorage.InitAsync();
+                var cache = OnlineChartCache.Shared;
+                var from = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+                var charts = new[]
+                {
+                    new MajnetSongDetail { Id = "kept", Hash = "first" },
+                    new MajnetSongDetail { Id = "removed", Hash = "second" },
+                };
+                await cache.SyncAsync(endpoint, charts, null, from);
+                var changes = new MajNetChartChanges { IsComplete = true, To = from.AddDays(1) };
+                http.Responder = request => StubHttpScope.Respond(System.Net.HttpStatusCode.OK,
+                    request.RequestUri!.AbsolutePath.EndsWith("maichart/changes") ? Serializer.Json.Serialize(changes) : "{}");
+
+                await SongStorage.RefreshOnline();
+                var initial = Collection(endpoint.Name);
+                var kept = (OnlineSongDetail)initial[0];
+                var removed = (OnlineSongDetail)initial[1];
+                changes.To = from.AddDays(2);
+                await SongStorage.RefreshOnline();
+                Assert.That(Collection(endpoint.Name), Is.SameAs(initial));
+                Assert.That(cache.GetSyncPoint(endpoint)!.Value.ChangesTo, Is.EqualTo(changes.To));
+
+                changes.To = from.AddDays(3);
+                changes.Changes = new[] { new MajNetChartChange { ChartId = removed.Id, Kind = MajNetChartChangeKind.Deleted } };
+                using var cancellation = new CancellationTokenSource();
+                var progress = new ProgressRecorder
+                {
+                    OnReport = () =>
+                    {
+                        if (cache.GetSyncPoint(endpoint)?.ChangesTo == changes.To)
+                        {
+                            cancellation.Cancel();
+                        }
+                    }
+                };
+                try
+                {
+                    await SongStorage.RefreshOnline(progress, cancellation.Token);
+                    Assert.Fail("The refresh should have been canceled before publication.");
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                {
+                    // The transaction committed, but the old library is still published.
+                }
+                Assert.That(Collection(endpoint.Name), Is.SameAs(initial));
+                Assert.That(PrivateMember.GetField<bool>(kept, "_isDisposed"), Is.False);
+                Assert.That(PrivateMember.GetField<bool>(removed, "_isDisposed"), Is.False);
+                Assert.That(CountOnlineChartRows(removed.Id), Is.Zero);
+
+                changes.To = from.AddDays(4);
+                changes.Changes = Array.Empty<MajNetChartChange>();
+                await SongStorage.RefreshOnline();
+                Assert.That(Collection(endpoint.Name).Single().Id, Is.EqualTo(kept.Id));
+                Assert.That(PrivateMember.GetField<bool>(removed, "_isDisposed"), Is.True);
+                Assert.That(http.Requests.Any(request => request.Uri.AbsolutePath.EndsWith("maichart/list")), Is.False);
+                ((OnlineSongDetail)Collection(endpoint.Name).Single()).Dispose();
             });
         }
 

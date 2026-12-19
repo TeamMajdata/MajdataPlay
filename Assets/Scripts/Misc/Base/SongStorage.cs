@@ -251,8 +251,7 @@ namespace MajdataPlay
             {
                 if (!isPublished && snapshot is not null)
                 {
-                    var retained = new HashSet<ISongDetail>(s_allCharts, SongReferenceComparer.Instance);
-                    DisposeUnpublishedCharts(snapshot.AllCharts.Where(chart => !retained.Contains(chart)));
+                    DisposeNewCharts(snapshot.AllCharts);
                 }
                 MajDebug.LogException(e);
                 throw;
@@ -318,7 +317,7 @@ namespace MajdataPlay
             }
             catch
             {
-                DisposeUnpublishedCharts(onlineCollections.SelectMany(collection => collection.GetOriginSnapshot()));
+                DisposeNewCharts(onlineCollections.SelectMany(collection => collection.GetOriginSnapshot()));
                 throw;
             }
         }
@@ -901,7 +900,7 @@ namespace MajdataPlay
             }
             catch
             {
-                DisposeUnpublishedCharts(collections.SelectMany(collection => collection.GetOriginSnapshot()));
+                DisposeNewCharts(collections.SelectMany(collection => collection.GetOriginSnapshot()));
                 throw;
             }
         }
@@ -1138,6 +1137,14 @@ namespace MajdataPlay
                 MajDebug.LogError(nameof(SongStorage), $"[MaiChart Scanner][{directory.Location}]Failed to scan collection: {e}");
                 throw;
             }
+        }
+
+        /// <summary>Releases only newly constructed charts when a refresh reusing published songs fails.</summary>
+        /// <param name="charts">The replacement charts, possibly including songs still owned by the library.</param>
+        private static void DisposeNewCharts(IEnumerable<ISongDetail> charts)
+        {
+            var retained = new HashSet<ISongDetail>(s_allCharts, SongReferenceComparer.Instance);
+            DisposeUnpublishedCharts(charts.Where(chart => !retained.Contains(chart)));
         }
 
         /// <summary>Releases never-published chart instances without waiting for Unity's main-thread cleanup.</summary>
@@ -1412,6 +1419,14 @@ namespace MajdataPlay
                 return null;
             }
             cancellationToken.ThrowIfCancellationRequested();
+            // Offline lists and stale snapshots (for example, after cancellation) cannot receive a delta.
+            var previous = Collections.OfType<OnlineSongCollection>().FirstOrDefault(collection =>
+                collection.Type == ChartStorageType.List && ReferenceEquals(collection.Source, api)
+                && ReferenceEquals(collection.ListVersion, update.PreviousVersion));
+            if (previous is not null)
+            {
+                return update.IsEmpty ? previous : MergeOnlineCharts(previous, cacheDirectory, update, cancellationToken);
+            }
             try
             {
                 var listed = await cache.LoadListedAsync(api, infos, cancellationToken).ConfigureAwait(false);
@@ -1421,6 +1436,58 @@ namespace MajdataPlay
             {
                 MajDebug.LogWarning(nameof(SongStorage), $"Failed to read the updated chart list of {api.Name}: {e.Message}");
                 return null;
+            }
+        }
+
+        /// <summary>Prepends new songs and replaces or drops only the affected songs of the unfiltered list.</summary>
+        /// <param name="previous">The published base list for this endpoint and revision.</param>
+        /// <param name="cacheDirectory">The directory holding the collection identity.</param>
+        /// <param name="update">The edits committed by the cache.</param>
+        /// <param name="cancellationToken">Cancels constructing the replacement.</param>
+        /// <returns>The updated collection, retaining unchanged song instances.</returns>
+        /// <exception cref="OperationCanceledException">The caller canceled the refresh.</exception>
+        /// <exception cref="IOException">The collection identity could not be accessed.</exception>
+        private static OnlineSongCollection MergeOnlineCharts(OnlineSongCollection previous, StorageDirectory cacheDirectory,
+            OnlineChartCache.ListUpdate update, CancellationToken cancellationToken)
+        {
+            var origin = previous.GetOriginSnapshot();
+            // The origin snapshot is a private copy. Without additions it can be compacted in place.
+            var songs = update.Added.Count == 0 ? origin : new ISongDetail[origin.Length + update.Added.Count];
+            var count = 0;
+            var created = new List<ISongDetail>(update.Added.Count + update.Replacements.Count);
+            try
+            {
+                foreach (var chart in update.Added)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var song = new OnlineSongDetail(previous.Source, chart.Detail, chart.Record);
+                    created.Add(song);
+                    songs[count++] = song;
+                }
+                foreach (var song in origin)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!update.Replacements.TryGetValue(song.Id, out var replacement))
+                    {
+                        songs[count++] = song;
+                    }
+                    else if (replacement is { } chart)
+                    {
+                        var changed = new OnlineSongDetail(previous.Source, chart.Detail, chart.Record);
+                        created.Add(changed);
+                        songs[count++] = changed;
+                    }
+                }
+                if (count != songs.Length)
+                {
+                    Array.Resize(ref songs, count);
+                }
+                return new OnlineSongCollection(previous.Source, cacheDirectory, previous.Name, songs) { ListVersion = update.Version };
+            }
+            catch
+            {
+                DisposeUnpublishedCharts(created);
+                throw;
             }
         }
 
