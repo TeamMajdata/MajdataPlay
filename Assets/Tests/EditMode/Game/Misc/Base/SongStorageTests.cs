@@ -481,6 +481,30 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             });
         }
 
+        /// <summary>Checks that consecutive refreshes complete after cleanup and retain the newly published songs.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator RefreshCollections_BackToBackRefreshesDisposeOnlyReplacedSongs()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                CreateLibrary();
+                await SongStorage.InitAsync();
+                await SongStorage.RefreshLocal();
+                var previous = Collection("All").GetOriginSnapshot();
+
+                var local = SongStorage.RefreshLocal();
+                var online = SongStorage.RefreshOnline();
+                await Task.WhenAll(local, online);
+
+                var current = Collection("All").GetOriginSnapshot();
+                Assert.That(previous.All(song => PrivateMember.GetField<bool>(song, "_isDisposed")), Is.True);
+                Assert.That(current.Length, Is.EqualTo(previous.Length));
+                Assert.That(current.Any(song => PrivateMember.GetField<bool>(song, "_isDisposed")), Is.False);
+                Assert.That(current.Select(song => song.Hash), Is.EquivalentTo(previous.Select(song => song.Hash)));
+            });
+        }
+
         /// <summary>Checks that an online refresh with online functions disabled keeps the local library.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
