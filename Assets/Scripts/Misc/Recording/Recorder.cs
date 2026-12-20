@@ -20,6 +20,9 @@ namespace MajdataPlay.Recording
                 return s_recorder?.IsRecording ?? false;
             }
         }
+        /// <summary>Gets whether the built-in recorder is still closing or publishing a previous take.</summary>
+        internal static bool IsSaving => !FFmpegRecorder.PendingSave.IsCompleted;
+
         public static bool IsConnected
         {
             get
@@ -108,13 +111,41 @@ namespace MajdataPlay.Recording
             }
             s_recorder.StopRecord();
         }
+        /// <summary>Stops recording and keeps navigation pending until the final file operation completes.</summary>
+        /// <returns>The recorder stop task, including any FFmpeg save still running after a disconnect.</returns>
         public static Task StopRecordAsync()
         {
             if (s_recorder is null || !IsEnabled || !s_recorder.IsConnected)
             {
-                return Task.CompletedTask;
+                return FFmpegRecorder.PendingSave;
             }
             return s_recorder.StopRecordAsync();
+        }
+
+        /// <summary>Finishes built-in capture on direct retries and returns that bypass the ordinary result screen.</summary>
+        /// <returns>An observed task that completes after saving and any failure recovery.</returns>
+        internal static Task FinishBeforeNavigationAsync()
+        {
+            if (s_recorder is FFmpegRecorder recorder && recorder.IsRecording)
+            {
+                return FinishActiveRecordingAsync(recorder);
+            }
+            return FFmpegRecorder.PendingSave;
+        }
+
+        /// <summary>Observes shutdown faults while allowing recovery to finish before the next scene loads.</summary>
+        /// <param name="recorder">The active built-in recorder.</param>
+        /// <returns>The end of the save attempt, including cleanup on failure.</returns>
+        private static async Task FinishActiveRecordingAsync(FFmpegRecorder recorder)
+        {
+            try
+            {
+                await recorder.StopRecordAsync();
+            }
+            catch (Exception error)
+            {
+                MajDebug.LogError(nameof(Recorder), $"Cannot finish recording before navigation: {error.Message}");
+            }
         }
         internal static void OnLateUpdate()
         {

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Threading.Tasks;
 using MajdataPlay.Recording;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Settings;
@@ -72,6 +73,36 @@ namespace MajdataPlay.Tests.Game.GamePlay.PlayMode
             Assert.That(displayer.Active, Is.False);
             Assert.That(displayer.gameObject.layer, Is.EqualTo(MajEnv.HIDDEN_LAYER));
             Assert.That(renderer.sprite, Is.Null);
+        }
+
+        /// <summary>Checks that a connected recorder cannot report readiness until file publication ends.</summary>
+        /// <returns>The simulated transition from saving to ready.</returns>
+        [UnityTest]
+        public IEnumerator OnLateUpdate_DoesNotReportReadyDuringSave()
+        {
+            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var previous = FFmpegRecorder.PendingSave;
+            try
+            {
+                _settings.SystemSettings.Common.RecordMode = RecordModeOption.FFmpeg;
+                var recorder = new GamePlayFakeRecorder { IsConnected = true };
+                PrivateMember.SetStaticField(typeof(Recorder), "s_recorder", recorder);
+                PrivateMember.SetStaticProperty(typeof(FFmpegRecorder), nameof(FFmpegRecorder.PendingSave), pending.Task);
+                var displayer = CreateDisplayer(out var renderer);
+                yield return null;
+                displayer.OnLateUpdate();
+                Assert.That(renderer.sprite, Is.SameAs(_sprites[0]));
+                Assert.That(Recorder.FinishBeforeNavigationAsync().IsCompleted, Is.False);
+                pending.SetResult(true);
+                displayer.OnLateUpdate();
+                Assert.That(renderer.sprite, Is.SameAs(_sprites[1]));
+                Assert.That(Recorder.FinishBeforeNavigationAsync().IsCompleted, Is.True);
+            }
+            finally
+            {
+                pending.TrySetResult(true);
+                PrivateMember.SetStaticProperty(typeof(FFmpegRecorder), nameof(FFmpegRecorder.PendingSave), previous);
+            }
         }
 
 #if UNITY_STANDALONE

@@ -16,6 +16,9 @@ namespace MajdataPlay.Tests.Game.GamePlay.PlayMode.Support
         /// <summary>Gets or sets a value indicating whether the recorder reports a connection.</summary>
         public bool IsConnected { get; set; }
 
+        /// <summary>Gets or sets the file completion that controls whether navigation may continue.</summary>
+        public Task SaveCompletion { get; set; } = Task.CompletedTask;
+
         /// <summary>Marks the recorder as recording.</summary>
         public void StartRecord()
         {
@@ -37,11 +40,11 @@ namespace MajdataPlay.Tests.Game.GamePlay.PlayMode.Support
         }
 
         /// <summary>Marks the recorder as stopped.</summary>
-        /// <returns>A completed task.</returns>
+        /// <returns>The configured recording save task.</returns>
         public Task StopRecordAsync()
         {
             StopRecord();
-            return Task.CompletedTask;
+            return SaveCompletion;
         }
 
         /// <summary>Does nothing.</summary>

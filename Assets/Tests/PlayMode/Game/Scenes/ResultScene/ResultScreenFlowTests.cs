@@ -4,6 +4,8 @@ using LitMotion;
 using MajdataPlay.Behaviours.UI;
 using MajdataPlay.Collections;
 using MajdataPlay.IO;
+using MajdataPlay.Recording;
+using MajdataPlay.Tests.Game.GamePlay.PlayMode.Support;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Scenes.List;
@@ -281,6 +283,59 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             Assert.That(manager.avgJudgeTime.text, Is.EqualTo("0.0f"));
             Assert.That(manager.accHistory.text, Is.EqualTo($"{98d:+0.0000;-0.0000;0}%"));
             Assert.That(manager.accDX.text, Is.EqualTo((98d).ToString("F2") + "%"));
+        }
+
+        /// <summary>Checks that active frames and unrelated input continue while exit waits for the recording file.</summary>
+        /// <returns>The delayed-save confirmation scenario.</returns>
+        [UnityTest]
+        public IEnumerator RecordingSave_KeepsUpdatingAndRequiresFreshConfirmation()
+        {
+            var save = new System.Threading.Tasks.TaskCompletionSource<bool>(
+                System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+            var recorder = new GamePlayFakeRecorder { IsConnected = true, IsRecording = true, SaveCompletion = save.Task };
+            var previousRecorder = PrivateMember.GetStaticField<object?>(typeof(Recorder), "s_recorder");
+            var previousMode = MajEnv.SystemSettings.Common.RecordMode;
+            AddCleanup(() =>
+            {
+                save.TrySetResult(true);
+                PrivateMember.SetStaticField(typeof(Recorder), "s_recorder", previousRecorder);
+                MajEnv.SystemSettings.Common.RecordMode = previousMode;
+            });
+            MajEnv.SystemSettings.Common.RecordMode = RecordModeOption.FFmpeg;
+            PrivateMember.SetStaticField(typeof(Recorder), "s_recorder", recorder);
+            InstallGame(GameMode.Normal, 99, JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 1))), Array.Empty<float>());
+            var manager = CreateScreen();
+            Activate(manager);
+            yield return null;
+            CompleteAnimations(manager);
+            var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            yield return WaitUntil(() => !recorder.IsRecording, 9f);
+            Assert.That(recorder.IsRecording, Is.False);
+            Assert.That(confirm.Active, Is.False);
+            var status = manager.transform.Find("RecordingSaveStatus");
+            Assert.That(status, Is.Not.Null);
+            var label = status.GetComponentInChildren<TextMeshProUGUI>();
+            var initial = label.text;
+            Assert.That(initial, Is.Not.Empty);
+            var frame = Time.frameCount;
+            manager.Advance();
+            InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A4);
+            yield return new WaitForSecondsRealtime(1.1f);
+            Assert.That(Time.frameCount, Is.GreaterThan(frame));
+            Assert.That(label.text, Is.Not.EqualTo(initial));
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.False);
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isAllTaskFinished"), Is.False);
+            Assert.That(confirm.Active, Is.False);
+            save.SetResult(true);
+            yield return WaitUntil(() => confirm.Active);
+            yield return null;
+            Assert.That(manager.transform.Find("RecordingSaveStatus"), Is.Null);
+            Assert.That(confirm.Active, Is.True);
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.False);
+            ExpectSceneSwitch();
+            InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A4);
+            yield return null;
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.True);
         }
 
         /// <summary>Checks that a press during saving cannot skip the entrance or trigger a delayed exit.</summary>

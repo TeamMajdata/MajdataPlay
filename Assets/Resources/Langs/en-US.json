@@ -556,6 +556,8 @@
     "MAJTEXT_THUMBUP_SENDED": "Thumbs up sent!",
     "MAJTEXT_THUMBUP_SENDING": "...",
     "MAJTEXT_WAITING_FOR_BACKGROUND_TASKS_SUSPEND": "Waiting for background tasks to complete",
+    "MAJTEXT_SAVING_RECORDING": "Saving recording",
+    "MAJTEXT_RECORDING_SAVE_FAILED": "Could not save recording. Check the log.",
     "MAJTEXT_WAITING_FOR_RECORDER": "Waiting for recorder"
   }
 }

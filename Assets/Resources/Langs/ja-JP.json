@@ -525,6 +525,8 @@
     "MAJTEXT_THUMBUP_SENDED": "いいねしました",
     "MAJTEXT_THUMBUP_SENDING": "...",
     "MAJTEXT_WAITING_FOR_BACKGROUND_TASKS_SUSPEND": "バックグラウンド処理の完了を待っています",
+    "MAJTEXT_SAVING_RECORDING": "録画を保存中",
+    "MAJTEXT_RECORDING_SAVE_FAILED": "録画の保存に失敗しました。ログを確認してください。",
     "MAJTEXT_WAITING_FOR_RECORDER": "レコーダーを待機中"
   }
 }

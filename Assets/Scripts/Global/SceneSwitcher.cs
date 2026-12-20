@@ -4,6 +4,7 @@ using LitMotion;
 using LitMotion.Extensions;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
+using MajdataPlay.Recording;
 using MajdataPlay.Rendering;
 using System;
 using System.Collections.Generic;
@@ -229,6 +230,18 @@ namespace MajdataPlay
         }
         private async UniTask SwitchSceneCoreAsync(string sceneName, bool autoFadeOut)
         {
+            // Practice loops, forced retries and total results can bypass the ordinary result confirmation.
+            if (sceneName == nameof(MajScenes.Game) || sceneName == nameof(MajScenes.List))
+            {
+                var save = Recorder.FinishBeforeNavigationAsync();
+                if (!save.IsCompleted)
+                {
+                    SetLoadingText("MAJTEXT_SAVING_RECORDING".i18n());
+                    await UniTask.WaitUntil(() => save.IsCompleted, cancellationToken: destroyCancellationToken);
+                    SetLoadingText(string.Empty);
+                }
+            }
+
             if (sceneName == nameof(MajScenes.Game))
             {
                 SetLoadingText("MAJTEXT_COMPILING_SHADERS".i18n());

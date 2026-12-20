@@ -537,12 +537,84 @@ namespace MajdataPlay.Scenes.Result
             {
                 await UniTask.Delay(3000, cancellationToken: token);
             }
-            var stopRecording = Recorder.StopRecordAsync();
-            await UniTask.WaitUntil(() => scoreSave.IsCompleted && stopRecording.IsCompleted, cancellationToken: token);
+            var recordingSave = Recorder.StopRecordAsync();
+            if (MajEnv.SystemSettings.Common.RecordMode == RecordModeOption.FFmpeg &&
+                !recordingSave.IsCompletedSuccessfully)
+            {
+                await ShowRecordingSaveAsync(recordingSave, token);
+            }
+            await UniTask.WaitUntil(() => scoreSave.IsCompleted && recordingSave.IsCompleted, cancellationToken: token);
+            if (recordingSave.IsFaulted)
+            {
+                MajDebug.LogException(recordingSave.Exception.GetBaseException());
+            }
+            else if (Recorder.IsEnabled)
+            {
+                MajDebug.LogInfo(nameof(ResultScreenManager), "Recording and score tasks finished, enabling confirmation");
+            }
             _isAllTaskFinished = true;
             _confirmBtnAnim.SetActive(CanAdvance);
             CabinetLed.SetButtonLight(Color.green, 3);
         }
+
+        /// <summary>Shows elapsed save time in the space reserved for the disabled confirmation button.</summary>
+        /// <param name="save">The recording task, which continues even if the screen is destroyed.</param>
+        /// <param name="token">Cancels only the result screen's progress display.</param>
+        /// <returns>Completion of the save and any failure notice.</returns>
+        /// <exception cref="OperationCanceledException">The result screen was destroyed.</exception>
+        private async UniTask ShowRecordingSaveAsync(Task save, CancellationToken token)
+        {
+            var button = (RectTransform)_confirmBtnAnim.transform;
+            // The button's CanvasGroup is hidden until saving finishes, so the status is its sibling.
+            var status = new GameObject("RecordingSaveStatus", typeof(RectTransform), typeof(Image));
+            try
+            {
+                var panel = (RectTransform)status.transform;
+                panel.SetParent(button.parent, false);
+                status.layer = button.parent.gameObject.layer;
+                panel.localPosition = button.localPosition;
+                panel.sizeDelta = new Vector2(248f, 68f);
+                var background = status.GetComponent<Image>();
+                background.raycastTarget = false;
+                background.color = new Color(0.18f, 0.14f, 0.13f, 0.88f);
+                var label = new GameObject("Status", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+                label.rectTransform.SetParent(panel, false);
+                label.gameObject.layer = status.layer;
+                label.rectTransform.sizeDelta = panel.sizeDelta - new Vector2(16f, 8f);
+                label.font = title.font;
+                label.alignment = TextAlignmentOptions.Center;
+                label.raycastTarget = false;
+                label.enableAutoSizing = true;
+                label.fontSizeMin = 15f;
+                label.fontSizeMax = 28f;
+                var format = "MAJTEXT_SAVING_RECORDING".i18n() + " {0}s";
+                var start = Time.unscaledTime;
+                var displayed = -1;
+                while (!save.IsCompleted)
+                {
+                    var elapsed = (int)(Time.unscaledTime - start);
+                    if (elapsed != displayed)
+                    {
+                        label.SetText(format, elapsed);
+                        displayed = elapsed;
+                    }
+                    await UniTask.Yield(PlayerLoopTiming.Update, token);
+                }
+                if (!save.IsCompletedSuccessfully)
+                {
+                    label.text = "MAJTEXT_RECORDING_SAVE_FAILED".i18n();
+                    await UniTask.Delay(2500, ignoreTimeScale: true, cancellationToken: token);
+                }
+            }
+            finally
+            {
+                if (status != null)
+                {
+                    Destroy(status);
+                }
+            }
+        }
+
         private async UniTask LoadCover(ISongDetail song)
         {
             var cover = await song.GetCoverAsync(true);
@@ -739,7 +811,7 @@ namespace MajdataPlay.Scenes.Result
 
         private void ExitResults()
         {
-            if (_isExited)
+            if (!_isAllTaskFinished || _isExited)
             {
                 return;
             }
