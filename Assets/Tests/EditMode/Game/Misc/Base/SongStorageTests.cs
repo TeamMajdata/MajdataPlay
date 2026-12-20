@@ -532,6 +532,33 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             });
         }
 
+        /// <summary>Checks the reference fallback for growing, reordered and shrinking owner arrays.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator DisposeReplacedChartsAsync_RetainsAppendedAndReorderedSongs()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var endpoint = new ApiEndpoint { Name = "Server", Url = new Uri("https://reorder.invalid/") };
+                var detail = new MajnetSongDetail { Id = "shared", Hash = "same-hash" };
+                var record = OnlineChartCache.Shared.CreateTransientRecord(endpoint, detail);
+                using var a = new OnlineSongDetail(endpoint, detail, record);
+                using var b = new OnlineSongDetail(endpoint, detail, record);
+                var original = new ISongDetail[] { a };
+                var extended = new ISongDetail[] { a, b };
+                var reordered = new ISongDetail[] { b, a };
+
+                await PrivateMember.InvokeStatic<Task>(typeof(SongStorage), "DisposeReplacedChartsAsync", original, extended);
+                await PrivateMember.InvokeStatic<Task>(typeof(SongStorage), "DisposeReplacedChartsAsync", extended, reordered);
+                Assert.That(PrivateMember.GetField<bool>(a, "_isDisposed"), Is.False);
+                Assert.That(PrivateMember.GetField<bool>(b, "_isDisposed"), Is.False);
+
+                await PrivateMember.InvokeStatic<Task>(typeof(SongStorage), "DisposeReplacedChartsAsync", extended, original);
+                Assert.That(PrivateMember.GetField<bool>(a, "_isDisposed"), Is.False);
+                Assert.That(PrivateMember.GetField<bool>(b, "_isDisposed"), Is.True);
+            });
+        }
+
         /// <summary>Checks filtered origins, multiple endpoints, local refresh, repeated publication and removal.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

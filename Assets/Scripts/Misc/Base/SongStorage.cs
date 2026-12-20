@@ -478,7 +478,24 @@ namespace MajdataPlay
             {
                 return Task.CompletedTask;
             }
-            return DisposeUnretainedChartsAsync(oldCharts, newCharts, new HashSet<ISongDetail>(SongReferenceComparer.Instance));
+
+            // A full reload or a reordered endpoint can displace every slot. Size the fallback set once
+            // without reserving the whole library for a sparse change.
+            var capacity = oldCharts.Length;
+            var overlap = Math.Min(oldCharts.Length, newCharts.Length);
+            for (var i = 0; i < overlap; i++)
+            {
+                if (ReferenceEquals(oldCharts[i], newCharts[i]))
+                {
+                    capacity--;
+                }
+            }
+            if (capacity == 0)
+            {
+                return Task.CompletedTask;
+            }
+            var displaced = new HashSet<ISongDetail>(capacity, SongReferenceComparer.Instance);
+            return DisposeUnretainedChartsAsync(oldCharts, newCharts, displaced);
         }
 
         /// <summary>Excludes retained references and waits only for the cleanup operations that are still pending.</summary>
