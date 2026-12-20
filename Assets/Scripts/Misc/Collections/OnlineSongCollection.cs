@@ -18,6 +18,15 @@ namespace MajdataPlay.Collections
         /// <summary>Gets the positions in the unfiltered snapshot when this is a complete, versioned list.</summary>
         internal ChartIndex? Positions { get; }
 
+        /// <summary>Gets the number of chart instances owned by the base list, independent of the visible filter.</summary>
+        internal int OriginCount => Origin.Length;
+
+        /// <summary>Gets the exact revision against which the displaced positions were recorded.</summary>
+        internal object? PreviousListVersion { get; init; }
+
+        /// <summary>Gets the displaced positions in the previous origin without keeping any old song alive.</summary>
+        internal ReadOnlyMemory<int> ReplacedPositions { get; init; }
+
         /// <summary>Gets the complete requested course or playlist definition, including hashes not currently available.</summary>
         /// <remarks>Local-only refreshes use this definition to restore temporarily missing songs without a new network request.</remarks>
         internal DanInfo? Definition { get; init; }
@@ -76,6 +85,28 @@ namespace MajdataPlay.Collections
             {
                 Positions = positions ?? new ChartIndex(songs, token);
             }
+        }
+
+        /// <summary>Collects the old objects displaced by a verified merge, before starting any disposal.</summary>
+        /// <param name="previous">The published list that preceded this one.</param>
+        /// <param name="replaced">Receives only songs that were replaced or removed.</param>
+        /// <returns>True for the same list or an immediate successor, false for an unrelated or reloaded list.</returns>
+        internal bool TryCollectReplacedCharts(OnlineSongCollection previous, HashSet<ISongDetail> replaced)
+        {
+            if (ReferenceEquals(previous, this))
+            {
+                return true;
+            }
+            if (PreviousListVersion is null || !ReferenceEquals(PreviousListVersion, previous.ListVersion)
+                || !ReferenceEquals(Source, previous.Source))
+            {
+                return false;
+            }
+            foreach (var position in ReplacedPositions.Span)
+            {
+                replaced.Add(previous.Origin[position]);
+            }
+            return true;
         }
 
         /// <summary>Copies surviving runs of the immutable online origin, reserving the front for new songs.</summary>

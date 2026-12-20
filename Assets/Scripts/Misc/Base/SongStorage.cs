@@ -226,6 +226,7 @@ namespace MajdataPlay
                 {
                     return;
                 }
+                var oldCollections = Collections;
                 var oldCharts = s_allCharts;
                 var oldRecommendCharts = s_recommendCharts;
                 snapshot = await Task.Run(() => refreshOnline
@@ -237,7 +238,7 @@ namespace MajdataPlay
                 PublishSnapshot(snapshot);
                 isPublished = true;
                 RestoreSelection();
-                await DisposeReplacedChartsAsync(oldCharts, snapshot.AllCharts).ConfigureAwait(false);
+                await DisposeReplacedChartsAsync(oldCharts, oldCollections, snapshot).ConfigureAwait(false);
                 await DisposeReplacedChartsAsync(oldRecommendCharts, s_recommendCharts).ConfigureAwait(false);
                 MajDebug.LogInfo(nameof(SongStorage), $"Loaded chart count: {TotalChartCount}");
                 if (refreshOnline)
@@ -420,19 +421,97 @@ namespace MajdataPlay
             return null;
         }
 
-        /// <summary>Disposes obsolete chart instances while retaining chart objects reused from the unchanged source.</summary>
-        /// <param name="oldCharts">The previous library's chart instances.</param>
-        /// <param name="newCharts">The chart instances owned by the committed replacement library.</param>
-        /// <returns>A task which completes when every obsolete chart has finished cleanup.</returns>
-        private static async Task DisposeReplacedChartsAsync(ISongDetail[] oldCharts, ISongDetail[] newCharts)
+        /// <summary>Releases obsolete songs after publication, using verified online edits when available.</summary>
+        /// <param name="oldCharts">The original base chart array, including songs hidden by filters.</param>
+        /// <param name="oldCollections">The previously published collections.</param>
+        /// <param name="snapshot">The committed replacement library.</param>
+        /// <returns>A task that completes after all obsolete songs finish asynchronous cleanup.</returns>
+        private static Task DisposeReplacedChartsAsync(ISongDetail[] oldCharts, SongCollection[] oldCollections, StorageSnapshot snapshot)
         {
-            var retained = new HashSet<ISongDetail>(newCharts, SongReferenceComparer.Instance);
-            var tasks = new Task[oldCharts.Length];
-            for (var i = 0; i < oldCharts.Length; i++)
+            if (oldCharts.Length == 0)
             {
-                tasks[i] = retained.Contains(oldCharts[i]) ? Task.CompletedTask : DisposeChartAsync(oldCharts[i]);
+                return Task.CompletedTask;
             }
-            await Task.WhenAll(tasks).ConfigureAwait(false);
+
+            // Both snapshot builders append online base lists after the local songs. Exclude this suffix from
+            // the comparison only when we can account for every old endpoint, regardless of its display order.
+            var previousLocalCount = oldCharts.Length;
+            var currentLocalCount = snapshot.AllCharts.Length;
+            var currentLists = new Dictionary<ApiEndpoint, OnlineSongCollection>();
+            foreach (var collection in snapshot.Collections)
+            {
+                if (collection is OnlineSongCollection { Type: ChartStorageType.List } online)
+                {
+                    if (currentLocalCount < online.OriginCount || !currentLists.TryAdd(online.Source, online))
+                    {
+                        return DisposeReplacedChartsAsync(oldCharts, snapshot.AllCharts);
+                    }
+                    currentLocalCount -= online.OriginCount;
+                }
+            }
+            var displaced = new HashSet<ISongDetail>(SongReferenceComparer.Instance);
+            foreach (var collection in oldCollections)
+            {
+                if (collection is not OnlineSongCollection { Type: ChartStorageType.List } previous)
+                {
+                    continue;
+                }
+                if (previousLocalCount < previous.OriginCount || !currentLists.Remove(previous.Source, out var current)
+                    || !current.TryCollectReplacedCharts(previous, displaced))
+                {
+                    // Removed, duplicated or fully reloaded endpoint. No cleanup has started yet.
+                    return DisposeReplacedChartsAsync(oldCharts, snapshot.AllCharts);
+                }
+                previousLocalCount -= previous.OriginCount;
+            }
+            return DisposeUnretainedChartsAsync(oldCharts.AsSpan(0, previousLocalCount),
+                snapshot.AllCharts.AsSpan(0, currentLocalCount), displaced);
+        }
+
+        /// <summary>Compares owner arrays by reference when there is no incremental list revision.</summary>
+        /// <param name="oldCharts">The previous chart instances.</param>
+        /// <param name="newCharts">The instances retained by the newly published owner.</param>
+        /// <returns>A task that completes after all obsolete songs finish asynchronous cleanup.</returns>
+        private static Task DisposeReplacedChartsAsync(ISongDetail[] oldCharts, ISongDetail[] newCharts)
+        {
+            if (oldCharts.Length == 0 || ReferenceEquals(oldCharts, newCharts))
+            {
+                return Task.CompletedTask;
+            }
+            return DisposeUnretainedChartsAsync(oldCharts, newCharts, new HashSet<ISongDetail>(SongReferenceComparer.Instance));
+        }
+
+        /// <summary>Excludes retained references and waits only for the cleanup operations that are still pending.</summary>
+        /// <param name="previous">The previous owner range still needing a reference comparison.</param>
+        /// <param name="current">The corresponding range in the replacement library.</param>
+        /// <param name="displaced">The reference set of already identified removals, extended by this comparison.</param>
+        /// <returns>A task that observes every asynchronous disposal, or a completed task when none are pending.</returns>
+        private static Task DisposeUnretainedChartsAsync(ReadOnlySpan<ISongDetail> previous, ReadOnlySpan<ISongDetail> current,
+            HashSet<ISongDetail> displaced)
+        {
+            for (var i = 0; i < previous.Length; i++)
+            {
+                if (i >= current.Length || !ReferenceEquals(previous[i], current[i]))
+                {
+                    displaced.Add(previous[i]);
+                }
+            }
+            // A moved song or a repeated reference may still be owned at another position.
+            for (var i = 0; i < current.Length && displaced.Count != 0; i++)
+            {
+                displaced.Remove(current[i]);
+            }
+
+            List<Task>? pending = null;
+            foreach (var chart in displaced)
+            {
+                var cleanup = DisposeChartAsync(chart);
+                if (!cleanup.IsCompletedSuccessfully)
+                {
+                    (pending ??= new List<Task>()).Add(cleanup);
+                }
+            }
+            return pending is null ? Task.CompletedTask : Task.WhenAll(pending);
         }
 
         /// <summary>Observes native chart cleanup failures without invalidating an already committed library.</summary>
@@ -1454,17 +1533,21 @@ namespace MajdataPlay
             // Only a matching, versioned base list can reach this method. Its index is independent of visible filters.
             var positions = previous.Positions!;
             var removed = new List<int>();
+            var displaced = update.Replacements.Count == 0 ? Array.Empty<int>() : new int[update.Replacements.Count];
+            var displacedCount = 0;
             foreach (var edit in update.Replacements)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var position = positions.IndexOf(edit.Key);
+                // A song added and deleted in this range was never in the published list.
+                if (position < 0)
+                {
+                    continue;
+                }
+                displaced[displacedCount++] = position;
                 if (edit.Value is null)
                 {
-                    var position = positions.IndexOf(edit.Key);
-                    // A song added and deleted in this range was never in the published list.
-                    if (position >= 0)
-                    {
-                        removed.Add(position);
-                    }
+                    removed.Add(position);
                 }
             }
             removed.Sort();
@@ -1501,7 +1584,11 @@ namespace MajdataPlay
                     }
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                return new OnlineSongCollection(previous.Source, cacheDirectory, previous.Name, songs, update.Version, cancellationToken, positions);
+                return new OnlineSongCollection(previous.Source, cacheDirectory, previous.Name, songs, update.Version, cancellationToken, positions)
+                {
+                    PreviousListVersion = update.PreviousVersion,
+                    ReplacedPositions = displaced.AsMemory(0, displacedCount)
+                };
             }
             catch
             {
