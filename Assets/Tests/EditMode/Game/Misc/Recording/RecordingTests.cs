@@ -258,6 +258,34 @@ namespace MajdataPlay.Tests.Game.Misc.Recording
         }
 #endif
 
+        /// <summary>Checks result confirmation and direct navigation when the capture source has gone away.</summary>
+        [Test]
+        public void RecordHelper_DisconnectDoesNotReleaseTheSaveWait()
+        {
+            var previous = FFmpegRecorder.PendingSave;
+            var save = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                PrivateMember.SetStaticProperty(typeof(FFmpegRecorder), nameof(FFmpegRecorder.PendingSave), save.Task);
+                PrivateMember.SetStaticField(typeof(Recorder), "s_recorder", new FakeRecorder { IsConnected = false });
+                Assert.That(Recorder.IsSaving, Is.True);
+                var result = Recorder.StopRecordAsync();
+                PrivateMember.SetStaticField(typeof(Recorder), "s_recorder", null);
+                var navigation = Recorder.FinishBeforeNavigationAsync();
+                Assert.That(result.IsCompleted, Is.False);
+                Assert.That(navigation.IsCompleted, Is.False);
+                save.SetResult(true);
+                Assert.That(Recorder.IsSaving, Is.False);
+                Assert.That(result.IsCompletedSuccessfully, Is.True);
+                Assert.That(navigation.IsCompletedSuccessfully, Is.True);
+            }
+            finally
+            {
+                save.TrySetResult(true);
+                PrivateMember.SetStaticProperty(typeof(FFmpegRecorder), nameof(FFmpegRecorder.PendingSave), previous);
+            }
+        }
+
         /// <summary>Creates a recorder over a capturer component and a fake audio source.</summary>
         /// <param name="audio">The created audio source.</param>
         /// <returns>The recorder.</returns>
