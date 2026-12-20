@@ -21,6 +21,17 @@ The iOS runner deliberately inherits the former Apple work directory to preserve
 absolute paths in its existing IL2CPP cache. The macOS checkout is moved once to
 `_work-macos`; its Git objects and Library are retained.
 
+## Git LFS
+
+The MajFFmpeg submodule stores its native libraries in Git LFS. The workflow
+fetches them with `Tools/CI/fetch_ffmpeg_lfs.sh` after checkout. GitHub-hosted
+runners already have git-lfs; on the Mac runners the script adds Homebrew's bin
+directory (`/opt/homebrew/bin` or `/usr/local/bin`) to `PATH` when it is not
+already there, and installs git-lfs with Homebrew when it is missing. The
+concurrent runners share one Homebrew installation, so a job that loses the
+install race waits for the installation another runner started. To provision
+the Mac before a build, run `brew install git-lfs` as the runner user.
+
 ## iOS signing in a LaunchDaemon
 
 The iOS service must set `SessionCreate` to `true` in its launchd plist so
