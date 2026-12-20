@@ -57,11 +57,12 @@ public:
         return true;
     }
 
-    const Block* front() const {
+    // The consumer can inspect later timestamps without releasing the head.
+    const Block* front(uint32_t offset = 0) const {
         const uint32_t first = read.load(std::memory_order_relaxed);
-        if (first == write.load(std::memory_order_acquire))
+        if (offset >= write.load(std::memory_order_acquire) - first)
             return nullptr;
-        return &blocks[first % blocks.size()];
+        return &blocks[(first + offset) % blocks.size()];
     }
 
     const void* data(const Block& block) const { return address(block.start); }

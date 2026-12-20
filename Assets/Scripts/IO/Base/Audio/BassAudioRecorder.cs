@@ -15,8 +15,9 @@ namespace MajdataPlay.IO
     /// for the reader to process. Other backends copy the mix under a short lock. At most the front stereo pair
     /// of a multichannel mix is kept because <see cref="AudioManager.MixingMatrix"/> routes audio to every pair.
     /// <para>
-    /// Each block is heard at its mixer time plus the latency measured by the native tap or by
-    /// <see cref="BassOutputLatencyProbe"/>. The first block sets <see cref="PlaybackDelay"/>.
+    /// The first block sets <see cref="PlaybackDelay"/> from its mixer time and device latency.
+    /// Android follows the delivered sample count because changes in device buffering alone do not
+    /// interrupt the mix. Other outputs track each block through <see cref="BassOutputLatencyProbe"/>.
     /// When the output thread stops delivering audio, for example while a blocking garbage collection suspends it, a later
     /// block is heard later than the frames already captured imply; silence for that gap is inserted before the block so
     /// that captured frame n is still heard at <see cref="PlaybackDelay"/> plus n divided by <see cref="SampleRate"/>.
@@ -404,7 +405,7 @@ namespace MajdataPlay.IO
                 var processedSeconds = (Stopwatch.GetTimestamp() - _startTimestamp) / (double)Stopwatch.Frequency;
                 var sampleBytes = _isFloatSource ? sizeof(float) : sizeof(short);
                 var blockSeconds = length / sampleBytes / _sourceChannels / (double)SampleRate;
-                AppendBlock(buffer, length, processedSeconds, blockSeconds, _latencyProbe!.Measure(blockSeconds));
+                AppendBlock(buffer, length, processedSeconds, blockSeconds, _latencyProbe!.Measure(blockSeconds), useDeviceClock: false);
             }
         }
 
@@ -431,9 +432,20 @@ namespace MajdataPlay.IO
             var stride = _sourceChannels * (_isFloatSource ? sizeof(float) : sizeof(short));
             while (tap.TryBorrow(out var data, out var bytes, out var time, out var latency))
             {
+                var duration = bytes / stride / (double)SampleRate;
+                var deadline = ExpectedDeviceTime + GapThreshold(duration);
+                if (_hasFirstBlock && time > deadline)
+                {
+                    time = tap.ConfirmTime(deadline);
+                    if (time < 0)
+                    {
+                        // Retain the block at the queue head. Stop always allows the final drain.
+                        return;
+                    }
+                }
                 try
                 {
-                    AppendBlock(data, bytes, time, bytes / stride / (double)SampleRate, latency);
+                    AppendBlock(data, bytes, time, duration, latency, useDeviceClock: true);
                 }
                 finally
                 {
@@ -449,7 +461,9 @@ namespace MajdataPlay.IO
         /// <param name="processedSeconds">Elapsed seconds at the mixer callback.</param>
         /// <param name="blockSeconds">Duration of the source block in seconds.</param>
         /// <param name="measuredLatency">Output latency at the callback, or a negative value if unavailable.</param>
-        private unsafe void AppendBlock(IntPtr buffer, int length, double processedSeconds, double blockSeconds, double measuredLatency)
+        /// <param name="useDeviceClock">Whether callback timing has already been checked for catch-up blocks.</param>
+        private unsafe void AppendBlock(IntPtr buffer, int length, double processedSeconds, double blockSeconds,
+            double measuredLatency, bool useDeviceClock)
         {
             if (measuredLatency >= 0)
             {
@@ -465,6 +479,21 @@ namespace MajdataPlay.IO
                 _hasFirstBlock = true;
                 _firstBlockDelaySeconds = processedSeconds;
                 _firstFrameHeardSeconds = heardSeconds;
+            }
+            else if (useDeviceClock)
+            {
+                // AAudio may change its buffering without losing samples. Repair only a
+                // persistent delay in the source, measured before playback latency is added.
+                var deficit = processedSeconds - ExpectedDeviceTime;
+                if (deficit > GapThreshold(blockSeconds))
+                {
+                    InsertSilence(deficit);
+                    _outputGapCount++;
+                }
+                else
+                {
+                    _largestTimelineDeviationSeconds = Math.Max(_largestTimelineDeviationSeconds, Math.Abs(deficit));
+                }
             }
             else
             {
@@ -483,6 +512,17 @@ namespace MajdataPlay.IO
             _timelineFrames += storedFrames;
         }
 
+        /// <summary>Gets the next mixer time from the initial callback and the number of frames accounted for.</summary>
+        private double ExpectedDeviceTime => _firstBlockDelaySeconds + (_timelineFrames / (double)SampleRate);
+
+        /// <summary>Computes the minimum sustained delay that warrants gap compensation.</summary>
+        /// <param name="blockSeconds">Duration of the current device block.</param>
+        /// <returns>The gap threshold in seconds.</returns>
+        private static double GapThreshold(double blockSeconds)
+        {
+            return Math.Max(GapThresholdBlocks * blockSeconds, MinimumGapThresholdSeconds);
+        }
+
         /// <summary>Inserts silence when a block is heard later than the frames already stored imply; call while holding the gate.</summary>
         /// <param name="processedSeconds">When the block passed the capture DSP, in seconds after <see cref="Start"/>.</param>
         /// <param name="outputLatency">The output latency of the block in seconds.</param>
@@ -498,7 +538,7 @@ namespace MajdataPlay.IO
         {
             var expectedSeconds = _firstFrameHeardSeconds + (_timelineFrames / (double)SampleRate);
             var latenessSeconds = processedSeconds + outputLatency - expectedSeconds;
-            var thresholdSeconds = Math.Max(GapThresholdBlocks * blockSeconds, MinimumGapThresholdSeconds);
+            var thresholdSeconds = GapThreshold(blockSeconds);
             if (latenessSeconds > thresholdSeconds)
             {
                 InsertSilence(latenessSeconds);

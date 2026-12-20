@@ -170,9 +170,12 @@ namespace MajdataPlay.Tests.Game.IO
 
         /// <summary>Checks that draining a burst of native blocks preserves mixer times and genuine gaps.</summary>
         /// <param name="gapSeconds">The real output interruption before the second half of the burst.</param>
-        [TestCase(0.0)]
-        [TestCase(0.2)]
-        public void QueuedBlocks_UseOriginalMixerTimestamps(double gapSeconds)
+        /// <param name="deviceClock">Whether to simulate a native producer and a device latency change.</param>
+        [TestCase(0.0, false)]
+        [TestCase(0.2, false)]
+        [TestCase(0.0, true)]
+        [TestCase(0.2, true)]
+        public void QueuedBlocks_UseOriginalMixerTimestamps(double gapSeconds, bool deviceClock)
         {
             const int blocks = 40;
             const int frames = BassTestSupport.SampleRate / 100;
@@ -188,8 +191,10 @@ namespace MajdataPlay.Tests.Game.IO
                 {
                     var jitter = i % 2 == 0 ? 0.0 : 0.003;
                     var time = 0.008 + i * 0.01 + jitter + (i >= blocks / 2 ? gapSeconds : 0.0);
+                    // Android may resize its queue while the source keeps supplying every frame.
+                    var latency = (deviceClock && i >= 10 ? 0.055 : 0.025) - jitter;
                     PrivateMember.Invoke(recorder, "AppendBlock", source.AddrOfPinnedObject(), pcm.Length * sizeof(float),
-                        time, 0.01, 0.025 - jitter);
+                        time, 0.01, latency, deviceClock);
                 }
             }
             finally
@@ -202,6 +207,8 @@ namespace MajdataPlay.Tests.Game.IO
             var read = recorder.Read(output);
             Assert.That(recorder.PlaybackDelay.TotalSeconds, Is.EqualTo(0.033).Within(1e-6));
             Assert.That(recorder.OutputGapCount, Is.EqualTo(gapSeconds > 0 ? 1 : 0));
+            Assert.That(recorder.LargestTimelineDeviation.TotalSeconds, Is.EqualTo(deviceClock ? 0.003 : 0.0)
+                .Within(1.1 / BassTestSupport.SampleRate));
             Assert.That(recorder.InsertedSilence.TotalSeconds, Is.EqualTo(gapSeconds).Within(1.1 / BassTestSupport.SampleRate));
             Assert.That(recorder.DroppedFrames, Is.Zero);
             Assert.That(read, Is.EqualTo((blocks * frames + gapSeconds * BassTestSupport.SampleRate) * 2).Within(2));

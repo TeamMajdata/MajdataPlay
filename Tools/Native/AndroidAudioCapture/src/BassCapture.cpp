@@ -135,6 +135,29 @@ EXPORT const void* MajBassFront(Tap* tap, int* bytes, double* seconds, double* l
     return tap->queue.data(*block);
 }
 
+// Called by the reader only for a late head. Project the next callbacks
+// back to the same sample. A catch-up burst rules out a sustained deficit.
+// Keep the head borrowed until enough evidence arrives or production ends.
+EXPORT double MajBassConfirmTime(Tap* tap, double deadline) {
+    constexpr uint32_t lookahead = 3;
+    double earliest = std::numeric_limits<double>::max();
+    uint64_t precedingFrames = 0;
+    for (uint32_t i = 0; i <= lookahead; ++i) {
+        const auto* block = tap->queue.front(i);
+        if (!block) {
+            if (!i || (tap->dsp && !tap->removed.load(std::memory_order_acquire) &&
+                       !tap->dropped.load(std::memory_order_relaxed)))
+                return -1;
+            break;
+        }
+        earliest = std::min(earliest, block->time - double(precedingFrames) / tap->rate);
+        if (earliest <= deadline)
+            return std::max(0.0, earliest);
+        precedingFrames += block->bytes / tap->frameBytes;
+    }
+    return earliest;
+}
+
 EXPORT void MajBassPop(Tap* tap) {
     tap->queue.pop();
 }

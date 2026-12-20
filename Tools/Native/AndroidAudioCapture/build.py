@@ -17,7 +17,7 @@ DEST = PLUGINS / 'MajdataPlay/Platform/Android/Native'
 LIB = 'libMajBassCapture.so'
 ABI = {'arm64-v8a': ('aarch64-linux-android25', 'AArch64'),
        'armeabi-v7a': ('armv7a-linux-androideabi25', 'ARM')}
-EXPORTS = {'MajBassOpen', 'MajBassStart', 'MajBassStop', 'MajBassDropped', 'MajBassFront', 'MajBassPop', 'MajBassClose'}
+EXPORTS = {'MajBassOpen', 'MajBassStart', 'MajBassStop', 'MajBassDropped', 'MajBassFront', 'MajBassConfirmTime', 'MajBassPop', 'MajBassClose'}
 FLAGS = ['-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror']
 
 

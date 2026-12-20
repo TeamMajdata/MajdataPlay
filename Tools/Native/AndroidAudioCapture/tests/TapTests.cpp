@@ -78,7 +78,44 @@ extern "C" int32_t BASS_ChannelRemoveDSP(uint32_t stream, uint32_t id) {
     return 1;
 }
 
+// Replay the device's 24 ms callback gap and the following two catch-up
+// blocks. Playback was continuous even as the probe latency increased.
+static void checkClock() {
+    Tap tap(channel, frequency, frameBytes, bytes * 8);
+    std::array<float, 2 * frames> pcm{};
+    tap.dsp = dsp;
+    const double due = 3.308649;
+    const double deadline = due + .016;
+    assert(tap.queue.push(pcm.data(), bytes, 3.327164, 0));
+    assert(MajBassConfirmTime(&tap, deadline) < 0);
+    assert(tap.queue.push(pcm.data(), bytes, 3.327270, 0));
+    assert(MajBassConfirmTime(&tap, deadline) <= deadline);
+    assert(tap.queue.push(pcm.data(), bytes, 3.327328, .008));
+    assert(MajBassConfirmTime(&tap, deadline) <= deadline);
+    tap.queue.reset();
+
+    // True output loss survives the same check, even with uneven blocks.
+    assert(tap.queue.push(pcm.data(), bytes / 2, due + .202, 0));
+    assert(tap.queue.push(pcm.data(), bytes, due + .204, .004));
+    assert(tap.queue.push(pcm.data(), bytes, due + .213, .012));
+    assert(MajBassConfirmTime(&tap, deadline) < 0);
+    assert(tap.queue.push(pcm.data(), bytes, due + .222, .024));
+    const double confirmed = MajBassConfirmTime(&tap, deadline);
+    assert(confirmed > due + .199999 && confirmed < due + .200001);
+    assert(tap.queue.front() && tap.queue.front()->bytes == bytes / 2);
+    tap.queue.reset();
+
+    // A stopped tap must not leave its last block waiting for a successor.
+    assert(tap.queue.push(pcm.data(), bytes, due + .2, 0));
+    tap.dsp = 0;
+    assert(MajBassConfirmTime(&tap, deadline) == due + .2);
+    tap.dsp = dsp;
+    tap.removed.store(true);
+    assert(MajBassConfirmTime(&tap, deadline) == due + .2);
+}
+
 int main() {
+    checkClock();
     assert(!MajBassOpen(0, frequency, frameBytes, frames));
     assert(!MajBassOpen(channel, 0, frameBytes, frames));
     assert(!MajBassOpen(channel, frequency, frameBytes, INT32_MAX));

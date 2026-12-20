@@ -13,9 +13,17 @@ reusing an older positive latency and inserting unnecessary silence.
 
 A bounded single-producer, single-consumer queue keeps the samples
 valid until the managed reader releases them. The read side runs under the
-existing recorder gate. It uses the same first-frame delay, channel mapping,
-gap compensation and PCM drain as other platforms. Stop detaches the DSP
-before the final drain. A subsequent start resets the queue and counters.
+existing recorder gate. The first sample includes the measured device delay.
+Afterwards the recording follows the sample clock. A change in queue depth
+alone does not establish that any audio was lost.
+
+For a late callback, the reader projects up to three following timestamps
+back to the head sample using the actual preceding block lengths. If a
+callback catches up, the mix remains contiguous. Only a sustained deficit
+above the existing threshold adds silence before the late block. The reader
+can leave a pending block queued without waiting on the audio thread. Stop
+detaches the DSP and allows a final drain even if there are no later blocks.
+A subsequent start resets the queue and counters.
 
 The queue assumes one mixer writer per attached DSP. Callback lengths are
 bytes. Handles, flags and integer results use 32 bits on both Android ABIs.

@@ -69,6 +69,14 @@ namespace MajdataPlay.IO.Android
             return data != IntPtr.Zero;
         }
 
+        /// <summary>Checks whether subsequent callbacks caught up after a late block.</summary>
+        /// <param name="deadline">Latest acceptable elapsed time for the head block in seconds.</param>
+        /// <returns>The head time estimated from up to three more blocks, or a negative value while pending.</returns>
+        internal double ConfirmTime(double deadline)
+        {
+            return MajBassConfirmTime(_tap, deadline);
+        }
+
         /// <summary>Returns the borrowed samples to the mixer after the recorder has copied them.</summary>
         internal void Release()
         {
@@ -121,6 +129,13 @@ namespace MajdataPlay.IO.Android
         /// <returns>A borrowed pointer or zero when empty.</returns>
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         private static extern IntPtr MajBassFront(IntPtr tap, out int bytes, out double time, out double latency);
+
+        /// <summary>Looks ahead without consuming the current block or waiting on the mixer.</summary>
+        /// <param name="tap">Live tap handle with a borrowed head.</param>
+        /// <param name="deadline">Head time in seconds beyond which the output may have stalled.</param>
+        /// <returns>The earliest projected head time, or a negative value to try again later.</returns>
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern double MajBassConfirmTime(IntPtr tap, double deadline);
 
         /// <summary>Consumes the current block.</summary>
         /// <param name="tap">Live tap handle with a borrowed block.</param>
