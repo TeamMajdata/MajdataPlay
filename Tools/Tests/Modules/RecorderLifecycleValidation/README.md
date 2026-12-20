@@ -17,10 +17,17 @@ library is loaded.
 Cases cover successful output and source cleanup, passing the audio recorder's
 measured playback delay to the muxer, independent recording gain, peak
 protection through the final drain, peak reset on reuse, nonfinite input,
-audio read/write failures,
+audio read/write failures, off-thread muxing, file transfer and cleanup,
 waiting for video finalization after another source fails, mux and output move
 failures, recoverable source retention, audio/video stop failures, initial path
 creation and capturer start failures, and asynchronous disposal.
+
+The save tests install a simulated player synchronization context and
+pause both a same-provider move and a cross-provider copy. Unrelated
+player work must still run. Repeated stops, navigation and the next
+capture must wait for publication and cleanup. Disposal while waiting
+must cancel the requested restart without discarding the previous file.
+A failed transfer keeps the completed container and the original inputs.
 
 Artifacts stay under ignored `Temp/RecorderLifecycleValidation/`. Passing these
 tests verifies managed lifecycle and file ownership decisions only. It does not

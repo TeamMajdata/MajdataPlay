@@ -2,7 +2,6 @@
 using MajdataPlay.IO;
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,6 +15,10 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
         internal static readonly ConcurrentDictionary<string, TestStream> Files = new ConcurrentDictionary<string, TestStream>();
         /// <summary>Identifies the common in-memory storage backend.</summary>
         internal static readonly object Provider = new object();
+        /// <summary>Uses a different identity to exercise a slow cross-provider copy.</summary>
+        internal static object OutputProvider = Provider;
+        /// <summary>Observes muxing, transfer and cleanup on their executing thread.</summary>
+        internal static Action<string>? FileOperation;
         /// <summary>Injects a temporary path creation error.</summary>
         internal static Exception? PathFailure;
         /// <summary>Injects a PCM write error on the drain thread.</summary>
@@ -35,6 +38,8 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
         internal static void Reset()
         {
             Files.Clear();
+            OutputProvider = Provider;
+            FileOperation = null;
             PathFailure = null;
             AudioWriteFailure = null;
             MoveFailure = null;
@@ -61,6 +66,7 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
         /// <param name="name">The output file name.</param>
         internal static void Move(string source, string directory, string name)
         {
+            FileOperation?.Invoke("move");
             if (MoveFailure != null)
             {
                 throw MoveFailure;
@@ -240,7 +246,7 @@ namespace MajdataPlay.IO.Storage
         /// <summary>Gets the absolute fixture directory.</summary>
         public string Location { get; }
         /// <summary>Gets the shared backend identity.</summary>
-        public object FileSystem => MajdataPlay.Tests.RecorderLifecycleValidation.TestStorage.Provider;
+        public object FileSystem => MajdataPlay.Tests.RecorderLifecycleValidation.TestStorage.OutputProvider;
 
         /// <summary>Creates a fixture directory.</summary>
         /// <param name="location">The absolute fixture directory.</param>
@@ -270,6 +276,7 @@ namespace MajdataPlay.IO.Storage
         /// <summary>Deletes the fixture file entry.</summary>
         public void Delete()
         {
+            MajdataPlay.Tests.RecorderLifecycleValidation.TestStorage.FileOperation?.Invoke("delete");
             MajdataPlay.Tests.RecorderLifecycleValidation.TestStorage.Files.TryRemove(Location, out _);
         }
 
@@ -278,6 +285,7 @@ namespace MajdataPlay.IO.Storage
         /// <param name="name">The output file name.</param>
         public void CopyTo(StorageDirectory directory, string name)
         {
+            MajdataPlay.Tests.RecorderLifecycleValidation.TestStorage.FileOperation?.Invoke("copy");
             var bytes = MajdataPlay.Tests.RecorderLifecycleValidation.TestStorage.Files[Location].ToArray();
             using (var stream = MajdataPlay.Tests.RecorderLifecycleValidation.TestStorage.OpenWrite(Path.Combine(directory.Location, name)))
             {
@@ -316,14 +324,14 @@ namespace MajdataPlay.Diagnostics
     public static class MajDebug
     {
         /// <summary>Retains observed messages without Unity logging.</summary>
-        internal static readonly List<string> Messages = new List<string>();
+        internal static readonly ConcurrentQueue<string> Messages = new ConcurrentQueue<string>();
 
         /// <summary>Records informational lifecycle messages.</summary>
         /// <param name="tag">The production logging category.</param>
         /// <param name="message">The message text.</param>
         public static void LogInfo(string tag, string message)
         {
-            Messages.Add(message);
+            Messages.Enqueue(message);
         }
 
         /// <summary>Records lifecycle warnings.</summary>
@@ -331,7 +339,7 @@ namespace MajdataPlay.Diagnostics
         /// <param name="message">The message text.</param>
         public static void LogWarning(string tag, string message)
         {
-            Messages.Add(message);
+            Messages.Enqueue(message);
         }
 
         /// <summary>Records failures and recoverable source paths.</summary>
@@ -339,7 +347,7 @@ namespace MajdataPlay.Diagnostics
         /// <param name="message">The message text.</param>
         public static void LogError(string tag, string message)
         {
-            Messages.Add(message);
+            Messages.Enqueue(message);
         }
     }
 
@@ -494,6 +502,7 @@ namespace MajdataPlay.FFmpeg
         public static string Mux(string videoPath, Stream pcm, int sampleRate, int channels, Stream output, MediaContainerFormat container,
             TimeSpan audioDelay, CancellationToken cancellationToken, float audioGain)
         {
+            Tests.RecorderLifecycleValidation.TestStorage.FileOperation?.Invoke("mux");
             Interlocked.Increment(ref Tests.RecorderLifecycleValidation.TestStorage.MuxCalls);
             Tests.RecorderLifecycleValidation.TestStorage.MuxAudioDelay = audioDelay;
             Tests.RecorderLifecycleValidation.TestStorage.MuxAudioGain = audioGain;

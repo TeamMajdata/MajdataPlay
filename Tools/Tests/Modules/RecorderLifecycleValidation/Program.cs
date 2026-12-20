@@ -3,8 +3,11 @@ using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg;
 using MajdataPlay.Recording;
 using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace MajdataPlay.Tests.RecorderLifecycleValidation
@@ -22,6 +25,9 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
             var tests = new (string Name, Func<Task> Run)[]
             {
                 ("successful output removes temporary sources", TestSuccessAsync),
+                ("slow move keeps the player loop responsive and gates restart", () => TestSaveGateAsync(false)),
+                ("provider copy and cleanup stay off the player loop", () => TestSaveGateAsync(true)),
+                ("dispose cancels a deferred restart without losing the file", TestDisposeDuringSaveAsync),
                 ("mux delays audio by the measured playback delay", TestPlaybackDelayAsync),
                 ("one gain covers the last peak and resets on restart", TestAudioGainAsync),
                 ("drain read failure waits for video and retains sources", TestReadFailureAsync),
@@ -54,6 +60,124 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
             var marker = failed == 0 ? "RECORDER_LIFECYCLE_VALIDATION_PASSED" : "RECORDER_LIFECYCLE_VALIDATION_FAILED";
             Console.WriteLine($"{marker} ({tests.Length - failed} passed, {failed} failed, {s_assertions} assertions)");
             return failed == 0 ? 0 : 1;
+        }
+
+        /// <summary>Queues captured continuations until the simulated player loop advances.</summary>
+        private sealed class PlayerLoop : SynchronizationContext
+        {
+            /// <summary>Holds work explicitly marshalled back to the simulated player thread.</summary>
+            private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _work = new();
+
+            /// <inheritdoc/>
+            public override void Post(SendOrPostCallback d, object? state)
+            {
+                _work.Enqueue((d, state));
+            }
+
+            /// <summary>Pumps callbacks without dispatching them on worker threads.</summary>
+            /// <param name="done">Whether the expected operation completed.</param>
+            /// <exception cref="TimeoutException">The recorder did not make progress.</exception>
+            public void PumpUntil(Func<bool> done)
+            {
+                var clock = Stopwatch.StartNew();
+                while (!done())
+                {
+                    if (clock.Elapsed > TimeSpan.FromSeconds(3))
+                    {
+                        throw new TimeoutException("The player loop was unable to advance.");
+                    }
+                    if (_work.TryDequeue(out var work))
+                    {
+                        work.Callback(work.State);
+                    }
+                    else
+                    {
+                        Thread.Sleep(1);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Pauses the real output worker and makes the player loop handle unrelated work while saving.</summary>
+        /// <param name="crossProvider">Whether final transfer uses copy and delete instead of a move.</param>
+        /// <returns>Completion after two non-overlapping recordings have been published.</returns>
+        private static async Task TestSaveGateAsync(bool crossProvider)
+        {
+            var fixture = CreateFixture();
+            await fixture.Recorder.StartRecordAsync();
+            await fixture.Audio.ReadReached.Task;
+            using var transferring = new ManualResetEventSlim();
+            using var proceed = new ManualResetEventSlim();
+            var main = Environment.CurrentManagedThreadId;
+            var operations = new ConcurrentQueue<(string Name, int Thread)>();
+            var target = crossProvider ? "copy" : "move";
+            if (crossProvider)
+            {
+                TestStorage.OutputProvider = new object();
+            }
+            TestStorage.FileOperation = name =>
+            {
+                operations.Enqueue((name, Environment.CurrentManagedThreadId));
+                if (name == target)
+                {
+                    transferring.Set();
+                    if (Environment.CurrentManagedThreadId == main || !proceed.Wait(TimeSpan.FromSeconds(3)))
+                    {
+                        throw new InvalidOperationException("Output transfer blocked the player loop.");
+                    }
+                }
+            };
+            var previous = SynchronizationContext.Current;
+            var loop = new PlayerLoop();
+            SynchronizationContext.SetSynchronizationContext(loop);
+            try
+            {
+                var save = fixture.Recorder.StopRecordAsync();
+                var repeated = fixture.Recorder.StopRecordAsync();
+                loop.PumpUntil(() => transferring.IsSet);
+                var frame = false;
+                loop.Post(_ => frame = true, null);
+                loop.PumpUntil(() => frame);
+                Assert(!save.IsCompleted && !repeated.IsCompleted, "Neither stop may finish before transfer.");
+                Assert(!FFmpegRecorder.PendingSave.IsCompleted, "Scene navigation must wait for the final transfer.");
+                Assert(OutputFiles().Length == 0 && TemporaryFiles().Length == 3, "Capture inputs remain until publication.");
+                Assert(fixture.Capturer.StopCalls == 1 && TestStorage.MuxCalls == 1, "Repeated stops must share the save.");
+                fixture.Recorder.SetOutputName("next-song");
+                var next = fixture.Recorder.StartRecordAsync();
+                Assert(!next.IsCompleted && fixture.Audio.StartCalls == 1, "A restart must wait for the saved file.");
+                proceed.Set();
+                loop.PumpUntil(() => save.IsCompleted && repeated.IsCompleted && next.IsCompleted);
+                Assert(save.IsCompletedSuccessfully && repeated.IsCompletedSuccessfully && next.IsCompletedSuccessfully,
+                    "Both stop callers and the next start must finish.");
+                Assert(fixture.Audio.StartCalls == 2 && fixture.Recorder.IsRecording, "The next take must start exactly once.");
+                Assert(OutputFiles().Single().Contains("fixture-song", StringComparison.Ordinal), "The output must keep its original name.");
+                Assert(operations.All(op => op.Thread != main), "Mux, move, copy and delete must all stay off the player thread.");
+                Assert(operations.Count(op => op.Name == "delete") == (crossProvider ? 3 : 2), "Cleanup must finish before restart.");
+            }
+            finally
+            {
+                proceed.Set();
+                TestStorage.FileOperation = null;
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+            await fixture.Recorder.StopRecordAsync();
+            Assert(OutputFiles().Length == 2 && TemporaryFiles().Length == 0, "Both files must be saved independently.");
+        }
+
+        /// <summary>Checks that a request waiting for an earlier recording cannot reopen a disposed recorder.</summary>
+        /// <returns>Completion of the canceled restart and disposal.</returns>
+        private static async Task TestDisposeDuringSaveAsync()
+        {
+            var fixture = CreateFixture();
+            await fixture.Recorder.StartRecordAsync();
+            fixture.Capturer.StopGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var saving = fixture.Recorder.StopRecordAsync();
+            var start = fixture.Recorder.StartRecordAsync();
+            Assert(!start.IsCompleted, "The restart must yield while the video trailer is pending.");
+            fixture.Recorder.Dispose();
+            fixture.Capturer.StopGate.SetResult(true);
+            await Task.WhenAll(start, saving, fixture.Audio.Disposed.Task);
+            Assert(fixture.Audio.StartCalls == 1 && OutputFiles().Length == 1, "Disposal must preserve only the original take.");
         }
 
         /// <summary>Checks normal start, audio drain, mux, output move, and cleanup.</summary>
@@ -179,6 +303,8 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
             await ExpectExceptionAsync(fixture.Recorder.StopRecordAsync(), error);
             AssertRecoverableSources();
             Assert(TestStorage.MuxCalls == 1 && OutputFiles().Length == 0, "A successful mux must not erase its sources when output transfer failed.");
+            Assert(TemporaryFiles().Any(path => path.EndsWith(".muxed.mp4", StringComparison.Ordinal)),
+                "A failed transfer must retain the finished MP4 for recovery.");
         }
 
         /// <summary>Checks that video finalization failure still closes the PCM worker.</summary>

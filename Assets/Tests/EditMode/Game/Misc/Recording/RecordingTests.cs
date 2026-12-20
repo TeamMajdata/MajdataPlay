@@ -381,7 +381,7 @@ namespace MajdataPlay.Tests.Game.Misc.Recording
             var source = MajEnv.TempDirectory.CreateFile("capture.mp4");
             source.WriteAllText("video");
 
-            PrivateMember.InvokeStatic(typeof(FFmpegRecorder), "MoveToOutputDirectory", source.Location, "final.mp4");
+            PrivateMember.InvokeStatic(typeof(FFmpegRecorder), "MoveToOutputDirectory", source.Location, MajEnv.RecordOutputsDirectory, "final.mp4");
             var leftover = MajEnv.TempDirectory.CreateFile("leftover.pcm");
             PrivateMember.InvokeStatic(typeof(FFmpegRecorder), "DeleteTemporaryFile", leftover.Location);
             PrivateMember.InvokeStatic(typeof(FFmpegRecorder), "DeleteTemporaryFile", leftover.Location);
