@@ -28,6 +28,8 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
         internal static int MuxCalls;
         /// <summary>Stores the audio delay passed to the latest mux attempt.</summary>
         internal static TimeSpan MuxAudioDelay;
+        /// <summary>Stores the linear gain sent to the muxer after draining all blocks.</summary>
+        internal static float MuxAudioGain;
 
         /// <summary>Clears per-case state only after all previous workers have finished.</summary>
         internal static void Reset()
@@ -39,6 +41,7 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
             MuxFailure = null;
             MuxCalls = 0;
             MuxAudioDelay = TimeSpan.Zero;
+            MuxAudioGain = float.NaN;
             MajdataPlay.Diagnostics.MajDebug.Messages.Clear();
         }
 
@@ -114,6 +117,8 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
         internal int StopCalls;
         /// <summary>Counts consumer drain passes.</summary>
         private int _readCalls;
+        /// <summary>Supplies one optional last frame after the recorder stops.</summary>
+        internal float[]? FinalFrame;
         /// <summary>Injects an audio consumer failure.</summary>
         internal Exception? ReadFailure;
         /// <summary>Injects a source shutdown failure.</summary>
@@ -166,6 +171,13 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
                 destination[0] = 0.25f;
                 destination[1] = -0.25f;
                 return 2;
+            }
+            if (!IsRecording && FinalFrame is not null)
+            {
+                var frame = FinalFrame;
+                FinalFrame = null;
+                frame.AsSpan().CopyTo(destination);
+                return frame.Length;
             }
             return 0;
         }
@@ -476,12 +488,15 @@ namespace MajdataPlay.FFmpeg
         /// <param name="output">The combined output stream.</param>
         /// <param name="container">The chosen container.</param>
         /// <param name="audioDelay">The time on the video timeline at which the first PCM frame was played.</param>
+        /// <param name="cancellationToken">Cancellation for the mux operation.</param>
+        /// <param name="audioGain">The constant recording gain.</param>
         /// <returns>The fixture codec name.</returns>
         public static string Mux(string videoPath, Stream pcm, int sampleRate, int channels, Stream output, MediaContainerFormat container,
-            TimeSpan audioDelay)
+            TimeSpan audioDelay, CancellationToken cancellationToken, float audioGain)
         {
             Interlocked.Increment(ref Tests.RecorderLifecycleValidation.TestStorage.MuxCalls);
             Tests.RecorderLifecycleValidation.TestStorage.MuxAudioDelay = audioDelay;
+            Tests.RecorderLifecycleValidation.TestStorage.MuxAudioGain = audioGain;
             if (Tests.RecorderLifecycleValidation.TestStorage.MuxFailure != null)
             {
                 throw Tests.RecorderLifecycleValidation.TestStorage.MuxFailure;

@@ -321,6 +321,8 @@
     "MAJSETTING_PROPERTY_Resolution": "Resolution",
     "MAJSETTING_PROPERTY_ResolutionScale": "Resolution Scale",
     "MAJSETTING_PROPERTY_ResolutionScale_DESC": "Set the actual resolution scale for recording.",
+    "MAJSETTING_PROPERTY_AudioGain": "Recording Gain",
+    "MAJSETTING_PROPERTY_AudioGain_DESC": "Scales the recorded mix from 0 (silent) to 1. Master volume affects playback only.",
     "MAJSETTING_PROPERTY_Resolution_DESC": "Change the game's resolution",
     "MAJSETTING_PROPERTY_Rotation": "Rotation",
     "MAJSETTING_PROPERTY_Rotation_DESC": "Rotate the chart in 45-degree increments (one button). Positive is clockwise; negative is counterclockwise.",

@@ -290,6 +290,8 @@
     "MAJSETTING_PROPERTY_Resolution": "分辨率",
     "MAJSETTING_PROPERTY_ResolutionScale": "分辨率缩放",
     "MAJSETTING_PROPERTY_ResolutionScale_DESC": "设定录制视频时的实际分辨率倍率",
+    "MAJSETTING_PROPERTY_AudioGain": "内录增益",
+    "MAJSETTING_PROPERTY_AudioGain_DESC": "调整录制音量，范围为 0（静音）至 1。总音量只影响播放。",
     "MAJSETTING_PROPERTY_Resolution_DESC": "不可调整",
     "MAJSETTING_PROPERTY_Rotation": "旋转",
     "MAJSETTING_PROPERTY_Rotation_DESC": "旋转谱面角度，正数顺时针",

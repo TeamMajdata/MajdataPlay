@@ -290,6 +290,8 @@
     "MAJSETTING_PROPERTY_Resolution": "解像度",
     "MAJSETTING_PROPERTY_ResolutionScale": "解像度スケール",
     "MAJSETTING_PROPERTY_ResolutionScale_DESC": "録画時の実際の解像度倍率を設定します。",
+    "MAJSETTING_PROPERTY_AudioGain": "録音ゲイン",
+    "MAJSETTING_PROPERTY_AudioGain_DESC": "録音音量を 0（無音）から 1 までの範囲で調整します。マスター音量は再生時にのみ適用されます。",
     "MAJSETTING_PROPERTY_Resolution_DESC": "変更できません。",
     "MAJSETTING_PROPERTY_Rotation": "回転",
     "MAJSETTING_PROPERTY_Rotation_DESC": "プラスにすると時計回り、マイナスにすると反時計回りに回転します。",

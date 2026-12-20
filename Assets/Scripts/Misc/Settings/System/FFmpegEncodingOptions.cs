@@ -41,6 +41,18 @@ namespace MajdataPlay.Settings
         [Step("0.25")]
         [Range("0.25", "1")]
         public float ResolutionScale { get; set; } = SettingDefaults.FFmpegEncoding.ResolutionScale;
+
+        /// <summary>Stores the recording gain for settings loaded from disk or changed in the UI.</summary>
+        private float _audioGain = SettingDefaults.FFmpegEncoding.AudioGain;
+        /// <summary>Scales recorded audio independently of global playback volume.</summary>
+        [Step("0.05")]
+        [Range("0", "1")]
+        public float AudioGain
+        {
+            get => _audioGain;
+            set => _audioGain = float.IsNaN(value) ? SettingDefaults.FFmpegEncoding.AudioGain : Math.Clamp(value, 0f, 1f);
+        }
+
         [HideInSettingUI]
         [NoTranslation(TranslationTarget.OptionValue)]
         public MediaContainerFormat ContainerFormat { get; set; } = SettingDefaults.FFmpegEncoding.ContainerFormat;

@@ -228,6 +228,26 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(restoredOnline.Enable, Is.EqualTo(!ignored));
         }
 
+        /// <summary>Checks old settings, serialized gain and the range of externally edited values.</summary>
+        /// <param name="platform">The recording platform to simulate.</param>
+        [TestCase(SettingPlatform.Android)]
+        [TestCase(SettingPlatform.Windows)]
+        public void RecordingGain_DefaultsToUnityAndRoundTrips(SettingPlatform platform)
+        {
+            var serializer = CreateSerializer(platform);
+            var options = new JObject().ToObject<FFmpegEncodingOptions>(serializer)!;
+            Assert.That(options.AudioGain, Is.EqualTo(1f));
+            options.AudioGain = 0.35f;
+            var json = JObject.FromObject(options, serializer);
+            Assert.That(json.ToObject<FFmpegEncodingOptions>(serializer)!.AudioGain, Is.EqualTo(0.35f));
+            options.AudioGain = -1f;
+            Assert.That(options.AudioGain, Is.Zero);
+            options.AudioGain = 2f;
+            Assert.That(options.AudioGain, Is.EqualTo(1f));
+            options.AudioGain = float.NaN;
+            Assert.That(options.AudioGain, Is.EqualTo(1f));
+        }
+
         /// <summary>Ensures older Android settings choose Auto and ignore any previous software preference.</summary>
         [Test]
         public void AndroidRecording_DefaultsToAutoAndIgnoresPreferredEncoder()

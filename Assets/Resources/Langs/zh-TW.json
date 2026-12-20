@@ -290,6 +290,8 @@
     "MAJSETTING_PROPERTY_Resolution": "解析度",
     "MAJSETTING_PROPERTY_ResolutionScale": "解析度縮放",
     "MAJSETTING_PROPERTY_ResolutionScale_DESC": "設定錄製影片時的實際解析度倍率。",
+    "MAJSETTING_PROPERTY_AudioGain": "內錄增益",
+    "MAJSETTING_PROPERTY_AudioGain_DESC": "調整錄製音量，範圍為 0（靜音）至 1。總音量只影響播放。",
     "MAJSETTING_PROPERTY_Resolution_DESC": "不可調整",
     "MAJSETTING_PROPERTY_Rotation": "旋轉",
     "MAJSETTING_PROPERTY_Rotation_DESC": "正數為順時針旋轉，負數為逆時針旋轉。",

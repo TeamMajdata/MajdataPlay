@@ -28,6 +28,12 @@ namespace MajdataPlay.Recording
         private const int AudioDrainIntervalMilliseconds = 20;
         /// <summary>Sets how many seconds of audio one drain pass can move.</summary>
         private const int AudioDrainBufferDivisor = 10;
+        /// <summary>Leaves sample headroom for AAC overshoot without boosting quiet recordings.</summary>
+        private const float RecordingPeakLimit = 0.85f;
+        /// <summary>Stores the requested recording volume independently from the device playback volume.</summary>
+        private readonly float _audioGain;
+        /// <summary>Tracks the maximum absolute sample on the drain worker until the final drain completes.</summary>
+        private float _audioPeak;
         /// <summary>Supplies the camera video.</summary>
         private readonly FFmpegCameraCapturer _capturer;
         /// <summary>Supplies the final audio mix.</summary>
@@ -56,6 +62,15 @@ namespace MajdataPlay.Recording
         /// <exception cref="ArgumentNullException">The capturer or audio recorder is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">The container is not defined.</exception>
         public FFmpegRecorder(FFmpegCameraCapturer capturer, IAudioRecorder audioRecorder, MediaContainerFormat container)
+            : this(capturer, audioRecorder, container, 1f)
+        {
+        }
+
+        /// <inheritdoc cref="FFmpegRecorder(FFmpegCameraCapturer, IAudioRecorder, MediaContainerFormat)"/>
+        /// <param name="audioGain">The linear recording volume, applied after whole-recording peak protection.</param>
+        /// <exception cref="ArgumentOutOfRangeException">The requested audio gain is outside zero to one.</exception>
+        public FFmpegRecorder(FFmpegCameraCapturer capturer, IAudioRecorder audioRecorder, MediaContainerFormat container,
+            float audioGain)
         {
             if (capturer == null)
             {
@@ -65,6 +80,11 @@ namespace MajdataPlay.Recording
             {
                 throw new ArgumentOutOfRangeException(nameof(container));
             }
+            if (!(audioGain >= 0f && audioGain <= 1f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(audioGain));
+            }
+            _audioGain = audioGain;
             _capturer = capturer;
             _audioRecorder = audioRecorder ?? throw new ArgumentNullException(nameof(audioRecorder));
             ContainerFormat = container;
@@ -199,6 +219,7 @@ namespace MajdataPlay.Recording
 #else
                 await StartCameraAsync(files.VideoPath);
 #endif
+                _audioPeak = 0f;
                 var drainStop = new CancellationTokenSource();
                 var drainOutput = audioOutput;
                 audioOutput = null;
@@ -387,6 +408,10 @@ namespace MajdataPlay.Recording
             // The capture DSP sees audio before the device plays it; delaying it restores what was heard with each frame.
             var audioDelay = _audioRecorder.PlaybackDelay;
             var container = ContainerFormat;
+            // All blocks share one multiplier, including the first block and the final drain.
+            var gain = _audioPeak > RecordingPeakLimit ? _audioGain * (RecordingPeakLimit / _audioPeak) : _audioGain;
+            MajDebug.LogInfo(nameof(FFmpegRecorder),
+                $"Audio mix peak={_audioPeak:F6}, requested gain={_audioGain:F6}, applied gain={gain:F6}");
             try
             {
                 var audioCodec = await Task.Run(() =>
@@ -395,7 +420,8 @@ namespace MajdataPlay.Recording
                     using (var pcm = FileSystem.File.OpenRead(files.AudioPath))
                     using (var output = FileSystem.File.OpenWrite(files.MuxedPath))
                     {
-                        return FFmpegMediaMuxer.Mux(files.VideoPath, pcm, sampleRate, channels, output, container, audioDelay);
+                        return FFmpegMediaMuxer.Mux(files.VideoPath, pcm, sampleRate, channels, output, container,
+                            audioDelay, CancellationToken.None, gain);
                     }
                 });
                 MoveToOutputDirectory(files.MuxedPath, files.OutputName);
@@ -460,6 +486,20 @@ namespace MajdataPlay.Recording
             int count;
             while ((count = _audioRecorder.Read(samples)) > 0)
             {
+                var peak = _audioPeak;
+                for (var i = 0; i < count; i++)
+                {
+                    var amplitude = Math.Abs(samples[i]);
+                    if (float.IsNaN(amplitude) || float.IsInfinity(amplitude))
+                    {
+                        samples[i] = 0f;
+                    }
+                    else if (amplitude > peak)
+                    {
+                        peak = amplitude;
+                    }
+                }
+                _audioPeak = peak;
                 output.Write(MemoryMarshal.AsBytes(samples.AsSpan(0, count)));
             }
         }

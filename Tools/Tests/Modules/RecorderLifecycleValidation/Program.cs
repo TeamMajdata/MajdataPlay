@@ -23,6 +23,7 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
             {
                 ("successful output removes temporary sources", TestSuccessAsync),
                 ("mux delays audio by the measured playback delay", TestPlaybackDelayAsync),
+                ("one gain covers the last peak and resets on restart", TestAudioGainAsync),
                 ("drain read failure waits for video and retains sources", TestReadFailureAsync),
                 ("drain write failure is observed", TestWriteFailureAsync),
                 ("mux failure preserves video fallback and PCM", TestMuxFallbackAsync),
@@ -68,6 +69,32 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
             Assert(fixture.Capturer.StopCalls == 1 && fixture.Audio.StopCalls == 1, "Both sources must stop once.");
             Assert(TestStorage.MuxCalls == 1 && OutputFiles().Length == 1, "One combined output must be written.");
             Assert(TemporaryFiles().Length == 0, "Successful output must remove every temporary source.");
+            Assert(TestStorage.MuxAudioGain == 1f, "Quiet recordings must not be boosted.");
+        }
+
+        /// <summary>Checks both channels, nonfinite samples, final drain, reuse and explicit recording mute.</summary>
+        private static async Task TestAudioGainAsync()
+        {
+            var fixture = CreateFixture(0.5f);
+            fixture.Audio.FinalFrame = new[] { float.NaN, -1.7f };
+            await fixture.Recorder.StartRecordAsync();
+            await fixture.Audio.ReadReached.Task;
+            await fixture.Recorder.StopRecordAsync();
+            Assert(TestStorage.MuxAudioGain == 0.25f, "The final negative peak must protect the entire recording.");
+            var bytes = TestStorage.Files[OutputFiles().Single()].ToArray();
+            Assert(BitConverter.ToSingle(bytes, 1) == 0.25f, "The drain must keep the original float level.");
+            Assert(BitConverter.ToSingle(bytes, 9) == 0f, "A nonfinite input must become silence.");
+            Assert(BitConverter.ToSingle(bytes, 13) == -1.7f, "Over-range peaks must survive until muxing.");
+
+            fixture.Audio.FinalFrame = new[] { float.PositiveInfinity, 0f };
+            await fixture.Recorder.StartRecordAsync();
+            await fixture.Recorder.StopRecordAsync();
+            Assert(TestStorage.MuxAudioGain == 0.5f, "A restart must clear the previous peak.");
+
+            var muted = CreateFixture(0f);
+            await muted.Recorder.StartRecordAsync();
+            await muted.Recorder.StopRecordAsync();
+            Assert(TestStorage.MuxAudioGain == 0f, "Zero recording gain must stay muted.");
         }
 
         /// <summary>Checks that the audio is placed on the video timeline where the audio recorder reports it was played.</summary>
@@ -242,12 +269,15 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
         }
 
         /// <summary>Creates one production recorder with narrow in-memory source substitutes.</summary>
+        /// <param name="gain">Optional recording gain, or null to exercise the original constructor.</param>
         /// <returns>The production recorder and its controllable sources.</returns>
-        private static Fixture CreateFixture()
+        private static Fixture CreateFixture(float? gain = null)
         {
             var capturer = new FFmpegCameraCapturer();
             var audio = new TestAudioRecorder();
-            var recorder = new FFmpegRecorder(capturer, audio, MediaContainerFormat.MP4);
+            var recorder = gain.HasValue
+                ? new FFmpegRecorder(capturer, audio, MediaContainerFormat.MP4, gain.Value)
+                : new FFmpegRecorder(capturer, audio, MediaContainerFormat.MP4);
             recorder.SetOutputName("fixture-song");
             return new Fixture(recorder, capturer, audio);
         }

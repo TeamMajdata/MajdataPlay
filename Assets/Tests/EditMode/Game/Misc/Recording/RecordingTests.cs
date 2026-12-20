@@ -277,6 +277,11 @@ namespace MajdataPlay.Tests.Game.Misc.Recording
             Assert.Throws<ArgumentNullException>(() => new FFmpegRecorder(null!, new FakeAudioRecorder(), MediaContainerFormat.MP4));
             Assert.Throws<ArgumentNullException>(() => new FFmpegRecorder(capturer, null!, MediaContainerFormat.MP4));
             Assert.Throws<ArgumentOutOfRangeException>(() => new FFmpegRecorder(capturer, new FakeAudioRecorder(), (MediaContainerFormat)99));
+            foreach (var gain in new[] { -1f, 1.01f, float.NaN, float.PositiveInfinity })
+            {
+                Assert.Throws<ArgumentOutOfRangeException>(() =>
+                    new FFmpegRecorder(capturer, new FakeAudioRecorder(), MediaContainerFormat.MP4, gain));
+            }
         }
 
         /// <summary>Checks the idle state and that stopping or updating an idle recorder does nothing.</summary>

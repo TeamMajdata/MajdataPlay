@@ -23,6 +23,9 @@ namespace MajdataPlay.Settings
 
             public const float ResolutionScale = 1f;
 
+            /// <summary>Preserves the mix level unless the recording needs extra peak headroom.</summary>
+            public const float AudioGain = 1f;
+
             public const MediaContainerFormat ContainerFormat = MediaContainerFormat.MP4;
         }
     }

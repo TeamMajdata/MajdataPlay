@@ -57,11 +57,10 @@ namespace MajdataPlay.Recording
                     break;
                 case RecordModeOption.FFmpeg:
                     var capturer = SceneSwitcher.MainCamera.GetComponent<FFmpegCameraCapturer>();
-                    s_recorder = new FFmpegRecorder(capturer,
-                        MajInstances.AudioManager.CreateAudioRecorder(),
-                        MajEnv.SystemSettings.Encoding.ContainerFormat);
-                    var options = capturer.Options;
                     var encodingSetting = MajEnv.SystemSettings.Encoding;
+                    s_recorder = new FFmpegRecorder(capturer, MajInstances.AudioManager.CreateAudioRecorder(),
+                        encodingSetting.ContainerFormat, encodingSetting.AudioGain);
+                    var options = capturer.Options;
                     options.Height = (int)(Screen.height * encodingSetting.ResolutionScale);
                     options.Width = (int)(Screen.width * encodingSetting.ResolutionScale);
                     options.Format = encodingSetting.EncodingFormat;
