@@ -149,11 +149,13 @@ class VulkanTarget {
     }
     // Unity has submitted the transfer on this queue via AccessQueue(flush=true).
     // Signal completion in submission order, without waiting for the GPU here.
-    bool submit(VkQueue queue) {
+    bool submit(VkQueue queue, CaptureFailure& failure) {
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         submit.signalSemaphoreCount = 1;
         submit.pSignalSemaphores = &signal[slot];
-        CHECK_VK(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
+        auto queued = vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE);
+        if (queued != VK_SUCCESS)
+            return failure.fail(SurfaceError::QueueSubmit, "vkQueueSubmit", queued);
         VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
         present.waitSemaphoreCount = 1;
         present.pWaitSemaphores = &signal[slot];
@@ -162,9 +164,8 @@ class VulkanTarget {
         present.pImageIndices = &slot;
         std::lock_guard<std::mutex> guard(swapAccess);
         auto result = vkQueuePresentKHR(queue, &present);
-        if (result != VK_SUBOPTIMAL_KHR) {
-            CHECK_VK(result);
-        }
+        if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+            return failure.fail(SurfaceError::Present, "vkQueuePresentKHR", result);
         return true;
     }
     ~VulkanTarget() {

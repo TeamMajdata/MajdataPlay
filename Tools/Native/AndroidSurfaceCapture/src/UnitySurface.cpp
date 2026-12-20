@@ -25,7 +25,8 @@ struct Frame {
 };
 
 struct Session {
-    Encoder encoder;
+    CaptureFailure failure;
+    Encoder encoder{failure};
     std::unique_ptr<VulkanTarget> output;
     uint32_t generation = 0;
     std::atomic<bool> probed{false};
@@ -34,7 +35,6 @@ struct Session {
     // resources at the next queue callback or device shutdown.
     bool abandoned = false;
     UnityVulkanInstance instance{};
-    std::atomic<bool> failed{false};
     std::atomic<bool> gpuDone{false};
     std::atomic<bool> hasImage{false};
     std::atomic<bool> acquiring{false};
@@ -58,7 +58,7 @@ struct Session {
         if (acquireWorker.joinable())
             stopAcquire();
     }
-    bool good() const { return !gpuDone.load() && !failed.load() && !encoder.failed(); }
+    bool good() const { return !gpuDone.load() && !encoder.failed(); }
     void requestImage() {
         {
             std::lock_guard<std::mutex> lock(mutex);
@@ -78,8 +78,8 @@ struct Session {
             auto then = nanoseconds();
             VkResult r = output->acquire(500000000);
             if (r != VK_SUCCESS) {
-                LOG("Acquire failed %d", r);
-                failed.store(true);
+                failure.fail(SurfaceError::Acquire, "swapchain acquire", r);
+                imageReady.notify_one();
                 return;
             }
             acquireMs += (nanoseconds() - then) * 1e-6;
@@ -101,7 +101,7 @@ struct Session {
         auto start = nanoseconds();
         std::unique_lock<std::mutex> lock(mutex);
         imageReady.wait_for(lock, std::chrono::microseconds(1800),
-                            [&] { return hasImage.load() || failed.load() || gpuDone.load(); });
+                            [&] { return hasImage.load() || !good(); });
         auto delay = (nanoseconds() - start) * 1e-6;
         lateWaitMs += delay;
         worstWaitMs = std::max(delay, worstWaitMs);
@@ -120,13 +120,14 @@ struct Session {
     bool prepare() {
         instance = activeDevice;
         if (!instance.device)
-            return false;
+            return failure.fail(SurfaceError::DeviceUnavailable, "Unity Vulkan device");
         output.reset(new VulkanTarget());
         if (!output->create(instance.instance, instance.physicalDevice, instance.device, instance.queueFamilyIndex,
                             encoder.surface(), width, height))
-            return false;
-        if (output->acquire(500000000) != VK_SUCCESS)
-            return false;
+            return failure.fail(SurfaceError::Swapchain, "swapchain creation");
+        auto result = output->acquire(500000000);
+        if (result != VK_SUCCESS)
+            return failure.fail(SurfaceError::Acquire, "first swapchain acquire", result);
         hasImage.store(true);
         acquireWorker = std::thread([this] { acquireLoop(); });
         return true;
@@ -179,17 +180,17 @@ struct Session {
         if (!unity->AccessTexture(frame->texture, UnityVulkanWholeImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
                                   kUnityVulkanResourceAccess_PipelineBarrier, &source)) {
-            LOG("AccessTexture failed");
+            failure.fail(SurfaceError::TextureAccess, "AccessTexture transfer");
             return Transfer::Error;
         }
         UnityVulkanRecordingState state{};
         if (!unity->CommandRecordingState(&state, kUnityVulkanGraphicsQueueAccess_DontCare) ||
             !state.commandBuffer) {
-            LOG("No command buffer");
+            failure.fail(SurfaceError::CommandBuffer, "CommandRecordingState");
             return Transfer::Error;
         }
         if (!validImage(source)) {
-            LOG("Camera color no longer matches the recording");
+            failure.fail(SurfaceError::SourceChanged, "camera color changed");
             return Transfer::Error;
         }
         // AccessTexture inserts the barrier. Use its requested layout even when
@@ -212,13 +213,11 @@ struct Session {
     }
     void present(Frame* frame) {
         auto then = nanoseconds();
-        if (output->submit(instance.graphicsQueue)) {
+        if (output->submit(instance.graphicsQueue, failure)) {
             ++submitted;
             encoder.notify(frame->pts);
             if (!output->canPrefetch())
                 requestImage();
-        } else {
-            failed.store(true);
         }
         double dt = (nanoseconds() - then) * 1e-6;
         presentMs += dt;
@@ -231,8 +230,11 @@ struct Session {
             return;
         stopAcquire();
         if (output) {
-            if (!unused && vkQueueWaitIdle(instance.graphicsQueue) != VK_SUCCESS)
-                failed.store(true);
+            if (!unused) {
+                auto result = vkQueueWaitIdle(instance.graphicsQueue);
+                if (result != VK_SUCCESS)
+                    failure.fail(SurfaceError::QueueRelease, "vkQueueWaitIdle", result);
+            }
             output.reset();
         }
         auto frames = std::max(submitted, 1u);
@@ -304,7 +306,7 @@ static void UNITY_INTERFACE_API record(int event, void* data) {
         if (owner->probe(request->texture))
             owner->probed.store(true);
         else
-            owner->failed.store(true);
+            owner->failure.fail(SurfaceError::SourceProbe, "probe camera texture");
         request->pending.store(false);
         return;
     }
@@ -313,7 +315,7 @@ static void UNITY_INTERFACE_API record(int event, void* data) {
         unity->AccessQueue(submit, event, data, true);
     } else {
         if (result == Session::Transfer::Error)
-            owner->failed.store(true);
+            owner->failure.fail(SurfaceError::DeviceUnavailable, "transfer without target");
         request->pending.store(false);
     }
 }
@@ -324,7 +326,7 @@ static void UNITY_INTERFACE_API initialize(UnityGfxDeviceEventType event) {
     if (event == kUnityGfxDeviceEventShutdown || event == kUnityGfxDeviceEventBeforeReset) {
         auto owner = std::atomic_load(&current);
         if (owner && !owner->gpuDone.load()) {
-            owner->failed.store(true);
+            owner->failure.fail(SurfaceError::DeviceReset, "Unity graphics reset");
             release(owner);
         }
         activeDevice = {};
@@ -370,19 +372,21 @@ EXPORT void UNITY_INTERFACE_API UnityPluginUnload() {
 EXPORT int MajSurfaceOpen(void* output, WritePacket write, Seek seek, const char* component, int hevc, int width,
                           int height, int rate, int bitrate, int cbr) {
     std::lock_guard<std::mutex> guard(lifecycle);
-    if (!unity || !graphics || std::atomic_load(&current) || !activeDevice.device)
-        return -1;
+    if (!unity || !graphics || !activeDevice.device)
+        return static_cast<int>(SurfaceError::DeviceUnavailable);
+    if (std::atomic_load(&current))
+        return static_cast<int>(SurfaceError::SessionBusy);
     if (!component || !*component || width < 2 || height < 2 || width % 2 || height % 2 || rate <= 0 ||
         rate > 240 || bitrate <= 0)
-        return -4;
+        return static_cast<int>(SurfaceError::Configuration);
     try {
         auto owner = std::make_shared<Session>();
         owner->width = width;
         owner->height = height;
         if (!owner->encoder.open(output, write, seek, component, hevc, width, height, rate, bitrate, cbr))
-            return -2;
+            return owner->failure.code();
         if (!owner->prepare())
-            return -3;
+            return owner->failure.code();
         // Keep all tokens positive even on a 32-bit player.
         if (++nextGeneration > (INT32_MAX >> slotBits))
             nextGeneration = 1;
@@ -390,8 +394,8 @@ EXPORT int MajSurfaceOpen(void* output, WritePacket write, Seek seek, const char
         std::atomic_store(&current, owner);
         return owner->generation;
     } catch (const std::exception& e) {
-        LOG("Surface setup failed: %s", e.what());
-        return -5;
+        messages.write(true, "Surface setup failed: %s", e.what());
+        return static_cast<int>(SurfaceError::SetupException);
     }
 }
 EXPORT UnityRenderingEventAndData MajSurfaceCallback(int* id) {
@@ -414,21 +418,38 @@ EXPORT void* MajSurfacePrepare(int generation, void* texture, int64_t pts) {
     ++owner->lost;
     return nullptr;
 }
+// The caller supplies a byte buffer. Its lifetime ends at return. A message
+// is a counted UTF-8 string (no terminator) with an int32 severity flag.
+EXPORT int MajSurfaceReadLog(char* destination, int capacity, int* warning) {
+    return messages.read(destination, capacity, warning);
+}
+// Count only packets accepted by the intermediate muxer, never merely
+// scheduled render events or images successfully presented to the surface.
+EXPORT int MajSurfaceWritten(int generation) {
+    auto owner = find(generation);
+    if (!owner)
+        return static_cast<int>(SurfaceError::NoSession);
+    if (auto code = owner->failure.code())
+        return code;
+    return owner->encoder.outputCount();
+}
 EXPORT int MajSurfaceState(int generation) {
     auto owner = find(generation);
     if (!owner)
-        return -2;
+        return static_cast<int>(SurfaceError::NoSession);
     if (owner->released.load())
         return 2;
-    if (!owner->good())
-        return -1;
+    if (auto code = owner->failure.code())
+        return code;
+    if (owner->gpuDone.load())
+        return static_cast<int>(SurfaceError::DeviceReset);
     return owner->probed.load() ? 1 : 0;
 }
 EXPORT int MajSurfaceClose(int generation, int unused) {
     std::lock_guard<std::mutex> guard(lifecycle);
     auto owner = find(generation);
     if (!owner)
-        return -1;
+        return static_cast<int>(SurfaceError::NoSession);
     // Probes only observe texture metadata and never use a WSI image in a
     // command buffer. Failed opens can therefore retire without a queue flush.
     if (unused)
@@ -437,13 +458,15 @@ EXPORT int MajSurfaceClose(int generation, int unused) {
         // No queue access from the close worker. Keep the swapchain alive
         // until Unity delivers teardown, but join the only thread that can
         // call managed AVIO now, before the host releases its GCHandle.
-        owner->failed.store(true);
+        owner->failure.fail(SurfaceError::ReleaseTimeout, "render release timeout");
         owner->abandoned = true;
         owner->encoder.finish();
-        return -3;
+        return static_cast<int>(SurfaceError::ReleaseTimeout);
     }
-    const bool complete = owner->encoder.finish();
+    owner->encoder.finish();
     const auto count = owner->encoder.outputCount();
     std::atomic_store(&current, std::shared_ptr<Session>{});
-    return complete && !owner->failed.load() ? count : -2;
+    if (auto code = owner->failure.code())
+        return code;
+    return unused || count > 0 ? count : static_cast<int>(SurfaceError::NoOutput);
 }

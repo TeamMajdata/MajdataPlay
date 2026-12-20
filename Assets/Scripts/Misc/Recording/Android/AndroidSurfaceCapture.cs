@@ -90,6 +90,8 @@ namespace MajdataPlay.Recording.Android
             {
                 throw new NotSupportedException("The Vulkan rendering callback is unavailable.");
             }
+            // Verify the diagnostic ABI before creating a file or acquiring a native session.
+            SurfaceEncoder.FlushDiagnostics();
             MajCameraCaptureBridge.AddTextureCaptureAction(camera, Capture);
             _registered = true;
             // Wait for MRP to resolve at least one frame. Unsupported render scale or a
@@ -103,8 +105,15 @@ namespace MajdataPlay.Recording.Android
             CheckProbe(wait, token);
             var encoder = new SurfaceEncoder(path);
             _encoder = encoder;
-            await Task.Run(() => encoder.Open(component, options), token);
-            _session = encoder.Session;
+            try
+            {
+                await Task.Run(() => encoder.Open(component, options), token);
+                _session = encoder.Session;
+            }
+            finally
+            {
+                SurfaceEncoder.FlushDiagnostics();
+            }
             wait.Restart();
             while (SurfaceEncoder.MajSurfaceState(_session) == 0)
             {
@@ -116,6 +125,7 @@ namespace MajdataPlay.Recording.Android
             {
                 throw new NotSupportedException("The render thread rejected the Vulkan capture source.");
             }
+            SurfaceEncoder.FlushDiagnostics();
             MajDebug.LogInfo(nameof(AndroidSurfaceCapture), $"Ready {component} {_width}x{_height}@{options.FrameRate}, smoothed timestamps");
         }
 
@@ -306,6 +316,10 @@ namespace MajdataPlay.Recording.Android
             }
             finally
             {
+                if (_encoder != null)
+                {
+                    SurfaceEncoder.FlushDiagnostics();
+                }
                 if (this != null)
                 {
                     Destroy(this);

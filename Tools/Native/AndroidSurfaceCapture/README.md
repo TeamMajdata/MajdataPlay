@@ -60,7 +60,42 @@ conventions. No platform-dependent C long crosses the boundary.
   event the host stops the packet worker and keeps outstanding graphics
   resources alive for a late event or device shutdown.
 
+## Diagnostics
+
+The native plug-in writes each message to Android logcat with the
+`MajSurface` tag. The game also drains a bounded queue into its runtime
+log on the main thread at setup and shutdown. No game logger is called
+from the graphics or packet thread. Each session latches the first error.
+`detail` preserves the Vulkan or FFmpeg result where available, or a
+packet index for order errors. The drain summary includes submitted and
+written counts. A release timeout still reports unsafe cleanup to the
+caller even if an earlier error was logged.
+
+| Code | Failure |
+| --- | --- |
+| -2, -3, -4, -5 | Missing session, release timeout, invalid options, setup exception |
+| -10, -11 | Device unavailable, previous session active |
+| -12 through -17 | Hardware codec unavailable, library mismatch, codec setup, missing window, allocation, codec open |
+| -20 through -25 | Swapchain setup, image acquisition, source probe, texture access, command buffer, changed camera source |
+| -26 through -29 | Queue submit, present, device reset, queue release |
+| -30 through -35 | Packet receive, parameter sets, timestamp order, packet count, end signal, drain |
+| -36 through -41 | Parameter extraction, header, packet mux, trailer, output I/O, no output |
+
+The two additional C entry points return signed 32-bit integers.
+`MajSurfaceWritten` returns a packet count or a negative error.
+`MajSurfaceReadLog` writes at most the supplied byte count to a borrowed
+buffer and returns the UTF-8 length without a terminator. The separate
+warning output is a signed 32-bit flag. Neither pointer is retained.
+
 ## Tests
+
+Exercise first-error retention, competing threads and bounded log delivery
+on the host without a device or an Android SDK.
+
+```sh
+c++ -std=c++17 -pthread Tools/Native/AndroidSurfaceCapture/tests/CaptureDiagnosticsTests.cpp -o /tmp/maj-surface-tests
+/tmp/maj-surface-tests
+```
 
 Use [FFmpegGameValidation](../../Tests/Modules/FFmpegGameValidation/README.md)
 and MrpCaptureValidation to check selection, clock behavior and the capture

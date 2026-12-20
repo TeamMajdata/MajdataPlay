@@ -1,11 +1,13 @@
 #nullable enable
 #if UNITY_ANDROID && !UNITY_EDITOR
 using AOT;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg;
 using MajdataPlay.IO.Storage;
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace MajdataPlay.Recording.Android
 {
@@ -46,6 +48,30 @@ namespace MajdataPlay.Recording.Android
         private static readonly WriteCallback s_write = Write;
         /// <summary>Keeps the native seek thunk alive while FFmpeg borrows it.</summary>
         private static readonly SeekCallback s_seek = Seek;
+
+        /// <summary>Forwards bounded native diagnostics to the game on the Unity thread, outside render callbacks.</summary>
+        internal static unsafe void FlushDiagnostics()
+        {
+            const int capacity = 512;
+            byte* bytes = stackalloc byte[capacity];
+            for (var i = 0; i < 32; i++)
+            {
+                var length = MajSurfaceReadLog(bytes, capacity, out var warning);
+                if (length <= 0 || length > capacity)
+                {
+                    break;
+                }
+                var message = Encoding.UTF8.GetString(bytes, length);
+                if (warning == 0)
+                {
+                    MajDebug.LogInfo("MajSurface", message);
+                }
+                else
+                {
+                    MajDebug.LogWarning("MajSurface", message);
+                }
+            }
+        }
 
         /// <summary>Creates a private video stream through the game storage backend.</summary>
         /// <param name="path">New Matroska file in the recording's temporary directory.</param>
@@ -202,6 +228,20 @@ namespace MajdataPlay.Recording.Android
         /// <returns>An opaque render token or zero when unavailable.</returns>
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         internal static extern IntPtr MajSurfacePrepare(int session, IntPtr texture, long timestamp);
+
+        /// <summary>Copies one native message without retaining the managed buffer.</summary>
+        /// <param name="bytes">Writable UTF-8 storage valid only during this call.</param>
+        /// <param name="capacity">Maximum number of bytes to copy.</param>
+        /// <param name="warning">Receives a nonzero value for a failed operation.</param>
+        /// <returns>Number of UTF-8 bytes written, or zero if the queue is empty.</returns>
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern unsafe int MajSurfaceReadLog(byte* bytes, int capacity, out int warning);
+
+        /// <summary>Checks the first native error and progress of the packet worker.</summary>
+        /// <param name="session">Active session generation.</param>
+        /// <returns>A negative failure code or the number of successfully muxed packets.</returns>
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int MajSurfaceWritten(int session);
 
         /// <summary>Checks the asynchronous render and encoder state.</summary>
         /// <param name="session">Active session generation.</param>

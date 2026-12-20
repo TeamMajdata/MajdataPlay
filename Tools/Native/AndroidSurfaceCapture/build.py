@@ -48,7 +48,8 @@ def verify_plugin(toolchain, file):
     elf = subprocess.check_output([toolchain / ("llvm-readelf" + suffix), "-Whld", file], text=True)
     symbols = subprocess.check_output([toolchain / ("llvm-nm" + suffix), "-D", "--defined-only", file], text=True)
     expected = {"UnityPluginLoad", "UnityPluginUnload", "MajSurfaceCallback", "MajSurfacePrepare",
-                "MajSurfaceOpen", "MajSurfaceState", "MajSurfaceClose"}
+                "MajSurfaceOpen", "MajSurfaceState", "MajSurfaceClose", "MajSurfaceReadLog",
+                "MajSurfaceWritten"}
     actual = {line.split()[-1] for line in symbols.splitlines() if line.strip()}
     if actual != expected:
         raise SystemExit(f"Unexpected export set in {file}: {actual ^ expected}")
