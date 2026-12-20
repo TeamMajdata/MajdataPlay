@@ -234,6 +234,10 @@ namespace MajdataPlay.Scenes.Game
         private const float PRE_ROLL_MARGIN_SEC = 0.5f;
 
         private readonly AudioLockedGameClock _gameClock = new();
+#if UNITY_ANDROID || UNITY_EDITOR
+        /// <summary>Tracks Android BassSimple startup and recovery for this play only.</summary>
+        private AudioSyncTrace? _syncTrace;
+#endif
         private MusicTimeMap _musicTimeMap = new();
         /// <summary>The provider used for the previous chart clock sample.</summary>
         private ITimeProvider? _musicTimeProvider;
@@ -1048,6 +1052,16 @@ namespace MajdataPlay.Scenes.Game
             }
             _sceneSwitcher.SetLoadingText(string.Empty);
 
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (Application.platform == RuntimePlatform.Android && MajDebug.MinLogLevel == LogLevel.Debug &&
+                MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.BassSimple)
+            {
+                _syncTrace = new AudioSyncTrace();
+                MajDebug.LogDebug("Audio", $"[SyncTrace] start song={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_songDetail):X8} " +
+                    $"online={_songDetail.IsOnline} preRoll={_preRollSeconds:F4} speed={PlaybackSpeed} " +
+                    $"answer={_noteAudioManager.AnswerTrack is not null} firstClock={firstClockTiming:F4}");
+            }
+#endif
             await MajInstances.SceneSwitcher.FadeOutAsync(); //wait the animation
 
             _audioStartTime = _hasPreRollMusic
@@ -1610,6 +1624,19 @@ namespace MajdataPlay.Scenes.Game
                             var videoDifference = (float)_bgManager.CurrentSec - (_thisFrameSec * playbackSpeed);
                             var ratePpm = (float)((_gameClock.Rate - 1) * 1_000_000);
                             UpdateDiagnosticText(audioDifference, videoDifference, (float)latency, ratePpm, Time.unscaledDeltaTime);
+#if UNITY_ANDROID || UNITY_EDITOR
+                            if (_syncTrace is not null && (_hasPreRollMusic || _musicPlaybackStartedAt.HasValue))
+                            {
+                                var report = _syncTrace.Sample(_gameClock, elapsedSeconds,
+                                    hasHeardPosition ? heardOutputSeconds : double.NaN,
+                                    hasHeardPosition ? heardSourceSeconds : double.NaN,
+                                    heardSampleBefore, heardSampleAfter, _audioSample, _noteAudioManager.AnswerTrack);
+                                if (report is not null)
+                                {
+                                    MajDebug.LogDebug("Audio", report);
+                                }
+                            }
+#endif
                         }
                         break;
                 }

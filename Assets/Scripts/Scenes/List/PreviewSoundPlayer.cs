@@ -45,13 +45,23 @@ namespace MajdataPlay.Scenes.List
         {
             var selectSound = MajInstances.AudioManager.GetSFX("bgm_select.mp3");
             AudioSampleWrap? previewSample = null;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            var requested = MajDebug.MinLogLevel == LogLevel.Debug ? InputClock.Now : 0;
+            var stage = "delay";
+#endif
             try
             {
                 selectSound.SetVolume(MajEnv.UserSettings.Volume.BGM);
                 await UniTask.SwitchToThreadPool();
                 await Task.Delay(loadDelayMS, cancellationToken: token);
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+                stage = "chart";
+#endif
                 var simaiChart = await info.GetMaidataAsync(token: token);
+#if UNITY_ANDROID && !UNITY_EDITOR
+                stage = "load";
+#endif
                 previewSample = await info.GetPreviewAudioTrackAsync(token: token);
 
                 var previewOffsetSec = -1f;
@@ -147,6 +157,9 @@ namespace MajdataPlay.Scenes.List
                     return;
                 }
                 previewSample.Play();
+#if UNITY_ANDROID && !UNITY_EDITOR
+                stage = "playing";
+#endif
                 _isPreviewPlaying = true;
                 token.ThrowIfCancellationRequested();
                 await UniTask.Delay(500, cancellationToken: token, cancelImmediately: true);
@@ -196,6 +209,14 @@ namespace MajdataPlay.Scenes.List
                     previewSample.Pause();
                     previewSample.IsLoop = false;
                 }
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if (requested != 0)
+                {
+                    MajDebug.LogDebug("Audio", $"[SyncTrace] preview song={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(info):X8} " +
+                        $"request={previewVersion} stage={stage} loaded={previewSample is not null} cancelled={token.IsCancellationRequested} " +
+                        $"stale={_previewVersion != previewVersion} elapsedMs={InputClock.SecondsBetween(requested, InputClock.Now) * 1000:F1}");
+                }
+#endif
             }
         }
         private void OnDestroy()

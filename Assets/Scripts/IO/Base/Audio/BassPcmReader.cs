@@ -3,6 +3,7 @@ using MajdataPlay.Utils;
 using ManagedBass;
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 #nullable enable
 namespace MajdataPlay.IO
@@ -18,6 +19,27 @@ namespace MajdataPlay.IO
         private GCHandle _dataPin;
         private long _cursorFrame = -1;
         private bool _disposed;
+
+#if UNITY_ANDROID || UNITY_EDITOR
+        /// <summary>Enables mixer timing only for a debug trace, decided before the first read.</summary>
+        private readonly bool _traceReads = MajDebug.MinLogLevel == LogLevel.Debug;
+        /// <summary>Monotonic start of the first music read, published after both timings are ready.</summary>
+        private long _firstReadTicks;
+        /// <summary>Duration of the first seek in microseconds.</summary>
+        private int _firstSeekUs;
+        /// <summary>Duration of the first decode in microseconds.</summary>
+        private int _firstDecodeUs;
+        /// <summary>Longest read in microseconds since the last report.</summary>
+        private int _peakReadUs;
+
+        /// <summary>Collects callback timings on the game thread without blocking the decoder.</summary>
+        /// <returns>First read timestamp and seek, decode and interval peak durations in microseconds.</returns>
+        internal (long Start, int Seek, int Decode, int Peak) TakeReadTimings()
+        {
+            var start = Volatile.Read(ref _firstReadTicks);
+            return (start, _firstSeekUs, _firstDecodeUs, Interlocked.Exchange(ref _peakReadUs, 0));
+        }
+#endif
 
         /// <inheritdoc/>
         public int SampleRate { get; }
@@ -65,6 +87,12 @@ namespace MajdataPlay.IO
                 }
 
                 var info = Bass.ChannelGetInfo(decode);
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if (MajDebug.MinLogLevel == LogLevel.Debug)
+                {
+                    MajDebug.LogDebug("Audio", $"[SyncTrace] reader type={info.ChannelType} plugin={info.Plugin}");
+                }
+#endif
                 if ((info.Flags & BassFlags.Float) == 0)
                 {
                     MajDebug.LogWarning(nameof(BassPcmReader), "[PreRoll] The music decoder did not return float samples");
@@ -135,6 +163,9 @@ namespace MajdataPlay.IO
             }
             var byteCount = frames * FrameBytes;
 
+#if UNITY_ANDROID || UNITY_EDITOR
+            var start = _traceReads ? InputClock.Now : 0;
+#endif
             if (_cursorFrame != startFrame)
             {
                 if (!Bass.ChannelSetPosition(_decode, startFrame * FrameBytes, PositionFlags.Decode | PositionFlags.Bytes))
@@ -145,6 +176,9 @@ namespace MajdataPlay.IO
                 _cursorFrame = startFrame;
             }
 
+#if UNITY_ANDROID || UNITY_EDITOR
+            var decodeStart = _traceReads ? InputClock.Now : 0;
+#endif
             // The decoder only borrows the destination for the synchronous call.
             var total = 0;
             fixed (byte* target = destination)
@@ -159,6 +193,24 @@ namespace MajdataPlay.IO
                     total += read;
                 }
             }
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (_traceReads)
+            {
+                // One writer per reader. Never format or enqueue a log on the mixer thread.
+                var end = InputClock.Now;
+                var duration = (int)(InputClock.SecondsBetween(start, end) * 1_000_000);
+                if (duration > Volatile.Read(ref _peakReadUs))
+                {
+                    Volatile.Write(ref _peakReadUs, duration);
+                }
+                if (Volatile.Read(ref _firstReadTicks) == 0)
+                {
+                    _firstSeekUs = (int)(InputClock.SecondsBetween(start, decodeStart) * 1_000_000);
+                    _firstDecodeUs = duration - _firstSeekUs;
+                    Volatile.Write(ref _firstReadTicks, start);
+                }
+            }
+#endif
             if (total == 0)
             {
                 return 0;

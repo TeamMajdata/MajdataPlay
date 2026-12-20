@@ -606,7 +606,12 @@ namespace MajdataPlay.IO
                     return null;
                 }
 
-                var wrapped = new PreRollAudioSample(sample, playback, wav.PreRollSeconds, wav);
+                var wrapped = new PreRollAudioSample(sample, playback, wav.PreRollSeconds, wav)
+                {
+#if UNITY_ANDROID || UNITY_EDITOR
+                    MusicReader = reader,
+#endif
+                };
                 MajDebug.LogInfo("Audio", $"[PreRoll] Float32 music at {reader.SampleRate} Hz, " +
                     $"{reader.Channels} channels and {preRollFrames} silent frames");
                 created = true;

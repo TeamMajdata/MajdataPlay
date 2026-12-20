@@ -96,6 +96,9 @@ namespace MajdataPlay.Timer
         /// <summary>Gets the phase error between the heard audio position and the game time in seconds.</summary>
         internal double PhaseError => _phaseError;
 
+        /// <summary>Gets the filtered phase error used to select the correction limit, in seconds.</summary>
+        internal double FilteredError => _filteredError;
+
         /// <summary>
         /// Gets a value indicating whether the clock has locked to the audio position and its error is below the start
         /// gate: both the instantaneous and the filtered phase error must be under three milliseconds.

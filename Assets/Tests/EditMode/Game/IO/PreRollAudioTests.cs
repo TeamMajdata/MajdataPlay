@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MajdataPlay.IO;
+using MajdataPlay.Timer;
 using NUnit.Framework;
 
 #nullable enable
@@ -123,6 +124,45 @@ namespace MajdataPlay.Tests.Game.IO
                 Dispose();
                 return new ValueTask(Task.CompletedTask);
             }
+        }
+
+        /// <summary>Checks that a lag after lock produces a report even between periodic samples.</summary>
+        [Test]
+        public void SyncTrace_ReportsMusicLagAndIndependentAnswerWithoutChangingClock()
+        {
+            var trace = new AudioSyncTrace();
+            var clock = new AudioLockedGameClock();
+            using var music = new FakeSample();
+            using var answer = new FakeSample { Heard = 1.04 };
+            clock.Reset(10, 1, 1);
+            Assert.That(trace.Sample(clock, 10, 1, 1, 0, 0, music, answer), Is.Not.Null);
+            clock.Tick(10.01, 1.01, true);
+            Assert.That(trace.Sample(clock, 10.01, 1.01, 1.01, 0, 0, music, answer), Is.Null);
+
+            clock.Tick(10.04, 1.01, true);
+            var rate = clock.Rate;
+            var report = trace.Sample(clock, 10.04, 1.01, 1.01, 0, 0, music, answer);
+            Assert.That(report, Does.Contain("[SyncTrace]").And.Contain($"phaseMs={-30:F2}")
+                .And.Contain($"answer={1.04:F5}").And.Contain($"advanceMs={0:F2}"));
+            Assert.That(clock.Rate, Is.EqualTo(rate));
+            Assert.That(clock.GameTime, Is.EqualTo(1.04).Within(1e-9));
+            Assert.That(music.Played, Is.False);
+        }
+
+        /// <summary>Checks reference loss, throttling, recovery and expiry without an answer track.</summary>
+        [Test]
+        public void SyncTrace_BoundsReportsAcrossReferenceLoss()
+        {
+            var trace = new AudioSyncTrace();
+            var clock = new AudioLockedGameClock();
+            using var music = new FakeSample();
+            clock.Reset(100, 0, 0);
+            trace.Sample(clock, 100, 0, 0, 0, 0, music, null);
+            var lost = trace.Sample(clock, 100.01, double.NaN, double.NaN, 0, 0, music, null);
+            Assert.That(lost, Does.Contain($"heard={double.NaN:F5}").And.Contain($"answer={double.NaN:F5}"));
+            Assert.That(trace.Sample(clock, 100.02, 0.02, 0.02, 0, 0, music, null), Is.Null);
+            Assert.That(trace.Sample(clock, 100.26, 0.26, 0.26, 0, 0, music, null), Is.Not.Null);
+            Assert.That(trace.Sample(clock, 176, 76, 76, 0, 0, music, null), Is.Null);
         }
 
         /// <summary>Checks that the prepended silence is written and that the frame count includes it.</summary>
