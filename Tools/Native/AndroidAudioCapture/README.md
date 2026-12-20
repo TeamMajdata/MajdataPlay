@@ -1,0 +1,52 @@
+# Android BASS output capture
+
+The game records the final BASS device mix. The Android device DSP and its
+unbuffered silent latency probe run entirely in native code. A managed pause
+must not stall either callback. The probe is private to the recorder. The
+audio manager keeps ownership of the device output stream.
+
+The DSP stores each sample block with its elapsed mixer time and output
+latency. A bounded single-producer, single-consumer queue keeps the samples
+valid until the managed reader releases them. The read side runs under the
+existing recorder gate. It uses the same first-frame delay, channel mapping,
+gap compensation and PCM drain as other platforms. Stop detaches the DSP
+before the final drain. A subsequent start resets the queue and counters.
+
+The queue assumes one mixer writer per attached DSP. Callback lengths are
+bytes. Handles, flags and integer results use 32 bits on both Android ABIs.
+Native pointers have the width of the corresponding ABI. Times cross the C
+boundary as pointers to doubles. No managed callback, C long or C++ structure
+layout crosses that boundary.
+
+## Build and test
+
+Use Python 3, the project's pinned Unity Android NDK, and the Android BASS
+libraries already in Assets/Plugins/Un4seen.Bass. From the repository root run
+
+```sh
+python3 Tools/Native/AndroidAudioCapture/build.py --test
+python3 Tools/Native/AndroidAudioCapture/build.py
+python3 Tools/Native/AndroidAudioCapture/build.py --check
+```
+
+Use `--unity` to select the Unity Hub version directory outside the standard
+macOS location. Both Android libraries must build before either is installed.
+The check validates the ABI, BASS dependency, C exports, 16 KiB LOAD alignment
+and exact bytes against the installed Unity assets. Keep their Unity platform
+filters and GUIDs.
+
+The host tests use Clang and AddressSanitizer/UndefinedBehaviorSanitizer.
+QueueTests stresses concurrent reads and writes, wrap, full queues and reuse.
+TapTests supplies deterministic BASS functions to exercise the callback ABI,
+format, latency, failure handling and lifecycle. These tests do not open a
+physical audio device.
+
+On a real device record a complete song through the result screen with both
+HEVC and H.264. Check game output timings and Android AudioFlinger underrun
+counters for the same active track, including during the scene change. Decode
+both streams, check for unplanned silence and verify that no queued frames
+were discarded. Also exercise a second start and backgrounding the app.
+
+BASS API references include [device streams](https://www.un4seen.com/doc/bass/BASS_StreamCreate.html),
+[DSP callbacks](https://www.un4seen.com/doc/bass/DSPPROC.html)
+and [playback and decode positions](https://www.un4seen.com/doc/bass/BASS_ChannelGetPosition.html).

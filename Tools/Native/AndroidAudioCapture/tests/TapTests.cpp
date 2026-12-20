@@ -1,0 +1,131 @@
+// Exercise the same callback pointers and exported operations used in the player.
+#include "../src/BassCapture.cpp"
+#include <cassert>
+#include <cstdio>
+#include <thread>
+
+namespace {
+constexpr uint32_t channel = 0x80000001u;
+constexpr uint32_t probe = 0x80000002u;
+constexpr uint32_t dsp = 0x80000003u;
+constexpr int frequency = 48000;
+constexpr int frameBytes = 8;
+constexpr int frames = 384;
+constexpr int bytes = frames * frameBytes;
+DspProc callback = nullptr;
+StreamProc writeSilence = nullptr;
+void* context = nullptr;
+bool rejectProbe = false;
+bool rejectAttach = false;
+bool rejectRemoval = false;
+bool invalidPosition = false;
+int frees = 0;
+}
+
+extern "C" uint32_t BASS_StreamCreate(uint32_t rate, uint32_t channels, uint32_t flags,
+                                       StreamProc proc, void* user) {
+    assert(rate == frequency && channels == 2 && (flags == sampleFloat || flags == 0) && !user);
+    writeSilence = proc;
+    return rejectProbe ? 0 : probe;
+}
+
+extern "C" int32_t BASS_StreamFree(uint32_t stream) {
+    assert(stream == probe && !callback);
+    ++frees;
+    return 1;
+}
+
+extern "C" int32_t BASS_ChannelPlay(uint32_t stream, int32_t restart) {
+    assert(stream == probe && !restart);
+    return 1;
+}
+
+extern "C" int32_t BASS_ChannelSetAttribute(uint32_t stream, uint32_t attribute, float value) {
+    assert(stream == probe && attribute == 13 && value == 0);
+    return 1;
+}
+
+extern "C" uint64_t BASS_ChannelGetPosition(uint32_t stream, uint32_t position) {
+    assert(stream == probe);
+    if (invalidPosition)
+        return UINT64_MAX;
+    return position == decodePosition ? 4 * bytes : 0;
+}
+
+extern "C" double BASS_ChannelBytes2Seconds(uint32_t stream, uint64_t count) {
+    assert(stream == probe);
+    return double(count) / (frequency * frameBytes);
+}
+
+extern "C" uint32_t BASS_ChannelSetDSP(uint32_t stream, DspProc proc, void* user, int32_t priority) {
+    assert(stream == channel && priority == INT32_MIN && !callback);
+    if (rejectAttach)
+        return 0;
+    callback = proc;
+    context = user;
+    return dsp;
+}
+
+extern "C" int32_t BASS_ChannelRemoveDSP(uint32_t stream, uint32_t id) {
+    assert(stream == channel && id == dsp && callback);
+    if (rejectRemoval)
+        return 0;
+    callback(id, stream, nullptr, 0, context);
+    callback = nullptr;
+    context = nullptr;
+    return 1;
+}
+
+int main() {
+    assert(!MajBassOpen(0, frequency, frameBytes, frames));
+    assert(!MajBassOpen(channel, 0, frameBytes, frames));
+    assert(!MajBassOpen(channel, frequency, frameBytes, INT32_MAX));
+    rejectProbe = true;
+    assert(!MajBassOpen(channel, frequency, frameBytes, frames));
+    rejectProbe = false;
+    auto tap = MajBassOpen(channel, frequency, frameBytes, frames * 2);
+    assert(tap);
+    std::array<float, 2 * frames> pcm{};
+    pcm.fill(.75f);
+    assert(writeSilence(probe, pcm.data(), bytes, nullptr) == bytes);
+    for (float sample : pcm)
+        assert(sample == 0);
+    rejectAttach = true;
+    assert(!MajBassStart(tap));
+    rejectAttach = false;
+    assert(MajBassStart(tap) && !MajBassStart(tap));
+    pcm.fill(.25f);
+    callback(dsp, channel, pcm.data(), bytes, context);
+    pcm.fill(.5f);
+    invalidPosition = true;
+    callback(dsp, channel, pcm.data(), bytes, context);
+    callback(dsp, channel, pcm.data(), bytes, context);
+    assert(MajBassDropped(tap) == frames);
+    int size;
+    double time, latency;
+    const auto* ptr = static_cast<const float*>(MajBassFront(tap, &size, &time, &latency));
+    assert(ptr && *ptr == .25f && size == bytes && time >= 0 && latency > .023 && latency < .025);
+    assert(MajBassStop(tap) && MajBassStop(tap));
+    assert(*ptr == .25f);
+    MajBassPop(tap);
+    ptr = static_cast<const float*>(MajBassFront(tap, &size, &time, &latency));
+    assert(ptr && *ptr == .5f && latency < 0);
+    MajBassPop(tap);
+    assert(!MajBassFront(tap, &size, &time, &latency));
+    assert(MajBassStart(tap) && MajBassDropped(tap) == 0);
+    rejectRemoval = true;
+    assert(!MajBassClose(tap) && !frees);
+    callback(dsp, channel, pcm.data(), bytes, context);
+    rejectRemoval = false;
+    assert(MajBassClose(tap) && frees == 1);
+
+    // A device format change may release the channel before the recorder stops.
+    tap = MajBassOpen(channel, frequency, frameBytes, frames);
+    assert(tap && MajBassStart(tap));
+    callback(dsp, channel, nullptr, 0, context);
+    callback = nullptr;
+    context = nullptr;
+    assert(!MajBassFront(tap, &size, &time, &latency) && size < 0);
+    assert(MajBassStop(tap) && MajBassClose(tap) && frees == 2);
+    std::puts("PASS: DSP/probe lifecycle, block latency, final drain, queue loss, restart and failed removal");
+}
