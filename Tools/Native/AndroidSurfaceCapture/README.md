@@ -132,6 +132,13 @@ transport. Then try a rate the hardware rejects. Confirm that the game
 continues without writing a software recording. Also test pause, returning
 to the song list and a second recording in the same process.
 
+For startup error handling, make the AVIO callback return `AVERROR(EIO)`
+on its first write. Check for native result `-40`, one recording error,
+no buffer retry and normal chart playback. Separately, make a verified
+component unavailable when opening the buffer encoder. Its worker must
+report the failure once. Expect no software attempt, no published video
+and no leftover probe files in either case.
+
 For a recovery regression, repeat a hardware PTS **after** the ready
 message, for example when 45 packets have been accepted. Copy the game's
 runtime log and the temporary video identified by its recovery message.

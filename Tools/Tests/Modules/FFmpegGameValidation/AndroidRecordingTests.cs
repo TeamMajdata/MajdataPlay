@@ -64,7 +64,22 @@ internal static class AndroidRecordingTests
         catch (System.IO.IOException error)
         {
             check(!AndroidCapturePolicy.CanRetrySurface(AndroidCaptureModeOption.Auto, error), "Do not retry I/O");
+            check(AndroidCapturePolicy.IsOutputUnavailable(error), "An unwritable probe must not abort the chart");
+            check(!AndroidCapturePolicy.IsHardwareUnavailable(error), "Storage is independent of codec availability");
+            check(AndroidCapturePolicy.IsRepeatedStartupFailure(error, new SurfaceOutputException()),
+                "Observe a latched native write error once");
+            check(!AndroidCapturePolicy.IsRepeatedStartupFailure(error, new System.IO.IOException()),
+                "Keep independent file cleanup errors visible");
+            check(!AndroidCapturePolicy.IsRepeatedStartupFailure(error, new NotSupportedException()),
+                "Keep independent graphics teardown errors visible");
         }
+        var denied = new UnauthorizedAccessException();
+        check(AndroidCapturePolicy.IsOutputUnavailable(denied) && !AndroidCapturePolicy.CanRetrySurface(AndroidCaptureModeOption.Auto, denied),
+            "Do not retry denied storage access");
+        check(!AndroidCapturePolicy.IsOutputUnavailable(new OperationCanceledException()), "Keep cancellation separate");
+        check(!AndroidCapturePolicy.IsOutputUnavailable(new InvalidOperationException()), "Do not suppress unexpected faults");
+        check(AndroidCapturePolicy.IsHardwareUnavailable(new EntryPointNotFoundException()), "Missing Surface entry point");
+        check(AndroidCapturePolicy.IsRepeatedStartupFailure(denied, denied), "Same task observed during rollback");
         foreach (var mode in new[] { AndroidCaptureModeOption.Auto, AndroidCaptureModeOption.Surface, AndroidCaptureModeOption.Compatibility })
         {
             check(AndroidCapturePolicy.CanRetrySurface(mode, new NotSupportedException()) == (mode == AndroidCaptureModeOption.Auto),

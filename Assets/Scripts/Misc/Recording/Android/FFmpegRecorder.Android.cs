@@ -24,6 +24,16 @@ namespace MajdataPlay.Recording
         private CancellationTokenSource? _preparing;
         /// <summary>Tracks whether the original camera capturer needs to be drained after failed startup.</summary>
         private bool _cameraStarted;
+        /// <summary>Tracks the exact failure that the MediaCodec worker already logged for this take.</summary>
+        private Exception? _reportedCameraFailure;
+
+        /// <summary>Checks whether the camera worker already reported this startup exception.</summary>
+        /// <param name="failure">The exception observed by the startup caller.</param>
+        /// <returns>True only when the worker published the same fault to both task completions.</returns>
+        internal bool HasReportedCameraFailure(Exception failure)
+        {
+            return ReferenceEquals(_reportedCameraFailure, failure);
+        }
 
         /// <summary>Chooses a hardware transport without changing the requested codec, dimensions or rate.</summary>
         /// <param name="path">Private video-only temporary output path.</param>
@@ -32,6 +42,7 @@ namespace MajdataPlay.Recording
         /// <exception cref="OperationCanceledException">The camera or recorder was stopped.</exception>
         private async Task StartAndroidVideoAsync(string path)
         {
+            _reportedCameraFailure = null;
             var camera = _capturer.TargetCamera != null ? _capturer.TargetCamera : _capturer.GetComponent<Camera>();
             if (camera == null || !_capturer.isActiveAndEnabled || !_capturer.CanStartRecording)
             {
@@ -135,7 +146,7 @@ namespace MajdataPlay.Recording
             }
             token.ThrowIfCancellationRequested();
             MajDebug.LogWarning(nameof(FFmpegRecorder),
-                $"Vulkan surface unavailable ({error.Message}). Trying MediaCodec buffer input.");
+                $"Vulkan surface unavailable. {error.Message} Trying MediaCodec buffer input.");
         }
 
         /// <summary>Stops only the producer owning the current video and waits until it releases its stream.</summary>
@@ -162,6 +173,7 @@ namespace MajdataPlay.Recording
             {
                 return;
             }
+            var closingCamera = _cameraStarted;
             try
             {
                 await StopAndroidVideoAsync(discard: true);
@@ -170,8 +182,11 @@ namespace MajdataPlay.Recording
             {
                 // Ready and Completion carry the same worker failure. StopRecordingAsync
                 // awaits Completion even when startup failed before the first frame.
-                if (!ReferenceEquals(startupError, cleanupError)
-                    && !(startupError is OperationCanceledException && cleanupError is OperationCanceledException))
+                if (closingCamera && ReferenceEquals(startupError, cleanupError))
+                {
+                    _reportedCameraFailure = startupError;
+                }
+                else if (!AndroidCapturePolicy.IsRepeatedStartupFailure(startupError, cleanupError))
                 {
                     MajDebug.LogWarning(nameof(FFmpegRecorder), $"Android recording cleanup failed: {cleanupError.Message}");
                 }

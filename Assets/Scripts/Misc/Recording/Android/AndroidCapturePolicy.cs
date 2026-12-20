@@ -6,6 +6,17 @@ using System.Collections.Generic;
 
 namespace MajdataPlay.Recording.Android
 {
+    /// <summary>Reports the latched AVIO write error observed by both the probe and the close operation.</summary>
+    internal sealed class SurfaceOutputException : System.IO.IOException
+    {
+        /// <summary>Creates an output failure for this Surface session.</summary>
+        /// <param name="cause">Managed storage error, if the write or seek callback supplied one.</param>
+        internal SurfaceOutputException(Exception? cause = null)
+            : base($"Writing the hardware video stream failed (native result {AndroidCapturePolicy.SurfaceOutputIo}).", cause)
+        {
+        }
+    }
+
     /// <summary>Chooses a transport for one fixed codec, resolution and rate on Android.</summary>
     internal static class AndroidCapturePolicy
     {
@@ -34,7 +45,7 @@ namespace MajdataPlay.Recording.Android
         {
             if (packets == SurfaceOutputIo)
             {
-                throw new System.IO.IOException($"Cannot write the recording probe (native result {packets}).");
+                throw new SurfaceOutputException();
             }
             if (packets < 0)
             {
@@ -56,9 +67,35 @@ namespace MajdataPlay.Recording.Android
         /// <returns>Whether the game may try the original hardware buffer path once.</returns>
         internal static bool CanRetrySurface(AndroidCaptureModeOption mode, Exception error)
         {
-            return mode == AndroidCaptureModeOption.Auto &&
-                (error is NotSupportedException || error is DllNotFoundException || error is EntryPointNotFoundException
-                 || error is BadImageFormatException || error is UnityEngine.AndroidJavaException);
+            return mode == AndroidCaptureModeOption.Auto && IsHardwareUnavailable(error);
+        }
+
+        /// <summary>Identifies a requested hardware path that is missing or unsupported on this device.</summary>
+        /// <param name="error">The failure during recording startup.</param>
+        /// <returns>True when gameplay can continue without the requested encoder.</returns>
+        internal static bool IsHardwareUnavailable(Exception error)
+        {
+            return error is NotSupportedException || error is DllNotFoundException || error is EntryPointNotFoundException
+                || error is BadImageFormatException || error is UnityEngine.AndroidJavaException;
+        }
+
+        /// <summary>Identifies output failures that remain fatal to recording regardless of the transport.</summary>
+        /// <param name="error">The failure during recording startup.</param>
+        /// <returns>True if the game should show the save warning and continue the chart.</returns>
+        internal static bool IsOutputUnavailable(Exception error)
+        {
+            return error is System.IO.IOException || error is UnauthorizedAccessException;
+        }
+
+        /// <summary>Distinguishes a repeated observation of one startup fault from an independent cleanup failure.</summary>
+        /// <param name="startup">Failure that the caller will report.</param>
+        /// <param name="cleanup">Failure when closing the same provisional session.</param>
+        /// <returns>True for the same task fault, cancellation or latched Surface write failure.</returns>
+        internal static bool IsRepeatedStartupFailure(Exception startup, Exception cleanup)
+        {
+            return ReferenceEquals(startup, cleanup)
+                || (startup is OperationCanceledException && cleanup is OperationCanceledException)
+                || (startup is SurfaceOutputException && cleanup is SurfaceOutputException);
         }
 
         /// <summary>Overrides legacy software preferences before MajFFmpeg snapshots the camera options.</summary>

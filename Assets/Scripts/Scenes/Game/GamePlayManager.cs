@@ -7,6 +7,7 @@ using MajdataPlay.IO;
 using MajdataPlay.Net;
 using MajdataPlay.Numerics;
 using MajdataPlay.Recording;
+using MajdataPlay.Recording.Android;
 using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Scenes.List;
@@ -1015,13 +1016,19 @@ namespace MajdataPlay.Scenes.Game
             {
 #if UNITY_ANDROID && !UNITY_EDITOR
                 var failure = wait4Recorder.Exception.GetBaseException();
-                if (MajEnv.SystemSettings.Common.RecordMode != RecordModeOption.FFmpeg || failure is not NotSupportedException)
+                var outputUnavailable = AndroidCapturePolicy.IsOutputUnavailable(failure);
+                if (MajEnv.SystemSettings.Common.RecordMode != RecordModeOption.FFmpeg ||
+                    (!outputUnavailable && !AndroidCapturePolicy.IsHardwareUnavailable(failure)))
                 {
                     throw failure;
                 }
                 await UniTask.SwitchToMainThread();
-                MajDebug.LogError(nameof(Recording.Recorder), $"Cannot start Android hardware recording: {failure.Message}");
-                _sceneSwitcher.SetLoadingText("MAJTEXT_ERR_HARDWARE_RECORDING".i18n(), Color.red);
+                if (!Recording.Recorder.HasReportedCameraFailure(failure))
+                {
+                    MajDebug.LogError(nameof(Recording.Recorder), $"Cannot start Android hardware recording: {failure.Message}");
+                }
+                var message = outputUnavailable ? "MAJTEXT_RECORDING_SAVE_FAILED" : "MAJTEXT_ERR_HARDWARE_RECORDING";
+                _sceneSwitcher.SetLoadingText(message.i18n(), Color.red);
                 await UniTask.Delay(1500, true, cancellationToken: token);
 #else
                 throw wait4Recorder.Exception.GetBaseException();

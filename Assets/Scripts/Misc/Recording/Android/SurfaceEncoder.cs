@@ -117,13 +117,9 @@ namespace MajdataPlay.Recording.Android
                 Session = 0;
             }
             Dispose();
-            if (_ioError != null)
+            if (count == AndroidCapturePolicy.SurfaceOutputIo || _ioError != null)
             {
-                throw new IOException("Writing the hardware video stream failed.", _ioError);
-            }
-            if (count == AndroidCapturePolicy.SurfaceOutputIo)
-            {
-                throw new IOException($"Writing the hardware video stream failed (native result {count}).");
+                throw new SurfaceOutputException(_ioError);
             }
             if (count == AndroidCapturePolicy.SurfaceReleaseTimeout || count == AndroidCapturePolicy.SurfaceNoSession)
             {

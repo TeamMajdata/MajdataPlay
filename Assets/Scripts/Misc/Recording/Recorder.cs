@@ -136,6 +136,16 @@ namespace MajdataPlay.Recording
             return FFmpegRecorder.PendingSave;
         }
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+        /// <summary>Checks whether the current encoder worker already logged this startup failure.</summary>
+        /// <param name="failure">Exception from the current start task.</param>
+        /// <returns>True when the caller only needs to display the recording warning.</returns>
+        internal static bool HasReportedCameraFailure(Exception failure)
+        {
+            return s_recorder is FFmpegRecorder recorder && recorder.HasReportedCameraFailure(failure);
+        }
+#endif
+
         internal static void OnLateUpdate()
         {
             if (s_recorder is null)
