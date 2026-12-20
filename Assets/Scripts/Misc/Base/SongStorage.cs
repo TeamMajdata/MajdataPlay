@@ -922,12 +922,35 @@ namespace MajdataPlay
         /// <returns>The distinct chart instances owned by the recommendation folders.</returns>
         private static ISongDetail[] GetRecommendOnlyCharts(SongCollection[] collections, ISongDetail[] allCharts)
         {
-            var baseCharts = new HashSet<ISongDetail>(allCharts, SongReferenceComparer.Instance);
-            return collections.Where(collection => collection.Type == ChartStorageType.Recommend)
-                              .SelectMany(collection => collection.GetOriginSnapshot())
-                              .Where(chart => !baseCharts.Contains(chart))
-                              .Distinct(SongReferenceComparer.Instance)
-                              .ToArray();
+            // Recommendations are bounded by the feed size. Track only their references, in display order.
+            var candidates = new HashSet<ISongDetail>(SongReferenceComparer.Instance);
+            var ordered = new List<ISongDetail>();
+            foreach (var collection in collections)
+            {
+                if (collection.Type != ChartStorageType.Recommend)
+                {
+                    continue;
+                }
+                foreach (var chart in collection.GetOriginSnapshot())
+                {
+                    if (candidates.Add(chart))
+                    {
+                        ordered.Add(chart);
+                    }
+                }
+            }
+            if (candidates.Count == 0)
+            {
+                return Array.Empty<ISongDetail>();
+            }
+            foreach (var chart in allCharts)
+            {
+                if (candidates.Remove(chart) && candidates.Count == 0)
+                {
+                    return Array.Empty<ISongDetail>();
+                }
+            }
+            return ordered.Where(candidates.Contains).ToArray();
         }
 
         /// <summary>Derives an endpoint's folder identity, stable across fetches so the List scene can return to the folder it had selected.</summary>

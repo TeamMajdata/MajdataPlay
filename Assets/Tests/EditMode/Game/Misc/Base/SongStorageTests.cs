@@ -915,6 +915,46 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             Assert.That(owned, Is.EqualTo(new ISongDetail[] { extra }));
         }
 
+        /// <summary>Checks that only unshared recommendation objects are released on full publication.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PublishRecommendCollections_ReleasesOnlyUnownedReferences()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var endpoint = new ApiEndpoint { Name = "Server", Url = new Uri("https://recommend.invalid/") };
+                var detail = new MajnetSongDetail { Id = "shared", Hash = "same-hash" };
+                var record = OnlineChartCache.Shared.CreateTransientRecord(endpoint, detail);
+                using var listed = new OnlineSongDetail(endpoint, detail, record);
+                using var first = new OnlineSongDetail(endpoint, detail, record);
+                using var second = new OnlineSongDetail(endpoint, detail, record);
+                var songs = new ISongDetail[] { listed };
+                PrivateMember.SetStaticField(typeof(SongStorage), "s_allCharts", songs);
+                var list = new OnlineSongCollection(endpoint, "List", songs);
+                var a = new OnlineSongCollection(endpoint, "A", new ISongDetail[] { listed, first, first }) { Type = ChartStorageType.Recommend };
+                var b = new OnlineSongCollection(endpoint, "B", new ISongDetail[] { second, first, listed }) { Type = ChartStorageType.Recommend };
+                var shared = new OnlineSongCollection(endpoint, "Shared", songs) { Type = ChartStorageType.Recommend };
+
+                await PrivateMember.InvokeStatic<Task>(typeof(SongStorage), "PublishRecommendCollectionsAsync", (object)new SongCollection[] { list, a, b });
+                var owned = PrivateMember.GetStaticField<ISongDetail[]>(typeof(SongStorage), "s_recommendCharts");
+                Assert.That(owned, Has.Length.EqualTo(2));
+                Assert.That(owned[0], Is.SameAs(first));
+                Assert.That(owned[1], Is.SameAs(second));
+
+                // A folder refreshed in place must keep songs that might still be playing.
+                PrivateMember.InvokeStatic(typeof(SongStorage), "ReplaceRecommendCollections", (object)new SongCollection[] { list, a });
+                Assert.That(PrivateMember.GetField<bool>(second, "_isDisposed"), Is.False);
+                await PrivateMember.InvokeStatic<Task>(typeof(SongStorage), "PublishRecommendCollectionsAsync", (object)new SongCollection[] { list, a });
+                Assert.That(PrivateMember.GetField<bool>(second, "_isDisposed"), Is.True);
+                Assert.That(PrivateMember.GetField<bool>(first, "_isDisposed"), Is.False);
+
+                await PrivateMember.InvokeStatic<Task>(typeof(SongStorage), "PublishRecommendCollectionsAsync", (object)new SongCollection[] { list, shared });
+                Assert.That(PrivateMember.GetStaticField<ISongDetail[]>(typeof(SongStorage), "s_recommendCharts"), Is.Empty);
+                Assert.That(PrivateMember.GetField<bool>(first, "_isDisposed"), Is.True);
+                Assert.That(PrivateMember.GetField<bool>(listed, "_isDisposed"), Is.False);
+            });
+        }
+
         /// <summary>Checks that a recommendation folder keeps server order, drops repeats and reuses known songs.</summary>
         [Test]
         public void CreateRecommendCollection_BuildsFolder()
