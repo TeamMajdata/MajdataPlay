@@ -836,6 +836,22 @@ namespace MajdataPlay.IO
         public IAudioRecorder CreateAudioRecorder()
         {
             var backend = MajEnv.SystemSettings.Audio.Backend;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (backend == SoundBackendOption.BassSimple)
+            {
+                var stream = GetBassDeviceOutputStream();
+                try
+                {
+                    return BassAudioRecorder.CreateForAndroidDevice(stream, AudioRecorderBufferSeconds);
+                }
+                catch (Exception error) when (error is DllNotFoundException || error is EntryPointNotFoundException
+                    || error is BadImageFormatException)
+                {
+                    // An installation missing the device tap can still use the existing BASS DSP.
+                    MajDebug.LogWarning("Audio", $"Native BASS capture unavailable, using the managed audio callback: {error.Message}");
+                }
+            }
+#endif
             int outputChannel;
             BassOutputLatencyProbe latencyProbe;
             switch (backend)
