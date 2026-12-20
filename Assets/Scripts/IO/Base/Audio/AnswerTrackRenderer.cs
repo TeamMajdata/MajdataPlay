@@ -48,6 +48,15 @@ namespace MajdataPlay.IO
         /// <summary>Gets the number of bytes one frame occupies in the rendered PCM.</summary>
         public int FrameBytes => _channels * sizeof(short);
 
+        /// <inheritdoc/>
+        bool IWavPcmSource.IsFloat => false;
+
+        /// <inheritdoc/>
+        void IWavPcmSource.RenderPcm(long startFrame, int frameCount, Span<byte> destination)
+        {
+            RenderPcm16(startFrame, frameCount, destination);
+        }
+
         /// <summary>Renders a range of the track to interleaved 16-bit PCM.</summary>
         /// <param name="startFrame">The first frame to render.</param>
         /// <param name="frameCount">The number of frames to render.</param>

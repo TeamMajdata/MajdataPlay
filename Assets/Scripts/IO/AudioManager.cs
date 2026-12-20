@@ -534,6 +534,8 @@ namespace MajdataPlay.IO
                 }
 
                 var wrapped = new PreRollAudioSample(sample, playback, wav.PreRollSeconds, wav);
+                MajDebug.LogInfo("Audio", $"[PreRoll] Float32 music at {reader.SampleRate} Hz, " +
+                    $"{reader.Channels} channels and {preRollFrames} silent frames");
                 created = true;
                 return wrapped;
             }

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MajdataPlay.IO;
@@ -10,7 +11,7 @@ namespace MajdataPlay.Tests.Game.IO
     /// <summary>Covers the pre-roll virtual WAV and the sample that keeps the chart time domain.</summary>
     public class PreRollAudioTests
     {
-        /// <summary>A reader whose frame i holds the byte value i, at 8 kHz mono.</summary>
+        /// <summary>A reader whose frame i holds the float value i, at 8 kHz mono.</summary>
         private sealed class FakeReader : IPcmFrameReader
         {
             /// <summary>Gets the sample rate.</summary>
@@ -20,7 +21,7 @@ namespace MajdataPlay.Tests.Game.IO
             public int Channels => 1;
 
             /// <summary>Gets the bytes per frame.</summary>
-            public int FrameBytes => 2;
+            public int FrameBytes => sizeof(float);
 
             /// <summary>Gets the track length in frames.</summary>
             public long FrameCount => 10;
@@ -34,7 +35,7 @@ namespace MajdataPlay.Tests.Game.IO
                 Disposed = true;
             }
 
-            /// <summary>Writes the frame index into the low byte of each frame.</summary>
+            /// <summary>Writes the frame index as an IEEE float.</summary>
             /// <param name="startFrame">The first frame to read.</param>
             /// <param name="destination">The destination.</param>
             /// <returns>The bytes written.</returns>
@@ -43,8 +44,7 @@ namespace MajdataPlay.Tests.Game.IO
                 var frames = Math.Min(destination.Length / FrameBytes, (int)(FrameCount - startFrame));
                 for (var i = 0; i < frames; i++)
                 {
-                    destination[i * 2] = (byte)(startFrame + i);
-                    destination[i * 2 + 1] = 0;
+                    MemoryMarshal.Cast<byte, float>(destination)[i] = startFrame + i;
                 }
                 return frames * FrameBytes;
             }
@@ -130,9 +130,9 @@ namespace MajdataPlay.Tests.Game.IO
         public void PreRollWav_RendersSilenceBeforeTheTrack()
         {
             using var wav = new PreRollTrackWav(new FakeReader(), 3);
-            var buffer = new byte[4 * 2];
+            var buffer = new byte[4 * sizeof(float)];
 
-            wav.RenderPcm16(0, 4, buffer);
+            wav.RenderPcm(0, 4, buffer);
 
             Assert.That(wav.FrameCount, Is.EqualTo(13));
             Assert.That(wav.PreRollSeconds, Is.EqualTo(3.0 / 8000).Within(1e-12));
@@ -144,14 +144,15 @@ namespace MajdataPlay.Tests.Game.IO
         public void PreRollWav_CrossesTheBoundary()
         {
             using var wav = new PreRollTrackWav(new FakeReader(), 3);
-            var buffer = new byte[4 * 2];
+            var buffer = new byte[4 * sizeof(float)];
 
-            wav.RenderPcm16(1, 4, buffer);
+            wav.RenderPcm(1, 4, buffer);
 
-            Assert.That(buffer[0], Is.Zero, "frame 1 is pre-roll");
-            Assert.That(buffer[2], Is.Zero, "frame 2 is pre-roll");
-            Assert.That(buffer[4], Is.Zero, "frame 3 is the first body frame, whose value is zero");
-            Assert.That(buffer[6], Is.EqualTo(1), "frame 4 is body frame 1");
+            var values = MemoryMarshal.Cast<byte, float>(buffer);
+            Assert.That(values[0], Is.Zero, "frame 1 is pre-roll");
+            Assert.That(values[1], Is.Zero, "frame 2 is pre-roll");
+            Assert.That(values[2], Is.Zero, "frame 3 is the first body frame, whose value is zero");
+            Assert.That(values[3], Is.EqualTo(1), "frame 4 is body frame 1");
         }
 
         /// <summary>Checks that a range past the end of the track is silent.</summary>
@@ -159,11 +160,36 @@ namespace MajdataPlay.Tests.Game.IO
         public void PreRollWav_PastTheEnd_IsSilent()
         {
             using var wav = new PreRollTrackWav(new FakeReader(), 3);
-            var buffer = new byte[2 * 2];
+            var buffer = new byte[2 * sizeof(float)];
 
-            wav.RenderPcm16(13, 2, buffer);
+            wav.RenderPcm(13, 2, buffer);
 
             Assert.That(buffer, Is.All.Zero);
+        }
+
+        /// <summary>Checks the IEEE float WAV header and byte-accurate reads across silence and unaligned samples.</summary>
+        [Test]
+        public void FloatWave_DescribesTheCompleteStreamAndSupportsRandomReads()
+        {
+            using var track = new PreRollTrackWav(new FakeReader(), 3);
+            var wav = new AnswerTrackWav(track, 2);
+            var bytes = new byte[(int)wav.Length];
+            Assert.That(wav.Read(0, bytes), Is.EqualTo(bytes.Length));
+            Assert.That(BitConverter.ToInt32(bytes, 4), Is.EqualTo(bytes.Length - 8));
+            Assert.That(BitConverter.ToInt16(bytes, 20), Is.EqualTo(3));
+            Assert.That(BitConverter.ToInt32(bytes, 28), Is.EqualTo(8000 * sizeof(float)));
+            Assert.That(BitConverter.ToInt16(bytes, 34), Is.EqualTo(32));
+            Assert.That(BitConverter.ToInt32(bytes, 46), Is.EqualTo(15));
+            Assert.That(BitConverter.ToInt32(bytes, 54), Is.EqualTo(15 * sizeof(float)));
+            Assert.That(BitConverter.ToSingle(bytes, 58 + 14 * sizeof(float)), Is.EqualTo(9f));
+            for (var offset = bytes.Length - 1; offset >= 0; offset--)
+            {
+                var slice = new byte[11];
+                var count = wav.Read(offset, slice);
+                Assert.That(count, Is.EqualTo(Math.Min(slice.Length, bytes.Length - offset)));
+                Assert.That(slice.AsSpan(0, count).SequenceEqual(bytes.AsSpan(offset, count)), Is.True);
+            }
+            Assert.Throws<ArgumentOutOfRangeException>(() => new AnswerTrackWav(track, long.MaxValue));
         }
 
         /// <summary>Checks that the wrapper reports chart positions and the music length, not the virtual ones.</summary>

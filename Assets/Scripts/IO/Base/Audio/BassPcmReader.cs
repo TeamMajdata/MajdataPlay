@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 #nullable enable
 namespace MajdataPlay.IO
 {
-    /// <summary>Reads interleaved 16-bit PCM from an encoded track through a decode channel it owns.</summary>
+    /// <summary>Reads interleaved 32-bit float PCM from an encoded track through a decode channel it owns.</summary>
     /// <remarks>
     /// The decode channel has its own pin over the encoded bytes, so the song cache can dispose its sample independently.
     /// Reads seek the channel to the requested frame and keep a cursor so sequential reads do not seek again.
@@ -17,7 +17,6 @@ namespace MajdataPlay.IO
         private readonly int _decode;
         private GCHandle _dataPin;
         private long _cursorFrame = -1;
-        private byte[] _scratch = Array.Empty<byte>();
         private bool _disposed;
 
         /// <inheritdoc/>
@@ -38,14 +37,14 @@ namespace MajdataPlay.IO
             _dataPin = dataPin;
             SampleRate = sampleRate;
             Channels = channels;
-            FrameBytes = channels * sizeof(short);
+            FrameBytes = channels * sizeof(float);
             FrameCount = frameCount;
         }
 
         /// <summary>Creates a reader with its own pin over an encoded track.</summary>
         /// <param name="encodedData">The encoded bytes to pin for the lifetime of the reader.</param>
         /// <param name="frameCountHint">The known frame count, used when BASS cannot report the decoded length.</param>
-        /// <returns>The reader, or null when the track cannot be decoded to 16-bit PCM.</returns>
+        /// <returns>The reader, or null when the track cannot be decoded to float PCM.</returns>
         internal static BassPcmReader? TryCreate(byte[] encodedData, long frameCountHint = 0)
         {
             if (encodedData.Length == 0)
@@ -58,7 +57,7 @@ namespace MajdataPlay.IO
             try
             {
                 dataPin = GCHandle.Alloc(encodedData, GCHandleType.Pinned);
-                decode = BassHelper.CreateStream(dataPin.AddrOfPinnedObject(), 0, encodedData.LongLength, BassFlags.Decode | BassFlags.Prescan);
+                decode = BassHelper.CreateStream(dataPin.AddrOfPinnedObject(), 0, encodedData.LongLength, BassFlags.Decode | BassFlags.Prescan | BassFlags.Float);
                 if (decode == 0)
                 {
                     MajDebug.LogWarning(nameof(BassPcmReader), "[PreRoll] Cannot decode the music for the pre-roll track");
@@ -66,10 +65,9 @@ namespace MajdataPlay.IO
                 }
 
                 var info = Bass.ChannelGetInfo(decode);
-                if ((info.Flags & BassFlags.Float) != 0)
+                if ((info.Flags & BassFlags.Float) == 0)
                 {
-                    // The virtual WAV declares 16-bit PCM; a float source would need a conversion layer.
-                    MajDebug.LogWarning(nameof(BassPcmReader), "[PreRoll] The music decodes to float samples");
+                    MajDebug.LogWarning(nameof(BassPcmReader), "[PreRoll] The music decoder did not return float samples");
                     return null;
                 }
 
@@ -78,7 +76,7 @@ namespace MajdataPlay.IO
                 {
                     lengthBytes = Bass.ChannelGetLength(decode, PositionFlags.Bytes);
                 }
-                var frameBytes = info.Channels * sizeof(short);
+                var frameBytes = info.Channels * sizeof(float);
                 if (lengthBytes <= 0 && frameCountHint > 0)
                 {
                     // BASS cannot report the decoded length of some memory streams; the music length is known instead.
@@ -122,7 +120,7 @@ namespace MajdataPlay.IO
         }
 
         /// <inheritdoc/>
-        public int ReadFrames(long startFrame, Span<byte> destination)
+        public unsafe int ReadFrames(long startFrame, Span<byte> destination)
         {
             if (_disposed || destination.Length < FrameBytes || startFrame < 0 || startFrame >= FrameCount)
             {
@@ -147,22 +145,19 @@ namespace MajdataPlay.IO
                 _cursorFrame = startFrame;
             }
 
-            if (_scratch.Length < byteCount)
-            {
-                _scratch = new byte[byteCount];
-            }
-
-            // The decode channel is read, not played, so a short read only means the next block is not ready yet.
+            // The decoder only borrows the destination for the synchronous call.
             var total = 0;
-            while (total < byteCount)
+            fixed (byte* target = destination)
             {
-                var read = Bass.ChannelGetData(_decode, _scratch, byteCount - total);
-                if (read <= 0)
+                while (total < byteCount)
                 {
-                    break;
+                    var read = Bass.ChannelGetData(_decode, (IntPtr)(target + total), byteCount - total);
+                    if (read <= 0)
+                    {
+                        break;
+                    }
+                    total += read;
                 }
-                _scratch.AsSpan(0, read).CopyTo(destination.Slice(total, read));
-                total += read;
             }
             if (total == 0)
             {

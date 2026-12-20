@@ -3,7 +3,7 @@ using System;
 #nullable enable
 namespace MajdataPlay.IO
 {
-    /// <summary>Reads interleaved 16-bit PCM frames of a track by absolute frame index.</summary>
+    /// <summary>Reads interleaved 32-bit float PCM frames of a track by absolute frame index.</summary>
     internal interface IPcmFrameReader : IDisposable
     {
         /// <summary>Gets the sample rate in hertz.</summary>
