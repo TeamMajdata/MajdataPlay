@@ -69,7 +69,11 @@ namespace MajdataPlay.Recording
                     options.RateControlMode = encodingSetting.RateControlMode;
                     options.BitRate = encodingSetting.BitRate;
                     options.MaximumBitRate = Math.Max(encodingSetting.BitRate, encodingSetting.MaximumBitRate);
+#if UNITY_ANDROID && !UNITY_EDITOR
+                    Android.AndroidCapturePolicy.RequireHardware(options);
+#else
                     options.PreferredEncoderType = (VideoEncoderType)encodingSetting.PreferredEncoder;
+#endif
                     break;
                 case RecordModeOption.Disable:
                     return;

@@ -1,0 +1,135 @@
+#nullable enable
+using MajdataPlay.FFmpeg;
+using MajdataPlay.Settings;
+using System;
+using System.Collections.Generic;
+
+namespace MajdataPlay.Recording.Android
+{
+    /// <summary>Chooses a transport for one fixed codec, resolution and rate on Android.</summary>
+    internal static class AndroidCapturePolicy
+    {
+        /// <summary>Android MediaCodec COLOR_FormatSurface.</summary>
+        private const int SurfaceColor = 0x7f000789;
+        /// <summary>Android MediaCodec COLOR_FormatYUV420Planar.</summary>
+        private const int PlanarColor = 19;
+        /// <summary>Android MediaCodec COLOR_FormatYUV420SemiPlanar.</summary>
+        private const int SemiPlanarColor = 21;
+
+        /// <summary>Overrides legacy software preferences before MajFFmpeg snapshots the camera options.</summary>
+        /// <param name="options">Android recording options owned by the game camera.</param>
+        internal static void RequireHardware(EncoderOptions options)
+        {
+            options.PreferredEncoderType = VideoEncoderType.Hardware;
+            options.RequireHardwareEncoding = true;
+        }
+
+        /// <summary>Determines whether to attempt surface initialization before recording starts.</summary>
+        /// <param name="mode">Requested input path.</param>
+        /// <param name="format">Codec selected in the game.</param>
+        /// <param name="vulkanCamera">Whether MRP can supply a Vulkan main camera texture.</param>
+        /// <returns>True to try the fast path, false to start the existing MediaCodec capturer.</returns>
+        /// <exception cref="NotSupportedException">The requested mode cannot run on this camera or codec.</exception>
+        internal static bool TrySurface(AndroidCaptureModeOption mode, VideoEncodingFormat format, bool vulkanCamera)
+        {
+            var supported = vulkanCamera && (format == VideoEncodingFormat.HEVC || format == VideoEncodingFormat.H264);
+            return mode switch
+            {
+                AndroidCaptureModeOption.Auto => supported,
+                AndroidCaptureModeOption.Surface when supported => true,
+                AndroidCaptureModeOption.Compatibility => false,
+                _ => throw new NotSupportedException($"Cannot use {mode} capture with {format} on this camera.")
+            };
+        }
+
+        /// <summary>Requires Android to report a matching hardware component for the exact input mode.</summary>
+        /// <param name="query">Android capability service used by the FFmpeg plugin.</param>
+        /// <param name="options">Requested display size, frame rate, bitrate and rate control.</param>
+        /// <param name="surface">True for a native surface, false for the original YUV input.</param>
+        /// <returns>The exact name of a compatible non-alias hardware encoder.</returns>
+        /// <exception cref="NotSupportedException">Hardware cannot be verified or no matching component exists.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Invalid dimensions, frame rate or bitrates.</exception>
+        internal static string RequireComponent(IFFmpegMediaCodecEncoderQuery? query, EncoderOptions options, bool surface)
+        {
+            if (query == null)
+            {
+                throw new NotSupportedException("Android hardware codec detection is unavailable.");
+            }
+            var width = options.Width;
+            var height = options.Height;
+            if (width < 2 || height < 2 || width > 16384 || height > 16384 || ((width | height) & 1) != 0
+                || options.FrameRate < 1 || options.FrameRate > 240 || options.BitRate < 1000
+                || options.MaximumBitRate < options.BitRate || options.MaximumBitRate > int.MaxValue
+                || (options.RateControlMode != VideoRateControlMode.VBR && options.RateControlMode != VideoRateControlMode.CBR))
+            {
+                throw new ArgumentOutOfRangeException(nameof(options), "Invalid Android encoder configuration.");
+            }
+            var mime = options.Format switch
+            {
+                VideoEncodingFormat.H264 => "video/avc",
+                VideoEncodingFormat.HEVC => "video/hevc",
+                VideoEncodingFormat.VP9 when !surface => "video/x-vnd.on2.vp9",
+                VideoEncodingFormat.AV1 when !surface => "video/av01",
+                _ => throw new NotSupportedException($"No hardware input path for {options.Format}.")
+            };
+
+            // FFmpeg pads CPU input to macroblocks and applies bitstream cropping.
+            // Its Surface path configures the visible dimensions directly.
+            if (!surface && (options.Format == VideoEncodingFormat.H264 || options.Format == VideoEncodingFormat.HEVC))
+            {
+                width = (width + 15) & ~15;
+                height = (height + 15) & ~15;
+            }
+            IReadOnlyList<MediaCodecEncoderCandidate> candidates;
+            try
+            {
+                candidates = query.GetCandidates(mime, width, height, options.FrameRate, (int)options.BitRate,
+                    options.RateControlMode == VideoRateControlMode.CBR)
+                    ?? throw new NotSupportedException("MediaCodec returned no component list.");
+            }
+            catch (Exception error) when (error is not OperationCanceledException && error is not NotSupportedException
+                && error is not OutOfMemoryException)
+            {
+                throw new NotSupportedException($"Cannot verify a hardware encoder for {mime}: {error.Message}", error);
+            }
+            foreach (var candidate in candidates)
+            {
+                if (candidate.IsAlias || candidate.IsSoftwareOnly || !candidate.IsHardwareAccelerated
+                    || !candidate.SupportsSizeAndRate || !candidate.SupportsBitRate || !candidate.SupportsBitRateMode)
+                {
+                    continue;
+                }
+                foreach (var color in candidate.ColorFormats)
+                {
+                    if (surface ? color == SurfaceColor : color == SemiPlanarColor || color == PlanarColor)
+                    {
+                        return candidate.Name;
+                    }
+                }
+            }
+            var input = surface ? "Surface" : "YUV";
+            throw new NotSupportedException($"No hardware MediaCodec {mime} {input} encoder for {width}x{height}@{options.FrameRate}.");
+        }
+
+        /// <summary>Verifies the opened encoder before audio starts or any rendered frame can be submitted.</summary>
+        /// <param name="type">Actual backend reported by the capturer.</param>
+        /// <param name="encoder">The FFmpeg encoder that successfully opened.</param>
+        /// <param name="format">Original requested format.</param>
+        /// <exception cref="NotSupportedException">The backend or codec differs from the hardware request.</exception>
+        internal static void RequireOpenedHardware(VideoEncoderType? type, string? encoder, VideoEncodingFormat format)
+        {
+            var expected = format switch
+            {
+                VideoEncodingFormat.H264 => "h264_mediacodec",
+                VideoEncodingFormat.HEVC => "hevc_mediacodec",
+                VideoEncodingFormat.VP9 => "vp9_mediacodec",
+                VideoEncodingFormat.AV1 => "av1_mediacodec",
+                _ => null
+            };
+            if (type != VideoEncoderType.Hardware || expected == null || encoder != expected)
+            {
+                throw new NotSupportedException($"Recording refused: {format} requires a matching hardware MediaCodec encoder.");
+            }
+        }
+    }
+}

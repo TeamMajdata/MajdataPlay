@@ -22,7 +22,7 @@ namespace MajdataPlay.Recording
     /// If muxing fails, the video-only capture is kept in the output directory instead. Control the recorder on the Unity main
     /// thread. The recorder owns the audio recorder but not the capturer component.
     /// </remarks>
-    public sealed class FFmpegRecorder : IRecorder
+    public sealed partial class FFmpegRecorder : IRecorder
     {
         /// <summary>Sets how often the worker drains captured audio to the temporary PCM file.</summary>
         private const int AudioDrainIntervalMilliseconds = 20;
@@ -150,8 +150,7 @@ namespace MajdataPlay.Recording
             {
                 return;
             }
-            if (_capturer == null || _capturer.State == CameraCaptureState.Error || _capturer.State == CameraCaptureState.Stopped
-                || _audioDrainTask.IsFaulted)
+            if (VideoStopped || _audioDrainTask.IsFaulted)
             {
                 MajDebug.LogWarning(nameof(FFmpegRecorder), "A recording source stopped unexpectedly; finalizing the recording");
                 _ = LogFailureAsync(StopCoreAsync(), "finalize");
@@ -170,7 +169,22 @@ namespace MajdataPlay.Recording
             _ = LogFailureAsync(DisposeCoreAsync(), "dispose");
         }
 
-        /// <summary>Starts the capturer and, from its Started event, the audio recorder and its drain worker.</summary>
+        /// <summary>Gets whether the active video producer has stopped or encountered a fault.</summary>
+        private bool VideoStopped
+        {
+            get
+            {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if (_surface is not null)
+                {
+                    return !_surface.Healthy;
+                }
+#endif
+                return _capturer == null || _capturer.State == CameraCaptureState.Error || _capturer.State == CameraCaptureState.Stopped;
+            }
+        }
+
+        /// <summary>Starts the selected video source, the audio recorder and its drain worker.</summary>
         /// <returns>A task completing when capture has begun.</returns>
         private async Task StartCoreAsync()
         {
@@ -180,21 +194,11 @@ namespace MajdataPlay.Recording
             {
                 files = RecordingFiles.Create(_name, ContainerFormat);
                 audioOutput = FileSystem.File.OpenWrite(files.AudioPath);
-                // Started is raised in the same call that starts the capture clock, giving both streams one origin.
-                _capturer.Started += OnCaptureStarted;
-                try
-                {
-                    await _capturer.StartRecordingAsync(files.VideoPath);
-                }
-                finally
-                {
-                    _capturer.Started -= OnCaptureStarted;
-                }
-                if (!_capturer.IsRecording)
-                {
-                    throw new InvalidOperationException("The capturer stopped before recording began.");
-                }
-
+#if UNITY_ANDROID && !UNITY_EDITOR
+                await StartAndroidVideoAsync(files.VideoPath);
+#else
+                await StartCameraAsync(files.VideoPath);
+#endif
                 var drainStop = new CancellationTokenSource();
                 var drainOutput = audioOutput;
                 audioOutput = null;
@@ -203,15 +207,28 @@ namespace MajdataPlay.Recording
                     CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
                 _files = files;
                 _state = RecorderState.Recording;
-                MajDebug.LogInfo(nameof(FFmpegRecorder), $"Recording {_capturer.Width}x{_capturer.Height}@{_capturer.FrameRate} "
-                    + $"{_capturer.EncoderName} with {_audioRecorder.SampleRate} Hz x{_audioRecorder.Channels} audio");
+#if UNITY_ANDROID && !UNITY_EDITOR
+                var settings = _capturer.Options;
+                var encoder = _surface is not null ? "Vulkan Surface" : _capturer.EncoderName;
+                var video = $"{settings.Width}x{settings.Height}@{settings.FrameRate} {encoder}";
+#else
+                var video = $"{_capturer.Width}x{_capturer.Height}@{_capturer.FrameRate} {_capturer.EncoderName}";
+#endif
+                MajDebug.LogInfo(nameof(FFmpegRecorder), $"Recording {video} with {_audioRecorder.SampleRate} Hz x{_audioRecorder.Channels} audio");
             }
+#if UNITY_ANDROID && !UNITY_EDITOR
+            catch (Exception startupError)
+#else
             catch
+#endif
             {
                 try
                 {
                     try
                     {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                        await RollBackAndroidStartAsync(startupError);
+#endif
                         _audioRecorder.Stop();
                     }
                     finally
@@ -235,10 +252,38 @@ namespace MajdataPlay.Recording
             }
         }
 
+        /// <summary>Starts the original FFmpeg camera capture and synchronizes audio to its start event.</summary>
+        /// <param name="path">New video-only output path.</param>
+        /// <param name="token">Cancels the acquisition and startup of the encoder.</param>
+        /// <returns>Completion of camera startup.</returns>
+        /// <exception cref="OperationCanceledException">The recording was canceled before startup completed.</exception>
+        /// <exception cref="InvalidOperationException">The capturer stopped during preparation.</exception>
+        private async Task StartCameraAsync(string path, CancellationToken token = default)
+        {
+            // Started is raised in the same call that starts the capture clock, giving both streams one origin.
+            _capturer.Started += OnCaptureStarted;
+            try
+            {
+                await _capturer.StartRecordingAsync(path, token);
+            }
+            finally
+            {
+                _capturer.Started -= OnCaptureStarted;
+            }
+            if (!_capturer.IsRecording)
+            {
+                throw new InvalidOperationException("The capturer stopped before recording began.");
+            }
+        }
+
         /// <summary>Starts audio capture at the capturer's clock origin.</summary>
         /// <param name="capturer">The capturer that began recording.</param>
         private void OnCaptureStarted(FFmpegCameraCapturer capturer)
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // Started runs synchronously on the main thread before the first camera callback.
+            Android.AndroidCapturePolicy.RequireOpenedHardware(capturer.EncoderType, capturer.EncoderName, capturer.Options.Format);
+#endif
             _audioRecorder.Start();
         }
 
@@ -248,6 +293,9 @@ namespace MajdataPlay.Recording
         {
             if (_state == RecorderState.Starting)
             {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                _preparing?.Cancel();
+#endif
                 try
                 {
                     await _startTask;
@@ -289,7 +337,11 @@ namespace MajdataPlay.Recording
                 var videoCompletion = Task.CompletedTask;
                 try
                 {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                    videoCompletion = StopAndroidVideoAsync();
+#else
                     videoCompletion = _capturer.StopRecordingAsync();
+#endif
                 }
                 catch (Exception error)
                 {

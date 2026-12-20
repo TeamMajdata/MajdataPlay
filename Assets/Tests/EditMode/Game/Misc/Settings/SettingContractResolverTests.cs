@@ -228,6 +228,44 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(restoredOnline.Enable, Is.EqualTo(!ignored));
         }
 
+        /// <summary>Ensures older Android settings choose Auto and ignore any previous software preference.</summary>
+        [Test]
+        public void AndroidRecording_DefaultsToAutoAndIgnoresPreferredEncoder()
+        {
+            var serializer = CreateSerializer(SettingPlatform.Android);
+            var old = JObject.Parse("{\"PreferredEncoder\":\"Software\"}").ToObject<FFmpegEncodingOptions>(serializer)!;
+            var json = JObject.FromObject(old, serializer);
+
+            Assert.That(old.AndroidCaptureMode, Is.EqualTo(AndroidCaptureModeOption.Auto));
+            Assert.That(old.PreferredEncoder, Is.EqualTo(FFmpegCodecPreference.Hardware));
+            Assert.That(json.ContainsKey(nameof(FFmpegEncodingOptions.PreferredEncoder)), Is.False);
+            Assert.That(json.ContainsKey(nameof(FFmpegEncodingOptions.AndroidCaptureMode)), Is.True);
+            foreach (var mode in new[] { AndroidCaptureModeOption.Surface, AndroidCaptureModeOption.Compatibility })
+            {
+                json[nameof(FFmpegEncodingOptions.AndroidCaptureMode)] = mode.ToString();
+                Assert.That(json.ToObject<FFmpegEncodingOptions>(serializer)!.AndroidCaptureMode, Is.EqualTo(mode));
+            }
+        }
+
+        /// <summary>Ensures non-Android builds retain the existing software and hardware preference.</summary>
+        /// <param name="platform">A supported desktop platform or iOS.</param>
+        [TestCase(SettingPlatform.Windows)]
+        [TestCase(SettingPlatform.MacOS)]
+        [TestCase(SettingPlatform.Linux)]
+        [TestCase(SettingPlatform.IOS)]
+        public void NonAndroidRecording_PreservesEncoderChoice(SettingPlatform platform)
+        {
+            var serializer = CreateSerializer(platform);
+            var settings = JObject.Parse("{\"PreferredEncoder\":\"Software\",\"AndroidCaptureMode\":\"Surface\"}")
+                .ToObject<FFmpegEncodingOptions>(serializer)!;
+            var json = JObject.FromObject(settings, serializer);
+
+            Assert.That(settings.AndroidCaptureMode, Is.EqualTo(AndroidCaptureModeOption.Auto));
+            Assert.That(settings.PreferredEncoder, Is.EqualTo(FFmpegCodecPreference.Software));
+            Assert.That(json.ContainsKey(nameof(FFmpegEncodingOptions.PreferredEncoder)), Is.True);
+            Assert.That(json.ContainsKey(nameof(FFmpegEncodingOptions.AndroidCaptureMode)), Is.False);
+        }
+
         /// <summary>Checks that the shared production settings configuration applies the current build target.</summary>
         [Test]
         public void SettingsSerializer_UsesCurrentBuildTargetResolver()

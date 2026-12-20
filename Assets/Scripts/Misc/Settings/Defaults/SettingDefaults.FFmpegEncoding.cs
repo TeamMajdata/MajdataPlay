@@ -6,6 +6,9 @@ namespace MajdataPlay.Settings
     {
         public static class FFmpegEncoding
         {
+            /// <summary>Tries Vulkan surface input before hardware buffer input on Android.</summary>
+            public const AndroidCaptureModeOption AndroidCaptureMode = AndroidCaptureModeOption.Auto;
+
             public const FFmpegCodecPreference PreferredEncoder = FFmpegCodecPreference.Hardware;
 
             public const VideoEncodingFormat EncodingFormat = VideoEncodingFormat.H264;

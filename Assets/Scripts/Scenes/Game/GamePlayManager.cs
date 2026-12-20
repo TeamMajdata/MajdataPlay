@@ -1009,7 +1009,19 @@ namespace MajdataPlay.Scenes.Game
             token.ThrowIfCancellationRequested();
             if (wait4Recorder.IsFaulted)
             {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                var failure = wait4Recorder.Exception.GetBaseException();
+                if (MajEnv.SystemSettings.Common.RecordMode != RecordModeOption.FFmpeg || failure is not NotSupportedException)
+                {
+                    throw failure;
+                }
+                await UniTask.SwitchToMainThread();
+                MajDebug.LogError(nameof(Recording.Recorder), $"Cannot start Android hardware recording: {failure.Message}");
+                _sceneSwitcher.SetLoadingText("MAJTEXT_ERR_HARDWARE_RECORDING".i18n(), Color.red);
+                await UniTask.Delay(1500, true, cancellationToken: token);
+#else
                 throw wait4Recorder.Exception.GetBaseException();
+#endif
             }
             await UniTask.SwitchToMainThread();
             _sceneSwitcher.SetLoadingText("Loading...");

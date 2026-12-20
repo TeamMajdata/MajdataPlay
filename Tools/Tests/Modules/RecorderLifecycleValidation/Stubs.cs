@@ -425,9 +425,14 @@ namespace MajdataPlay.FFmpeg
 
         /// <summary>Creates the source video and starts the production audio subscriber.</summary>
         /// <param name="path">The temporary video path.</param>
+        /// <param name="cancellationToken">Cancels the simulated encoder startup.</param>
         /// <returns>A completed task or the configured start failure.</returns>
-        public Task StartRecordingAsync(string path)
+        public Task StartRecordingAsync(string path, CancellationToken cancellationToken = default)
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled(cancellationToken);
+            }
             if (StartFailure != null)
             {
                 return Task.FromException(StartFailure);

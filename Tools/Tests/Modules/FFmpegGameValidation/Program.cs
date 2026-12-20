@@ -37,7 +37,8 @@ static class Program
             TestMajDebugForwarding();
             TestOutputRouting();
             TestCaptureBridge();
-            Console.WriteLine("PASS: " + _checks + " assertions; game FFmpeg log sink and MajDebug log file, storage output opener and MRP capture bridge installation."
+            AndroidRecordingTests.Run(Check);
+            Console.WriteLine("PASS: " + _checks + " assertions; game FFmpeg log sink and MajDebug log file, storage output opener, MRP bridge, Android hardware selection and smoothed timestamps."
                 + " The Android MediaCodec query is compiled only (build with UNITY_ANDROID defines); nothing here runs Unity, MRP rendering,"
                 + " native FFmpeg or a device.");
             return 0;
