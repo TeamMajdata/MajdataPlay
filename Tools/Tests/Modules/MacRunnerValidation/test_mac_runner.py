@@ -172,6 +172,19 @@ class IosCacheTests(unittest.TestCase):
 
 
 class WorkspaceTests(unittest.TestCase):
+    def test_build_jobs_fetch_ffmpeg_lfs_through_the_shared_script(self):
+        workflow = (ROOT / ".github/workflows/main.yml").read_text(encoding="utf-8")
+        jobs = [workflow.split("  build:\n", 1)[1].split("  build-android:", 1)[0],
+                workflow.split("  build-android:", 1)[1].split("  build-apple:", 1)[0],
+                workflow.split("  build-apple:", 1)[1].split("  publish-nightly:", 1)[0]]
+        for job in jobs:
+            self.assertIn("run: bash Tools/CI/fetch_ffmpeg_lfs.sh", job)
+        script = (ROOT / "Tools/CI/fetch_ffmpeg_lfs.sh").read_text(encoding="utf-8")
+        self.assertIn("for prefix in /opt/homebrew /usr/local; do", script)
+        self.assertIn("brew install git-lfs", script)
+        self.assertIn('git -C "$plugin" lfs pull', script)
+        self.assertIn("Git LFS pointers remain", script)
+
     def test_mobile_and_macos_builds_use_different_runner_labels(self):
         workflow = (ROOT / ".github/workflows/main.yml").read_text(encoding="utf-8")
         android_job = workflow.split("  build-android:", 1)[1].split("  build-apple:", 1)[0]
