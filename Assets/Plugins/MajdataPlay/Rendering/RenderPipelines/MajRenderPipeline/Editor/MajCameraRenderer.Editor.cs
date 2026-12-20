@@ -1,4 +1,5 @@
 #if UNITY_EDITOR
+#nullable enable
 // Editor 目录通过 asmref 并入 Runtime 程序集，保持 MajCameraRenderer 的 partial 是同一类型。
 // Player 排除依赖整文件的 UNITY_EDITOR 守卫，而不是仅依赖目录名。
 using UnityEditor;
@@ -27,10 +28,17 @@ namespace MajdataPlay.Rendering
             }
         }
 
+        /// <summary>Uses compatible rendering for editor gizmos and manually rendered Metal display cameras.</summary>
+        /// <param name="enabled">Whether the renderer may use native screen attachments.</param>
         partial void DisableNativePassForEditorGizmos(ref bool enabled)
         {
-            // Scene/Game View 的 Gizmos 可能读取场景深度，不能在它们之前丢弃附件。
-            if (Handles.ShouldRenderGizmos()) enabled = false;
+            // Gizmos can read scene depth. On Metal, Camera.Render on a disabled display
+            // camera can target a different backing buffer from the active Game view.
+            if (Handles.ShouldRenderGizmos() || (enabled && !_camera.enabled && UsesMainScreenTarget()
+                && SystemInfo.graphicsDeviceType == GraphicsDeviceType.Metal))
+            {
+                enabled = false;
+            }
         }
     }
 }
