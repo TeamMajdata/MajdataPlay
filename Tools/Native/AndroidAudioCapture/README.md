@@ -6,7 +6,12 @@ must not stall either callback. The probe is private to the recorder. The
 audio manager keeps ownership of the device output stream.
 
 The DSP stores each sample block with its elapsed mixer time and output
-latency. A bounded single-producer, single-consumer queue keeps the samples
+latency. The probe includes the current block. A valid queue shorter than
+one block means zero waiting time for its first frame. Only a failed query
+leaves the latency unknown. This prevents a burst of catch-up callbacks from
+reusing an older positive latency and inserting unnecessary silence.
+
+A bounded single-producer, single-consumer queue keeps the samples
 valid until the managed reader releases them. The read side runs under the
 existing recorder gate. It uses the same first-frame delay, channel mapping,
 gap compensation and PCM drain as other platforms. Stop detaches the DSP

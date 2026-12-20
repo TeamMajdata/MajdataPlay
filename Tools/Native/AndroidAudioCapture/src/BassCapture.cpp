@@ -1,4 +1,5 @@
 #include "AudioQueue.hpp"
+#include <algorithm>
 #include <chrono>
 #include <limits>
 
@@ -72,8 +73,13 @@ struct Tap {
         const uint64_t rendered = BASS_ChannelGetPosition(tap.probe, decodePosition);
         const uint64_t played = BASS_ChannelGetPosition(tap.probe, 0);
         double latency = -1;
-        if (rendered != UINT64_MAX && played <= rendered)
-            latency = BASS_ChannelBytes2Seconds(tap.probe, rendered - played) - double(frames) / tap.rate;
+        if (rendered != UINT64_MAX && played <= rendered) {
+            const double queued = BASS_ChannelBytes2Seconds(tap.probe, rendered - played);
+            // A valid probe with less than a block remaining means no wait
+            // for the first frame. A negative value would reuse stale latency.
+            if (queued >= 0)
+                latency = std::max(0.0, queued - double(frames) / tap.rate);
+        }
         if (!tap.queue.push(data, bytes, time, latency))
             tap.dropped.fetch_add(frames, std::memory_order_relaxed);
     }

@@ -19,6 +19,8 @@ bool rejectProbe = false;
 bool rejectAttach = false;
 bool rejectRemoval = false;
 bool invalidPosition = false;
+bool invalidConversion = false;
+uint64_t bufferedBytes = 4 * bytes;
 int frees = 0;
 }
 
@@ -49,12 +51,12 @@ extern "C" uint64_t BASS_ChannelGetPosition(uint32_t stream, uint32_t position) 
     assert(stream == probe);
     if (invalidPosition)
         return UINT64_MAX;
-    return position == decodePosition ? 4 * bytes : 0;
+    return position == decodePosition ? bufferedBytes : 0;
 }
 
 extern "C" double BASS_ChannelBytes2Seconds(uint32_t stream, uint64_t count) {
     assert(stream == probe);
-    return double(count) / (frequency * frameBytes);
+    return invalidConversion ? -1 : double(count) / (frequency * frameBytes);
 }
 
 extern "C" uint32_t BASS_ChannelSetDSP(uint32_t stream, DspProc proc, void* user, int32_t priority) {
@@ -113,6 +115,21 @@ int main() {
     MajBassPop(tap);
     assert(!MajBassFront(tap, &size, &time, &latency));
     assert(MajBassStart(tap) && MajBassDropped(tap) == 0);
+    // A late callback can find less than one block left in the probe.
+    // Zero queued latency must supersede the preceding nonzero reading.
+    invalidPosition = false;
+    for (uint64_t count : {0, bytes / 2, bytes, 2 * bytes}) {
+        bufferedBytes = count;
+        callback(dsp, channel, pcm.data(), bytes, context);
+        assert(MajBassFront(tap, &size, &time, &latency));
+        assert(latency == (count <= bytes ? 0.0 : double(frames) / frequency));
+        MajBassPop(tap);
+    }
+    invalidConversion = true;
+    callback(dsp, channel, pcm.data(), bytes, context);
+    assert(MajBassFront(tap, &size, &time, &latency) && latency == -1);
+    MajBassPop(tap);
+    invalidConversion = false;
     rejectRemoval = true;
     assert(!MajBassClose(tap) && !frees);
     callback(dsp, channel, pcm.data(), bytes, context);
