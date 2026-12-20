@@ -108,6 +108,43 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(recorder.Read(captured), Is.EqualTo(0));
         }
 
+        /// <summary>Checks that two taps see the same mix across playback volume changes, including mute.</summary>
+        [Test]
+        public void PlaybackGain_DoesNotScaleEitherRecorder()
+        {
+            var stream = CreateStream(2, BassFlags.Float);
+            using var output = new BassOutputGain(stream, 0f);
+            using var first = new BassAudioRecorder(stream, 1, new FakeLatencyProbe());
+            using var second = new BassAudioRecorder(stream, 1, new FakeLatencyProbe());
+            first.Start();
+            second.Start();
+            var captured = new float[BlockFrames * 2];
+            var other = new float[captured.Length];
+            foreach (var volume in new[] { 0f, 0.3f, 1f, 0f })
+            {
+                Assert.That(output.TrySet(volume), Is.True);
+                var played = Pull(stream);
+                Assert.That(first.Read(captured), Is.EqualTo(captured.Length));
+                Assert.That(second.Read(other), Is.EqualTo(captured.Length));
+                Assert.That(other, Is.EqualTo(captured));
+                Assert.That(Math.Abs(captured[0]), Is.EqualTo(0.25f).Within(0.0001f));
+                Assert.That(played.Length, Is.EqualTo(captured.Length));
+                for (var i = 0; i < played.Length; i++)
+                {
+                    if (Math.Abs(played[i] - captured[i] * volume) > 0.00001f)
+                    {
+                        Assert.Fail($"Playback mismatch at sample {i} for volume {volume}");
+                    }
+                }
+            }
+
+            output.Dispose();
+            Assert.That(output.TrySet(0f), Is.False);
+            var unattenuated = Pull(stream);
+            Assert.That(first.Read(captured), Is.EqualTo(captured.Length));
+            Assert.That(unattenuated, Is.EqualTo(captured));
+        }
+
         /// <summary>Checks that 16-bit output is converted to float samples.</summary>
         [Test]
         public void ShortCapture_ConvertsToFloat()

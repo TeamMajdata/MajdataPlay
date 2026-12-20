@@ -8,10 +8,10 @@ using System.Runtime.InteropServices;
 
 namespace MajdataPlay.IO
 {
-    /// <summary>Captures the final mix of a Bass output channel through a DSP callback.</summary>
+    /// <summary>Captures a BASS output mix before the playback volume effect.</summary>
     /// <remarks>
     /// Each instance attaches its own DSP and owns its own buffer, so several recorders on one channel run independently.
-    /// The final DSP runs on the BASS output thread. Android device recording queues blocks in native code
+    /// The capture DSP runs on the BASS output thread. Android device recording queues blocks in native code
     /// for the reader to process. Other backends copy the mix under a short lock. At most the front stereo pair
     /// of a multichannel mix is kept because <see cref="AudioManager.MixingMatrix"/> routes audio to every pair.
     /// <para>
@@ -27,8 +27,8 @@ namespace MajdataPlay.IO
     {
         /// <summary>Limits recorded channels to the front stereo pair.</summary>
         private const int MaximumRecordedChannels = 2;
-        /// <summary>Places this DSP after all other DSP and FX on the channel so it observes the final mix.</summary>
-        private const int DspPriority = int.MinValue;
+        /// <summary>Runs immediately before the playback volume effect. Keep the Android native tap in sync.</summary>
+        private const int DspPriority = int.MinValue + 1;
         /// <summary>Sets how many block durations a block may be heard late before the time is treated as an output gap.</summary>
         /// <remarks>
         /// With a measured latency, a late callback that did not starve the device is offset by a smaller buffered amount, so its

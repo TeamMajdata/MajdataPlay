@@ -147,6 +147,34 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(normalized.Volume, Is.EqualTo(1f).Within(0.05f), "a half amplitude source doubles its gain");
         }
 
+        /// <summary>Checks that muted playback leaves relative music and effect gains intact for capture.</summary>
+        [Test]
+        public void OutputGain_KeepsSourceVolumesIndependentOfMaster()
+        {
+            using var output = new BassOutputGain(_mixer, 0f);
+            var previous = PrivateMember.GetStaticField<BassOutputGain?>(typeof(AudioManager), "s_bassOutputGain");
+            PrivateMember.SetStaticField(typeof(AudioManager), "s_bassOutputGain", output);
+            try
+            {
+                _settings.UserSettings.Volume.Global = 0f;
+                using var simple = BassSimpleAudioSample.Create(WriteWave("simple.wav", 4410, 0.5f), normalize: false);
+                using var mixed = BassAudioSample.Create(WriteWave("mixed.wav", 4410, 0.5f), _mixer, normalize: false);
+                simple.SetVolume(0.8f);
+                mixed.SetVolume(0.6f);
+                Assert.That(simple.Volume, Is.EqualTo(0.8f).Within(1e-4f));
+                Assert.That(mixed.Volume, Is.EqualTo(0.6f).Within(1e-4f));
+                _settings.UserSettings.Volume.Global = 0.5f;
+                simple.SetVolume(0.8f);
+                mixed.SetVolume(0.6f);
+                Assert.That(simple.Volume, Is.EqualTo(0.8f).Within(1e-4f));
+                Assert.That(mixed.Volume, Is.EqualTo(0.6f).Within(1e-4f));
+            }
+            finally
+            {
+                PrivateMember.SetStaticField(typeof(AudioManager), "s_bassOutputGain", previous);
+            }
+        }
+
         /// <summary>Checks that speed changes only apply to samples created for them.</summary>
         [Test]
         public void Simple_SpeedChangeNeedsTempoSupport()

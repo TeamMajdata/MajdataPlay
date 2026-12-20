@@ -1,6 +1,11 @@
 # Android BASS output capture
 
-The game records the final BASS device mix. The Android device DSP and its
+The game records the BASS device mix after track gains and before the
+playback volume effect. BASS processes higher priorities first. Both the
+native and managed taps use INT32_MIN + 1. The playback volume effect uses
+INT32_MIN, so muting playback does not mute the recording.
+
+The Android device DSP and its
 unbuffered silent latency probe run entirely in native code. A managed pause
 must not stall either callback. The probe is private to the recorder. The
 audio manager keeps ownership of the device output stream.

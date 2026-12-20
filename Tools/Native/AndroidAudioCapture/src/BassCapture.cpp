@@ -105,7 +105,8 @@ EXPORT int MajBassStart(Tap* tap) {
     tap->dropped.store(0);
     tap->removed.store(false);
     tap->start = Clock::now();
-    tap->dsp = BASS_ChannelSetDSP(tap->channel, Tap::capture, tap, std::numeric_limits<int32_t>::min());
+    // Reserve the last priority for the playback volume effect owned by AudioManager.
+    tap->dsp = BASS_ChannelSetDSP(tap->channel, Tap::capture, tap, std::numeric_limits<int32_t>::min() + 1);
     return tap->dsp != 0;
 }
 

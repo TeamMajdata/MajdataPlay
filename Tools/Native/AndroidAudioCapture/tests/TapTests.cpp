@@ -60,7 +60,7 @@ extern "C" double BASS_ChannelBytes2Seconds(uint32_t stream, uint64_t count) {
 }
 
 extern "C" uint32_t BASS_ChannelSetDSP(uint32_t stream, DspProc proc, void* user, int32_t priority) {
-    assert(stream == channel && priority == INT32_MIN && !callback);
+    assert(stream == channel && priority == INT32_MIN + 1 && !callback);
     if (rejectAttach)
         return 0;
     callback = proc;
