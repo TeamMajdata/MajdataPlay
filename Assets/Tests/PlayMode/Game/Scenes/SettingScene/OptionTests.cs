@@ -34,6 +34,18 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             _option = CreateOptionTemplate(Canvas);
         }
 
+        /// <summary>Gets whether the next-option sensors are held in the current published frame.</summary>
+        private static bool IsNextPressed =>
+            InputManager.CheckSensorStatusInThisFrame(SensorArea.E4, SwitchStatus.On) ||
+            InputManager.CheckSensorStatusInThisFrame(SensorArea.B4, SwitchStatus.On) ||
+            InputManager.CheckSensorStatusInThisFrame(SensorArea.B3, SwitchStatus.On);
+
+        /// <summary>Gets whether the previous-option sensors are held in the current published frame.</summary>
+        private static bool IsPreviousPressed =>
+            InputManager.CheckSensorStatusInThisFrame(SensorArea.E6, SwitchStatus.On) ||
+            InputManager.CheckSensorStatusInThisFrame(SensorArea.B5, SwitchStatus.On) ||
+            InputManager.CheckSensorStatusInThisFrame(SensorArea.B6, SwitchStatus.On);
+
         /// <summary>Binds the option to one fixture property.</summary>
         /// <param name="name">The property name.</param>
         /// <returns>The option model.</returns>
@@ -124,20 +136,20 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
         {
             Bind(nameof(SettingFixture.Mode));
             _option.SetSelected(true);
-            _option.HandleInput();
+            _option.HandleInput(IsNextPressed, IsPreviousPressed);
 
             InputSimulator.SetSensor(SensorArea.E4, true);
             InputSimulator.Step();
-            _option.HandleInput();
+            _option.HandleInput(IsNextPressed, IsPreviousPressed);
             Assert.That(_settings.Mode, Is.EqualTo(FixtureMode.Second));
             Assert.That(ValueOf(_option), Is.EqualTo("Second"));
 
             InputSimulator.SetSensor(SensorArea.E4, false);
             InputSimulator.Step();
-            _option.HandleInput();
+            _option.HandleInput(IsNextPressed, IsPreviousPressed);
             InputSimulator.SetSensor(SensorArea.B6, true);
             InputSimulator.Step();
-            _option.HandleInput();
+            _option.HandleInput(IsNextPressed, IsPreviousPressed);
 
             Assert.That(_settings.Mode, Is.EqualTo(FixtureMode.First));
         }
@@ -150,19 +162,19 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             InputSimulator.SetSensor(SensorArea.B4, true);
             InputSimulator.Step();
 
-            _option.HandleInput();
+            _option.HandleInput(IsNextPressed, IsPreviousPressed);
             Assert.That(_settings.Mode, Is.EqualTo(FixtureMode.First));
 
             _option.SetSelected(true);
-            _option.HandleInput();
+            _option.HandleInput(IsNextPressed, IsPreviousPressed);
             Assert.That(_settings.Mode, Is.EqualTo(FixtureMode.First));
 
             InputSimulator.SetSensor(SensorArea.B4, false);
             InputSimulator.Step();
-            _option.HandleInput();
+            _option.HandleInput(IsNextPressed, IsPreviousPressed);
             InputSimulator.SetSensor(SensorArea.B3, true);
             InputSimulator.Step();
-            _option.HandleInput();
+            _option.HandleInput(IsNextPressed, IsPreviousPressed);
             Assert.That(_settings.Mode, Is.EqualTo(FixtureMode.Second));
         }
 
@@ -173,13 +185,13 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             MajEnv.SystemSettings.Common.MenuOptionIterationSpeed = 0;
             Bind(nameof(SettingFixture.Mode));
             _option.SetSelected(true);
-            _option.HandleInput();
+            _option.HandleInput(IsNextPressed, IsPreviousPressed);
             InputSimulator.SetSensor(SensorArea.E4, true);
             InputSimulator.Step();
-            _option.HandleInput();
+            _option.HandleInput(IsNextPressed, IsPreviousPressed);
 
             SetDeltaTime(0.5f);
-            _option.HandleInput();
+            _option.HandleInput(IsNextPressed, IsPreviousPressed);
 
             Assert.That(_settings.Mode, Is.EqualTo(FixtureMode.Third));
         }
@@ -234,7 +246,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             _settings.Toggle = true;
 
             _option.RefreshEnumerator();
-            _option.HandleInput();
+            _option.HandleInput(IsNextPressed, IsPreviousPressed);
             _option.SetSelected(true);
             Localization.Current = new Language();
 

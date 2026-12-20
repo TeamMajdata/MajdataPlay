@@ -347,6 +347,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 TooLateCheck();
                 HeadCheck();
+                ReportHoldInput(IsUseButtonRingForTouch ? _buttonPos : null);
                 MineHeadCheck();
                 MineBodyCheck();
                 BodyCheck();

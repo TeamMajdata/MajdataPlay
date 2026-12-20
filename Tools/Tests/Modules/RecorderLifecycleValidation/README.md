@@ -8,7 +8,9 @@ dotnet run --project Tools/Tests/Modules/RecorderLifecycleValidation/RecorderLif
 
 This executable links the complete production `FFmpegRecorder`, `IRecorder`, and
 `IAudioRecorder` sources. Narrow substitutes provide a controllable camera
-capturer, audio source, muxer, and in-memory storage. The production recorder
+capturer, audio source, muxer, and in-memory storage; the capturer and muxer
+substitutes stand in for the public types of the FFmpeg plugin's optional
+`MajdataPlay.FFmpeg.Recording` assembly (namespace `MajdataPlay.FFmpeg`). The production recorder
 starts its real background PCM drain task; no Unity, BASS, GPU, or FFmpeg native
 library is loaded.
 

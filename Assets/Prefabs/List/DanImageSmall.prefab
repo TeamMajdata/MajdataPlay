@@ -370,7 +370,6 @@ GameObject:
   m_Component:
   - component: {fileID: 5306759000060175328}
   - component: {fileID: 7003519088196410334}
-  - component: {fileID: 6051178132572252647}
   m_Layer: 5
   m_Name: DanImageSmall
   m_TagString: Untagged
@@ -408,17 +407,3 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 7013899708052084777}
   m_CullTransparentMesh: 1
---- !u!114 &6051178132572252647
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7013899708052084777}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: b3992525c0228c447a1df00140062b5f, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  _folderText: {fileID: 7734258577827090023}
-  _icon: {fileID: 1785469138811009723}

@@ -13,8 +13,11 @@ using UnityEngine.UI;
 #nullable enable
 namespace MajdataPlay.Scenes.Result.Components
 {
-    public sealed class SongFeedbackPanel : MonoBehaviour
+    public sealed class SongFeedbackPanel : MonoBehaviour, IUiInputHandler
     {
+        /// <summary>Input actions owned by this view.</summary>
+        private readonly FeedbackInputActions _actions = new();
+
         [SerializeField] GameObject _panel = null!;
         [SerializeField] GameObject _songResult = null!;
         [SerializeField] GameObject _scoreIndicators = null!;
@@ -54,8 +57,6 @@ namespace MajdataPlay.Scenes.Result.Components
         /// vote even when it equals <see cref="_submittedVote"/>.
         /// </summary>
         bool _isVoteUnconfirmed;
-        bool _likeHeld;
-        bool _dislikeHeld;
         MotionHandle _fade;
 
         void Awake()
@@ -288,19 +289,6 @@ namespace MajdataPlay.Scenes.Result.Components
             RefreshControls();
         }
 
-        void UpdateVoteSensors(bool likeHeld, bool dislikeHeld)
-        {
-            var likePressed = likeHeld && !_likeHeld;
-            var dislikePressed = dislikeHeld && !_dislikeHeld;
-            _likeHeld = likeHeld;
-            _dislikeHeld = dislikeHeld;
-
-            // Keep tracking held contacts while hidden/loading so enabling feedback cannot vote.
-            if (!IsOpen || IsBusy || _loading) return;
-            if (likePressed) SelectVote(1);
-            else if (dislikePressed) SelectVote(-1);
-        }
-
         /// <summary>
         /// Sends the vote when it changed or its last request failed, then the comment when one was written. The vote
         /// states the wanted result, so it is safe to send again; the comment is sent once.
@@ -416,28 +404,52 @@ namespace MajdataPlay.Scenes.Result.Components
             _commentInput.MoveTextEnd(false);
         }
 
-        void Update()
+        private void OnDisable()
         {
-            // Mouse and touchscreen presses already enter this same sensor pipeline.
-            // Merge the entire dislike region before detecting its press edge.
-            UpdateVoteSensors(InputManager.GetSensorState(SensorArea.C).IsPressed,
-                InputManager.GetSensorState(SensorArea.B2).IsPressed
-                || InputManager.GetSensorState(SensorArea.B3).IsPressed
-                || InputManager.GetSensorState(SensorArea.E3).IsPressed);
-            if (!IsOpen || IsBusy) return;
-            // A3 here is the touch sensor over the input's clear icon, not cabinet button 3.
-            if (InputManager.IsSensorPressedInThisFrame(SensorArea.A3)) ClearComment();
-            else if (InputManager.IsSensorPressedInThisFrame(SensorArea.B4)
-                  || InputManager.IsSensorPressedInThisFrame(SensorArea.B5)
-                  || InputManager.IsSensorPressedInThisFrame(SensorArea.E4)
-                  || InputManager.IsSensorPressedInThisFrame(SensorArea.E5)
-                  || InputManager.IsSensorPressedInThisFrame(SensorArea.E6)
-                  || InputManager.IsSensorPressedInThisFrame(SensorArea.D4)) FocusComment();
+            _actions.CancelAll();
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            _actions.CancelAll();
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            // Track each region even while loading so an existing hold cannot vote on becoming ready.
+            var like = context.TryConsume(_actions.Like, UiTrigger.Pressed);
+            var dislike = context.TryConsume(_actions.Dislike, UiTrigger.Pressed);
+            if (!IsOpen || IsBusy)
+            {
+                return;
+            }
+            if (like)
+            {
+                SelectVote(1);
+            }
+            else if (dislike)
+            {
+                SelectVote(-1);
+            }
+            if (context.TryConsume(_actions.Clear, UiTrigger.Pressed))
+            {
+                ClearComment();
+            }
+            else if (context.TryConsume(_actions.Focus, UiTrigger.Pressed))
+            {
+                FocusComment();
+            }
         }
 
         void OnDestroy()
         {
             _fade.TryCancel();
+            if (_clearButton != null)
+            {
+                _clearButton.onClick.RemoveListener(ClearComment);
+            }
         }
     }
 }

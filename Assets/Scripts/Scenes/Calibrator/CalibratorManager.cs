@@ -9,8 +9,14 @@ using UnityEngine;
 #nullable enable
 namespace MajdataPlay.Scenes.Calibrator
 {
-    internal sealed class CalibratorManager : MonoBehaviour
+    internal sealed class CalibratorManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Calibrator;
+
+        /// <summary>The exit action over the physical and touch A5 controls.</summary>
+        private readonly UiActionBinding _exitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A5, SensorArea.A5);
+
         const string CALIBRATION_AUDIO_FILE_NAME = "calibrate.ogg";
         const string SETTINGS_BACKGROUND_MUSIC = "bgm_select.mp3";
         const string EMPTY_OFFSET = "--";
@@ -37,9 +43,28 @@ namespace MajdataPlay.Scenes.Calibrator
 
         void Awake()
         {
+            Majdata<CalibratorManager>.Instance = this;
             ResetResults();
-            InputManager.BindArea(OnCalibrationAreaDown, ButtonZone.A4);
             LoadCalibrationAudioAsync().Forget();
+        }
+
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+            InputManager.BindArea(OnCalibrationAreaDown, ButtonZone.A4);
+        }
+
+        private void OnDisable()
+        {
+            InputManager.UnbindArea(OnCalibrationAreaDown, ButtonZone.A4);
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            _isStartPending = false;
+            _exitInput.Cancel();
         }
 
         async UniTaskVoid LoadCalibrationAudioAsync()
@@ -74,7 +99,7 @@ namespace MajdataPlay.Scenes.Calibrator
 
         void OnCalibrationAreaDown(object? sender, InputEventArgs e)
         {
-            if (!e.IsDown)
+            if (!e.IsDown || _isExited || !UiInputRouter.IsCurrentRoot(this))
             {
                 return;
             }
@@ -153,17 +178,6 @@ namespace MajdataPlay.Scenes.Calibrator
             {
                 return;
             }
-            var isExitRequested = InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A5) ||
-                                  InputManager.IsSensorClickCompletedInThisFrame(SensorArea.A5);
-            if (isExitRequested)
-            {
-                _isExited = true;
-                _isCalibrating = false;
-                _calibrationAudio.Stop();
-                ResumeSettingsBackgroundMusic();
-                MajInstances.SceneSwitcher.SwitchScene("Setting");
-                return;
-            }
             if (_isCalibrating && !_calibrationAudio.IsPlaying)
             {
                 _isCalibrating = false;
@@ -171,9 +185,31 @@ namespace MajdataPlay.Scenes.Calibrator
             }
         }
 
+        /// <summary>Processes the sampled exit action after the input frame has been published.</summary>
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            var frame = context.Frame;
+            if (_isExited || !frame.IsValid)
+            {
+                return;
+            }
+            if (context.TryConsume(_exitInput, UiTrigger.ClickCompleted))
+            {
+                _isExited = true;
+                _isCalibrating = false;
+                _calibrationAudio.Stop();
+                ResumeSettingsBackgroundMusic();
+                MajInstances.SceneSwitcher.SwitchScene("Setting");
+            }
+        }
+
         void OnDestroy()
         {
-            InputManager.UnbindArea(OnCalibrationAreaDown, ButtonZone.A4);
+            if (ReferenceEquals(Majdata<CalibratorManager>.Instance, this))
+            {
+                Majdata<CalibratorManager>.Free();
+            }
             _calibrationAudio.Dispose();
         }
 

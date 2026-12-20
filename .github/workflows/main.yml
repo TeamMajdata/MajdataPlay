@@ -52,6 +52,19 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Fetch the FFmpeg plugin's native libraries from Git LFS
+        run: |
+          set -euo pipefail
+          # The MajFFmpeg submodule keeps its native libraries in Git LFS on the endpoint named by its .lfsconfig
+          # (anonymous download). Checkout runs without lfs: true, so until this step they are pointer files.
+          plugin=Assets/Plugins/MajdataPlay/FFmpeg
+          git -C "$plugin" lfs install --local
+          git -C "$plugin" lfs pull
+          if git -C "$plugin" lfs ls-files | grep ' - '; then
+            echo "::error::Git LFS pointers remain in $plugin"
+            exit 1
+          fi
+
       - name: Extract version from unity project
         run: |
           VERSION=$(grep -m1 'bundleVersion:' ProjectSettings/ProjectSettings.asset | awk '{print $2}')
@@ -177,6 +190,19 @@ jobs:
           # Removed submodules become untracked only after checkout changes HEAD.
           if [[ -d "$PROJECT_ROOT/.git" ]]; then
             git -C "$PROJECT_ROOT" clean -ffdx -e /Library/ -e /Release/
+          fi
+
+      - name: Fetch the FFmpeg plugin's native libraries from Git LFS
+        run: |
+          set -euo pipefail
+          # The MajFFmpeg submodule keeps its native libraries in Git LFS on the endpoint named by its .lfsconfig
+          # (anonymous download). Checkout runs without lfs: true, so until this step they are pointer files.
+          plugin=Assets/Plugins/MajdataPlay/FFmpeg
+          git -C "$plugin" lfs install --local
+          git -C "$plugin" lfs pull
+          if git -C "$plugin" lfs ls-files | grep ' - '; then
+            echo "::error::Git LFS pointers remain in $plugin"
+            exit 1
           fi
 
       - name: Prepare the persistent Unity license
@@ -516,6 +542,19 @@ jobs:
           # Removed submodules become untracked only after checkout changes HEAD.
           if [[ -d "$PROJECT_ROOT/.git" ]]; then
             git -C "$PROJECT_ROOT" clean -ffdx -e /Library/ -e /Release/
+          fi
+
+      - name: Fetch the FFmpeg plugin's native libraries from Git LFS
+        run: |
+          set -euo pipefail
+          # The MajFFmpeg submodule keeps its native libraries in Git LFS on the endpoint named by its .lfsconfig
+          # (anonymous download). Checkout runs without lfs: true, so until this step they are pointer files.
+          plugin=Assets/Plugins/MajdataPlay/FFmpeg
+          git -C "$plugin" lfs install --local
+          git -C "$plugin" lfs pull
+          if git -C "$plugin" lfs ls-files | grep ' - '; then
+            echo "::error::Git LFS pointers remain in $plugin"
+            exit 1
           fi
 
       - name: Prepare the persistent Unity license

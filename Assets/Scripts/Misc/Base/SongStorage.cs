@@ -138,7 +138,7 @@ namespace MajdataPlay
         /// The age after which the whole chart list is read again instead of only its changes, because the server orders the
         /// list by recent activity, which the changes do not report.
         /// </summary>
-        private static readonly TimeSpan s_onlineFullRefreshInterval = TimeSpan.FromDays(14);
+        private static readonly TimeSpan s_onlineFullRefreshInterval = TimeSpan.FromDays(30);
         /// <summary>Stores the last successfully fetched feed of each endpoint, which rebuilds its folder whenever the library is republished.</summary>
         private static readonly ConcurrentDictionary<ApiEndpoint, RecommendFeedState> s_recommendStates = new();
         /// <summary>Stores the chart instances owned by recommendation folders because their endpoint's chart list lacks them.</summary>
@@ -226,6 +226,7 @@ namespace MajdataPlay
                 {
                     return;
                 }
+                var oldCollections = Collections;
                 var oldCharts = s_allCharts;
                 var oldRecommendCharts = s_recommendCharts;
                 snapshot = await Task.Run(() => refreshOnline
@@ -237,22 +238,19 @@ namespace MajdataPlay
                 PublishSnapshot(snapshot);
                 isPublished = true;
                 RestoreSelection();
-                await DisposeReplacedChartsAsync(oldCharts, snapshot.AllCharts).ConfigureAwait(false);
+                await DisposeReplacedChartsAsync(oldCharts, oldCollections, snapshot).ConfigureAwait(false);
                 await DisposeReplacedChartsAsync(oldRecommendCharts, s_recommendCharts).ConfigureAwait(false);
                 MajDebug.LogInfo(nameof(SongStorage), $"Loaded chart count: {TotalChartCount}");
                 if (refreshOnline)
                 {
                     Online.ClearResponseCache();
                 }
-                GC.Collect();
-                await Task.Delay(1000);
             }
             catch (Exception e)
             {
                 if (!isPublished && snapshot is not null)
                 {
-                    var retained = new HashSet<ISongDetail>(s_allCharts, SongReferenceComparer.Instance);
-                    DisposeUnpublishedCharts(snapshot.AllCharts.Where(chart => !retained.Contains(chart)));
+                    DisposeNewCharts(snapshot.AllCharts);
                 }
                 MajDebug.LogException(e);
                 throw;
@@ -318,7 +316,7 @@ namespace MajdataPlay
             }
             catch
             {
-                DisposeUnpublishedCharts(onlineCollections.SelectMany(collection => collection.GetOriginSnapshot()));
+                DisposeNewCharts(onlineCollections.SelectMany(collection => collection.GetOriginSnapshot()));
                 throw;
             }
         }
@@ -423,19 +421,114 @@ namespace MajdataPlay
             return null;
         }
 
-        /// <summary>Disposes obsolete chart instances while retaining chart objects reused from the unchanged source.</summary>
-        /// <param name="oldCharts">The previous library's chart instances.</param>
-        /// <param name="newCharts">The chart instances owned by the committed replacement library.</param>
-        /// <returns>A task which completes when every obsolete chart has finished cleanup.</returns>
-        private static async Task DisposeReplacedChartsAsync(ISongDetail[] oldCharts, ISongDetail[] newCharts)
+        /// <summary>Releases obsolete songs after publication, using verified online edits when available.</summary>
+        /// <param name="oldCharts">The original base chart array, including songs hidden by filters.</param>
+        /// <param name="oldCollections">The previously published collections.</param>
+        /// <param name="snapshot">The committed replacement library.</param>
+        /// <returns>A task that completes after all obsolete songs finish asynchronous cleanup.</returns>
+        private static Task DisposeReplacedChartsAsync(ISongDetail[] oldCharts, SongCollection[] oldCollections, StorageSnapshot snapshot)
         {
-            var retained = new HashSet<ISongDetail>(newCharts, SongReferenceComparer.Instance);
-            var tasks = new Task[oldCharts.Length];
-            for (var i = 0; i < oldCharts.Length; i++)
+            if (oldCharts.Length == 0)
             {
-                tasks[i] = retained.Contains(oldCharts[i]) ? Task.CompletedTask : DisposeChartAsync(oldCharts[i]);
+                return Task.CompletedTask;
             }
-            await Task.WhenAll(tasks).ConfigureAwait(false);
+
+            // Both snapshot builders append online base lists after the local songs. Exclude this suffix from
+            // the comparison only when we can account for every old endpoint, regardless of its display order.
+            var previousLocalCount = oldCharts.Length;
+            var currentLocalCount = snapshot.AllCharts.Length;
+            var currentLists = new Dictionary<ApiEndpoint, OnlineSongCollection>();
+            foreach (var collection in snapshot.Collections)
+            {
+                if (collection is OnlineSongCollection { Type: ChartStorageType.List } online)
+                {
+                    if (currentLocalCount < online.OriginCount || !currentLists.TryAdd(online.Source, online))
+                    {
+                        return DisposeReplacedChartsAsync(oldCharts, snapshot.AllCharts);
+                    }
+                    currentLocalCount -= online.OriginCount;
+                }
+            }
+            var displaced = new HashSet<ISongDetail>(SongReferenceComparer.Instance);
+            foreach (var collection in oldCollections)
+            {
+                if (collection is not OnlineSongCollection { Type: ChartStorageType.List } previous)
+                {
+                    continue;
+                }
+                if (previousLocalCount < previous.OriginCount || !currentLists.Remove(previous.Source, out var current)
+                    || !current.TryCollectReplacedCharts(previous, displaced))
+                {
+                    // Removed, duplicated or fully reloaded endpoint. No cleanup has started yet.
+                    return DisposeReplacedChartsAsync(oldCharts, snapshot.AllCharts);
+                }
+                previousLocalCount -= previous.OriginCount;
+            }
+            return DisposeUnretainedChartsAsync(oldCharts.AsSpan(0, previousLocalCount),
+                snapshot.AllCharts.AsSpan(0, currentLocalCount), displaced);
+        }
+
+        /// <summary>Compares owner arrays by reference when there is no incremental list revision.</summary>
+        /// <param name="oldCharts">The previous chart instances.</param>
+        /// <param name="newCharts">The instances retained by the newly published owner.</param>
+        /// <returns>A task that completes after all obsolete songs finish asynchronous cleanup.</returns>
+        private static Task DisposeReplacedChartsAsync(ISongDetail[] oldCharts, ISongDetail[] newCharts)
+        {
+            if (oldCharts.Length == 0 || ReferenceEquals(oldCharts, newCharts))
+            {
+                return Task.CompletedTask;
+            }
+
+            // A full reload or a reordered endpoint can displace every slot. Size the fallback set once
+            // without reserving the whole library for a sparse change.
+            var capacity = oldCharts.Length;
+            var overlap = Math.Min(oldCharts.Length, newCharts.Length);
+            for (var i = 0; i < overlap; i++)
+            {
+                if (ReferenceEquals(oldCharts[i], newCharts[i]))
+                {
+                    capacity--;
+                }
+            }
+            if (capacity == 0)
+            {
+                return Task.CompletedTask;
+            }
+            var displaced = new HashSet<ISongDetail>(capacity, SongReferenceComparer.Instance);
+            return DisposeUnretainedChartsAsync(oldCharts, newCharts, displaced);
+        }
+
+        /// <summary>Excludes retained references and waits only for the cleanup operations that are still pending.</summary>
+        /// <param name="previous">The previous owner range still needing a reference comparison.</param>
+        /// <param name="current">The corresponding range in the replacement library.</param>
+        /// <param name="displaced">The reference set of already identified removals, extended by this comparison.</param>
+        /// <returns>A task that observes every asynchronous disposal, or a completed task when none are pending.</returns>
+        private static Task DisposeUnretainedChartsAsync(ReadOnlySpan<ISongDetail> previous, ReadOnlySpan<ISongDetail> current,
+            HashSet<ISongDetail> displaced)
+        {
+            for (var i = 0; i < previous.Length; i++)
+            {
+                if (i >= current.Length || !ReferenceEquals(previous[i], current[i]))
+                {
+                    displaced.Add(previous[i]);
+                }
+            }
+            // A moved song or a repeated reference may still be owned at another position.
+            for (var i = 0; i < current.Length && displaced.Count != 0; i++)
+            {
+                displaced.Remove(current[i]);
+            }
+
+            List<Task>? pending = null;
+            foreach (var chart in displaced)
+            {
+                var cleanup = DisposeChartAsync(chart);
+                if (!cleanup.IsCompletedSuccessfully)
+                {
+                    (pending ??= new List<Task>()).Add(cleanup);
+                }
+            }
+            return pending is null ? Task.CompletedTask : Task.WhenAll(pending);
         }
 
         /// <summary>Observes native chart cleanup failures without invalidating an already committed library.</summary>
@@ -846,12 +939,35 @@ namespace MajdataPlay
         /// <returns>The distinct chart instances owned by the recommendation folders.</returns>
         private static ISongDetail[] GetRecommendOnlyCharts(SongCollection[] collections, ISongDetail[] allCharts)
         {
-            var baseCharts = new HashSet<ISongDetail>(allCharts, SongReferenceComparer.Instance);
-            return collections.Where(collection => collection.Type == ChartStorageType.Recommend)
-                              .SelectMany(collection => collection.GetOriginSnapshot())
-                              .Where(chart => !baseCharts.Contains(chart))
-                              .Distinct(SongReferenceComparer.Instance)
-                              .ToArray();
+            // Recommendations are bounded by the feed size. Track only their references, in display order.
+            var candidates = new HashSet<ISongDetail>(SongReferenceComparer.Instance);
+            var ordered = new List<ISongDetail>();
+            foreach (var collection in collections)
+            {
+                if (collection.Type != ChartStorageType.Recommend)
+                {
+                    continue;
+                }
+                foreach (var chart in collection.GetOriginSnapshot())
+                {
+                    if (candidates.Add(chart))
+                    {
+                        ordered.Add(chart);
+                    }
+                }
+            }
+            if (candidates.Count == 0)
+            {
+                return Array.Empty<ISongDetail>();
+            }
+            foreach (var chart in allCharts)
+            {
+                if (candidates.Remove(chart) && candidates.Count == 0)
+                {
+                    return Array.Empty<ISongDetail>();
+                }
+            }
+            return ordered.Where(candidates.Contains).ToArray();
         }
 
         /// <summary>Derives an endpoint's folder identity, stable across fetches so the List scene can return to the folder it had selected.</summary>
@@ -901,7 +1017,7 @@ namespace MajdataPlay
             }
             catch
             {
-                DisposeUnpublishedCharts(collections.SelectMany(collection => collection.GetOriginSnapshot()));
+                DisposeNewCharts(collections.SelectMany(collection => collection.GetOriginSnapshot()));
                 throw;
             }
         }
@@ -1140,6 +1256,14 @@ namespace MajdataPlay
             }
         }
 
+        /// <summary>Releases only newly constructed charts when a refresh reusing published songs fails.</summary>
+        /// <param name="charts">The replacement charts, possibly including songs still owned by the library.</param>
+        private static void DisposeNewCharts(IEnumerable<ISongDetail> charts)
+        {
+            var retained = new HashSet<ISongDetail>(s_allCharts, SongReferenceComparer.Instance);
+            DisposeUnpublishedCharts(charts.Where(chart => !retained.Contains(chart)));
+        }
+
         /// <summary>Releases never-published chart instances without waiting for Unity's main-thread cleanup.</summary>
         /// <param name="charts">The newly parsed instances which no published view owns.</param>
         private static void DisposeUnpublishedCharts(IEnumerable<ISongDetail> charts)
@@ -1263,6 +1387,7 @@ namespace MajdataPlay
             {
                 var chartCache = OnlineChartCache.Shared;
                 var syncPoint = await Task.Run(() => chartCache.GetSyncPoint(api), cancellationToken).ConfigureAwait(false);
+                var queriedServer = chartCache.GetServerKey(api);
                 var changesResponse = await Online.MaiChart.GetChangesAsync(api, GetChangesQueryStart(syncPoint), null, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (IsUnreachable(changesResponse))
@@ -1270,14 +1395,14 @@ namespace MajdataPlay
                     return await GetUnreachableOnlineCollectionAsync(api, cacheDirectory, progressReporter, cancellationToken).ConfigureAwait(false);
                 }
                 var changes = ReadChanges(api, changesResponse);
-                await ResolveOnlineServerAsync(api, cancellationToken).ConfigureAwait(false);
+                var resolvedServer = await ResolveOnlineServerAsync(api, cancellationToken).ConfigureAwait(false);
 
-                if (changes is { IsComplete: true } && syncPoint is { } point && DateTime.UtcNow - point.FullSyncAt < s_onlineFullRefreshInterval)
+                if (changes is { IsComplete: true } && syncPoint is { } point && queriedServer == resolvedServer
+                    && DateTime.UtcNow - point.FullSyncAt < s_onlineFullRefreshInterval)
                 {
-                    var listed = await ApplyOnlineChartChangesAsync(api, changes, cancellationToken).ConfigureAwait(false);
-                    if (listed is not null)
+                    var refreshed = await ApplyOnlineChartChangesAsync(api, cacheDirectory, changes, cancellationToken).ConfigureAwait(false);
+                    if (refreshed is not null)
                     {
-                        var refreshed = CreateOnlineSongCollection(api, cacheDirectory, listed, cancellationToken);
                         MajDebug.LogInfo(nameof(SongStorage), $"Loaded online charts list from {changes.Changes.Length} changes:" + refreshed.Count);
                         return refreshed;
                     }
@@ -1299,7 +1424,9 @@ namespace MajdataPlay
                         : chartCache.CreateTransientRecord(api, chart);
                     charts[i] = (chart, record);
                 }
-                var loaded = CreateOnlineSongCollection(api, cacheDirectory, charts, cancellationToken);
+                // A full response with duplicate or missing identities cannot be matched to the unique cached rows.
+                var version = records.Count == chartList.Length ? chartCache.GetListVersion(api) : null;
+                var loaded = CreateOnlineSongCollection(api, cacheDirectory, charts, cancellationToken, version);
                 MajDebug.LogInfo(nameof(SongStorage), "Loaded online charts list:" + loaded.Count);
                 return loaded;
             }
@@ -1321,18 +1448,19 @@ namespace MajdataPlay
         /// <summary>Fetches the identity of the server an endpoint reaches and resolves the key its charts are cached under.</summary>
         /// <param name="api">The endpoint.</param>
         /// <param name="cancellationToken">Cancels fetching the identity.</param>
-        /// <returns>A task completing when the server is resolved.</returns>
+        /// <returns>The server key to which this endpoint currently resolves.</returns>
         /// <remarks>
         /// The records are keyed by the server, so every address of one server, such as a reverse proxy, shares them;
         /// without a reported identity, the key remembered for the endpoint is kept.
         /// </remarks>
         /// <exception cref="OperationCanceledException">The caller canceled fetching.</exception>
-        private static async Task ResolveOnlineServerAsync(ApiEndpoint api, CancellationToken cancellationToken)
+        private static async Task<string> ResolveOnlineServerAsync(ApiEndpoint api, CancellationToken cancellationToken)
         {
             var serverInfo = await Online.GetServerInfoAsync(api, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var server = OnlineChartCache.Shared.ResolveServer(api, serverInfo);
             MajDebug.LogInfo(nameof(SongStorage), $"[Online]{api.Url.OriginalString} records its charts as server {server}");
+            return server;
         }
 
         /// <summary>Gets where the next chart changes query of a server starts.</summary>
@@ -1375,14 +1503,15 @@ namespace MajdataPlay
 
         /// <summary>Applies a complete range of chart changes to the cached chart list of an endpoint's server.</summary>
         /// <param name="api">The endpoint which answered the query.</param>
+        /// <param name="cacheDirectory">The directory holding the collection identity.</param>
         /// <param name="changes">The complete range of changes.</param>
-        /// <param name="cancellationToken">Cancels fetching the info of the added and modified charts.</param>
+        /// <param name="cancellationToken">Cancels the info request, cache update and list construction.</param>
         /// <returns>
-        /// The listed charts after the changes, or null when the info of the added and modified charts could not be
-        /// fetched or the cache could not be written, so the whole list has to be read instead.
+        /// The updated collection, or null when unavailable chart info or a database error requires a full refresh.
         /// </returns>
-        /// <exception cref="OperationCanceledException">The caller canceled fetching.</exception>
-        private static async Task<IReadOnlyList<(MajnetSongDetail Detail, OnlineChartRecord Record)>?> ApplyOnlineChartChangesAsync(ApiEndpoint api, MajNetChartChanges changes, CancellationToken cancellationToken)
+        /// <exception cref="OperationCanceledException">The caller canceled the refresh.</exception>
+        /// <exception cref="IOException">The collection identity could not be accessed.</exception>
+        private static async Task<OnlineSongCollection?> ApplyOnlineChartChangesAsync(ApiEndpoint api, StorageDirectory cacheDirectory, MajNetChartChanges changes, CancellationToken cancellationToken)
         {
             var chartIds = changes.Changes.Where(change => change.Kind != MajNetChartChangeKind.Deleted && !string.IsNullOrWhiteSpace(change.ChartId))
                                           .Select(change => (string?)change.ChartId)
@@ -1400,7 +1529,112 @@ namespace MajdataPlay
                 }
                 AddInfos(infos, infoList);
             }
-            return await OnlineChartCache.Shared.ApplyChangesAsync(api, changes, infos).ConfigureAwait(false);
+            var cache = OnlineChartCache.Shared;
+            var update = await cache.ApplyChangesAsync(api, changes, infos, cancellationToken).ConfigureAwait(false);
+            if (update is null)
+            {
+                return null;
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            // Offline lists and stale snapshots (for example, after cancellation) cannot receive a delta.
+            var previous = Collections.OfType<OnlineSongCollection>().FirstOrDefault(collection =>
+                collection.Type == ChartStorageType.List && ReferenceEquals(collection.Source, api)
+                && ReferenceEquals(collection.ListVersion, update.PreviousVersion));
+            if (previous is not null)
+            {
+                return update.IsEmpty ? previous : MergeOnlineCharts(previous, cacheDirectory, update, cancellationToken);
+            }
+            try
+            {
+                var listed = await cache.LoadListedAsync(api, infos, cancellationToken).ConfigureAwait(false);
+                // A skipped corrupt row invalidates the revision while the cache is being decoded.
+                var version = ReferenceEquals(cache.GetListVersion(api), update.Version) ? update.Version : null;
+                return CreateOnlineSongCollection(api, cacheDirectory, listed, cancellationToken, version);
+            }
+            catch (SQLiteException e)
+            {
+                MajDebug.LogWarning(nameof(SongStorage), $"Failed to read the updated chart list of {api.Name}: {e.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>Prepends new songs and replaces or drops only the affected songs of the unfiltered list.</summary>
+        /// <param name="previous">The published base list for this endpoint and revision.</param>
+        /// <param name="cacheDirectory">The directory holding the collection identity.</param>
+        /// <param name="update">The edits committed by the cache.</param>
+        /// <param name="cancellationToken">Cancels constructing the replacement.</param>
+        /// <returns>The updated collection, retaining unchanged song instances.</returns>
+        /// <exception cref="OperationCanceledException">The caller canceled the refresh.</exception>
+        /// <exception cref="IOException">The collection identity could not be accessed.</exception>
+        private static OnlineSongCollection MergeOnlineCharts(OnlineSongCollection previous, StorageDirectory cacheDirectory,
+            OnlineChartCache.ListUpdate update, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // Only a matching, versioned base list can reach this method. Its index is independent of visible filters.
+            var positions = previous.Positions!;
+            var removed = new List<int>();
+            var displaced = update.Replacements.Count == 0 ? Array.Empty<int>() : new int[update.Replacements.Count];
+            var displacedCount = 0;
+            foreach (var edit in update.Replacements)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var position = positions.IndexOf(edit.Key);
+                // A song added and deleted in this range was never in the published list.
+                if (position < 0)
+                {
+                    continue;
+                }
+                displaced[displacedCount++] = position;
+                if (edit.Value is null)
+                {
+                    removed.Add(position);
+                }
+            }
+            removed.Sort();
+            var added = update.Added.Count;
+            var songs = previous.CopyForMerge(added, removed, cancellationToken);
+            var created = new List<ISongDetail>(added + update.Replacements.Count);
+            try
+            {
+                for (var i = 0; i < added; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var chart = update.Added[i];
+                    var song = new OnlineSongDetail(previous.Source, chart.Detail, chart.Record);
+                    created.Add(song);
+                    songs[i] = song;
+                }
+                if (added != 0 || removed.Count != 0)
+                {
+                    positions = positions.WithChanges(previous, songs, added, removed, cancellationToken);
+                }
+                foreach (var edit in update.Replacements)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (edit.Value is not { } chart)
+                    {
+                        continue;
+                    }
+                    var position = positions.IndexOf(edit.Key);
+                    if (position >= 0)
+                    {
+                        var song = new OnlineSongDetail(previous.Source, chart.Detail, chart.Record);
+                        created.Add(song);
+                        songs[position] = song;
+                    }
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                return new OnlineSongCollection(previous.Source, cacheDirectory, previous.Name, songs, update.Version, cancellationToken, positions)
+                {
+                    PreviousListVersion = update.PreviousVersion,
+                    ReplacedPositions = displaced.AsMemory(0, displacedCount)
+                };
+            }
+            catch
+            {
+                DisposeUnpublishedCharts(created);
+                throw;
+            }
         }
 
         /// <summary>Adds chart info to a dictionary keyed by chart identity, skipping info without an identity.</summary>
@@ -1505,10 +1739,11 @@ namespace MajdataPlay
         /// <param name="cacheDirectory">The endpoint's cache directory, which holds the collection identity.</param>
         /// <param name="charts">The metadata and record of every chart, in list order.</param>
         /// <param name="cancellationToken">Cancels creating the songs.</param>
+        /// <param name="version">The complete chart list revision, or null when these songs cannot be reused.</param>
         /// <returns>The online collection.</returns>
         /// <exception cref="OperationCanceledException">Creating the songs was canceled.</exception>
         /// <exception cref="IOException">The collection identity could not be accessed.</exception>
-        private static OnlineSongCollection CreateOnlineSongCollection(ApiEndpoint api, StorageDirectory cacheDirectory, IReadOnlyList<(MajnetSongDetail Detail, OnlineChartRecord Record)> charts, CancellationToken cancellationToken)
+        private static OnlineSongCollection CreateOnlineSongCollection(ApiEndpoint api, StorageDirectory cacheDirectory, IReadOnlyList<(MajnetSongDetail Detail, OnlineChartRecord Record)> charts, CancellationToken cancellationToken, object? version = null)
         {
             var songs = new ISongDetail[charts.Count];
             try
@@ -1518,7 +1753,7 @@ namespace MajdataPlay
                     cancellationToken.ThrowIfCancellationRequested();
                     songs[i] = new OnlineSongDetail(api, charts[i].Detail, charts[i].Record);
                 }
-                return new OnlineSongCollection(api, cacheDirectory, api.Name, songs);
+                return new OnlineSongCollection(api, cacheDirectory, api.Name, songs, version, cancellationToken);
             }
             catch
             {
