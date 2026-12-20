@@ -1,0 +1,76 @@
+# Android Vulkan recording plug-in
+
+MajdataPlay uses this preloaded Unity plug-in for Android H.264 and HEVC
+recordings. The scene color stays on the GPU. A Vulkan blit flips the resolved
+MRP image vertically into the encoder swapchain. MediaCodec compresses it.
+Only compressed packets are passed to the game's storage layer via custom AVIO.
+The regular FFmpegRecorder still owns audio, final muxing and recovery files.
+
+## Build and verify
+
+Use the Unity version pinned in ProjectSettings/ProjectVersion.txt with Android
+Build Support, its bundled NDK and Python 3. Install Git LFS and initialize the
+MajFFmpeg submodule including its nested FFmpeg.AutoGen headers. Run from the
+MajdataPlay repository root.
+
+```sh
+python3 Tools/Native/AndroidSurfaceCapture/build.py
+python3 Tools/Native/AndroidSurfaceCapture/build.py --check
+```
+
+Use `--unity` to select the Hub editor version directory. On macOS the default is
+`/Applications/Unity/Hub/Editor/<version>`. For a separate checkout of the
+same FFmpeg binaries, supply `--libraries <path-to-Native/Android>`. The builder
+checks their hashes against the checkout or the pinned LFS pointers.
+Use `--output` to write outside Assets. Both ABI builds must succeed before
+the builder replaces the two libraries in
+`Assets/Plugins/MajdataPlay/Rendering/Native/Android`. Preserve the existing
+Unity importer metadata, including the CPU filters and preload flags.
+
+The build checks the C exports, machine type, FFmpeg and Vulkan dependencies
+and 16 KiB LOAD alignment. Use the same Unity NDK for byte comparison.
+ARMv7 and ARM64 use pointer-sized handles, 32-bit session identifiers and
+64-bit microsecond timestamps and file offsets. All AVIO callbacks use C calling
+conventions. No platform-dependent C long crosses the boundary.
+
+## Runtime contract
+
+- AndroidCapturePolicy requires a verified, non-alias hardware component from
+  Android's [MediaCodecInfo](https://developer.android.com/reference/android/media/MediaCodecInfo#isHardwareAccelerated())
+  (API 29 or later), a supported bitrate mode and the exact size and rate.
+  Surface input additionally requires COLOR_FormatSurface, MRP's resolved
+  single-sample RGBA8 main-camera color and Vulkan swapchain support.
+- Auto can retry the original hardware buffer input only during setup. The
+  explicit Surface and Compatibility modes each use one path. No codec
+  substitution or software recording is allowed. The original camera path
+  sets MajFFmpeg's `RequireHardwareEncoding` before the encoder options are
+  copied. Hardware failure stops selection before any software encoder lookup.
+  The game also checks the actual backend before its first camera callback.
+- Render events carry a generation and bounded slot index. Unity owns the
+  texture, command buffer and graphics queue. The acquisition worker prefetches
+  one image. The queue callback signals a semaphore per swapchain image and
+  presents it after Unity has submitted the transfer. See the
+  [Vulkan semaphore reuse guide](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html).
+- The game samples the monotonic clock near frame start. It filters jitter
+  without filling real stalls. B-frames are disabled. Each submitted image has
+  one timestamp, in order. Backpressure skips a frame and is counted.
+  A count mismatch, invalid order or write failure fails the recording.
+- On stop the queue callback retires GPU resources. The packet worker drains
+  the codec before the managed stream is unrooted. If Unity loses a teardown
+  event the host stops the packet worker and keeps outstanding graphics
+  resources alive for a late event or device shutdown.
+
+## Tests
+
+Use [FFmpegGameValidation](../../Tests/Modules/FFmpegGameValidation/README.md)
+and MrpCaptureValidation to check selection, clock behavior and the capture
+bridge. Run the recording and setting contract EditMode tests in the pinned
+Unity editor. These tests do not exercise Vulkan or MediaCodec.
+
+For a physical Player test, record the same chart with Auto in HEVC and H.264.
+Check the component name, surface dimensions, submitted and drained counts,
+audio, video frame order, visible orientation and real presentation times.
+Repeat with a different render scale to exercise the Auto fallback, then try
+a rate the hardware rejects. Confirm that the game continues without writing
+a software recording. Also test pause, returning to the song list and a second
+recording in the same process.
