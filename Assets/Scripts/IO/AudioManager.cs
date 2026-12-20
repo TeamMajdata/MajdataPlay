@@ -46,6 +46,8 @@ namespace MajdataPlay.IO
 #if UNITY_ANDROID && !UNITY_EDITOR
         /// <summary>Owns the Opus registration made by this manager, if any.</summary>
         private int _opusPlugin;
+        /// <summary>Owns the AAC registration made by this manager, if any.</summary>
+        private int _aacPlugin;
 #endif
 
         /// <summary>Preserves per-source master volume on backends without a usable output effect.</summary>
@@ -258,7 +260,8 @@ namespace MajdataPlay.IO
                             MajDebug.LogInfo("Audio", "[Bass]Init: " + Bass.Init());
                             Bass.LastError.LogInfo();
 #if UNITY_ANDROID && !UNITY_EDITOR
-                            _opusPlugin = RegisterOpusPlugin("libbassopus.so");
+                            _opusPlugin = RegisterDecoderPlugin("libbassopus.so");
+                            _aacPlugin = RegisterDecoderPlugin("libbass_aac.so");
 #endif
                             GenerateMixingMatrix(Bass.Info.SpeakerCount);
                         }
@@ -396,10 +399,10 @@ namespace MajdataPlay.IO
         }
 
 #if UNITY_ANDROID || UNITY_EDITOR
-        /// <summary>Registers BASSOpus before opening memory and HTTP streams so it precedes Android MediaCodec.</summary>
-        /// <param name="library">Bundled BASSOpus library name or path.</param>
+        /// <summary>Registers a decoder before opening memory and HTTP streams so it precedes Android MediaCodec.</summary>
+        /// <param name="library">Bundled BASS decoder library name or path.</param>
         /// <returns>The owned registration handle, or zero if already registered or unavailable.</returns>
-        internal static int RegisterOpusPlugin(string library)
+        internal static int RegisterDecoderPlugin(string library)
         {
             var plugin = Bass.PluginLoad(library);
             if (plugin == 0)
@@ -407,7 +410,7 @@ namespace MajdataPlay.IO
                 var error = Bass.LastError;
                 if (error != Errors.Already)
                 {
-                    MajDebug.LogWarning("Audio", $"[Bass] Cannot register BASSOpus ({error}), using the default decoders.");
+                    MajDebug.LogWarning("Audio", $"[Bass] Cannot register {System.IO.Path.GetFileName(library)} ({error}), using the default decoders.");
                 }
             }
             return plugin;
@@ -455,6 +458,11 @@ namespace MajdataPlay.IO
                     Bass.Stop();
                     Bass.Free();
 #if UNITY_ANDROID && !UNITY_EDITOR
+                    if (_aacPlugin != 0)
+                    {
+                        Bass.PluginFree(_aacPlugin);
+                        _aacPlugin = 0;
+                    }
                     if (_opusPlugin != 0)
                     {
                         Bass.PluginFree(_opusPlugin);

@@ -74,31 +74,61 @@ namespace MajdataPlay.Tests.Game.IO
         [UnityTest]
         public IEnumerator RegisteredOpusPlugin_DecodesMemoryAndHttpWithoutClaimingWav()
         {
+#if UNITY_EDITOR_OSX
+            const string library = "macOS/libbassopus.dylib";
+#elif UNITY_EDITOR_WIN
+            const string library = "Windows/x64/bassopus.dll";
+#else
+            const string library = "Linux/x64/libbassopus.so";
+#endif
+            // A quarter second of 48 kHz mono silence encoded with libopus.
+            var opus = Convert.FromBase64String(
+                "T2dnUwACAAAAAAAAAABUJRAiAAAAAGi+AaABE09wdXNIZWFkAQE4AYC7AAAAAABPZ2dTAAAAAAAAAAAAAFQlECIBAAAAmkto" +
+                "/AE8T3B1c1RhZ3MMAAAATGF2ZjYzLjEuMTAyAQAAABwAAABlbmNvZGVyPUxhdmM2My4xLjEwMiBsaWJvcHVzT2dnUwAEGDAA" +
+                "AAAAAABUJRAiAgAAABXXBukNAwMDAwMDAwMDAwMDA/j//vj//vj//vj//vj//vj//vj//vj//vj//vj//vj//vj//vj//g==");
+            return CheckDecoderPlugin(library, opus, ChannelType.OPUS);
+        }
+
+#if UNITY_EDITOR_WIN || UNITY_EDITOR_LINUX
+        /// <summary>Exercises BASS_AAC on editor hosts that ship the same decoder as Android.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator RegisteredAacPlugin_DecodesMemoryAndHttpWithoutClaimingWav()
+        {
+#if UNITY_EDITOR_WIN
+            const string library = "Windows/x64/bass_aac.dll";
+#else
+            const string library = "Linux/x64/libbass_aac.so";
+#endif
+            // A quarter second of 48 kHz mono silence encoded as AAC-LC in ADTS.
+            var aac = Convert.FromBase64String(
+                "//FMQANf/NwATGF2YzYzLjEuMTAyAAIwQA7/8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF//AEYIAf/" +
+                "8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF//AEYIAf/8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF/" +
+                "/AEYIAf/8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF//AEYIAc=");
+            return CheckDecoderPlugin(library, aac, ChannelType.AAC);
+        }
+#endif
+
+        /// <summary>Verifies decoder selection by content, including a stream served under a WAV URL.</summary>
+        /// <param name="library">Plugin path relative to the bundled BASS directory.</param>
+        /// <param name="encoded">Encoded audio fixture.</param>
+        /// <param name="expectedType">BASS channel type for the fixture.</param>
+        /// <returns>The test coroutine.</returns>
+        private static IEnumerator CheckDecoderPlugin(string library, byte[] encoded, ChannelType expectedType)
+        {
             return UniTask.ToCoroutine(async () =>
             {
-#if UNITY_EDITOR_OSX
-                const string library = "macOS/libbassopus.dylib";
-#elif UNITY_EDITOR_WIN
-                const string library = "Windows/x64/bassopus.dll";
-#else
-                const string library = "Linux/x64/libbassopus.so";
-#endif
-                // A quarter second of 48 kHz mono silence encoded with libopus.
-                var opus = Convert.FromBase64String(
-                    "T2dnUwACAAAAAAAAAABUJRAiAAAAAGi+AaABE09wdXNIZWFkAQE4AYC7AAAAAABPZ2dTAAAAAAAAAAAAAFQlECIBAAAAmkto" +
-                    "/AE8T3B1c1RhZ3MMAAAATGF2ZjYzLjEuMTAyAQAAABwAAABlbmNvZGVyPUxhdmM2My4xLjEwMiBsaWJvcHVzT2dnUwAEGDAA" +
-                    "AAAAAABUJRAiAgAAABXXBukNAwMDAwMDAwMDAwMDA/j//vj//vj//vj//vj//vj//vj//vj//vj//vj//vj//vj//vj//g==");
-                var plugin = AudioManager.RegisterOpusPlugin($"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/{library}");
+                var plugin = AudioManager.RegisterDecoderPlugin($"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/{library}");
                 Assert.That(plugin, Is.Not.Zero, Bass.LastError.ToString());
                 try
                 {
                     var flags = BassFlags.Decode | BassFlags.Float | BassFlags.Prescan;
-                    var memory = BassHelper.CreateStream(opus, 0, opus.Length, flags);
+                    var memory = BassHelper.CreateStream(encoded, 0, encoded.Length, flags);
                     try
                     {
                         var info = Bass.ChannelGetInfo(memory);
                         Assert.That(info.Plugin, Is.EqualTo(plugin));
-                        Assert.That(info.ChannelType, Is.EqualTo(ChannelType.OPUS));
+                        Assert.That(info.ChannelType, Is.EqualTo(expectedType));
                         Assert.That(info.Flags.HasFlag(BassFlags.Float), Is.True);
                     }
                     finally
@@ -106,7 +136,7 @@ namespace MajdataPlay.Tests.Game.IO
                         Bass.StreamFree(memory);
                     }
 
-                    using var client = new HttpClient(new StaticHandler(HttpStatusCode.OK, opus));
+                    using var client = new HttpClient(new StaticHandler(HttpStatusCode.OK, encoded));
                     var stream = await BassHttpFileSource.CreateStreamAsync(client, s_uri, BassFlags.Decode);
                     try
                     {
