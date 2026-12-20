@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.IO;
+using MajdataPlay.Utils;
 using ManagedBass;
 using NUnit.Framework;
 using UnityEngine.TestTools;
@@ -65,6 +66,75 @@ namespace MajdataPlay.Tests.Game.IO
 
                 await AssertThrowsAsync<HttpRequestException>(() => BassHttpFileSource.CreateStreamAsync(client, s_uri, BassFlags.Decode).AsTask());
                 Assert.That(BassHttpFileSource.ActiveSourceCount, Is.EqualTo(0));
+            });
+        }
+
+        /// <summary>Checks that the Android registration strategy selects BASSOpus for memory and buffered streams.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator RegisteredOpusPlugin_DecodesMemoryAndHttpWithoutClaimingWav()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+#if UNITY_EDITOR_OSX
+                const string library = "macOS/libbassopus.dylib";
+#elif UNITY_EDITOR_WIN
+                const string library = "Windows/x64/bassopus.dll";
+#else
+                const string library = "Linux/x64/libbassopus.so";
+#endif
+                // A quarter second of 48 kHz mono silence encoded with libopus.
+                var opus = Convert.FromBase64String(
+                    "T2dnUwACAAAAAAAAAABUJRAiAAAAAGi+AaABE09wdXNIZWFkAQE4AYC7AAAAAABPZ2dTAAAAAAAAAAAAAFQlECIBAAAAmkto" +
+                    "/AE8T3B1c1RhZ3MMAAAATGF2ZjYzLjEuMTAyAQAAABwAAABlbmNvZGVyPUxhdmM2My4xLjEwMiBsaWJvcHVzT2dnUwAEGDAA" +
+                    "AAAAAABUJRAiAgAAABXXBukNAwMDAwMDAwMDAwMDA/j//vj//vj//vj//vj//vj//vj//vj//vj//vj//vj//vj//vj//g==");
+                var plugin = AudioManager.RegisterOpusPlugin($"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/{library}");
+                Assert.That(plugin, Is.Not.Zero, Bass.LastError.ToString());
+                try
+                {
+                    var flags = BassFlags.Decode | BassFlags.Float | BassFlags.Prescan;
+                    var memory = BassHelper.CreateStream(opus, 0, opus.Length, flags);
+                    try
+                    {
+                        var info = Bass.ChannelGetInfo(memory);
+                        Assert.That(info.Plugin, Is.EqualTo(plugin));
+                        Assert.That(info.ChannelType, Is.EqualTo(ChannelType.OPUS));
+                        Assert.That(info.Flags.HasFlag(BassFlags.Float), Is.True);
+                    }
+                    finally
+                    {
+                        Bass.StreamFree(memory);
+                    }
+
+                    using var client = new HttpClient(new StaticHandler(HttpStatusCode.OK, opus));
+                    var stream = await BassHttpFileSource.CreateStreamAsync(client, s_uri, BassFlags.Decode);
+                    try
+                    {
+                        Assert.That(Bass.ChannelGetInfo(stream).Plugin, Is.EqualTo(plugin));
+                        var buffer = new byte[512];
+                        Assert.That(Bass.ChannelGetData(stream, buffer, buffer.Length), Is.GreaterThan(0));
+                    }
+                    finally
+                    {
+                        Bass.StreamFree(stream);
+                    }
+                    await WaitUntil(() => BassHttpFileSource.ActiveSourceCount == 0);
+
+                    var wav = BassTestSupport.CreateSquareWave(1, 8000, 0.5f);
+                    var other = BassHelper.CreateStream(wav, 0, wav.Length, BassFlags.Decode);
+                    try
+                    {
+                        Assert.That(Bass.ChannelGetInfo(other).Plugin, Is.Zero);
+                    }
+                    finally
+                    {
+                        Bass.StreamFree(other);
+                    }
+                }
+                finally
+                {
+                    Bass.PluginFree(plugin);
+                }
             });
         }
 
