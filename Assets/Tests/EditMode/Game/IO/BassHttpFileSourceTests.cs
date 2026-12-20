@@ -69,17 +69,17 @@ namespace MajdataPlay.Tests.Game.IO
             });
         }
 
-        /// <summary>Checks that the Android registration strategy selects BASSOpus for memory and buffered streams.</summary>
+        /// <summary>Checks that the mobile registration strategy selects BASSOpus for memory and buffered streams.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator RegisteredOpusPlugin_DecodesMemoryAndHttpWithoutClaimingWav()
         {
 #if UNITY_EDITOR_OSX
-            const string library = "macOS/libbassopus.dylib";
+            const string library = AudioManager.AppleOpusPluginName;
 #elif UNITY_EDITOR_WIN
-            const string library = "Windows/x64/bassopus.dll";
+            var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Windows/x64/bassopus.dll";
 #else
-            const string library = "Linux/x64/libbassopus.so";
+            var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Linux/x64/libbassopus.so";
 #endif
             // A quarter second of 48 kHz mono silence encoded with libopus.
             var opus = Convert.FromBase64String(
@@ -96,21 +96,53 @@ namespace MajdataPlay.Tests.Game.IO
         public IEnumerator RegisteredAacPlugin_DecodesMemoryAndHttpWithoutClaimingWav()
         {
 #if UNITY_EDITOR_WIN
-            const string library = "Windows/x64/bass_aac.dll";
+            var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Windows/x64/bass_aac.dll";
 #else
-            const string library = "Linux/x64/libbass_aac.so";
+            var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Linux/x64/libbass_aac.so";
 #endif
-            // A quarter second of 48 kHz mono silence encoded as AAC-LC in ADTS.
-            var aac = Convert.FromBase64String(
-                "//FMQANf/NwATGF2YzYzLjEuMTAyAAIwQA7/8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF//AEYIAf/" +
-                "8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF//AEYIAf/8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF/" +
-                "/AEYIAf/8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF//AEYIAc=");
-            return CheckDecoderPlugin(library, aac, ChannelType.AAC);
+            return CheckDecoderPlugin(library, CreateAacSilence(), ChannelType.AAC);
+        }
+#elif UNITY_EDITOR_OSX
+        /// <summary>Checks that registering the Apple Opus decoder leaves AAC decoding to CoreAudio.</summary>
+        [Test]
+        public void RegisteredOpusPlugin_LeavesAacOnCoreAudio()
+        {
+            var plugin = AudioManager.RegisterDecoderPlugin(AudioManager.AppleOpusPluginName);
+            Assert.That(plugin, Is.Not.Zero, Bass.LastError.ToString());
+            try
+            {
+                var aac = CreateAacSilence();
+                var stream = BassHelper.CreateStream(aac, 0, aac.Length, BassFlags.Decode);
+                try
+                {
+                    var info = Bass.ChannelGetInfo(stream);
+                    Assert.That(info.Plugin, Is.Zero);
+                    Assert.That(info.ChannelType, Is.EqualTo(ChannelType.CA));
+                }
+                finally
+                {
+                    Bass.StreamFree(stream);
+                }
+            }
+            finally
+            {
+                Bass.PluginFree(plugin);
+            }
         }
 #endif
 
+        /// <summary>Creates a quarter second of 48 kHz mono silence encoded as AAC-LC in ADTS.</summary>
+        /// <returns>The encoded audio bytes.</returns>
+        private static byte[] CreateAacSilence()
+        {
+            return Convert.FromBase64String(
+                "//FMQANf/NwATGF2YzYzLjEuMTAyAAIwQA7/8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF//AEYIAf/" +
+                "8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF//AEYIAf/8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF/" +
+                "/AEYIAf/8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF//AEYIAc=");
+        }
+
         /// <summary>Verifies decoder selection by content, including a stream served under a WAV URL.</summary>
-        /// <param name="library">Plugin path relative to the bundled BASS directory.</param>
+        /// <param name="library">Plugin name or absolute library path.</param>
         /// <param name="encoded">Encoded audio fixture.</param>
         /// <param name="expectedType">BASS channel type for the fixture.</param>
         /// <returns>The test coroutine.</returns>
@@ -118,7 +150,7 @@ namespace MajdataPlay.Tests.Game.IO
         {
             return UniTask.ToCoroutine(async () =>
             {
-                var plugin = AudioManager.RegisterDecoderPlugin($"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/{library}");
+                var plugin = AudioManager.RegisterDecoderPlugin(library);
                 Assert.That(plugin, Is.Not.Zero, Bass.LastError.ToString());
                 try
                 {
