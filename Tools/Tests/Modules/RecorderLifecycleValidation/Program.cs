@@ -27,6 +27,8 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
                 ("successful output removes temporary sources", TestSuccessAsync),
                 ("slow move keeps the player loop responsive and gates restart", () => TestSaveGateAsync(false)),
                 ("provider copy and cleanup stay off the player loop", () => TestSaveGateAsync(true)),
+                ("a replacement recorder keeps the previous save pending", TestReplacementDuringSaveAsync),
+                ("only the latest pending request observes startup failure", TestReplacedRestartAsync),
                 ("dispose cancels a deferred restart without losing the file", TestDisposeDuringSaveAsync),
                 ("mux delays audio by the measured playback delay", TestPlaybackDelayAsync),
                 ("one gain covers the last peak and resets on restart", TestAudioGainAsync),
@@ -162,6 +164,56 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
             }
             await fixture.Recorder.StopRecordAsync();
             Assert(OutputFiles().Length == 2 && TemporaryFiles().Length == 0, "Both files must be saved independently.");
+        }
+
+        /// <summary>Checks that rebuilding the recorder cannot release a waiting screen or start an unwanted take.</summary>
+        /// <returns>Completion of the previous output and the replacement's stop request.</returns>
+        private static async Task TestReplacementDuringSaveAsync()
+        {
+            var previous = CreateFixture();
+            await previous.Recorder.StartRecordAsync();
+            previous.Capturer.StopGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            previous.Recorder.Dispose();
+            var replacement = CreateFixture();
+            var restart = replacement.Recorder.StartRecordAsync();
+            var stop = replacement.Recorder.StopRecordAsync();
+            var waitsForPrevious = !stop.IsCompleted && !restart.IsCompleted;
+            previous.Capturer.StopGate.SetResult(true);
+            await Task.WhenAll(previous.Audio.Disposed.Task, restart, stop);
+            Assert(waitsForPrevious, "Stopping a replacement must still wait for the previous output.");
+            Assert(replacement.Audio.StartCalls == 0, "The replacement must not start after a stop request.");
+            Assert(OutputFiles().Length == 1 && TemporaryFiles().Length == 0, "Only the previous take should be saved.");
+        }
+
+        /// <summary>Checks a new start after canceling a pending one during the same file transfer.</summary>
+        /// <returns>Completion of the old stop and both start callers.</returns>
+        private static async Task TestReplacedRestartAsync()
+        {
+            var fixture = CreateFixture();
+            await fixture.Recorder.StartRecordAsync();
+            var previous = SynchronizationContext.Current;
+            var loop = new PlayerLoop();
+            SynchronizationContext.SetSynchronizationContext(loop);
+            try
+            {
+                fixture.Capturer.StopGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var save = fixture.Recorder.StopRecordAsync();
+                var withdrawn = fixture.Recorder.StartRecordAsync();
+                var stop = fixture.Recorder.StopRecordAsync();
+                var requested = fixture.Recorder.StartRecordAsync();
+                var error = new InvalidOperationException("Second take failed to start.");
+                fixture.Capturer.StartFailure = error;
+                fixture.Capturer.StopGate.SetResult(true);
+                loop.PumpUntil(() => save.IsCompleted && withdrawn.IsCompleted && stop.IsCompleted && requested.IsCompleted);
+                Assert(save.IsCompletedSuccessfully && stop.IsCompletedSuccessfully, "Both stops must wait for the original take.");
+                Assert(withdrawn.IsCompletedSuccessfully, "An earlier request must not consume the newer start.");
+                await ExpectExceptionAsync(requested, error);
+                Assert(!fixture.Recorder.IsRecording, "The failed start must leave the recorder idle.");
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
         }
 
         /// <summary>Checks that a request waiting for an earlier recording cannot reopen a disposed recorder.</summary>

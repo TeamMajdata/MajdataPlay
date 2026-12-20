@@ -27,7 +27,10 @@ pause both a same-provider move and a cross-provider copy. Unrelated
 player work must still run. Repeated stops, navigation and the next
 capture must wait for publication and cleanup. Disposal while waiting
 must cancel the requested restart without discarding the previous file.
-A failed transfer keeps the completed container and the original inputs.
+Replacing the recorder cannot release that wait. Canceling a pending
+start and requesting another during the same save must deliver any
+startup error to the latest caller. A failed transfer keeps the completed
+container and the original inputs.
 
 Artifacts stay under ignored `Temp/RecorderLifecycleValidation/`. Passing these
 tests verifies managed lifecycle and file ownership decisions only. It does not

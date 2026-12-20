@@ -38,8 +38,8 @@ namespace MajdataPlay.Recording
         private readonly FFmpegCameraCapturer _capturer;
         /// <summary>Supplies the final audio mix.</summary>
         private readonly IAudioRecorder _audioRecorder;
-        /// <summary>Tracks a requested restart that can be withdrawn while the previous file is being saved.</summary>
-        private bool _restartAfterSave;
+        /// <summary>Identifies the latest deferred start so a withdrawn request cannot consume a later start.</summary>
+        private object? _restartAfterSave;
         /// <summary>Stores the current lifecycle step.</summary>
         private RecorderState _state;
         /// <summary>Stores the output name prefix, usually the chart title.</summary>
@@ -132,7 +132,7 @@ namespace MajdataPlay.Recording
         public Task StartRecordAsync()
         {
             EnsureIsOpen();
-            if (_restartAfterSave || _state == RecorderState.Starting)
+            if (_restartAfterSave != null || _state == RecorderState.Starting)
             {
                 return _startTask;
             }
@@ -142,8 +142,9 @@ namespace MajdataPlay.Recording
             }
             if (!PendingSave.IsCompleted)
             {
-                _restartAfterSave = true;
-                _startTask = StartAfterSaveAsync(PendingSave);
+                var request = new object();
+                _restartAfterSave = request;
+                _startTask = StartAfterSaveAsync(PendingSave, request);
                 return _startTask;
             }
             _state = RecorderState.Starting;
@@ -153,15 +154,16 @@ namespace MajdataPlay.Recording
 
         /// <summary>Yields until the previous take has finished saving, without blocking the Unity thread.</summary>
         /// <param name="save">The observed completion of the previous save.</param>
+        /// <param name="request">Identity of the start request waiting for this save.</param>
         /// <returns>Completion of the requested start unless stopped or disposed in the meantime.</returns>
-        private async Task StartAfterSaveAsync(Task save)
+        private async Task StartAfterSaveAsync(Task save, object request)
         {
             await save;
-            if (!_restartAfterSave || _isDisposed)
+            if (!ReferenceEquals(_restartAfterSave, request) || _isDisposed)
             {
                 return;
             }
-            _restartAfterSave = false;
+            _restartAfterSave = null;
             await StartRecordAsync();
         }
 
@@ -341,7 +343,13 @@ namespace MajdataPlay.Recording
         /// <returns>A task completing when no recording is active.</returns>
         private async Task StopCoreAsync()
         {
-            _restartAfterSave = false;
+            _restartAfterSave = null;
+            if (_state == RecorderState.Idle && !PendingSave.IsCompleted)
+            {
+                // A change of settings may have replaced the recorder while its predecessor was saving.
+                await PendingSave;
+                return;
+            }
             if (_state == RecorderState.Starting)
             {
 #if UNITY_ANDROID && !UNITY_EDITOR
