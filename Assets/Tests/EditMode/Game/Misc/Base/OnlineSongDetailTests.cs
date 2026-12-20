@@ -420,7 +420,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                     Assert.That(path, Is.EqualTo(Objects.Find(Sha256(video))!.Location));
                     Assert.That(await song.GetVideoPathAsync(), Is.EqualTo(path));
                     Assert.That(song.IsVideoLoaded, Is.True);
-                    Assert.That(_http.Requests[0].Uri.AbsolutePath, Does.EndWith("/video"));
+                    Assert.That(_http.Requests[0].Uri.AbsolutePath, Is.EqualTo($"/api/maichart/{song.Id}/video"));
                 }
 
                 _http.Responder = _ => Bytes(HttpStatusCode.NotFound, Array.Empty<byte>());
@@ -558,6 +558,8 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 Assert.That(song.IsCompressedCoverLoaded, Is.True);
                 Assert.That(song.IsCoverLoaded, Is.True);
                 Assert.That(_http.Requests.Count, Is.EqualTo(2));
+                Assert.That(_http.Requests[0].Uri.PathAndQuery, Is.EqualTo($"/api/maichart/{song.Id}/image"));
+                Assert.That(_http.Requests[1].Uri.PathAndQuery, Is.EqualTo($"/api/maichart/{song.Id}/image?fullimage=true"));
 
                 song.Dispose();
 

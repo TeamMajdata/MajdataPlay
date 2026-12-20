@@ -62,6 +62,16 @@ update the matching `InternalsVisibleTo` line in that assembly's `AssemblyInfo.c
 - `TemporaryDirectory`: a unique directory under `Application.temporaryCachePath`, created and deleted
   through `MajdataPlay.IO.Storage.FileSystem`.
 
+The FFmpeg plugin is the [MajFFmpeg](https://github.com/TeamMajdata/MajFFmpeg) submodule at
+`Assets/Plugins/MajdataPlay/FFmpeg`, and its tests (`MajdataPlay.Tests.FFmpeg`, `MajdataPlay.Tests.FFmpeg.PlayMode`)
+live there in `Tests/EditMode` and `Tests/PlayMode` instead of under `Plugins/FFmpeg` here. They are compiled and run
+with this project's tests like any other test assembly, but do not use these helpers or any other game assembly:
+they reference only the plugin's assemblies, `FFmpeg.AutoGen`, `Unity.Burst`, the Test Framework and NUnit,
+keep their own helpers in `MajdataPlay.Tests.FFmpeg.PlayMode` (`FFmpegTestObjects`, `FFmpegTestDirectory`,
+`FFmpegTestReflection`) and install their own host services with `FFmpegTestHost` in
+set-up, restoring the previous ones in tear-down, so that they also run in a project without the game. Tests of
+how the game connects to the plugin live under `Game/`.
+
 ## Running
 
 ### In the Editor
@@ -100,6 +110,7 @@ asserting timings.
 | `-AssemblyNames` | Semicolon separated test assemblies, passed to Unity's `-assemblyNames`. Default: all. |
 | `-TestFilter` | Passed to Unity's `-testFilter`, e.g. a namespace, fixture or test name. Default: all. |
 | `-Coverage` | Collects coverage of the `MajdataPlay.*` production assemblies with `com.unity.testtools.codecoverage` and writes an HTML report. |
+| `-CheckNativeLeaks` | Enables Unity Collections allocation stacks and fails on native leaks reported through Editor shutdown. |
 | `-SkipProjectSync` | Reuses the staged project as is; repository changes since the last sync, including test changes, are not picked up. |
 | `-NoLibrarySeed` | Imports from scratch instead of seeding a missing staged `Library` from the main project. |
 | `-NoGraphics` | Passes `-nographics`; tests that need a graphics device then fail. |
@@ -114,6 +125,11 @@ lines are printed) or times out. Outputs under the work root:
 - `Logs/EditMode.log`, `Logs/PlayMode.log`: Unity editor logs.
 - `Coverage/Report/index.html`: merged EditMode and PlayMode coverage report (`-Coverage`).
 
+Use `-CheckNativeLeaks` to check the complete Editor log after the process exits. The switch asks
+Unity Collections to record allocation stacks for that invocation. It also fails if the log cannot
+confirm stack tracing or the Editor exits abnormally. Inspect the allocation stacks in the indicated
+log even when all NUnit cases pass. Stack tracing adds overhead, so leave it off for benchmarks.
+
 The default work root is short and outside OneDrive or other synced folders on purpose: Unity package
 paths in `Library/PackageCache` reach about 200 characters, so a deep root exceeds the Windows `MAX_PATH`
 limit when long paths are not enabled. A full staged copy needs about 5 GB of disk space.
@@ -123,7 +139,8 @@ Staging steps:
 1. `Assets` (including `Assets/Tests`), `ProjectSettings` and `ThirdParty` are mirrored with
    `robocopy /MIR` (`rsync --delete` elsewhere); files that exist only in the staged copy are deleted.
    `ThirdParty` keeps its relative location because `Packages/manifest.json` references local packages
-   with `file:../ThirdParty/...`. Untracked nested Git repositories under `Assets` (for example a stray
+   with `file:../ThirdParty/...`. Registered submodules under `Assets` (such as the FFmpeg plugin with its tests)
+   are mirrored like other files; untracked nested Git repositories under `Assets` (for example a stray
    `Assets/Plugins/UniTask` checkout that duplicates the UniTask package) are skipped with a warning.
 2. `Packages/manifest.json` is copied with `com.unity.testtools.codecoverage` added. `packages-lock.json`
    is copied only when the repository's lock file changes.
@@ -173,6 +190,70 @@ Staging steps:
   `Application.logMessageReceived` and assert on the set instead.
 - Do not change production code from a test change. A test that documents a known production defect is
   marked `[Ignore("Known issue: ...")]` and reported.
+
+### Menu input and list gestures
+
+Use a local `UiInputFrame.Buffer` for EditMode tests. Advance the production `InputControlState` values,
+then publish both the control arrays and the previous/current physical masks. The next publication or
+reset invalidates the old view. An asynchronous consumer should retain a command and its stage identifier.
+See [InputStateTests](EditMode/Game/IO/InputStateTests.cs) and
+[UiInputStackTests](EditMode/Game/IO/UiInputStackTests.cs) for reproducible examples.
+
+For a PlayMode menu, activate the manager through `SceneTestBase.Activate`. It selects the logical scene
+declared by `IUiInputRoot`. Use [InputSimulator](PlayMode/Game/Scenes/Support/InputSimulator.cs) to set
+contacts and call `Step` for each input frame, including neutral frames. A coroutine yield advances Unity
+animations but does not drive the simulated input clock. Check both a held contact across a focus change
+and the first new press after release.
+
+- Use `UiInputContext.TryConsume` for commands and `Read` for observation. Verify conflicts with bindings
+  that list the same physical sources in different orders. A modal stops lower handlers even on idle frames.
+- For swipe paths, feed raw press bits in `SensorArea` order and explicit unscaled timestamps to
+  [QuickSlideRecognizer](../Scripts/Scenes/List/QuickSlideRecognizer.cs). Test tied edges, the inclusive
+  deadline and the next gesture after cancellation. Use PlayMode to verify selection and animation.
+- The [router fixture](PlayMode/Game/Global/UiInputRouterTests.cs) covers registration and replacement.
+  [SceneInputDispatchPlayModeTests](PlayMode/Game/Global/SceneInputDispatchPlayModeTests.cs) exercises
+  the actual updater with a fake device.
+
+Run the menu regression set from the repository root with PowerShell 7.
+
+```powershell
+./Tools/Tests/Run-UnityTests.ps1 -TestFilter 'MajdataPlay.Tests.Game.Scenes.;MajdataPlay.Tests.Game.Global.PlayMode.;InputManagerTests;InputStateTests;UiInputStackTests;ButtonAnimationTests'
+```
+
+### Gameplay shortcuts and hold notes
+
+Game uses the same UI publication as menus. `GameUpdater` defers Game dispatch until the note
+updates have finished. `HoldDrop` and `TouchHoldDrop` report their physical controls during judgment,
+and `NoteManager` blocks those sources in the UI context before the scene checks its commands.
+Use `TryConsumeChord` to claim all required contacts together. A partial or blocked chord leaves
+its other contacts available. After the tail, a contact that is still down stays reserved until release.
+
+[FnControllerTests](EditMode/Game/GamePlay/Manager/FnControllerTests.cs) covers the input policies,
+timing, cancellation and warmed allocation checks. For a new note interaction, follow
+[HoldShortcutTests](PlayMode/Game/Notes/HoldShortcutTests.cs) and give both the gameplay rig and
+[GamePlayInputFrames](PlayMode/Game/GamePlay/Support/GamePlayInputFrames.cs) the same physical states.
+Verify the note grade as well as the blocked command, an unrelated command and a fresh press.
+
+```powershell
+./Tools/Tests/Run-UnityTests.ps1 -CheckNativeLeaks -TestFilter 'FnControllerTests;GamePlayManagerTests;UiInputStackTests;HoldShortcutTests;HoldDropTests;TouchHoldDropTests;NoteManagerTests;SkipButtonPlayModeTests;SceneInputDispatchPlayModeTests;UiInputRouterTests'
+```
+
+### LitMotion allocator lifetime
+
+[LitMotionLifetimeTests](PlayMode/Game/Global/LitMotionLifetimeTests.cs) exercises the five
+`MotionStorage` instances used by scene transitions, the List cover and radar, and the result score.
+It checks storage reuse and samples a native animation curve after clearing the dispatcher. The batch
+runner checks for leaks because the Editor reports them after the Test Runner has finished.
+
+```powershell
+./Tools/Tests/Run-UnityTests.ps1 -TestPlatform PlayMode -TestFilter 'LitMotionLifetimeTests' -CheckNativeLeaks
+```
+
+The [pinned LitMotion revision](../../Packages/manifest.json) includes the
+[upstream shutdown fix](https://github.com/annulusgames/LitMotion/commit/524e7148a54d3d0436aaa1c3a376cf45d48cb9be).
+LitMotion releases its update buffers and curve allocators on assembly reload and Editor shutdown.
+Scene teardown can clear motions while keeping the cached storage available for reuse. Rerun the
+leak check when changing the Git revision, even if the package version shown by Unity stays the same.
 
 ## Limitations
 

@@ -6,8 +6,8 @@ using MajdataPlay.IO;
 namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
 {
     /// <summary>
-    /// Drives the static <see cref="InputManager"/> frame state without devices, mirroring the per-frame update that
-    /// the game updater normally performs.
+    /// Drives the static <see cref="InputManager"/> frame state and dispatches the published frame to the active scene
+    /// managers without device sampling, mirroring the frame that <see cref="GameUpdater"/> normally performs.
     /// </summary>
     public static class InputSimulator
     {
@@ -19,6 +19,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
 
         /// <summary>The binding flags used to reach the input manager's private static state.</summary>
         private const BindingFlags StaticFlags = BindingFlags.Static | BindingFlags.NonPublic;
+
+        /// <summary>The private any-area publisher used to reproduce device notifications.</summary>
+        private static readonly MethodInfo s_pushAnyAreaEvent = typeof(InputManager).GetMethod("PushEvent", StaticFlags)!;
 
         /// <summary>The desired button states applied on the next <see cref="Step"/>.</summary>
         private static readonly bool[] s_buttons = new bool[ButtonCount];
@@ -42,14 +45,48 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
             s_sensors[(int)area] = isPressed;
         }
 
-        /// <summary>Advances one input frame: the current statuses become previous and the desired states become current.</summary>
+        /// <summary>
+        /// Advances one input frame: publishes the raw state changes, updates the control states, publishes the UI
+        /// input frame and dispatches it to the enabled scene manager.
+        /// </summary>
         /// <param name="deltaTime">The frame duration used for held and click timing.</param>
         public static void Step(float deltaTime = 0.016f)
         {
+            AdvanceTimeline(deltaTime);
             var buttonPrevious = GetArray<SwitchStatus>("_btnStatusInPreviousFrame");
             var buttonCurrent = GetArray<SwitchStatus>("_btnStatusInThisFrame");
             var sensorPrevious = GetArray<SwitchStatus>("_sensorStatusInPreviousFrame");
             var sensorCurrent = GetArray<SwitchStatus>("_sensorStatusInThisFrame");
+            for (var i = 0; i < ButtonCount; i++)
+            {
+                var oldState = buttonCurrent[i];
+                var newState = s_buttons[i] ? SwitchStatus.On : SwitchStatus.Off;
+                if (oldState != newState)
+                {
+                    RaiseAnyAreaEvent(new InputEventArgs
+                    {
+                        BZone = (ButtonZone)i,
+                        OldStatus = oldState,
+                        Status = newState,
+                        IsButton = true
+                    });
+                }
+            }
+            for (var i = 0; i < SensorCount; i++)
+            {
+                var oldState = sensorCurrent[i];
+                var newState = s_sensors[i] ? SwitchStatus.On : SwitchStatus.Off;
+                if (oldState != newState)
+                {
+                    RaiseAnyAreaEvent(new InputEventArgs
+                    {
+                        SArea = (SensorArea)i,
+                        OldStatus = oldState,
+                        Status = newState,
+                        IsButton = false
+                    });
+                }
+            }
             for (var i = 0; i < ButtonCount; i++)
             {
                 buttonPrevious[i] = buttonCurrent[i];
@@ -60,7 +97,42 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
                 sensorPrevious[i] = sensorCurrent[i];
                 sensorCurrent[i] = s_sensors[i] ? SwitchStatus.On : SwitchStatus.Off;
             }
-            typeof(InputManager).GetMethod("UpdateControlStates", StaticFlags)!.Invoke(null, new object[] { deltaTime });
+            InputManager.UpdateControlStates(deltaTime);
+            InputManager.PublishCurrentUiInputFrame();
+            UiInputRouter.Dispatch(InputManager.CurrentUiFrame);
+        }
+
+        /// <summary>Raises one any-area event in the same order as the device state updates.</summary>
+        /// <param name="args">The state change to publish.</param>
+        private static void RaiseAnyAreaEvent(InputEventArgs args)
+        {
+            try
+            {
+                s_pushAnyAreaEvent.Invoke(null, new object[] { args });
+            }
+            catch (TargetInvocationException e) when (e.InnerException is not null)
+            {
+                throw e.InnerException;
+            }
+        }
+
+        /// <summary>
+        /// Advances the timeline through its active time provider by the given frame duration. The provider must expose
+        /// a writable ticks property, as the deterministic test providers do.
+        /// </summary>
+        /// <param name="deltaTime">The frame duration in seconds.</param>
+        private static void AdvanceTimeline(float deltaTime)
+        {
+            var provider = MajTimeline.TimeProvider;
+            var ticksProperty = provider.GetType().GetProperty("Ticks", BindingFlags.Instance | BindingFlags.Public);
+            if (ticksProperty is null || !ticksProperty.CanWrite || ticksProperty.PropertyType != typeof(long))
+            {
+                throw new InvalidOperationException(
+                    "InputSimulator.Step requires a deterministic time provider with a writable Ticks property.");
+            }
+            var ticks = (long)ticksProperty.GetValue(provider)!;
+            ticksProperty.SetValue(provider, ticks + (long)Math.Round(deltaTime * TimeSpan.TicksPerSecond));
+            MajTimeline.OnPreUpdate();
         }
 
         /// <summary>Presses a button, then steps until its completed click is reported for exactly the current frame.</summary>
@@ -124,6 +196,12 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
             Array.Clear(GetArray<SwitchStatus>("_btnStatusInThisFrame"), 0, ButtonCount);
             Array.Clear(GetArray<SwitchStatus>("_sensorStatusInPreviousFrame"), 0, SensorCount);
             Array.Clear(GetArray<SwitchStatus>("_sensorStatusInThisFrame"), 0, SensorCount);
+            InputManager.ResetUIInputForSceneChange();
+            // The first Step must advance the timeline by its delta instead of measuring the previous test's clock.
+            PrivateMember.SetStaticField(
+                typeof(MajTimeline),
+                "_lastUpdateTime",
+                TimeSpan.FromTicks(MajTimeline.TimeProvider.Ticks));
             var buttonStates = (Array)typeof(InputManager).GetField("_buttonControlStates", StaticFlags)!.GetValue(null);
             var sensorStates = (Array)typeof(InputManager).GetField("_sensorControlStates", StaticFlags)!.GetValue(null);
             Array.Clear(buttonStates, 0, buttonStates.Length);

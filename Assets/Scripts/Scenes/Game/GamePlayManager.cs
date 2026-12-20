@@ -31,8 +31,11 @@ using UnityEngine.UI;
 namespace MajdataPlay.Scenes.Game
 {
 #nullable enable
-    public class GamePlayManager : MajBehaviour, INoteController
+    public class GamePlayManager : MajBehaviour, INoteController, IUiInputRoot
     {
+        /// <summary>Gets the logical scene that owns these gameplay controls.</summary>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Game;
+
         public float NoteSpeed { get; private set; } = 7f;
         public float TouchSpeed { get; private set; } = 7f;
         public bool IsClassicMode
@@ -152,6 +155,16 @@ namespace MajdataPlay.Scenes.Game
 
         /// <summary>The controller that owns gameplay shortcut input and hold state.</summary>
         private FnController _fnController = null!;
+
+        /// <summary>Recognizes the end-of-track prompt when it is visible.</summary>
+        private SkipButton? _skipButton;
+
+        /// <summary>Accepts a new A4 button or sensor press at the manual start prompt.</summary>
+        private readonly UiActionBinding _manualStart = new(UiActionSampling.ControlState,
+            UiActionAggregation.PerSource, ButtonZone.A4, SensorArea.A4);
+
+        /// <summary>Whether the loading sequence is waiting for a manual start command.</summary>
+        private bool _waitingForManualStart;
 
         private Accurate _historyAccurate;
 
@@ -314,8 +327,9 @@ namespace MajdataPlay.Scenes.Game
             MajInstances.BackgroundVideo.Hide();
 
             _chartInfoDisplayer.SetMetadata(_songDetail, _gameInfo.CurrentLevel);
+            _skipButton = _skipBtn.GetComponent<SkipButton>();
             _fnController = GetComponent<FnController>();
-            _fnController.Init(this);
+            _fnController.Init();
         }
         private void Start()
         {
@@ -1005,13 +1019,18 @@ namespace MajdataPlay.Scenes.Game
             if (_isManualStartGame)
             {
                 _sceneSwitcher.SetLoadingText($"{"MAJTEXT_GAME_PRESS_4TH_BUTTON_TO_CONTINUE".i18n()}...");
-                do
+                _waitingForManualStart = true;
+                try
                 {
-                    // Read the shared scene input after GameUpdater has sampled this frame.
-                    await UniTask.Yield(PlayerLoopTiming.LastUpdate, token);
+                    while (_waitingForManualStart)
+                    {
+                        await UniTask.Yield(PlayerLoopTiming.LastUpdate, token);
+                    }
                 }
-                while (!(InputManager.IsButtonPressedInThisFrame(ButtonZone.A4) ||
-                         InputManager.IsSensorPressedInThisFrame(SensorArea.A4)));
+                finally
+                {
+                    _waitingForManualStart = false;
+                }
                 _sceneSwitcher.SetLoadingText("Loading...");
                 await UniTask.Yield(token);
             }
@@ -1193,14 +1212,81 @@ namespace MajdataPlay.Scenes.Game
                 ComponentPreUpdate();
             }
         }
+        /// <summary>Finishes note updates before Game receives the current UI publication.</summary>
         internal void OnUpdate()
         {
             using (UnityProfiler.Create("GamePlayManager.OnUpdate"))
             {
                 NoteManagerUpdate();
-                _fnController.OnUpdate();
             }
         }
+
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <summary>Clears pending shortcut progress when the scene loses input ownership.</summary>
+        void IUiInputHandler.CancelInput()
+        {
+            _manualStart.Cancel();
+            if (_fnController != null)
+            {
+                _fnController.CancelInput();
+            }
+        }
+
+        /// <summary>Executes at most one gameplay shortcut after the notes have processed this frame.</summary>
+        /// <param name="context">The current scene input and its physical ownership mask.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            if (State == GamePlayStatus.Ended)
+            {
+                ((IUiInputHandler)this).CancelInput();
+                return;
+            }
+            if (_noteManager != null)
+            {
+                _noteManager.BlockUiInput(ref context);
+            }
+            if (_waitingForManualStart && context.TryConsume(_manualStart, UiTrigger.Pressed))
+            {
+                _waitingForManualStart = false;
+                // The start press must not double as the A4 contact of a retry chord.
+                ((IUiInputHandler)this).CancelInput();
+                return;
+            }
+            if (State == GamePlayStatus.WaitForEnd && _skipButton != null && _skipButton.TryConsume(ref context))
+            {
+                EndGame().Forget();
+                return;
+            }
+            if (_fnController == null || !_fnController.isActiveAndEnabled)
+            {
+                return;
+            }
+            switch (_fnController.UpdateInputState(ref context, MajTimeline.DeltaTime))
+            {
+                case FnController.FnAction.TrackSkip:
+                    SkipTrack().Forget();
+                    break;
+                case FnController.FnAction.QuickTrackSkip:
+                    SkipTrack(quickReturn: true).Forget();
+                    break;
+                case FnController.FnAction.FastRetry:
+                    FastRetry().Forget();
+                    break;
+                case FnController.FnAction.FastPractice:
+                    FastPractice();
+                    break;
+            }
+        }
+
         internal void OnLateUpdate()
         {
             using (UnityProfiler.Create("GamePlayManager.OnLateUpdate"))
@@ -1671,14 +1757,15 @@ namespace MajdataPlay.Scenes.Game
             {
                 return;
             }
+            await MajInstances.SceneSwitcher.FadeInAsync();
             State = GamePlayStatus.Ended;
+            _sceneSwitcher.SetLoadingText($"{"MAJTEXT_WAITING_FOR_RECORDER".i18n()}...");
             var wait4Recorder = Recording.Recorder.StopRecordAsync();
             while (!wait4Recorder.IsCompleted)
             {
-                _sceneSwitcher.SetLoadingText($"{"MAJTEXT_WAITING_FOR_RECORDER".i18n()}...");
                 await UniTask.Yield();
             }
-            MajInstances.SceneSwitcher.FadeIn();
+            _sceneSwitcher.SetLoadingText(string.Empty);
             await UniTask.Delay(400);
             ClearAllResources();
             MajInstances.SceneSwitcher.SwitchScene("Game", false);

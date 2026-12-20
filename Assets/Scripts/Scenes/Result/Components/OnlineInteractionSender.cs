@@ -12,21 +12,24 @@ using UnityEngine.Serialization;
 #nullable enable
 namespace MajdataPlay.Scenes.Result.Components
 {
-    public class OnlineInteractionSender : MonoBehaviour
+    public class OnlineInteractionSender : MonoBehaviour, IUiInputHandler
     {
+        /// <summary>The immediate score-submit action on the D4 and A3 sensors.</summary>
+        private readonly UiActionBinding _submitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.D4, SensorArea.A3);
+
         [SerializeField]
         [FormerlySerializedAs("scoreUploadIndicator")]
-        ScoreUploadIndicator _scoreUploadIndicator;
+        private ScoreUploadIndicator _scoreUploadIndicator;
 
-        OnlineSongDetail? _onlineDetail;
-        OnlineMaiScore? _score;
+        private OnlineSongDetail? _onlineDetail;
+        private OnlineMaiScore? _score;
 
-        bool _isLocalOrGuest = false;
-        bool _isInited = false;
-        bool _isScorePosted = false;
+        private bool _isLocalOrGuest = false;
+        private bool _isInited = false;
+        private bool _isScorePosted = false;
 
-        readonly AsyncLock _sendScoreLock = new();
-        readonly CancellationTokenSource _cts = new();
+        private readonly AsyncLock _sendScoreLock = new();
+        private readonly CancellationTokenSource _cts = new();
 
         /// <summary>Prepares one online score for manual submission within this component's lifetime.</summary>
         /// <param name="song">The chart that was played.</param>
@@ -38,7 +41,7 @@ namespace MajdataPlay.Scenes.Result.Components
                 _isLocalOrGuest = true;
                 return;
             }
-                
+
             var serverInfo = onlineDetail.ServerInfo;
             if (serverInfo is null || serverInfo.RuntimeConfig.AuthMethod == NetAuthMethodOption.None)
             {
@@ -49,28 +52,41 @@ namespace MajdataPlay.Scenes.Result.Components
             _score = score;
             _onlineDetail = onlineDetail;
         }
-        void Update()
+
+        private void OnDisable()
         {
-            if(!_isInited || _onlineDetail is null || _isLocalOrGuest)
+            _submitInput.Cancel();
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            _submitInput.Cancel();
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            if (!_isInited || _onlineDetail is null || _isLocalOrGuest || _isScorePosted)
             {
                 return;
             }
-            if (!_isScorePosted && !MajInstances.GameManager.SystemSettings.Mod.IsAnyModActive() &&
-                (InputManager.IsSensorPressedInThisFrame(SensorArea.D4) ||
-                InputManager.IsSensorPressedInThisFrame(SensorArea.A3))
-                )
+            if (!MajInstances.GameManager.SystemSettings.Mod.IsAnyModActive() &&
+                context.TryConsume(_submitInput, UiTrigger.Pressed))
             {
-                _ = SendScoreAsync();
+                SendScoreAsync(_cts.Token).AsUniTask().Forget();
             }
         }
+
         private void OnDestroy()
         {
+            _submitInput.Cancel();
             _cts.Cancel();
         }
 
         public async Task SendScoreAsync(CancellationToken token = default)
         {
-            if(!_isInited || _onlineDetail is null || _score is null || _isScorePosted || _isLocalOrGuest)
+            if (!_isInited || _onlineDetail is null || _score is null || _isScorePosted || _isLocalOrGuest)
             {
                 return;
             }
@@ -80,7 +96,7 @@ namespace MajdataPlay.Scenes.Result.Components
             {
                 using (await _sendScoreLock.LockAsync(token))
                 {
-                    if(_isScorePosted)
+                    if (_isScorePosted)
                     {
                         return;
                     }
@@ -100,7 +116,7 @@ namespace MajdataPlay.Scenes.Result.Components
                     else
                     {
                         _scoreUploadIndicator.SetError();
-                        if(rsp.StatusCode is HttpStatusCode.Unauthorized)
+                        if (rsp.StatusCode is HttpStatusCode.Unauthorized)
                         {
                             _scoreUploadIndicator.SetText("MAJTEXT_LOGIN_SESSION_EXPIRED".i18n());
                         }

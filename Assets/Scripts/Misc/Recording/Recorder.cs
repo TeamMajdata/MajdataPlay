@@ -88,14 +88,14 @@ namespace MajdataPlay.Recording
             s_recorder.SetOutputName(filename);
             s_recorder.StartRecord();
         }
-        public static async Task StartRecordAsync(string filename)
+        public static Task StartRecordAsync(string filename)
         {
             if (s_recorder is null || !IsEnabled || !s_recorder.IsConnected)
             {
-                return;
+                return Task.CompletedTask;
             }
             s_recorder.SetOutputName(filename);
-            await s_recorder.StartRecordAsync();
+            return s_recorder.StartRecordAsync();
         }
         public static void StopRecord()
         {
@@ -105,13 +105,13 @@ namespace MajdataPlay.Recording
             }
             s_recorder.StopRecord();
         }
-        public static async Task StopRecordAsync()
+        public static Task StopRecordAsync()
         {
             if (s_recorder is null || !IsEnabled || !s_recorder.IsConnected)
             {
-                return;
+                return Task.CompletedTask;
             }
-            await s_recorder.StopRecordAsync();
+            return s_recorder.StopRecordAsync();
         }
         internal static void OnLateUpdate()
         {

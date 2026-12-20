@@ -43,6 +43,9 @@ namespace MajdataPlay.Settings
 
             public const bool FullScreen = true;
 
+            /// <summary>Uses exclusive fullscreen for the default desktop window configuration.</summary>
+            public const bool ExclusiveFullScreen = true;
+
             public const bool Topmost = false;
 #endif
 

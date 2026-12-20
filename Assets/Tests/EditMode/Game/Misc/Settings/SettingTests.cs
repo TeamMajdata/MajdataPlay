@@ -58,6 +58,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(user.Display.SlidePathStyle, Is.EqualTo(SlidePathStyle.Classic));
             Assert.That(user.Display.BGInfo, Is.EqualTo(BGInfoOption.Combo));
             Assert.That(user.Display.DisplaySensor, Is.False);
+            Assert.That(user.Display.TouchRadiusDisplay, Is.EqualTo(TouchRadiusMode.Disable));
             Assert.That(user.Volume.Global, Is.EqualTo(0.3f));
             Assert.That(user.Touch.TouchSimulationRadius, Is.EqualTo(0.5f));
             Assert.That(user.Touch.TouchCAreaExtraRadius, Is.EqualTo(0.25f));
@@ -99,6 +100,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
 #if UNITY_STANDALONE
             Assert.That(system.Rendering.Resolution, Is.EqualTo("1080x1920"));
             Assert.That(system.Rendering.FullScreen, Is.True);
+            Assert.That(system.Rendering.ExclusiveFullScreen, Is.True);
             Assert.That(system.Audio.Channel.FrontVolume, Is.EqualTo(1f));
             Assert.That(system.IO.InputDevice.ButtonRing.Enable, Is.True);
             Assert.That(system.IO.InputDevice.TouchPanel.CapacitivePanelOptions.RadiusOffset.E, Is.EqualTo(25));
@@ -125,6 +127,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             user.Judge.AudioOffset = -1.5f;
             user.Display.Skin = "custom";
             user.Display.SensorOpacity = 40;
+            user.Display.TouchRadiusDisplay = TouchRadiusMode.Base;
             user.Touch.TouchRadiusAdjust = 0.35f;
             system.Common.RecordMode = RecordModeOption.FFmpeg;
             system.Rendering.RenderQuality = RenderingQualityOption.Beautiful;
@@ -149,6 +152,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(restoredUser.Judge.AudioOffset, Is.EqualTo(-1.5f));
             Assert.That(restoredUser.Display.Skin, Is.EqualTo("custom"));
             Assert.That(restoredUser.Display.SensorOpacity, Is.EqualTo(40));
+            Assert.That(restoredUser.Display.TouchRadiusDisplay, Is.EqualTo(TouchRadiusMode.Base));
             Assert.That(restoredUser.Touch.TouchRadiusAdjust, Is.EqualTo(0.35f));
             Assert.That(restoredSystem.Common.RecordMode, Is.EqualTo(RecordModeOption.FFmpeg));
             Assert.That(restoredSystem.Rendering.RenderQuality, Is.EqualTo(RenderingQualityOption.Beautiful));
@@ -177,6 +181,24 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(JObject.Parse(json)["Display"]!["SlidePathStyle"]!.Value<string>(), Is.EqualTo("Medium"));
             Assert.That(Read(json).User.Display.SlidePathStyle, Is.EqualTo(SlidePathStyle.Medium));
             Assert.That(Read("{\"Display\":{\"Skin\":\"default\"}}").User.Display.SlidePathStyle, Is.EqualTo(SlidePathStyle.Classic));
+        }
+
+        /// <summary>
+        /// Checks that system-settings.json may request a resolution, fullscreen and exclusive fullscreen together.
+        /// </summary>
+        [Test]
+        public void Read_AcceptsDesktopWindowConfiguration()
+        {
+#if UNITY_STANDALONE
+            var (_, system) = Read(null,
+                "{\"Rendering\":{\"Resolution\":\"1080x1920\",\"FullScreen\":true,\"ExclusiveFullScreen\":false}}");
+
+            Assert.That(system.Rendering.Resolution, Is.EqualTo("1080x1920"));
+            Assert.That(system.Rendering.FullScreen, Is.True);
+            Assert.That(system.Rendering.ExclusiveFullScreen, Is.False);
+#else
+            Assert.Ignore("The desktop window options only exist on standalone platforms.");
+#endif
         }
 
         /// <summary>Checks that every bundled language names the slide path style option, describes it and names its values.</summary>

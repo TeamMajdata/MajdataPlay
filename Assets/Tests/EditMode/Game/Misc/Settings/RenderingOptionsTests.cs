@@ -78,6 +78,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
 #if UNITY_STANDALONE
             Assert.That(names, Has.No.Member(nameof(RenderingOptions.Resolution)));
             Assert.That(names, Has.No.Member(nameof(RenderingOptions.FullScreen)));
+            Assert.That(names, Has.No.Member(nameof(RenderingOptions.ExclusiveFullScreen)));
             Assert.That(names, Has.No.Member(nameof(RenderingOptions.Topmost)));
 #endif
         }
@@ -120,6 +121,28 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
 
 
             Assert.That(options.SystemResolutionScaling, Is.EqualTo(100));
+#if UNITY_STANDALONE
+            Assert.That(options.ExclusiveFullScreen, Is.True);
+#endif
+        }
+
+        /// <summary>Checks the exclusive-fullscreen choice round trips and defaults to enabled when the key is missing.</summary>
+        [Test]
+        public void Deserialize_ExclusiveFullScreenRoundTripsAndDefaultsToEnabled()
+        {
+#if UNITY_STANDALONE
+            var options = Read("{\"Resolution\":\"1080x1920\",\"FullScreen\":true,\"ExclusiveFullScreen\":false}");
+            var restored = Read(Serializer.Json.Serialize(options, MajEnv.UserJsonReaderOption));
+            var missing = Read("{\"Resolution\":\"1080x1920\",\"FullScreen\":true}");
+
+            Assert.That(options.ExclusiveFullScreen, Is.False);
+            Assert.That(restored.ExclusiveFullScreen, Is.False);
+            Assert.That(restored.Resolution, Is.EqualTo("1080x1920"));
+            Assert.That(restored.FullScreen, Is.True);
+            Assert.That(missing.ExclusiveFullScreen, Is.True);
+#else
+            Assert.Ignore("The desktop window options only exist on standalone platforms.");
+#endif
         }
 
         /// <summary>Checks that changing the default does not upgrade a saved Performance selection.</summary>

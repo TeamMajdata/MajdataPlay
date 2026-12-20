@@ -20,8 +20,23 @@ using static QRCoder.QRCodeGenerator;
 #nullable enable
 namespace MajdataPlay.Scenes.Login
 {
-    internal class LoginManager : MonoBehaviour
+    internal class LoginManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Login;
+
+        /// <summary>Input actions owned by this view.</summary>
+        private readonly LoginInputActions _actions = new();
+
+        /// <summary>The pending command slot shared with the authorization loop.</summary>
+        private UiCommandMailbox _commandMailbox;
+
+        /// <summary>The generation of the current authorization stage.</summary>
+        private uint _authStageGeneration = 1;
+
+        /// <summary>The generation of the current authorization session, advanced on every stage transition.</summary>
+        private uint _authSessionGeneration = 1;
+
         [SerializeField]
         private TextMeshProUGUI _sceneTitle;
         [SerializeField]
@@ -72,6 +87,7 @@ namespace MajdataPlay.Scenes.Login
 
         private void Awake()
         {
+            Majdata<LoginManager>.Instance = this;
             _apiEndpoints = MajEnv.ApiEndpoints;
             _qrCodeRawImage = _qrCodeComponent.GetComponent<RawImage>();
             using var rentedApiEndpoints = new PooledList<ApiEndpoint>();
@@ -96,20 +112,84 @@ namespace MajdataPlay.Scenes.Login
             UpdateClearButtons();
             LoginProcessor().Forget();
         }
-        private void Update()
+        private void OnEnable()
         {
+            UiInputRouter.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            InvalidateInputStage();
+        }
+
+        /// <summary>Releases input state when the manager is destroyed.</summary>
+        private void OnDestroy()
+        {
+            if (ReferenceEquals(Majdata<LoginManager>.Instance, this))
+            {
+                Majdata<LoginManager>.Free();
+            }
+            _isExited = true;
+            InvalidateInputStage();
+        }
+
+        /// <summary>Checks that this manager is still a live, enabled object.</summary>
+        private bool IsAlive => this != null && !_isExited && isActiveAndEnabled;
+
+        /// <summary>Checks that an asynchronous result still belongs to the live authorization stage.</summary>
+        /// <param name="stage">The stage generation captured before the await.</param>
+        /// <param name="session">The session generation captured before the await.</param>
+        /// <returns>Whether the manager is alive and both generations are still current.</returns>
+        private bool IsStageCurrent(uint stage, uint session)
+        {
+            return IsAlive && _authStageGeneration == stage && _authSessionGeneration == session;
+        }
+
+        /// <summary>Starts a new authorization stage and drops commands and bindings from the previous stage.</summary>
+        /// <returns>The new stage generation.</returns>
+        private uint InvalidateInputStage()
+        {
+            _authStageGeneration++;
+            if (_authStageGeneration == 0)
+            {
+                _authStageGeneration = 1;
+            }
+            _authSessionGeneration++;
+            if (_authSessionGeneration == 0)
+            {
+                _authSessionGeneration = 1;
+            }
+            _commandMailbox.Clear();
+            _isReady = false;
+            _actions.CancelAll();
+            return _authStageGeneration;
+        }
+
+        /// <summary>Processes the published frame for field focus, clearing and login commands.</summary>
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            var frame = context.Frame;
+            if (!frame.IsValid)
+            {
+                return;
+            }
+            _commandMailbox.Expire(frame);
             if (!_isReady || _isExited)
             {
                 return;
             }
-            var isUsernameInputClicked = InputManager.IsSensorPressedInThisFrame(SensorArea.B2) ||
-                                         InputManager.IsSensorPressedInThisFrame(SensorArea.C) ||
-                                         InputManager.IsSensorPressedInThisFrame(SensorArea.E3);
-            var isPasswordInputClicked = InputManager.IsSensorPressedInThisFrame(SensorArea.B3) ||
-                                         InputManager.IsSensorPressedInThisFrame(SensorArea.B4) ||
-                                         InputManager.IsSensorPressedInThisFrame(SensorArea.E4);
-            var isUsernameClearBtnClicked = InputManager.IsSensorPressedInThisFrame(SensorArea.D3);
-            var isPasswordClearBtnClicked = InputManager.IsSensorPressedInThisFrame(SensorArea.A3);
+
+            var isUsernameInputClicked = context.TryConsume(_actions.UsernameFocus, UiTrigger.Pressed);
+            var isPasswordInputClicked = context.TryConsume(_actions.PasswordFocus, UiTrigger.Pressed);
+            var isUsernameClearBtnClicked = context.TryConsume(_actions.UsernameClear, UiTrigger.Pressed);
+            var isPasswordClearBtnClicked = context.TryConsume(_actions.PasswordClear, UiTrigger.Pressed);
             if (isUsernameInputClicked)
             {
                 Focus(_usernameInput);
@@ -128,6 +208,21 @@ namespace MajdataPlay.Scenes.Login
                 Focus(_passwordInput);
                 _passwordInput.text = string.Empty;
             }
+
+            var commands = UiLoginCommandFlags.None;
+            if (context.TryConsume(_actions.RefreshQr, UiTrigger.Pressed))
+            {
+                commands |= UiLoginCommandFlags.RefreshQrCode;
+            }
+            if (context.TryConsume(_actions.Cancel, UiTrigger.ClickCompleted))
+            {
+                commands |= UiLoginCommandFlags.Cancel;
+            }
+            if (context.TryConsume(_actions.Submit, UiTrigger.ClickCompleted))
+            {
+                commands |= UiLoginCommandFlags.Submit;
+            }
+            _commandMailbox.Enqueue(frame, _authStageGeneration, commands);
         }
 
         private void UpdateClearButtons()
@@ -158,6 +253,12 @@ namespace MajdataPlay.Scenes.Login
             var sceneSwitcher = MajInstances.SceneSwitcher;
             for (var i = 0; i < _enabledEndpoints.Length; i++)
             {
+                if (!IsAlive)
+                {
+                    return;
+                }
+                var stage = InvalidateInputStage();
+                var session = _authSessionGeneration;
                 var endpoint = _enabledEndpoints[i];
                 _loading.SetActive(false);
                 Hint();
@@ -178,6 +279,10 @@ namespace MajdataPlay.Scenes.Login
                 _usernameInput.text = endpoint.RuntimeConfig.AuthUsername ?? string.Empty;
                 _passwordInput.text = endpoint.RuntimeConfig.AuthPassword ?? string.Empty;
                 await sceneSwitcher.FadeOutAsync();
+                if (!IsStageCurrent(stage, session))
+                {
+                    return;
+                }
                 var authCheckTask = default(ValueTask<EndpointResponse>?);
                 var authProcessFlag = AUTH_FLAG_REQUESTING;
                 var cts = new CancellationTokenSource();
@@ -186,12 +291,15 @@ namespace MajdataPlay.Scenes.Login
                 var authSessionTask = RegistryAuthSession(endpoint, cts.Token);
                 while (true)
                 {
+                    if (!IsAlive)
+                    {
+                        return;
+                    }
                     _isReady = true;
                     _usernameInput.readOnly = false;
                     _passwordInput.readOnly = false;
-                    var isRefreshQRCodeRequested = InputManager.IsSensorPressedInThisFrame(SensorArea.A6) ||
-                                                   InputManager.IsSensorPressedInThisFrame(SensorArea.B6) ||
-                                                   InputManager.IsSensorPressedInThisFrame(SensorArea.E7);
+                    var inputCommands = _commandMailbox.Consume(InputManager.CurrentUiFrame, _authStageGeneration);
+                    var isRefreshQRCodeRequested = (inputCommands & UiLoginCommandFlags.RefreshQrCode) != 0;
                     try
                     {
                         if (authProcessFlag == AUTH_FLAG_REQUESTING)
@@ -244,6 +352,14 @@ namespace MajdataPlay.Scenes.Login
                                         while (!getUserInfoTask.IsCompleted)
                                         {
                                             await UniTask.Yield();
+                                            if (!IsStageCurrent(stage, session))
+                                            {
+                                                return;
+                                            }
+                                        }
+                                        if (!IsStageCurrent(stage, session))
+                                        {
+                                            return;
                                         }
                                         MajDebug.LogInfo("Logged in");
                                         endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.QRCode;
@@ -257,7 +373,16 @@ namespace MajdataPlay.Scenes.Login
                                         }
                                         ScoreManager.LoadOnlineScores(endpoint, userScores);
                                         await UpdateApiEndpointRuntimeConfigAsync(endpoint, userInfo);
+                                        if (!IsStageCurrent(stage, session))
+                                        {
+                                            return;
+                                        }
                                         await AttachUserSettingsAsync(endpoint);
+                                        if (!IsStageCurrent(stage, session))
+                                        {
+                                            return;
+                                        }
+                                        InvalidateInputStage();
                                         break;
                                     }
                                     else if (rsp.StatusCode is HttpStatusCode.Accepted)
@@ -289,13 +414,43 @@ namespace MajdataPlay.Scenes.Login
                                 }
                                 else
                                 {
-                                    authCheckCooldownSec -= MajTimeline.UnscaledDeltaTime;
+                                    var deltaTime = MajTimeline.UnscaledDeltaTime;
+                                    if (float.IsFinite(deltaTime) && deltaTime > 0f)
+                                    {
+                                        authCheckCooldownSec -= deltaTime;
+                                    }
                                 }
                             }
                         }
 
+                        //cancel button; a cancelled stage must not continue into refresh or submit
+                        if ((inputCommands & UiLoginCommandFlags.Cancel) != 0)
+                        {
+                            var cancelStage = InvalidateInputStage();
+                            var cancelSession = _authSessionGeneration;
+                            cts.Cancel();
+                            if (!string.IsNullOrEmpty(authRequestId))
+                            {
+                                await sceneSwitcher.FadeInAsync();
+                                if (!IsStageCurrent(cancelStage, cancelSession))
+                                {
+                                    return;
+                                }
+                                await RevokeAuthSession(endpoint, authRequestId);
+                                if (!IsStageCurrent(cancelStage, cancelSession))
+                                {
+                                    return;
+                                }
+                            }
+                            _usernameInput.DeactivateInputField();
+                            _passwordInput.DeactivateInputField();
+                            break;
+                        }
+
                         if (isRefreshQRCodeRequested && authProcessFlag is (AUTH_FLAG_WAIT_FOR_PERMIT or AUTH_FLAG_ERROR))
                         {
+                            var refreshStage = InvalidateInputStage();
+                            var refreshSession = _authSessionGeneration;
                             cts.Cancel();
                             cts = new();
                             authProcessFlag = AUTH_FLAG_REQUESTING;
@@ -306,31 +461,29 @@ namespace MajdataPlay.Scenes.Login
                             if (!string.IsNullOrEmpty(authRequestId))
                             {
                                 await RevokeAuthSession(endpoint, authRequestId);
+                                if (!IsStageCurrent(refreshStage, refreshSession))
+                                {
+                                    return;
+                                }
+                                authRequestId = string.Empty;
                             }
                             authSessionTask = RegistryAuthSession(endpoint, cts.Token);
-                        }
-                        //cancel button
-                        if (InputManager.IsSensorClickCompletedInThisFrame(SensorArea.A5) ||
-                            InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A5))
-                        {
-                            cts.Cancel();
-                            if (!string.IsNullOrEmpty(authRequestId))
-                            {
-                                await sceneSwitcher.FadeInAsync();
-                                await RevokeAuthSession(endpoint, authRequestId);
-                            }
-                            _usernameInput.DeactivateInputField();
-                            _passwordInput.DeactivateInputField();
-                            break;
+                            stage = refreshStage;
+                            session = refreshSession;
+                            // The commands belonged to the refreshed stage and must not be replayed.
+                            continue;
                         }
                         //login button
-                        else if (InputManager.IsSensorClickCompletedInThisFrame(SensorArea.A4) ||
-                            InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A4) ||
+                        if ((inputCommands & UiLoginCommandFlags.Submit) != 0 ||
                             (endpoint.AutoLogin == true
                             && SceneSwitcher.LastScene == MajScenes.Title
                             && !string.IsNullOrEmpty(endpoint.Username)
                             && !string.IsNullOrEmpty(endpoint.Password)))
                         {
+                            var submitStage = InvalidateInputStage();
+                            var submitSession = _authSessionGeneration;
+                            stage = submitStage;
+                            session = submitSession;
                             _isReady = false;
                             Hint();
                             _usernameInput.readOnly = true;
@@ -348,6 +501,14 @@ namespace MajdataPlay.Scenes.Login
                             while (!task.IsCompleted)
                             {
                                 await UniTask.Yield();
+                                if (!IsStageCurrent(submitStage, submitSession))
+                                {
+                                    return;
+                                }
+                            }
+                            if (!IsStageCurrent(submitStage, submitSession))
+                            {
+                                return;
                             }
                             _loading.SetActive(false);
                             if (!task.IsCompletedSuccessfully)
@@ -389,10 +550,22 @@ namespace MajdataPlay.Scenes.Login
                                 if (!string.IsNullOrEmpty(authRequestId))
                                 {
                                     await RevokeAuthSession(endpoint, authRequestId);
+                                    if (!IsStageCurrent(submitStage, submitSession))
+                                    {
+                                        return;
+                                    }
                                 }
                                 while (!getUserInfoTask.IsCompleted)
                                 {
                                     await UniTask.Yield();
+                                    if (!IsStageCurrent(submitStage, submitSession))
+                                    {
+                                        return;
+                                    }
+                                }
+                                if (!IsStageCurrent(submitStage, submitSession))
+                                {
+                                    return;
                                 }
                                 endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.Plain;
                                 endpoint.RuntimeConfig.AuthUsername = username;
@@ -408,7 +581,15 @@ namespace MajdataPlay.Scenes.Login
                                 Hint();
                                 _loading.SetActive(false);
                                 await UpdateApiEndpointRuntimeConfigAsync(endpoint, userInfo);
+                                if (!IsStageCurrent(submitStage, submitSession))
+                                {
+                                    return;
+                                }
                                 await AttachUserSettingsAsync(endpoint);
+                                if (!IsStageCurrent(submitStage, submitSession))
+                                {
+                                    return;
+                                }
                                 break;
                             }
                         }
@@ -419,7 +600,12 @@ namespace MajdataPlay.Scenes.Login
                     }
                 }
                 await sceneSwitcher.FadeInAsync();
+                if (!IsAlive)
+                {
+                    return;
+                }
                 _isReady = false;
+                InvalidateInputStage();
             }
             EnterList();
         }

@@ -62,11 +62,11 @@ internal static class Program
     static void ClickNext(Option option)
     {
         InputManager.PositivePressed = false;
-        option.HandleInput();
+        option.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         InputManager.PositivePressed = true;
-        option.HandleInput();
+        option.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         InputManager.PositivePressed = false;
-        option.HandleInput();
+        option.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
     }
 
     static void PoolNavigation()
@@ -141,10 +141,10 @@ internal static class Program
         menu.ToOption(nameof(Values.Number));
         numeric = View(nameof(Values.Number));
         InputManager.PositivePressed = false;
-        numeric.HandleInput();
+        numeric.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         settings.Number = 80;
         InputManager.PositivePressed = true;
-        numeric.HandleInput();
+        numeric.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         InputManager.PositivePressed = false;
         Check(settings.Number == 81, "input before LateUpdate incremented stale numeric state");
         menu.ToOption(nameof(Values.Flag));
@@ -226,12 +226,12 @@ internal static class Program
         var display = new RenderingOptions();
         using var number = new EngineNumberSettingEnumerator();
         number.Init(typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.FPSLimit)), display);
-        display.FPSLimit = 82;
+        display.FPSLimit = 90;
         number.Refresh();
-        Check(Application.targetFrameRate == 82 && number.LocalizedValueText == "82", "FPS limit external change did not apply/synchronize");
+        Check(Application.targetFrameRate == 90 && number.LocalizedValueText == "90", "FPS limit external change did not apply/synchronize");
         display.FPSLimit = -1;
         number.Refresh();
-        Check(Application.targetFrameRate == -1 && number.LocalizedValueText == "-1", "unlimited FPS external change did not apply/synchronize");
+        Check(Application.targetFrameRate == 30 && number.LocalizedValueText == "30", "off-grid FPS limit did not snap and apply");
         using var boolean = new EngineBooleanSettingEnumerator();
         boolean.Init(typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.VSync)), display);
         display.VSync = false;
@@ -692,6 +692,7 @@ internal static class Program
             using var fixture = new Fixture(context == "other category" ? new ManySettings() : settings);
             if (context == "compatibility row") fixture.Menus[0].ToOption("CompatibilityMode");
             if (context == "custom detail") fixture.Menus[0].ToOption("AntiAliasing");
+            InputManager.PressedThisFrameSensors.Add(SensorArea.A1);
             InputManager.CompletedSensors.Add(SensorArea.A1);
             ManagerFrame(fixture.Manager);
             Check(MajInstances.SceneSwitcher.SwitchedScenes.SequenceEqual(new[] { "Calibrator" }),
@@ -716,6 +717,7 @@ internal static class Program
         using (var fixture = new Fixture(settings))
         {
             for (var click = 0; click < 9; click++) PressAdvanced(fixture.Manager);
+            InputManager.PressedThisFrameButtons.Add(ButtonZone.A1);
             InputManager.CompletedButtons.Add(ButtonZone.A1);
             QueueAdvancedPress();
             ManagerFrame(fixture.Manager);
@@ -729,6 +731,7 @@ internal static class Program
         {
             for (var click = 0; click < 9; click++) PressAdvanced(fixture.Manager);
             QueueAdvancedPress();
+            InputManager.PressedThisFrameButtons.Add(ButtonZone.A4);
             InputManager.CompletedButtons.Add(ButtonZone.A4);
             ManagerFrame(fixture.Manager);
             Check(settings.RenderQuality != RenderingQualityOption.Custom && GameManager.SaveRequests == 0 &&
@@ -1056,9 +1059,9 @@ internal static class Program
                 "external diagnostic changes must refresh the current output enum label: " + status);
             ClickNext(view);
             InputManager.NegativePressed = true;
-            view.HandleInput();
+            view.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
             InputManager.NegativePressed = false;
-            view.HandleInput();
+            view.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
             Check(settings.CurrentOutputPath == status && RenderingSignature(settings) == snapshot &&
                 GameManager.RenderingApplies == 0 && GameManager.SaveRequests == 0,
                 "editing the status row changed a setting, requested Apply or saved: " + status);
@@ -1233,6 +1236,19 @@ internal static class Program
                 Frame();
             }
             defaults.SensorOpacity = 20;
+            menu.ToOption(nameof(DisplayOptions.TouchRadiusDisplay));
+            Check(!string.IsNullOrWhiteSpace(Translations.LookupRendering("MAJSETTING_PROPERTY_TouchRadiusDisplay_DESC", language)),
+                "missing touch radius legend for " + language.Code);
+            foreach (var mode in new[] { TouchRadiusMode.Disable, TouchRadiusMode.Base, TouchRadiusMode.All })
+            {
+                Frame();
+                var label = Translations.LookupRendering("MAJSETTING_PROPERTY_TouchRadiusDisplay_OPTION_" + mode, language);
+                Check(defaults.TouchRadiusDisplay == mode && !string.IsNullOrWhiteSpace(label) &&
+                    Value(View(nameof(DisplayOptions.TouchRadiusDisplay))) == label, "unexpected touch radius mode " + mode);
+                ClickNext(View(nameof(DisplayOptions.TouchRadiusDisplay)));
+            }
+            Check(defaults.TouchRadiusDisplay == TouchRadiusMode.Disable && !defaults.DisplaySensor,
+                "touch radius display must wrap to disabled independently of sensor highlighting");
             menu.ToOption(nameof(DisplayOptions.SensorStyle));
             Frame();
         }
@@ -1253,12 +1269,18 @@ internal static class Program
             "menu interaction replaced the shared position enum metadata");
     }
 
-    static void ManagerFrame(SettingManager manager)
+#nullable enable
+    /// <summary>Publishes one input frame and drives the setting menu through its production input contract.</summary>
+    /// <param name="manager">The active fixture's menu root.</param>
+    private static void ManagerFrame(SettingManager manager)
     {
-        Call(manager, "Update");
+        InputManager.BeginFrame();
+        var context = new UiInputContext(InputManager.CurrentUiFrame);
+        ((IUiInputHandler)manager).HandleInput(ref context);
         Frame();
         InputManager.ClearFrame();
     }
+#nullable restore
 
     static void RenderingLocalizationWarmup()
     {
@@ -1312,11 +1334,11 @@ internal static class Program
     static void ClickMenuNext(Menu menu)
     {
         InputManager.PositivePressed = false;
-        menu.HandleInput();
+        menu.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         InputManager.PositivePressed = true;
-        menu.HandleInput();
+        menu.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         InputManager.PositivePressed = false;
-        menu.HandleInput();
+        menu.HandleInput(InputManager.PositivePressed, InputManager.NegativePressed);
         Frame();
     }
 
@@ -1331,7 +1353,7 @@ internal static class Program
             UObject.Objects.Clear();
             UObject.InstantiateCount = 0;
             LMotion.Motions.Clear();
-            InputManager.ClearFrame();
+            InputManager.Reset();
             MajEnv.UserSettings = new UserSetting();
             MajEnv.SystemSettings = new SystemSetting();
             MajEnv.Mode = RunningMode.Normal;
@@ -1418,39 +1440,4 @@ internal static class Program
         [DiscoveryProbe, OptionEnumerator(typeof(WarmupEnumerator))] public int Last { get; set; }
         [HideInSettingUI] public int Hidden { get; set; }
     }
-}
-
-public sealed class CountingEnumerator : DefaultNumberEnumerator
-{
-    public static int Created, Disposed;
-    public CountingEnumerator() => Created++;
-    public override void Dispose() => Disposed++;
-}
-
-[AttributeUsage(AttributeTargets.Property)]
-public sealed class DiscoveryProbeAttribute : Attribute
-{
-    public static int Created;
-    public DiscoveryProbeAttribute() => Created++;
-}
-
-[AttributeUsage(AttributeTargets.Property)]
-public sealed class ChartDiscoveryProbeAttribute : Attribute
-{
-    public static int Created;
-    public ChartDiscoveryProbeAttribute() => Created++;
-}
-
-public sealed class WarmupEnumerator : DefaultNumberEnumerator
-{
-    public static int Created, Initialized, Disposed;
-    public WarmupEnumerator() => Created++;
-    protected override void InitInternal()
-    {
-        Initialized++;
-        if (GetCustomAttribute<DiscoveryProbeAttribute>() == null)
-            throw new InvalidOperationException("Enumerator did not receive its cached option attributes.");
-        base.InitInternal();
-    }
-    public override void Dispose() => Disposed++;
 }

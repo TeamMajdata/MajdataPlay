@@ -16,8 +16,26 @@ using UnityEngine.UI;
 namespace MajdataPlay.Scenes.Practice
 {
 #nullable enable
-    public class PracticeManager : MonoBehaviour
+    public class PracticeManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Practice;
+
+        /// <summary>Input actions owned by this view.</summary>
+        private readonly PracticeInputActions _actions = new();
+
+        /// <summary>Tracks how long the start-time decrease sensor has been held.</summary>
+        private UiHoldState _startDecreaseHold;
+
+        /// <summary>Tracks how long the start-time increase sensor has been held.</summary>
+        private UiHoldState _startIncreaseHold;
+
+        /// <summary>Tracks how long the end-time decrease sensor has been held.</summary>
+        private UiHoldState _endDecreaseHold;
+
+        /// <summary>Tracks how long the end-time increase sensor has been held.</summary>
+        private UiHoldState _endIncreaseHold;
+
         public TextMeshProUGUI startTimeText;
         public TextMeshProUGUI endTimeText;
         public ChartVisualDisplayer chartAnalyzer;
@@ -32,14 +50,11 @@ namespace MajdataPlay.Scenes.Practice
         private float _endTime = 0;
         private float _totalTime = 0;
         private InputRepeatState _playbackSpeedInput;
-        private float _startDecreaseHeldDuration;
-        private float _startIncreaseHeldDuration;
-        private float _endDecreaseHeldDuration;
-        private float _endIncreaseHeldDuration;
         private AudioSampleWrap? _audioTrack = AudioSampleWrap.Empty;
 
         [SerializeField]
         private TextMeshProUGUI _playbackSpeedTitle;
+
         [SerializeField]
         private TextMeshPro _playbackSpeedValue;
 
@@ -59,6 +74,7 @@ namespace MajdataPlay.Scenes.Practice
 
         private void Awake()
         {
+            Majdata<PracticeManager>.Instance = this;
             InputManager.TouchButtonRingEdge = 4.8f;
             _touchSimulationRadius = MajEnv.UserSettings.Touch.TouchSimulationRadius;
             MajEnv.UserSettings.Touch.TouchSimulationRadius = 0;
@@ -124,68 +140,78 @@ namespace MajdataPlay.Scenes.Practice
             _playbackSpeedInput.SuppressUntilRelease();
             _isInited = true;
         }
-        private void ButtonCheck()
+        private void OnEnable()
         {
-            ref readonly var btnA4State = ref InputManager.GetButtonState(ButtonZone.A4);
-            ref readonly var btnA5State = ref InputManager.GetButtonState(ButtonZone.A5);
+            UiInputRouter.Register(this);
+        }
 
-            if (btnA4State.ClickCompletedThisFrame && _startTime < _endTime)
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            CancelInput();
+        }
+
+        /// <summary>Processes the sampled confirm, back, range, speed and hold actions.</summary>
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            var frame = context.Frame;
+            if (!_isInited || _isExited || _audioTrack is null || !frame.IsValid)
+            {
+                return;
+            }
+            var confirm = context.TryConsume(_actions.Confirm, UiTrigger.ClickCompleted);
+            var back = context.TryConsume(_actions.Back, UiTrigger.ClickCompleted);
+            if (confirm && _startTime < _endTime)
             {
                 _isExited = true;
                 _gameInfo.TimeRange = new Range<double>(_startTime, _endTime);
                 MajEnv.SystemSettings.Mod.PlaybackSpeed = _playbackSpeed;
                 MajInstances.SceneSwitcher.SwitchScene("Game", false);
-                throw new OperationCanceledException();
+                return;
             }
-            else if (btnA5State.ClickCompletedThisFrame)
+            if (back)
             {
                 _isExited = true;
                 MajEnv.SystemSettings.Mod.PlaybackSpeed = 1;
                 MajInstances.SceneSwitcher.SwitchScene("List", false);
-                throw new OperationCanceledException();
+                return;
             }
-        }
-        private void SensorCheck()
-        {
-            // Start Time "<"
-            ref readonly var e6State = ref InputManager.GetSensorState(SensorArea.A6);
-            // Start Time ">"
-            ref readonly var b5State = ref InputManager.GetSensorState(SensorArea.B5);
-            // End Time "<"
-            ref readonly var b4State = ref InputManager.GetSensorState(SensorArea.B4);
-            // End Time ">"
-            ref readonly var e4State = ref InputManager.GetSensorState(SensorArea.A3);
-            //Playback Speed "<"
-            ref readonly var e8State = ref InputManager.GetSensorState(SensorArea.E8);
-            ref readonly var b7State = ref InputManager.GetSensorState(SensorArea.B7);
-            //Playback Speed ">"
-            ref readonly var e2State = ref InputManager.GetSensorState(SensorArea.E2);
-            ref readonly var b2State = ref InputManager.GetSensorState(SensorArea.B2);
 
-            if (e6State.PressedThisFrame)
+            var startDecrease = context.Read(_actions.StartDecrease);
+            var startIncrease = context.Read(_actions.StartIncrease);
+            var endDecrease = context.Read(_actions.EndDecrease);
+            var endIncrease = context.Read(_actions.EndIncrease);
+
+            if (startDecrease.PressedThisFrame)
             {
                 _startTime = Mathf.Clamp(_startTime - 0.2f, 0, _totalTime);
                 _audioTrack.CurrentSec = _startTime;
             }
-            else if (b5State.PressedThisFrame)
+            else if (startIncrease.PressedThisFrame)
             {
                 _startTime = Mathf.Clamp(_startTime + 0.2f, 0, _endTime);
                 _audioTrack.CurrentSec = _startTime;
             }
-            else if (b4State.PressedThisFrame)
+            else if (endDecrease.PressedThisFrame)
             {
                 _endTime = Mathf.Clamp(_endTime - 0.2f, _startTime, _totalTime);
                 _audioTrack.CurrentSec = _endTime;
             }
-            else if (e4State.PressedThisFrame)
+            else if (endIncrease.PressedThisFrame)
             {
                 _endTime = Mathf.Clamp(_endTime + 0.2f, 0, _totalTime);
                 _audioTrack.CurrentSec = _endTime;
             }
 
             var needUpdatePBSValue = false;
-            var increaseSpeedPressed = e2State.IsPressed || b2State.IsPressed;
-            var decreaseSpeedPressed = e8State.IsPressed || b7State.IsPressed;
+            var increaseSpeedPressed = context.TryConsume(_actions.SpeedIncrease, UiTrigger.Held);
+            var decreaseSpeedPressed = context.TryConsume(_actions.SpeedDecrease, UiTrigger.Held);
             var iterationSpeed = MajEnv.SystemSettings.Common.MenuOptionIterationSpeed;
             var repeatInterval = 1f / (iterationSpeed is 0 ? 15 : iterationSpeed);
             if (_playbackSpeedInput.Update(
@@ -208,11 +234,11 @@ namespace MajdataPlay.Scenes.Practice
             }
             var pressTime = Mathf.Max(
                 Mathf.Max(
-                    UpdateHeldDuration(ref _startDecreaseHeldDuration, e6State.IsPressed),
-                    UpdateHeldDuration(ref _startIncreaseHeldDuration, b5State.IsPressed)),
+                    AdvanceHold(ref _startDecreaseHold, startDecrease.IsPressed),
+                    AdvanceHold(ref _startIncreaseHold, startIncrease.IsPressed)),
                 Mathf.Max(
-                    UpdateHeldDuration(ref _endDecreaseHeldDuration, b4State.IsPressed),
-                    UpdateHeldDuration(ref _endIncreaseHeldDuration, e4State.IsPressed)));
+                    AdvanceHold(ref _endDecreaseHold, endDecrease.IsPressed),
+                    AdvanceHold(ref _endIncreaseHold, endIncrease.IsPressed)));
             if (pressTime < 0.5f)
             {
                 return;
@@ -230,28 +256,28 @@ namespace MajdataPlay.Scenes.Practice
             var direction = 0;
             var minValue = 0f;
             var maxValue = 0f;
-            if (e6State.IsPressed)
+            if (startDecrease.IsPressed)
             {
                 value = ref _startTime;
                 direction = -1;
                 maxValue = _endTime;
                 minValue = 0;
             }
-            else if (b5State.IsPressed)
+            else if (startIncrease.IsPressed)
             {
                 value = ref _startTime;
                 direction = 1;
                 maxValue = _endTime;
                 minValue = 0;
             }
-            else if (b4State.IsPressed)
+            else if (endDecrease.IsPressed)
             {
                 value = ref _endTime;
                 direction = -1;
                 maxValue = _totalTime;
                 minValue = _startTime;
             }
-            else if (e4State.IsPressed)
+            else if (endIncrease.IsPressed)
             {
                 value = ref _endTime;
                 direction = 1;
@@ -262,16 +288,36 @@ namespace MajdataPlay.Scenes.Practice
             {
                 return;
             }
-            value = (value + (_step * MajTimeline.DeltaTime * ratio * direction)).Clamp(minValue, maxValue);
+            var deltaTime = MajTimeline.DeltaTime;
+            if (float.IsFinite(deltaTime) && deltaTime > 0f)
+            {
+                value = (value + (_step * deltaTime * ratio * direction)).Clamp(minValue, maxValue);
+            }
 
             _audioTrack.CurrentSec = value;
             _audioTrack.Play();
         }
-        private static float UpdateHeldDuration(ref float heldDuration, bool isPressed)
+
+        /// <summary>Advances one directional hold timer with the current timeline delta.</summary>
+        /// <param name="hold">The hold state to advance.</param>
+        /// <param name="isPressed">Whether the direction is held.</param>
+        /// <returns>The held duration after the update.</returns>
+        private static float AdvanceHold(ref UiHoldState hold, bool isPressed)
         {
-            heldDuration = isPressed ? heldDuration + MajTimeline.DeltaTime : 0f;
-            return heldDuration;
+            return hold.Advance(isPressed, MajTimeline.DeltaTime);
         }
+
+        /// <summary>Cancels every input binding and repeat timer owned by this manager.</summary>
+        private void CancelInput()
+        {
+            _actions.CancelAll();
+            _playbackSpeedInput.Reset();
+            _startDecreaseHold.Cancel();
+            _startIncreaseHold.Cancel();
+            _endDecreaseHold.Cancel();
+            _endIncreaseHold.Cancel();
+        }
+
         private void Update()
         {
             if (!_isInited || _isExited || _audioTrack is null)
@@ -279,8 +325,6 @@ namespace MajdataPlay.Scenes.Practice
                 return;
             }
             UpdateSBTextMeshProUGUI();
-            ButtonCheck();
-            SensorCheck();
 
             var currentSec = _audioTrack.CurrentSec;
 
@@ -311,6 +355,11 @@ namespace MajdataPlay.Scenes.Practice
         }
         private void OnDestroy()
         {
+            if (ReferenceEquals(Majdata<PracticeManager>.Instance, this))
+            {
+                Majdata<PracticeManager>.Free();
+            }
+            CancelInput();
             cts?.Cancel();
             InputManager.TouchButtonRingEdge = 5.4f;
             _audioTrack?.Stop();

@@ -52,6 +52,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Fetch the FFmpeg plugin's native libraries from Git LFS
+        run: bash Tools/CI/fetch_ffmpeg_lfs.sh
+
       - name: Extract version from unity project
         run: |
           VERSION=$(grep -m1 'bundleVersion:' ProjectSettings/ProjectSettings.asset | awk '{print $2}')
@@ -178,6 +181,9 @@ jobs:
           if [[ -d "$PROJECT_ROOT/.git" ]]; then
             git -C "$PROJECT_ROOT" clean -ffdx -e /Library/ -e /Release/
           fi
+
+      - name: Fetch the FFmpeg plugin's native libraries from Git LFS
+        run: bash Tools/CI/fetch_ffmpeg_lfs.sh
 
       - name: Prepare the persistent Unity license
         run: python3 Tools/CI/prepare_unity_license.py
@@ -517,6 +523,9 @@ jobs:
           if [[ -d "$PROJECT_ROOT/.git" ]]; then
             git -C "$PROJECT_ROOT" clean -ffdx -e /Library/ -e /Release/
           fi
+
+      - name: Fetch the FFmpeg plugin's native libraries from Git LFS
+        run: bash Tools/CI/fetch_ffmpeg_lfs.sh
 
       - name: Prepare the persistent Unity license
         run: python3 Tools/CI/prepare_unity_license.py

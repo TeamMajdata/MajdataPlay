@@ -178,6 +178,47 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.CalibratorScene
             Assert.That(_track.IsDisposed, Is.True);
         }
 
+        /// <summary>Checks that a disabled manager keeps the scene singleton and resumes dispatching after it is enabled.</summary>
+        /// <returns>The disable and re-enable coroutine.</returns>
+        [UnityTest]
+        public IEnumerator DisabledManager_KeepsSingletonAndResumesDispatchAfterEnable()
+        {
+            _manager.enabled = false;
+            Assert.That(Majdata<CalibratorManager>.Instance, Is.SameAs(_manager));
+
+            InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A5);
+            yield return null;
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_isExited"), Is.False);
+
+            _manager.enabled = true;
+            ExpectSceneSwitch();
+            InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A5);
+            yield return null;
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_isExited"), Is.True);
+        }
+
+        /// <summary>Checks that destroying an older manager cannot release the newer scene instance.</summary>
+        [Test]
+        public void DestroyingOlderManager_DoesNotReleaseNewerInstance()
+        {
+            var newer = AddInactive<CalibratorManager>("NewerCalibrator");
+            foreach (var field in new[] { "_avgOffset", "_offset1", "_offset2", "_offset3", "_offset4" })
+            {
+                PrivateMember.SetField(newer, field, CreateText(field));
+            }
+            Activate(newer);
+            Assert.That(Majdata<CalibratorManager>.Instance, Is.SameAs(newer));
+            SendA4(true);
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_isStartPending"), Is.False,
+                "a replaced calibration listener cannot queue a hit while it awaits destruction");
+
+            Object.DestroyImmediate(_manager.gameObject);
+
+            Assert.That(Majdata<CalibratorManager>.Instance, Is.SameAs(newer));
+            Object.DestroyImmediate(newer.gameObject);
+            Assert.That(Majdata<CalibratorManager>.IsNull, Is.True);
+        }
+
         /// <summary>Checks the signed millisecond format.</summary>
         [Test]
         public void FormatSignedInteger_RoundsAwayFromZero()

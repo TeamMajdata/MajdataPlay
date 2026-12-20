@@ -56,12 +56,6 @@ namespace MajdataPlay
         private readonly OnlineChartRecord _record;
         private readonly ApiEndpoint _serverInfo;
 
-        private readonly Uri _maidataUri;
-        private readonly Uri _trackUri;
-        private readonly Uri _videoUri;
-        private readonly Uri _fullSizeCoverUri;
-        private readonly Uri _coverUri;
-
         private readonly string[] _designers = new string[7];
         private readonly string[] _levels = new string[7];
         private readonly string[] _tags = Array.Empty<string>();
@@ -119,7 +113,6 @@ namespace MajdataPlay
                 throw new ArgumentNullException(nameof(songDetail));
             }
             _record = record ?? throw new ArgumentNullException(nameof(record));
-            var apiroot = serverInfo.Url.Combine($"maichart/{songDetail.Id}/");
 
             Title = songDetail.Title;
             Artist = songDetail.Artist;
@@ -131,11 +124,6 @@ namespace MajdataPlay
                 }
                 _levels[i] = songDetail.Levels[i];
             }
-            _maidataUri = apiroot.Combine("chart");
-            _trackUri = apiroot.Combine("track");
-            _fullSizeCoverUri = apiroot.Combine("image?fullimage=true");
-            _videoUri = apiroot.Combine("video");
-            _coverUri = apiroot.Combine("image");
 
             Hash = songDetail.Hash;
             _serverInfo = serverInfo;
@@ -215,7 +203,7 @@ namespace MajdataPlay
                     // A stored track plays without the network, so cached charts can be previewed offline.
                     var sample = trackFile is not null
                         ? await audioManager.LoadMusicAsync(trackFile.Location, true, false)
-                        : await audioManager.LoadMusicFromUriAsync(_trackUri, token);
+                        : await audioManager.LoadMusicFromUriAsync(GetResourceUri("track"), token);
 
                     StoreAudioSample(_previewAudioTrackCacheKey, sample);
 
@@ -262,7 +250,7 @@ namespace MajdataPlay
                     {
                         return _videoPath;
                     }
-                    var videoFile = await GetResourceFileAsync(OnlineChartResourceKind.Video, _videoUri, progress, token);
+                    var videoFile = await GetResourceFileAsync(OnlineChartResourceKind.Video, "video", progress, token);
                     token.ThrowIfCancellationRequested();
                     progress?.Report(1);
                     _videoPath = videoFile?.Location ?? string.Empty;
@@ -315,7 +303,7 @@ namespace MajdataPlay
                 using (@lock)
                 {
                     token.ThrowIfCancellationRequested();
-                    var maidataFile = await GetResourceFileAsync(OnlineChartResourceKind.Maidata, _maidataUri, progress, token).ConfigureAwait(false)
+                    var maidataFile = await GetResourceFileAsync(OnlineChartResourceKind.Maidata, "chart", progress, token).ConfigureAwait(false)
                         ?? throw new FileNotFoundException("The chart is unavailable.");
                     var metadata = await ReadMetadataAsync(maidataFile, token).ConfigureAwait(false);
                     if (metadata.Hash != Hash)
@@ -454,7 +442,7 @@ namespace MajdataPlay
                         {
                             return audioTrack;
                         }
-                        var trackFile = await GetResourceFileAsync(OnlineChartResourceKind.Track, _trackUri, progress, token).ConfigureAwait(false);
+                        var trackFile = await GetResourceFileAsync(OnlineChartResourceKind.Track, "track", progress, token).ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
                         progress?.Report(1);
                         if (!loadIntoMemory)
@@ -595,12 +583,21 @@ namespace MajdataPlay
             var preferred = isFullSize ? OnlineChartResourceKind.CoverArt : OnlineChartResourceKind.Thumbnail;
             var alternative = isFullSize ? OnlineChartResourceKind.Thumbnail : OnlineChartResourceKind.CoverArt;
             var kind = _record.IsMissing(preferred) && !_record.IsMissing(alternative) ? alternative : preferred;
-            return GetResourceFileAsync(kind, isFullSize ? _fullSizeCoverUri : _coverUri, progress, token);
+            return GetResourceFileAsync(kind, isFullSize ? "image?fullimage=true" : "image", progress, token);
+        }
+
+        /// <summary>Builds a chart endpoint URI only when a stream or download needs it.</summary>
+        /// <param name="path">The resource path and optional query relative to this chart.</param>
+        /// <returns>The absolute resource URI under the configured endpoint.</returns>
+        /// <exception cref="UriFormatException">The resource URI is invalid.</exception>
+        private Uri GetResourceUri(string path)
+        {
+            return _serverInfo.Url.Combine($"maichart/{Id}/{path}");
         }
 
         /// <summary>Gets the stored file of a resource, or downloads it once for every chart and endpoint sharing its content.</summary>
         /// <param name="kind">The resource kind.</param>
-        /// <param name="endpointUri">The chart endpoint URI of the resource, which redirects to its current file.</param>
+        /// <param name="path">The relative chart endpoint path used when a direct download is unavailable.</param>
         /// <param name="progress">The optional download progress receiver.</param>
         /// <param name="token">The token canceling the download.</param>
         /// <returns>The resource file, or null when the server does not have the resource.</returns>
@@ -613,7 +610,7 @@ namespace MajdataPlay
         /// <exception cref="HttpException">The request failed.</exception>
         /// <exception cref="IOException">The object store could not be read or written.</exception>
         /// <exception cref="UnauthorizedAccessException">The backend denied object store access.</exception>
-        private async Task<StorageFile?> GetResourceFileAsync(OnlineChartResourceKind kind, Uri endpointUri, INetProgress? progress, CancellationToken token)
+        private async Task<StorageFile?> GetResourceFileAsync(OnlineChartResourceKind kind, string path, INetProgress? progress, CancellationToken token)
         {
             ThrowIfDisposed();
             if (_record.TryGetDigest(kind, out var digest))
@@ -624,10 +621,10 @@ namespace MajdataPlay
                     return stored;
                 }
                 // The chart endpoint counts a play before it redirects, so the chart is never fetched from its direct URI.
-                var uri = kind == OnlineChartResourceKind.Maidata ? endpointUri : _record.GetUrl(kind) ?? endpointUri;
+                var directUri = kind == OnlineChartResourceKind.Maidata ? null : _record.GetUrl(kind);
                 try
                 {
-                    var download = await Objects.GetOrDownloadAsync(uri, digest.Sha256, progress, token).ConfigureAwait(false);
+                    var download = await Objects.GetOrDownloadAsync(directUri ?? GetResourceUri(path), digest.Sha256, progress, token).ConfigureAwait(false);
                     return download.File;
                 }
                 catch (HttpException e) when (e.ErrorCode == HttpErrorCode.IntegrityCheckFailed)
@@ -639,7 +636,7 @@ namespace MajdataPlay
             {
                 return null;
             }
-            var result = await Objects.GetOrDownloadAsync(endpointUri, null, progress, token).ConfigureAwait(false);
+            var result = await Objects.GetOrDownloadAsync(GetResourceUri(path), null, progress, token).ConfigureAwait(false);
             if (result.File is null)
             {
                 return null;

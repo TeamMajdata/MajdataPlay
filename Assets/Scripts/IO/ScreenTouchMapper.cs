@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using MajdataPlay.Diagnostics;
+using MajdataPlay.Settings;
 using MajdataPlay.UnsafeKit;
 using UnityEngine;
 using UnityEngine.InputSystem.EnhancedTouch;
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     /// <summary>Shared screen geometry and touch-radius mapping, updated on Unity's main thread.</summary>
@@ -174,6 +176,7 @@ namespace MajdataPlay.IO
         public static void Dispose()
         {
             if (!IsInitialized) return;
+            TouchRadiusFrame.Begin(TouchRadiusMode.Disable);
             UnsafeHelper.Free(_posData);
             _posData = null;
             _unitCircle = ReadOnlyMemory<Vector4>.Empty;
@@ -356,6 +359,10 @@ namespace MajdataPlay.IO
             }
 
             rawPositionData = newP;
+            if (TouchRadiusFrame.Enabled)
+            {
+                TouchRadiusFrame.Add(cubeRay, userRad, newP, a_extraRad, b_extraRad, c_extraRad, d_extraRad, e_extraRad);
+            }
         }
 
     }
