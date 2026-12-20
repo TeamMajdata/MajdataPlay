@@ -539,16 +539,16 @@ namespace MajdataPlay.Scenes.Result
             }
             var recordingSave = Recorder.StopRecordAsync();
             if (MajEnv.SystemSettings.Common.RecordMode == RecordModeOption.FFmpeg &&
-                !recordingSave.IsCompletedSuccessfully)
+                (!recordingSave.IsCompletedSuccessfully || Recorder.LastSaveFailed))
             {
                 await ShowRecordingSaveAsync(recordingSave, token);
             }
             await UniTask.WaitUntil(() => scoreSave.IsCompleted && recordingSave.IsCompleted, cancellationToken: token);
-            if (recordingSave.IsFaulted)
+            if (recordingSave.IsFaulted && MajEnv.SystemSettings.Common.RecordMode != RecordModeOption.FFmpeg)
             {
                 MajDebug.LogException(recordingSave.Exception.GetBaseException());
             }
-            else if (Recorder.IsEnabled)
+            else if (Recorder.IsEnabled && recordingSave.IsCompletedSuccessfully && !Recorder.LastSaveFailed)
             {
                 MajDebug.LogInfo(nameof(ResultScreenManager), "Recording and score tasks finished, enabling confirmation");
             }
@@ -601,7 +601,7 @@ namespace MajdataPlay.Scenes.Result
                     }
                     await UniTask.Yield(PlayerLoopTiming.Update, token);
                 }
-                if (!save.IsCompletedSuccessfully)
+                if (!save.IsCompletedSuccessfully || Recorder.LastSaveFailed)
                 {
                     label.text = "MAJTEXT_RECORDING_SAVE_FAILED".i18n();
                     await UniTask.Delay(2500, ignoreTimeScale: true, cancellationToken: token);

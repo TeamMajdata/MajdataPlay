@@ -30,7 +30,9 @@ must cancel the requested restart without discarding the previous file.
 Replacing the recorder cannot release that wait. Canceling a pending
 start and requesting another during the same save must deliver any
 startup error to the latest caller. A failed transfer keeps the completed
-container and the original inputs.
+container and the original inputs. Concurrent stops must share a single
+task. The result screen can inspect a failed take without rethrowing it
+on idle stop or disposal, and the next start clears the previous outcome.
 
 Artifacts stay under ignored `Temp/RecorderLifecycleValidation/`. Passing these
 tests verifies managed lifecycle and file ownership decisions only. It does not

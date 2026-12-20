@@ -23,6 +23,9 @@ namespace MajdataPlay.Recording
         /// <summary>Gets whether the built-in recorder is still closing or publishing a previous take.</summary>
         internal static bool IsSaving => !FFmpegRecorder.PendingSave.IsCompleted;
 
+        /// <summary>Gets whether the built-in recorder failed before the result screen requested a stop.</summary>
+        internal static bool LastSaveFailed => s_recorder is FFmpegRecorder recorder && recorder.LastSaveFailed;
+
         public static bool IsConnected
         {
             get
@@ -128,25 +131,11 @@ namespace MajdataPlay.Recording
         {
             if (s_recorder is FFmpegRecorder recorder && recorder.IsRecording)
             {
-                return FinishActiveRecordingAsync(recorder);
+                return recorder.StopAndObserveAsync();
             }
             return FFmpegRecorder.PendingSave;
         }
 
-        /// <summary>Observes shutdown faults while allowing recovery to finish before the next scene loads.</summary>
-        /// <param name="recorder">The active built-in recorder.</param>
-        /// <returns>The end of the save attempt, including cleanup on failure.</returns>
-        private static async Task FinishActiveRecordingAsync(FFmpegRecorder recorder)
-        {
-            try
-            {
-                await recorder.StopRecordAsync();
-            }
-            catch (Exception error)
-            {
-                MajDebug.LogError(nameof(Recorder), $"Cannot finish recording before navigation: {error.Message}");
-            }
-        }
         internal static void OnLateUpdate()
         {
             if (s_recorder is null)

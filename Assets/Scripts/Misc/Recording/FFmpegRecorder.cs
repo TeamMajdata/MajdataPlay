@@ -108,6 +108,9 @@ namespace MajdataPlay.Recording
         /// <summary>Tracks the game's outstanding save across scenes and recorder replacements, with failures observed.</summary>
         internal static Task PendingSave { get; private set; } = Task.CompletedTask;
 
+        /// <summary>Preserves the previous outcome for the result screen without replaying the exception.</summary>
+        internal bool LastSaveFailed => _finalizeTask.IsFaulted || _finalizeTask.IsCanceled;
+
         /// <summary>Gets whether a recording is starting or capturing.</summary>
         public bool IsRecording => _state == RecorderState.Starting || _state == RecorderState.Recording;
         /// <summary>Gets whether the capturer component still exists and this recorder is not disposed.</summary>
@@ -147,6 +150,7 @@ namespace MajdataPlay.Recording
                 _startTask = StartAfterSaveAsync(PendingSave, request);
                 return _startTask;
             }
+            _finalizeTask = Task.CompletedTask;
             _state = RecorderState.Starting;
             _startTask = StartCoreAsync();
             return _startTask;
@@ -172,7 +176,7 @@ namespace MajdataPlay.Recording
         public void StopRecord()
         {
             EnsureIsOpen();
-            _ = LogFailureAsync(StopRecordAsync(), "stop");
+            _ = StopAndObserveAsync();
         }
 
         /// <summary>Stops capture and waits until the output file has been written.</summary>
@@ -204,7 +208,7 @@ namespace MajdataPlay.Recording
             if (VideoStopped || _audioDrainTask.IsFaulted)
             {
                 MajDebug.LogWarning(nameof(FFmpegRecorder), "A recording source stopped unexpectedly; finalizing the recording");
-                _ = LogFailureAsync(StopCoreAsync(), "finalize");
+                _ = StopAndObserveAsync();
             }
         }
 
@@ -339,17 +343,35 @@ namespace MajdataPlay.Recording
             _audioRecorder.Start();
         }
 
-        /// <summary>Waits for a pending start, then finalizes an active recording or waits for one already finalizing.</summary>
-        /// <returns>A task completing when no recording is active.</returns>
-        private async Task StopCoreAsync()
+        /// <summary>Stops capture for callers that need cleanup to finish but do not own the failure.</summary>
+        /// <returns>The observed save, including any work started by a previous recorder.</returns>
+        internal Task StopAndObserveAsync()
+        {
+            _ = StopCoreAsync();
+            return PendingSave;
+        }
+
+        /// <summary>Shares a single stop operation among all concurrent callers.</summary>
+        /// <returns>The original task for an active take, or an observed wait when already idle.</returns>
+        private Task StopCoreAsync()
         {
             _restartAfterSave = null;
-            if (_state == RecorderState.Idle && !PendingSave.IsCompleted)
+            if (_state == RecorderState.Idle)
             {
-                // A change of settings may have replaced the recorder while its predecessor was saving.
-                await PendingSave;
-                return;
+                return PendingSave;
             }
+            if (_finalizeTask.IsCompleted)
+            {
+                _finalizeTask = StopAndFinalizeAsync();
+                PendingSave = ObserveSaveAsync(_finalizeTask);
+            }
+            return _finalizeTask;
+        }
+
+        /// <summary>Stops a starting camera before draining the recording, if it actually started.</summary>
+        /// <returns>Completion of the single finalization attempt.</returns>
+        private async Task StopAndFinalizeAsync()
+        {
             if (_state == RecorderState.Starting)
             {
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -367,10 +389,23 @@ namespace MajdataPlay.Recording
             }
             if (_state == RecorderState.Recording)
             {
-                _finalizeTask = FinalizeAsync();
-                PendingSave = LogFailureAsync(_finalizeTask, "save");
+                await FinalizeAsync();
             }
-            await _finalizeTask;
+        }
+
+        /// <summary>Observes the shared task even when callers only poll completion during navigation.</summary>
+        /// <param name="save">The take's one stop task.</param>
+        /// <returns>Successful completion after either saving or failure recovery.</returns>
+        private static async Task ObserveSaveAsync(Task save)
+        {
+            try
+            {
+                await save;
+            }
+            catch (Exception)
+            {
+                // FinalizeAsync reports the error and recovery files together. Never rethrow it on disposal.
+            }
         }
 
         /// <summary>Stops both sources in one frame, waits for their files, and writes the output.</summary>
@@ -423,9 +458,10 @@ namespace MajdataPlay.Recording
                 }
                 await WriteOutputAsync(files);
             }
-            catch
+            catch (Exception error)
             {
-                MajDebug.LogError(nameof(FFmpegRecorder), $"Recording finalization failed; untransferred recovery sources are retained: video={files.VideoPath}; PCM={files.AudioPath}; output={files.MuxedPath}");
+                MajDebug.LogError(nameof(FFmpegRecorder), $"Recording finalization failed: {error} "
+                    + $"Recovery paths: video={files.VideoPath}; PCM={files.AudioPath}; output={files.MuxedPath}");
                 throw;
             }
             finally
@@ -563,7 +599,7 @@ namespace MajdataPlay.Recording
         {
             try
             {
-                await StopCoreAsync();
+                await StopAndObserveAsync();
             }
             finally
             {

@@ -38,6 +38,7 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
                 ("mux and fallback move failures retain both sources", TestMuxAndMoveFailureAsync),
                 ("output move failure retains recoverable sources", TestMoveFailureAsync),
                 ("video finalization failure closes audio and retains sources", TestVideoStopFailureAsync),
+                ("one failed take has one observed shutdown", TestSingleFailureAsync),
                 ("audio stop failure still finalizes video and drain", TestAudioStopFailureAsync),
                 ("path creation failure restores idle and permits retry", TestPathFailureAsync),
                 ("capturer start failure closes PCM and permits retry", TestStartFailureAsync),
@@ -371,6 +372,38 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
             Assert(!fixture.Audio.IsRecording && !fixture.Recorder.IsRecording, "A failed video trailer must not leave the audio source running.");
         }
 
+        /// <summary>Simulates a source terminating before result navigation and settings disposal.</summary>
+        /// <returns>Completion of the failed save, idle notifications and subsequent release.</returns>
+        private static async Task TestSingleFailureAsync()
+        {
+            var fixture = CreateFixture();
+            var failure = new InvalidOperationException("simulated surface output failure");
+            fixture.Capturer.StopFailure = failure;
+            fixture.Capturer.StopGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await fixture.Recorder.StartRecordAsync();
+            fixture.Recorder.StopRecord();
+            var first = fixture.Recorder.StopRecordAsync();
+            var second = fixture.Recorder.StopRecordAsync();
+            fixture.Capturer.StopGate.SetResult(true);
+            await ExpectExceptionAsync(first, failure);
+            await ExpectExceptionAsync(second, failure);
+            await FFmpegRecorder.PendingSave;
+            Assert(ReferenceEquals(first, second), "Concurrent stops must share one observed task.");
+            Assert(fixture.Recorder.StopRecordAsync().IsCompletedSuccessfully, "An idle stop cannot rethrow an old error.");
+            Assert(fixture.Recorder.LastSaveFailed, "The results screen must still be able to show a failure.");
+            Assert(fixture.Capturer.StopCalls == 1, "Repeated stops must not close the failed source twice.");
+            fixture.Capturer.StopFailure = null;
+            fixture.Recorder.SetOutputName("next-take");
+            await fixture.Recorder.StartRecordAsync();
+            Assert(!fixture.Recorder.LastSaveFailed, "A new capture must not inherit the previous error.");
+            await fixture.Recorder.StopRecordAsync();
+            fixture.Recorder.Dispose();
+            await fixture.Audio.Disposed.Task;
+            Assert(fixture.Capturer.StopCalls == 2, "Each take must close exactly once.");
+            Assert(MajDebug.Messages.Count(message => message.Contains(failure.Message, StringComparison.Ordinal)) == 1,
+                "Stop, result navigation and disposal must report the original exception only once.");
+        }
+
         /// <summary>Checks that audio Stop failure cannot bypass camera stop or drain cancellation.</summary>
         private static async Task TestAudioStopFailureAsync()
         {
@@ -443,6 +476,8 @@ namespace MajdataPlay.Tests.RecorderLifecycleValidation
             fixture.Recorder.Dispose();
             await fixture.Audio.Disposed.Task;
             Assert(fixture.Capturer.StopCalls == 1, "LateUpdate must stop video when the audio drain faults.");
+            Assert(MajDebug.Messages.Count(message => message.Contains("simulated background PCM failure", StringComparison.Ordinal)) == 1,
+                "Disposing an unexpectedly stopped take must not repeat its fault.");
             AssertRecoverableSources();
         }
 
