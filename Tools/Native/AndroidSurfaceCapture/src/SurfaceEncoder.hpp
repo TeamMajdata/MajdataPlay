@@ -49,6 +49,7 @@ class Encoder {
     AVBufferRef* device = nullptr;
     ANativeWindow* window = nullptr;
     bool wroteHeader = false;
+    bool muxFailed = false;
     std::array<int64_t, 128> timeline{};
     int64_t lastCodecTime = AV_NOPTS_VALUE;
     int fps = 0;
@@ -131,7 +132,11 @@ class Encoder {
             av_packet_rescale_ts(packet, AVRational{1, 1000000}, stream->time_base);
             packet->stream_index = stream->index;
             int64_t start = nanoseconds();
-            CHECK_AV(Mux, av_interleaved_write_frame(format, packet));
+            result = av_interleaved_write_frame(format, packet);
+            if (result < 0) {
+                muxFailed = true;
+                return avFailure(SurfaceError::Mux, "av_interleaved_write_frame", result);
+            }
             if (!n) {
                 avio_flush(io);
                 if (io->error < 0)
@@ -167,13 +172,30 @@ class Encoder {
             return false;
         if (!wroteHeader)
             return failure.fail(SurfaceError::NoOutput, "no packet header");
-        CHECK_AV(Trailer, av_write_trailer(format));
-        avio_flush(io);
-        if (io->error < 0)
-            return avFailure(SurfaceError::OutputIo, "flush trailer", io->error);
         if (queued.load() != written.load())
             return failure.fail(SurfaceError::PacketCount, "incomplete drain", queued.load() - written.load());
         return true;
+    }
+
+    void writePackets() {
+        if (!encodeLoop())
+            failure.fail(SurfaceError::Drain, "packet worker");
+
+        // Matroska can hold a whole cluster even after AVIO has flushed the header.
+        // Finalize accepted packets once, including after a codec or timestamp fault.
+        // Never retry a broken muxer or write through a failed output stream.
+        if (!wroteHeader || muxFailed)
+            return;
+        if (io->error < 0) {
+            avFailure(SurfaceError::OutputIo, "before trailer", io->error);
+            return;
+        }
+        int result = av_write_trailer(format);
+        avio_flush(io);
+        if (result < 0 || io->error < 0)
+            avFailure(SurfaceError::Trailer, "av_write_trailer", result);
+        else if (failed())
+            LOG("Finalized partial video packets=%d", written.load());
     }
 
   public:
@@ -255,10 +277,7 @@ class Encoder {
             return failure.fail(SurfaceError::Allocation, "output packet");
         LOG("Opened %s component=%s hardware Surface %dx%d@%d bitrate=%d B=0", wrapper, component, width, height,
             rate, bitrate);
-        writer = std::thread([this] {
-            if (!encodeLoop())
-                failure.fail(SurfaceError::Drain, "packet worker");
-        });
+        writer = std::thread([this] { writePackets(); });
         return true;
     }
     bool available() const { return !failed() && queued.load() - written.load() < (int)timeline.size(); }

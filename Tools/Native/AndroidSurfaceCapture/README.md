@@ -72,6 +72,12 @@ conventions. No platform-dependent C long crosses the boundary.
   event the host stops the packet worker and keeps outstanding graphics
   resources alive for a late event or device shutdown.
 
+If the codec fails after a successful probe, the packet worker attempts
+to finish the Matroska cluster containing previously accepted packets.
+It skips this step on a broken muxer or output stream. The original error
+remains the session result. A partial file is for recovery only and never
+counts as a successfully saved recording.
+
 ## Diagnostics
 
 The native plug-in writes each message to Android logcat with the
@@ -125,3 +131,13 @@ forced Surface and a rejected buffer encoder. Neither should start another
 transport. Then try a rate the hardware rejects. Confirm that the game
 continues without writing a software recording. Also test pause, returning
 to the song list and a second recording in the same process.
+
+For a recovery regression, repeat a hardware PTS **after** the ready
+message, for example when 45 packets have been accepted. Copy the game's
+runtime log and the temporary video identified by its recovery message.
+Run this check with FFmpeg and ffprobe on the host PATH. A header-only
+file, missing frames, a second failure or a mid-take retry fails the test.
+
+```sh
+python3 Tools/Native/AndroidSurfaceCapture/tests/verify_partial.py MajPlayRuntime.log partial.video.mkv
+```
