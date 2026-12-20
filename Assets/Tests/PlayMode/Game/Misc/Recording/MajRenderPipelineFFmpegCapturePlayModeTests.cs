@@ -49,6 +49,39 @@ namespace MajdataPlay.Tests.Game.Misc.Recording.PlayMode
             DisposeWhenReleased(_directory);
         }
 
+        /// <summary>Checks the resolved color and callback lifetime on a manually rendered main display camera.</summary>
+        [Test]
+        public void TextureCapture_MainDisplay_ProvidesResolvedColorUntilRemoved()
+        {
+            var camera = _objects.Add<Camera>("Surface recording camera");
+            camera.enabled = false;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            var calls = 0;
+            var resolved = false;
+            Action<RenderTexture, CommandBuffer> capture = (color, commands) =>
+            {
+                calls++;
+                resolved = commands != null && color != null && color.IsCreated() && color.antiAliasing == 1
+                    && color.width > 0 && color.height > 0;
+            };
+
+            MajCameraCaptureBridge.AddTextureCaptureAction(camera, capture);
+            try
+            {
+                camera.Render();
+                Assert.That(calls, Is.EqualTo(1));
+                Assert.That(resolved, Is.True);
+            }
+            finally
+            {
+                MajCameraCaptureBridge.RemoveTextureCaptureAction(camera, capture);
+            }
+
+            camera.Render();
+            Assert.That(calls, Is.EqualTo(1));
+            Assert.That(MajCameraCaptureBridge.GetTextureCaptureActions(camera), Is.Empty);
+        }
+
         /// <summary>Checks that recording a main-display camera registers with the MRP capture bridge only while recording.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

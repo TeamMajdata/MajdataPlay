@@ -62,6 +62,10 @@ namespace MajdataPlay.Rendering
         private Action<RenderTargetIdentifier, CommandBuffer>[] _captureActions =
             Array.Empty<Action<RenderTargetIdentifier, CommandBuffer>>();
 
+        /// <summary>Retains native consumers of the same resolved image for the current render only.</summary>
+        private Action<RenderTexture, CommandBuffer>[] _textureCaptureActions =
+            Array.Empty<Action<RenderTexture, CommandBuffer>>();
+
         /// <summary>Identifies the camera whose temporary capture requirement last kept scene attachments alive.</summary>
         private Camera? _captureAttachmentCamera;
 
@@ -154,6 +158,7 @@ namespace MajdataPlay.Rendering
                         _extensionActive = false;
                         _usingSceneAttachments = false;
                         _captureActions = Array.Empty<Action<RenderTargetIdentifier, CommandBuffer>>();
+                        _textureCaptureActions = Array.Empty<Action<RenderTexture, CommandBuffer>>();
                         _uiBackdropCapture = null;
                         _uiBoardBackdropCapture = null;
                         _uiButtonBackdropCapture = null;
@@ -212,12 +217,14 @@ namespace MajdataPlay.Rendering
             }
             var backdropIntermediate = _uiBackdropCapture != null;
             _captureActions = MajCameraCaptureBridge.GetCaptureActions(_camera);
-            var captureRequested = _captureActions.Length != 0;
+            _textureCaptureActions = MajCameraCaptureBridge.GetTextureCaptureActions(_camera);
+            var captureRequested = _captureActions.Length != 0 || _textureCaptureActions.Length != 0;
             var captureIntermediate = captureRequested && canUseIntermediate;
             if (captureRequested && !captureIntermediate)
             {
                 ReportCaptureUnavailable();
                 _captureActions = Array.Empty<Action<RenderTargetIdentifier, CommandBuffer>>();
+                _textureCaptureActions = Array.Empty<Action<RenderTexture, CommandBuffer>>();
             }
             else if (!captureRequested && _unsupportedCaptureCamera == _camera)
             {
@@ -285,7 +292,8 @@ namespace MajdataPlay.Rendering
                 _backdropAttachmentCamera = null;
             }
             if (!ReferenceEquals(_captureAttachmentCamera, null)
-                && MajCameraCaptureBridge.GetCaptureActions(_captureAttachmentCamera!).Length == 0)
+                && MajCameraCaptureBridge.GetCaptureActions(_captureAttachmentCamera!).Length == 0
+                && MajCameraCaptureBridge.GetTextureCaptureActions(_captureAttachmentCamera!).Length == 0)
             {
                 // The ordinary compatible 1x path would not call TryPrepare again after recording stops.
                 // Also handle a destroyed/replaced recording camera, but retain a live owner's targets
@@ -605,7 +613,7 @@ namespace MajdataPlay.Rendering
         /// <remarks>FinalCopy restores the output target and viewport after consumers record their own copies.</remarks>
         private void RecordCaptureActions()
         {
-            if (_captureActions.Length == 0)
+            if (_captureActions.Length == 0 && _textureCaptureActions.Length == 0)
             {
                 return;
             }
@@ -614,22 +622,31 @@ namespace MajdataPlay.Rendering
             BeginDebugSample("MRP.CameraCapture");
             try
             {
-                foreach (var action in _captureActions)
-                {
-                    try
-                    {
-                        action(source, _buffer);
-                    }
-                    catch (Exception exception)
-                    {
-                        // A recorder failure must not skip presentation, submission, or other registered consumers.
-                        Debug.LogException(exception);
-                    }
-                }
+                DispatchCapture(_captureActions, source);
+                DispatchCapture(_textureCaptureActions, _attachments.ResolvedColor);
             }
             finally
             {
                 EndDebugSample("MRP.CameraCapture");
+            }
+        }
+
+        /// <summary>Isolates each consumer so capture failures do not interrupt presentation.</summary>
+        /// <typeparam name="T">A resolved texture or its render target identifier.</typeparam>
+        /// <param name="actions">Callbacks retained at the start of this camera render.</param>
+        /// <param name="source">The resolved color borrowed for this command stream.</param>
+        private void DispatchCapture<T>(Action<T, CommandBuffer>[] actions, T source)
+        {
+            foreach (var action in actions)
+            {
+                try
+                {
+                    action(source, _buffer);
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogException(exception);
+                }
             }
         }
 
