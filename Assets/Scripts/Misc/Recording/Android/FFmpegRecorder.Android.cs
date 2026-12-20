@@ -3,6 +3,7 @@
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg;
+using MajdataPlay.IO.Storage;
 using MajdataPlay.Recording.Android;
 using MajdataPlay.Rendering;
 using MajdataPlay.Settings;
@@ -17,7 +18,7 @@ namespace MajdataPlay.Recording
     /// <summary>Negotiates Android hardware input before starting a single audio and video timeline.</summary>
     public sealed partial class FFmpegRecorder
     {
-        /// <summary>Owns a surface session only for recordings that passed the Vulkan startup probe.</summary>
+        /// <summary>Owns the provisional or confirmed Surface session until graphics and output have been retired.</summary>
         private AndroidSurfaceCapture? _surface;
         /// <summary>Cancels camera probing on stop, owner destruction or disposal.</summary>
         private CancellationTokenSource? _preparing;
@@ -49,38 +50,14 @@ namespace MajdataPlay.Recording
             try
             {
                 var token = lifetime.Token;
-                if (AndroidCapturePolicy.TrySurface(mode, options.Format, cameraSupported))
+                if (AndroidCapturePolicy.TrySurface(mode, options.Format, cameraSupported)
+                    && await TryStartSurfaceAsync(camera, options, mode, path, token))
                 {
-                    try
-                    {
-                        var component = AndroidCapturePolicy.RequireComponent(FFmpegMediaCodec.EncoderQuery, options, true);
-                        _surface = camera.gameObject.AddComponent<AndroidSurfaceCapture>();
-                        await _surface.OpenAsync(camera, options, component, path, token);
-                    }
-                    catch (Exception error) when (mode == AndroidCaptureModeOption.Auto && IsSurfaceUnavailable(error))
-                    {
-                        if (_surface is not null)
-                        {
-                            var created = _surface.CreatedOutput;
-                            await StopAndroidVideoAsync();
-                            if (created)
-                            {
-                                DeleteTemporaryFile(path);
-                            }
-                        }
-                        token.ThrowIfCancellationRequested();
-                        MajDebug.LogWarning(nameof(FFmpegRecorder), $"Vulkan surface unavailable ({error.Message}). Trying MediaCodec buffer input.");
-                    }
-                    if (_surface is not null)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        _surface.StartClock();
-                        _audioRecorder.Start();
-                        return;
-                    }
+                    return;
                 }
 
                 token.ThrowIfCancellationRequested();
+                AndroidCapturePolicy.RequireHardware(options);
                 var bufferComponent = AndroidCapturePolicy.RequireComponent(FFmpegMediaCodec.EncoderQuery, options, false);
                 MajDebug.LogInfo(nameof(FFmpegRecorder), $"{mode}: MediaCodec hardware buffer input {bufferComponent}.");
                 _cameraStarted = true;
@@ -93,24 +70,84 @@ namespace MajdataPlay.Recording
             }
         }
 
-        /// <summary>Restricts retries to unsupported surface initialization, never file, cancellation or runtime failures.</summary>
-        /// <param name="error">Failure before the common recording clock started.</param>
-        /// <returns>True if the original hardware capture path may be tried.</returns>
-        private static bool IsSurfaceUnavailable(Exception error)
+        /// <summary>Runs one provisional take with the same audio and video clocks used after confirmation.</summary>
+        /// <param name="camera">Camera providing the resolved MRP texture.</param>
+        /// <param name="options">Fixed hardware encoding settings.</param>
+        /// <param name="mode">Whether the caller permits a hardware buffer retry.</param>
+        /// <param name="path">Video file owned by this take.</param>
+        /// <param name="token">Cancels setup and prevents a late retry.</param>
+        /// <returns>True for a confirmed Surface, false after a safe rollback in Auto mode.</returns>
+        /// <exception cref="NotSupportedException">A forced Surface failed or teardown did not complete.</exception>
+        /// <exception cref="OperationCanceledException">The owner stopped recording during setup.</exception>
+        /// <exception cref="System.IO.IOException">The provisional file could not be written or removed.</exception>
+        private async Task<bool> TryStartSurfaceAsync(Camera camera, EncoderOptions options,
+            AndroidCaptureModeOption mode, string path, CancellationToken token)
         {
-            return error is NotSupportedException || error is DllNotFoundException || error is EntryPointNotFoundException
-                || error is BadImageFormatException || error is AndroidJavaException;
+            string component;
+            try
+            {
+                component = AndroidCapturePolicy.RequireComponent(FFmpegMediaCodec.EncoderQuery, options, true);
+                _surface = camera.gameObject.AddComponent<AndroidSurfaceCapture>();
+                await _surface.OpenAsync(camera, options, component, path, token);
+            }
+            catch (Exception error) when (AndroidCapturePolicy.CanRetrySurface(mode, error))
+            {
+                await DiscardSurfaceAsync(path, error, token);
+                return false;
+            }
+
+            // The audio ring retains the provisional samples. Its drain worker
+            // starts only after confirmation, so a retry cannot append stale PCM.
+            token.ThrowIfCancellationRequested();
+            _surface.StartClock();
+            _audioRecorder.Start();
+            try
+            {
+                await _surface.ConfirmOutputAsync(component, options.FrameRate, token);
+                return true;
+            }
+            catch (Exception error) when (AndroidCapturePolicy.CanRetrySurface(mode, error))
+            {
+                _audioRecorder.Stop();
+                await DiscardSurfaceAsync(path, error, token);
+                return false;
+            }
+        }
+
+        /// <summary>Retires the provisional session and removes its private file before the one hardware retry.</summary>
+        /// <param name="path">Video path reserved for the active recording.</param>
+        /// <param name="error">Original cause of the rejected Surface.</param>
+        /// <param name="token">Cancels the retry but never interrupts cleanup.</param>
+        /// <returns>Completion after the GPU, packet writer and file are released.</returns>
+        /// <exception cref="NotSupportedException">The graphics session could not be safely retired.</exception>
+        /// <exception cref="OperationCanceledException">The owner stopped recording.</exception>
+        /// <exception cref="System.IO.IOException">The provisional file could not be written or removed.</exception>
+        private async Task DiscardSurfaceAsync(string path, Exception error, CancellationToken token)
+        {
+            if (_surface is not null)
+            {
+                var created = _surface.CreatedOutput;
+                await StopAndroidVideoAsync(discard: true);
+                if (created)
+                {
+                    await Task.Run(() => FileSystem.File.Open(path).Delete());
+                }
+            }
+            token.ThrowIfCancellationRequested();
+            MajDebug.LogWarning(nameof(FFmpegRecorder),
+                $"Vulkan surface unavailable ({error.Message}). Trying MediaCodec buffer input.");
         }
 
         /// <summary>Stops only the producer owning the current video and waits until it releases its stream.</summary>
+        /// <param name="discard">Whether the provisional video was rejected before the take started.</param>
         /// <returns>Video drain and release completion.</returns>
-        private Task StopAndroidVideoAsync()
+        private Task StopAndroidVideoAsync(bool discard = false)
         {
             var surface = _surface;
             _surface = null;
             if (surface is not null)
             {
-                return surface.StopAsync();
+                return surface.StopAsync(discard);
             }
             _cameraStarted = false;
             return _capturer.StopRecordingAsync();
@@ -127,7 +164,7 @@ namespace MajdataPlay.Recording
             }
             try
             {
-                await StopAndroidVideoAsync();
+                await StopAndroidVideoAsync(discard: true);
             }
             catch (Exception cleanupError)
             {

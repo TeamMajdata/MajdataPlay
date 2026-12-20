@@ -14,6 +14,7 @@ internal static class AndroidRecordingTests
     internal static void Run(Action<bool, string> check)
     {
         check(default(AndroidCaptureModeOption) == AndroidCaptureModeOption.Auto, "Android default must be Auto");
+        CheckStartup(check);
         foreach (var format in new[] { VideoEncodingFormat.HEVC, VideoEncodingFormat.H264 })
         {
             check(AndroidCapturePolicy.TrySurface(AndroidCaptureModeOption.Auto, format, true), "Vulkan Auto probe");
@@ -39,6 +40,38 @@ internal static class AndroidRecordingTests
         check(after - before == 33333 && stalled.SourceGaps == 60, "Preserve a missed render");
         stalled.TrySample(1.5, out var resume);
         check(resume == 1500000 && !stalled.TrySample(1.501, out _), "Preserve a long stall without a catch-up burst");
+    }
+
+    /// <summary>Requires actual output and permits hardware fallback only for an incompatible startup.</summary>
+    /// <param name="check">Reports the result of each check.</param>
+    private static void CheckStartup(Action<bool, string> check)
+    {
+        check(!AndroidCapturePolicy.ConfirmSurfaceOutput(60, 0.124, 15), "Do not commit a brief initial burst");
+        check(!AndroidCapturePolicy.ConfirmSurfaceOutput(60, 0.3, 0), "A queued texture is not an encoded frame");
+        check(!AndroidCapturePolicy.ConfirmSurfaceOutput(60, 0.3, 1), "One packet does not verify continuous delivery");
+        check(!AndroidCapturePolicy.ConfirmSurfaceOutput(60, 0.3, 14), "Wait for all required packets");
+        check(AndroidCapturePolicy.ConfirmSurfaceOutput(60, 0.25, 15), "Commit a confirmed take");
+        check(AndroidCapturePolicy.ConfirmSurfaceOutput(1, 1, 1), "Low frame rate can verify one packet");
+        check(AndroidCapturePolicy.ConfirmSurfaceOutput(120, 0.26, 15), "Bound the output threshold at higher rates");
+        check(Rejected(() => AndroidCapturePolicy.ConfirmSurfaceOutput(60, 3, 1)), "Timeout a stalled codec");
+        check(Rejected(() => AndroidCapturePolicy.ConfirmSurfaceOutput(60, 0.124, -31)), "Reject a missing first header");
+        check(Rejected(() => AndroidCapturePolicy.ConfirmSurfaceOutput(60, 0.124, -27)), "Reject a failed present");
+        try
+        {
+            AndroidCapturePolicy.ConfirmSurfaceOutput(60, 0.2, -40);
+            check(false, "Output failure must not be treated as a codec failure");
+        }
+        catch (System.IO.IOException error)
+        {
+            check(!AndroidCapturePolicy.CanRetrySurface(AndroidCaptureModeOption.Auto, error), "Do not retry I/O");
+        }
+        foreach (var mode in new[] { AndroidCaptureModeOption.Auto, AndroidCaptureModeOption.Surface, AndroidCaptureModeOption.Compatibility })
+        {
+            check(AndroidCapturePolicy.CanRetrySurface(mode, new NotSupportedException()) == (mode == AndroidCaptureModeOption.Auto),
+                "Only Auto may retry a rejected transport");
+            check(!AndroidCapturePolicy.CanRetrySurface(mode, new OperationCanceledException()), "Never retry cancellation");
+            check(!AndroidCapturePolicy.CanRetrySurface(mode, new OutOfMemoryException()), "Never retry out of memory");
+        }
     }
 
     /// <summary>Verifies the exact input geometry and behavior of the hardware-only selection.</summary>

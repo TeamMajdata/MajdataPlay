@@ -103,10 +103,12 @@ namespace MajdataPlay.Recording.Android
 
         /// <summary>Drains hardware packets before unrooting the output.</summary>
         /// <param name="unused">True only if the startup probe never submitted any frames.</param>
-        /// <returns>The number of packets written to the intermediate stream.</returns>
+        /// <param name="discard">Whether a failed probe is being retired before a hardware retry.</param>
+        /// <returns>The written packet count or zero for a discarded attempt.</returns>
+        /// <exception cref="NotSupportedException">The previous graphics session could not be retired.</exception>
         /// <exception cref="IOException">Writing the video failed.</exception>
         /// <exception cref="InvalidOperationException">The GPU queue or encoder failed.</exception>
-        public int Close(bool unused)
+        public int Close(bool unused, bool discard)
         {
             var count = 0;
             if (Session > 0)
@@ -118,6 +120,20 @@ namespace MajdataPlay.Recording.Android
             if (_ioError != null)
             {
                 throw new IOException("Writing the hardware video stream failed.", _ioError);
+            }
+            if (count == AndroidCapturePolicy.SurfaceOutputIo)
+            {
+                throw new IOException($"Writing the hardware video stream failed (native result {count}).");
+            }
+            if (count == AndroidCapturePolicy.SurfaceReleaseTimeout || count == AndroidCapturePolicy.SurfaceNoSession)
+            {
+                throw new NotSupportedException($"Cannot safely retire the Vulkan session (native result {count}).");
+            }
+            // Never skip the queue flush for a probe that actually submitted images.
+            // Its original failure was already reported before the retry.
+            if (discard)
+            {
+                return 0;
             }
             if (!unused && count <= 0)
             {

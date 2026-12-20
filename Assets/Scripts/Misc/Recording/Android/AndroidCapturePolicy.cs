@@ -16,6 +16,51 @@ namespace MajdataPlay.Recording.Android
         /// <summary>Android MediaCodec COLOR_FormatYUV420SemiPlanar.</summary>
         private const int SemiPlanarColor = 21;
 
+        /// <summary>Native failure to write the intermediate file, independent of video transport.</summary>
+        internal const int SurfaceOutputIo = -40;
+        /// <summary>Native session no longer belongs to the supplied generation.</summary>
+        internal const int SurfaceNoSession = -2;
+        /// <summary>Unity did not retire the old swapchain in time for a safe restart.</summary>
+        internal const int SurfaceReleaseTimeout = -3;
+
+        /// <summary>Accepts only sustained packet delivery, including the Matroska header and first output.</summary>
+        /// <param name="frameRate">Requested capture rate in frames per second.</param>
+        /// <param name="seconds">Time since the provisional audio and video clocks started.</param>
+        /// <param name="packets">Successfully muxed packet count or a negative native error.</param>
+        /// <returns>True once a quarter second and the required output count have both been observed.</returns>
+        /// <exception cref="NotSupportedException">Surface output failed or stalled during startup.</exception>
+        /// <exception cref="System.IO.IOException">The destination failed to accept the encoded output.</exception>
+        internal static bool ConfirmSurfaceOutput(int frameRate, double seconds, int packets)
+        {
+            if (packets == SurfaceOutputIo)
+            {
+                throw new System.IO.IOException($"Cannot write the recording probe (native result {packets}).");
+            }
+            if (packets < 0)
+            {
+                throw new NotSupportedException($"Vulkan packet probe failed (native result {packets}).");
+            }
+            // The game provisions four seconds of audio buffering. Bound the
+            // provisional take below that limit, even if the encoder never replies.
+            var required = Math.Min(15, (frameRate + 3) / 4);
+            if (seconds >= 3)
+            {
+                throw new NotSupportedException($"Vulkan packet probe timed out ({packets}/{required} packets).");
+            }
+            return seconds >= 0.25 && packets >= required;
+        }
+
+        /// <summary>Limits retries to hardware transport failures before startup has completed.</summary>
+        /// <param name="mode">Configured Android capture mode.</param>
+        /// <param name="error">Failure from the Surface setup or output probe only.</param>
+        /// <returns>Whether the game may try the original hardware buffer path once.</returns>
+        internal static bool CanRetrySurface(AndroidCaptureModeOption mode, Exception error)
+        {
+            return mode == AndroidCaptureModeOption.Auto &&
+                (error is NotSupportedException || error is DllNotFoundException || error is EntryPointNotFoundException
+                 || error is BadImageFormatException || error is UnityEngine.AndroidJavaException);
+        }
+
         /// <summary>Overrides legacy software preferences before MajFFmpeg snapshots the camera options.</summary>
         /// <param name="options">Android recording options owned by the game camera.</param>
         internal static void RequireHardware(EncoderOptions options)

@@ -13,7 +13,7 @@ dotnet run --project Tools/Tests/Modules/FFmpegGameValidation/FFmpegGameValidati
 | `Diagnostics/MajDebugFFmpegLogSink` | `Install()` 把它设为 `FFmpegLog.Sink`；四个 `FFmpegLogLevel` 保持同名 MajDebug 级别；经该 sink 写出的插件消息在 `MajDebug.FlushLog()` 后以 `[FFmpeg]` tag 出现在 `MajDebug.SetLogWriter` 的日志中，并在 Editor 定义下按 warning 级别转发一次给 Unity logger（以反射设置的记录用 `UnityEngine.Logger` 代替 MajDebug 在 Unity 中初始化的 logger） |
 | `Recording/FileSystemFFmpegOutputFileOpener` | `Install()` 把它设为 `FFmpegOutputFiles.Opener`；经 `FileSystem` 在临时目录创建空的可写、可 seek 文件，已有文件抛出 `IOException` 且内容不变 |
 | `Recording/MajRenderPipelineFFmpegCaptureBridge` | 安装两次只注册一次；`FFmpegCaptureBridges` 对 MRP 资产（未初始化的托管壳）选择该桥，`Supports` 接受 MRP |
-| `Recording/Android/AndroidCapturePolicy` | 验证 Auto、Surface 和 Compatibility 模式、硬件组件筛选、尺寸对齐、打开后的硬编校验与格式一致性。 |
+| `Recording/Android/AndroidCapturePolicy` | 验证实际输出包数和探测时限、Auto 的单次重试条件、强制模式、取消与写入失败、硬件组件筛选、尺寸对齐、打开后的硬编校验与格式一致性。 |
 | `Recording/Android/SurfaceClock` | 对照原插件逐帧选择，验证 59.85、59.94、60、120 Hz 等输入的时间戳、抖动、真实停顿和时钟漂移。 |
 | `Recording/AndroidMediaCodecEncoderQuery` | 只编译：默认 Editor 定义下编译非 Android 分支；以 `-p:DefineConstants="UNITY_ANDROID;ENABLE_PROFILER"` 构建时编译使用生成包装器的 Android Player 分支 |
 

@@ -40,8 +40,20 @@ conventions. No platform-dependent C long crosses the boundary.
   (API 29 or later), a supported bitrate mode and the exact size and rate.
   Surface input additionally requires COLOR_FormatSurface, MRP's resolved
   single-sample RGBA8 main-camera color and Vulkan swapchain support.
-- Auto can retry the original hardware buffer input only during setup. The
-  explicit Surface and Compatibility modes each use one path. No codec
+- A texture probe checks source metadata first. The actual provisional
+  capture must then run for at least 250 ms and successfully mux at least
+  `min(15, ceil(fps / 4))` packets within three seconds. The first packet
+  must supply parameter sets, and header I/O must succeed. The four-second
+  audio ring retains these samples until the PCM drain starts. A successful
+  probe keeps the same encoder, file and clocks for the rest of the take.
+- During setup or that live output check, Auto can discard a rejected
+  take and retry the original hardware buffer input exactly once. Stop the
+  provisional audio tap, release the GPU queue even for a rejected take,
+  join the packet writer, then remove the temporary video. The next
+  successful audio start clears all provisional samples. Cancellation,
+  storage failures and unsafe teardown do not trigger a retry. A failure
+  after confirmation ends the take without splicing the two paths.
+- The explicit Surface and Compatibility modes each use one path. No codec
   substitution or software recording is allowed. The original camera path
   sets MajFFmpeg's `RequireHardwareEncoding` before the encoder options are
   copied. Hardware failure stops selection before any software encoder lookup.
@@ -105,7 +117,11 @@ Unity editor. These tests do not exercise Vulkan or MediaCodec.
 For a physical Player test, record the same chart with Auto in HEVC and H.264.
 Check the component name, surface dimensions, submitted and drained counts,
 audio, video frame order, visible orientation and real presentation times.
-Repeat with a different render scale to exercise the Auto fallback, then try
-a rate the hardware rejects. Confirm that the game continues without writing
-a software recording. Also test pause, returning to the song list and a second
-recording in the same process.
+Repeat with a different render scale to exercise setup fallback. In an
+isolated test build, reject the first packet's parameter sets, repeat a
+hardware PTS in the first few frames and stall the output counter. Verify
+one hardware retry and a clean, playable file in each case. Repeat with
+forced Surface and a rejected buffer encoder. Neither should start another
+transport. Then try a rate the hardware rejects. Confirm that the game
+continues without writing a software recording. Also test pause, returning
+to the song list and a second recording in the same process.
