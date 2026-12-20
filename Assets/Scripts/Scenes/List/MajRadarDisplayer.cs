@@ -9,7 +9,6 @@ using MajdataPlay.Utils.ChartRadar;
 using MajSimai;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TMPro;
@@ -60,6 +59,31 @@ namespace MajdataPlay
         {
             _radarMaterial = (_radarRawImage.material = new(_radarRawImage.material));
         }
+
+        /// <summary>Observes a single analysis and shares its completion with the scene transition.</summary>
+        /// <param name="chart">The chart selected after the debounce interval.</param>
+        /// <param name="token">Cancels analysis when the selection changes.</param>
+        /// <returns>A task that finishes after the result or failure has been handled.</returns>
+        private async Task AnalyzeSelectionAsync(SimaiChart chart, CancellationToken token)
+        {
+            try
+            {
+                await AnalyzeAsync(chart, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                // The previous selection no longer needs a radar.
+            }
+            catch (Exception error)
+            {
+                MajDebug.LogException(error);
+            }
+        }
+
+        /// <summary>Loads the cached or computed scores and updates the active radar.</summary>
+        /// <param name="simaiChart">The chart to analyze.</param>
+        /// <param name="cts">Cancels work for obsolete selections.</param>
+        /// <returns>The pending radar update.</returns>
         private async UniTask AnalyzeAsync(SimaiChart simaiChart, CancellationToken cts)
         {
             var cache = default(CachedRadarAnalyzeResult);
@@ -71,6 +95,10 @@ namespace MajdataPlay
             else
             {
                 result = await ChartRadarService.AnalyzeAsync(simaiChart, cts);
+            }
+            if (cts.IsCancellationRequested || this == null || result.IsCancelled)
+            {
+                return;
             }
             using PooledList<float> scores = new();
             if (result.DimensionOrder.Count != 7)
@@ -103,7 +131,7 @@ namespace MajdataPlay
                     });
                 }
             }
-            else if (!result.IsCancelled)
+            else
             {
                 MajDebug.LogError($"[MajRadar] Error while processing radar values{result.Errors}");
             }
@@ -119,10 +147,15 @@ namespace MajdataPlay
 
             var scoreZero = new PooledList<float> { 0, 0, 0, 0, 0, 0, 0 };
 
-            // 雷达图数值动画
-            for (int i = 0; i < 6; i++)
+            // Only the six displayed axes have matching fill and outline colors.
+            var maxIndex = 0;
+            for (var i = 0; i < _scoreHandles.Length; i++)
             {
-                int index = i;
+                if (scores[i] > scores[maxIndex])
+                {
+                    maxIndex = i;
+                }
+                var index = i;
                 _scoreHandles[index].TryCancel();
                 _scoreHandles[index] = LMotion.Create(scoreZero[index], scores[index], 0.5f)
                 .WithEase(Ease.OutCubic)
@@ -134,8 +167,6 @@ namespace MajdataPlay
             }
 
             // 颜色切换动画
-            var maxIndex = scores.IndexOf(scores.Max());
-
             Color startFill = _radarMaterial.GetColor("_FillColor");
             Color targetFill = _radarFillColors[maxIndex];
 
@@ -228,14 +259,12 @@ namespace MajdataPlay
                 {
                     var simaiFile = _maidataLoadTask.Result;
                     var simaiChart = simaiFile.Charts[(int)_currentLevel];
-                    //TODO AllBackgroundTasks?
-                    var task = AnalyzeAsync(simaiChart, _cancellationToken).Register($"[{nameof(MajRadarDisplayer)}]Chart analyze");
-                    task.Forget();
-                    ListManager.AllBackgroundTasks.Add(task.AsTask());
+                    ListManager.AllBackgroundTasks.Add(AnalyzeSelectionAsync(simaiChart, _cancellationToken)
+                        .Register($"[{nameof(MajRadarDisplayer)}]Chart analyze"));
                 }
-                else
+                else if (_maidataLoadTask.Exception is { } error)
                 {
-                    MajDebug.LogException(_maidataLoadTask.Exception);
+                    MajDebug.LogException(error);
                 }
             }
             finally

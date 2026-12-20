@@ -19,6 +19,7 @@
         "MajdataPlay.Net",
         "MajdataPlay.Numerics",
         "MajdataPlay.Runtime",
+        "MajdataPlay.Threading",
         "MajdataPlay.Utils",
         "UniTask",
         "Unity.TextMeshPro",
