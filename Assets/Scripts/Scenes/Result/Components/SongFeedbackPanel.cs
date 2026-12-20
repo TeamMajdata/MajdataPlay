@@ -38,6 +38,9 @@ namespace MajdataPlay.Scenes.Result.Components
         [SerializeField] TMP_Text _backLabel = null!;
         [SerializeField] TMP_Text _nextLabel = null!;
 
+        /// <summary>Gets the localized typeface shared by the result confirmation button and its save status.</summary>
+        internal TMP_FontAsset ConfirmationFont => _nextLabel.font;
+
         public bool IsOpen => _panel.activeSelf;
         /// <summary>Gets whether the panel may be shown: the player may send and the server answers the interaction API.</summary>
         public bool IsAvailable { get; private set; }

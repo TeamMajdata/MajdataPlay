@@ -309,12 +309,21 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             yield return null;
             CompleteAnimations(manager);
             var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            var feedback = PrivateMember.GetField<SongFeedbackPanel>(manager, "_feedbackPanel");
+            var nextLabel = PrivateMember.GetField<TMP_Text>(feedback, "_nextLabel");
+#if UNITY_EDITOR
+            nextLabel.font = UnityEditor.AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
+                "Assets/Fonts/TMP Font Assets/UI/[UI]AlimamaFang.asset");
+            Assert.That(nextLabel.font, Is.Not.Null.And.Not.SameAs(manager.title.font));
+#endif
             yield return WaitUntil(() => !recorder.IsRecording, 9f);
             Assert.That(recorder.IsRecording, Is.False);
             Assert.That(confirm.Active, Is.False);
             var status = manager.transform.Find("RecordingSaveStatus");
             Assert.That(status, Is.Not.Null);
             var label = status.GetComponentInChildren<TextMeshProUGUI>();
+            Assert.That(label.font, Is.SameAs(nextLabel.font));
+            Assert.That(label.raycastTarget, Is.False);
             var initial = label.text;
             Assert.That(initial, Is.Not.Empty);
             var frame = Time.frameCount;

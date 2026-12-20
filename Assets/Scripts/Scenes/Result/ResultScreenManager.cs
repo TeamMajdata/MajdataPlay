@@ -581,7 +581,8 @@ namespace MajdataPlay.Scenes.Result
                 label.rectTransform.SetParent(panel, false);
                 label.gameObject.layer = status.layer;
                 label.rectTransform.sizeDelta = panel.sizeDelta - new Vector2(16f, 8f);
-                label.font = title.font;
+                // The title's Latin font would rasterize missing glyphs during the first save frame.
+                label.font = _feedbackPanel.ConfirmationFont;
                 label.alignment = TextAlignmentOptions.Center;
                 label.raycastTarget = false;
                 label.enableAutoSizing = true;
