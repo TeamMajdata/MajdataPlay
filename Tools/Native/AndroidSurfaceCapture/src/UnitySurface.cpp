@@ -1,4 +1,5 @@
 #include "VulkanTarget.hpp"
+#include "SurfaceEncoder.hpp"
 #include "IUnityGraphics.h"
 #include "IUnityGraphicsVulkan.h"
 #include <memory>
@@ -76,7 +77,9 @@ struct Session {
             acquiring.store(false);
             lock.unlock();
             auto then = nanoseconds();
-            VkResult r = output->acquire(500000000);
+            VkResult r = output->acquire(gpuDone);
+            if (gpuDone.load())
+                return;
             if (r != VK_SUCCESS) {
                 failure.fail(SurfaceError::Acquire, "swapchain acquire", r);
                 imageReady.notify_one();
@@ -125,7 +128,7 @@ struct Session {
         if (!output->create(instance.instance, instance.physicalDevice, instance.device, instance.queueFamilyIndex,
                             encoder.surface(), width, height))
             return failure.fail(SurfaceError::Swapchain, "swapchain creation");
-        auto result = output->acquire(500000000);
+        auto result = output->acquire(gpuDone);
         if (result != VK_SUCCESS)
             return failure.fail(SurfaceError::Acquire, "first swapchain acquire", result);
         hasImage.store(true);

@@ -60,8 +60,12 @@ conventions. No platform-dependent C long crosses the boundary.
   The game also checks the actual backend before its first camera callback.
 - Render events carry a generation and bounded slot index. Unity owns the
   texture, command buffer and graphics queue. The acquisition worker prefetches
-  one image. The queue callback signals a semaphore per swapchain image and
-  presents it after Unity has submitted the transfer. See the
+  one image only when the reported minimum is positive and the swapchain has
+  more images than that minimum. A zero minimum gives no reliable indication
+  of available buffers. In that case the worker waits until presentation
+  before requesting another image (`prefetch=0`). The queue callback signals
+  a semaphore per swapchain image and presents it after Unity has submitted
+  the transfer. See the
   [Vulkan semaphore reuse guide](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html).
 - The game samples the monotonic clock near frame start. It filters jitter
   without filling real stalls. B-frames are disabled. Each submitted image has
@@ -89,6 +93,14 @@ packet index for order errors. The drain summary includes submitted and
 written counts. A release timeout still reports unsafe cleanup to the
 caller even if an earlier error was logged.
 
+The initial acquire and each subsequent acquire have a 500 ms retry budget
+shared by image acquisition and fence waiting. On `VK_TIMEOUT` or
+`VK_NOT_READY`, the worker releases the swapchain lock before backing off.
+Once it owns an image, it retries only that image's fence. The optional
+`Acquire retries` summary counts these two cases as `image` and `fence`.
+Exhausting the budget still reports `-21` with `detail=2`. Other Vulkan
+errors propagate immediately.
+
 | Code | Failure |
 | --- | --- |
 | -2, -3, -4, -5 | Missing session, release timeout, invalid options, setup exception |
@@ -113,6 +125,17 @@ on the host without a device or an Android SDK.
 ```sh
 c++ -std=c++17 -pthread Tools/Native/AndroidSurfaceCapture/tests/CaptureDiagnosticsTests.cpp -o /tmp/maj-surface-tests
 /tmp/maj-surface-tests
+```
+
+Run the swapchain regression tests with the Unity NDK headers and host C++
+compiler. The tests script Vulkan results without loading a Vulkan driver.
+This example uses the macOS toolchain.
+
+```sh
+NDK=/Applications/Unity/Hub/Editor/6000.3.17f1/PlaybackEngines/AndroidPlayer/NDK
+c++ -std=c++17 -pthread -idirafter "$NDK/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/include" \
+    Tools/Native/AndroidSurfaceCapture/tests/VulkanTargetTests.cpp -o /tmp/maj-vulkan-tests
+/tmp/maj-vulkan-tests
 ```
 
 Use [FFmpegGameValidation](../../Tests/Modules/FFmpegGameValidation/README.md)

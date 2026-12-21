@@ -1,8 +1,10 @@
 #pragma once
 #define VK_USE_PLATFORM_ANDROID_KHR
 #include <vulkan/vulkan.h>
+#include <chrono>
+#include <thread>
 #include <vector>
-#include "SurfaceEncoder.hpp"
+#include "CaptureDiagnostics.hpp"
 #define CHECK_VK(call)                                                                                            \
     do {                                                                                                          \
         VkResult code_ = (call);                                                                                  \
@@ -13,6 +15,18 @@
     } while (0)
 
 namespace maj {
+// Some encoder surfaces report min=max=0. The returned image count then
+// tells us nothing about how many buffers the producer may hold at once.
+inline uint32_t requestedImages(const VkSurfaceCapabilitiesKHR& caps) {
+    auto count = caps.minImageCount ? caps.minImageCount + 1 : 2u;
+    return caps.maxImageCount ? std::min(count, caps.maxImageCount) : count;
+}
+
+inline bool allowPrefetch(uint32_t count, uint32_t minimum) {
+    // WSI allows another acquire while at most count - minimum images are held.
+    return minimum != 0 && count > minimum;
+}
+
 // An acquisition worker may prepare the next WSI image while the GPU is
 // processing the current one. Only promote signalled images to active slots.
 // Each present semaphore belongs to one swapchain image until re-acquired.
@@ -29,6 +43,7 @@ class VulkanTarget {
     uint32_t nextSlot = 0;
     uint32_t slot = 0;
     bool prefetch = false;
+    unsigned imageRetries = 0, fenceRetries = 0;
 
   public:
     VkFormat format = VK_FORMAT_UNDEFINED;
@@ -82,9 +97,7 @@ class VulkanTarget {
         extent = {width, height};
         VkSwapchainCreateInfoKHR create{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
         create.surface = surface;
-        create.minImageCount = caps.minImageCount + 1;
-        if (caps.maxImageCount > 0)
-            create.minImageCount = std::min(create.minImageCount, caps.maxImageCount);
+        create.minImageCount = requestedImages(caps);
         create.imageFormat = format;
         create.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
         create.imageExtent = extent;
@@ -110,26 +123,45 @@ class VulkanTarget {
         }
         VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         CHECK_VK(vkCreateFence(device, &fence, nullptr, &ready));
-        // WSI allows acquiring another image while at most S - M are held.
-        prefetch = count > caps.minImageCount;
+        prefetch = allowPrefetch(count, caps.minImageCount);
         LOG("Swapchain RGBA8 %ux%u images=%u prefetch=%d", width, height, count, prefetch);
         return true;
     }
-    VkResult acquire(uint64_t timeout) {
-        if (!acquired) {
-            std::lock_guard<std::mutex> guard(swapAccess);
-            auto res = vkAcquireNextImageKHR(device, swap, timeout, VK_NULL_HANDLE, ready, &nextSlot);
-            if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR)
-                return res;
-            acquired = true;
+    VkResult acquire(const std::atomic<bool>& stopped) {
+        using namespace std::chrono;
+        const auto deadline = steady_clock::now() + milliseconds(500);
+        auto backoff = milliseconds(1);
+        while (!stopped.load() && steady_clock::now() < deadline) {
+            VkResult result;
+            if (!acquired) {
+                // Present also needs swapAccess to return the current buffer.
+                // Keep the speculative dequeue short and back off outside the lock.
+                std::lock_guard<std::mutex> guard(swapAccess);
+                result = vkAcquireNextImageKHR(device, swap, 1'000'000, VK_NULL_HANDLE, ready, &nextSlot);
+                if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
+                    acquired = true;
+                    continue;
+                }
+            } else {
+                // A successful dequeue owns this image even if its fence is late.
+                result = vkWaitForFences(device, 1, &ready, VK_TRUE, 10'000'000);
+                if (result == VK_SUCCESS) {
+                    acquired = false;
+                    return vkResetFences(device, 1, &ready);
+                }
+            }
+            if (result != VK_TIMEOUT && result != VK_NOT_READY)
+                return result;
+            if (acquired)
+                ++fenceRetries;
+            else
+                ++imageRetries;
+            // Some drivers report timeout immediately. Avoid hammering the
+            // buffer queue on a sustained stall while keeping shutdown responsive.
+            std::this_thread::sleep_until(std::min(deadline, steady_clock::now() + backoff));
+            backoff = std::min(backoff * 2, milliseconds(8));
         }
-        auto res =
-            timeout ? vkWaitForFences(device, 1, &ready, VK_TRUE, timeout) : vkGetFenceStatus(device, ready);
-        if (res == VK_SUCCESS) {
-            acquired = false;
-            res = vkResetFences(device, 1, &ready);
-        }
-        return res;
+        return VK_TIMEOUT;
     }
     void activate() { slot = nextSlot; }
     bool canPrefetch() const { return prefetch; }
@@ -169,6 +201,8 @@ class VulkanTarget {
         return true;
     }
     ~VulkanTarget() {
+        if (imageRetries || fenceRetries)
+            LOG("Acquire retries image=%u fence=%u", imageRetries, fenceRetries);
         // A timed-out acquire may still own a pending WSI signal.
         if (ready && acquired)
             vkWaitForFences(device, 1, &ready, VK_TRUE, UINT64_MAX);
