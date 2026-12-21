@@ -6,17 +6,6 @@ using System.Collections.Generic;
 
 namespace MajdataPlay.Recording.Android
 {
-    /// <summary>Reports the latched AVIO write error observed by both the probe and the close operation.</summary>
-    internal sealed class SurfaceOutputException : System.IO.IOException
-    {
-        /// <summary>Creates an output failure for this Surface session.</summary>
-        /// <param name="cause">Managed storage error, if the write or seek callback supplied one.</param>
-        internal SurfaceOutputException(Exception? cause = null)
-            : base($"Writing the hardware video stream failed (native result {AndroidCapturePolicy.SurfaceOutputIo}).", cause)
-        {
-        }
-    }
-
     /// <summary>Chooses a transport for one fixed codec, resolution and rate on Android.</summary>
     internal static class AndroidCapturePolicy
     {

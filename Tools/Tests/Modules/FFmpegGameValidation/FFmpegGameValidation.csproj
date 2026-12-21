@@ -16,6 +16,7 @@
     <Compile Include="AndroidRecordingTests.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/AndroidCaptureModeOption.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Recording/Android/AndroidCapturePolicy.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Recording/Android/SurfaceOutputException.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Recording/Android/SurfaceClock.cs" />
     <!-- The game's FFmpeg adapters with what they adapt to: the plugin, MRP, the storage layer, MajDebug and the generated
          Android bindings. The plugin itself is validated without any of these by its own
