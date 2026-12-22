@@ -163,6 +163,7 @@ BREAKING CHANGE: implicit IPv4 channels are no longer inferred.
 - 所有成员均需添加英文XML文档（Unity message方法非必要可以不添加），文档应说明成员的用途；如果方法有参数，应当说明各个参数的用途；如果方法有返回值，应当说明方法会返回什么；如果方法有可能抛出异常，文档也应当列出可能的异常类型。
 - Android开发时，如果需要编写Java C# wrapper，请使用项目内的`Tools/CSharp/AndroidJavaWrapperGenerator`生成器生成wrapper（步骤见`Tools/AndroidJavaWrapper/README.md`）；并更新`Assets/Plugins/MajdataPlay/Platform/Android`下的wrapper dll和xml文档。`Tools/CSharp/AndroidJavaGenerator`是仅为回归验证保留的旧分析器，不要用它编写新wrapper。
 - 应使用`MajdataPlay.IO.Storage.FileSystem`进行文件/目录访问，禁止使用`System.IO`进行文件/目录访问。
+- 优先使用项目内编写的库和工具集（如 `MajdataPlay.Buffers`、`MajdataPlay.Collections` 等 `MajdataPlay.*` 命名空间下的实现）；项目已有等价实现时，不要直接使用 `System.Buffers` 等 BCL 库。
 
 ## 日志输出
 
