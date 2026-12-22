@@ -75,6 +75,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(names[0], Is.EqualTo(nameof(RenderingOptions.RenderQuality)));
             Assert.That(names.GetRange(names.Count - s_screenOptionNames.Length, s_screenOptionNames.Length), Is.EqualTo(s_screenOptionNames));
             Assert.That(names, Has.No.Member(nameof(RenderingOptions.MainScreenCachedScreenCenterY)));
+            Assert.That(names, Has.No.Member(nameof(RenderingOptions.MobilePlayAreaDefaultsMigrated)));
             Assert.That(names, Has.Member(nameof(RenderingOptions.UIOutlineMode)));
             Assert.That(names, Has.Member(nameof(RenderingOptions.UIBackdropStyle)));
             Assert.That(names, Has.No.Member("UIBackdropBlur"));
@@ -98,6 +99,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
 
             Assert.That(standard.MainScreenScale, Is.EqualTo(0.9f));
             Assert.That(standard.MainScreenOffset, Is.EqualTo(-0.26f), "the offset is snapped onto the step grid of the option");
+            Assert.That(standard.MobilePlayAreaDefaultsMigrated, Is.True);
             Assert.That(DisplayGap(standard, 1080, 1920, reference), Is.EqualTo(MobilePlayAreaDefaults.DisplayGap).Within(1.3f));
             AssertKeptBySettingUI(standard.MainScreenOffset);
 
@@ -158,7 +160,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         private static void AssertKeptBySettingUI(float offset)
         {
             var property = typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.MainScreenOffset))!;
-            var range = property.GetCustomAttribute<RangeAttribute>()!;
+            var range = property.GetCustomAttribute<MajdataPlay.Settings.RangeAttribute>()!;
             var step = property.GetCustomAttribute<StepAttribute>()!;
 
             Assert.That((decimal)offset, Is.InRange(range.Min, range.Max));

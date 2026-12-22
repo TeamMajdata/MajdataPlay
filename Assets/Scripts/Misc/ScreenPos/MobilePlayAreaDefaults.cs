@@ -34,7 +34,9 @@ namespace MajdataPlay
         /// <param name="subDisplayScale">The scale of the sub display.</param>
         /// <returns>
         /// The offset in setting units, snapped onto the step grid of <see cref="RenderingOptions.MainScreenOffset"/> and
-        /// clamped into its range, so that the setting UI keeps the value as it is.
+        /// clamped into its range, so that the setting UI keeps the value as it is. The range stops the offset at -1 on
+        /// screens of about 19.5:9 and taller, which leaves a gap of about 54 to 81 units there instead of
+        /// <see cref="DisplayGap"/>.
         /// </returns>
         internal static float CalculateOffset(int screenWidth, int screenHeight, Vector2 baseReferenceResolution,
                                               float subDisplayOffset, float subDisplayScale)
@@ -71,6 +73,7 @@ namespace MajdataPlay
             options.MainScreenScale = SettingDefaults.Rendering.MainScreenScale;
             options.MainScreenOffset = CalculateOffset(screenWidth, screenHeight, baseReferenceResolution,
                 options.SubDisplayOffset, options.SubDisplayScale);
+            options.MobilePlayAreaDefaultsMigrated = true;
             MajDebug.LogInfo(nameof(MobilePlayAreaDefaults),
                 $"Applied the mobile play area defaults for {screenWidth}x{screenHeight}: scale {options.MainScreenScale}, offset {options.MainScreenOffset}");
             return true;
@@ -84,7 +87,7 @@ namespace MajdataPlay
         private static decimal SnapToOption(float offset)
         {
             var property = typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.MainScreenOffset))!;
-            var range = property.GetCustomAttribute<RangeAttribute>();
+            var range = property.GetCustomAttribute<MajdataPlay.Settings.RangeAttribute>();
             var step = property.GetCustomAttribute<StepAttribute>();
             return DefaultNumberEnumerator.Snap((decimal)offset,
                 step?.Value ?? 0m,

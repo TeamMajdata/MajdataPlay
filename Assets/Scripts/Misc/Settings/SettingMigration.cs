@@ -15,8 +15,8 @@ namespace MajdataPlay.Settings
     /// The migration edits the JSON documents before they are deserialized, so the setting classes only describe the
     /// current layout and never carry members that exist only for compatibility. Keys of the current layout always win
     /// over legacy keys, and every migrated legacy key is removed, so the next save writes the current layout only.
-    /// Migrating current documents changes nothing, except that a mobile document without a chosen play-area layout
-    /// receives the mobile play-area defaults.
+    /// Migrating current documents changes nothing; a mobile document written before the mobile play-area defaults is
+    /// migrated once.
     /// </para>
     /// <para>
     /// Older versions stored every category in settings.json. The categories that now belong to
@@ -37,8 +37,8 @@ namespace MajdataPlay.Settings
     /// up to the <c>IO</c> category itself.
     /// </para>
     /// <para>
-    /// On mobile, a document whose play-area layout was never chosen receives the mobile play-area defaults, which are
-    /// written to the document so that the next save keeps them.
+    /// On mobile, a document written before the mobile play-area defaults receives them once if its play-area layout was
+    /// never chosen: the values and a marker are written to the document, so that the next save keeps both.
     /// </para>
     /// </remarks>
     internal static class SettingMigration
@@ -196,7 +196,7 @@ namespace MajdataPlay.Settings
         private const double LegacyMainScreenOffset = 1d;
 
         /// <summary>
-        /// Gives a mobile install that never chose a play-area layout the mobile defaults.
+        /// Gives a mobile install that never chose a play-area layout the mobile defaults, once.
         /// </summary>
         /// <param name="system">The root object of system-settings.json.</param>
         /// <param name="screenWidth">The screen width in pixels.</param>
@@ -204,8 +204,9 @@ namespace MajdataPlay.Settings
         /// <returns>True when the document was changed.</returns>
         /// <remarks>
         /// A layout that still holds the values of earlier versions is replaced by the mobile defaults calculated for the
-        /// current screen. While the screen size is unknown the two keys are removed instead, which leaves the layout unset
-        /// for <see cref="MobilePlayAreaDefaults.Apply"/> to derive once the game is shown on its screen.
+        /// current screen, and every examined document is marked, so a layout the user later returns to those values is
+        /// kept. While the screen size is unknown the two keys are removed instead and nothing is marked, which leaves the
+        /// layout unset for <see cref="MobilePlayAreaDefaults.Apply"/> to derive once the game is shown on its screen.
         /// </remarks>
         internal static bool ApplyMobilePlayAreaDefaults(JObject system, int screenWidth, int screenHeight)
         {
@@ -215,10 +216,15 @@ namespace MajdataPlay.Settings
                 return false;
             }
             var rendering = renderingToken as JObject;
+            if (IsMigrated(rendering))
+            {
+                return false;
+            }
             if (!HoldsLegacyValue(rendering, nameof(RenderingOptions.MainScreenScale), LegacyMainScreenScale) ||
                 !HoldsLegacyValue(rendering, nameof(RenderingOptions.MainScreenOffset), LegacyMainScreenOffset))
             {
-                return false;
+                rendering![nameof(RenderingOptions.MobilePlayAreaDefaultsMigrated)] = true;
+                return true;
             }
 
             if (screenWidth <= 0 || screenHeight <= 0)
@@ -249,9 +255,26 @@ namespace MajdataPlay.Settings
                 ScreenPosCanvasLayoutProvider.DefaultReferenceResolution, subDisplayOffset, subDisplayScale);
             rendering[nameof(RenderingOptions.MainScreenScale)] = SettingDefaults.Rendering.MainScreenScale;
             rendering[nameof(RenderingOptions.MainScreenOffset)] = offset;
+            rendering[nameof(RenderingOptions.MobilePlayAreaDefaultsMigrated)] = true;
             MajDebug.LogInfo(nameof(SettingMigration),
                 $"Applied the mobile play-area defaults for {screenWidth}x{screenHeight}: scale {SettingDefaults.Rendering.MainScreenScale}, offset {offset}");
             return true;
+        }
+
+        /// <summary>
+        /// Checks whether the one-time migration to the mobile play-area defaults already examined a category.
+        /// </summary>
+        /// <param name="category">The category to read, or null when the document has none.</param>
+        /// <returns>True when the category holds the marker.</returns>
+        private static bool IsMigrated(JObject? category)
+        {
+            if (category is null ||
+                !category.TryGetValue(nameof(RenderingOptions.MobilePlayAreaDefaultsMigrated), out var token) ||
+                token.Type is not JTokenType.Boolean)
+            {
+                return false;
+            }
+            return token.Value<bool>();
         }
 
         /// <summary>

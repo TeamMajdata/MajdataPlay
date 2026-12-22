@@ -62,6 +62,9 @@ namespace MajdataPlay.Settings
 
             public const float MainScreenOffset = 1f;
 
+            /// <summary>Leaves the one-time migration to the mobile play-area defaults to the first launch.</summary>
+            public const bool MobilePlayAreaDefaultsMigrated = false;
+
             public const float MainScreenCachedScreenCenterY = 960f;
 
             public const float SubDisplayOffset = 0f;

@@ -345,6 +345,15 @@ namespace MajdataPlay.Settings
         /// <summary>Gets whether the main screen scale or offset holds a value that the mobile play-area defaults must not overwrite.</summary>
         internal bool HasMainScreenLayout => _hasMainScreenLayout;
 
+        /// <summary>Gets or sets whether the one-time migration to the mobile play-area defaults already examined this install.</summary>
+        /// <remarks>
+        /// The marker is written while the settings are read on mobile, so a layout the user later returns to the earlier
+        /// 1.0 / 1.0 values is kept instead of being migrated again.
+        /// </remarks>
+        [HideInSettingUI]
+        [JsonIgnoreOnPlatform(SettingPlatform.Desktop)]
+        public bool MobilePlayAreaDefaultsMigrated { get; set; } = SettingDefaults.Rendering.MobilePlayAreaDefaultsMigrated;
+
         [HideInSettingUI]
         public float MainScreenCachedScreenCenterY { get; set; } = SettingDefaults.Rendering.MainScreenCachedScreenCenterY;
 

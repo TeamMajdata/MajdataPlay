@@ -559,7 +559,7 @@ namespace MajdataPlay
                 ? ReadSettings<SystemSetting>(systemDocument, serializer, systemFile, SystemSettingsFileName)
                 : ReadSettings<SystemSetting>(systemDocument, serializer, userFile, UserSettingsFileName);
             UserSettingsPath = userFile ?? CreateSettingsFile(UserSettingsFileName, UserSettings);
-            SystemSettingsPath = systemFile ?? CreateSettingsFile(SystemSettingsFileName, SystemSettings);
+            SystemSettingsPath = systemFile ?? WriteSettingsFile(SystemSettingsFileName, SerializeSystemSettings());
 
 #if UNITY_STANDALONE
             var inputDevice = SystemSettings.IO.InputDevice;
@@ -598,7 +598,7 @@ namespace MajdataPlay
                 return;
             }
             SystemSettings.Network.Online.Machine = machine;
-            SystemSettingsPath = WriteSettingsFile(SystemSettingsFileName, Serializer.Json.Serialize(SystemSettings, UserJsonReaderOption));
+            SystemSettingsPath = WriteSettingsFile(SystemSettingsFileName, SerializeSystemSettings());
             BackupLegacyMachineDescription(legacyFile);
         }
 
@@ -705,6 +705,31 @@ namespace MajdataPlay
         private static StorageFile CreateSettingsFile(string name, object settings)
         {
             return WriteSettingsFile(name, Serializer.Json.Serialize(settings, UserJsonReaderOption));
+        }
+
+        /// <summary>Serializes <see cref="SystemSettings"/>, leaving out a play-area layout the mobile defaults still have to derive.</summary>
+        /// <returns>The text of system-settings.json.</returns>
+        /// <remarks>
+        /// On mobile, while neither main screen setting was ever assigned, the two keys stay out of the file. A launch that
+        /// ends before the layout is derived for the screen then finds them missing again instead of a placeholder layout
+        /// that would be kept as if the user had chosen it.
+        /// </remarks>
+        private static string SerializeSystemSettings()
+        {
+            var json = Serializer.Json.Serialize(SystemSettings, UserJsonReaderOption);
+#if UNITY_ANDROID || UNITY_IOS
+            if (!SystemSettings.Rendering.HasMainScreenLayout)
+            {
+                var document = ParseSettingsDocument(json, SystemSettingsFileName)!;
+                if (document[nameof(SystemSetting.Rendering)] is JObject rendering)
+                {
+                    rendering.Remove(nameof(RenderingOptions.MainScreenScale));
+                    rendering.Remove(nameof(RenderingOptions.MainScreenOffset));
+                }
+                json = document.ToString();
+            }
+#endif
+            return json;
         }
 
         /// <summary>Parses the text of a settings file into its JSON document.</summary>
@@ -1038,7 +1063,7 @@ namespace MajdataPlay
             //listConfig.SelectedSongIndex = SongStorage.WorkingCollection.Index;
             //listConfig.SelectedDir = SongStorage.CollectionIndex;
 
-            var systemJson = Serializer.Json.Serialize(SystemSettings, UserJsonReaderOption);
+            var systemJson = SerializeSystemSettings();
 
             // system-settings.json describes this device, so it stays local whatever copy the user settings come from.
             // It is written first: settings.json may still hold the legacy system settings until it is rewritten.
