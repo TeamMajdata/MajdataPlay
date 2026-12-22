@@ -311,13 +311,15 @@ namespace MajdataPlay.Rendering
                     _finalCopyMaterial != null, isScaled || !nativePass || forceIntermediateOutput || captureIntermediate, nativePass,
                     MajRenderScale.AutoFilter(outputWidth, outputHeight, scale),
                     resolveToScreen && !forceIntermediateOutput && !captureIntermediate && nativePass && !isScaled
-                        && MajFinalCopyMapping.CanResolveViewportToScreen(_camera.rect) && CanResolveToScreen());
+                        && MajFinalCopyMapping.CanResolveViewportToScreen(_camera.rect) && CanResolveToScreen(),
+                    captureRequested: captureIntermediate);
                 if (!useSceneAttachments)
                 {
                     directStatus = MajRenderOutputStatus.DirectAttachmentFallback;
                     if (!_reportedAttachmentFallback)
                     {
-                        Debug.LogWarning("MRP: 设备附件或 FinalCopy Shader 不可用，本相机回退到原分辨率兼容绘制。");
+                        Debug.LogWarning($"MRP: Scene target unavailable ({sceneWidth}x{sceneHeight}, requested samples={requestedSamples}, "
+                            + $"native={nativePass}, final copy={_finalCopyMaterial != null}, capture={captureIntermediate}). Drawing directly.", _camera);
                         _reportedAttachmentFallback = true;
                     }
                     if (captureRequested)
