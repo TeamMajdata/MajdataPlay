@@ -66,6 +66,31 @@ namespace MajdataPlay.Tests.Game.Misc.Recording
             Assert.That(actions.ContainsKey(camera), Is.False);
         }
 
+        /// <summary>Checks that native capture receives the resolved MRP texture without a duplicate identifier action.</summary>
+        [Test]
+        public void TextureActions_RegisterOnceAndDetachAfterDestruction()
+        {
+            var camera = new GameObject("FFmpeg Metal bridge test").AddComponent<Camera>();
+            IFFmpegTextureCaptureBridge bridge = MajRenderPipelineFFmpegCaptureBridge.Instance;
+            Action<RenderTexture, CommandBuffer> callback = (_, _) => { };
+            try
+            {
+                bridge.AddTextureCaptureAction(camera, callback);
+                bridge.AddTextureCaptureAction(camera, callback);
+                Assert.That(MajCameraCaptureBridge.GetCaptureActions(camera), Is.Empty);
+                Assert.That(MajCameraCaptureBridge.GetTextureCaptureActions(camera), Is.EqualTo(new[] { callback }));
+            }
+            finally
+            {
+                Object.DestroyImmediate(camera.gameObject);
+                bridge.RemoveTextureCaptureAction(camera, callback);
+            }
+
+            var entries = PrivateMember.GetStaticField<Dictionary<Camera, Action<RenderTexture, CommandBuffer>[]>>(
+                typeof(MajCameraCaptureBridge), "s_textures");
+            Assert.That(entries.ContainsKey(camera), Is.False);
+        }
+
         /// <summary>A pipeline asset type that MRP does not render with.</summary>
         private sealed class OtherPipelineAsset : RenderPipelineAsset
         {

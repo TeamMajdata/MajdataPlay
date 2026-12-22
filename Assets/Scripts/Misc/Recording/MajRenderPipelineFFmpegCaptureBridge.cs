@@ -14,7 +14,7 @@ namespace MajdataPlay.Recording
     /// <see cref="MajRenderPipelineAsset"/> is active. <see cref="Install"/> registers it with <see cref="FFmpegCaptureBridges"/>
     /// before any scene or FFmpeg component runs, and again after every Editor domain reload; registering it twice has no effect.
     /// </remarks>
-    internal sealed class MajRenderPipelineFFmpegCaptureBridge : IFFmpegCaptureBridge
+    internal sealed class MajRenderPipelineFFmpegCaptureBridge : IFFmpegTextureCaptureBridge
     {
         /// <summary>Gets the bridge that <see cref="Install"/> registers.</summary>
         internal static MajRenderPipelineFFmpegCaptureBridge Instance { get; } = new();
@@ -44,6 +44,23 @@ namespace MajdataPlay.Recording
         public void AddCaptureAction(Camera camera, Action<RenderTargetIdentifier, CommandBuffer> action)
         {
             MajCameraCaptureBridge.AddCaptureAction(camera, action);
+        }
+
+        /// <summary>Exposes MRP's resolved color directly to native camera capture.</summary>
+        /// <param name="camera">The main display camera.</param>
+        /// <param name="action">Receives the resolved texture before the final copy.</param>
+        /// <exception cref="ArgumentNullException">The camera or action is null.</exception>
+        public void AddTextureCaptureAction(Camera camera, Action<RenderTexture, CommandBuffer> action)
+        {
+            MajCameraCaptureBridge.AddTextureCaptureAction(camera, action);
+        }
+
+        /// <summary>Detaches the previously registered native capture action.</summary>
+        /// <param name="camera">The original camera reference, including a destroyed camera.</param>
+        /// <param name="action">The exact callback to remove.</param>
+        public void RemoveTextureCaptureAction(Camera camera, Action<RenderTexture, CommandBuffer> action)
+        {
+            MajCameraCaptureBridge.RemoveTextureCaptureAction(camera, action);
         }
 
         /// <summary>Removes the action from MRP's capture actions of the camera, also after the camera was destroyed.</summary>
