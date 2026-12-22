@@ -149,6 +149,8 @@ BREAKING CHANGE: implicit IPv4 channels are no longer inferred.
 - 所有C#代码都应当启用Nullable（包括Unity object），并在源码中添加`#nullable enable`
 - 为统一代码风格，局部参数尽可能地使用`var`。
 - 禁止在单个文件内声明多个 `class`、`enum` 或 `struct`；需要多个类型时应拆分到独立文件。
+- 严禁滥用 `partial`；除非有明确且必要的理由（例如源生成、Unity 序列化或跨文件扩展的既有架构约束），不得将类型拆分到多个 `partial` 声明中。
+- 避免方法、构造函数含有过多的形参；当传入参数数量较多时，优先创建新的 `class` 或 `struct` 将多个参数聚合。
 - 从`MonoBehaviour`派生的类中，所有由Unity进行序列化和反序列化序列化的字段都应当为`private`，并且使用`SerializeField`和`FormerlySerializedAs`特性，`FormerlySerializedAs`特性中的命名应当为PascalCase；如果该字段有公开访问的需求，可以使用自动属性，并对属性添加`[field: SerializeField]`和`[field: FormerlySerializedAs]`特性；成员声明应当避免和特性处于同一行。
 - 命名空间应与目录和程序集职责一致，通常位于 `MajdataPlay.*` 下。
 - 遵循相邻代码的语言特性和可见性；不要为风格偏好大范围改写已有文件。
