@@ -24,8 +24,8 @@ namespace MajdataPlay.Net
         [Preserve]
         public string? Password { get; init; }
 
-        /// <summary>Gets or sets whether to try the configured credentials automatically at startup.</summary>
+        /// <summary>Gets whether to try the configured credentials automatically at startup.</summary>
         [Preserve]
-        public bool AutoLogin { get; set; }
+        public bool AutoLogin { get; init; }
     }
 }

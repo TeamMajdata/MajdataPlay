@@ -535,7 +535,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         {
             MajEnv.SystemSettings.Network.Online.ApiEndpoints = new[]
             {
-                new ApiEndpoint { Name = "Main", Url = new Uri("https://example.invalid/api"), Username = "u", Password = "p" },
+                new ApiEndpoint { Name = "Main", Url = new Uri("https://example.invalid/api"), Username = "u", Password = "p", AutoLogin = true },
                 new ApiEndpoint { Name = "Duplicate", Url = new Uri("https://example.invalid/api/") },
                 new ApiEndpoint { Name = string.Empty, Url = new Uri("https://unnamed.invalid/") },
                 new ApiEndpoint { Name = "NoUrl", Url = null! },
@@ -547,6 +547,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             var endpoints = MajEnv.ApiEndpoints!;
             Assert.That(endpoints.Select(endpoint => endpoint.Name), Is.EqualTo(new[] { "Main", "Other" }));
             Assert.That(endpoints[0].Url.OriginalString, Is.EqualTo("https://example.invalid/api/"));
+            Assert.That(endpoints[0].AutoLogin, Is.True);
             Assert.That(Online.GetContext(endpoints[0]).AuthUsername, Is.EqualTo("u"));
             Assert.That(Online.GetContext(endpoints[0]).AuthPassword, Is.EqualTo("p"));
             Assert.That(Online.GetContext(endpoints[1]).AuthUsername, Is.EqualTo("x"));

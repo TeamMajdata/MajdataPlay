@@ -888,6 +888,7 @@ namespace MajdataPlay
                             Url = new Uri(uri.OriginalString + "/"),
                             Username = apiEndpoint.Username,
                             Password = apiEndpoint.Password,
+                            AutoLogin = apiEndpoint.AutoLogin,
                         };
                     }
 

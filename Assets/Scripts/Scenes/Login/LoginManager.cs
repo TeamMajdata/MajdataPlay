@@ -262,6 +262,8 @@ namespace MajdataPlay.Scenes.Login
                 var session = _authSessionGeneration;
                 var endpoint = _enabledEndpoints[i];
                 var context = Online.GetContext(endpoint);
+                var autoLogin = endpoint.AutoLogin && SceneSwitcher.LastScene == MajScenes.Title
+                    && !string.IsNullOrEmpty(endpoint.Username) && !string.IsNullOrEmpty(endpoint.Password);
                 _loading.SetActive(false);
                 Hint();
                 var siteName = endpoint.Name;
@@ -475,13 +477,10 @@ namespace MajdataPlay.Scenes.Login
                             // The commands belonged to the refreshed stage and must not be replayed.
                             continue;
                         }
-                        //login button
-                        if ((inputCommands & UiLoginCommandFlags.Submit) != 0 ||
-                            (endpoint.AutoLogin == true
-                            && SceneSwitcher.LastScene == MajScenes.Title
-                            && !string.IsNullOrEmpty(endpoint.Username)
-                            && !string.IsNullOrEmpty(endpoint.Password)))
+                        if (autoLogin || (inputCommands & UiLoginCommandFlags.Submit) != 0)
                         {
+                            // Consume this attempt without changing the saved preference for the next launch.
+                            autoLogin = false;
                             var submitStage = InvalidateInputStage();
                             var submitSession = _authSessionGeneration;
                             stage = submitStage;
@@ -540,7 +539,6 @@ namespace MajdataPlay.Scenes.Login
                                     _ => "MAJTEXT_LOGIN_UNKNOWN_ERROR"
                                 };
                                 Hint($"{"MAJTEXT_LOGIN_LOGIN_FAILED".i18n()}:\n{errMsg.i18n()}", true);
-                                endpoint.AutoLogin = false;
                                 continue;
                             }
                             else

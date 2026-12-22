@@ -295,6 +295,51 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             Assert.That(PrivateMember.GetField<ApiEndpoint[]>(login, "_enabledEndpoints"), Is.Empty);
         }
 
+        /// <summary>Checks that a rejected startup sign-in leaves the form editable and the saved setting intact.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Login_FailedAutoLoginDoesNotChangeTheEndpointOrRetry()
+        {
+            var login = CreateLogin();
+            PrivateMember.SetField(login, "_sceneTitle", CreateText("Title", login.transform));
+            PrivateMember.SetField(login, "_qrCodeLoading", CreateRect("LoadingQR", login.transform));
+            PrivateMember.SetField(login, "_qrCodeErrorIcon", CreateRect("ErrorQR", login.transform));
+            var username = PrivateMember.GetField<TMP_InputField>(login, "_usernameInput");
+            var password = PrivateMember.GetField<TMP_InputField>(login, "_passwordInput");
+            PrivateMember.SetField(login, "_usernameComponent", username.gameObject);
+            PrivateMember.SetField(login, "_passwordComponent", password.gameObject);
+            var hint = PrivateMember.GetField<TextMeshProUGUI>(login, "_hintText");
+
+            // The placeholder is rejected locally. An unsupported machine cannot send a QR request either.
+            var endpoint = new ApiEndpoint
+            {
+                Name = "Test",
+                Url = new Uri("https://login.invalid/api/"),
+                Username = "YourUsername",
+                Password = "configured",
+                AutoLogin = true
+            };
+            Online.GetContext(endpoint).IsMachineRegistrationSupported = false;
+            PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.ApiEndpoints), new[] { endpoint });
+            var previous = SceneSwitcher.LastScene;
+            AddCleanup(() => PrivateMember.SetStaticProperty(typeof(SceneSwitcher), nameof(SceneSwitcher.LastScene), previous));
+            PrivateMember.SetStaticProperty(typeof(SceneSwitcher), nameof(SceneSwitcher.LastScene), MajScenes.Title);
+
+            Activate(login);
+            yield return WaitUntil(() => !string.IsNullOrEmpty(hint.text) && !username.readOnly);
+            Assert.That(hint.text, Is.Not.Empty);
+            Assert.That(hint.color, Is.EqualTo(Color.red));
+            Assert.That(username.text, Is.EqualTo(endpoint.Username));
+            Assert.That(password.text, Is.EqualTo(endpoint.Password));
+            Assert.That(username.readOnly || password.readOnly, Is.False);
+            var stage = PrivateMember.GetField<uint>(login, "_authStageGeneration");
+            yield return null;
+            yield return null;
+            Assert.That(PrivateMember.GetField<uint>(login, "_authStageGeneration"), Is.EqualTo(stage));
+            Assert.That(endpoint.AutoLogin, Is.True);
+            Assert.That(Online.Account.IsLoggedIn(endpoint), Is.False);
+        }
+
         /// <summary>Checks the hint colors and the clear buttons that follow the inputs.</summary>
         [Test]
         public void Login_HintAndClearButtons()
