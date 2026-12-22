@@ -38,8 +38,8 @@ namespace MajdataPlay.Net
             public static async ValueTask<MajnetSongDetail[]?> GetFeedAsync(ApiEndpoint apiEndpoint, int page, int pageSize, CancellationToken token = default)
             {
                 await UniTask.SwitchToThreadPool();
-                var statistic = GetApiEndpointStatistic(apiEndpoint);
-                if (statistic.IsUserLoggedIn is not true)
+                var context = FindContext(apiEndpoint);
+                if (context is not { IsLoggedIn: true })
                 {
                     return null;
                 }
@@ -60,9 +60,9 @@ namespace MajdataPlay.Net
                     else if (rsp.StatusCode == HttpStatusCode.Unauthorized)
                     {
                         MajDebug.LogError(LOG_TAG, "[Online] Failed to get recommend feed: user not logged in");
-                        using (await statistic.LockAsync(token))
+                        using (await context.LockAsync(token))
                         {
-                            statistic.IsUserLoggedIn = false;
+                            context.SetLoggedIn(false);
                         }
                         break;
                     }

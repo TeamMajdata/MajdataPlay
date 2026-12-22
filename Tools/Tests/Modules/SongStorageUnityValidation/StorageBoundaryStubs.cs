@@ -28,15 +28,6 @@ namespace MajdataPlay.Net
         public string Name { get; init; } = "fixture";
         /// <summary>Gets a non-routable URI that is never contacted.</summary>
         public Uri Url { get; init; } = new Uri("https://song-storage.invalid/");
-        /// <summary>Gets the unauthenticated runtime settings.</summary>
-        public ValidationEndpointConfig RuntimeConfig { get; } = new ValidationEndpointConfig();
-    }
-
-    /// <summary>Supplies the authentication flag without a real account.</summary>
-    public sealed class ValidationEndpointConfig
-    {
-        /// <summary>Gets whether the offline endpoint is authenticated.</summary>
-        public bool IsLoggedIn { get; init; }
     }
 
     /// <summary>Rejects any unexpected network request from the offline harness.</summary>
@@ -90,6 +81,14 @@ namespace MajdataPlay.Net
         /// <summary>Supplies the account APIs read by production storage.</summary>
         internal static class Account
         {
+            /// <summary>Checks the login state of an offline endpoint.</summary>
+            /// <param name="endpoint">The offline fixture endpoint.</param>
+            /// <returns>Always false because this harness has no account.</returns>
+            public static bool IsLoggedIn(ApiEndpoint endpoint)
+            {
+                return false;
+            }
+
             /// <summary>Rejects online favorite requests.</summary>
             /// <param name="source">The unused endpoint.</param>
             /// <param name="cancellationToken">The unused request token.</param>

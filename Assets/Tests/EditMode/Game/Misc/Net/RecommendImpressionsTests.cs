@@ -44,7 +44,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             PrivateMember.SetStaticField(typeof(RecommendImpressions), "s_focused", null);
             PrivateMember.GetStaticField<IDictionary>(typeof(SongStorage), "s_recommendStates").Clear();
             _endpoint = new ApiEndpoint { Name = "Server", Url = new Uri("https://api.invalid/api/") };
-            _endpoint.RuntimeConfig.IsLoggedIn = true;
+            Online.GetContext(_endpoint).SetLoggedIn(true);
             _song = new FakeSongDetail("recommended-hash", location: ChartStorageLocation.Online);
             _folder = new OnlineSongCollection(_endpoint, "Recommend", new ISongDetail[] { _song }) { Type = ChartStorageType.Recommend };
         }
@@ -154,7 +154,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                _endpoint.RuntimeConfig.IsLoggedIn = false;
+                Online.GetContext(_endpoint).SetLoggedIn(false);
 
                 RecommendImpressions.Commit(_folder, _song);
                 await UniTask.Delay(100, DelayType.Realtime);

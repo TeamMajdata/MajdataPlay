@@ -438,7 +438,12 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         private static OnlineSongDetail OnlineSong(TemporaryDirectory directory, NetAuthMethodOption authMethod)
         {
             var endpoint = new ApiEndpoint { Name = "Test", Url = new Uri("http://majdataplay.test/api/") };
-            endpoint.RuntimeConfig.AuthMethod = authMethod;
+            if (authMethod != NetAuthMethodOption.None)
+            {
+                var context = Online.GetContext(endpoint);
+                context.SetAuthentication(authMethod);
+                context.SetLoggedIn(true);
+            }
             var detail = new MajnetSongDetail
             {
                 Id = "1",

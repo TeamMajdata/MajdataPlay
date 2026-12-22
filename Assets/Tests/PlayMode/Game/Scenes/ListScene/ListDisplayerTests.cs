@@ -1,5 +1,6 @@
 using System.Collections;
 using MajdataPlay.Net;
+using MajdataPlay.Net.Models;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.List;
 using MajdataPlay.Settings;
@@ -129,15 +130,16 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateUserInfo();
             var endpoint = CreateEndpoint();
-            endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.Plain;
+            var context = Online.GetContext(endpoint);
+            context.SetAuthentication(NetAuthMethodOption.Plain, "user", "password");
 
             displayer.DisplayUserInfo(endpoint);
             var name = PrivateMember.GetField<TextMeshProUGUI>(displayer, "_usernameDisplayer");
             Assert.That(name.text, Is.EqualTo("Guest"));
             Assert.That(PrivateMember.GetField<Image>(displayer, "_userAvatarDisplayer").sprite, Is.SameAs(PrivateMember.GetField<Sprite>(displayer, "_defaultAvatar")));
 
-            endpoint.RuntimeConfig.IsLoggedIn = true;
-            endpoint.RuntimeConfig.Username = "late";
+            context.SetLoggedIn(true);
+            context.SetProfile(new UserProfile { Username = "late" }, null);
             yield return null;
 
             Assert.That(name.text, Is.EqualTo("Guest"));
@@ -150,9 +152,10 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateUserInfo();
             var endpoint = CreateEndpoint();
-            endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.Plain;
-            endpoint.RuntimeConfig.IsLoggedIn = true;
-            endpoint.RuntimeConfig.Username = "user";
+            var context = Online.GetContext(endpoint);
+            context.SetAuthentication(NetAuthMethodOption.Plain, "user", "password");
+            context.SetLoggedIn(true);
+            context.SetProfile(new UserProfile { Username = "user" }, null);
             var name = PrivateMember.GetField<TextMeshProUGUI>(displayer, "_usernameDisplayer");
             var avatar = PrivateMember.GetField<Image>(displayer, "_userAvatarDisplayer");
 
@@ -161,12 +164,39 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             Assert.That(PrivateMember.GetField<GameObject>(displayer, "_errorIcon").activeSelf, Is.True);
 
             var sprite = CreateSprite("Avatar");
-            endpoint.RuntimeConfig.Avatar = sprite;
-            endpoint.RuntimeConfig.Nickname = "Nick";
+            context.SetProfile(new UserProfile { Username = "user", Nickname = "Nick" }, sprite);
             yield return null;
 
             Assert.That(name.text, Is.EqualTo("Nick"));
             Assert.That(avatar.sprite, Is.SameAs(sprite));
+
+            context.SetLoggedIn(false);
+            yield return null;
+            Assert.That(context.Avatar, Is.Null);
+            Assert.That(name.text, Is.EqualTo("Guest"));
+            Assert.That(avatar.sprite, Is.SameAs(PrivateMember.GetField<Sprite>(displayer, "_defaultAvatar")));
+        }
+
+        /// <summary>Checks that a cached display stops showing the previous account when endpoints are replaced.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator UserInfo_EndpointResetHidesThePreviousAccount()
+        {
+            var displayer = CreateUserInfo();
+            var endpoint = CreateEndpoint();
+            var context = Online.GetContext(endpoint);
+            context.SetLoggedIn(true);
+            context.SetAuthentication(NetAuthMethodOption.QRCode);
+            context.SetProfile(new UserProfile { Username = "previous" }, null);
+            displayer.DisplayUserInfo(endpoint);
+            var name = PrivateMember.GetField<TextMeshProUGUI>(displayer, "_usernameDisplayer");
+            Assert.That(name.text, Is.EqualTo("previous"));
+
+            Online.ResetEndpointContexts();
+            yield return null;
+
+            Assert.That(name.text, Is.EqualTo("Guest"));
+            Assert.That(Online.FindContext(endpoint), Is.Null);
         }
 
         /// <summary>Checks that the panel follows the server of an online song and hides for local songs.</summary>

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using LitMotion;
+using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
 using MajdataPlay.Scenes.List;
 using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
@@ -322,8 +323,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateRankDisplayer(Canvas, 2);
             var endpoint = CreateEndpoint();
-            endpoint.RuntimeConfig.IsLoggedIn = true;
-            endpoint.RuntimeConfig.Username = "me";
+            var context = Online.GetContext(endpoint);
+            context.SetLoggedIn(true);
+            context.SetProfile(new UserProfile { Username = "me" }, null);
             PrivateMember.SetField(displayer, "_currentSongDetail", CreateOnlineSong("ranker", endpoint));
             var scores = new[]
             {
@@ -350,8 +352,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateRankDisplayer(Canvas, 2);
             var endpoint = CreateEndpoint();
-            endpoint.RuntimeConfig.IsLoggedIn = true;
-            endpoint.RuntimeConfig.Username = "me";
+            var context = Online.GetContext(endpoint);
+            context.SetLoggedIn(true);
+            context.SetProfile(new UserProfile { Username = "me" }, null);
             PrivateMember.SetField(displayer, "_currentSongDetail", CreateOnlineSong("ranker", endpoint));
 
             var scores = new[] { Score("other", 98f), Score("me", 100f) };

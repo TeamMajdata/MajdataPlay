@@ -31,7 +31,7 @@ namespace MajdataPlay.Net
             /// <returns>True when the last registration or check succeeded; false while it is unknown.</returns>
             public static bool IsRegistered(ApiEndpoint apiEndpoint)
             {
-                return FindApiEndpointStatistic(apiEndpoint)?.IsMachineRegistered ?? false;
+                return FindContext(apiEndpoint)?.IsMachineRegistered ?? false;
             }
             /// <summary>Checks with <c>GET machine/info</c> whether this machine is still registered on an endpoint.</summary>
             /// <param name="apiEndpoint">The endpoint.</param>
@@ -55,14 +55,14 @@ namespace MajdataPlay.Net
             /// <returns>The response; <see cref="HttpErrorCode.NotSupported"/> when the server does not provide machine registration.</returns>
             public static async ValueTask<EndpointResponse> RegisterAsync(ApiEndpoint apiEndpoint, MachineInfo machineInfo, CancellationToken token = default)
             {
-                var statistics = GetApiEndpointStatistic(apiEndpoint);
-                if (statistics.IsMachineRegistrationSupported is false)
+                var context = GetContext(apiEndpoint);
+                if (context.IsMachineRegistrationSupported is false)
                 {
                     return CreateRegistrationUnsupportedResponse(apiEndpoint);
                 }
-                using (await statistics.LockAsync())
+                using (await context.LockAsync())
                 {
-                    if (statistics.IsMachineRegistrationSupported is false)
+                    if (context.IsMachineRegistrationSupported is false)
                     {
                         return CreateRegistrationUnsupportedResponse(apiEndpoint);
                     }
@@ -72,12 +72,12 @@ namespace MajdataPlay.Net
                     var rsp = await PostAsync(uri, CreateJsonContent(json), token);
                     if (!rsp.IsSuccessfully && rsp.StatusCode == HttpStatusCode.NotFound)
                     {
-                        statistics.IsMachineRegistrationSupported = false;
-                        statistics.IsMachineRegistered = false;
+                        context.IsMachineRegistrationSupported = false;
+                        context.IsMachineRegistered = false;
                         return CreateRegistrationUnsupportedResponse(apiEndpoint);
                     }
-                    statistics.IsMachineRegistrationSupported = true;
-                    statistics.IsMachineRegistered = rsp.IsSuccessfully;
+                    context.IsMachineRegistrationSupported = true;
+                    context.IsMachineRegistered = rsp.IsSuccessfully;
                     return rsp;
                 }
             }
@@ -161,7 +161,7 @@ namespace MajdataPlay.Net
             /// <exception cref="InvalidOperationException">This machine was not registered on the endpoint yet, so the support is unknown.</exception>
             private static bool IsRegistrationSupported(ApiEndpoint apiEndpoint)
             {
-                return GetApiEndpointStatistic(apiEndpoint).IsMachineRegistrationSupported
+                return FindContext(apiEndpoint)?.IsMachineRegistrationSupported
                     ?? throw new InvalidOperationException();
             }
             /// <summary>Builds the URI of an authorization API.</summary>

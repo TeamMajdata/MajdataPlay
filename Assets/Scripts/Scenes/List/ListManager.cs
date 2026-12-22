@@ -149,7 +149,7 @@ namespace MajdataPlay.Scenes.List
         private void DisplayUserInfo()
         {
             //TODO: display multiple endpoints
-            var apiEndpoint = MajEnv.ApiEndpoints.FirstOrDefault(x => x.RuntimeConfig.IsLoggedIn)
+            var apiEndpoint = MajEnv.ApiEndpoints.FirstOrDefault(Online.Account.IsLoggedIn)
                            ?? MajEnv.ApiEndpoints.FirstOrDefault();
 
             _userProfileDisplayer.DisplayUserInfo(apiEndpoint);

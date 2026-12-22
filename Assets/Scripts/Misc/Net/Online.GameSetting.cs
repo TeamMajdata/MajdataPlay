@@ -32,8 +32,8 @@ namespace MajdataPlay.Net
             public static async ValueTask<string?> GetRawAsync(ApiEndpoint apiEndpoint, CancellationToken token = default)
             {
                 await UniTask.SwitchToThreadPool();
-                var statistic = GetApiEndpointStatistic(apiEndpoint);
-                if (statistic.IsUserLoggedIn is not true)
+                var context = FindContext(apiEndpoint);
+                if (context is not { IsLoggedIn: true })
                 {
                     MajDebug.LogWarning(LOG_TAG, "[Online] No user settings are fetched while the user is not logged in");
                     return null;
@@ -51,9 +51,9 @@ namespace MajdataPlay.Net
                     }
                     if (rsp.StatusCode is HttpStatusCode.Unauthorized)
                     {
-                        using (await statistic.LockAsync(token))
+                        using (await context.LockAsync(token))
                         {
-                            statistic.IsUserLoggedIn = false;
+                            context.SetLoggedIn(false);
                         }
                         MajDebug.LogError(LOG_TAG, $"[Online] Failed to get the user settings: the user is not logged in ({url})");
                         return null;
@@ -81,8 +81,8 @@ namespace MajdataPlay.Net
                     MajDebug.LogError(LOG_TAG, "[Online] An empty user settings document is not stored");
                     return false;
                 }
-                var statistic = GetApiEndpointStatistic(apiEndpoint);
-                if (statistic.IsUserLoggedIn is not true)
+                var context = FindContext(apiEndpoint);
+                if (context is not { IsLoggedIn: true })
                 {
                     MajDebug.LogWarning(LOG_TAG, "[Online] The user settings are not stored while the user is not logged in");
                     return false;
@@ -100,9 +100,9 @@ namespace MajdataPlay.Net
                     }
                     if (rsp.StatusCode is HttpStatusCode.Unauthorized)
                     {
-                        using (await statistic.LockAsync(token))
+                        using (await context.LockAsync(token))
                         {
-                            statistic.IsUserLoggedIn = false;
+                            context.SetLoggedIn(false);
                         }
                         MajDebug.LogError(LOG_TAG, $"[Online] Failed to store the user settings: the user is not logged in ({url})");
                         return false;

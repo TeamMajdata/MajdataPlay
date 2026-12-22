@@ -1,0 +1,126 @@
+using MajdataPlay.Net.Models;
+using Nito.AsyncEx;
+using System;
+using System.Threading;
+using UnityEngine;
+
+#nullable enable
+namespace MajdataPlay.Net
+{
+    /// <summary>Holds the transient account and machine state of one endpoint for the current run.</summary>
+    internal sealed class ApiEndpointContext
+    {
+        /// <summary>Serializes requests that change the session or machine registration.</summary>
+        private readonly AsyncLock _lock = new();
+
+        /// <summary>Publishes the login state to the UI and background consumers.</summary>
+        private volatile bool _isLoggedIn;
+
+        /// <summary>Gets the configuration used to connect and restore the original credentials.</summary>
+        public ApiEndpoint Endpoint { get; }
+
+        /// <summary>Gets whether the server has confirmed a login that has not expired.</summary>
+        public bool IsLoggedIn => _isLoggedIn;
+
+        /// <summary>Gets the sign-in method selected for this session.</summary>
+        public NetAuthMethodOption AuthMethod { get; private set; }
+
+        /// <summary>Gets the last sign-in name, which can differ from the account username.</summary>
+        public string? AuthUsername { get; private set; }
+
+        /// <summary>Gets the password for the current sign-in form.</summary>
+        public string? AuthPassword { get; private set; }
+
+        /// <summary>Gets the account name used to identify the player in rankings.</summary>
+        public string Username { get; private set; } = string.Empty;
+
+        /// <summary>Gets the display name, falling back to the account name.</summary>
+        public string Nickname { get; private set; } = string.Empty;
+
+        /// <summary>Gets the downloaded avatar to display on the main thread.</summary>
+        public Sprite? Avatar { get; private set; }
+
+        /// <summary>Gets or sets whether the machine is registered, or null before the first registration attempt.</summary>
+        public bool? IsMachineRegistered { get; set; }
+
+        /// <summary>Gets or sets whether the server supports registration, or null while unknown.</summary>
+        public bool? IsMachineRegistrationSupported { get; set; }
+
+        /// <summary>Starts a signed-out session with the configured credentials.</summary>
+        /// <param name="endpoint">The configuration of this endpoint.</param>
+        public ApiEndpointContext(ApiEndpoint endpoint)
+        {
+            Endpoint = endpoint;
+            AuthUsername = endpoint.Username;
+            AuthPassword = endpoint.Password;
+        }
+
+        /// <summary>Records a server login check and drops user-specific responses when the login changes.</summary>
+        /// <param name="isLoggedIn">Whether the server still recognizes the account.</param>
+        public void SetLoggedIn(bool isLoggedIn)
+        {
+            if (!isLoggedIn)
+            {
+                Avatar = null;
+                Username = string.Empty;
+                Nickname = string.Empty;
+            }
+            if (_isLoggedIn != isLoggedIn)
+            {
+                _isLoggedIn = isLoggedIn;
+                Online.ClearResponseCache();
+            }
+        }
+
+        /// <summary>Records how the player signed in without overwriting the configured credentials.</summary>
+        /// <param name="method">The method used by the login scene.</param>
+        /// <param name="username">The submitted username or email for a password login.</param>
+        /// <param name="password">The submitted password for a password login.</param>
+        public void SetAuthentication(NetAuthMethodOption method, string? username = null, string? password = null)
+        {
+            AuthMethod = method;
+            if (method == NetAuthMethodOption.Plain)
+            {
+                AuthUsername = username;
+                AuthPassword = password;
+            }
+        }
+
+        /// <summary>Updates the identity and avatar together after the login scene loads the profile.</summary>
+        /// <param name="profile">The account profile, or null when unavailable.</param>
+        /// <param name="avatar">The downloaded avatar, or null when unavailable.</param>
+        public void SetProfile(UserProfile? profile, Sprite? avatar)
+        {
+            if (!IsLoggedIn)
+            {
+                return;
+            }
+            var fallback = AuthMethod == NetAuthMethodOption.Plain && !string.IsNullOrEmpty(AuthUsername)
+                ? AuthUsername
+                : "???";
+            Username = profile?.Username ?? fallback;
+            Nickname = profile?.DisplayName ?? Username;
+            Avatar = avatar;
+        }
+
+        /// <summary>Forgets the session after explicit logout, retaining the machine registration.</summary>
+        public void ResetAccount()
+        {
+            SetLoggedIn(false);
+            AuthMethod = NetAuthMethodOption.None;
+            Username = "???";
+            Nickname = "???";
+            AuthUsername = Endpoint.Username;
+            AuthPassword = Endpoint.Password;
+        }
+
+        /// <summary>Waits for exclusive access to the endpoint's network state.</summary>
+        /// <param name="token">Cancels the wait.</param>
+        /// <returns>A lease that releases the lock when disposed.</returns>
+        /// <exception cref="OperationCanceledException">The wait was canceled.</exception>
+        public AwaitableDisposable<IDisposable> LockAsync(CancellationToken token = default)
+        {
+            return _lock.LockAsync(token);
+        }
+    }
+}

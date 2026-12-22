@@ -43,7 +43,7 @@ namespace MajdataPlay.Scenes.Result.Components
             }
 
             var serverInfo = onlineDetail.ServerInfo;
-            if (serverInfo is null || serverInfo.RuntimeConfig.AuthMethod == NetAuthMethodOption.None)
+            if (serverInfo is null || !Online.Account.HasSignInMethod(serverInfo))
             {
                 _isLocalOrGuest = true;
                 return;

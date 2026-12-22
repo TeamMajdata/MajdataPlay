@@ -188,12 +188,11 @@ namespace MajdataPlay.Scenes.List
             _loadingIndicator.SetActive(false);
             _emptyIndicator.SetActive(false);
             var rankerIndex = 0;
-            var apiEndpoint = _currentSongDetail!.ServerInfo;
-            var apiRuntimeInfo = apiEndpoint.RuntimeConfig;
+            var context = Online.FindContext(_currentSongDetail!.ServerInfo);
             var selfUsername = string.Empty;
-            if(apiRuntimeInfo.IsLoggedIn)
+            if (context is { IsLoggedIn: true })
             {
-                selfUsername = apiRuntimeInfo.Username;
+                selfUsername = context.Username;
                 _rankDisplayer.text = "--";
             }
             foreach (var scoreInfo in scores.OrderByDescending(x => x.Acc))

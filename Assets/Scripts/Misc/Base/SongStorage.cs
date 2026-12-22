@@ -573,7 +573,7 @@ namespace MajdataPlay
                 foreach (var api in MajEnv.ApiEndpoints.OrderBy(endpoint => endpoint.Name))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (api is null || string.IsNullOrEmpty(api.Name) || !api.RuntimeConfig.IsLoggedIn)
+                    if (api is null || string.IsNullOrEmpty(api.Name) || !Online.Account.IsLoggedIn(api))
                     {
                         continue;
                     }
@@ -650,7 +650,7 @@ namespace MajdataPlay
                 var recommendCollections = new List<OnlineSongCollection>();
                 foreach (var api in MajEnv.ApiEndpoints.OrderBy(endpoint => endpoint.Name))
                 {
-                    if (api is null || string.IsNullOrEmpty(api.Name) || !api.RuntimeConfig.IsLoggedIn)
+                    if (api is null || string.IsNullOrEmpty(api.Name) || !Online.Account.IsLoggedIn(api))
                     {
                         continue;
                     }

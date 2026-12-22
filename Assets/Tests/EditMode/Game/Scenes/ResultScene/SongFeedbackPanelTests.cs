@@ -431,8 +431,9 @@ namespace MajdataPlay.Tests.Game.Scenes.ResultScene
                 Username = "user",
                 Password = "pass"
             };
-            endpoint.RuntimeConfig.IsLoggedIn = true;
-            endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.QRCode;
+            var context = Online.GetContext(endpoint);
+            context.SetLoggedIn(true);
+            context.SetAuthentication(NetAuthMethodOption.QRCode);
             var detail = new MajnetSongDetail
             {
                 Id = Guid.NewGuid().ToString(),

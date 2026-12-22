@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Linq;
 using MajdataPlay.Net;
 using Newtonsoft.Json;
 using NUnit.Framework;
@@ -73,7 +74,7 @@ namespace MajdataPlay.Tests.Plugins.Net
             Assert.That(progress.TotalBytes, Is.EqualTo(10));
         }
 
-        /// <summary>Checks the defaults of an API endpoint and its runtime state.</summary>
+        /// <summary>Checks that the endpoint exposes only persisted settings and their defaults.</summary>
         [Test]
         public void ApiEndpoint_HasDefaults()
         {
@@ -83,13 +84,8 @@ namespace MajdataPlay.Tests.Plugins.Net
             Assert.That(endpoint.Username, Is.Null);
             Assert.That(endpoint.Password, Is.Null);
             Assert.That(endpoint.AutoLogin, Is.False);
-            Assert.That(endpoint.RuntimeConfig.Username, Is.Empty);
-            Assert.That(endpoint.RuntimeConfig.Nickname, Is.Empty);
-            Assert.That(endpoint.RuntimeConfig.IsLoggedIn, Is.False);
-            Assert.That(endpoint.RuntimeConfig.AuthMethod, Is.EqualTo(NetAuthMethodOption.None));
-            Assert.That(endpoint.RuntimeConfig.AuthUsername, Is.Null);
-            Assert.That(endpoint.RuntimeConfig.AuthPassword, Is.Null);
-            Assert.That(endpoint.RuntimeConfig.Avatar, Is.Null);
+            Assert.That(typeof(ApiEndpoint).GetProperties().Select(property => property.Name),
+                Is.EquivalentTo(new[] { "Name", "Url", "Username", "Password", "AutoLogin" }));
         }
 
         /// <summary>Checks that the runtime state is never serialized with the endpoint while the settings round-trip.</summary>
@@ -104,8 +100,6 @@ namespace MajdataPlay.Tests.Plugins.Net
                 Password = "secret",
                 AutoLogin = true
             };
-            endpoint.RuntimeConfig.IsLoggedIn = true;
-            endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.Cookie;
 
             var json = JsonConvert.SerializeObject(endpoint);
             var copy = JsonConvert.DeserializeObject<ApiEndpoint>(json)!;
@@ -114,29 +108,8 @@ namespace MajdataPlay.Tests.Plugins.Net
             Assert.That(copy.Name, Is.EqualTo("main"));
             Assert.That(copy.Url, Is.EqualTo(endpoint.Url));
             Assert.That(copy.AutoLogin, Is.True);
-            Assert.That(copy.RuntimeConfig.IsLoggedIn, Is.False);
-        }
-
-        /// <summary>Checks that runtime state properties are writable.</summary>
-        [Test]
-        public void ApiRuntimeConfig_StoresState()
-        {
-            var config = new ApiRuntimeConfig
-            {
-                Username = "id",
-                Nickname = "nick",
-                IsLoggedIn = true,
-                AuthMethod = NetAuthMethodOption.OAuth,
-                AuthUsername = "u",
-                AuthPassword = "p"
-            };
-
-            Assert.That(config.Username, Is.EqualTo("id"));
-            Assert.That(config.Nickname, Is.EqualTo("nick"));
-            Assert.That(config.IsLoggedIn, Is.True);
-            Assert.That(config.AuthMethod, Is.EqualTo(NetAuthMethodOption.OAuth));
-            Assert.That(config.AuthUsername, Is.EqualTo("u"));
-            Assert.That(config.AuthPassword, Is.EqualTo("p"));
+            Assert.That(copy.Username, Is.EqualTo(endpoint.Username));
+            Assert.That(copy.Password, Is.EqualTo(endpoint.Password));
         }
     }
 }

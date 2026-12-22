@@ -547,9 +547,13 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             var endpoints = MajEnv.ApiEndpoints!;
             Assert.That(endpoints.Select(endpoint => endpoint.Name), Is.EqualTo(new[] { "Main", "Other" }));
             Assert.That(endpoints[0].Url.OriginalString, Is.EqualTo("https://example.invalid/api/"));
-            Assert.That(endpoints[0].RuntimeConfig.AuthUsername, Is.EqualTo("u"));
-            Assert.That(endpoints[0].RuntimeConfig.AuthPassword, Is.EqualTo("p"));
-            Assert.That(endpoints[1].RuntimeConfig.AuthUsername, Is.EqualTo("x"));
+            Assert.That(Online.GetContext(endpoints[0]).AuthUsername, Is.EqualTo("u"));
+            Assert.That(Online.GetContext(endpoints[0]).AuthPassword, Is.EqualTo("p"));
+            Assert.That(Online.GetContext(endpoints[1]).AuthUsername, Is.EqualTo("x"));
+
+            Online.GetContext(endpoints[1]).SetLoggedIn(true);
+            Step("InitOnlineEndpoints");
+            Assert.That(Online.FindContext(endpoints[1]), Is.Null);
         }
 
         /// <summary>Checks the proxy configuration for disabled, invalid, unsupported and credentialed proxies.</summary>

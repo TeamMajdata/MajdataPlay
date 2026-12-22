@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http;
@@ -140,11 +139,10 @@ namespace MajdataPlay.Tests.Game.Misc.Support
             throw new MissingFieldException(typeof(HttpMessageInvoker).FullName, "handler");
         }
 
-        /// <summary>Clears the per-endpoint statistics and cached responses kept by <see cref="Online"/>.</summary>
+        /// <summary>Clears the endpoint sessions and cached responses kept by <see cref="Online"/>.</summary>
         public static void ClearOnlineState()
         {
-            PrivateMember.GetStaticField<IDictionary>(typeof(Online), "_endpointStatistics").Clear();
-            Online.ClearResponseCache();
+            Online.ResetEndpointContexts();
         }
 
         /// <summary>Restores the original clients and clears the online state.</summary>

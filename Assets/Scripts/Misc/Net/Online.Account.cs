@@ -42,6 +42,24 @@ namespace MajdataPlay.Net
             /// <summary>The pre-renumbering code of a 403 login response for a banned account.</summary>
             private const int LegacyLoginFailedUserBannedCode = 12;
 
+            /// <summary>Checks the last known login state without opening a session.</summary>
+            /// <param name="endpoint">The endpoint serving the account.</param>
+            /// <returns>True when the server confirmed a login that has not expired.</returns>
+            /// <exception cref="ArgumentNullException">The endpoint is null.</exception>
+            public static bool IsLoggedIn(ApiEndpoint endpoint)
+            {
+                return FindContext(endpoint)?.IsLoggedIn == true;
+            }
+
+            /// <summary>Checks whether the player chose a sign-in method, even if the session has since expired.</summary>
+            /// <param name="endpoint">The endpoint serving the account.</param>
+            /// <returns>True when score submission should be offered.</returns>
+            /// <exception cref="ArgumentNullException">The endpoint is null.</exception>
+            public static bool HasSignInMethod(ApiEndpoint endpoint)
+            {
+                return FindContext(endpoint) is { AuthMethod: not NetAuthMethodOption.None };
+            }
+
             /// <summary>
             /// Logs a user in with <c>POST account/login</c>, sending the MD5 digest of the password. A user already
             /// logged in on the endpoint is not logged in again.
@@ -63,8 +81,8 @@ namespace MajdataPlay.Net
                     throw new ArgumentNullException(nameof(apiEndpoint));
                 }
                 var uri = apiEndpoint.Url.Combine(API_POST_LOGIN);
-                var statistic = GetApiEndpointStatistic(apiEndpoint);
-                if (statistic.IsUserLoggedIn is true)
+                var context = GetContext(apiEndpoint);
+                if (context.IsLoggedIn)
                 {
                     return new()
                     {
@@ -117,9 +135,9 @@ namespace MajdataPlay.Net
                     if (returnCode == ApiReturnCode.AlreadyLoggedIn)
                     {
                         // The session cookie is still valid on the server
-                        using (await statistic.LockAsync())
+                        using (await context.LockAsync())
                         {
-                            statistic.IsUserLoggedIn = true;
+                            context.SetLoggedIn(true);
                         }
                         return new()
                         {
@@ -141,9 +159,9 @@ namespace MajdataPlay.Net
                 }
                 else if (rsp.StatusCode is HttpStatusCode.OK)
                 {
-                    using (await statistic.LockAsync())
+                    using (await context.LockAsync())
                     {
-                        statistic.IsUserLoggedIn = true;
+                        context.SetLoggedIn(true);
                     }
                 }
                 return rsp;
@@ -156,14 +174,14 @@ namespace MajdataPlay.Net
             /// <returns>A task that completes when every endpoint was logged out.</returns>
             public static async ValueTask LogoutAllAsync(CancellationToken token = default)
             {
-                using var rentedBuffer = new PooledList<ApiEndpointStatistics>();
+                using var rentedBuffer = new PooledList<ApiEndpointContext>();
                 await UniTask.SwitchToThreadPool();
-                GetAllApiEndpointStatistic(rentedBuffer);
-                foreach (var statistics in rentedBuffer)
+                CopyContexts(rentedBuffer);
+                foreach (var context in rentedBuffer)
                 {
-                    using (await statistics.LockAsync())
+                    using (await context.LockAsync())
                     {
-                        var apiEndpoint = statistics.Endpoint;
+                        var apiEndpoint = context.Endpoint;
                         try
                         {
                             MajDebug.LogInfo(LOG_TAG, "[Online] Logout");
@@ -176,13 +194,7 @@ namespace MajdataPlay.Net
                         }
                         finally
                         {
-                            statistics.IsUserLoggedIn = false;
-                            apiEndpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.None;
-                            apiEndpoint.RuntimeConfig.Avatar = null;
-                            apiEndpoint.RuntimeConfig.Username = "???";
-                            apiEndpoint.RuntimeConfig.Nickname = "???";
-                            apiEndpoint.RuntimeConfig.AuthUsername = apiEndpoint.Username;
-                            apiEndpoint.RuntimeConfig.AuthPassword = apiEndpoint.Password;
+                            context.ResetAccount();
                         }
                     }
                 }
@@ -194,20 +206,20 @@ namespace MajdataPlay.Net
             public static async ValueTask<EndpointResponse<UserProfile>> GetProfileAsync(ApiEndpoint apiEndpoint, CancellationToken token = default)
             {
                 await UniTask.SwitchToThreadPool();
-                var statistic = GetApiEndpointStatistic(apiEndpoint);
+                var context = GetContext(apiEndpoint);
                 var rsp = await RequestProfileAsync(apiEndpoint, token);
                 if (rsp.StatusCode is HttpStatusCode.Unauthorized)
                 {
-                    using (await statistic.LockAsync())
+                    using (await context.LockAsync())
                     {
-                        statistic.IsUserLoggedIn = false;
+                        context.SetLoggedIn(false);
                     }
                 }
                 else if (rsp.StatusCode is HttpStatusCode.OK)
                 {
-                    using (await statistic.LockAsync())
+                    using (await context.LockAsync())
                     {
-                        statistic.IsUserLoggedIn = true;
+                        context.SetLoggedIn(true);
                     }
                 }
                 return rsp;
@@ -257,8 +269,8 @@ namespace MajdataPlay.Net
             public static async ValueTask<MajNetOnlineDanInfo[]?> GetFavoriteCollectionsAsync(ApiEndpoint apiEndpoint, CancellationToken token = default)
             {
                 await UniTask.SwitchToThreadPool();
-                var statistic = GetApiEndpointStatistic(apiEndpoint);
-                if (statistic.IsUserLoggedIn is not true)
+                var context = FindContext(apiEndpoint);
+                if (context is not { IsLoggedIn: true })
                 {
                     return null;
                 }
@@ -284,9 +296,9 @@ namespace MajdataPlay.Net
                     else if (rsp.StatusCode == HttpStatusCode.Unauthorized)
                     {
                         MajDebug.LogError(LOG_TAG, "[Online] Failed to get favorite collections: user not logged in");
-                        using (await statistic.LockAsync(token))
+                        using (await context.LockAsync(token))
                         {
-                            statistic.IsUserLoggedIn = false;
+                            context.SetLoggedIn(false);
                         }
                         break;
                     }

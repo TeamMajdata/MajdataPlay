@@ -57,28 +57,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             _temporary.Dispose();
         }
 
-        /// <summary>Gets the private statistics object of the endpoint.</summary>
-        /// <returns>The statistics.</returns>
-        private object Statistics()
-        {
-            return PrivateMember.InvokeStatic(typeof(Online), "GetApiEndpointStatistic", _endpoint)!;
-        }
-
-        /// <summary>Sets a property of the endpoint statistics.</summary>
-        /// <param name="name">The property name.</param>
-        /// <param name="value">The value.</param>
-        private void SetStatistic(string name, bool? value)
-        {
-            PrivateMember.SetProperty(Statistics(), name, value);
-        }
-
-        /// <summary>Gets a property of the endpoint statistics.</summary>
-        /// <param name="name">The property name.</param>
-        /// <returns>The value.</returns>
-        private bool? GetStatistic(string name)
-        {
-            return PrivateMember.GetProperty<bool?>(Statistics(), name);
-        }
+        /// <summary>Gets the same session used by the account, machine and chart APIs.</summary>
+        private ApiEndpointContext Context => Online.GetContext(_endpoint);
 
         /// <summary>Creates an online song served by the test endpoint.</summary>
         /// <param name="chartId">The identifier of the chart, or null for a new one.</param>
@@ -144,7 +124,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
 
                 Assert.That(first.IsSuccessfully, Is.True);
                 Assert.That(second.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-                Assert.That(_endpoint.RuntimeConfig.IsLoggedIn, Is.True);
+                Assert.That(Context.IsLoggedIn, Is.True);
                 var request = _http.Requests.Single();
                 Assert.That(request.Method, Is.EqualTo(HttpMethod.Post));
                 Assert.That(request.Uri.AbsoluteUri, Is.EqualTo("https://api.invalid/api/account/login"));
@@ -181,7 +161,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     Assert.That(response.IsSuccessfully, Is.False, message);
                     Assert.That(response.StatusCode, Is.EqualTo(status), message);
                     Assert.That(response.Message, Is.EqualTo(message));
-                    Assert.That(_endpoint.RuntimeConfig.IsLoggedIn, Is.False);
+                    Assert.That(Context.IsLoggedIn, Is.False);
                 }
             });
         }
@@ -195,7 +175,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 foreach (var code in new[] { 60001, 0 })
                 {
-                    SetStatistic("IsUserLoggedIn", false);
+                    Context.SetLoggedIn(false);
                     _http.RespondWith(HttpStatusCode.Forbidden, "{\"code\":" + code + "}");
                     var before = _http.Requests.Length;
 
@@ -203,7 +183,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
 
                     Assert.That(response.IsSuccessfully, Is.True, "Business code: " + code);
                     Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-                    Assert.That(_endpoint.RuntimeConfig.IsLoggedIn, Is.True);
+                    Assert.That(Context.IsLoggedIn, Is.True);
                     Assert.That(_http.Requests.Length - before, Is.EqualTo(1));
                 }
             });
@@ -220,14 +200,15 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 var profile = await Online.Account.GetProfileAsync(_endpoint);
                 Assert.That(profile.IsSuccessfully, Is.True);
                 Assert.That(profile.Deserialize().DisplayName, Is.EqualTo("Nick"));
-                Assert.That(_endpoint.RuntimeConfig.IsLoggedIn, Is.True);
+                Assert.That(Context.IsLoggedIn, Is.True);
 
                 _http.RespondWith(HttpStatusCode.Unauthorized, "{}");
-                _endpoint.RuntimeConfig.Username = "player";
+                Context.SetProfile(profile.Deserialize(), null);
                 var unauthorized = await Online.Account.GetProfileAsync(_endpoint);
                 Assert.That(unauthorized.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
-                Assert.That(_endpoint.RuntimeConfig.IsLoggedIn, Is.False);
-                Assert.That(_endpoint.RuntimeConfig.Username, Is.Empty);
+                Assert.That(Context.IsLoggedIn, Is.False);
+                Assert.That(Context.Username, Is.Empty);
+                Assert.That(Context.Nickname, Is.Empty);
 
                 _http.RespondWith(HttpStatusCode.InternalServerError, "{}");
                 var failed = await Online.Account.GetProfileAsync(_endpoint);
@@ -342,7 +323,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 _http.Responder = _ => throw new System.Threading.Tasks.TaskCanceledException("timeout");
                 Assert.That(await Online.Machine.CheckRegistrationAsync(_endpoint), Is.False);
 
-                SetStatistic("IsMachineRegistrationSupported", true);
+                Context.IsMachineRegistrationSupported = true;
                 _http.Responder = _ => throw new HttpRequestException("offline");
                 var post = await Online.Machine.AuthRevokeAsync(_endpoint, "id");
                 Assert.That(post.ErrorCode, Is.EqualTo(HttpErrorCode.Unreachable));
@@ -386,13 +367,13 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 }
                 Assert.That(unknown, Is.EqualTo(3));
 
-                SetStatistic("IsMachineRegistrationSupported", false);
+                Context.IsMachineRegistrationSupported = false;
                 Assert.That((await Online.Machine.AuthRequestAsync(_endpoint)).ErrorCode, Is.EqualTo(HttpErrorCode.NotSupported));
                 Assert.That((await Online.Machine.AuthCheckAsync(_endpoint, "id")).ErrorCode, Is.EqualTo(HttpErrorCode.NotSupported));
                 Assert.That((await Online.Machine.AuthRevokeAsync(_endpoint, "id")).ErrorCode, Is.EqualTo(HttpErrorCode.NotSupported));
                 Assert.That(_http.Requests, Is.Empty);
 
-                SetStatistic("IsMachineRegistrationSupported", true);
+                Context.IsMachineRegistrationSupported = true;
                 _http.RespondWith(HttpStatusCode.Created, "{\"authId\":\"x\"}");
                 var created = await Online.Machine.AuthRequestAsync(_endpoint);
                 Assert.That(created.IsSuccessfully, Is.True);
@@ -424,14 +405,20 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 _http.RespondWith(HttpStatusCode.OK, "{}");
                 await Online.Account.LoginAsync(_endpoint, "user", "pass");
-                _endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.None;
+                Context.SetAuthentication(NetAuthMethodOption.Plain, "temporary", "temporary-password");
+                Context.SetProfile(new UserProfile { Username = "player", Nickname = "Player" }, null);
+                Context.IsMachineRegistered = true;
+                _http.RespondWith(HttpStatusCode.ServiceUnavailable);
 
                 await Online.Account.LogoutAllAsync();
 
-                Assert.That(_endpoint.RuntimeConfig.IsLoggedIn, Is.False);
-                Assert.That(_endpoint.RuntimeConfig.Username, Is.EqualTo("???"));
-                Assert.That(_endpoint.RuntimeConfig.AuthUsername, Is.EqualTo("user"));
-                Assert.That(_endpoint.RuntimeConfig.AuthPassword, Is.EqualTo("pass"));
+                Assert.That(Context.IsLoggedIn, Is.False);
+                Assert.That(Context.Username, Is.EqualTo("???"));
+                Assert.That(Context.Nickname, Is.EqualTo("???"));
+                Assert.That(Context.AuthMethod, Is.EqualTo(NetAuthMethodOption.None));
+                Assert.That(Online.Machine.IsRegistered(_endpoint), Is.True);
+                Assert.That(Context.AuthUsername, Is.EqualTo("user"));
+                Assert.That(Context.AuthPassword, Is.EqualTo("pass"));
                 Assert.That(_http.Requests.Last().Uri.AbsolutePath, Is.EqualTo("/api/account/logout"));
             });
         }
@@ -443,17 +430,17 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                SetStatistic("IsMachineRegistered", true);
-                SetStatistic("IsUserLoggedIn", true);
+                Context.IsMachineRegistered = true;
+                Context.SetLoggedIn(true);
                 _http.Responder = request => request.RequestUri!.AbsolutePath.EndsWith("profile")
                     ? StubHttpScope.Respond(HttpStatusCode.Unauthorized, "{}")
                     : StubHttpScope.Respond(HttpStatusCode.NotFound, "{}");
 
                 await Online.HeartbeatAsync();
 
-                Assert.That(GetStatistic("IsMachineRegistered"), Is.False);
-                Assert.That(GetStatistic("IsUserLoggedIn"), Is.False);
-                Assert.That(_endpoint.RuntimeConfig.IsLoggedIn, Is.False);
+                Assert.That(Context.IsMachineRegistered, Is.False);
+                Assert.That(Online.Account.IsLoggedIn(_endpoint), Is.False);
+                Assert.That(Context.IsLoggedIn, Is.False);
             });
         }
 
@@ -712,7 +699,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(await Online.Account.GetFavoriteCollectionsAsync(_endpoint), Is.Null);
                 Assert.That(_http.Requests, Is.Empty);
 
-                SetStatistic("IsUserLoggedIn", true);
+                Context.SetLoggedIn(true);
                 _http.RespondWith(HttpStatusCode.OK, "[{\"id\":\"1\",\"name\":\"Fav\",\"createdBy\":\"u\",\"description\":\"d\",\"songHashs\":[\"a\"],\"isPlayList\":true}]");
                 var collections = await Online.Account.GetFavoriteCollectionsAsync(_endpoint);
                 Assert.That(collections!.Single().Name, Is.EqualTo("Fav"));
@@ -723,7 +710,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
 
                 _http.RespondWith(HttpStatusCode.Unauthorized);
                 Assert.That(await Online.Account.GetFavoriteCollectionsAsync(_endpoint), Is.Null);
-                Assert.That(_endpoint.RuntimeConfig.IsLoggedIn, Is.False);
+                Assert.That(Context.IsLoggedIn, Is.False);
             });
         }
 
@@ -736,7 +723,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 Assert.That(await Online.Recommend.GetFeedAsync(_endpoint, 0, 10), Is.Null);
 
-                SetStatistic("IsUserLoggedIn", true);
+                Context.SetLoggedIn(true);
                 _http.RespondWith(HttpStatusCode.OK, "[{\"id\":\"1\",\"title\":\"R\",\"hash\":\"h\"}]");
                 var feed = await Online.Recommend.GetFeedAsync(_endpoint, 1, 50);
                 Assert.That(feed!.Single().Title, Is.EqualTo("R"));
@@ -747,7 +734,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
 
                 _http.RespondWith(HttpStatusCode.Unauthorized);
                 Assert.That(await Online.Recommend.GetFeedAsync(_endpoint, 0, 10), Is.Null);
-                Assert.That(_endpoint.RuntimeConfig.IsLoggedIn, Is.False);
+                Assert.That(Context.IsLoggedIn, Is.False);
             });
         }
 
@@ -943,15 +930,15 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That((await Online.MaiChart.GetInteractSummaryAsync(sameChart))!.Value.Plays, Is.EqualTo(1));
                 Assert.That(_http.Requests.Length, Is.EqualTo(1));
 
-                SetStatistic("IsUserLoggedIn", true);
+                Context.SetLoggedIn(true);
                 await Online.MaiChart.GetInteractSummaryAsync(song);
                 Assert.That(_http.Requests.Length, Is.EqualTo(2), "A login drops the cached responses.");
 
-                SetStatistic("IsUserLoggedIn", true);
+                Context.SetLoggedIn(true);
                 await Online.MaiChart.GetInteractSummaryAsync(song);
                 Assert.That(_http.Requests.Length, Is.EqualTo(2), "Confirming the same login keeps them.");
 
-                SetStatistic("IsUserLoggedIn", false);
+                Context.SetLoggedIn(false);
                 await Online.MaiChart.GetInteractSummaryAsync(song);
                 Assert.That(_http.Requests.Length, Is.EqualTo(3), "A logout drops them.");
             });

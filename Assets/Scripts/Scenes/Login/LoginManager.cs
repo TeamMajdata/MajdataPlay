@@ -251,6 +251,7 @@ namespace MajdataPlay.Scenes.Login
             const int AUTH_FLAG_ERROR = 2;
 
             var sceneSwitcher = MajInstances.SceneSwitcher;
+            var token = destroyCancellationToken;
             for (var i = 0; i < _enabledEndpoints.Length; i++)
             {
                 if (!IsAlive)
@@ -260,6 +261,7 @@ namespace MajdataPlay.Scenes.Login
                 var stage = InvalidateInputStage();
                 var session = _authSessionGeneration;
                 var endpoint = _enabledEndpoints[i];
+                var context = Online.GetContext(endpoint);
                 _loading.SetActive(false);
                 Hint();
                 var siteName = endpoint.Name;
@@ -276,8 +278,8 @@ namespace MajdataPlay.Scenes.Login
 
                 _qrCodeRawImage.texture = null!;
                 _qrCodeRawImage.color = new Color(0.5f, 0.5f, 0.5f);
-                _usernameInput.text = endpoint.RuntimeConfig.AuthUsername ?? string.Empty;
-                _passwordInput.text = endpoint.RuntimeConfig.AuthPassword ?? string.Empty;
+                _usernameInput.text = context.AuthUsername ?? string.Empty;
+                _passwordInput.text = context.AuthPassword ?? string.Empty;
                 await sceneSwitcher.FadeOutAsync();
                 if (!IsStageCurrent(stage, session))
                 {
@@ -348,7 +350,7 @@ namespace MajdataPlay.Scenes.Login
                                         _loading.SetActive(true);
                                         _isReady = false;
                                         MajDebug.LogDebug("Checking login status");
-                                        var getUserInfoTask = FetchUserDataAsync(endpoint);
+                                        var getUserInfoTask = FetchUserDataAsync(endpoint, token);
                                         while (!getUserInfoTask.IsCompleted)
                                         {
                                             await UniTask.Yield();
@@ -362,7 +364,7 @@ namespace MajdataPlay.Scenes.Login
                                             return;
                                         }
                                         MajDebug.LogInfo("Logged in");
-                                        endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.QRCode;
+                                        context.SetAuthentication(NetAuthMethodOption.QRCode);
                                         var userInfo = (UserProfile?)null;
                                         var userScores = Array.Empty<MajNetAccountSongScore>();
                                         if (getUserInfoTask.IsCompletedSuccessfully)
@@ -372,7 +374,7 @@ namespace MajdataPlay.Scenes.Login
                                             userScores = userData.Scores;
                                         }
                                         ScoreManager.LoadOnlineScores(endpoint, userScores);
-                                        await UpdateApiEndpointRuntimeConfigAsync(endpoint, userInfo);
+                                        await UpdateProfileAsync(context, userInfo);
                                         if (!IsStageCurrent(stage, session))
                                         {
                                             return;
@@ -495,7 +497,7 @@ namespace MajdataPlay.Scenes.Login
                             var username = _usernameInput.text;
                             var password = _passwordInput.text;
                             MajDebug.LogInfo("Trying to log in via Plain");
-                            var task = Online.Account.LoginAsync(endpoint, username, password);
+                            var task = Online.Account.LoginAsync(endpoint, username, password, token);
 
                             _loading.SetActive(true);
                             while (!task.IsCompleted)
@@ -546,7 +548,7 @@ namespace MajdataPlay.Scenes.Login
                                 MajDebug.LogInfo("Logged in");
                                 Hint("MAJTEXT_LOGIN_LOGIN_SUCCESS".i18n(), false);
                                 _loading.SetActive(true);
-                                var getUserInfoTask = FetchUserDataAsync(endpoint);
+                                var getUserInfoTask = FetchUserDataAsync(endpoint, token);
                                 if (!string.IsNullOrEmpty(authRequestId))
                                 {
                                     await RevokeAuthSession(endpoint, authRequestId);
@@ -567,9 +569,7 @@ namespace MajdataPlay.Scenes.Login
                                 {
                                     return;
                                 }
-                                endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.Plain;
-                                endpoint.RuntimeConfig.AuthUsername = username;
-                                endpoint.RuntimeConfig.AuthPassword = password;
+                                context.SetAuthentication(NetAuthMethodOption.Plain, username, password);
                                 var userInfo = (UserProfile?)null;
                                 var userScores = Array.Empty<MajNetAccountSongScore>();
                                 if (getUserInfoTask.IsCompletedSuccessfully)
@@ -580,7 +580,7 @@ namespace MajdataPlay.Scenes.Login
                                 ScoreManager.LoadOnlineScores(endpoint, userScores);
                                 Hint();
                                 _loading.SetActive(false);
-                                await UpdateApiEndpointRuntimeConfigAsync(endpoint, userInfo);
+                                await UpdateProfileAsync(context, userInfo);
                                 if (!IsStageCurrent(submitStage, submitSession))
                                 {
                                     return;
@@ -713,45 +713,38 @@ namespace MajdataPlay.Scenes.Login
                 Scores = userScores,
             };
         }
-        private async UniTask UpdateApiEndpointRuntimeConfigAsync(ApiEndpoint endpoint, UserProfile? userInfo)
+        /// <summary>Loads the avatar and publishes the profile while this login stage is still active.</summary>
+        /// <param name="context">The session that initiated the login.</param>
+        /// <param name="profile">The account profile, or null when the server did not provide one.</param>
+        /// <returns>A task completing after the profile or its fallback has been applied.</returns>
+        private async UniTask UpdateProfileAsync(ApiEndpointContext context, UserProfile? profile)
         {
-            var runtimeConfig = endpoint.RuntimeConfig;
-            if (userInfo is not null)
+            if (profile is not UserProfile user)
             {
-                MajDebug.LogInfo("Downloading user avatar...");
-                var result = (UserProfile)userInfo;
-                _loading.SetActive(true);
-                Hint("MAJTEXT_LOGIN_DOWNLOADING_AVATAR".i18n(), false);
-                var avatarTask = Online.Account.GetAvatarAsync(endpoint, result.AvatarId, onError: Hint);
-                while (!avatarTask.IsCompleted)
-                {
-                    await UniTask.Yield();
-                }
-                _loading.SetActive(false);
-                if (avatarTask.IsCompletedSuccessfully && avatarTask.Result is not null)
-                {
-                    Hint();
-                    runtimeConfig.Avatar = avatarTask.Result;
-                    MajDebug.LogInfo("User avatar has been downloaded");
-                }
-                runtimeConfig.Username = result.Username;
-                runtimeConfig.Nickname = result.DisplayName;
+                context.SetProfile(null, null);
+                return;
             }
-            else
+
+            var stage = _authStageGeneration;
+            var session = _authSessionGeneration;
+            MajDebug.LogInfo("Network", "[Login] Downloading user avatar");
+            _loading.SetActive(true);
+            Hint("MAJTEXT_LOGIN_DOWNLOADING_AVATAR".i18n(), false);
+            var avatar = await Online.Account.GetAvatarAsync(context.Endpoint, user.AvatarId, destroyCancellationToken, Hint);
+            await UniTask.SwitchToMainThread();
+            if (!IsStageCurrent(stage, session))
             {
-                runtimeConfig.Avatar = null;
-                if (runtimeConfig.AuthMethod == NetAuthMethodOption.Plain && !string.IsNullOrEmpty(runtimeConfig.AuthUsername))
-                {
-                    // May be an email address now; the profile would have given the real username
-                    runtimeConfig.Username = runtimeConfig.AuthUsername;
-                }
-                else
-                {
-                    runtimeConfig.Username = "???";
-                }
-                runtimeConfig.Nickname = runtimeConfig.Username;
+                return;
             }
+            _loading.SetActive(false);
+            if (avatar is not null)
+            {
+                Hint();
+                MajDebug.LogInfo("Network", "[Login] User avatar has been downloaded");
+            }
+            context.SetProfile(user, avatar);
         }
+
         private async UniTask RevokeAuthSession(ApiEndpoint endpoint, string authId, CancellationToken token = default)
         {
             var revokeTask = Online.Machine.AuthRevokeAsync(endpoint, authId);

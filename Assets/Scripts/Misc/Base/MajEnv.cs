@@ -891,11 +891,10 @@ namespace MajdataPlay
                         };
                     }
 
-                    apiEndpoint.RuntimeConfig.AuthUsername = apiEndpoint.Username;
-                    apiEndpoint.RuntimeConfig.AuthPassword = apiEndpoint.Password;
                     buffer.Add(apiEndpoint);
                 }
 
+                Online.ResetEndpointContexts();
                 ApiEndpoints = buffer.GroupBy(x => x.Url)
                                      .Select(x => x.FirstOrDefault())
                                      .Where(x => x is not null)

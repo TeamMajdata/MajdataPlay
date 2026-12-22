@@ -7,7 +7,6 @@ using MajdataPlay.Numerics;
 using MajdataPlay.Utils;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
-using Nito.AsyncEx;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -47,11 +46,8 @@ namespace MajdataPlay.Net
         /// <summary>The JSON serializer created from <see cref="_defaultJsonSerializerSettings"/>.</summary>
         private static readonly JsonSerializer _defaultJsonSerializer = JsonSerializer.Create(_defaultJsonSerializerSettings);
 
-        /// <summary>Guards <see cref="_endpointStatistics"/>.</summary>
-        private static SpinLock _dictLock = new();
-
-        /// <summary>The login and machine registration state of every endpoint that was accessed.</summary>
-        private static readonly Dictionary<ApiEndpoint, ApiEndpointStatistics> _endpointStatistics = new();
+        /// <summary>Sessions by endpoint instance. Hold the dictionary lock only for lookups, resets and snapshots.</summary>
+        private static readonly Dictionary<ApiEndpoint, ApiEndpointContext> s_contexts = new();
 
         // Declared before the caches: static initializers run in textual order.
         /// <summary>How long a response read from a server is reused.</summary>
@@ -71,20 +67,20 @@ namespace MajdataPlay.Net
         /// <returns>A task that completes when every endpoint was checked.</returns>
         public static async ValueTask HeartbeatAsync(CancellationToken token = default)
         {
-            using var rentedBuffer = new PooledList<ApiEndpointStatistics>();
+            using var rentedBuffer = new PooledList<ApiEndpointContext>();
             await UniTask.SwitchToThreadPool();
             MajDebug.LogDebug(LOG_TAG, "[Online] Heartbeat executing");
-            GetAllApiEndpointStatistic(rentedBuffer);
-            foreach (var statistics in rentedBuffer)
+            CopyContexts(rentedBuffer);
+            foreach (var context in rentedBuffer)
             {
-                if (statistics.IsMachineRegistered is true)
+                if (context.IsMachineRegistered is true)
                 {
                     try
                     {
-                        using (await statistics.LockAsync(token))
+                        using (await context.LockAsync(token))
                         {
-                            var isAlive = await Machine.CheckRegistrationAsync(statistics.Endpoint, token);
-                            statistics.IsMachineRegistered = isAlive;
+                            var isAlive = await Machine.CheckRegistrationAsync(context.Endpoint, token);
+                            context.IsMachineRegistered = isAlive;
                         }
                     }
                     catch (Exception e)
@@ -92,15 +88,22 @@ namespace MajdataPlay.Net
                         MajDebug.LogException(LOG_TAG, e);
                     }
                 }
-                if (statistics.IsUserLoggedIn is true)
+                if (context.IsLoggedIn)
                 {
                     try
                     {
-                        using (await statistics.LockAsync(token))
+                        using (await context.LockAsync(token))
                         {
-                            var rsp = await Account.RequestProfileAsync(statistics.Endpoint, token);
-                            var isAlive = rsp.StatusCode is not HttpStatusCode.Unauthorized;
-                            statistics.IsUserLoggedIn = isAlive;
+                            // Logout may have completed while the heartbeat waited for this session.
+                            if (!context.IsLoggedIn)
+                            {
+                                continue;
+                            }
+                            var rsp = await Account.RequestProfileAsync(context.Endpoint, token);
+                            if (rsp.StatusCode == HttpStatusCode.Unauthorized)
+                            {
+                                context.SetLoggedIn(false);
+                            }
                         }
                     }
                     catch (Exception e)
@@ -308,133 +311,62 @@ namespace MajdataPlay.Net
         {
             return new StringContent(json, Encoding.UTF8, "application/json");
         }
-        /// <summary>Gets the state of an endpoint, creating it on first access.</summary>
-        /// <param name="endpoint">The endpoint.</param>
-        /// <returns>The state of the endpoint.</returns>
-        private static ApiEndpointStatistics GetApiEndpointStatistic(ApiEndpoint endpoint)
+        /// <summary>Gets or starts the session for one configured endpoint instance.</summary>
+        /// <param name="endpoint">The endpoint whose session is needed.</param>
+        /// <returns>The same context for every use of this instance until the endpoints are reinitialized.</returns>
+        /// <exception cref="ArgumentNullException">The endpoint is null.</exception>
+        internal static ApiEndpointContext GetContext(ApiEndpoint endpoint)
         {
-            ref var @lock = ref _dictLock;
-            var isLocked = false;
-            try
+            lock (s_contexts)
             {
-                @lock.Enter(ref isLocked);
-                if (!_endpointStatistics.TryGetValue(endpoint, out var stats))
+                if (!s_contexts.TryGetValue(endpoint, out var context))
                 {
-                    stats = new ApiEndpointStatistics
-                    {
-                        Endpoint = endpoint
-                    };
-                    _endpointStatistics[endpoint] = stats;
+                    context = new ApiEndpointContext(endpoint);
+                    s_contexts.Add(endpoint, context);
                 }
-                return stats;
-            }
-            finally
-            {
-                if (isLocked)
-                {
-                    @lock.Exit();
-                }
+                return context;
             }
         }
-        /// <summary>Gets the state of an endpoint without creating it.</summary>
-        /// <param name="endpoint">The endpoint.</param>
-        /// <returns>The state of the endpoint, or null when it was never accessed.</returns>
-        private static ApiEndpointStatistics? FindApiEndpointStatistic(ApiEndpoint endpoint)
+
+        /// <summary>Reads an existing session without adding a guest endpoint to logout or heartbeat requests.</summary>
+        /// <param name="endpoint">The endpoint to look up.</param>
+        /// <returns>The session, or null if the endpoint has not been used.</returns>
+        /// <exception cref="ArgumentNullException">The endpoint is null.</exception>
+        internal static ApiEndpointContext? FindContext(ApiEndpoint endpoint)
         {
-            ref var @lock = ref _dictLock;
-            var isLocked = false;
-            try
+            lock (s_contexts)
             {
-                @lock.Enter(ref isLocked);
-                return _endpointStatistics.TryGetValue(endpoint, out var stats) ? stats : null;
-            }
-            finally
-            {
-                if (isLocked)
-                {
-                    @lock.Exit();
-                }
+                return s_contexts.TryGetValue(endpoint, out var context) ? context : null;
             }
         }
-        /// <summary>Copies the state of every endpoint that was accessed.</summary>
-        /// <param name="buffer">The list receiving the states.</param>
-        /// <returns>The number of states added.</returns>
-        private static int GetAllApiEndpointStatistic(IList<ApiEndpointStatistics> buffer)
+
+        /// <summary>Discards the previous sessions and their cached responses when the endpoints are initialized.</summary>
+        internal static void ResetEndpointContexts()
         {
-            ref var @lock = ref _dictLock;
-            var isLocked = false;
-            try
+            lock (s_contexts)
             {
-                @lock.Enter(ref isLocked);
-                var i = 0;
-                foreach (var (_, statistics) in _endpointStatistics)
+                // A view can still hold its session while the configured endpoints are replaced.
+                foreach (var context in s_contexts.Values)
                 {
-                    i++;
-                    buffer.Add(statistics);
+                    context.ResetAccount();
                 }
-                return i;
+                s_contexts.Clear();
             }
-            finally
+            ClearResponseCache();
+        }
+
+        /// <summary>Snapshots the active sessions before issuing requests without holding the registry lock.</summary>
+        /// <param name="buffer">The list receiving the contexts.</param>
+        private static void CopyContexts(PooledList<ApiEndpointContext> buffer)
+        {
+            lock (s_contexts)
             {
-                if (isLocked)
+                foreach (var context in s_contexts.Values)
                 {
-                    @lock.Exit();
+                    buffer.Add(context);
                 }
             }
         }
         #endregion
-
-        /// <summary>The login and machine registration state of an endpoint; null while unknown.</summary>
-        private class ApiEndpointStatistics
-        {
-            /// <summary>Gets the endpoint.</summary>
-            public required ApiEndpoint Endpoint { get; init; }
-
-            /// <summary>Gets or sets whether the machine is registered on the endpoint.</summary>
-            public bool? IsMachineRegistered { get; set; }
-            /// <summary>
-            /// Gets or sets whether the user is logged in; logging out also clears the user shown for the endpoint, and any
-            /// change drops the cached responses.
-            /// </summary>
-            public bool? IsUserLoggedIn
-            {
-                get
-                {
-                    return _isUserLoggedIn;
-                }
-                set
-                {
-                    if (value is false or null)
-                    {
-                        Endpoint.RuntimeConfig.Avatar = null;
-                        Endpoint.RuntimeConfig.Username = string.Empty;
-                        Endpoint.RuntimeConfig.Nickname = string.Empty;
-                    }
-                    Endpoint.RuntimeConfig.IsLoggedIn = value ?? false;
-                    if (_isUserLoggedIn != value)
-                    {
-                        // Cached counts and comments carry the votes of the user who read them.
-                        ClearResponseCache();
-                    }
-                    _isUserLoggedIn = value;
-                }
-            }
-            /// <summary>Gets or sets whether the endpoint provides machine registration.</summary>
-            public bool? IsMachineRegistrationSupported { get; set; }
-
-            /// <summary>The backing field of <see cref="IsUserLoggedIn"/>.</summary>
-            private bool? _isUserLoggedIn;
-
-            /// <summary>Serializes the requests that change the state.</summary>
-            private readonly AsyncLock _lock = new();
-
-            /// <summary>Waits for exclusive access to the state.</summary>
-            /// <param name="token">The token canceling the wait.</param>
-            /// <returns>A task returning the lease, which releases the access when disposed.</returns>
-            public AwaitableDisposable<IDisposable> LockAsync(CancellationToken token = default)
-            {
-                return _lock.LockAsync(token);
-            }
-        }
     }
 }

@@ -628,6 +628,40 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             });
         }
 
+        /// <summary>Checks that favorites and recommendations follow the active account of each endpoint.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator RefreshPersonalCollections_UsesOnlyLoggedInEndpoints()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var http = new StubHttpScope();
+                http.RespondWith(System.Net.HttpStatusCode.OK, "[]");
+                var guest = new ApiEndpoint { Name = "Guest", Url = new Uri("https://guest.invalid/api/") };
+                var member = new ApiEndpoint { Name = "Member", Url = new Uri("https://member.invalid/api/") };
+                _environment.Set(nameof(MajEnv.ApiEndpoints), new[] { guest, member });
+                MajEnv.SystemSettings.Network.Online.Enable = true;
+                await SongStorage.InitAsync();
+                var context = Online.GetContext(member);
+                context.SetLoggedIn(true);
+
+                Assert.That(await SongStorage.RefreshUserOnlineFavAsync(), Is.True);
+                await SongStorage.RefreshRecommendAsync();
+                Assert.That(http.Requests.Select(request => request.Uri.AbsolutePath), Is.EqualTo(new[]
+                {
+                    "/api/account/favorite/collection/list",
+                    "/api/recommend/feed"
+                }));
+                Assert.That(http.Requests.All(request => request.Uri.Host == member.Url.Host), Is.True);
+                Assert.That(Online.FindContext(guest), Is.Null);
+
+                context.ResetAccount();
+                Assert.That(await SongStorage.RefreshUserOnlineFavAsync(), Is.True);
+                await SongStorage.RefreshRecommendAsync();
+                Assert.That(http.Requests, Has.Length.EqualTo(2));
+            });
+        }
+
         /// <summary>Checks that an online refresh with online functions disabled keeps the local library.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

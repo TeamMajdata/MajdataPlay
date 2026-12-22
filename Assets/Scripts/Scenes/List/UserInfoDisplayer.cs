@@ -1,5 +1,4 @@
 using MajdataPlay.Net;
-using System.Net;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -29,11 +28,12 @@ namespace MajdataPlay
         [FormerlySerializedAs("Error_icon")]
         GameObject _errorIcon;
 
-        ApiEndpoint? _currentApiEndpoint;
+        /// <summary>The displayed session, cached so frame updates do not look it up again.</summary>
+        private ApiEndpointContext? _context;
 
         void Update()
         {
-            if(_currentApiEndpoint is null)
+            if (_context is null)
             {
                 return;
             }
@@ -42,7 +42,7 @@ namespace MajdataPlay
 
         public void DisplayUserInfo(ApiEndpoint? apiEndpoint)
         {
-            _currentApiEndpoint = apiEndpoint;
+            _context = apiEndpoint is null ? null : Online.FindContext(apiEndpoint);
             gameObject.SetActive(apiEndpoint is not null);
 
             if (apiEndpoint is not null)
@@ -60,21 +60,20 @@ namespace MajdataPlay
 
         void Refresh()
         {
-            var runtimeConfig = _currentApiEndpoint!.RuntimeConfig;
-            if (runtimeConfig.AuthMethod == NetAuthMethodOption.None || !runtimeConfig.IsLoggedIn)
+            if (_context is not { IsLoggedIn: true, AuthMethod: not NetAuthMethodOption.None })
             {
                 _usernameDisplayer.text = "Guest";
                 _userAvatarDisplayer.sprite = _defaultAvatar;
-                _currentApiEndpoint = null;
+                _context = null;
             }
             else
             {
-                _userAvatarDisplayer.sprite = runtimeConfig.Avatar ?? _defaultAvatar;
-                if (runtimeConfig.Avatar is null)
+                _userAvatarDisplayer.sprite = _context.Avatar ?? _defaultAvatar;
+                if (_context.Avatar is null)
                 {
                     _errorIcon.SetActive(true);
                 }
-                _usernameDisplayer.text = string.IsNullOrEmpty(runtimeConfig.Nickname) ? runtimeConfig.Username : runtimeConfig.Nickname;
+                _usernameDisplayer.text = _context.Nickname;
             }
         }
     }
