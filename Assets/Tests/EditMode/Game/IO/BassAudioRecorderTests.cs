@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using MajdataPlay.IO;
 using ManagedBass;
 using NUnit.Framework;
@@ -107,6 +108,43 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(recorder.Read(captured), Is.EqualTo(0));
         }
 
+        /// <summary>Checks that two taps see the same mix across playback volume changes, including mute.</summary>
+        [Test]
+        public void PlaybackGain_DoesNotScaleEitherRecorder()
+        {
+            var stream = CreateStream(2, BassFlags.Float);
+            using var output = new BassOutputGain(stream, 0f);
+            using var first = new BassAudioRecorder(stream, 1, new FakeLatencyProbe());
+            using var second = new BassAudioRecorder(stream, 1, new FakeLatencyProbe());
+            first.Start();
+            second.Start();
+            var captured = new float[BlockFrames * 2];
+            var other = new float[captured.Length];
+            foreach (var volume in new[] { 0f, 0.3f, 1f, 0f })
+            {
+                Assert.That(output.TrySet(volume), Is.True);
+                var played = Pull(stream);
+                Assert.That(first.Read(captured), Is.EqualTo(captured.Length));
+                Assert.That(second.Read(other), Is.EqualTo(captured.Length));
+                Assert.That(other, Is.EqualTo(captured));
+                Assert.That(Math.Abs(captured[0]), Is.EqualTo(0.25f).Within(0.0001f));
+                Assert.That(played.Length, Is.EqualTo(captured.Length));
+                for (var i = 0; i < played.Length; i++)
+                {
+                    if (Math.Abs(played[i] - captured[i] * volume) > 0.00001f)
+                    {
+                        Assert.Fail($"Playback mismatch at sample {i} for volume {volume}");
+                    }
+                }
+            }
+
+            output.Dispose();
+            Assert.That(output.TrySet(0f), Is.False);
+            var unattenuated = Pull(stream);
+            Assert.That(first.Read(captured), Is.EqualTo(captured.Length));
+            Assert.That(unattenuated, Is.EqualTo(captured));
+        }
+
         /// <summary>Checks that 16-bit output is converted to float samples.</summary>
         [Test]
         public void ShortCapture_ConvertsToFloat()
@@ -165,6 +203,55 @@ namespace MajdataPlay.Tests.Game.IO
 
             Assert.That(recorder.OutputGapCount, Is.EqualTo(1));
             Assert.That(PrivateMember.GetField<bool>(recorder, "_isSettling"), Is.False);
+        }
+
+        /// <summary>Checks that draining a burst of native blocks preserves mixer times and genuine gaps.</summary>
+        /// <param name="gapSeconds">The real output interruption before the second half of the burst.</param>
+        /// <param name="deviceClock">Whether to simulate a native producer and a device latency change.</param>
+        [TestCase(0.0, false)]
+        [TestCase(0.2, false)]
+        [TestCase(0.0, true)]
+        [TestCase(0.2, true)]
+        public void QueuedBlocks_UseOriginalMixerTimestamps(double gapSeconds, bool deviceClock)
+        {
+            const int blocks = 40;
+            const int frames = BassTestSupport.SampleRate / 100;
+            var pcm = new float[frames * 2];
+            Array.Fill(pcm, 0.25f);
+            using var recorder = new BassAudioRecorder(CreateStream(2, BassFlags.Float), 1, new FakeLatencyProbe());
+            recorder.Start();
+            var source = GCHandle.Alloc(pcm, GCHandleType.Pinned);
+            try
+            {
+                // The reader receives all blocks at once. Callback jitter and device latency cancel each other.
+                for (var i = 0; i < blocks; i++)
+                {
+                    var jitter = i % 2 == 0 ? 0.0 : 0.003;
+                    var time = 0.008 + i * 0.01 + jitter + (i >= blocks / 2 ? gapSeconds : 0.0);
+                    // Android may resize its queue while the source keeps supplying every frame.
+                    var latency = (deviceClock && i >= 10 ? 0.055 : 0.025) - jitter;
+                    PrivateMember.Invoke(recorder, "AppendBlock", source.AddrOfPinnedObject(), pcm.Length * sizeof(float),
+                        time, 0.01, latency, deviceClock);
+                }
+            }
+            finally
+            {
+                source.Free();
+            }
+            recorder.Stop();
+
+            var output = new float[BassTestSupport.SampleRate * 2];
+            var read = recorder.Read(output);
+            Assert.That(recorder.PlaybackDelay.TotalSeconds, Is.EqualTo(0.033).Within(1e-6));
+            Assert.That(recorder.OutputGapCount, Is.EqualTo(gapSeconds > 0 ? 1 : 0));
+            Assert.That(recorder.LargestTimelineDeviation.TotalSeconds, Is.EqualTo(deviceClock ? 0.003 : 0.0)
+                .Within(1.1 / BassTestSupport.SampleRate));
+            Assert.That(recorder.InsertedSilence.TotalSeconds, Is.EqualTo(gapSeconds).Within(1.1 / BassTestSupport.SampleRate));
+            Assert.That(recorder.DroppedFrames, Is.Zero);
+            Assert.That(read, Is.EqualTo((blocks * frames + gapSeconds * BassTestSupport.SampleRate) * 2).Within(2));
+            Assert.That(output[0], Is.EqualTo(0.25f));
+            Assert.That(output[frames * blocks], Is.EqualTo(gapSeconds > 0 ? 0f : 0.25f));
+            Assert.That(output[read - 1], Is.EqualTo(0.25f));
         }
 
         /// <summary>Checks that frames beyond the buffer capacity are counted as dropped.</summary>

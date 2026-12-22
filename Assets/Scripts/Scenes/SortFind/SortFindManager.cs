@@ -8,8 +8,14 @@ using UnityEngine.Serialization;
 namespace MajdataPlay.Scenes.SortFind
 {
     /// <summary>Edits a pending search and sort choice, applying it only when explicitly confirmed.</summary>
-    public class SortFindManager : MonoBehaviour
+    public class SortFindManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.SortFind;
+
+        /// <summary>Input actions owned by this view.</summary>
+        private readonly SortFindInputActions _actions = new();
+
         /// <summary>Displays the pending sort order without changing stored selection.</summary>
         [SerializeField]
         [FormerlySerializedAs("SlotText")]
@@ -52,6 +58,7 @@ namespace MajdataPlay.Scenes.SortFind
 
         private void Awake()
         {
+            Majdata<SortFindManager>.Instance = this;
             InputManager.TouchButtonRingEdge = 4.8f;
         }
 
@@ -73,26 +80,42 @@ namespace MajdataPlay.Scenes.SortFind
             Focus(_searchBar);
         }
 
-        private void Update()
+        private void OnEnable()
         {
-            if (_isExited)
+            UiInputRouter.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            _actions.CancelAll();
+        }
+
+        /// <summary>Processes the sampled input frame for sort, search and focus actions.</summary>
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            var frame = context.Frame;
+            if (_isExited || !frame.IsValid)
             {
                 return;
             }
-            if (InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A5) ||
-                InputManager.IsSensorClickCompletedInThisFrame(SensorArea.A5))
+            if (context.TryConsume(_actions.Cancel, UiTrigger.ClickCompleted))
             {
                 Exit(false);
                 return;
             }
-            if (InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A4) ||
-                InputManager.IsSensorClickCompletedInThisFrame(SensorArea.A4))
+            if (context.TryConsume(_actions.Confirm, UiTrigger.ClickCompleted))
             {
                 SortAndExit();
                 return;
             }
-            if (InputManager.IsSensorPressedInThisFrame(SensorArea.E6) ||
-                InputManager.IsSensorPressedInThisFrame(SensorArea.B5))
+            if (context.TryConsume(_actions.PreviousSort, UiTrigger.Pressed))
             {
                 _selectIndex--;
                 if (_selectIndex < 0)
@@ -101,8 +124,7 @@ namespace MajdataPlay.Scenes.SortFind
                 }
                 SetActiveSort((SortType)_selectIndex);
             }
-            else if (InputManager.IsSensorPressedInThisFrame(SensorArea.B4) ||
-                     InputManager.IsSensorPressedInThisFrame(SensorArea.E4))
+            else if (context.TryConsume(_actions.NextSort, UiTrigger.Pressed))
             {
                 _selectIndex++;
                 if (_selectIndex > _slots.Length - 1)
@@ -112,14 +134,11 @@ namespace MajdataPlay.Scenes.SortFind
                 SetActiveSort((SortType)_selectIndex);
             }
 
-            if (InputManager.IsSensorPressedInThisFrame(SensorArea.E3))
+            if (context.TryConsume(_actions.Clear, UiTrigger.Pressed))
             {
                 _searchBar.text = string.Empty;
             }
-            else if (InputManager.IsSensorPressedInThisFrame(SensorArea.E7) ||
-                     InputManager.IsSensorPressedInThisFrame(SensorArea.B7) ||
-                     InputManager.IsSensorPressedInThisFrame(SensorArea.C) ||
-                     InputManager.IsSensorPressedInThisFrame(SensorArea.B2))
+            else if (context.TryConsume(_actions.Focus, UiTrigger.Pressed))
             {
                 Focus(_searchBar);
             }
@@ -127,6 +146,10 @@ namespace MajdataPlay.Scenes.SortFind
 
         private void OnDestroy()
         {
+            if (ReferenceEquals(Majdata<SortFindManager>.Instance, this))
+            {
+                Majdata<SortFindManager>.Free();
+            }
             InputManager.TouchButtonRingEdge = 5.4f;
             if (_searchBar != null)
             {
@@ -180,7 +203,7 @@ namespace MajdataPlay.Scenes.SortFind
         /// <param name="applyOrder">Whether the pending keyword and sort choice should replace the stored values.</param>
         private void Exit(bool applyOrder)
         {
-            if (_isExited)
+            if (_isExited || !UiInputRouter.IsCurrentRoot(this))
             {
                 return;
             }

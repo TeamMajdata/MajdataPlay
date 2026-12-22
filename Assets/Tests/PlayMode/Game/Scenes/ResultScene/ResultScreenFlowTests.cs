@@ -1,8 +1,11 @@
 using System;
 using System.Collections;
 using LitMotion;
+using MajdataPlay.Behaviours.UI;
 using MajdataPlay.Collections;
 using MajdataPlay.IO;
+using MajdataPlay.Recording;
+using MajdataPlay.Tests.Game.GamePlay.PlayMode.Support;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Scenes.List;
@@ -89,6 +92,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
         private ResultScreenManager CreateScreen()
         {
             var manager = AddInactiveUi<ResultScreenManager>("Result", _canvas);
+            CreateResultConfirmButton(manager);
             foreach (var field in new[]
             {
                 "title", "artist", "designer", "level", "accDX", "accHistory", "rank", "criticalCount", "perfectCount", "greatCount",
@@ -281,6 +285,114 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             Assert.That(manager.accDX.text, Is.EqualTo((98d).ToString("F2") + "%"));
         }
 
+        /// <summary>Checks that active frames and unrelated input continue while exit waits for the recording file.</summary>
+        /// <returns>The delayed-save confirmation scenario.</returns>
+        [UnityTest]
+        public IEnumerator RecordingSave_KeepsUpdatingAndRequiresFreshConfirmation()
+        {
+            var save = new System.Threading.Tasks.TaskCompletionSource<bool>(
+                System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+            var recorder = new GamePlayFakeRecorder { IsConnected = true, IsRecording = true, SaveCompletion = save.Task };
+            var previousRecorder = PrivateMember.GetStaticField<object?>(typeof(Recorder), "s_recorder");
+            var previousMode = MajEnv.SystemSettings.Common.RecordMode;
+            AddCleanup(() =>
+            {
+                save.TrySetResult(true);
+                PrivateMember.SetStaticField(typeof(Recorder), "s_recorder", previousRecorder);
+                MajEnv.SystemSettings.Common.RecordMode = previousMode;
+            });
+            MajEnv.SystemSettings.Common.RecordMode = RecordModeOption.FFmpeg;
+            PrivateMember.SetStaticField(typeof(Recorder), "s_recorder", recorder);
+            InstallGame(GameMode.Normal, 99, JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 1))), Array.Empty<float>());
+            var manager = CreateScreen();
+            Activate(manager);
+            yield return null;
+            CompleteAnimations(manager);
+            var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            var feedback = PrivateMember.GetField<SongFeedbackPanel>(manager, "_feedbackPanel");
+            var nextLabel = PrivateMember.GetField<TMP_Text>(feedback, "_nextLabel");
+#if UNITY_EDITOR
+            nextLabel.font = UnityEditor.AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
+                "Assets/Fonts/TMP Font Assets/UI/[UI]AlimamaFang.asset");
+            Assert.That(nextLabel.font, Is.Not.Null.And.Not.SameAs(manager.title.font));
+#endif
+            yield return WaitUntil(() => !recorder.IsRecording, 9f);
+            Assert.That(recorder.IsRecording, Is.False);
+            Assert.That(confirm.Active, Is.False);
+            var status = manager.transform.Find("RecordingSaveStatus");
+            Assert.That(status, Is.Not.Null);
+            var label = status.GetComponentInChildren<TextMeshProUGUI>();
+            Assert.That(label.font, Is.SameAs(nextLabel.font));
+            Assert.That(label.raycastTarget, Is.False);
+            var initial = label.text;
+            Assert.That(initial, Is.Not.Empty);
+            var frame = Time.frameCount;
+            manager.Advance();
+            InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A4);
+            yield return new WaitForSecondsRealtime(1.1f);
+            Assert.That(Time.frameCount, Is.GreaterThan(frame));
+            Assert.That(label.text, Is.Not.EqualTo(initial));
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.False);
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isAllTaskFinished"), Is.False);
+            Assert.That(confirm.Active, Is.False);
+            save.SetResult(true);
+            yield return WaitUntil(() => confirm.Active);
+            yield return null;
+            Assert.That(manager.transform.Find("RecordingSaveStatus"), Is.Null);
+            Assert.That(confirm.Active, Is.True);
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.False);
+            ExpectSceneSwitch();
+            InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A4);
+            yield return null;
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.True);
+        }
+
+        /// <summary>Checks that a press during saving cannot skip the entrance or trigger a delayed exit.</summary>
+        /// <returns>The confirmation button coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ConfirmButton_WaitsForSaveThenAnimatesFreshPress()
+        {
+            InstallGame(GameMode.Normal, 99, JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 1))), Array.Empty<float>());
+            var manager = CreateScreen();
+            Activate(manager);
+            yield return null;
+            CompleteAnimations(manager);
+            var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            var group = confirm.GetComponent<CanvasGroup>();
+            Assert.That(confirm.Active, Is.False);
+            Assert.That(group.alpha, Is.Zero);
+
+            var save = new System.Threading.Tasks.TaskCompletionSource<bool>();
+            PrivateMember.SetField(manager, "_scoreSaveTask", save.Task);
+            yield return WaitUntil(() => PrivateMember.GetField<bool>(manager, "_isInited"), 5f);
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isInited"), Is.True);
+            Assert.That(confirm.Active, Is.False);
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.Step();
+            save.SetResult(true);
+            yield return WaitUntil(() => confirm.Active, 5f);
+            Assert.That(confirm.Active, Is.True);
+            yield return new WaitForSeconds(0.2f);
+            Assert.That(group.alpha, Is.EqualTo(1f));
+            Assert.That(confirm.transform.localScale, Is.EqualTo(Vector3.one));
+
+            InputSimulator.SetButton(ButtonZone.A4, false);
+            for (var i = 0; i < 5; i++)
+            {
+                InputSimulator.Step(0.1f);
+            }
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.False);
+
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.Step();
+            yield return new WaitForSeconds(0.05f);
+            Assert.That(confirm.transform.localScale.x, Is.LessThan(1f));
+            InputSimulator.SetButton(ButtonZone.A4, false);
+            InputSimulator.Step();
+            yield return new WaitForSeconds(0.3f);
+            Assert.That(confirm.transform.localScale, Is.EqualTo(Vector3.one));
+        }
+
         /// <summary>Checks that once the save finishes, the favorite button works and the start button returns to the list.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -307,6 +419,92 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
 
             Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.True);
             Assert.That(Sfx("bgm_result.mp3").StopCount, Is.EqualTo(1));
+            var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            Assert.That(confirm.Active, Is.False);
+            yield return new WaitForSeconds(0.2f);
+            Assert.That(confirm.GetComponent<CanvasGroup>().alpha, Is.Zero);
+        }
+
+        /// <summary>Checks that the same-frame navigation gate blocks both the pre-update and post-update orderings.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Navigation_SameFrameDuplicateIsBlockedInBothOrders()
+        {
+            InstallGame(GameMode.Normal, 99, JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 1))), Array.Empty<float>());
+            var manager = CreateScreen();
+            Activate(manager);
+            yield return null;
+            CompleteAnimations(manager);
+            yield return WaitUntil(() => PrivateMember.GetField<bool>(manager, "_isAllTaskFinished"), 8f);
+            Assert.That(SongStorage.IsInMyFavorites(_song), Is.False);
+
+            InputSimulator.SetButton(ButtonZone.A5, true);
+            InputSimulator.Step();
+            Assert.That(SongStorage.IsInMyFavorites(_song), Is.True, "the input frame toggles the favorite");
+            manager.BackOrFavorite();
+            Assert.That(SongStorage.IsInMyFavorites(_song), Is.True, "a UI callback after the frame update is deduplicated");
+
+            InputSimulator.SetButton(ButtonZone.A5, false);
+            InputSimulator.Step();
+            UiInputFrameClock.OnLateUpdate();
+            manager.BackOrFavorite();
+            Assert.That(SongStorage.IsInMyFavorites(_song), Is.False, "a UI callback before the next frame update runs");
+            InputSimulator.SetButton(ButtonZone.A5, true);
+            InputSimulator.Step();
+            Assert.That(SongStorage.IsInMyFavorites(_song), Is.False, "the same input frame cannot repeat the navigation");
+            InputSimulator.SetButton(ButtonZone.A5, false);
+            InputSimulator.Step();
+        }
+
+        /// <summary>Checks the opening contact cannot confirm or vote in the newly focused panel.</summary>
+        /// <returns>The result and panel transition coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Feedback_CancelsPendingConfirmAndCapturesHeldContacts()
+        {
+            InstallGame(GameMode.Normal, 99, JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 1))), Array.Empty<float>());
+            var manager = CreateScreen();
+            Activate(manager);
+            yield return null;
+            CompleteAnimations(manager);
+            yield return WaitUntil(() => PrivateMember.GetField<bool>(manager, "_isAllTaskFinished"), 8f);
+            var panel = PrivateMember.GetField<SongFeedbackPanel>(manager, "_feedbackPanel");
+            var sender = PrivateMember.GetField<OnlineInteractionSender>(manager, "_onlineInteractionSender");
+            PrivateMember.SetProperty(panel, nameof(SongFeedbackPanel.IsAvailable), true);
+            PrivateMember.SetField(panel, "_loaded", true);
+            PrivateMember.SetField(panel, "_canSend", true);
+
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.SetSensor(SensorArea.C, true);
+            InputSimulator.Step();
+            var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            Assert.That(confirm.Active, Is.True);
+            manager.OpenFeedback();
+            Assert.That(confirm.Active, Is.False);
+            yield return WaitUntil(() => panel.IsOpen && !panel.IsBusy, 2f);
+            Assert.That(panel.IsOpen, Is.True);
+            Assert.That(confirm.Active, Is.True, "the submit button returns after the transition");
+            Assert.That(sender.enabled, Is.True, "the modal owns input without disabling the upload component");
+            for (var i = 0; i < 8; i++)
+            {
+                InputSimulator.Step(0.05f);
+            }
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.False);
+            Assert.That(PrivateMember.GetField<int>(panel, "_vote"), Is.Zero);
+            InputSimulator.SetButton(ButtonZone.A4, false);
+            InputSimulator.SetSensor(SensorArea.C, false);
+            InputSimulator.Step();
+            InputSimulator.SetSensor(SensorArea.C, true);
+            InputSimulator.Step();
+            Assert.That(PrivateMember.GetField<int>(panel, "_vote"), Is.EqualTo(1));
+            var comment = PrivateMember.GetField<TMP_InputField>(panel, "_commentInput");
+            comment.text = "test";
+            InputSimulator.SetSensor(SensorArea.A3, true);
+            InputSimulator.Step();
+            Assert.That(comment.text, Is.Empty);
+            ExpectSceneSwitch();
+            InputSimulator.SetButton(ButtonZone.A5, true);
+            InputSimulator.Step();
+            Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.True);
         }
 
         /// <summary>Checks that the last song of a dan course leaves for the course summary.</summary>

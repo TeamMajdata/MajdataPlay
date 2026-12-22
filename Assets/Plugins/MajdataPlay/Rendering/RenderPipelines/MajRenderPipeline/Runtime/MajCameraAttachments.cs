@@ -40,7 +40,8 @@ namespace MajdataPlay.Rendering
         private GraphicsFormat _depthFormat;
         private int _width;
         private int _height;
-        private bool _allocationFailed;
+        /// <summary>Counts consecutive rejected allocations for the current attachment configuration.</summary>
+        private int _allocationFailures;
         private bool _memorylessColorRejected;
         private int _requestedSamples;
         private ColorSpace _colorSpace;
@@ -69,8 +70,20 @@ namespace MajdataPlay.Rendering
             };
         }
 
+        /// <summary>Prepares reusable scene targets and permits one retry for a recording after a transient allocation failure.</summary>
+        /// <param name="width">Scene width in pixels.</param>
+        /// <param name="height">Scene height in pixels.</param>
+        /// <param name="requestedSamples">Requested MSAA sample count.</param>
+        /// <param name="canCopyResolvedColor">Whether the final copy material is available.</param>
+        /// <param name="forceIntermediate">Whether the camera requires a sampleable color target.</param>
+        /// <param name="discardDepth">Whether the scene pass may discard depth at its end.</param>
+        /// <param name="copyFilter">Sampling mode for the resolved color.</param>
+        /// <param name="resolveToScreen">Whether direct MSAA resolve to the backbuffer is allowed.</param>
+        /// <param name="captureRequested">Whether a capture consumer needs the resolved frame.</param>
+        /// <returns>True if the required targets are ready to render.</returns>
         internal bool TryPrepare(int width, int height, int requestedSamples, bool canCopyResolvedColor,
-            bool forceIntermediate, bool discardDepth, FilterMode copyFilter, bool resolveToScreen = false)
+            bool forceIntermediate, bool discardDepth, FilterMode copyFilter, bool resolveToScreen = false,
+            bool captureRequested = false)
         {
             var colorSpace = QualitySettings.activeColorSpace;
             bool sameInputs = _width == width && _height == height && _requestedSamples == requestedSamples
@@ -80,7 +93,12 @@ namespace MajdataPlay.Rendering
             // IsCreated 仍要检查，以便窗口/设备丢失 RT 后重新创建。
             if (sameInputs)
             {
-                if (_allocationFailed || (UsesIntermediateColor && !canCopyResolvedColor)) return false;
+                // Never let a single failed allocation suppress every frame of a take.
+                // Stop retrying a permanently unsupported configuration on the render loop.
+                if (_allocationFailures >= (captureRequested ? 2 : 1) || (UsesIntermediateColor && !canCopyResolvedColor))
+                {
+                    return false;
+                }
                 if (TexturesReady())
                 {
                     if (_resolvedColor != null && _copyFilter != copyFilter)
@@ -123,14 +141,17 @@ namespace MajdataPlay.Rendering
             }
 
             // 同一附件配置下只尝试一次 memoryless；普通 RT 回退成功后，设备丢失 RT 也不反复试错。
-            if (!sameInputs) _memorylessColorRejected = false;
+            if (!sameInputs)
+            {
+                _memorylessColorRejected = false;
+                _allocationFailures = 0;
+            }
             ReleaseTextures();
             _width = width;
             _height = height;
             Samples = samples;
             _colorFormat = colorFormat;
             _depthFormat = depthFormat;
-            _allocationFailed = false;
             _requestedSamples = requestedSamples;
             _colorSpace = colorSpace;
             _forceIntermediate = forceIntermediate;
@@ -146,7 +167,9 @@ namespace MajdataPlay.Rendering
             depthDescriptor.msaaSamples = samples;
             depthDescriptor.bindMS = samples > 1;
             // 非原生路径要在后续 Gizmos 中继续读深度，不能使用 memoryless。
-            depthDescriptor.memoryless = discardDepth && SystemInfo.supportsMemorylessTextures
+            // Retry with backed storage, preserving the requested dimensions and MSAA.
+            var useMemoryless = discardDepth && _allocationFailures == 0 && SystemInfo.supportsMemorylessTextures;
+            depthDescriptor.memoryless = useMemoryless
                 ? RenderTextureMemoryless.Depth : RenderTextureMemoryless.None;
             _depthStencil = CreateTexture(depthDescriptor, "MRP Scene DepthStencil");
 
@@ -158,8 +181,7 @@ namespace MajdataPlay.Rendering
                 colorDescriptor.bindMS = true; // 禁止隐式 resolve；由 attachment 指定唯一 resolve 目标。
                 // 只丢弃 MSAA 样本存储，不标记 Color：Resolve 结果仍需写入屏幕或普通 1x RT。
                 // 兼容路径跨 Pass 保存颜色，不能使用 memoryless，即使设备宣称支持也不请求。
-                bool tryMemoryless = discardDepth && SystemInfo.supportsMemorylessTextures
-                    && !_memorylessColorRejected;
+                bool tryMemoryless = useMemoryless && !_memorylessColorRejected;
                 _msaaColor = CreateMSAAColor(colorDescriptor, tryMemoryless, out bool rejected);
                 _memorylessColorRejected |= rejected;
             }
@@ -176,13 +198,14 @@ namespace MajdataPlay.Rendering
                 if (_resolvedColor != null) _resolvedColor.filterMode = copyFilter;
             }
 
-            bool ready = TexturesReady();
-            if (!ready)
+            if (!TexturesReady())
             {
                 ReleaseTextures();
-                _allocationFailed = true;
+                _allocationFailures++;
+                return false;
             }
-            return ready;
+            _allocationFailures = 0;
+            return true;
         }
 
         private bool TexturesReady()
@@ -374,7 +397,7 @@ namespace MajdataPlay.Rendering
             ReleaseTextures();
             _width = 0;
             _height = 0;
-            _allocationFailed = false;
+            _allocationFailures = 0;
             Samples = 1;
             UsesIntermediateColor = false;
             ResolvesToScreen = false;

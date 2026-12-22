@@ -66,6 +66,34 @@ namespace MajdataPlay.Tests.Game.IO
             _temporary.Dispose();
         }
 
+        /// <summary>Exercises two float WAV decodes with over-range peaks, a sub-PCM16 value and a seek.</summary>
+        [Test]
+        public void PreRoll_FloatRoundTripPreservesPeaksAndLowBits()
+        {
+            var data = BassTestSupport.CreateSquareWave(2, 4096, 0.25f);
+            using var reader = BassPcmReader.TryCreate(data);
+            Assert.That(reader, Is.Not.Null);
+            Assert.That(reader!.FrameBytes, Is.EqualTo(8));
+            using var initial = new PreRollTrackWav(reader, 5);
+            var wav = new AnswerTrackWav(initial);
+            var buffer = new byte[(int)wav.Length];
+            Assert.That(wav.Read(0, buffer), Is.EqualTo(buffer.Length));
+            var body = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(buffer.AsSpan(AnswerTrackWav.FloatHeaderSize));
+            body[10] = 1.125f;
+            body[11] = -0.000001f;
+            using var decoded = BassPcmReader.TryCreate(buffer);
+            Assert.That(decoded, Is.Not.Null);
+            Assert.That(decoded!.FrameCount, Is.EqualTo(4101));
+            var pair = new byte[8];
+            Assert.That(decoded.ReadFrames(5, pair), Is.EqualTo(8));
+            Assert.That(BitConverter.ToSingle(pair, 0), Is.EqualTo(1.125f));
+            Assert.That(BitConverter.ToSingle(pair, 4), Is.EqualTo(-0.000001f));
+            Assert.That(decoded.ReadFrames(0, pair), Is.EqualTo(8));
+            Assert.That(pair, Is.All.Zero);
+            Assert.That(decoded.ReadFrames(4100, pair), Is.EqualTo(8));
+            Assert.That(decoded.ReadFrames(4101, pair), Is.Zero);
+        }
+
         /// <summary>Checks the length, seeking and looping of a simple sample.</summary>
         [Test]
         public void Simple_ReportsLengthSeekAndLoop()
@@ -117,6 +145,34 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(plain.Volume, Is.EqualTo(1f).Within(1e-4f), "clamped to two, then halved");
             normalized.SetVolume(1f);
             Assert.That(normalized.Volume, Is.EqualTo(1f).Within(0.05f), "a half amplitude source doubles its gain");
+        }
+
+        /// <summary>Checks that muted playback leaves relative music and effect gains intact for capture.</summary>
+        [Test]
+        public void OutputGain_KeepsSourceVolumesIndependentOfMaster()
+        {
+            using var output = new BassOutputGain(_mixer, 0f);
+            var previous = PrivateMember.GetStaticField<BassOutputGain?>(typeof(AudioManager), "s_bassOutputGain");
+            PrivateMember.SetStaticField(typeof(AudioManager), "s_bassOutputGain", output);
+            try
+            {
+                _settings.UserSettings.Volume.Global = 0f;
+                using var simple = BassSimpleAudioSample.Create(WriteWave("simple.wav", 4410, 0.5f), normalize: false);
+                using var mixed = BassAudioSample.Create(WriteWave("mixed.wav", 4410, 0.5f), _mixer, normalize: false);
+                simple.SetVolume(0.8f);
+                mixed.SetVolume(0.6f);
+                Assert.That(simple.Volume, Is.EqualTo(0.8f).Within(1e-4f));
+                Assert.That(mixed.Volume, Is.EqualTo(0.6f).Within(1e-4f));
+                _settings.UserSettings.Volume.Global = 0.5f;
+                simple.SetVolume(0.8f);
+                mixed.SetVolume(0.6f);
+                Assert.That(simple.Volume, Is.EqualTo(0.8f).Within(1e-4f));
+                Assert.That(mixed.Volume, Is.EqualTo(0.6f).Within(1e-4f));
+            }
+            finally
+            {
+                PrivateMember.SetStaticField(typeof(AudioManager), "s_bassOutputGain", previous);
+            }
         }
 
         /// <summary>Checks that speed changes only apply to samples created for them.</summary>

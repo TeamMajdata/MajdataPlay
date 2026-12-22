@@ -87,7 +87,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
 
             InputSimulator.SetButton(ButtonZone.A3, true);
             InputSimulator.SetButton(ButtonZone.Test, true);
-            InputSimulator.Step();
+            InputSimulator.Step(2f);
             for (var i = 0; i < 3; i++)
             {
                 UnityMessages.Send(listener, "Update");

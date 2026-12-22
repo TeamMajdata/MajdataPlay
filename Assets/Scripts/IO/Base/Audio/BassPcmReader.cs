@@ -3,11 +3,12 @@ using MajdataPlay.Utils;
 using ManagedBass;
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 #nullable enable
 namespace MajdataPlay.IO
 {
-    /// <summary>Reads interleaved 16-bit PCM from an encoded track through a decode channel it owns.</summary>
+    /// <summary>Reads interleaved 32-bit float PCM from an encoded track through a decode channel it owns.</summary>
     /// <remarks>
     /// The decode channel has its own pin over the encoded bytes, so the song cache can dispose its sample independently.
     /// Reads seek the channel to the requested frame and keep a cursor so sequential reads do not seek again.
@@ -17,8 +18,28 @@ namespace MajdataPlay.IO
         private readonly int _decode;
         private GCHandle _dataPin;
         private long _cursorFrame = -1;
-        private byte[] _scratch = Array.Empty<byte>();
         private bool _disposed;
+
+#if UNITY_ANDROID || UNITY_EDITOR
+        /// <summary>Enables mixer timing only for a debug trace, decided before the first read.</summary>
+        private readonly bool _traceReads = MajDebug.MinLogLevel == LogLevel.Debug;
+        /// <summary>Monotonic start of the first music read, published after both timings are ready.</summary>
+        private long _firstReadTicks;
+        /// <summary>Duration of the first seek in microseconds.</summary>
+        private int _firstSeekUs;
+        /// <summary>Duration of the first decode in microseconds.</summary>
+        private int _firstDecodeUs;
+        /// <summary>Longest read in microseconds since the last report.</summary>
+        private int _peakReadUs;
+
+        /// <summary>Collects callback timings on the game thread without blocking the decoder.</summary>
+        /// <returns>First read timestamp and seek, decode and interval peak durations in microseconds.</returns>
+        internal (long Start, int Seek, int Decode, int Peak) TakeReadTimings()
+        {
+            var start = Volatile.Read(ref _firstReadTicks);
+            return (start, _firstSeekUs, _firstDecodeUs, Interlocked.Exchange(ref _peakReadUs, 0));
+        }
+#endif
 
         /// <inheritdoc/>
         public int SampleRate { get; }
@@ -38,14 +59,14 @@ namespace MajdataPlay.IO
             _dataPin = dataPin;
             SampleRate = sampleRate;
             Channels = channels;
-            FrameBytes = channels * sizeof(short);
+            FrameBytes = channels * sizeof(float);
             FrameCount = frameCount;
         }
 
         /// <summary>Creates a reader with its own pin over an encoded track.</summary>
         /// <param name="encodedData">The encoded bytes to pin for the lifetime of the reader.</param>
         /// <param name="frameCountHint">The known frame count, used when BASS cannot report the decoded length.</param>
-        /// <returns>The reader, or null when the track cannot be decoded to 16-bit PCM.</returns>
+        /// <returns>The reader, or null when the track cannot be decoded to float PCM.</returns>
         internal static BassPcmReader? TryCreate(byte[] encodedData, long frameCountHint = 0)
         {
             if (encodedData.Length == 0)
@@ -58,7 +79,7 @@ namespace MajdataPlay.IO
             try
             {
                 dataPin = GCHandle.Alloc(encodedData, GCHandleType.Pinned);
-                decode = BassHelper.CreateStream(dataPin.AddrOfPinnedObject(), 0, encodedData.LongLength, BassFlags.Decode | BassFlags.Prescan);
+                decode = BassHelper.CreateStream(dataPin.AddrOfPinnedObject(), 0, encodedData.LongLength, BassFlags.Decode | BassFlags.Prescan | BassFlags.Float);
                 if (decode == 0)
                 {
                     MajDebug.LogWarning(nameof(BassPcmReader), "[PreRoll] Cannot decode the music for the pre-roll track");
@@ -66,10 +87,15 @@ namespace MajdataPlay.IO
                 }
 
                 var info = Bass.ChannelGetInfo(decode);
-                if ((info.Flags & BassFlags.Float) != 0)
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if (MajDebug.MinLogLevel == LogLevel.Debug)
                 {
-                    // The virtual WAV declares 16-bit PCM; a float source would need a conversion layer.
-                    MajDebug.LogWarning(nameof(BassPcmReader), "[PreRoll] The music decodes to float samples");
+                    MajDebug.LogDebug("Audio", $"[SyncTrace] reader type={info.ChannelType} plugin={info.Plugin}");
+                }
+#endif
+                if ((info.Flags & BassFlags.Float) == 0)
+                {
+                    MajDebug.LogWarning(nameof(BassPcmReader), "[PreRoll] The music decoder did not return float samples");
                     return null;
                 }
 
@@ -78,7 +104,7 @@ namespace MajdataPlay.IO
                 {
                     lengthBytes = Bass.ChannelGetLength(decode, PositionFlags.Bytes);
                 }
-                var frameBytes = info.Channels * sizeof(short);
+                var frameBytes = info.Channels * sizeof(float);
                 if (lengthBytes <= 0 && frameCountHint > 0)
                 {
                     // BASS cannot report the decoded length of some memory streams; the music length is known instead.
@@ -122,7 +148,7 @@ namespace MajdataPlay.IO
         }
 
         /// <inheritdoc/>
-        public int ReadFrames(long startFrame, Span<byte> destination)
+        public unsafe int ReadFrames(long startFrame, Span<byte> destination)
         {
             if (_disposed || destination.Length < FrameBytes || startFrame < 0 || startFrame >= FrameCount)
             {
@@ -137,6 +163,9 @@ namespace MajdataPlay.IO
             }
             var byteCount = frames * FrameBytes;
 
+#if UNITY_ANDROID || UNITY_EDITOR
+            var start = _traceReads ? InputClock.Now : 0;
+#endif
             if (_cursorFrame != startFrame)
             {
                 if (!Bass.ChannelSetPosition(_decode, startFrame * FrameBytes, PositionFlags.Decode | PositionFlags.Bytes))
@@ -147,23 +176,41 @@ namespace MajdataPlay.IO
                 _cursorFrame = startFrame;
             }
 
-            if (_scratch.Length < byteCount)
-            {
-                _scratch = new byte[byteCount];
-            }
-
-            // The decode channel is read, not played, so a short read only means the next block is not ready yet.
+#if UNITY_ANDROID || UNITY_EDITOR
+            var decodeStart = _traceReads ? InputClock.Now : 0;
+#endif
+            // The decoder only borrows the destination for the synchronous call.
             var total = 0;
-            while (total < byteCount)
+            fixed (byte* target = destination)
             {
-                var read = Bass.ChannelGetData(_decode, _scratch, byteCount - total);
-                if (read <= 0)
+                while (total < byteCount)
                 {
-                    break;
+                    var read = Bass.ChannelGetData(_decode, (IntPtr)(target + total), byteCount - total);
+                    if (read <= 0)
+                    {
+                        break;
+                    }
+                    total += read;
                 }
-                _scratch.AsSpan(0, read).CopyTo(destination.Slice(total, read));
-                total += read;
             }
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (_traceReads)
+            {
+                // One writer per reader. Never format or enqueue a log on the mixer thread.
+                var end = InputClock.Now;
+                var duration = (int)(InputClock.SecondsBetween(start, end) * 1_000_000);
+                if (duration > Volatile.Read(ref _peakReadUs))
+                {
+                    Volatile.Write(ref _peakReadUs, duration);
+                }
+                if (Volatile.Read(ref _firstReadTicks) == 0)
+                {
+                    _firstSeekUs = (int)(InputClock.SecondsBetween(start, decodeStart) * 1_000_000);
+                    _firstDecodeUs = duration - _firstSeekUs;
+                    Volatile.Write(ref _firstReadTicks, start);
+                }
+            }
+#endif
             if (total == 0)
             {
                 return 0;

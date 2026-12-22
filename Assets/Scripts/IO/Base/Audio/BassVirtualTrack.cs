@@ -38,7 +38,9 @@ namespace MajdataPlay.IO
             }
 
             var procedures = new VirtualWavFileProcedures(wav);
-            var decode = Bass.CreateStream(StreamSystem.NoBuffer, BassFlags.Decode, procedures);
+            // Match the virtual file on both handles so BASS never requantizes music to PCM16.
+            var sampleFlags = source.IsFloat ? BassFlags.Float : BassFlags.Default;
+            var decode = Bass.CreateStream(StreamSystem.NoBuffer, BassFlags.Decode | sampleFlags, procedures);
             if (decode == 0)
             {
                 MajDebug.LogWarning($"[VirtualTrack] Cannot create the virtual stream: {Bass.LastError}");
@@ -50,7 +52,7 @@ namespace MajdataPlay.IO
                 if (!useMixer)
                 {
                     // BassSimple plays a non-decoding stream on the device; the decode stream stays available for PCM queries.
-                    var playback = Bass.CreateStream(StreamSystem.NoBuffer, BassFlags.Default, new VirtualWavFileProcedures(wav));
+                    var playback = Bass.CreateStream(StreamSystem.NoBuffer, sampleFlags, new VirtualWavFileProcedures(wav));
                     if (playback == 0)
                     {
                         MajDebug.LogWarning($"[VirtualTrack] Cannot create the virtual playback stream: {Bass.LastError}");
@@ -87,7 +89,7 @@ namespace MajdataPlay.IO
 
             // The music sample is created from a tempo stream as well, so the virtual track mirrors its processing latency.
             var flags = useMixer ? BassFlags.Decode | BassFlags.FxFreeSource : BassFlags.Default;
-            var stream = BassFx.TempoCreate(decode, flags);
+            var stream = BassFx.TempoCreate(decode, flags | sampleFlags);
             if (stream == 0)
             {
                 MajDebug.LogWarning($"[VirtualTrack] Cannot create the virtual tempo stream: {Bass.LastError}");

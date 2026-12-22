@@ -7,6 +7,7 @@ using LitMotion;
 using MajdataPlay.Net.Models;
 using MajdataPlay.Scenes.List;
 using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
+using MajdataPlay.Threading;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
@@ -158,6 +159,22 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             Assert.That(material.GetColor("_OutlineColor"), Is.EqualTo(Color.gray).Using(colorComparer));
         }
 
+        /// <summary>Checks that only a displayed axis can select one of the six material colors.</summary>
+        [Test]
+        public void Radar_SeventhScoreDoesNotSelectAnUnmappedColor()
+        {
+            var displayer = CreateRadarDisplayer(Canvas);
+            var material = PrivateMember.GetField<Material>(displayer, "_radarMaterial");
+            displayer.SetRadar(new float[] { 0.1f, 0.2f, 0.3f, 0.8f, 0.5f, 0.6f, 1f }, 0f);
+
+            PrivateMember.GetField<MotionHandle>(displayer, "_fillColorHandle").TryComplete();
+            PrivateMember.GetField<MotionHandle>(displayer, "_outlineColorHandle").TryComplete();
+
+            var comparer = new ColorEqualityComparer(1e-4f);
+            Assert.That(material.GetColor("_FillColor"), Is.EqualTo(Color.cyan).Using(comparer));
+            Assert.That(material.GetColor("_OutlineColor"), Is.EqualTo(Color.red).Using(comparer));
+        }
+
         /// <summary>Checks that destroying the radar stops its value animations.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -198,12 +215,21 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             var song = SongWithChart("majtest-radar", "(120){4}1,2,3,4,5,6,7,8,1h[4:1],2-6[4:1],C,E");
             SetDeltaTime(0.25f);
 
+#if UNITY_EDITOR
+            // Exercise the Player path. The Editor tracker wraps UniTasks in a reusable promise.
+            var tracking = TaskTracker.IsTrackingSupported;
+            AddCleanup(() => TaskTracker.IsTrackingSupported = tracking);
+            TaskTracker.IsTrackingSupported = false;
+#endif
+            var start = ListManager.AllBackgroundTasks.Count;
             displayer.SetRadarFromSongDetail(song, ChartLevel.Master);
             yield return WaitUntil(() => song.MaidataRequestCount > 0 && PrivateMember.GetField<object?>(displayer, "_currentSongDetail") is null, 3f);
             yield return WaitUntil(() => ListManager.AllBackgroundTasks.TrueForAll(task => task.IsCompleted), 10f);
 
             Assert.That(song.MaidataRequestCount, Is.EqualTo(1));
-            Assert.That(ListManager.AllBackgroundTasks.TrueForAll(task => task.IsCompleted), Is.True);
+            Assert.That(ListManager.AllBackgroundTasks.Count, Is.EqualTo(start + 2));
+            var analysis = ListManager.AllBackgroundTasks[start + 1];
+            Assert.That(analysis.IsCompletedSuccessfully, Is.True, analysis.Exception?.ToString());
 
             // The estimate text animation is not bound to the displayer's lifetime, so it must finish before teardown.
             yield return new WaitForSecondsRealtime(0.8f);

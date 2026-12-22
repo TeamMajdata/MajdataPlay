@@ -24,9 +24,10 @@ namespace MajdataPlay.Scenes.Game
             base.Awake();
             Majdata<RecorderStatusDisplayer>.Instance = this;
             _renderer = GetComponent<SpriteRenderer>();
-            if(!Recorder.IsEnabled)
+            if (!Recorder.IsEnabled)
             {
                 SetActive(false);
+                gameObject.layer = MajEnv.HIDDEN_LAYER;
             }
         }
         internal void OnLateUpdate()
@@ -39,7 +40,7 @@ namespace MajdataPlay.Scenes.Game
             {
                 _renderer.sprite = _recording;
             }
-            else if(Recorder.IsConnected)
+            else if (Recorder.IsConnected && !Recorder.IsSaving)
             {
                 _renderer.sprite = _ready;
             }

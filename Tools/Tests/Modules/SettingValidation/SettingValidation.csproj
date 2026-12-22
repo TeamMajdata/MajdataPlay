@@ -10,18 +10,101 @@
     <LangVersion>preview</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>UNITY_STANDALONE</DefineConstants>
     <RestoreSources>$(MSBuildThisFileDirectory)</RestoreSources>
     <NuGetAudit>false</NuGetAudit>
     <NoWarn>CS0649;CS8632</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="Application.cs" />
+    <Compile Include="AtlasPopulationMode.cs" />
+    <Compile Include="AudioManager.cs" />
+    <Compile Include="AudioOptions.cs" />
+    <Compile Include="CabinetLed.cs" />
+    <Compile Include="Canvas.cs" />
+    <Compile Include="CanvasGroup.cs" />
+    <Compile Include="CanvasRenderer.cs" />
+    <Compile Include="ChartDiscoveryProbeAttribute.cs" />
+    <Compile Include="ChartSetting.cs" />
+    <Compile Include="ChartSettingStorage.cs" />
+    <Compile Include="Color.cs" />
+    <Compile Include="Component.cs" />
+    <Compile Include="CountingEnumerator.cs" />
+    <Compile Include="DiscoveryProbeAttribute.cs" />
+    <Compile Include="Ease.cs" />
+    <Compile Include="Enumerables.cs" />
+    <Compile Include="FormerlySerializedAsAttribute.cs" />
+    <Compile Include="GameManager.cs" />
+    <Compile Include="GameObject.cs" />
+    <Compile Include="GameOptions.cs" />
+    <Compile Include="InputManager.cs" />
+    <Compile Include="Integers.cs" />
+    <Compile Include="JsonIgnoreAttribute.cs" />
+    <Compile Include="JsonPropertyAttribute.cs" />
+    <Compile Include="JudgeOptions.cs" />
+    <Compile Include="Language.cs" />
+    <Compile Include="LanguageEnumerator.cs" />
+    <Compile Include="ListConfig.cs" />
+    <Compile Include="LMotion.cs" />
+    <Compile Include="Localization.cs" />
+    <Compile Include="MajAndroidDisplayResolution.cs" />
+    <Compile Include="MajDebug.cs" />
+    <Compile Include="MajEnv.cs" />
+    <Compile Include="MajInstances.cs" />
+    <Compile Include="MajTimeline.cs" />
+    <Compile Include="Mathf.cs" />
+    <Compile Include="MenuTitleDisplayer.cs" />
+    <Compile Include="MonoBehaviour.cs" />
+    <Compile Include="Motion.cs" />
+    <Compile Include="MotionBuilder.cs" />
+    <Compile Include="MotionHandle.cs" />
+    <Compile Include="MotionScheduler.cs" />
+    <Compile Include="Object.cs" />
+    <Compile Include="OffsetUnitOption.cs" />
+    <Compile Include="Placeholder.cs" />
+    <Compile Include="PreserveAttribute.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="QualitySettings.cs" />
+    <Compile Include="ReadOnlyFieldAttribute.cs" />
+    <Compile Include="Recorder.cs" />
+    <Compile Include="RectTransform.cs" />
+    <Compile Include="RunningMode.cs" />
+    <Compile Include="RuntimeConfig.cs" />
+    <Compile Include="SceneSwitcher.cs" />
+    <Compile Include="SerializeField.cs" />
+    <Compile Include="SettingConfig.cs" />
+    <Compile Include="SkinEnumerator.cs" />
+    <Compile Include="SongStorage.cs" />
+    <Compile Include="SystemSetting.cs" />
+    <Compile Include="TextMeshProUGUI.cs" />
+    <Compile Include="TMP_Character.cs" />
+    <Compile Include="TMP_FontAsset.cs" />
+    <Compile Include="TMP_Settings.cs" />
+    <Compile Include="TMP_TextInfo.cs" />
+    <Compile Include="Transform.cs" />
+    <Compile Include="Translations.cs" />
+    <Compile Include="UniTask.cs" />
+    <Compile Include="UniTaskMethodBuilder.cs" />
+    <Compile Include="UserSetting.cs" />
+    <Compile Include="Utf16PreparedFormat_T.cs" />
+    <Compile Include="Utf16PreparedFormat_T_U.cs" />
+    <Compile Include="Vector3.cs" />
+    <Compile Include="VolumeOptions.cs" />
+    <Compile Include="WarmupEnumerator.cs" />
+    <Compile Include="ZString.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/Menu.cs" Link="Production/Menu.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/Option.cs" Link="Production/Option.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/OptionData.cs" Link="Production/OptionData.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/SettingTextTint.cs" Link="Production/SettingTextTint.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/SettingFontWarmup.cs" Link="Production/SettingFontWarmup.cs" />
+    <Compile Include="../../../../Assets/Scripts/Scenes/Setting/SettingInputActions.cs" Link="Production/SettingInputActions.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiActionMap.cs" Link="Production/UiActionMap.cs" />
     <Compile Include="../../../../Assets/Scripts/Scenes/Setting/SettingManager.cs" Link="Production/SettingManager.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Base/Majdata.cs" Link="Production/Majdata.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/OptionEnumerators/OptionEnumeratorBase.cs" Link="Production/OptionEnumeratorBase.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/OptionEnumerators/Default*.cs" Link="Production/%(Filename)%(Extension)" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/OptionEnumerators/Engine*Enumerator.cs" Link="Production/%(Filename)%(Extension)" />
@@ -41,6 +124,7 @@
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/User/TouchOptions.cs" Link="Production/TouchOptions.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/SensorDebugStyle.cs" Link="Production/SensorDebugStyle.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/SensorDebugPosition.cs" Link="Production/SensorDebugPosition.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/TouchRadiusMode.cs" Link="Production/TouchRadiusMode.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/DJAutoPolicyOption.cs" Link="Production/DJAutoPolicyOption.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/RecordModeOption.cs" Link="Production/RecordModeOption.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/VulkanLowLatencyVSyncBackendOption.cs" Link="Production/VulkanLowLatencyVSyncBackendOption.cs" />
@@ -67,7 +151,24 @@
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/Enums/SettingPlatform.cs" Link="Production/SettingPlatform.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/Runtime/Enums/TranslationTarget.cs" Link="Production/TranslationTarget.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Base/Extensions/TypeExtensions.cs" Link="Production/TypeExtensions.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Enums/ButtonZone.cs" Link="Production/ButtonZone.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Enums/SensorArea.cs" Link="Production/SensorArea.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/InputState.cs" Link="Production/InputState.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/InputRepeatState.cs" Link="Production/InputRepeatState.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiClickDelay.cs" Link="Production/UiClickDelay.cs" />
+    <Compile Include="UiInputRouter.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/IUiInputHandler.cs" Link="Production/IUiInputHandler.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/IUiInputRoot.cs" Link="Production/IUiInputRoot.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiTrigger.cs" Link="Production/UiTrigger.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiInputContext.cs" Link="Production/UiInputContext.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Base/Enums/MajScenes.cs" Link="Production/MajScenes.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiActionBinding.cs" Link="Production/UiActionBinding.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiInputSource.cs" Link="Production/UiInputSource.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiActionSampling.cs" Link="Production/UiActionSampling.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiActionAggregation.cs" Link="Production/UiActionAggregation.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiActionSnapshot.cs" Link="Production/UiActionSnapshot.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiInputFrameClock.cs" Link="Production/UiInputFrameClock.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/UI/UiInputFrame.cs" Link="Production/UiInputFrame.cs" />
     <Content Include="../../../../Assets/Resources/Langs/*.json" Exclude="../../../../Assets/Resources/Langs/template.tpl.json" Link="Languages/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />

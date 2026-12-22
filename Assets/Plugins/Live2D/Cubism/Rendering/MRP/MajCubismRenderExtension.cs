@@ -5,6 +5,7 @@ using Live2D.Cubism.Rendering;
 using UnityEngine;
 using UnityEngine.Rendering;
 
+#nullable enable
 namespace MajdataPlay.Rendering.Live2D
 {
     /// <summary>
@@ -96,24 +97,41 @@ namespace MajdataPlay.Rendering.Live2D
             return false;
         }
 
+        /// <summary>Bounds the picking proxy and the mesh drawn with Cubism's local shader offsets.</summary>
+        /// <param name="renderer">The drawable being culled.</param>
+        /// <param name="controller">The model that owns the drawable.</param>
+        /// <param name="bounds">The conservative world-space bounds.</param>
+        /// <returns>True when finite bounds are available for the camera test.</returns>
         private static bool TryGetDrawableBounds(CubismRenderer renderer, CubismRenderController controller, out Bounds bounds)
         {
             var mesh = renderer.Mesh;
             bounds = default;
-            if (!mesh || mesh.bounds.size.sqrMagnitude <= 1e-12f) return false;
+            if (!mesh || mesh.bounds.size.sqrMagnitude <= 1e-12f)
+            {
+                return false;
+            }
             var local = mesh.bounds;
             bounds = TransformBounds(local, renderer.transform.localToWorldMatrix);
 
-            // DrawMesh 使用 identity，SDK Shader 的 ApplyTransform 另按这两个 local Transform 运算。
+            // Match DrawSimple: the shader applies local transforms before the parent matrix.
             var modelTransform = controller.transform;
             var drawableTransform = renderer.transform;
             var offset = modelTransform.localPosition + drawableTransform.localPosition;
             var rotation = modelTransform.localRotation * drawableTransform.localRotation;
             var scale = new Vector3(modelTransform.localScale.x * drawableTransform.localScale.x,
                 modelTransform.localScale.y * drawableTransform.localScale.y, 1f);
-            bounds.Encapsulate(TransformBounds(local, Matrix4x4.TRS(offset, rotation, scale)));
+            var drawMatrix = Matrix4x4.TRS(offset, rotation, scale);
+            var parent = modelTransform.parent;
+            if (parent != null)
+            {
+                drawMatrix = parent.localToWorldMatrix * drawMatrix;
+            }
+            bounds.Encapsulate(TransformBounds(local, drawMatrix));
             var proxy = renderer.MeshRenderer.bounds;
-            if (proxy.size.sqrMagnitude > 1e-12f) bounds.Encapsulate(proxy);
+            if (proxy.size.sqrMagnitude > 1e-12f)
+            {
+                bounds.Encapsulate(proxy);
+            }
             return IsFinite(bounds.center) && IsFinite(bounds.extents);
         }
 

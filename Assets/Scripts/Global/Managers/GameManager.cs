@@ -465,6 +465,7 @@ namespace MajdataPlay
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             MajAndroidDisplayResolution.Tick();
+            Recorder.OnLateUpdate();
 #endif
             ChangeTimerIfRequested();
             ChartImporter.OnUpdate();
@@ -563,7 +564,14 @@ namespace MajdataPlay
         private void OnApplicationPause(bool pause)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (!pause) MajAndroidDisplayResolution.RequestRefresh();
+            if (pause && Recorder.IsRecording)
+            {
+                Recorder.StopRecord();
+            }
+            else if (!pause)
+            {
+                MajAndroidDisplayResolution.RequestRefresh();
+            }
 #endif
             if (OnAppPause is not null)
             {

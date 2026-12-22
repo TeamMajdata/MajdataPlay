@@ -20,6 +20,12 @@ namespace MajdataPlay.Recording
                 return s_recorder?.IsRecording ?? false;
             }
         }
+        /// <summary>Gets whether the built-in recorder is still closing or publishing a previous take.</summary>
+        internal static bool IsSaving => !FFmpegRecorder.PendingSave.IsCompleted;
+
+        /// <summary>Gets whether the built-in recorder failed before the result screen requested a stop.</summary>
+        internal static bool LastSaveFailed => s_recorder is FFmpegRecorder recorder && recorder.LastSaveFailed;
+
         public static bool IsConnected
         {
             get
@@ -57,19 +63,22 @@ namespace MajdataPlay.Recording
                     break;
                 case RecordModeOption.FFmpeg:
                     var capturer = SceneSwitcher.MainCamera.GetComponent<FFmpegCameraCapturer>();
-                    s_recorder = new FFmpegRecorder(capturer,
-                        MajInstances.AudioManager.CreateAudioRecorder(),
-                        MajEnv.SystemSettings.Encoding.ContainerFormat);
-                    var options = capturer.Options;
                     var encodingSetting = MajEnv.SystemSettings.Encoding;
-                    options.Height = (int)(Screen.height * encodingSetting.ResolutionScale);
-                    options.Width = (int)(Screen.width * encodingSetting.ResolutionScale);
+                    s_recorder = new FFmpegRecorder(capturer, MajInstances.AudioManager.CreateAudioRecorder(),
+                        encodingSetting.ContainerFormat, encodingSetting.AudioGain);
+                    var options = capturer.Options;
+                    options.Height = GetCaptureDimension(Screen.height, encodingSetting.ResolutionScale);
+                    options.Width = GetCaptureDimension(Screen.width, encodingSetting.ResolutionScale);
                     options.Format = encodingSetting.EncodingFormat;
                     options.FrameRate = encodingSetting.FrameRate;
                     options.RateControlMode = encodingSetting.RateControlMode;
                     options.BitRate = encodingSetting.BitRate;
                     options.MaximumBitRate = Math.Max(encodingSetting.BitRate, encodingSetting.MaximumBitRate);
+#if UNITY_ANDROID && !UNITY_EDITOR
+                    Android.AndroidCapturePolicy.RequireHardware(options);
+#else
                     options.PreferredEncoderType = (VideoEncoderType)encodingSetting.PreferredEncoder;
+#endif
                     break;
                 case RecordModeOption.Disable:
                     return;
@@ -79,6 +88,15 @@ namespace MajdataPlay.Recording
             }
             GameManager.OnAppQuit += OnApplicationQuit;
         }
+        /// <summary>Scales a screen dimension to the even size that 4:2:0 video requires.</summary>
+        /// <param name="pixels">The screen width or height in pixels, odd on some phones such as 1179x2556 iPhones.</param>
+        /// <param name="scale">The configured recording scale.</param>
+        /// <returns>The scaled dimension rounded down to an even number, at least two.</returns>
+        internal static int GetCaptureDimension(int pixels, float scale)
+        {
+            return Math.Max(2, (int)(pixels * scale) & ~1);
+        }
+
         public static void StartRecord(string filename)
         {
             if (s_recorder is null || !IsEnabled || !s_recorder.IsConnected)
@@ -88,14 +106,14 @@ namespace MajdataPlay.Recording
             s_recorder.SetOutputName(filename);
             s_recorder.StartRecord();
         }
-        public static async Task StartRecordAsync(string filename)
+        public static Task StartRecordAsync(string filename)
         {
             if (s_recorder is null || !IsEnabled || !s_recorder.IsConnected)
             {
-                return;
+                return Task.CompletedTask;
             }
             s_recorder.SetOutputName(filename);
-            await s_recorder.StartRecordAsync();
+            return s_recorder.StartRecordAsync();
         }
         public static void StopRecord()
         {
@@ -105,14 +123,38 @@ namespace MajdataPlay.Recording
             }
             s_recorder.StopRecord();
         }
-        public static async Task StopRecordAsync()
+        /// <summary>Stops recording and keeps navigation pending until the final file operation completes.</summary>
+        /// <returns>The recorder stop task, including any FFmpeg save still running after a disconnect.</returns>
+        public static Task StopRecordAsync()
         {
             if (s_recorder is null || !IsEnabled || !s_recorder.IsConnected)
             {
-                return;
+                return FFmpegRecorder.PendingSave;
             }
-            await s_recorder.StopRecordAsync();
+            return s_recorder.StopRecordAsync();
         }
+
+        /// <summary>Finishes built-in capture on direct retries and returns that bypass the ordinary result screen.</summary>
+        /// <returns>An observed task that completes after saving and any failure recovery.</returns>
+        internal static Task FinishBeforeNavigationAsync()
+        {
+            if (s_recorder is FFmpegRecorder recorder && recorder.IsRecording)
+            {
+                return recorder.StopAndObserveAsync();
+            }
+            return FFmpegRecorder.PendingSave;
+        }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        /// <summary>Checks whether the current encoder worker already logged this startup failure.</summary>
+        /// <param name="failure">Exception from the current start task.</param>
+        /// <returns>True when the caller only needs to display the recording warning.</returns>
+        internal static bool HasReportedCameraFailure(Exception failure)
+        {
+            return s_recorder is FFmpegRecorder recorder && recorder.HasReportedCameraFailure(failure);
+        }
+#endif
+
         internal static void OnLateUpdate()
         {
             if (s_recorder is null)

@@ -319,6 +319,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.Throws<NotSupportedException>(() => _manager.CreateAudioRecorder());
 
             _settings.SystemSettings.Audio.Backend = SoundBackendOption.Wasapi;
+#if UNITY_STANDALONE_WIN
             Assert.Throws<InvalidOperationException>(() => _manager.CreateAudioRecorder(), "no global mixer yet");
 
             PrivateMember.SetStaticField(typeof(AudioManager), "BassGlobalMixer", _mixer);
@@ -328,6 +329,11 @@ namespace MajdataPlay.Tests.Game.IO
             using var recorder = _manager.CreateAudioRecorder();
             Assert.That(recorder.Channels, Is.EqualTo(2));
             Assert.That(recorder.SampleRate, Is.EqualTo(BassTestSupport.SampleRate));
+#else
+            Assert.Throws<NotSupportedException>(() => _manager.CreateAudioRecorder());
+            _settings.SystemSettings.Audio.Backend = SoundBackendOption.Asio;
+            Assert.Throws<NotSupportedException>(() => _manager.CreateAudioRecorder());
+#endif
         }
 
         /// <summary>Checks that the ASIO control panel is only opened for the ASIO backend and pause notifications are accepted.</summary>

@@ -78,7 +78,7 @@ namespace MajdataPlay.IO
             {
                 ThrowIfDisposed();
 
-                var volume = value.Clamp(0, 2) * _gain * MajEnv.UserSettings.Volume.Global.Clamp(0, 1);
+                var volume = value.Clamp(0, 2) * _gain * AudioManager.BassSourceGain;
                 Bass.ChannelSetAttribute(_decode, ChannelAttribute.Volume, volume);
             }
         }

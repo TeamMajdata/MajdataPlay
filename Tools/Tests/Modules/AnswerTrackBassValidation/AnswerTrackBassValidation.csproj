@@ -23,6 +23,7 @@
     <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackContent.cs" Link="Production/AnswerTrackContent.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackRenderer.cs" Link="Production/AnswerTrackRenderer.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackWav.cs" Link="Production/AnswerTrackWav.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/IWavPcmSource.cs" Link="Production/IWavPcmSource.cs" />
     <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/VirtualWavFileProcedures.cs" Link="Production/VirtualWavFileProcedures.cs" />
     <Compile Include="../../../../Assets/Plugins/ManagedBass/src/Bass/Portable/**/*.cs" Link="ManagedBass/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../../../Assets/Plugins/ManagedBass/src/AddOns/BassMix/**/*.cs" Link="BassMix/%(RecursiveDir)%(Filename)%(Extension)" />

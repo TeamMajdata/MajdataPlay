@@ -32,6 +32,7 @@ namespace MajdataPlay.Tests.MrpCaptureValidation
                 ("the final removal releases its camera key", TestFinalRemoval),
                 ("missing removal is a no-op", TestMissingRemoval),
                 ("null and destroyed registrations are rejected", TestInvalidRegistration),
+                ("texture subscribers are independent and receive resolved color", TestTextureActions),
                 ("runtime reset releases all registrations", TestReset),
                 ("lookups and callback dispatch allocate no per-frame managed memory", TestAllocation)
             };
@@ -180,6 +181,38 @@ namespace MajdataPlay.Tests.MrpCaptureValidation
             AssertThrows<ArgumentNullException>(() => MajCameraCaptureBridge.AddCaptureAction(new Camera { Destroyed = true }, CountCallback));
             AssertThrows<ArgumentNullException>(() => MajCameraCaptureBridge.AddCaptureAction(new Camera(), null!));
             Assert(GetRegistrationCount() == 0, "Invalid additions must leave no camera entries.");
+        }
+
+        /// <summary>Verifies typed snapshots, independent unregister and cleanup for destroyed cameras.</summary>
+        private static void TestTextureActions()
+        {
+            var camera = new Camera();
+            var color = new RenderTexture();
+            var commands = new CommandBuffer();
+            var calls = 0;
+            Action<RenderTexture, CommandBuffer> action = (source, buffer) =>
+            {
+                Assert(ReferenceEquals(source, color) && ReferenceEquals(buffer, commands), "Resolved color was replaced.");
+                calls++;
+            };
+            MajCameraCaptureBridge.AddCaptureAction(camera, CountCallback);
+            MajCameraCaptureBridge.AddTextureCaptureAction(camera, action);
+            var snapshot = MajCameraCaptureBridge.GetTextureCaptureActions(camera);
+            MajCameraCaptureBridge.AddTextureCaptureAction(camera, action);
+            Assert(ReferenceEquals(snapshot, MajCameraCaptureBridge.GetTextureCaptureActions(camera)), "Duplicate texture registration.");
+            MajCameraCaptureBridge.RemoveTextureCaptureAction(camera, action);
+            Assert(MajCameraCaptureBridge.GetTextureCaptureActions(camera).Length == 0, "Texture removal failed.");
+            Assert(MajCameraCaptureBridge.GetCaptureActions(camera).Length == 1, "Identifier callback was removed.");
+            snapshot[0](color, commands);
+            Assert(calls == 1, "An in-flight snapshot changed.");
+            MajCameraCaptureBridge.AddTextureCaptureAction(camera, action);
+            MajCameraCaptureBridge.Reset();
+            Assert(MajCameraCaptureBridge.GetTextureCaptureActions(camera).Length == 0, "Reset retained a texture callback.");
+            MajCameraCaptureBridge.AddTextureCaptureAction(camera, action);
+            camera.Destroyed = true;
+            MajCameraCaptureBridge.RemoveTextureCaptureAction(camera, action);
+            camera.Destroyed = false;
+            Assert(MajCameraCaptureBridge.GetTextureCaptureActions(camera).Length == 0, "Destroyed camera was retained.");
         }
 
         /// <summary>Checks that runtime initialization clears cameras retained by an earlier session.</summary>

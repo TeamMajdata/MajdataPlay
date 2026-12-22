@@ -20,6 +20,22 @@ namespace MajdataPlay.IO
 
         private float _volume = 1f;
 
+#if UNITY_ANDROID || UNITY_EDITOR
+        /// <summary>Gets the rendered position on the playing handle, or NaN when unavailable.</summary>
+        internal double RenderedSeconds
+        {
+            get
+            {
+                if (_isDisposed)
+                {
+                    return double.NaN;
+                }
+                var bytes = Bass.ChannelGetPosition(_stream, PositionFlags.Bytes | PositionFlags.Decode);
+                return bytes < 0 ? double.NaN : Bass.ChannelBytes2Seconds(_stream, bytes);
+            }
+        }
+#endif
+
         private double _gain = 1f;
         private bool _isSpeedChangeSupported = false;
         public override bool IsLoop
@@ -67,7 +83,7 @@ namespace MajdataPlay.IO
             set
             {
                 ThrowIfDisposed();
-                _volume = (float)(value.Clamp(0, 2) * _gain * MajEnv.UserSettings.Volume.Global.Clamp(0, 1));
+                _volume = (float)(value.Clamp(0, 2) * _gain * AudioManager.BassSourceGain);
                 Bass.ChannelSetAttribute(_stream, ChannelAttribute.Volume, _volume);
             }
         }

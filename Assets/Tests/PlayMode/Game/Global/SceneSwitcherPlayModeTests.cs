@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
+using MajdataPlay.Behaviours.UI;
 using MajdataPlay.Rendering;
 using MajdataPlay.Scenes.Game.Notes.Skins;
 using NUnit.Framework;
@@ -165,6 +166,29 @@ namespace MajdataPlay.Tests.Game.Global.PlayMode
                 Assert.That(_loadingText.gameObject.activeSelf, Is.False);
                 Assert.That(_overlayImage.color.a, Is.EqualTo(0f).Within(1e-3f));
             });
+        }
+
+        /// <summary>Checks that the initial fade remains visible after loading behind a closed mask.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator CoveredButtons_FadeInAfterRevealUnlessHidden()
+        {
+            _switcher.FadeIn();
+            yield return new WaitForSeconds(0.2f);
+            var shown = _objects.Add<ButtonAnimation>("Shown");
+            var hidden = _objects.Add<ButtonAnimation>("Hidden");
+            hidden.SetActive(false);
+
+            yield return new WaitForSeconds(0.2f);
+            Assert.That(shown.GetComponent<CanvasGroup>().alpha, Is.Zero);
+            Assert.That(shown.transform.localScale, Is.EqualTo(Vector3.zero));
+
+            _switcher.FadeOut();
+            yield return new WaitForSeconds(0.3f);
+            Assert.That(shown.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+            Assert.That(shown.transform.localScale, Is.EqualTo(Vector3.one));
+            Assert.That(hidden.GetComponent<CanvasGroup>().alpha, Is.Zero);
+            Assert.That(hidden.transform.localScale, Is.EqualTo(Vector3.zero));
         }
 
         /// <summary>Checks the fire-and-forget transitions and that a transition to the current state applies it without animating.</summary>
