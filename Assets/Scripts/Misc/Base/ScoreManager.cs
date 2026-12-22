@@ -221,7 +221,7 @@ namespace MajdataPlay
                 }
                 else
                 {
-                    MergeScore(GetOrCreate(buckets, score.LevelHash), OnlineScoreMapper.ToLocalScore(score, score.LevelHash), false);
+                    MergeScore(GetOrCreate(buckets, score.LevelHash), MaiScore.FromOnlineScore(score), false);
                 }
             }
             var api = OnlineChartCache.GetEndpointKey(endpoint);
@@ -421,7 +421,7 @@ namespace MajdataPlay
                         var hash = song.GetLevelHash((ChartLevel)score.ChartLevel);
                         if (!string.IsNullOrEmpty(hash))
                         {
-                            MergeScore(GetOrCreate(buckets, hash), OnlineScoreMapper.ToLocalScore(score, hash), false);
+                            MergeScore(GetOrCreate(buckets, hash), MaiScore.FromOnlineScore(score, hash), false);
                         }
                     }
                 }

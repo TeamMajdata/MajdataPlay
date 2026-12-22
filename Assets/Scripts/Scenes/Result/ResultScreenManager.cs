@@ -253,7 +253,9 @@ namespace MajdataPlay.Scenes.Result
             var totalJudgeRecord = JudgeDetail.UnpackJudgeRecord(result.JudgeRecord.TotalJudgeInfo);
             var song = result.SongDetail;
             var historyResult = ScoreManager.GetScore(song, listConfig.SelectedDiff);
-            var score = song is OnlineSongDetail ? OnlineScoreMapper.CreateFromResult(result, result.Level) : null;
+            var score = song is OnlineSongDetail chart
+                ? MaiScore.CreateFromResult(result, result.Level).ToOnlineScore(chart.Id, result.Level)
+                : null;
             var diffColor = RuntimeDatabase.DifficultyColors[(int)_gameInfo.CurrentLevel];
             _levelCircleDisplayer.color = diffColor;
             _levelBGDisplayer.color = diffColor;

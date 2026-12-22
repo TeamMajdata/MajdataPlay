@@ -1,4 +1,5 @@
 using MajdataPlay.Collections;
+using MajdataPlay.Net.Models;
 using MajdataPlay.Scenes.Game;
 using System;
 
@@ -47,6 +48,50 @@ namespace MajdataPlay
                 Late = result.Late,
                 ComboState = result.ComboState,
                 Timestamp = DateTime.Now,
+            };
+        }
+
+        /// <summary>Creates a local display record from an account's best score for one level.</summary>
+        /// <param name="score">The score returned by the server.</param>
+        /// <param name="levelHash">The hash resolved from chart metadata when an older server omits it.</param>
+        /// <returns>A single play with the resolved or reported level hash, or an empty hash if neither is known.</returns>
+        public static MaiScore FromOnlineScore(in MajNetAccountSongScore score, string? levelHash = null)
+        {
+            return new MaiScore
+            {
+                LevelHash = levelHash ?? score.LevelHash ?? string.Empty,
+                Acc = new Accurate { DX = score.Acc.DX, Classic = score.Acc.Classic },
+                DXScore = score.DXScore,
+                ComboState = (ComboState)score.ComboState,
+                Timestamp = score.Timestamp,
+                PlayCount = 1,
+            };
+        }
+
+        /// <summary>Creates an online submission from this play without including local history or judgments.</summary>
+        /// <param name="chartId">The identifier of the online chart that was played.</param>
+        /// <param name="level">The played difficulty used by the legacy score route.</param>
+        /// <returns>A submission with a null level hash when only the legacy route is available.</returns>
+        /// <exception cref="ArgumentNullException">The chart identifier is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The difficulty is outside the seven supported levels.</exception>
+        public OnlineMaiScore ToOnlineScore(string chartId, ChartLevel level)
+        {
+            if (chartId is null)
+            {
+                throw new ArgumentNullException(nameof(chartId));
+            }
+            if ((uint)level > (uint)ChartLevel.UTAGE)
+            {
+                throw new ArgumentOutOfRangeException(nameof(level));
+            }
+            return new OnlineMaiScore
+            {
+                ChartId = chartId,
+                LevelHash = string.IsNullOrEmpty(LevelHash) ? null : LevelHash,
+                ChartLevel = (MajNetChartLevel)level,
+                Acc = new MajNetAccuracy { DX = Acc.DX, Classic = Acc.Classic },
+                DXScore = DXScore,
+                ComboState = (MajNetComboState)ComboState,
             };
         }
     }

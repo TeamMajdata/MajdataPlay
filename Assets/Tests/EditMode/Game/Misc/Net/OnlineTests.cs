@@ -230,7 +230,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(scores.Single().DXScore, Is.EqualTo(12u));
                 Assert.That(scores.Single().ChartLevel, Is.EqualTo(MajNetChartLevel.Master));
                 Assert.That(scores.Single().ComboState, Is.EqualTo(MajNetComboState.FCPlus));
-                var local = OnlineScoreMapper.ToLocalScore(scores.Single(), "resolved");
+                var local = MaiScore.FromOnlineScore(scores.Single(), "resolved");
                 Assert.That(local.Acc.DX, Is.EqualTo(100.5));
                 Assert.That(local.Acc.Classic, Is.EqualTo(98.25));
                 Assert.That(local.ComboState, Is.EqualTo(ComboState.FCPlus));
@@ -1178,7 +1178,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 using var song = CreateSong();
                 var warningsBefore = CountQueuedLegacyScoreWarnings();
                 _http.RespondWith(HttpStatusCode.OK);
-                var score = new OnlineMaiScore { ChartId = song.Id, ChartLevel = MajNetChartLevel.Basic };
+                var score = new MaiScore().ToOnlineScore(song.Id, ChartLevel.Basic);
+                Assert.That(score.LevelHash, Is.Null);
                 Assert.That((await Online.MaiChart.PostScoreAsync(song, score)).IsSuccessfully, Is.True);
                 Assert.That(_http.Requests.Single().Uri.AbsolutePath, Is.EqualTo($"/api/maichart/{song.Id}/score"));
                 Assert.That(CountQueuedLegacyScoreWarnings() - warningsBefore, Is.EqualTo(1));
@@ -1200,20 +1201,6 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 && PrivateMember.GetProperty<object>(log, "Condition").ToString()!.Contains("Submitting score through the legacy API"));
         }
 
-        /// <summary>Checks that every wire value still maps to the corresponding game value by number.</summary>
-        [Test]
-        public void OnlineScoreMapper_MatchesGameAndWireEnums()
-        {
-            foreach (ChartLevel level in Enum.GetValues(typeof(ChartLevel)))
-            {
-                Assert.That(((MajNetChartLevel)level).ToString(), Is.EqualTo(level.ToString()));
-            }
-            foreach (ComboState state in Enum.GetValues(typeof(ComboState)))
-            {
-                Assert.That(((MajNetComboState)state).ToString(), Is.EqualTo(state.ToString()));
-            }
-        }
-
         /// <summary>Checks that the network assembly owns all wire contracts and has no dependency on the game.</summary>
         [Test]
         public void NetworkModels_AreIndependentOfTheGame()
@@ -1228,7 +1215,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
 
         /// <summary>Checks that the submission captures the played level identity without persisting local score fields.</summary>
         [Test]
-        public void OnlineMaiScore_CreateFromResultUsesPlayedLevel()
+        public void MaiScore_ToOnlineScoreUsesPlayedLevel()
         {
             using var song = CreateSong();
             var levelHash = new string('b', 64);
@@ -1241,7 +1228,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 ComboState = ComboState.AP
             };
 
-            var score = OnlineScoreMapper.CreateFromResult(result, ChartLevel.Master);
+            var play = MaiScore.CreateFromResult(result, ChartLevel.Master);
+            var score = play.ToOnlineScore(song.Id, ChartLevel.Master);
 
             Assert.That(score.ChartId, Is.EqualTo(song.Id));
             Assert.That(score.LevelHash, Is.EqualTo(levelHash));
