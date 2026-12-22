@@ -419,7 +419,7 @@ namespace MajdataPlay.Net
                 }
                 try
                 {
-                    // A missing code or NoSuchItem selects the compatibility route.
+                    // A missing code or ApiNotSupported selects the compatibility route.
                     var body = JObject.Parse(Encoding.UTF8.GetString(rsp.AsSpan()));
                     var returnCode = body["code"];
                     return returnCode is null || returnCode.ToString() == ((int)ApiReturnCode.ApiNotSupported).ToString(CultureInfo.InvariantCulture);

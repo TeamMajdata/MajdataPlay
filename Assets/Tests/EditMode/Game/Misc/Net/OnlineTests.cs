@@ -1113,8 +1113,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     (HttpStatusCode.NotFound, string.Empty),
                     (HttpStatusCode.MethodNotAllowed, string.Empty),
                     (HttpStatusCode.NotImplemented, string.Empty),
-                    (HttpStatusCode.NotFound, "{\"code\":40400}"),
-                    (HttpStatusCode.NotFound, "{\"code\":\"40400\"}"),
+                    (HttpStatusCode.NotFound, "{\"code\":40499}"),
+                    (HttpStatusCode.NotFound, "{\"code\":\"40499\"}"),
                 };
                 foreach (var (status, responseBody) in cases)
                 {
@@ -1152,6 +1152,9 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     Assert.That((await Online.MaiChart.PostScoreAsync(song, score)).StatusCode, Is.EqualTo(status));
                     Assert.That(_http.Requests.Length - before, Is.EqualTo(1));
                 }
+
+                _http.RespondWith(HttpStatusCode.NotFound, "{\"code\":40400}");
+                Assert.That((await Online.MaiChart.PostScoreAsync(song, score)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
 
                 _http.Responder = _ => throw new HttpRequestException("offline");
                 Assert.That((await Online.MaiChart.PostScoreAsync(song, score)).ErrorCode, Is.EqualTo(HttpErrorCode.Unreachable));

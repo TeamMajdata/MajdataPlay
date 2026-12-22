@@ -20,6 +20,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
         [TestCase(ApiReturnCode.PayloadRequired, 40001)]
         [TestCase(ApiReturnCode.TooManyElements, 40002)]
         [TestCase(ApiReturnCode.NoSuchItem, 40400)]
+        [TestCase(ApiReturnCode.ApiNotSupported, 40499)]
         [TestCase(ApiReturnCode.ItemAlreadyExists, 40900)]
         [TestCase(ApiReturnCode.ItemDeleted, 41000)]
         [TestCase(ApiReturnCode.PayloadTooLarge, 41300)]
@@ -51,7 +52,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
         {
             var codes = Enum.GetValues(typeof(ApiReturnCode)).Cast<ApiReturnCode>().ToArray();
 
-            Assert.That(codes.Length, Is.EqualTo(22));
+            Assert.That(codes.Length, Is.EqualTo(23));
             Assert.That(codes.Distinct().Count(), Is.EqualTo(codes.Length));
         }
 
