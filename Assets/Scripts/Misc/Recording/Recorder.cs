@@ -67,8 +67,8 @@ namespace MajdataPlay.Recording
                     s_recorder = new FFmpegRecorder(capturer, MajInstances.AudioManager.CreateAudioRecorder(),
                         encodingSetting.ContainerFormat, encodingSetting.AudioGain);
                     var options = capturer.Options;
-                    options.Height = (int)(Screen.height * encodingSetting.ResolutionScale);
-                    options.Width = (int)(Screen.width * encodingSetting.ResolutionScale);
+                    options.Height = GetCaptureDimension(Screen.height, encodingSetting.ResolutionScale);
+                    options.Width = GetCaptureDimension(Screen.width, encodingSetting.ResolutionScale);
                     options.Format = encodingSetting.EncodingFormat;
                     options.FrameRate = encodingSetting.FrameRate;
                     options.RateControlMode = encodingSetting.RateControlMode;
@@ -88,6 +88,15 @@ namespace MajdataPlay.Recording
             }
             GameManager.OnAppQuit += OnApplicationQuit;
         }
+        /// <summary>Scales a screen dimension to the even size that 4:2:0 video requires.</summary>
+        /// <param name="pixels">The screen width or height in pixels, odd on some phones such as 1179x2556 iPhones.</param>
+        /// <param name="scale">The configured recording scale.</param>
+        /// <returns>The scaled dimension rounded down to an even number, at least two.</returns>
+        internal static int GetCaptureDimension(int pixels, float scale)
+        {
+            return Math.Max(2, (int)(pixels * scale) & ~1);
+        }
+
         public static void StartRecord(string filename)
         {
             if (s_recorder is null || !IsEnabled || !s_recorder.IsConnected)
