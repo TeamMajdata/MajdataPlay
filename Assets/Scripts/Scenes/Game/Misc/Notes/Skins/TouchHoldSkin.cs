@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
 
+#nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Skins
 {
     public readonly ref struct TouchHoldSkin
@@ -23,6 +24,19 @@ namespace MajdataPlay.Scenes.Game.Notes.Skins
         public Sprite Point_Mine { get; init; }
         public Sprite Point_Break_Mine { get; init; }
         public Sprite Off { get; init; }
+
+        /// <summary>Selects the same border for pool preparation and gameplay.</summary>
+        /// <param name="isBreak">Whether this is a break note.</param>
+        /// <param name="isMine">Whether this is a mine.</param>
+        /// <returns>The active border sprite for the note variant.</returns>
+        internal Sprite GetBorder(bool isBreak, bool isMine)
+        {
+            if (isMine)
+            {
+                return isBreak ? Boader_Break_Mine : Boader_Mine;
+            }
+            return isBreak ? Boader_Break : Boader;
+        }
 
     }
 }
