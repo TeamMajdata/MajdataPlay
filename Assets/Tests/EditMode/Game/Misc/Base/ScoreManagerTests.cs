@@ -280,7 +280,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             var timestamp = new DateTime(2024, 5, 6);
             ScoreManager.LoadOnlineScores(endpoint, new[]
             {
-                new MajNetAccountSongScore { LevelHash = hash, ChartLevel = ChartLevel.Expert, DXScore = 777, ComboState = ComboState.AP, Timestamp = timestamp, Acc = new Accurate { DX = 100, Classic = 100 } },
+                new MajNetAccountSongScore { LevelHash = hash, ChartLevel = MajNetChartLevel.Expert, DXScore = 777, ComboState = MajNetComboState.AP, Timestamp = timestamp, Acc = new MajNetAccuracy { DX = 100, Classic = 100 } },
             });
 
             var expert = ScoreManager.GetScore(online, ChartLevel.Expert);
@@ -330,8 +330,8 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             using var song = OnlineSong(endpoint, "chart", hash);
             ScoreManager.LoadOnlineScores(endpoint, new[]
             {
-                new MajNetAccountSongScore { LevelHash = hash, DXScore = 900, Acc = new Accurate { DX = 100, Classic = 80 }, ComboState = ComboState.FC },
-                new MajNetAccountSongScore { LevelHash = hash, DXScore = 500, Acc = new Accurate { DX = 90, Classic = 99 }, ComboState = ComboState.AP },
+                new MajNetAccountSongScore { LevelHash = hash, DXScore = 900, Acc = new MajNetAccuracy { DX = 100, Classic = 80 }, ComboState = MajNetComboState.FC },
+                new MajNetAccountSongScore { LevelHash = hash, DXScore = 500, Acc = new MajNetAccuracy { DX = 90, Classic = 99 }, ComboState = MajNetComboState.AP },
             });
 
             var score = ScoreManager.GetScore(song, ChartLevel.Easy);
@@ -381,7 +381,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 var endpoint = Endpoint("first");
                 var hash = new string('d', 64);
                 using var song = OnlineSong(endpoint, "chart", hash);
-                ScoreManager.LoadOnlineScores(endpoint, new[] { new MajNetAccountSongScore { LevelHash = hash, DXScore = 1900, Acc = new Accurate { DX = 100, Classic = 100 } } });
+                ScoreManager.LoadOnlineScores(endpoint, new[] { new MajNetAccountSongScore { LevelHash = hash, DXScore = 1900, Acc = new MajNetAccuracy { DX = 100, Classic = 100 } } });
 
                 Assert.That(await ScoreManager.SaveScore(CreateResult(song, 1000, 90, ComboState.FC, 10), ChartLevel.Easy), Is.True);
                 Assert.That(ScoreManager.GetScore(song, ChartLevel.Easy).DXScore, Is.EqualTo(1900));
@@ -581,8 +581,8 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 var secondHash = new string('f', 64);
                 using var firstSong = OnlineSong(first, "old-online", firstHash);
                 using var secondSong = OnlineSong(second, "old-online", secondHash);
-                ScoreManager.LoadOnlineScores(first, new[] { new MajNetAccountSongScore { Hash = "old-online", ChartLevel = ChartLevel.Easy, DXScore = 100 } });
-                ScoreManager.LoadOnlineScores(second, new[] { new MajNetAccountSongScore { Hash = "old-online", ChartLevel = ChartLevel.Easy, DXScore = 200 } });
+                ScoreManager.LoadOnlineScores(first, new[] { new MajNetAccountSongScore { Hash = "old-online", ChartLevel = MajNetChartLevel.Easy, DXScore = 100 } });
+                ScoreManager.LoadOnlineScores(second, new[] { new MajNetAccountSongScore { Hash = "old-online", ChartLevel = MajNetChartLevel.Easy, DXScore = 200 } });
 
                 await ScoreManager.MigrateLegacyScoresAsync(new ISongDetail[] { firstSong, secondSong });
 
@@ -621,7 +621,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 InsertLegacyScore(metadata.Hash, ChartLevel.Master, 1300, 3, new DateTime(2020, 1, 1));
                 ScoreManager.LoadOnlineScores(endpoint, new[]
                 {
-                    new MajNetAccountSongScore { Hash = metadata.Hash, ChartLevel = ChartLevel.Master, DXScore = 1700 },
+                    new MajNetAccountSongScore { Hash = metadata.Hash, ChartLevel = MajNetChartLevel.Master, DXScore = 1700 },
                 });
 
                 await ScoreManager.MigrateLegacyScoresAsync(new ISongDetail[] { played, unplayed });

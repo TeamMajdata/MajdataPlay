@@ -31,7 +31,7 @@ namespace MajdataPlay.Net.Models
         /// <param name="kind">The resource kind.</param>
         /// <returns>The file, or null when the server does not store it.</returns>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not a defined resource kind.</exception>
-        internal MajNetChartResource? Get(OnlineChartResourceKind kind)
+        public MajNetChartResource? Get(OnlineChartResourceKind kind)
         {
             return kind switch
             {

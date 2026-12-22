@@ -221,7 +221,7 @@ namespace MajdataPlay
                 }
                 else
                 {
-                    MergeScore(GetOrCreate(buckets, score.LevelHash), FromOnlineScore(score, score.LevelHash), false);
+                    MergeScore(GetOrCreate(buckets, score.LevelHash), OnlineScoreMapper.ToLocalScore(score, score.LevelHash), false);
                 }
             }
             var api = OnlineChartCache.GetEndpointKey(endpoint);
@@ -418,10 +418,10 @@ namespace MajdataPlay
                         {
                             continue;
                         }
-                        var hash = song.GetLevelHash(score.ChartLevel);
+                        var hash = song.GetLevelHash((ChartLevel)score.ChartLevel);
                         if (!string.IsNullOrEmpty(hash))
                         {
-                            MergeScore(GetOrCreate(buckets, hash), FromOnlineScore(score, hash), false);
+                            MergeScore(GetOrCreate(buckets, hash), OnlineScoreMapper.ToLocalScore(score, hash), false);
                         }
                     }
                 }
@@ -480,23 +480,6 @@ namespace MajdataPlay
                 Timestamp = DateTime.Now,
                 PlayCount = 1,
             }, true);
-        }
-
-        /// <summary>Converts an account best score into a local display record.</summary>
-        /// <param name="score">The server score.</param>
-        /// <param name="hash">The resolved level hash.</param>
-        /// <returns>The score used by the endpoint's overlay.</returns>
-        private static MaiScore FromOnlineScore(MajNetAccountSongScore score, string hash)
-        {
-            return new MaiScore
-            {
-                LevelHash = hash,
-                Acc = score.Acc,
-                DXScore = score.DXScore,
-                ComboState = score.ComboState,
-                Timestamp = score.Timestamp,
-                PlayCount = 1,
-            };
         }
 
         /// <summary>Converts an old whole-chart score after its played level has been identified.</summary>

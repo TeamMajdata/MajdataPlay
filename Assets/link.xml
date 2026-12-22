@@ -1,4 +1,8 @@
 <linker>
+    <!-- JSON uses the network models' property accessors through reflection. -->
+    <assembly fullname="MajdataPlay.Net">
+        <type fullname="MajdataPlay.Net.Models.*" preserve="all"/>
+    </assembly>
     <assembly fullname="MajdataPlay.Core">
         <type fullname="MajdataPlay.Settings*" preserve="all"/>
     </assembly>

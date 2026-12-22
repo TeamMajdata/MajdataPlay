@@ -2,11 +2,11 @@ using System;
 using System.Globalization;
 using System.Linq;
 using MajdataPlay.Net.Models;
-using MajdataPlay.Utils;
+using Newtonsoft.Json;
 using NUnit.Framework;
 
 #nullable enable
-namespace MajdataPlay.Tests.Game.Misc.Net.Models
+namespace MajdataPlay.Tests.Plugins.Net.Models
 {
     /// <summary>Pins the backend's numeric business-code contract and preserves optional or unknown status codes.</summary>
     public class ApiReturnCodeTests
@@ -42,8 +42,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
             var json = expected.ToString(CultureInfo.InvariantCulture);
 
             Assert.That((int)code, Is.EqualTo(expected));
-            Assert.That(Serializer.Json.Serialize(code), Is.EqualTo(json));
-            Assert.That(Serializer.Json.Deserialize<ApiReturnCode>(json), Is.EqualTo(code));
+            Assert.That(JsonConvert.SerializeObject(code), Is.EqualTo(json));
+            Assert.That(JsonConvert.DeserializeObject<ApiReturnCode>(json), Is.EqualTo(code));
         }
 
         /// <summary>Checks that all backend members are represented and no two codes share a number.</summary>
@@ -67,7 +67,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
         [TestCase(69999)]
         public void NetStatus_PreservesNumericCode(int code)
         {
-            var status = Serializer.Json.Deserialize<NetStatus>("{\"code\":" + code.ToString(CultureInfo.InvariantCulture) + "}");
+            var status = JsonConvert.DeserializeObject<NetStatus>("{\"code\":" + code.ToString(CultureInfo.InvariantCulture) + "}");
 
             Assert.That(status.Code, Is.EqualTo(code));
         }
@@ -78,7 +78,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
         [TestCase("{\"code\":null}")]
         public void NetStatus_WithoutCodeKeepsNull(string json)
         {
-            var status = Serializer.Json.Deserialize<NetStatus>(json);
+            var status = JsonConvert.DeserializeObject<NetStatus>(json);
 
             Assert.That(status.Code, Is.Null);
         }

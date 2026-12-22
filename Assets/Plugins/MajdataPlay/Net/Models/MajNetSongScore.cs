@@ -1,4 +1,3 @@
-using MajdataPlay.Scenes.Game;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 using System;
@@ -16,7 +15,7 @@ namespace MajdataPlay.Net.Models
         /// <summary>Gets the achievement of the score.</summary>
         public float Acc { get; init; }
         /// <summary>Gets the combo state of the score.</summary>
-        public ComboState ComboState { get; init; }
+        public MajNetComboState ComboState { get; init; }
         /// <summary>Gets the moment the score was played.</summary>
         public DateTime Timestamp { get; init; }
     }

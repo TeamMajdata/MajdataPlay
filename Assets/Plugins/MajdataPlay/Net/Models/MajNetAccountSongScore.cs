@@ -1,4 +1,3 @@
-using MajdataPlay.Scenes.Game;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 using System;
@@ -12,17 +11,17 @@ namespace MajdataPlay.Net.Models
     public readonly struct MajNetAccountSongScore
     {
         /// <summary>Gets the achievement of the score.</summary>
-        public Accurate Acc { get; init; }
+        public MajNetAccuracy Acc { get; init; }
         /// <summary>Gets the DX score.</summary>
         public long DXScore { get; init; }
         /// <summary>Gets the difficulty the score was played on.</summary>
-        public ChartLevel ChartLevel { get; init; }
+        public MajNetChartLevel ChartLevel { get; init; }
         /// <summary>Gets the combo state of the score.</summary>
-        public ComboState ComboState { get; init; }
+        public MajNetComboState ComboState { get; init; }
         /// <summary>Gets the hash of the chart.</summary>
         public string Hash { get; init; }
         /// <summary>Gets the level hash the score belongs to, or null when an older endpoint omitted it.</summary>
-        public string LevelHash { get; init; }
+        public string? LevelHash { get; init; }
         /// <summary>Gets the chart the score is displayed on, or null when an older endpoint omitted it.</summary>
         public MajnetSongDetail? ChartInfo { get; init; }
         /// <summary>Gets the moment the score was played.</summary>

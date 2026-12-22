@@ -43,7 +43,7 @@ namespace MajdataPlay.Net.Models
         /// <param name="resource">Set to the file after the change, or to null when the change removed it or the file did not change.</param>
         /// <returns>True when the file changed within the range; otherwise false.</returns>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not a defined resource kind.</exception>
-        internal bool TryGetResourceChange(OnlineChartResourceKind kind, out MajNetChartResource? resource)
+        public bool TryGetResourceChange(OnlineChartResourceKind kind, out MajNetChartResource? resource)
         {
             resource = null;
             return Resources is not null && Resources.TryGetValue(GetResourceName(kind), out resource);

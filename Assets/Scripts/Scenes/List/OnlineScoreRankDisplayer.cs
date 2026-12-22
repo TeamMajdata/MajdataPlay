@@ -3,7 +3,6 @@ using MajdataPlay.Diagnostics;
 using MajdataPlay.i18n;
 using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
-using MajdataPlay.Scenes.Game;
 using MajdataPlay.Threading;
 using MajdataPlay.Utils;
 using System;
@@ -222,23 +221,23 @@ namespace MajdataPlay.Scenes.List
             }
         }
 
-        private string CombostateToStr(ComboState cs)
+        private string CombostateToStr(MajNetComboState cs)
         {
             var apcolorstr = "#" + ColorUtility.ToHtmlStringRGB(_apColor);
             var fccolorstr = "#" + ColorUtility.ToHtmlStringRGB(_fcColor);
-            if (cs == ComboState.APPlus)
+            if (cs == MajNetComboState.APPlus)
             {
                 return $"<color={apcolorstr}>AP<sup>+</sup></color>";
             }
-            else if (cs == ComboState.FCPlus)
+            else if (cs == MajNetComboState.FCPlus)
             {
                 return $"<color={fccolorstr}>FC<sup>+</sup></color>";
             }
-            else if (cs == ComboState.AP)
+            else if (cs == MajNetComboState.AP)
             {
                 return $"<color={apcolorstr}>AP</color>";
             }
-            else if (cs == ComboState.FC)
+            else if (cs == MajNetComboState.FC)
             {
                 return $"<color={fccolorstr}>FC</color>";
             }

@@ -2,7 +2,7 @@
 namespace MajdataPlay.Net
 {
     /// <summary>Identifies one downloadable file of an online chart, as listed by the <c>maichart/info</c> API.</summary>
-    internal enum OnlineChartResourceKind
+    public enum OnlineChartResourceKind
     {
         /// <summary>The chart file <c>maidata.txt</c>.</summary>
         Maidata,

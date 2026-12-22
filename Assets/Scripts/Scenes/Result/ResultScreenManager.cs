@@ -1,4 +1,3 @@
-using MajdataPlay.Net.Models;
 using MajdataPlay.IO;
 using TMPro;
 using UnityEngine;
@@ -254,7 +253,7 @@ namespace MajdataPlay.Scenes.Result
             var totalJudgeRecord = JudgeDetail.UnpackJudgeRecord(result.JudgeRecord.TotalJudgeInfo);
             var song = result.SongDetail;
             var historyResult = ScoreManager.GetScore(song, listConfig.SelectedDiff);
-            var score = song is OnlineSongDetail ? OnlineMaiScore.CreateFromResult(result, result.Level) : null;
+            var score = song is OnlineSongDetail ? OnlineScoreMapper.CreateFromResult(result, result.Level) : null;
             var diffColor = RuntimeDatabase.DifficultyColors[(int)_gameInfo.CurrentLevel];
             _levelCircleDisplayer.color = diffColor;
             _levelBGDisplayer.color = diffColor;

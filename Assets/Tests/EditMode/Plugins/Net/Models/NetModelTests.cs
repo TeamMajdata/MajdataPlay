@@ -1,12 +1,11 @@
 using System;
 using System.Linq;
 using MajdataPlay.Net.Models;
-using MajdataPlay.Scenes.Game;
-using MajdataPlay.Utils;
+using Newtonsoft.Json;
 using NUnit.Framework;
 
 #nullable enable
-namespace MajdataPlay.Tests.Game.Misc.Net.Models
+namespace MajdataPlay.Tests.Plugins.Net.Models
 {
     /// <summary>Covers the JSON contracts of the online models: profiles, machines, chart metadata, collections, interactions and online scores.</summary>
     public class NetModelTests
@@ -28,7 +27,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
         [Test]
         public void UserProfile_DeserializesCamelCaseJson()
         {
-            var profile = Serializer.Json.Deserialize<UserProfile>("{\"id\":\"1\",\"username\":\"u\",\"nickname\":\"n\",\"avatarId\":\"a\"}");
+            var profile = JsonConvert.DeserializeObject<UserProfile>("{\"id\":\"1\",\"username\":\"u\",\"nickname\":\"n\",\"avatarId\":\"a\"}");
 
             Assert.That(profile.Id, Is.EqualTo("1"));
             Assert.That(profile.Username, Is.EqualTo("u"));
@@ -50,7 +49,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
         [Test]
         public void MajnetSongDetail_DefaultsTagsToEmpty()
         {
-            var detail = Serializer.Json.Deserialize<MajnetSongDetail>("{\"id\":\"x\",\"title\":\"t\",\"hash\":\"h\"}");
+            var detail = JsonConvert.DeserializeObject<MajnetSongDetail>("{\"id\":\"x\",\"title\":\"t\",\"hash\":\"h\"}");
 
             Assert.That(detail, Is.Not.Null);
             Assert.That(detail!.Id, Is.EqualTo("x"));
@@ -63,7 +62,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
         [Test]
         public void MajnetSongDetail_OmittedFields_AreEmpty()
         {
-            var detail = Serializer.Json.Deserialize<MajnetSongDetail>("{}");
+            var detail = JsonConvert.DeserializeObject<MajnetSongDetail>("{}");
 
             Assert.That(detail, Is.Not.Null);
             Assert.That(detail!.Id, Is.Empty);
@@ -83,7 +82,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
             const string json = "{\"id\":\"dan-1\",\"name\":\"Expert\",\"createdBy\":\"author\",\"description\":\"Four songs\","
                 + "\"songHashs\":[\"aaa\",\"bbb\"],\"isPlayList\":true,\"isForceGameover\":false}";
 
-            var info = Serializer.Json.Deserialize<MajNetOnlineDanInfo>(json);
+            var info = JsonConvert.DeserializeObject<MajNetOnlineDanInfo>(json);
 
             Assert.That(info.Id, Is.EqualTo("dan-1"));
             Assert.That(info.Name, Is.EqualTo("Expert"));
@@ -100,7 +99,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
         {
             const string json = "{\"id\":\"d\",\"name\":\"n\",\"createdBy\":\"c\",\"description\":\"\",\"songHashs\":[]}";
 
-            var info = Serializer.Json.Deserialize<MajNetOnlineDanInfo>(json);
+            var info = JsonConvert.DeserializeObject<MajNetOnlineDanInfo>(json);
 
             Assert.That(info.SongHashs, Is.Empty);
             Assert.That(info.IsPlayList, Is.False);
@@ -114,7 +113,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
             const string json = "{\"chartId\":\"6f9619ff-8b86-d011-b42d-00c04fc964ff\",\"plays\":12,\"score\":3,\"upvotes\":5,"
                 + "\"downvotes\":2,\"comments\":4,\"myVote\":-1}";
 
-            var summary = Serializer.Json.Deserialize<MajNetChartInteractSummary>(json);
+            var summary = JsonConvert.DeserializeObject<MajNetChartInteractSummary>(json);
 
             Assert.That(summary.ChartId, Is.EqualTo("6f9619ff-8b86-d011-b42d-00c04fc964ff"));
             Assert.That(summary.Plays, Is.EqualTo(12));
@@ -129,8 +128,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
         [Test]
         public void VoteResult_CommentVote_HasNoCounts()
         {
-            var chart = Serializer.Json.Deserialize<MajNetVoteResult>("{\"score\":1,\"upvotes\":2,\"downvotes\":1,\"myVote\":1}");
-            var comment = Serializer.Json.Deserialize<MajNetVoteResult>("{\"score\":-2,\"myVote\":0}");
+            var chart = JsonConvert.DeserializeObject<MajNetVoteResult>("{\"score\":1,\"upvotes\":2,\"downvotes\":1,\"myVote\":1}");
+            var comment = JsonConvert.DeserializeObject<MajNetVoteResult>("{\"score\":-2,\"myVote\":0}");
 
             Assert.That(chart.Upvotes, Is.EqualTo(2));
             Assert.That(chart.Downvotes, Is.EqualTo(1));
@@ -153,7 +152,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
                 + "\"createdAt\":\"2024-01-02T03:05:00Z\",\"editedAt\":null,\"deleted\":false,\"removed\":true,\"replies\":[]}]}],"
                 + "\"total\":1,\"commentCount\":2,\"page\":1,\"pageSize\":20,\"sort\":\"controversial\"}";
 
-            var page = Serializer.Json.Deserialize<MajNetCommentPage>(json);
+            var page = JsonConvert.DeserializeObject<MajNetCommentPage>(json);
 
             Assert.That(page.Sort, Is.EqualTo(CommentSort.Controversial));
             Assert.That(page.CommentCount, Is.EqualTo(2));
@@ -181,7 +180,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
                 + "\"acc\":100.5,\"comboState\":\"AP\",\"timestamp\":\"2024-03-04T05:06:07Z\"}],[],"
                 + "[{\"player\":{\"username\":\"other\"},\"acc\":97.25,\"comboState\":1,\"timestamp\":\"2024-03-04T05:06:08Z\"}]]}";
 
-            var info = Serializer.Json.Deserialize<MajNetSongScoreInfo>(json);
+            var info = JsonConvert.DeserializeObject<MajNetSongScoreInfo>(json);
 
             Assert.That(info.Hash, Is.EqualTo("h1"));
             Assert.That(info.Scores, Has.Length.EqualTo(3));
@@ -191,19 +190,19 @@ namespace MajdataPlay.Tests.Game.Misc.Net.Models
             Assert.That(best.Player.Username, Is.EqualTo("player"));
             Assert.That(best.Player.DisplayName, Is.EqualTo("nick"));
             Assert.That(best.Acc, Is.EqualTo(100.5f));
-            Assert.That(best.ComboState, Is.EqualTo(ComboState.AP));
+            Assert.That(best.ComboState, Is.EqualTo(MajNetComboState.AP));
             Assert.That(best.Timestamp.ToUniversalTime(), Is.EqualTo(new DateTime(2024, 3, 4, 5, 6, 7, DateTimeKind.Utc)));
             var other = info.Scores[2][0];
             Assert.That(other.Player.DisplayName, Is.EqualTo("other"));
             Assert.That(other.Acc, Is.EqualTo(97.25f));
-            Assert.That(other.ComboState, Is.EqualTo(ComboState.FC));
+            Assert.That(other.ComboState, Is.EqualTo(MajNetComboState.FC));
         }
 
         /// <summary>Checks that an empty score sheet leaves the hash unset and the score lists null.</summary>
         [Test]
         public void SongScoreInfo_EmptyObject_HasNoScores()
         {
-            var info = Serializer.Json.Deserialize<MajNetSongScoreInfo>("{}");
+            var info = JsonConvert.DeserializeObject<MajNetSongScoreInfo>("{}");
 
             Assert.That(info.Hash, Is.Null);
             Assert.That(info.Scores, Is.Null);

@@ -306,7 +306,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         /// <param name="acc">The achievement.</param>
         /// <param name="combo">The combo state.</param>
         /// <returns>The score.</returns>
-        private static MajNetSongScore Score(string name, float acc, MajdataPlay.Scenes.Game.ComboState combo = MajdataPlay.Scenes.Game.ComboState.None)
+        private static MajNetSongScore Score(string name, float acc, MajNetComboState combo = MajNetComboState.None)
         {
             return new MajNetSongScore
             {
@@ -328,9 +328,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             var scores = new[]
             {
                 Score("low", 97.5f),
-                Score("top", 100.6543f, MajdataPlay.Scenes.Game.ComboState.APPlus),
+                Score("top", 100.6543f, MajNetComboState.APPlus),
                 Score("me", 90f),
-                Score("mid", 99f, MajdataPlay.Scenes.Game.ComboState.FC),
+                Score("mid", 99f, MajNetComboState.FC),
             };
 
             PrivateMember.Invoke(displayer, "DisplayRanker", (object)scores);
@@ -405,11 +405,11 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateRankDisplayer(Canvas);
 
-            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajdataPlay.Scenes.Game.ComboState.APPlus), Is.EqualTo("<color=#FF8000>AP<sup>+</sup></color>"));
-            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajdataPlay.Scenes.Game.ComboState.FCPlus), Is.EqualTo("<color=#0080FF>FC<sup>+</sup></color>"));
-            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajdataPlay.Scenes.Game.ComboState.AP), Is.EqualTo("<color=#FF8000>AP</color>"));
-            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajdataPlay.Scenes.Game.ComboState.FC), Is.EqualTo("<color=#0080FF>FC</color>"));
-            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajdataPlay.Scenes.Game.ComboState.None), Is.Empty);
+            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajNetComboState.APPlus), Is.EqualTo("<color=#FF8000>AP<sup>+</sup></color>"));
+            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajNetComboState.FCPlus), Is.EqualTo("<color=#0080FF>FC<sup>+</sup></color>"));
+            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajNetComboState.AP), Is.EqualTo("<color=#FF8000>AP</color>"));
+            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajNetComboState.FC), Is.EqualTo("<color=#0080FF>FC</color>"));
+            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajNetComboState.None), Is.Empty);
         }
 
         /// <summary>Checks that the empty message follows language changes.</summary>

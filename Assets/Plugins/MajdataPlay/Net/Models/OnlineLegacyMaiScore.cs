@@ -1,4 +1,3 @@
-using MajdataPlay.Scenes.Game;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 using UnityEngine.Scripting;
@@ -14,12 +13,12 @@ namespace MajdataPlay.Net.Models
         /// <summary>Gets the hash of the entire chart the player played.</summary>
         public string Hash { get; init; } = string.Empty;
         /// <summary>Gets the zero-based difficulty of the played level.</summary>
-        public ChartLevel ChartLevel { get; init; }
+        public MajNetChartLevel ChartLevel { get; init; }
         /// <summary>Gets the accuracies of this play.</summary>
-        public Accurate Acc { get; init; }
+        public MajNetAccuracy Acc { get; init; }
         /// <summary>Gets the DX score of this play.</summary>
         public long DXScore { get; init; }
         /// <summary>Gets the combo state of this play.</summary>
-        public ComboState ComboState { get; init; }
+        public MajNetComboState ComboState { get; init; }
     }
 }
