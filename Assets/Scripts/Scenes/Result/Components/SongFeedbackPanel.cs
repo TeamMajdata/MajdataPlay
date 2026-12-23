@@ -4,7 +4,7 @@ using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 using MajdataPlay.Net;
-using MajdataPlay.Net.Models;
+using MajdataNet.Client.Models;
 using LitMotion;
 using TMPro;
 using UnityEngine;
@@ -256,9 +256,9 @@ namespace MajdataPlay.Scenes.Result.Components
             var token = this.GetCancellationTokenOnDestroy();
             try
             {
-                var response = await Online.MaiChart.GetInteractSummaryAsync(_song!, token, forceRefresh: true);
+                var response = await _song!.Activity.GetSummaryAsync(token, forceRefresh: true);
                 await UniTask.SwitchToMainThread(token);
-                if (response is not MajNetChartInteractSummary summary)
+                if (response is not InteractionSummary summary)
                 {
                     _status.text = "MAJTEXT_FEEDBACK_LOAD_FAILED".i18n();
                     return;
@@ -324,9 +324,9 @@ namespace MajdataPlay.Scenes.Result.Components
                 {
                     // A failed response does not prove that the server rejected the vote, so it stays unconfirmed.
                     _isVoteUnconfirmed = true;
-                    var response = await Online.MaiChart.VoteAsync(_song!, vote, token);
+                    var response = await _song!.Activity.VoteAsync(vote, token);
                     await UniTask.SwitchToMainThread(token);
-                    if (!response.IsSuccessfully)
+                    if (!response.IsSuccess)
                     {
                         ShowFailure(response.StatusCode);
                         return false;
@@ -336,9 +336,9 @@ namespace MajdataPlay.Scenes.Result.Components
                 }
                 if (comment.Length != 0)
                 {
-                    var response = await Online.MaiChart.PostCommentAsync(_song!, comment, token);
+                    var response = await _song!.Activity.PostCommentAsync(comment, token);
                     await UniTask.SwitchToMainThread(token);
-                    if (!response.IsSuccessfully)
+                    if (!response.IsSuccess)
                     {
                         ShowFailure(response.StatusCode);
                         return false;

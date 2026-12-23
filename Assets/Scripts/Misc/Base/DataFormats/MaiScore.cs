@@ -1,6 +1,6 @@
 using AccountScore = MajdataNet.Client.Models.AccountScore;
 using MajdataPlay.Collections;
-using MajdataPlay.Net.Models;
+using Sdk = MajdataNet.Client.Models;
 using MajdataPlay.Scenes.Game;
 using System;
 
@@ -69,30 +69,43 @@ namespace MajdataPlay
             };
         }
 
-        /// <summary>Creates an online submission from this play without including local history or judgments.</summary>
-        /// <param name="chartId">The identifier of the online chart that was played.</param>
-        /// <param name="level">The played difficulty used by the legacy score route.</param>
-        /// <returns>A submission with a null level hash when only the legacy route is available.</returns>
-        /// <exception cref="ArgumentNullException">The chart identifier is null.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">The difficulty is outside the seven supported levels.</exception>
-        public OnlineMaiScore ToOnlineScore(string chartId, ChartLevel level)
+        /// <summary>Creates a level score request without including local-only statistics.</summary>
+        /// <param name="chartId">The identifier of the played chart.</param>
+        /// <returns>The SDK score body. The level hash travels in the route.</returns>
+        public Sdk.ScoreRequest ToOnlineScore(Guid chartId)
         {
-            if (chartId is null)
+            return new Sdk.ScoreRequest
             {
-                throw new ArgumentNullException(nameof(chartId));
+                ChartId = chartId,
+                Acc = new Sdk.Accuracy { Dx = Acc.DX, Classic = Acc.Classic },
+                DxScore = DXScore,
+                ComboState = (Sdk.ComboState)ComboState
+            };
+        }
+
+        /// <summary>Creates the score body used by servers without level-hash routing.</summary>
+        /// <param name="hash">The whole-chart hash.</param>
+        /// <param name="level">The difficulty played.</param>
+        /// <returns>The legacy SDK score body.</returns>
+        /// <exception cref="ArgumentException">The chart hash is missing.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The difficulty is invalid.</exception>
+        public Sdk.LegacyScoreRequest ToLegacyScore(string hash, ChartLevel level)
+        {
+            if (string.IsNullOrWhiteSpace(hash))
+            {
+                throw new ArgumentException("A chart hash is required.", nameof(hash));
             }
             if ((uint)level > (uint)ChartLevel.UTAGE)
             {
                 throw new ArgumentOutOfRangeException(nameof(level));
             }
-            return new OnlineMaiScore
+            return new Sdk.LegacyScoreRequest
             {
-                ChartId = chartId,
-                LevelHash = string.IsNullOrEmpty(LevelHash) ? null : LevelHash,
-                ChartLevel = (MajNetChartLevel)level,
-                Acc = new MajNetAccuracy { DX = Acc.DX, Classic = Acc.Classic },
-                DXScore = DXScore,
-                ComboState = (MajNetComboState)ComboState,
+                Hash = hash,
+                ChartLevel = (int)level,
+                Acc = new Sdk.Accuracy { Dx = Acc.DX, Classic = Acc.Classic },
+                DxScore = DXScore,
+                ComboState = (Sdk.ComboState)ComboState
             };
         }
     }

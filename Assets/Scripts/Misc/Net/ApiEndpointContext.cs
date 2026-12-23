@@ -1,3 +1,4 @@
+using MajdataPlay.Collections;
 using MajdataNet.Client;
 using MajdataNet.Client.Models;
 using Nito.AsyncEx;
@@ -12,6 +13,18 @@ namespace MajdataPlay.Net
     /// <summary>Holds the transient account and machine state of one endpoint for the current run.</summary>
     internal sealed class ApiEndpointContext : IDisposable
     {
+        /// <summary>How long player-specific chart responses remain reusable.</summary>
+        private static readonly TimeSpan s_cacheLifetime = TimeSpan.FromSeconds(MajEnv.ONLINE_RESPONSE_CACHE_TTL_SEC);
+
+        /// <summary>Gets the votes and counts for charts in this session.</summary>
+        internal TtlCache<Guid, InteractionSummary> Summaries { get; } = new(s_cacheLifetime);
+
+        /// <summary>Gets the discussion pages for this player and server.</summary>
+        internal TtlCache<(Guid ChartId, CommentSort Sort, int Page), CommentPage> CommentPages { get; } = new(s_cacheLifetime);
+
+        /// <summary>Gets the leaderboards by chart identifier in this session.</summary>
+        internal TtlCache<Guid, ChartLeaderboard> Leaderboards { get; } = new(s_cacheLifetime);
+
         /// <summary>Serializes requests that change the session or machine registration.</summary>
         private readonly AsyncLock _lock = new();
 
@@ -76,8 +89,16 @@ namespace MajdataPlay.Net
             if (_isLoggedIn != isLoggedIn)
             {
                 _isLoggedIn = isLoggedIn;
-                Online.ClearResponseCache();
+                ClearResponseCache();
             }
+        }
+
+        /// <summary>Invalidates this account's cached responses and any loads still in flight.</summary>
+        public void ClearResponseCache()
+        {
+            Summaries.Clear();
+            CommentPages.Clear();
+            Leaderboards.Clear();
         }
 
         /// <summary>Records how the player signed in without overwriting the configured credentials.</summary>
@@ -138,6 +159,7 @@ namespace MajdataPlay.Net
         public void Dispose()
         {
             ResetAccount();
+            ClearResponseCache();
             Client.Dispose();
         }
 

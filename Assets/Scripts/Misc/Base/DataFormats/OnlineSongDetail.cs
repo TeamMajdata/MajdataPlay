@@ -36,6 +36,10 @@ namespace MajdataPlay
         public DateTime Timestamp { get; init; }
         public string Hash { get; init; }
         public ApiEndpoint ServerInfo => _serverInfo;
+
+        /// <summary>Gets the interactions and rankings for this chart in its current session.</summary>
+        /// <exception cref="FormatException">The chart identifier is invalid.</exception>
+        public ChartActivity Activity => new(this);
         /// <summary>Gets the record of this chart's file digests, which locates its files in the object store.</summary>
         public OnlineChartRecord Record => _record;
 

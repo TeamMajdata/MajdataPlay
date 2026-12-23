@@ -1,7 +1,7 @@
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Net;
-using MajdataPlay.Net.Models;
+using MajdataNet.Client.Models;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -82,10 +82,10 @@ namespace MajdataPlay.Scenes.List
         {
             await UniTask.SwitchToThreadPool();
             await Task.Delay(loadDelayMS, token);
-            var summary = await RequestAsync(() => Online.MaiChart.GetInteractSummaryAsync(detail, token), token);
+            var summary = await RequestAsync(() => detail.Activity.GetSummaryAsync(token), token);
 
             await UniTask.SwitchToMainThread(token);
-            if (summary is not MajNetChartInteractSummary counts)
+            if (summary is not InteractionSummary counts)
             {
                 return;
             }
@@ -110,9 +110,9 @@ namespace MajdataPlay.Scenes.List
             {
                 return;
             }
-            var page = await RequestAsync(() => Online.MaiChart.GetCommentsAsync(detail, CommentSort.Best, 1, token), token);
+            var page = await RequestAsync(() => detail.Activity.GetCommentsAsync(token: token), token);
             await UniTask.SwitchToMainThread(token);
-            if (page is not MajNetCommentPage comments)
+            if (page is not CommentPage comments)
             {
                 return;
             }
@@ -120,7 +120,7 @@ namespace MajdataPlay.Scenes.List
             foreach (var comment in comments.Items)
             {
                 // A deleted comment with replies stays in the thread as a placeholder without author or text.
-                if (comment.IsPlaceholder)
+                if (comment.Deleted || comment.Removed)
                 {
                     continue;
                 }
@@ -136,7 +136,7 @@ namespace MajdataPlay.Scenes.List
         /// <param name="request">The request.</param>
         /// <param name="token">The token canceling the request.</param>
         /// <returns>The response, or null when the request failed or was canceled.</returns>
-        async ValueTask<T?> RequestAsync<T>(Func<ValueTask<T?>> request, CancellationToken token) where T : struct
+        async ValueTask<T?> RequestAsync<T>(Func<ValueTask<T?>> request, CancellationToken token) where T : class
         {
             try
             {

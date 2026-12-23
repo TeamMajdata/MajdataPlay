@@ -47,16 +47,6 @@ namespace MajdataPlay.Net
         /// <summary>Sessions by endpoint instance. Hold the dictionary lock only for lookups, resets and snapshots.</summary>
         private static readonly Dictionary<ApiEndpoint, ApiEndpointContext> s_contexts = new();
 
-        // Declared before the caches: static initializers run in textual order.
-        /// <summary>How long a response read from a server is reused.</summary>
-        private static readonly TimeSpan s_responseTimeToLive = TimeSpan.FromSeconds(MajEnv.ONLINE_RESPONSE_CACHE_TTL_SEC);
-        /// <summary>The responses of <c>GET maichart/{chartId}/interactsum</c>, by request URI.</summary>
-        private static readonly TtlCache<Uri, MajNetChartInteractSummary> s_interactSummaries = new(s_responseTimeToLive);
-        /// <summary>The responses of <c>GET maichart/{chartId}/comments</c>, by request URI, which holds the order and the page.</summary>
-        private static readonly TtlCache<Uri, MajNetCommentPage> s_commentPages = new(s_responseTimeToLive);
-        /// <summary>The responses of <c>GET maiscore/leaderboard/chart/by-id/{chartId}</c>, by request URI.</summary>
-        private static readonly TtlCache<Uri, MajNetSongScoreInfo> s_scoreInfos = new(s_responseTimeToLive);
-
         /// <summary>
         /// Revalidates the machine registration and the login of every endpoint that reports them, so a session that expired
         /// on the server is no longer treated as alive.
@@ -179,9 +169,13 @@ namespace MajdataPlay.Net
         /// </summary>
         public static void ClearResponseCache()
         {
-            s_interactSummaries.Clear();
-            s_commentPages.Clear();
-            s_scoreInfos.Clear();
+            lock (s_contexts)
+            {
+                foreach (var context in s_contexts.Values)
+                {
+                    context.ClearResponseCache();
+                }
+            }
         }
 
         #region Internal method
@@ -385,7 +379,6 @@ namespace MajdataPlay.Net
                 }
                 s_contexts.Clear();
             }
-            ClearResponseCache();
         }
 
         /// <summary>Snapshots the active sessions before issuing requests without holding the registry lock.</summary>

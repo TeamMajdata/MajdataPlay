@@ -1,4 +1,3 @@
-using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -6,7 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using LitMotion;
 using MajdataPlay.Net;
-using MajdataPlay.Net.Models;
+using MajdataNet.Client.Models;
+using SdkComboState = MajdataNet.Client.Models.ComboState;
 using MajdataPlay.Scenes.List;
 using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
 using MajdataPlay.Threading;
@@ -308,11 +308,11 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         /// <param name="acc">The achievement.</param>
         /// <param name="combo">The combo state.</param>
         /// <returns>The score.</returns>
-        private static MajNetSongScore Score(string name, float acc, MajNetComboState combo = MajNetComboState.None)
+        private static LeaderboardEntry Score(string name, float acc, SdkComboState combo = SdkComboState.None)
         {
-            return new MajNetSongScore
+            return new LeaderboardEntry
             {
-                Player = new MajdataPlay.Net.Models.UserProfile { Username = name, Nickname = name + "Nick" },
+                Player = new UserProfile { Username = name, Nickname = name + "Nick" },
                 Acc = acc,
                 ComboState = combo
             };
@@ -331,9 +331,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             var scores = new[]
             {
                 Score("low", 97.5f),
-                Score("top", 100.6543f, MajNetComboState.APPlus),
+                Score("top", 100.6543f, SdkComboState.APPlus),
                 Score("me", 90f),
-                Score("mid", 99f, MajNetComboState.FC),
+                Score("mid", 99f, SdkComboState.FC),
             };
 
             PrivateMember.Invoke(displayer, "DisplayRanker", (object)scores);
@@ -377,9 +377,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateRankDisplayer(Canvas);
             displayer.SetSongDetail(CreateOnlineSong("ranker"), ChartLevel.Master);
-            MajNetSongScoreInfo? response = groups == -2 ? null : new MajNetSongScoreInfo
+            ChartLeaderboard? response = groups == -2 ? null : new ChartLeaderboard
             {
-                Scores = groups < 0 ? null! : new MajNetSongScore[groups][],
+                Scores = groups < 0 ? null! : new LeaderboardEntry[groups][],
             };
             PrivateMember.SetField(displayer, "_onlineScoreFetchTask", Task.FromResult(response));
             PrivateMember.SetField(displayer, "_loadTimer", 1f);
@@ -397,7 +397,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateRankDisplayer(Canvas);
 
-            PrivateMember.Invoke(displayer, "DisplayRanker", (object)Array.Empty<MajNetSongScore>());
+            PrivateMember.Invoke(displayer, "DisplayRanker", (object)Array.Empty<LeaderboardEntry>());
 
             Assert.That(PrivateMember.GetField<GameObject>(displayer, "_emptyIndicator").activeSelf, Is.True);
             Assert.That(PrivateMember.GetField<GameObject>(displayer, "_loadingIndicator").activeSelf, Is.False);
@@ -409,11 +409,11 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateRankDisplayer(Canvas);
 
-            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajNetComboState.APPlus), Is.EqualTo("<color=#FF8000>AP<sup>+</sup></color>"));
-            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajNetComboState.FCPlus), Is.EqualTo("<color=#0080FF>FC<sup>+</sup></color>"));
-            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajNetComboState.AP), Is.EqualTo("<color=#FF8000>AP</color>"));
-            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajNetComboState.FC), Is.EqualTo("<color=#0080FF>FC</color>"));
-            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", MajNetComboState.None), Is.Empty);
+            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", SdkComboState.APPlus), Is.EqualTo("<color=#FF8000>AP<sup>+</sup></color>"));
+            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", SdkComboState.FCPlus), Is.EqualTo("<color=#0080FF>FC<sup>+</sup></color>"));
+            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", SdkComboState.AP), Is.EqualTo("<color=#FF8000>AP</color>"));
+            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", SdkComboState.FC), Is.EqualTo("<color=#0080FF>FC</color>"));
+            Assert.That(PrivateMember.Invoke<string>(displayer, "CombostateToStr", SdkComboState.None), Is.Empty);
         }
 
         /// <summary>Checks that the empty message follows language changes.</summary>

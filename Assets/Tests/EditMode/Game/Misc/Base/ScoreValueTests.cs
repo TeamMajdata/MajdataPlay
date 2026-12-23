@@ -1,7 +1,7 @@
 using AccountScore = MajdataNet.Client.Models.AccountScore;
 using System;
 using MajdataPlay.Collections;
-using MajdataPlay.Net.Models;
+using Sdk = MajdataNet.Client.Models;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Tests.Game.Misc.Support;
 using NUnit.Framework;
@@ -129,11 +129,11 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         {
             foreach (ChartLevel level in Enum.GetValues(typeof(ChartLevel)))
             {
-                Assert.That(((MajNetChartLevel)level).ToString(), Is.EqualTo(level.ToString()));
+                Assert.That(new MaiScore().ToLegacyScore("hash", level).ChartLevel, Is.EqualTo((int)level));
             }
             foreach (ComboState state in Enum.GetValues(typeof(ComboState)))
             {
-                Assert.That(((MajNetComboState)state).ToString(), Is.EqualTo(state.ToString()));
+                Assert.That(((Sdk.ComboState)state).ToString(), Is.EqualTo(state.ToString()));
             }
         }
 
@@ -145,9 +145,9 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             {
                 LevelHash = new string('a', 64),
                 ChartLevel = (int)ChartLevel.Expert,
-                Acc = new MajdataNet.Client.Models.Accuracy { Dx = 100.125, Classic = 99.75 },
+                Acc = new Sdk.Accuracy { Dx = 100.125, Classic = 99.75 },
                 DxScore = 4294967296L,
-                ComboState = MajdataNet.Client.Models.ComboState.FCPlus,
+                ComboState = Sdk.ComboState.FCPlus,
                 Timestamp = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc)
             };
 
@@ -180,9 +180,9 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         {
             var score = new MaiScore();
 
-            Assert.Throws<ArgumentNullException>(() => score.ToOnlineScore(null!, ChartLevel.Basic));
-            Assert.Throws<ArgumentOutOfRangeException>(() => score.ToOnlineScore("chart", (ChartLevel)(-1)));
-            Assert.Throws<ArgumentOutOfRangeException>(() => score.ToOnlineScore("chart", (ChartLevel)7));
+            Assert.Throws<ArgumentException>(() => score.ToLegacyScore(string.Empty, ChartLevel.Basic));
+            Assert.Throws<ArgumentOutOfRangeException>(() => score.ToLegacyScore("chart", (ChartLevel)(-1)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => score.ToLegacyScore("chart", (ChartLevel)7));
         }
 
         /// <summary>Checks the default values of a new score record.</summary>

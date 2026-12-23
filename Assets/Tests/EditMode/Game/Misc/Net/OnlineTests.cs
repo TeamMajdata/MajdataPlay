@@ -1,3 +1,4 @@
+using CommentSort = MajdataNet.Client.Models.CommentSort;
 using UserProfile = MajdataNet.Client.Models.UserProfile;
 using MajdataNet.Client;
 using System;
@@ -783,28 +784,28 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     ? StubHttpScope.Respond(HttpStatusCode.OK, "{\"score\":4,\"upvotes\":5,\"downvotes\":1,\"myVote\":1}")
                     : StubHttpScope.Respond(HttpStatusCode.OK, "{\"chartId\":\"" + song.Id + "\",\"plays\":3,\"score\":3,\"upvotes\":4,\"downvotes\":1,\"comments\":2,\"myVote\":0}");
 
-                var first = await Online.MaiChart.GetInteractSummaryAsync(song);
-                var cached = await Online.MaiChart.GetInteractSummaryAsync(song);
-                Assert.That(first!.Value.ChartId, Is.EqualTo(song.Id));
-                Assert.That(first.Value.Plays, Is.EqualTo(3));
-                Assert.That(first.Value.Comments, Is.EqualTo(2));
-                Assert.That(cached!.Value.Score, Is.EqualTo(3));
+                var first = await song.Activity.GetSummaryAsync();
+                var cached = await song.Activity.GetSummaryAsync();
+                Assert.That(first!.ChartId, Is.EqualTo(Guid.Parse(song.Id)));
+                Assert.That(first.Plays, Is.EqualTo(3));
+                Assert.That(first.Comments, Is.EqualTo(2));
+                Assert.That(cached!.Score, Is.EqualTo(3));
                 Assert.That(_http.Requests.Length, Is.EqualTo(1));
                 Assert.That(_http.Requests[0].Uri.AbsolutePath, Is.EqualTo($"/api/maichart/{song.Id}/interactsum"));
 
-                var vote = await Online.MaiChart.VoteAsync(song, 1);
-                Assert.That(vote.IsSuccessfully, Is.True);
-                Assert.That(vote.Deserialize().MyVote, Is.EqualTo(1));
-                Assert.That(vote.Deserialize().Upvotes, Is.EqualTo(5));
+                var vote = await song.Activity.VoteAsync(1);
+                Assert.That(vote.IsSuccess, Is.True);
+                Assert.That(vote.Value!.MyVote, Is.EqualTo(1));
+                Assert.That(vote.Value!.Upvotes, Is.EqualTo(5));
                 var request = _http.Requests[1];
                 Assert.That(request.Method, Is.EqualTo(HttpMethod.Put));
                 Assert.That(request.Uri.AbsolutePath, Is.EqualTo($"/api/maichart/{song.Id}/vote"));
                 Assert.That(JObject.Parse(request.Body)["value"]!.Value<int>(), Is.EqualTo(1));
-                await Online.MaiChart.GetInteractSummaryAsync(song);
+                await song.Activity.GetSummaryAsync();
                 Assert.That(_http.Requests.Length, Is.EqualTo(3), "A stored vote refreshes the counts.");
 
                 Online.ClearResponseCache();
-                await Online.MaiChart.GetInteractSummaryAsync(song);
+                await song.Activity.GetSummaryAsync();
                 Assert.That(_http.Requests.Length, Is.EqualTo(4));
             });
         }
@@ -831,15 +832,15 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     return StubHttpScope.Respond(HttpStatusCode.OK, "{\"score\":0,\"upvotes\":0,\"downvotes\":0,\"myVote\":0}");
                 };
 
-                var withdrawn = await Online.MaiChart.VoteAsync(song, 0);
-                Assert.That(withdrawn.IsSuccessfully, Is.True);
+                var withdrawn = await song.Activity.VoteAsync(0);
+                Assert.That(withdrawn.IsSuccess, Is.True);
                 Assert.That(JObject.Parse(_http.Requests[0].Body)["value"]!.Value<int>(), Is.EqualTo(0));
                 Assert.That(mediaType, Is.EqualTo("application/json"));
 
                 var failure = default(Exception);
                 try
                 {
-                    await Online.MaiChart.VoteAsync(song, 2);
+                    await song.Activity.VoteAsync(2);
                 }
                 catch (ArgumentOutOfRangeException exception)
                 {
@@ -848,12 +849,12 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(failure, Is.Not.Null);
                 Assert.That(_http.Requests.Length, Is.EqualTo(1));
 
-                await Online.MaiChart.GetInteractSummaryAsync(song);
+                await song.Activity.GetSummaryAsync();
                 _http.RespondWith(HttpStatusCode.Forbidden, "{\"code\":-127,\"message\":\"The uploader disabled interactions on their charts\"}");
-                var refused = await Online.MaiChart.VoteAsync(song, 1);
-                Assert.That(refused.IsSuccessfully, Is.False);
+                var refused = await song.Activity.VoteAsync(1);
+                Assert.That(refused.IsSuccess, Is.False);
                 Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
-                Assert.That((await Online.MaiChart.GetInteractSummaryAsync(song))!.Value.Plays, Is.EqualTo(1));
+                Assert.That((await song.Activity.GetSummaryAsync())!.Plays, Is.EqualTo(1));
                 Assert.That(_http.Requests.Length, Is.EqualTo(3), "A refused vote keeps the cached counts.");
             });
         }
@@ -887,23 +888,23 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                         : StubHttpScope.Respond(HttpStatusCode.OK, page);
                 };
 
-                var first = await Online.MaiChart.GetCommentsAsync(song);
-                await Online.MaiChart.GetCommentsAsync(song);
+                var first = await song.Activity.GetCommentsAsync();
+                await song.Activity.GetCommentsAsync();
                 Assert.That(_http.Requests.Length, Is.EqualTo(1));
                 Assert.That(_http.Requests[0].Uri.AbsolutePath, Is.EqualTo($"/api/maichart/{song.Id}/comments"));
                 Assert.That(_http.Requests[0].Uri.Query, Is.EqualTo("?sort=best&page=1"));
-                var placeholder = first!.Value.Items.Single();
-                Assert.That(placeholder.IsPlaceholder, Is.True);
+                var placeholder = first!.Items.Single();
+                Assert.That(placeholder.Deleted, Is.True);
                 Assert.That(placeholder.Replies.Single().Author, Is.EqualTo("bob"));
                 Assert.That(placeholder.Replies.Single().ParentId, Is.EqualTo(placeholder.Id));
-                Assert.That(first.Value.Sort, Is.EqualTo(CommentSort.Best));
+                Assert.That(first.Sort, Is.EqualTo(CommentSort.Best));
 
-                await Online.MaiChart.GetCommentsAsync(song, CommentSort.Controversial, 2);
+                await song.Activity.GetCommentsAsync(CommentSort.Controversial, 2);
                 Assert.That(_http.Requests[1].Uri.Query, Is.EqualTo("?sort=controversial&page=2"));
                 var failure = default(Exception);
                 try
                 {
-                    await Online.MaiChart.GetCommentsAsync(song, CommentSort.Best, 0);
+                    await song.Activity.GetCommentsAsync(CommentSort.Best, 0);
                 }
                 catch (ArgumentOutOfRangeException exception)
                 {
@@ -911,23 +912,23 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 }
                 Assert.That(failure, Is.Not.Null);
 
-                await Online.MaiChart.GetInteractSummaryAsync(song);
-                var posted = await Online.MaiChart.PostCommentAsync(song, "Nice chart");
+                await song.Activity.GetSummaryAsync();
+                var posted = await song.Activity.PostCommentAsync("Nice chart");
                 Assert.That(posted.StatusCode, Is.EqualTo(HttpStatusCode.Created));
-                Assert.That(posted.Deserialize().Body, Is.EqualTo("Nice chart"));
+                Assert.That(posted.Value!.Body, Is.EqualTo("Nice chart"));
                 var post = _http.Requests[3];
                 Assert.That(post.Method, Is.EqualTo(HttpMethod.Post));
                 Assert.That(post.Uri.AbsolutePath, Is.EqualTo($"/api/maichart/{song.Id}/comments"));
                 Assert.That(JObject.Parse(post.Body)["body"]!.Value<string>(), Is.EqualTo("Nice chart"));
 
-                await Online.MaiChart.GetCommentsAsync(song);
-                await Online.MaiChart.GetInteractSummaryAsync(song);
+                await song.Activity.GetCommentsAsync();
+                await song.Activity.GetSummaryAsync();
                 Assert.That(_http.Requests.Length, Is.EqualTo(6), "A posted comment refreshes the comments and the counts.");
             });
         }
 
         /// <summary>
-        /// Checks that responses are cached by request URI, so every song object of a chart shares them, and that a change
+        /// Checks that responses are shared by chart within a session and that a change
         /// of the login drops them, since they carry the votes of the user who read them.
         /// </summary>
         /// <returns>The test coroutine.</returns>
@@ -940,21 +941,43 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 using var sameChart = CreateSong(song.Id);
                 _http.RespondWith(HttpStatusCode.OK, "{\"plays\":1,\"myVote\":0}");
 
-                await Online.MaiChart.GetInteractSummaryAsync(song);
-                Assert.That((await Online.MaiChart.GetInteractSummaryAsync(sameChart))!.Value.Plays, Is.EqualTo(1));
+                await song.Activity.GetSummaryAsync();
+                Assert.That((await sameChart.Activity.GetSummaryAsync())!.Plays, Is.EqualTo(1));
                 Assert.That(_http.Requests.Length, Is.EqualTo(1));
 
                 Context.SetLoggedIn(true);
-                await Online.MaiChart.GetInteractSummaryAsync(song);
+                await song.Activity.GetSummaryAsync();
                 Assert.That(_http.Requests.Length, Is.EqualTo(2), "A login drops the cached responses.");
 
                 Context.SetLoggedIn(true);
-                await Online.MaiChart.GetInteractSummaryAsync(song);
+                await song.Activity.GetSummaryAsync();
                 Assert.That(_http.Requests.Length, Is.EqualTo(2), "Confirming the same login keeps them.");
 
                 Context.SetLoggedIn(false);
-                await Online.MaiChart.GetInteractSummaryAsync(song);
+                await song.Activity.GetSummaryAsync();
                 Assert.That(_http.Requests.Length, Is.EqualTo(3), "A logout drops them.");
+            });
+        }
+
+        /// <summary>Checks that the same chart at the same address does not share two players' responses.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ResponseCache_IsolatedAcrossEndpointInstances()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var song = CreateSong();
+                var owner = Context;
+                _http.RespondWith(HttpStatusCode.OK, "{\"myVote\":1}");
+                await song.Activity.GetSummaryAsync();
+                _endpoint = new ApiEndpoint { Url = _endpoint.Url };
+                using var other = CreateSong(song.Id);
+                _http.RespondWith(HttpStatusCode.OK, "{\"myVote\":-1}");
+                Assert.That((await other.Activity.GetSummaryAsync())!.MyVote, Is.EqualTo(-1));
+                Assert.That((await song.Activity.GetSummaryAsync())!.MyVote, Is.EqualTo(1));
+                owner.SetLoggedIn(true);
+                Assert.That((await other.Activity.GetSummaryAsync())!.MyVote, Is.EqualTo(-1));
+                Assert.That(_http.Requests, Has.Length.EqualTo(2));
             });
         }
 
@@ -967,17 +990,17 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 using var song = CreateSong();
                 _http.RespondWith(HttpStatusCode.OK, "{\"plays\":1}");
-                await Online.MaiChart.GetInteractSummaryAsync(song);
+                await song.Activity.GetSummaryAsync();
                 _http.RespondWith(HttpStatusCode.OK, "{\"plays\":2}");
 
-                var cached = await Online.MaiChart.GetInteractSummaryAsync(song);
-                Assert.That(cached!.Value.Plays, Is.EqualTo(1));
+                var cached = await song.Activity.GetSummaryAsync();
+                Assert.That(cached!.Plays, Is.EqualTo(1));
                 Assert.That(_http.Requests.Length, Is.EqualTo(1));
 
-                var refreshed = await Online.MaiChart.GetInteractSummaryAsync(song, forceRefresh: true);
-                Assert.That(refreshed!.Value.Plays, Is.EqualTo(2));
-                var next = await Online.MaiChart.GetInteractSummaryAsync(song);
-                Assert.That(next!.Value.Plays, Is.EqualTo(2));
+                var refreshed = await song.Activity.GetSummaryAsync(forceRefresh: true);
+                Assert.That(refreshed!.Plays, Is.EqualTo(2));
+                var next = await song.Activity.GetSummaryAsync();
+                Assert.That(next!.Plays, Is.EqualTo(2));
                 Assert.That(_http.Requests.Length, Is.EqualTo(2));
             });
         }
@@ -992,15 +1015,15 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 using var song = CreateSong();
                 _http.Responder = _ => throw new HttpRequestException("lost comment response");
 
-                var lost = await Online.MaiChart.PostCommentAsync(song, "First comment");
+                var lost = await song.Activity.PostCommentAsync("First comment");
 
-                Assert.That(lost.ErrorCode, Is.EqualTo(HttpErrorCode.Unreachable));
+                Assert.That(lost.Error!.Kind, Is.EqualTo(ApiErrorKind.Transport));
                 Assert.That(_http.Requests.Length, Is.EqualTo(1));
                 _http.RespondWith(HttpStatusCode.TooManyRequests, "{}");
 
-                var failed = await Online.MaiChart.PostCommentAsync(song, "Second comment");
+                var failed = await song.Activity.PostCommentAsync("Second comment");
 
-                Assert.That(failed.IsSuccessfully, Is.False);
+                Assert.That(failed.IsSuccess, Is.False);
                 Assert.That(failed.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
                 Assert.That(_http.Requests.Length, Is.EqualTo(2));
             });
@@ -1015,19 +1038,35 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 using var song = CreateSong();
                 _http.RespondWith(HttpStatusCode.NotFound);
-                Assert.That(await Online.MaiChart.GetInteractSummaryAsync(song), Is.Null);
-                Assert.That(await Online.MaiChart.GetCommentsAsync(song), Is.Null);
-                Assert.That((await Online.MaiChart.VoteAsync(song, 1)).IsSuccessfully, Is.False);
+                Assert.That(await song.Activity.GetSummaryAsync(), Is.Null);
+                Assert.That(await song.Activity.GetCommentsAsync(), Is.Null);
+                Assert.That((await song.Activity.VoteAsync(1)).IsSuccess, Is.False);
 
                 _http.RespondWith(HttpStatusCode.InternalServerError);
-                Assert.That(await Online.MaiChart.GetInteractSummaryAsync(song), Is.Null);
-                Assert.That((await Online.MaiChart.VoteAsync(song, 1)).IsSuccessfully, Is.False);
+                Assert.That(await song.Activity.GetSummaryAsync(), Is.Null);
+                Assert.That((await song.Activity.VoteAsync(1)).IsSuccess, Is.False);
 
                 using var canceled = new CancellationTokenSource();
                 canceled.Cancel();
                 _http.RespondWith(HttpStatusCode.OK, "{}");
-                Assert.That((await Online.MaiChart.VoteAsync(song, 1, canceled.Token)).ErrorCode, Is.EqualTo(HttpErrorCode.Canceled));
+                await AssertCanceledAsync(song.Activity.VoteAsync(1, canceled.Token).AsTask());
             });
+        }
+
+        /// <summary>Asserts that caller cancellation is preserved across the SDK boundary.</summary>
+        /// <param name="request">The operation started with a canceled token.</param>
+        /// <returns>A task completing after cancellation is observed.</returns>
+        private static async Task AssertCanceledAsync(Task request)
+        {
+            try
+            {
+                await request;
+                Assert.Fail("The request should have been canceled.");
+            }
+            catch (OperationCanceledException)
+            {
+                Assert.That(request.IsCanceled, Is.True);
+            }
         }
 
         /// <summary>
@@ -1042,17 +1081,17 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 using var song = CreateSong();
                 _http.RespondWith(HttpStatusCode.OK, "{ broken");
-                Assert.That(await Online.MaiChart.GetInteractSummaryAsync(song), Is.Null);
+                Assert.That(await song.Activity.GetSummaryAsync(), Is.Null);
                 Assert.That(_http.Requests.Length, Is.EqualTo(MajEnv.HttpRequestMaxRetry + 1));
 
                 _http.Responder = _ => throw new HttpRequestException("offline");
                 var before = _http.Requests.Length;
-                Assert.That(await Online.MaiChart.GetScoreInfoAsync(song), Is.Null);
+                Assert.That(await song.Activity.GetLeaderboardAsync(), Is.Null);
                 Assert.That(_http.Requests.Length - before, Is.EqualTo(MajEnv.HttpRequestMaxRetry + 1));
 
                 _http.RespondWith(HttpStatusCode.ServiceUnavailable, "{}");
                 before = _http.Requests.Length;
-                Assert.That(await Online.MaiChart.GetCommentsAsync(song), Is.Null);
+                Assert.That(await song.Activity.GetCommentsAsync(), Is.Null);
                 Assert.That(_http.Requests.Length - before, Is.EqualTo(1));
             });
         }
@@ -1067,24 +1106,23 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 using var song = CreateSong();
                 _http.RespondWith(HttpStatusCode.OK, "{\"hash\":\"h\",\"scores\":[[{\"player\":{\"username\":\"p\"},\"acc\":100.5}]]}");
 
-                var first = await Online.MaiChart.GetScoreInfoAsync(song);
-                await Online.MaiChart.GetScoreInfoAsync(song);
-                Assert.That(first!.Value.Scores[0][0].Player.Username, Is.EqualTo("p"));
+                var first = await song.Activity.GetLeaderboardAsync();
+                await song.Activity.GetLeaderboardAsync();
+                Assert.That(first!.Scores[0][0].Player.Username, Is.EqualTo("p"));
                 Assert.That(_http.Requests.Length, Is.EqualTo(1));
                 Assert.That(_http.Requests[0].Method, Is.EqualTo(HttpMethod.Get));
                 Assert.That(_http.Requests[0].Uri.AbsolutePath, Is.EqualTo($"/api/maiscore/leaderboard/chart/by-id/{song.Id}"));
 
                 var levelHash = new string('a', 64);
-                var score = new OnlineMaiScore
+                var score = new MaiScore
                 {
-                    ChartId = song.Id,
                     LevelHash = levelHash,
-                    Acc = new MajNetAccuracy { DX = 100.75, Classic = 99.5 },
+                    Acc = new Accurate { DX = 100.75, Classic = 99.5 },
                     DXScore = 10,
-                    ComboState = MajNetComboState.APPlus
+                    ComboState = ComboState.APPlus
                 };
-                var posted = await Online.MaiChart.PostScoreAsync(song, score);
-                Assert.That(posted.IsSuccessfully, Is.True);
+                var posted = await song.Activity.SubmitScoreAsync(score, ChartLevel.Master);
+                Assert.That(posted.IsSuccess, Is.True);
                 Assert.That(_http.Requests[1].Method, Is.EqualTo(HttpMethod.Post));
                 Assert.That(_http.Requests[1].Uri.AbsolutePath, Is.EqualTo($"/api/maiscore/level/{levelHash}"));
                 var body = JObject.Parse(_http.Requests[1].Body);
@@ -1093,17 +1131,17 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That((double?)body["acc"]?["dx"], Is.EqualTo(100.75));
                 Assert.That((double?)body["acc"]?["classic"], Is.EqualTo(99.5));
                 Assert.That((int?)body["comboState"], Is.EqualTo(4));
-                await Online.MaiChart.GetScoreInfoAsync(song);
+                await song.Activity.GetLeaderboardAsync();
                 Assert.That(_http.Requests.Length, Is.EqualTo(3));
                 Assert.That(_http.Requests[2].Uri.AbsolutePath, Is.EqualTo($"/api/maiscore/leaderboard/chart/by-id/{song.Id}"));
 
                 Online.ClearResponseCache();
                 _http.RespondWith(HttpStatusCode.Unauthorized);
-                Assert.That(await Online.MaiChart.GetScoreInfoAsync(song), Is.Null);
-                Assert.That((await Online.MaiChart.PostScoreAsync(song, score)).IsSuccessfully, Is.False);
+                Assert.That(await song.Activity.GetLeaderboardAsync(), Is.Null);
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master)).IsSuccess, Is.False);
                 _http.RespondWith(HttpStatusCode.ServiceUnavailable);
-                Assert.That(await Online.MaiChart.GetScoreInfoAsync(song), Is.Null);
-                Assert.That((await Online.MaiChart.PostScoreAsync(song, score)).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+                Assert.That(await song.Activity.GetLeaderboardAsync(), Is.Null);
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master)).StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
             });
         }
 
@@ -1115,14 +1153,12 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 using var song = CreateSong();
-                var score = new OnlineMaiScore
+                var score = new MaiScore
                 {
-                    ChartId = song.Id,
                     LevelHash = new string('a', 64),
-                    ChartLevel = MajNetChartLevel.Master,
-                    Acc = new MajNetAccuracy { DX = 98.25, Classic = 97.5 },
+                    Acc = new Accurate { DX = 98.25, Classic = 97.5 },
                     DXScore = 42,
-                    ComboState = MajNetComboState.FC
+                    ComboState = ComboState.FC
                 };
                 var warningsBefore = CountQueuedLegacyScoreWarnings();
                 var cases = new (HttpStatusCode Status, string Body)[]
@@ -1139,7 +1175,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                         ? StubHttpScope.Respond(status, responseBody)
                         : StubHttpScope.Respond(HttpStatusCode.OK, string.Empty);
                     var before = _http.Requests.Length;
-                    Assert.That((await Online.MaiChart.PostScoreAsync(song, score)).IsSuccessfully, Is.True);
+                    Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master)).IsSuccess, Is.True);
                     Assert.That(_http.Requests.Length - before, Is.EqualTo(2));
                     var legacy = _http.Requests.Last();
                     Assert.That(legacy.Uri.AbsolutePath, Is.EqualTo($"/api/maichart/{song.Id}/score"));
@@ -1164,20 +1200,24 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 using var song = CreateSong();
-                var score = new OnlineMaiScore { ChartId = song.Id, LevelHash = new string('a', 64) };
+                var score = new MaiScore { LevelHash = new string('a', 64) };
                 foreach (var status in new[] { HttpStatusCode.NotFound, HttpStatusCode.BadRequest, HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden, HttpStatusCode.ServiceUnavailable })
                 {
                     _http.RespondWith(status, "{\"code\":13,\"message\":\"No such level on server\"}");
                     var before = _http.Requests.Length;
-                    Assert.That((await Online.MaiChart.PostScoreAsync(song, score)).StatusCode, Is.EqualTo(status));
+                    Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master)).StatusCode, Is.EqualTo(status));
                     Assert.That(_http.Requests.Length - before, Is.EqualTo(1));
                 }
 
                 _http.RespondWith(HttpStatusCode.NotFound, "{\"code\":40400}");
-                Assert.That((await Online.MaiChart.PostScoreAsync(song, score)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
 
                 _http.Responder = _ => throw new HttpRequestException("offline");
-                Assert.That((await Online.MaiChart.PostScoreAsync(song, score)).ErrorCode, Is.EqualTo(HttpErrorCode.Unreachable));
+                var count = _http.Requests.Length;
+                var failed = await song.Activity.SubmitScoreAsync(score, ChartLevel.Master);
+                Assert.That(failed.Error!.Kind, Is.EqualTo(ApiErrorKind.Transport));
+                Assert.That(failed.Error.OutcomeUnknown, Is.True);
+                Assert.That(_http.Requests, Has.Length.EqualTo(count + 1));
                 Assert.That(_http.Requests.All(request => request.Uri.AbsolutePath.Contains("maiscore/level/")), Is.True);
             });
         }
@@ -1192,15 +1232,14 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 using var song = CreateSong();
                 var warningsBefore = CountQueuedLegacyScoreWarnings();
                 _http.RespondWith(HttpStatusCode.OK);
-                var score = new MaiScore().ToOnlineScore(song.Id, ChartLevel.Basic);
-                Assert.That(score.LevelHash, Is.Null);
-                Assert.That((await Online.MaiChart.PostScoreAsync(song, score)).IsSuccessfully, Is.True);
+                var score = new MaiScore();
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master)).IsSuccess, Is.True);
                 Assert.That(_http.Requests.Single().Uri.AbsolutePath, Is.EqualTo($"/api/maichart/{song.Id}/score"));
                 Assert.That(CountQueuedLegacyScoreWarnings() - warningsBefore, Is.EqualTo(1));
 
                 using var cancellation = new CancellationTokenSource();
                 cancellation.Cancel();
-                Assert.That((await Online.MaiChart.PostScoreAsync(song, score, cancellation.Token)).ErrorCode, Is.EqualTo(HttpErrorCode.Canceled));
+                await AssertCanceledAsync(song.Activity.SubmitScoreAsync(score, ChartLevel.Master, cancellation.Token).AsTask());
                 Assert.That(_http.Requests.Length, Is.EqualTo(1));
             });
         }
@@ -1221,7 +1260,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             var game = typeof(Online).Assembly;
             var network = typeof(ApiEndpoint).Assembly;
-            Assert.That(typeof(OnlineMaiScore).Assembly, Is.SameAs(network));
+            Assert.That(typeof(MajdataNet.Client.Models.ScoreRequest).Assembly, Is.SameAs(typeof(MajdataNetClient).Assembly));
             Assert.That(typeof(MajdataNet.Client.Models.AccountScore).Assembly, Is.SameAs(typeof(MajdataNetClient).Assembly));
             Assert.That(game.GetTypes().Where(type => type.Namespace == typeof(UserProfile).Namespace), Is.Empty);
             Assert.That(network.GetReferencedAssemblies().Select(name => name.Name), Does.Not.Contain(game.GetName().Name));
@@ -1243,15 +1282,15 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             };
 
             var play = MaiScore.CreateFromResult(result, ChartLevel.Master);
-            var score = play.ToOnlineScore(song.Id, ChartLevel.Master);
+            var score = play.ToOnlineScore(Guid.Parse(song.Id));
 
-            Assert.That(score.ChartId, Is.EqualTo(song.Id));
-            Assert.That(score.LevelHash, Is.EqualTo(levelHash));
-            Assert.That(score.ChartLevel, Is.EqualTo(MajNetChartLevel.Master));
-            Assert.That(score.Acc.DX, Is.EqualTo(result.Acc.DX));
+            Assert.That(score.ChartId, Is.EqualTo(Guid.Parse(song.Id)));
+            Assert.That(play.LevelHash, Is.EqualTo(levelHash));
+            Assert.That(play.ToLegacyScore(song.Hash, ChartLevel.Master).ChartLevel, Is.EqualTo((int)ChartLevel.Master));
+            Assert.That(score.Acc.Dx, Is.EqualTo(result.Acc.DX));
             Assert.That(score.Acc.Classic, Is.EqualTo(result.Acc.Classic));
-            Assert.That(score.DXScore, Is.EqualTo(42));
-            Assert.That(score.ComboState, Is.EqualTo(MajNetComboState.AP));
+            Assert.That(score.DxScore, Is.EqualTo(42));
+            Assert.That(score.ComboState, Is.EqualTo(MajdataNet.Client.Models.ComboState.AP));
         }
 
         /// <summary>Checks that a missing avatar identifier or avatar file yields no sprite.</summary>

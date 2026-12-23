@@ -2,7 +2,8 @@
 using MajdataPlay.Diagnostics;
 using MajdataPlay.i18n;
 using MajdataPlay.Net;
-using MajdataPlay.Net.Models;
+using MajdataNet.Client.Models;
+using SdkComboState = MajdataNet.Client.Models.ComboState;
 using MajdataPlay.Threading;
 using MajdataPlay.Utils;
 using System;
@@ -59,7 +60,7 @@ namespace MajdataPlay.Scenes.List
         OnlineSongDetail? _currentSongDetail;
         ChartLevel _currentLevel;
 
-        Task<MajNetSongScoreInfo?>? _onlineScoreFetchTask;
+        Task<ChartLeaderboard?>? _onlineScoreFetchTask;
 
         CancellationToken _cancellationToken;
 
@@ -140,7 +141,7 @@ namespace MajdataPlay.Scenes.List
                     _loadTimer = 0f;
                     return;
                 }
-                _onlineScoreFetchTask = Online.MaiChart.GetScoreInfoAsync(_currentSongDetail, _cancellationToken)
+                _onlineScoreFetchTask = _currentSongDetail.Activity.GetLeaderboardAsync(_cancellationToken)
                                               .AsTask()
                                               .Register($"[{nameof(OnlineScoreRankDisplayer)}]Fetch online ranking");
                 ListManager.AllBackgroundTasks.Add(_onlineScoreFetchTask);
@@ -156,7 +157,7 @@ namespace MajdataPlay.Scenes.List
                 {
                     MajDebug.LogException(_onlineScoreFetchTask.Exception);
                 }
-                if (!_onlineScoreFetchTask.IsCompletedSuccessfully || _onlineScoreFetchTask.Result is not MajNetSongScoreInfo scoreInfo)
+                if (!_onlineScoreFetchTask.IsCompletedSuccessfully || _onlineScoreFetchTask.Result is not ChartLeaderboard scoreInfo)
                 {
                     SetEmpty(UNAVAILABLE_MESSAGE_LOCALIZATION_KEY);
                     return;
@@ -178,7 +179,7 @@ namespace MajdataPlay.Scenes.List
                 _loadTimer = 0f;
             }
         }
-        void DisplayRanker(MajNetSongScore[] scores)
+        void DisplayRanker(LeaderboardEntry[] scores)
         {
             if(scores.Length == 0)
             {
@@ -207,10 +208,10 @@ namespace MajdataPlay.Scenes.List
                 {
                     var displayer = _rankerDisplayers[rankerIndex];
                     displayer.Object.SetActive(true);
-                    displayer.UsernameDisplayer.text = playerInfo.DisplayName;
+                    displayer.UsernameDisplayer.text = playerInfo.Nickname is { Length: > 0 } nickname ? nickname : playerInfo.Username;
                     displayer.RankDisplayer.color = _rankerRankColors[rankerIndex];
                     var combostate = CombostateToStr(scoreInfo.ComboState);
-                    displayer.AccurateDisplayer.text = $"{combostate}<pos=30%>{(int)scoreInfo.Acc}.<size=70%>{(int)((scoreInfo.Acc - MathF.Truncate(scoreInfo.Acc)) * 10000):D4}%";
+                    displayer.AccurateDisplayer.text = $"{combostate}<pos=30%>{(int)scoreInfo.Acc}.<size=70%>{(int)((scoreInfo.Acc - Math.Truncate(scoreInfo.Acc)) * 10000):D4}%";
                 }
                 else if (string.IsNullOrEmpty(selfUsername))
                 {
@@ -220,23 +221,23 @@ namespace MajdataPlay.Scenes.List
             }
         }
 
-        private string CombostateToStr(MajNetComboState cs)
+        private string CombostateToStr(SdkComboState cs)
         {
             var apcolorstr = "#" + ColorUtility.ToHtmlStringRGB(_apColor);
             var fccolorstr = "#" + ColorUtility.ToHtmlStringRGB(_fcColor);
-            if (cs == MajNetComboState.APPlus)
+            if (cs == SdkComboState.APPlus)
             {
                 return $"<color={apcolorstr}>AP<sup>+</sup></color>";
             }
-            else if (cs == MajNetComboState.FCPlus)
+            else if (cs == SdkComboState.FCPlus)
             {
                 return $"<color={fccolorstr}>FC<sup>+</sup></color>";
             }
-            else if (cs == MajNetComboState.AP)
+            else if (cs == SdkComboState.AP)
             {
                 return $"<color={apcolorstr}>AP</color>";
             }
-            else if (cs == MajNetComboState.FC)
+            else if (cs == SdkComboState.FC)
             {
                 return $"<color={fccolorstr}>FC</color>";
             }
