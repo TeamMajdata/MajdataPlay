@@ -3,6 +3,7 @@ using MajdataNet.Client;
 using MajdataNet.Client.Models;
 using Nito.AsyncEx;
 using System;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -34,6 +35,9 @@ namespace MajdataPlay.Net
 
         /// <summary>Prevents late responses from reviving a retired endpoint.</summary>
         private volatile bool _disposed;
+
+        /// <summary>The private cookie jar for one player on this endpoint.</summary>
+        private readonly CookieContainer _cookies = new();
 
         /// <summary>Serializes requests that change the session or machine registration.</summary>
         private readonly AsyncLock _lock = new();
@@ -79,12 +83,13 @@ namespace MajdataPlay.Net
 
         /// <summary>Starts a signed-out session with the configured credentials.</summary>
         /// <param name="endpoint">The configuration of this endpoint.</param>
-        /// <param name="handler">The cookie-aware handler owned by this session.</param>
+        /// <param name="createHandler">Wraps the shared transport with this session's private cookie store.</param>
         /// <param name="downloads">The shared anonymous client owned by the registry.</param>
         /// <exception cref="ArgumentException">The endpoint is not a valid SDK API root.</exception>
-        public ApiEndpointContext(ApiEndpoint endpoint, HttpMessageHandler handler, HttpClient downloads)
+        public ApiEndpointContext(ApiEndpoint endpoint, Func<CookieContainer, HttpMessageHandler> createHandler, HttpClient downloads)
         {
             Endpoint = endpoint;
+            var handler = createHandler(_cookies);
             Foreground = new OnlineChannel(handler, disposeHandler: true);
             Background = new OnlineChannel(handler, disposeHandler: false);
             try
@@ -162,6 +167,31 @@ namespace MajdataPlay.Net
             Username = profile?.Username ?? fallback;
             Nickname = profile?.Nickname is { Length: > 0 } nickname ? nickname : Username;
             Avatar = avatar;
+        }
+
+        /// <summary>Transfers only the cabinet registration into a fresh, signed-out SDK session.</summary>
+        /// <param name="previous">The retiring session for this same API root.</param>
+        internal void RestoreCabinet(ApiEndpointContext previous)
+        {
+            if (Client.ApiRoot != previous.Client.ApiRoot)
+            {
+                return;
+            }
+            Machine.IsSupported = previous.Machine.IsSupported;
+            Machine.IsRegistered = previous.Machine.IsRegistered;
+            if (Machine.IsRegistered != true)
+            {
+                return;
+            }
+
+            // The server refreshes cookies on ordinary responses. A late reply must only touch the old jar.
+            foreach (Cookie cookie in previous._cookies.GetCookies(Client.ApiRoot))
+            {
+                if (cookie.Name is "machine-id" or "machine-token")
+                {
+                    _cookies.Add(Client.ApiRoot, cookie);
+                }
+            }
         }
 
         /// <summary>Forgets the session after explicit logout, retaining the machine registration.</summary>

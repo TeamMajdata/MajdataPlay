@@ -164,6 +164,29 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             });
         }
 
+        /// <summary>Checks that a delayed report cannot be sent for a different player on the same server.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Commit_AccountChangesDuringRefresh_DiscardsOldImpressions()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var refresh = new TaskCompletionSource<bool>();
+                RecommendImpressions.Commit(_folder, _song, refresh.Task);
+                await MajEnv.Online.LogoutAllAsync();
+                MajEnv.Online.GetContext(_endpoint).SetLoggedIn(true);
+                refresh.SetResult(true);
+                await UniTask.Delay(100, DelayType.Realtime);
+
+                Assert.That(_http.Requests, Has.Length.EqualTo(1));
+                Assert.That(_http.Requests[0].Uri.AbsolutePath, Is.EqualTo("/api/account/logout"));
+                RecommendImpressions.Commit(_folder, _song);
+                await WaitForRequestsAsync(2);
+                Assert.That(_http.Requests, Has.Length.EqualTo(2));
+                Assert.That(_http.Requests[1].Uri.AbsolutePath, Is.EqualTo("/api/recommend/impressions"));
+            });
+        }
+
         /// <summary>Checks that a song focused for the dwell time is reported, while a short focus is not.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

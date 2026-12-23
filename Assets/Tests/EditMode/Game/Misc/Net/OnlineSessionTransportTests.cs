@@ -74,6 +74,53 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             });
         }
 
+        /// <summary>Checks that a failed logout cannot give the next player the previous player's cookies.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LogoutAllAsync_RetainsOnlyCabinetCookiesAfterFailure()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var token = timeout.Token;
+                using var server = new LoopbackHttpServer((request, stream, _) =>
+                {
+                    if (request.Target.EndsWith("/account/Login"))
+                    {
+                        return LoopbackHttpServer.WriteResponseAsync(stream, 200, Encoding.UTF8.GetBytes("{}"),
+                            "Set-Cookie: machine-id=cabinet; Path=/", "Set-Cookie: machine-token=registration; Path=/",
+                            "Set-Cookie: token=player; Path=/", "Set-Cookie: other=private; Path=/api/");
+                    }
+                    if (request.Target.EndsWith("/account/logout"))
+                    {
+                        return LoopbackHttpServer.WriteResponseAsync(stream, 503, Array.Empty<byte>());
+                    }
+                    return LoopbackHttpServer.WriteResponseAsync(stream, 200, Encoding.UTF8.GetBytes("[]"));
+                });
+                using var transport = new CurlHttpMessageHandler();
+                using var sessions = new OnlineSessions(transport.CreateSessionHandler);
+                var endpoint = new ApiEndpoint { Url = new Uri(server.Url + "api") };
+                var player = sessions.GetContext(endpoint);
+                player.Machine.IsSupported = true;
+                player.Machine.IsRegistered = true;
+                Assert.That(await player.Account.LoginAsync("player", "test", token), Is.Null);
+
+                await sessions.LogoutAllAsync(token);
+                var guest = sessions.GetContext(endpoint);
+                Assert.That(guest.IsLoggedIn, Is.False);
+                Assert.That(guest.Machine.IsRegistered, Is.True);
+                Assert.That(guest.Machine.IsSupported, Is.True);
+                Assert.That(await guest.Catalog.GetListAsync(token), Is.Empty);
+                var requests = server.Requests.ToArray();
+                Assert.That(requests, Has.Length.EqualTo(3));
+                Assert.That(requests[1].GetHeader("Cookie"), Does.Contain("token=player"));
+                Assert.That(requests[2].GetHeader("Cookie")!.Split(new[] { "; " }, StringSplitOptions.None),
+                    Is.EquivalentTo(new[] { "machine-id=cabinet", "machine-token=registration" }));
+                player.SetLoggedIn(true);
+                Assert.That(sessions.IsLoggedIn(endpoint), Is.False);
+            });
+        }
+
         /// <summary>Checks that exiting the list interrupts foreground reads while the feed finishes normally.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

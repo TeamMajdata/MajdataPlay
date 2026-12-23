@@ -134,11 +134,31 @@ namespace MajdataPlay.Net
                     }
                     finally
                     {
-                        context.ResetAccount();
+                        ReplacePlayerSession(context);
                     }
                 }
             }
             token.ThrowIfCancellationRequested();
+        }
+
+        /// <summary>Retires the player's HTTP channels even if the server never acknowledged logout.</summary>
+        /// <param name="previous">The session that held the account when logout began.</param>
+        private void ReplacePlayerSession(ApiEndpointContext previous)
+        {
+            var endpoint = previous.Endpoint;
+            lock (_contexts)
+            {
+                if (!_contexts.TryGetValue(endpoint, out var current) || current != previous)
+                {
+                    // Another reset already removed this session and owns its disposal.
+                    return;
+                }
+                var guest = new ApiEndpointContext(endpoint, _createHandler, _downloads);
+                guest.ResetAccount();
+                guest.RestoreCabinet(previous);
+                _contexts[endpoint] = guest;
+            }
+            previous.Dispose();
         }
 
         /// <summary>
@@ -158,7 +178,7 @@ namespace MajdataPlay.Net
 
         /// <summary>Gets or starts the session for one configured endpoint instance.</summary>
         /// <param name="endpoint">The endpoint whose session is needed.</param>
-        /// <returns>The same context for every use of this instance until the endpoints are reinitialized.</returns>
+        /// <returns>The current player session until logout or endpoint reinitialization.</returns>
         /// <exception cref="ArgumentNullException">The endpoint is null.</exception>
         /// <exception cref="ArgumentException">The API root is invalid.</exception>
         /// <exception cref="ObjectDisposedException">The game has released the registry.</exception>
@@ -172,7 +192,7 @@ namespace MajdataPlay.Net
                 }
                 if (!_contexts.TryGetValue(endpoint, out var context))
                 {
-                    context = new ApiEndpointContext(endpoint, _createHandler(new CookieContainer()), _downloads);
+                    context = new ApiEndpointContext(endpoint, _createHandler, _downloads);
                     _contexts.Add(endpoint, context);
                 }
                 return context;
