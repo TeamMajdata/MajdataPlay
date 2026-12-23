@@ -346,6 +346,117 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             Assert.That(PrivateMember.GetField<GameObject>(displayer, "_loadingIndicator").activeSelf, Is.False);
         }
 
+        /// <summary>Delivers a completed ranking to the real update loop without issuing a network request.</summary>
+        /// <param name="displayer">The active leaderboard panel.</param>
+        /// <param name="scores">The returned entries for the selected difficulty.</param>
+        private static void CompleteRanking(OnlineScoreRankDisplayer displayer, params LeaderboardEntry[] scores)
+        {
+            var groups = new LeaderboardEntry[8][];
+            groups[(int)ChartLevel.Master] = scores;
+            groups[(int)ChartLevel.Expert] = new[] { Score("me", 101f) };
+            var response = new ChartLeaderboard { Scores = groups };
+            PrivateMember.SetField(displayer, "_onlineScoreFetchTask", Task.FromResult<ChartLeaderboard?>(response));
+            PrivateMember.SetField(displayer, "_loadTimer", 1f);
+            PrivateMember.Invoke(displayer, "LateUpdate");
+        }
+
+        /// <summary>Checks that only the endpoint's unique profile username identifies a player in the selected difficulty.</summary>
+        [Test]
+        public void Ranking_MatchesTheProfileUsernameAcrossAllReturnedRows()
+        {
+            var displayer = CreateRankDisplayer(Canvas, 2);
+            var endpoint = CreateEndpoint();
+            var context = MajEnv.Online.GetContext(endpoint);
+            context.SetAuthentication(NetAuthMethodOption.Plain, "login@example.invalid", "test");
+            context.SetUserProfile(new UserProfile { Username = "me", Nickname = "shared" });
+            var namesake = Score("other", 101f);
+            namesake.Player.Nickname = "shared";
+            var me = Score("me", 97f);
+            me.Player.Nickname = "old nickname";
+            var scores = new[] { me, namesake, Score("login@example.invalid", 100f), Score("third", 97f) };
+
+            displayer.SetSongDetail(CreateOnlineSong("ranking", endpoint), ChartLevel.Master);
+            CompleteRanking(displayer, scores);
+
+            Assert.That(TextOf(displayer, "_rankDisplayer"), Is.EqualTo("#3"));
+            Assert.That(scores[0], Is.SameAs(me), "Sorting the display must not reorder the shared response.");
+            Assert.That(PrivateMember.GetField<object?>(displayer, "_currentSongDetail"), Is.Null);
+        }
+
+        /// <summary>Checks that profile changes and expiry update the personal rank without reloading the chart.</summary>
+        [Test]
+        public void Ranking_ReflectsTheCurrentProfileAfterTheResponseWasDisplayed()
+        {
+            var displayer = CreateRankDisplayer(Canvas, 1);
+            var endpoint = CreateEndpoint();
+            var context = MajEnv.Online.GetContext(endpoint);
+            context.SetUserProfile(new UserProfile { Username = "me" });
+            displayer.SetSongDetail(CreateOnlineSong("ranking", endpoint), ChartLevel.Master);
+            CompleteRanking(displayer, Score("me", 100f), Score("another", 99f));
+            Assert.That(TextOf(displayer, "_rankDisplayer"), Is.EqualTo("#1"));
+
+            context.SetUserProfile(new UserProfile { Username = "another" });
+            PrivateMember.Invoke(displayer, "LateUpdate");
+            Assert.That(TextOf(displayer, "_rankDisplayer"), Is.EqualTo("#2"));
+            context.SetUserProfile(new UserProfile { Username = "absent", Nickname = "me" });
+            PrivateMember.Invoke(displayer, "LateUpdate");
+            Assert.That(TextOf(displayer, "_rankDisplayer"), Is.EqualTo("--"));
+            context.SetUserProfile(null);
+            PrivateMember.Invoke(displayer, "LateUpdate");
+            Assert.That(TextOf(displayer, "_rankDisplayer"), Is.Empty);
+            Assert.That(PrivateMember.GetField<object?>(displayer, "_onlineScoreFetchTask"), Is.Null);
+        }
+
+        /// <summary>Checks that a different endpoint's player and a prior song cannot supply a guest's rank.</summary>
+        [Test]
+        public void Ranking_GuestAndLocalSelectionsClearThePreviousRank()
+        {
+            var displayer = CreateRankDisplayer(Canvas);
+            var endpoint = CreateEndpoint();
+            MajEnv.Online.GetContext(endpoint).SetUserProfile(new UserProfile { Username = "me" });
+            var online = CreateOnlineSong("ranking", endpoint);
+            displayer.SetSongDetail(online, ChartLevel.Master);
+            CompleteRanking(displayer, Score("me", 100f));
+            Assert.That(TextOf(displayer, "_rankDisplayer"), Is.EqualTo("#1"));
+
+            displayer.SetSongDetail(new FakeSongDetail("local"), ChartLevel.Master);
+            Assert.That(TextOf(displayer, "_rankDisplayer"), Is.Empty);
+            var guest = new ApiEndpoint { Name = "Guest", Url = endpoint.Url, Username = "me" };
+            displayer.SetSongDetail(CreateOnlineSong("guest", guest), ChartLevel.Master);
+            CompleteRanking(displayer, Score("me", 100f));
+            Assert.That(TextOf(displayer, "_rankDisplayer"), Is.Empty);
+            Assert.That(MajEnv.Online.FindContext(guest), Is.Null);
+        }
+
+        /// <summary>Checks that a canceled difficulty cannot publish or retain a personal rank.</summary>
+        /// <param name="alreadyDisplayed">Whether the response arrived before the selection was canceled.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Ranking_CanceledSelectionDoesNotPublishPersonalRank(bool alreadyDisplayed)
+        {
+            using var cancellation = new CancellationTokenSource();
+            var displayer = CreateRankDisplayer(Canvas);
+            var endpoint = CreateEndpoint();
+            MajEnv.Online.GetContext(endpoint).SetUserProfile(new UserProfile { Username = "me" });
+            displayer.SetSongDetail(CreateOnlineSong("ranking", endpoint), ChartLevel.Master, token: cancellation.Token);
+            if (alreadyDisplayed)
+            {
+                CompleteRanking(displayer, Score("me", 100f));
+                Assert.That(TextOf(displayer, "_rankDisplayer"), Is.EqualTo("#1"));
+                cancellation.Cancel();
+                PrivateMember.Invoke(displayer, "LateUpdate");
+            }
+            else
+            {
+                cancellation.Cancel();
+                CompleteRanking(displayer, Score("me", 100f));
+            }
+
+            Assert.That(TextOf(displayer, "_rankDisplayer"), Is.Empty);
+            Assert.That(PrivateMember.GetField<object?>(displayer, "_currentSongDetail"), Is.Null);
+            Assert.That(PrivateMember.GetField<GameObject>(displayer, "_loadingIndicator").activeSelf, Is.False);
+        }
+
         /// <summary>Checks the personal rank for a player who is in the visible rows.</summary>
         [Test]
         public void Ranking_ShowsFirstPlaceInBothDisplays()
