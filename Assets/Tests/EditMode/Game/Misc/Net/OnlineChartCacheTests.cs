@@ -8,6 +8,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
+using ServerInfo = MajdataNet.Client.Models.ServerInfo;
 using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.Misc.Support;
 using NUnit.Framework;
@@ -206,7 +207,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 await _cache.SyncAsync(other, new[] { Chart("1") }, null);
 
                 Assert.That(CountRows(), Is.EqualTo(2));
-                Assert.That(_cache.ResolveServer(other, new MajNetServerInfo { Id = " " }), Is.EqualTo("https://other.invalid/api/"));
+                Assert.That(_cache.ResolveServer(other, new ServerInfo { Id = " " }), Is.EqualTo("https://other.invalid/api/"));
             });
         }
 
@@ -218,7 +219,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 var proxy = new ApiEndpoint { Name = "Proxy", Url = new Uri("https://proxy.invalid/majdata/api/") };
-                var serverInfo = new MajNetServerInfo { Id = "majnet", Name = "MajdataNET" };
+                var serverInfo = new ServerInfo { Id = "majnet", Name = "MajdataNET" };
 
                 Assert.That(_cache.ResolveServer(_endpoint, serverInfo), Is.EqualTo("majnet"));
                 Assert.That(_cache.ResolveServer(proxy, serverInfo), Is.EqualTo("majnet"));
@@ -250,7 +251,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 var proxy = new ApiEndpoint { Name = "Proxy", Url = new Uri("https://proxy.invalid/majdata/api/") };
-                var serverInfo = new MajNetServerInfo { Id = "majnet" };
+                var serverInfo = new ServerInfo { Id = "majnet" };
                 var kept = Resource("kept track");
                 await _cache.SyncAsync(_endpoint, new[] { Chart("1"), Chart("2") }, null);
                 _cache.ResolveServer(proxy, serverInfo);
@@ -277,8 +278,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 var proxy = new ApiEndpoint { Name = "Proxy", Url = new Uri("https://proxy.invalid/majdata/api/") };
                 var unknown = new ApiEndpoint { Name = "Unknown", Url = new Uri("https://unknown.invalid/api/") };
                 var infos = Info("1", Resource("maidata"), Resource("track"));
-                _cache.ResolveServer(_endpoint, new MajNetServerInfo { Id = "majnet" });
-                _cache.ResolveServer(proxy, new MajNetServerInfo { Id = "majnet" });
+                _cache.ResolveServer(_endpoint, new ServerInfo { Id = "majnet" });
+                _cache.ResolveServer(proxy, new ServerInfo { Id = "majnet" });
                 await _cache.SyncAsync(_endpoint, new[] { Chart("1") }, infos);
                 StoreObject(infos["1"].Resources!.Maidata!.Sha256);
                 StoreObject(infos["1"].Resources!.Track!.Sha256);
@@ -304,7 +305,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 var proxy = new ApiEndpoint { Name = "Proxy", Url = new Uri("https://proxy.invalid/majdata/api/") };
                 var other = new ApiEndpoint { Name = "Other", Url = new Uri("https://other.invalid/api/") };
-                var serverInfo = new MajNetServerInfo { Id = "majnet" };
+                var serverInfo = new ServerInfo { Id = "majnet" };
                 var first = new DateTime(2026, 11, 1, 8, 0, 0, 123, DateTimeKind.Utc);
                 var second = new DateTime(2026, 11, 2, 8, 0, 0, 456, DateTimeKind.Utc);
                 Assert.That(_cache.GetSyncPoint(_endpoint), Is.Null);
@@ -806,7 +807,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(await ReadColumnAsync("Server", "1"), Is.EqualTo("https://api.invalid/api/"));
                 Assert.That(_cache.GetReferencedDigests(), Does.Contain(maidata.Sha256));
 
-                _cache.ResolveServer(_endpoint, new MajNetServerInfo { Id = "majnet" });
+                _cache.ResolveServer(_endpoint, new ServerInfo { Id = "majnet" });
                 Assert.That(await ReadColumnAsync("Server", "1"), Is.EqualTo("majnet"));
             });
         }

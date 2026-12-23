@@ -13,6 +13,7 @@ using MajdataPlay.Collections;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
+using ServerInfo = MajdataNet.Client.Models.ServerInfo;
 using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.Misc.Support;
 using MajdataPlay.Utils;
@@ -1243,7 +1244,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 using var http = new StubHttpScope();
                 var endpoint = new ApiEndpoint { Name = "Server", Url = new Uri("https://api.invalid/api/") };
                 var cache = OnlineChartCache.Shared;
-                cache.ResolveServer(endpoint, new MajNetServerInfo { Id = "old" });
+                cache.ResolveServer(endpoint, new ServerInfo { Id = "old" });
                 await cache.SyncAsync(endpoint, new[] { new MajnetSongDetail { Id = "old-chart" } }, null, DateTime.UtcNow.AddDays(-1));
                 var changes = new MajNetChartChanges { IsComplete = true, To = DateTime.UtcNow };
                 http.Responder = request => StubHttpScope.Respond(System.Net.HttpStatusCode.OK, request.RequestUri!.AbsolutePath switch

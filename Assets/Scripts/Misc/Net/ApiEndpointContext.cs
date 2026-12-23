@@ -1,14 +1,16 @@
+using MajdataNet.Client;
 using MajdataPlay.Net.Models;
 using Nito.AsyncEx;
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 
 #nullable enable
 namespace MajdataPlay.Net
 {
     /// <summary>Holds the transient account and machine state of one endpoint for the current run.</summary>
-    internal sealed class ApiEndpointContext
+    internal sealed class ApiEndpointContext : IDisposable
     {
         /// <summary>Serializes requests that change the session or machine registration.</summary>
         private readonly AsyncLock _lock = new();
@@ -18,6 +20,9 @@ namespace MajdataPlay.Net
 
         /// <summary>Gets the configuration used to connect and restore the original credentials.</summary>
         public ApiEndpoint Endpoint { get; }
+
+        /// <summary>Gets the SDK for this endpoint, including its complete API path prefix.</summary>
+        public MajdataNetClient Client { get; }
 
         /// <summary>Gets whether the server has confirmed a login that has not expired.</summary>
         public bool IsLoggedIn => _isLoggedIn;
@@ -51,6 +56,7 @@ namespace MajdataPlay.Net
         public ApiEndpointContext(ApiEndpoint endpoint)
         {
             Endpoint = endpoint;
+            Client = new MajdataNetClient(endpoint.Url, MajEnv.SharedHttpClient, MajEnv.BackgroundHttpClient);
             AuthUsername = endpoint.Username;
             AuthPassword = endpoint.Password;
         }
@@ -112,6 +118,25 @@ namespace MajdataPlay.Net
             Nickname = "???";
             AuthUsername = Endpoint.Username;
             AuthPassword = Endpoint.Password;
+        }
+
+        /// <summary>Clears a rejected login before a later request can use it.</summary>
+        /// <param name="token">Cancels the wait for the session lock.</param>
+        /// <returns>A task that completes after the account has been invalidated.</returns>
+        /// <exception cref="OperationCanceledException">The wait was canceled.</exception>
+        public async ValueTask ExpireLoginAsync(CancellationToken token)
+        {
+            using (await LockAsync(token))
+            {
+                SetLoggedIn(false);
+            }
+        }
+
+        /// <summary>Releases the SDK and forgets credentials entered during this session.</summary>
+        public void Dispose()
+        {
+            ResetAccount();
+            Client.Dispose();
         }
 
         /// <summary>Waits for exclusive access to the endpoint's network state.</summary>

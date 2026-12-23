@@ -1022,6 +1022,8 @@ namespace MajdataPlay
             GameManager.OnSave -= OnSave;
             // The final save only queued its upload, so give it a bounded chance to reach the account before the process ends.
             UserSettingSync.FlushOnQuit();
+            Online.ResetEndpointContexts();
+            BackgroundHttpClient.Dispose();
             SharedHttpClient.CancelPendingRequests();
             SharedHttpClient.Dispose();
 

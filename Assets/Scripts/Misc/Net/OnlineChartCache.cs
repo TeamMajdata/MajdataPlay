@@ -1,6 +1,7 @@
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Net.Models;
+using ServerInfo = MajdataNet.Client.Models.ServerInfo;
 using MajdataPlay.Utils;
 using Newtonsoft.Json;
 using SQLite;
@@ -131,7 +132,7 @@ namespace MajdataPlay.Net
         /// identifier, the rows recorded under the endpoint's URL move to it, so the addresses of one server share one
         /// row per chart. A database failure is logged and the key then only lives in memory.
         /// </remarks>
-        public string ResolveServer(ApiEndpoint api, MajNetServerInfo? serverInfo)
+        public string ResolveServer(ApiEndpoint api, ServerInfo? serverInfo)
         {
             if (serverInfo is null)
             {

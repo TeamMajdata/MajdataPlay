@@ -3,6 +3,7 @@ using MajdataPlay.Buffers;
 using MajdataPlay.Collections;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Net.Models;
+using ServerInfo = MajdataNet.Client.Models.ServerInfo;
 using MajdataPlay.Numerics;
 using MajdataPlay.Utils;
 using Newtonsoft.Json;
@@ -29,9 +30,6 @@ namespace MajdataPlay.Net
         private const int MaxConcurrency = 32;
         /// <summary>The tag of the log messages of the online APIs.</summary>
         private const string LOG_TAG = "Network";
-
-        /// <summary>The route of the server identity.</summary>
-        private const string API_GET_SERVER_INFO = "info";
 
         // Declared before the serializer: static initializers run in textual order.
         /// <summary>The JSON settings of request and response bodies: camel case names, replacing default collections.</summary>
@@ -118,28 +116,14 @@ namespace MajdataPlay.Net
         /// <param name="apiEndpoint">The endpoint, which may be one of several addresses of the server, such as a reverse proxy.</param>
         /// <param name="token">The token canceling the request.</param>
         /// <returns>The server identity, or null when the request failed, for example because the server does not provide the API.</returns>
-        public static async ValueTask<MajNetServerInfo?> GetServerInfoAsync(ApiEndpoint apiEndpoint, CancellationToken token = default)
+        /// <exception cref="OperationCanceledException">The request was canceled.</exception>
+        public static async ValueTask<ServerInfo?> GetServerInfoAsync(ApiEndpoint apiEndpoint, CancellationToken token = default)
         {
-            await UniTask.SwitchToThreadPool();
-            var url = apiEndpoint.Url.Combine(API_GET_SERVER_INFO);
-
-            for (var i = 0; i < MajEnv.HttpRequestMaxRetry; i++)
-            {
-                var rsp = await GetAsync(url, token);
-                var e = default(Exception?);
-                if (rsp.IsSuccessfully && rsp.TryDeserialize<MajNetServerInfo>(out var serverInfo, out e) && serverInfo is not null)
-                {
-                    return serverInfo;
-                }
-                MajDebug.LogError(LOG_TAG, $"[Online] Failed to get server info: {e?.Message ?? rsp.StatusCode?.ToString() ?? "Unknown error"}");
-                if (rsp.ErrorCode == HttpErrorCode.Canceled || rsp.StatusCode is not null)
-                {
-                    break;
-                }
-            }
-
-            return null;
+            var server = GetContext(apiEndpoint).Client.Server;
+            var result = await OnlineRequest.ReadAsync(server.GetInfoAsync, token).ConfigureAwait(false);
+            return result.Value;
         }
+
         /// <summary>
         /// Drops every cached response, so the next requests reach the server. Requests still running are not cached when
         /// they complete.
@@ -348,7 +332,7 @@ namespace MajdataPlay.Net
                 // A view can still hold its session while the configured endpoints are replaced.
                 foreach (var context in s_contexts.Values)
                 {
-                    context.ResetAccount();
+                    context.Dispose();
                 }
                 s_contexts.Clear();
             }

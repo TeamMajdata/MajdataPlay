@@ -1,5 +1,6 @@
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Net;
+using MajdataPlay.Settings.Sync;
 using MajdataPlay.Net.Models;
 using MajdataPlay.Tests.Game.Misc.Support;
 using Newtonsoft.Json;
@@ -58,6 +59,9 @@ namespace MajdataPlay.Tests.Game.Misc.Net
 
             var other = Online.GetContext(CreateEndpoint());
             Assert.That(other, Is.Not.SameAs(first));
+            Assert.That(first.Client, Is.SameAs(Online.GetContext(endpoint).Client));
+            Assert.That(first.Client.ApiRoot, Is.EqualTo(endpoint.Url));
+            Assert.That(other.Client, Is.Not.SameAs(first.Client));
             Assert.That(other.IsLoggedIn, Is.False);
             Assert.That(other.IsMachineRegistered, Is.Null);
             Assert.That(other.AuthMethod, Is.EqualTo(NetAuthMethodOption.None));
@@ -141,8 +145,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(Online.Account.HasSignInMethod(endpoint), Is.False);
                 Assert.That(await Online.Account.GetFavoriteCollectionsAsync(endpoint), Is.Null);
                 Assert.That(await Online.Recommend.GetFeedAsync(endpoint, 1, 10), Is.Null);
-                Assert.That(await Online.GameSetting.GetRawAsync(endpoint), Is.Null);
-                Assert.That(await Online.GameSetting.PostRawAsync(endpoint, "{}"), Is.False);
+                Assert.That(await OnlineUserSettingApi.Shared.FetchAsync(endpoint), Is.Null);
+                Assert.That(await OnlineUserSettingApi.Shared.StoreAsync(endpoint, "{}"), Is.False);
                 Assert.That(Online.FindContext(endpoint), Is.Null);
                 await Online.HeartbeatAsync();
                 await Online.Account.LogoutAllAsync();
@@ -165,12 +169,43 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Online.GetContext(other).SetLoggedIn(true);
                 http.RespondWith(HttpStatusCode.Unauthorized);
 
-                Assert.That(await Online.GameSetting.GetRawAsync(endpoint), Is.Null);
+                Assert.That(await OnlineUserSettingApi.Shared.FetchAsync(endpoint), Is.Null);
                 Assert.That(Online.Account.IsLoggedIn(endpoint), Is.False);
                 Assert.That(Online.Account.IsLoggedIn(other), Is.True);
-                Assert.That(await Online.GameSetting.PostRawAsync(endpoint, "{}"), Is.False);
+                Assert.That(await OnlineUserSettingApi.Shared.StoreAsync(endpoint, "{}"), Is.False);
                 Assert.That(await Online.Recommend.GetFeedAsync(endpoint, 1, 10), Is.Null);
                 Assert.That(http.Requests, Has.Length.EqualTo(1));
+            });
+        }
+
+        /// <summary>Checks raw settings transport, validation and uncertain write results.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Settings_UsesTheSessionAndDoesNotReplayWrites()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var http = new StubHttpScope();
+                var endpoint = new ApiEndpoint { Url = new Uri("https://api.invalid/proxy/api") };
+                var api = OnlineUserSettingApi.Shared;
+                var context = Online.GetContext(endpoint);
+                context.SetLoggedIn(true);
+                const string json = "{ \"name\" : \"テスト\" }\n";
+                http.RespondWith(HttpStatusCode.OK, json);
+                Assert.That(await api.FetchAsync(endpoint), Is.EqualTo(json));
+                Assert.That(http.Requests[0].Uri.AbsolutePath, Is.EqualTo("/proxy/api/account/gamesetting"));
+                http.RespondWith(HttpStatusCode.OK, "{\"userSettingJson\":\"e30=\"}");
+                Assert.That(await api.StoreAsync(endpoint, json), Is.True);
+                Assert.That(http.Requests[1].Body, Is.EqualTo(json));
+                Assert.That(await api.StoreAsync(endpoint, " "), Is.False);
+                Assert.That(await api.StoreAsync(endpoint, new string('語', 400000)), Is.False);
+                Assert.That(http.Requests, Has.Length.EqualTo(2));
+                http.Responder = _ => throw new System.Net.Http.HttpRequestException();
+                Assert.That(await api.StoreAsync(endpoint, json), Is.False);
+                Assert.That(http.Requests, Has.Length.EqualTo(3));
+                http.RespondWith(HttpStatusCode.Unauthorized);
+                Assert.That(await api.StoreAsync(endpoint, json), Is.False);
+                Assert.That(context.IsLoggedIn, Is.False);
             });
         }
     }

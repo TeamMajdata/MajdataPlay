@@ -41,6 +41,7 @@
     "allowUnsafeCode": false,
     "overrideReferences": true,
     "precompiledReferences": [
+        "MajdataNet.Client.dll",
         "MajSimai.dll",
         "nunit.framework.dll",
         "Newtonsoft.Json.dll",
