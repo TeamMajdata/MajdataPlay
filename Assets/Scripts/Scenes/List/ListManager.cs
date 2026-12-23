@@ -613,32 +613,40 @@ namespace MajdataPlay.Scenes.List
             _isExited = true;
             MajInstances.AudioManager.StopSFX("bgm_select.mp3");
             ScoreManager.UnloadOnlineScores();
-            EnterLoginBackgroundAsync();
+            EnterLoginBackgroundAsync().Forget();
         }
-        private async void EnterLoginBackgroundAsync()
+
+        /// <summary>Drains player settings before scene teardown cancels foreground HTTP requests and logout retires the session.</summary>
+        /// <returns>A task completing when the login scene is requested.</returns>
+        private static async UniTaskVoid EnterLoginBackgroundAsync()
         {
+            var token = MajEnv.GlobalCT;
             var sceneSwitcher = MajInstances.SceneSwitcher;
             await sceneSwitcher.FadeInAsync();
+            await UserSettingSync.DetachAsync(token);
+            await UniTask.SwitchToMainThread(token);
             sceneSwitcher.SwitchScene("Empty", false);
-            await UniTask.Delay(400);
+            await UniTask.Delay(400, cancellationToken: token);
             sceneSwitcher.SetLoadingText("MAJTEXT_WAITING_FOR_BACKGROUND_TASKS_SUSPEND".i18n());
-            await UniTask.Delay(100);
-            var bTasks = WaitForBackgroundTaskSuspendAsync();
-            while (!bTasks.IsCompleted)
+            await UniTask.Delay(100, cancellationToken: token);
+            try
             {
-                await UniTask.Yield();
+                await WaitForBackgroundTaskSuspendAsync();
             }
-            await UniTask.Delay(100);
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                // The old scene cancels its outstanding reads as it is destroyed.
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                MajDebug.LogWarning("Network", $"[List] Background work ended before logout. Error={error.GetType().Name}");
+            }
+            await UniTask.Delay(100, cancellationToken: token);
             sceneSwitcher.SetLoadingText("MAJTEXT_LOGGING_OUT".i18n() + "...");
-            var task = MajEnv.Online.LogoutAllAsync();
-            while (!task.IsCompleted)
-            {
-                await UniTask.Yield();
-            }
-            // Leaving the account brings back the local settings the account copy replaced.
-            await UserSettingSync.DetachAsync();
+            await MajEnv.Online.LogoutAllAsync(token);
+            await UniTask.SwitchToMainThread(token);
             sceneSwitcher.SetLoadingText(string.Empty);
-            await UniTask.Delay(1000);
+            await UniTask.Delay(1000, cancellationToken: token);
             sceneSwitcher.SwitchScene("Login");
         }
         public static Task WaitForBackgroundTaskSuspendAsync()
