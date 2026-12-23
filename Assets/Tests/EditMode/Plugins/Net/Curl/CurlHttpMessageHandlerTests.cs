@@ -725,6 +725,39 @@ namespace MajdataPlay.Tests.Plugins.Net.Curl
             Assert.That(cookies.GetCookies(uri)["token"]!.Value, Is.EqualTo("xyz"));
         });
 
+        /// <summary>Checks cookie isolation and manual redirects while the parent transport keeps its defaults.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Sessions_ShareTransportWithoutSharingCookieStores()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var server = new LoopbackHttpServer((request, stream, token) => request.Target == "/redirect"
+                    ? LoopbackHttpServer.WriteResponseAsync(stream, 302, Array.Empty<byte>(), "Location: /target", "Set-Cookie: player=one; Path=/")
+                    : LoopbackHttpServer.WriteResponseAsync(stream, 200, Array.Empty<byte>()));
+                using var transport = new CurlHttpMessageHandler { CookieContainer = new CookieContainer() };
+                var cookies = new CookieContainer();
+                using (var signedIn = new HttpClient(transport.CreateSessionHandler(cookies)))
+                {
+                    using var redirect = await SendAsync(signedIn, new HttpRequestMessage(HttpMethod.Get, server.Url + "redirect"));
+                    Assert.That(redirect.StatusCode, Is.EqualTo(HttpStatusCode.Redirect));
+                }
+                using var background = new HttpClient(transport.CreateSessionHandler(cookies));
+                using var guest = new HttpClient(transport.CreateSessionHandler(new CookieContainer()));
+                using var download = new HttpClient(transport.CreateSessionHandler(null));
+                using var memberResponse = await SendAsync(background, new HttpRequestMessage(HttpMethod.Get, server.Url + "feed"));
+                using var guestResponse = await SendAsync(guest, new HttpRequestMessage(HttpMethod.Get, server.Url + "guest"));
+                using var publicResponse = await SendAsync(download, new HttpRequestMessage(HttpMethod.Get, server.Url + "public"));
+                var requests = server.Requests.ToArray();
+                Assert.That(requests, Has.Length.EqualTo(4));
+                Assert.That(requests[1].GetHeader("Cookie"), Is.EqualTo("player=one"));
+                Assert.That(requests[2].GetHeader("Cookie"), Is.Null);
+                Assert.That(requests[3].GetHeader("Cookie"), Is.Null);
+                Assert.That(transport.CookieContainer!.Count, Is.Zero);
+                Assert.That(transport.AllowAutoRedirect, Is.True);
+            });
+        }
+
         /// <summary>Checks that pre-authentication sends basic credentials with the first request.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

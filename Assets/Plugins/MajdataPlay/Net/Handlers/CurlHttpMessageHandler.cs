@@ -320,11 +320,41 @@ namespace MajdataPlay.Net.Curl
         /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
         /// <exception cref="HttpRequestException">libcurl failed the request for another reason; the inner exception is
         /// the <see cref="CurlException"/>.</exception>
-        protected override async Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var config = CopyCurrentConfig();
+            return SendCoreAsync(request, CopyCurrentConfig(), cancellationToken);
+        }
+
+        /// <summary>Creates a client handler with independent cookies and manual redirect handling.</summary>
+        /// <remarks>The caller owns the new handler. Keep this transport alive until all of its sessions are disposed.</remarks>
+        /// <param name="cookies">The session cookie store, or null for anonymous downloads.</param>
+        /// <returns>A handler borrowing this transport's worker, connections, proxy and timeout settings.</returns>
+        public HttpMessageHandler CreateSessionHandler(CookieContainer? cookies)
+        {
+            return new CurlSessionHandler(this, cookies);
+        }
+
+        /// <summary>Submits a session request without changing the transport defaults for other requests.</summary>
+        /// <param name="request">The request to send.</param>
+        /// <param name="cookies">The caller's cookie container, or null for no cookie handling.</param>
+        /// <param name="token">Cancels the transfer.</param>
+        /// <returns>The response after the first set of final headers.</returns>
+        /// <exception cref="OperationCanceledException">The request was canceled or timed out.</exception>
+        /// <exception cref="HttpRequestException">The underlying transfer failed.</exception>
+        internal Task<HttpResponseMessage> SendSessionAsync(HttpRequestMessage request, CookieContainer? cookies, CancellationToken token)
+        {
+            return SendCoreAsync(request, CreateConfig(cookies, false), token);
+        }
+
+        /// <summary>Sends a single request using an immutable snapshot of its connection settings.</summary>
+        /// <param name="request">The request to send.</param>
+        /// <param name="config">The per-request configuration.</param>
+        /// <param name="cancellationToken">Cancels the transfer.</param>
+        /// <returns>The response with a streaming body.</returns>
+        /// <exception cref="OperationCanceledException">The request was canceled or timed out.</exception>
+        /// <exception cref="HttpRequestException">The underlying transfer failed.</exception>
+        private async Task<HttpResponseMessage> SendCoreAsync(HttpRequestMessage request, CurlHttpConfig config, CancellationToken cancellationToken)
+        {
             var content = request.Content;
             var contentStream = default(Stream?);
             if (content is not null && request.Method != HttpMethod.Head)
@@ -349,7 +379,18 @@ namespace MajdataPlay.Net.Curl
             }           
         }
 
-        CurlHttpConfig CopyCurrentConfig()
+        /// <summary>Snapshots the handler's default settings for a regular request.</summary>
+        /// <returns>The configuration for this request.</returns>
+        private CurlHttpConfig CopyCurrentConfig()
+        {
+            return CreateConfig(CookieContainer, AllowAutoRedirect);
+        }
+
+        /// <summary>Snapshots the transport settings with the selected cookie and redirect policies.</summary>
+        /// <param name="cookies">The cookie container for the request.</param>
+        /// <param name="allowAutoRedirect">Whether libcurl follows redirects.</param>
+        /// <returns>The configuration used throughout the transfer.</returns>
+        private CurlHttpConfig CreateConfig(CookieContainer? cookies, bool allowAutoRedirect)
         {
             var config = new CurlHttpConfig()
             {
@@ -365,10 +406,10 @@ namespace MajdataPlay.Net.Curl
                 MaxAutomaticRedirections = MaxAutomaticRedirections,
                 DefaultProxyCredentials = DefaultProxyCredentials,
                 Credentials = Credentials,
-                CookieContainer = CookieContainer,
+                CookieContainer = cookies,
                 CheckCertificateRevocationList = CheckCertificateRevocationList,
                 AutomaticDecompression = AutomaticDecompression,
-                AllowAutoRedirect = AllowAutoRedirect,
+                AllowAutoRedirect = allowAutoRedirect,
                 UseDefaultCredentials = UseDefaultCredentials,
                 UseProxy = UseProxy,
                 Timeout = Timeout,
