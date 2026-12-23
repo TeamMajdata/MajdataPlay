@@ -136,6 +136,20 @@ namespace MajdataPlay.Tests.Game.Misc.Timer
             Assert.That(clock.Rate, Is.EqualTo(1).Within(0.001));
         }
 
+        /// <summary>Checks that only an initial error above 0.2 ms starts the temporary catch-up rate.</summary>
+        /// <param name="phaseError">The initial audio lead or lag in output seconds.</param>
+        /// <param name="expectedRate">The clock rate right after the reset.</param>
+        [TestCase(-0.0002, 1)]
+        [TestCase(0.0002, 1)]
+        [TestCase(-0.0003, 0.99985)]
+        [TestCase(0.0003, 1.00015)]
+        public void Reset_CatchesUpOnlyAboveTheMinimumPhaseError(double phaseError, double expectedRate)
+        {
+            var clock = new AudioLockedGameClock();
+            clock.Reset(0, 0, phaseError, 2);
+            Assert.That(clock.Rate, Is.EqualTo(expectedRate).Within(1e-9));
+        }
+
         /// <summary>Checks that the trust limit and larger errors use ordinary phase locking.</summary>
         /// <param name="phaseError">An initial error at or beyond the trust limit, in output seconds.</param>
         [TestCase(-0.25)]
