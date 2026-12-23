@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using System.Linq;
@@ -432,7 +433,7 @@ namespace MajdataPlay.Tests.Game.Scenes.ResultScene
                 Password = "pass"
             };
             var context = MajEnv.Online.GetContext(endpoint);
-            context.SetLoggedIn(true);
+            context.SetUserProfile(new UserProfile { Username = "player" });
             context.SetAuthentication(NetAuthMethodOption.QRCode);
             var detail = new MajnetSongDetail
             {

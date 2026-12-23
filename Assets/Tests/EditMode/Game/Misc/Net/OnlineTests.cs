@@ -110,18 +110,24 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                _http.RespondWith(HttpStatusCode.OK, "{}");
+                _http.Responder = request => request.Method == HttpMethod.Get
+                    ? StubHttpScope.Respond(HttpStatusCode.OK, "{\"username\":\"player\",\"nickname\":\"Player\"}")
+                    : StubHttpScope.Respond(HttpStatusCode.OK, "{}");
 
-                var first = await Context.Account.LoginAsync("user", "secret-password");
-                var second = await Context.Account.LoginAsync("user", "secret-password");
+                var first = await Context.Account.LoginAsync("player@example.invalid", "secret-password");
+                var second = await Context.Account.LoginAsync("player@example.invalid", "secret-password");
 
                 Assert.That(first, Is.Null);
                 Assert.That(second, Is.Null);
                 Assert.That(Context.IsLoggedIn, Is.True);
-                var request = _http.Requests.Single();
+                Assert.That(Context.UserProfile!.Username, Is.EqualTo("player"));
+                Assert.That(Context.AuthUsername, Is.EqualTo("player@example.invalid"));
+                Assert.That(_http.Requests, Has.Length.EqualTo(2));
+                Assert.That(_http.Requests[1].Uri.AbsolutePath, Is.EqualTo("/api/account/profile"));
+                var request = _http.Requests[0];
                 Assert.That(request.Method, Is.EqualTo(HttpMethod.Post));
                 Assert.That(request.Uri.AbsoluteUri, Is.EqualTo("https://api.invalid/api/account/Login"));
-                Assert.That(request.Body, Does.Contain("user"));
+                Assert.That(request.Body, Does.Contain("player@example.invalid"));
                 Assert.That(request.Body, Does.Not.Contain("secret-password"));
             });
         }
@@ -129,15 +135,15 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         /// <summary>Checks that concurrent logins share the confirmed session and logouts reset local state.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
-        public IEnumerator ConcurrentLogins_SendOneRequestAndCanceledLogoutClearsTheSession()
+        public IEnumerator ConcurrentLogins_ShareOneProfileAndCanceledLogoutClearsTheSession()
         {
             return UniTask.ToCoroutine(async () =>
             {
-                _http.RespondWith(HttpStatusCode.OK, "{}");
+                _http.RespondWith(HttpStatusCode.OK, "{\"username\":\"user\"}");
                 var account = Context.Account;
                 var results = await Task.WhenAll(account.LoginAsync("user", "pass").AsTask(), account.LoginAsync("user", "pass").AsTask());
                 Assert.That(results, Is.All.Null);
-                Assert.That(_http.Requests, Has.Length.EqualTo(1));
+                Assert.That(_http.Requests, Has.Length.EqualTo(2));
                 Assert.That(Context.IsLoggedIn, Is.True);
                 var canceled = false;
                 try
@@ -150,7 +156,9 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 }
                 Assert.That(canceled, Is.True);
                 Assert.That(Context.IsLoggedIn, Is.False);
-                Assert.That(_http.Requests, Has.Length.EqualTo(1));
+                Assert.That(Context.UserProfile, Is.Null);
+                Assert.That(_http.Requests.Count(request => request.Method == HttpMethod.Post), Is.EqualTo(1));
+                Assert.That(_http.Requests, Has.Length.EqualTo(2));
             });
         }
 
@@ -194,16 +202,85 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 foreach (var code in new[] { 60001, 0 })
                 {
-                    Context.SetLoggedIn(false);
-                    _http.RespondWith(HttpStatusCode.Forbidden, "{\"code\":" + code + "}");
+                    Context.SetUserProfile(null);
+                    _http.Responder = request => request.Method == HttpMethod.Get
+                        ? StubHttpScope.Respond(HttpStatusCode.OK, "{\"username\":\"player\"}")
+                        : StubHttpScope.Respond(HttpStatusCode.Forbidden, "{\"code\":" + code + "}");
                     var before = _http.Requests.Length;
 
                     var response = await Context.Account.LoginAsync("user", "pass");
 
                     Assert.That(response, Is.Null, "Business code: " + code);
                     Assert.That(Context.IsLoggedIn, Is.True);
-                    Assert.That(_http.Requests.Length - before, Is.EqualTo(1));
+                    Assert.That(Context.UserProfile!.Username, Is.EqualTo("player"));
+                    Assert.That(_http.Requests.Length - before, Is.EqualTo(2));
                 }
+            });
+        }
+
+        /// <summary>Checks that an accepted password without a usable server profile cannot supply a ranking identity.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LoginAsync_UnconfirmedProfileNeverUsesTheSubmittedEmail()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                _http.Responder = request => request.Method == HttpMethod.Get
+                    ? StubHttpScope.Respond(HttpStatusCode.ServiceUnavailable, "{}")
+                    : StubHttpScope.Respond(HttpStatusCode.OK, "{}");
+
+                Assert.That(await Context.Account.LoginAsync("test@example.invalid", "password"), Is.Not.Null);
+                Assert.That(Context.UserProfile, Is.Null);
+                Assert.That(Context.IsLoggedIn, Is.False);
+                Assert.That(_http.Requests.Count(request => request.Method == HttpMethod.Post), Is.EqualTo(1));
+            });
+        }
+
+        /// <summary>Checks the granted profile fallback, full profile refresh and definitive rejection.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ConfirmAuthorizationAsync_ResolvesTheGrantedAccount()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var grant = new UserProfile { Username = "player", Nickname = "QR" };
+                _http.RespondWith(HttpStatusCode.ServiceUnavailable);
+                Assert.That(await Context.Account.ConfirmAuthorizationAsync(grant), Is.SameAs(grant));
+                Assert.That(Context.UserProfile, Is.SameAs(grant));
+                Assert.That(Context.AuthMethod, Is.EqualTo(NetAuthMethodOption.QRCode));
+
+                _http.RespondWith(HttpStatusCode.OK, "{\"username\":\"player\",\"avatarId\":\"picture\"}");
+                var profile = await Context.Account.ConfirmAuthorizationAsync(grant);
+                Assert.That(profile!.AvatarId, Is.EqualTo("picture"));
+                Assert.That(Context.UserProfile, Is.SameAs(profile));
+
+                _http.RespondWith(HttpStatusCode.Unauthorized);
+                Assert.That(await Context.Account.ConfirmAuthorizationAsync(grant), Is.Null);
+                Assert.That(Context.UserProfile, Is.Null);
+            });
+        }
+
+        /// <summary>Checks that heartbeat refreshes metadata, retains it on transient failures and expires a rejected session.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator HeartbeatAsync_PublishesTheCurrentServerProfile()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                Context.SetUserProfile(new UserProfile { Username = "player", Nickname = "old" });
+                _http.RespondWith(HttpStatusCode.OK, "{\"username\":\"player\",\"nickname\":\"updated\"}");
+                await MajEnv.Online.HeartbeatAsync();
+                var profile = Context.UserProfile;
+                Assert.That(profile!.Nickname, Is.EqualTo("updated"));
+
+                _http.RespondWith(HttpStatusCode.ServiceUnavailable);
+                await MajEnv.Online.HeartbeatAsync();
+                Assert.That(Context.UserProfile, Is.SameAs(profile));
+
+                _http.RespondWith(HttpStatusCode.Unauthorized);
+                await MajEnv.Online.HeartbeatAsync();
+                Assert.That(Context.UserProfile, Is.Null);
+                Assert.That(Context.IsLoggedIn, Is.False);
             });
         }
 
@@ -219,16 +296,13 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(profile, Is.Not.Null);
                 Assert.That(profile!.Nickname, Is.EqualTo("Nick"));
                 Assert.That(Context.IsLoggedIn, Is.True);
-                Context.SetProfile(new UserProfile { Username = "fallback", Nickname = string.Empty }, null);
-                Assert.That(Context.Nickname, Is.EqualTo("fallback"));
+                Assert.That(Context.UserProfile, Is.SameAs(profile));
 
                 _http.RespondWith(HttpStatusCode.Unauthorized, "{}");
-                Context.SetProfile(profile, null);
                 var unauthorized = await Context.Account.GetProfileAsync();
                 Assert.That(unauthorized, Is.Null);
                 Assert.That(Context.IsLoggedIn, Is.False);
-                Assert.That(Context.Username, Is.Empty);
-                Assert.That(Context.Nickname, Is.Empty);
+                Assert.That(Context.UserProfile, Is.Null);
 
                 _http.RespondWith(HttpStatusCode.InternalServerError, "{}");
                 var failed = await Context.Account.GetProfileAsync();
@@ -263,8 +337,10 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(currentScore.ChartInfo!.Id, Is.EqualTo(Guid.Parse("00112233-4444-5555-6666-777788889999")));
                 Assert.That(currentScore.DxScore, Is.EqualTo(4294967296L));
 
+                Context.SetUserProfile(new UserProfile { Username = "player" });
                 _http.RespondWith(HttpStatusCode.Unauthorized);
                 Assert.That(await Context.Account.GetScoresAsync(), Is.Empty);
+                Assert.That(Context.UserProfile, Is.Null);
 
                 _http.RespondWith(HttpStatusCode.BadGateway);
                 var before = _http.Requests.Length;
@@ -415,18 +491,19 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                _http.RespondWith(HttpStatusCode.OK, "{}");
+                _http.RespondWith(HttpStatusCode.OK, "{\"username\":\"player\",\"nickname\":\"Player\"}");
                 await Context.Account.LoginAsync("user", "pass");
                 Context.SetAuthentication(NetAuthMethodOption.Plain, "temporary", "temporary-password");
-                Context.SetProfile(new UserProfile { Username = "player", Nickname = "Player" }, null);
+                var previous = Context;
+                Assert.That(previous.UserProfile!.Username, Is.EqualTo("player"));
                 Context.Machine.IsRegistered = true;
                 _http.RespondWith(HttpStatusCode.ServiceUnavailable);
 
                 await MajEnv.Online.LogoutAllAsync();
 
                 Assert.That(Context.IsLoggedIn, Is.False);
-                Assert.That(Context.Username, Is.EqualTo("???"));
-                Assert.That(Context.Nickname, Is.EqualTo("???"));
+                Assert.That(previous.UserProfile, Is.Null);
+                Assert.That(Context.UserProfile, Is.Null);
                 Assert.That(Context.AuthMethod, Is.EqualTo(NetAuthMethodOption.None));
                 Assert.That(Context.Machine.IsRegistered, Is.True);
                 Assert.That(Context.AuthUsername, Is.EqualTo("user"));
@@ -443,7 +520,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 Context.Machine.IsRegistered = true;
-                Context.SetLoggedIn(true);
+                Context.SetUserProfile(new UserProfile { Username = "player" });
                 _http.Responder = request => request.RequestUri!.AbsolutePath.EndsWith("profile")
                     ? StubHttpScope.Respond(HttpStatusCode.Unauthorized, "{}")
                     : StubHttpScope.Respond(HttpStatusCode.NotFound, "{}");
@@ -712,7 +789,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(await Context.Account.GetFavoriteCollectionsAsync(), Is.Null);
                 Assert.That(_http.Requests, Is.Empty);
 
-                Context.SetLoggedIn(true);
+                Context.SetUserProfile(new UserProfile { Username = "player" });
                 _http.RespondWith(HttpStatusCode.OK, "[{\"id\":\"1\",\"name\":\"Fav\",\"createdBy\":\"u\",\"description\":\"d\",\"songHashs\":[\"a\"],\"isPlayList\":true}]");
                 var collections = await Context.Account.GetFavoriteCollectionsAsync();
                 Assert.That(collections!.Single().Name, Is.EqualTo("Fav"));
@@ -740,7 +817,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 Assert.That(await Context.Catalog.GetFeedAsync(0, 10), Is.Null);
 
-                Context.SetLoggedIn(true);
+                Context.SetUserProfile(new UserProfile { Username = "player" });
                 _http.RespondWith(HttpStatusCode.OK, "[{\"id\":\"00000000-0000-0000-0000-000000000001\",\"title\":\"R\",\"hash\":\"h\"}]");
                 var feed = await Context.Catalog.GetFeedAsync(1, 50);
                 Assert.That(feed!.Single().Title, Is.EqualTo("R"));
@@ -947,17 +1024,21 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That((await sameChart.Activity.GetSummaryAsync())!.Plays, Is.EqualTo(1));
                 Assert.That(_http.Requests.Length, Is.EqualTo(1));
 
-                Context.SetLoggedIn(true);
+                Context.SetUserProfile(new UserProfile { Username = "player" });
                 await song.Activity.GetSummaryAsync();
                 Assert.That(_http.Requests.Length, Is.EqualTo(2), "A login drops the cached responses.");
 
-                Context.SetLoggedIn(true);
+                Context.SetUserProfile(new UserProfile { Username = "player", Nickname = "changed" });
                 await song.Activity.GetSummaryAsync();
-                Assert.That(_http.Requests.Length, Is.EqualTo(2), "Confirming the same login keeps them.");
+                Assert.That(_http.Requests.Length, Is.EqualTo(2), "A nickname change keeps the current account.");
 
-                Context.SetLoggedIn(false);
+                Context.SetUserProfile(new UserProfile { Username = "other", Nickname = "changed" });
                 await song.Activity.GetSummaryAsync();
-                Assert.That(_http.Requests.Length, Is.EqualTo(3), "A logout drops them.");
+                Assert.That(_http.Requests.Length, Is.EqualTo(3), "An account change drops the previous votes.");
+
+                Context.SetUserProfile(null);
+                await song.Activity.GetSummaryAsync();
+                Assert.That(_http.Requests.Length, Is.EqualTo(4), "A logout drops them.");
             });
         }
 
@@ -977,7 +1058,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 _http.RespondWith(HttpStatusCode.OK, "{\"myVote\":-1}");
                 Assert.That((await other.Activity.GetSummaryAsync())!.MyVote, Is.EqualTo(-1));
                 Assert.That((await song.Activity.GetSummaryAsync())!.MyVote, Is.EqualTo(1));
-                owner.SetLoggedIn(true);
+                owner.SetUserProfile(new UserProfile { Username = "player" });
                 Assert.That((await other.Activity.GetSummaryAsync())!.MyVote, Is.EqualTo(-1));
                 Assert.That(_http.Requests, Has.Length.EqualTo(2));
             });

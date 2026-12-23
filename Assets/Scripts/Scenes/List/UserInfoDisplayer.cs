@@ -60,20 +60,19 @@ namespace MajdataPlay
 
         void Refresh()
         {
-            if (_context is not { IsLoggedIn: true, AuthMethod: not NetAuthMethodOption.None })
+            if (_context?.UserProfile is not { } profile)
             {
                 _usernameDisplayer.text = "Guest";
                 _userAvatarDisplayer.sprite = _defaultAvatar;
+                _errorIcon.SetActive(false);
                 _context = null;
             }
             else
             {
-                _userAvatarDisplayer.sprite = _context.Avatar ?? _defaultAvatar;
-                if (_context.Avatar is null)
-                {
-                    _errorIcon.SetActive(true);
-                }
-                _usernameDisplayer.text = _context.Nickname;
+                var avatar = _context.Avatar;
+                _userAvatarDisplayer.sprite = avatar ?? _defaultAvatar;
+                _errorIcon.SetActive(avatar is null);
+                _usernameDisplayer.text = profile.Nickname is { Length: > 0 } nickname ? nickname : profile.Username;
             }
         }
     }

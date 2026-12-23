@@ -191,9 +191,9 @@ namespace MajdataPlay.Scenes.List
             var rankerIndex = 0;
             var context = MajEnv.Online.FindContext(_currentSongDetail!.ServerInfo);
             var selfUsername = string.Empty;
-            if (context is { IsLoggedIn: true })
+            if (context?.UserProfile is { } profile)
             {
-                selfUsername = context.Username;
+                selfUsername = profile.Username;
                 _rankDisplayer.text = "--";
             }
             foreach (var scoreInfo in scores.OrderByDescending(x => x.Acc))

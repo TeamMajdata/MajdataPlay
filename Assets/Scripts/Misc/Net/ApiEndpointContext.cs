@@ -1,8 +1,9 @@
-using MajdataPlay.Collections;
 using MajdataNet.Client;
 using MajdataNet.Client.Models;
+using MajdataPlay.Collections;
 using Nito.AsyncEx;
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -42,8 +43,11 @@ namespace MajdataPlay.Net
         /// <summary>Serializes requests that change the session or machine registration.</summary>
         private readonly AsyncLock _lock = new();
 
-        /// <summary>Publishes the login state to the UI and background consumers.</summary>
-        private volatile bool _isLoggedIn;
+        /// <summary>Serializes profile changes with avatar completion and endpoint disposal.</summary>
+        private readonly object _profileGate = new();
+
+        /// <summary>The current server profile shared by the UI and background requests.</summary>
+        private volatile UserProfile? _userProfile;
 
         /// <summary>Gets the configuration used to connect and restore the original credentials.</summary>
         public ApiEndpoint Endpoint { get; }
@@ -51,8 +55,12 @@ namespace MajdataPlay.Net
         /// <summary>Gets the SDK for this endpoint, including its complete API path prefix.</summary>
         public MajdataNetClient Client { get; }
 
-        /// <summary>Gets whether the server has confirmed a login that has not expired.</summary>
-        public bool IsLoggedIn => !_disposed && _isLoggedIn;
+        /// <summary>Gets the server profile for this endpoint, or null while signed out or after expiry.</summary>
+        public UserProfile? UserProfile => _disposed ? null : _userProfile;
+
+        /// <summary>Gets whether this session has a confirmed player identity.</summary>
+        [MemberNotNullWhen(true, nameof(UserProfile))]
+        public bool IsLoggedIn => UserProfile is not null;
 
         /// <summary>Gets the sign-in method selected for this session.</summary>
         public NetAuthMethodOption AuthMethod { get; private set; }
@@ -62,12 +70,6 @@ namespace MajdataPlay.Net
 
         /// <summary>Gets the password for the current sign-in form.</summary>
         public string? AuthPassword { get; private set; }
-
-        /// <summary>Gets the account name used to identify the player in rankings.</summary>
-        public string Username { get; private set; } = string.Empty;
-
-        /// <summary>Gets the display name, falling back to the account name.</summary>
-        public string Nickname { get; private set; } = string.Empty;
 
         /// <summary>Gets the downloaded avatar to display on the main thread.</summary>
         public Sprite? Avatar { get; private set; }
@@ -109,24 +111,53 @@ namespace MajdataPlay.Net
             AuthPassword = endpoint.Password;
         }
 
-        /// <summary>Records a server login check and drops user-specific responses when the login changes.</summary>
-        /// <param name="isLoggedIn">Whether the server still recognizes the account.</param>
-        public void SetLoggedIn(bool isLoggedIn)
+        /// <summary>Publishes the server profile and invalidates player data when the endpoint's unique username changes.</summary>
+        /// <param name="profile">The profile confirmed by the server, or null when there is no active login.</param>
+        internal void SetUserProfile(UserProfile? profile)
         {
-            if (_disposed && isLoggedIn)
+            lock (_profileGate)
             {
-                return;
+                if (_disposed && profile is not null)
+                {
+                    return;
+                }
+
+                var previous = _userProfile;
+                var changed = !string.Equals(previous?.Username, profile?.Username, StringComparison.Ordinal);
+                if (changed || previous?.AvatarId != profile?.AvatarId)
+                {
+                    Avatar = null;
+                }
+                if (changed)
+                {
+                    ClearResponseCache();
+                }
+                _userProfile = profile;
             }
-            if (!isLoggedIn)
+        }
+
+        /// <summary>Discards a login cookie when the server issued it before the player could be confirmed.</summary>
+        internal void DiscardUnconfirmedLogin()
+        {
+            // An accepted password or cabinet grant can set the cookie before the profile read finishes.
+            // Leave the cabinet registration and other transport cookies intact.
+            if (_cookies.GetCookies(Client.ApiRoot)["token"] is { } cookie)
             {
-                Avatar = null;
-                Username = string.Empty;
-                Nickname = string.Empty;
+                cookie.Expired = true;
             }
-            if (_isLoggedIn != isLoggedIn)
+        }
+
+        /// <summary>Attaches an avatar only if the current player still uses the requested image.</summary>
+        /// <param name="profile">The profile that started the download.</param>
+        /// <param name="avatar">The decoded avatar, or null when unavailable.</param>
+        internal void SetAvatar(UserProfile profile, Sprite? avatar)
+        {
+            lock (_profileGate)
             {
-                _isLoggedIn = isLoggedIn;
-                ClearResponseCache();
+                if (UserProfile is { } current && current.Username == profile.Username && current.AvatarId == profile.AvatarId)
+                {
+                    Avatar = avatar;
+                }
             }
         }
 
@@ -150,23 +181,6 @@ namespace MajdataPlay.Net
                 AuthUsername = username;
                 AuthPassword = password;
             }
-        }
-
-        /// <summary>Updates the identity and avatar together after the login scene loads the profile.</summary>
-        /// <param name="profile">The account profile, or null when unavailable.</param>
-        /// <param name="avatar">The downloaded avatar, or null when unavailable.</param>
-        public void SetProfile(UserProfile? profile, Sprite? avatar)
-        {
-            if (!IsLoggedIn)
-            {
-                return;
-            }
-            var fallback = AuthMethod == NetAuthMethodOption.Plain && AuthUsername is { Length: > 0 } name
-                ? name
-                : "???";
-            Username = profile?.Username ?? fallback;
-            Nickname = profile?.Nickname is { Length: > 0 } nickname ? nickname : Username;
-            Avatar = avatar;
         }
 
         /// <summary>Transfers only the cabinet registration into a fresh, signed-out SDK session.</summary>
@@ -197,10 +211,8 @@ namespace MajdataPlay.Net
         /// <summary>Forgets the session after explicit logout, retaining the machine registration.</summary>
         public void ResetAccount()
         {
-            SetLoggedIn(false);
+            SetUserProfile(null);
             AuthMethod = NetAuthMethodOption.None;
-            Username = "???";
-            Nickname = "???";
             AuthUsername = Endpoint.Username;
             AuthPassword = Endpoint.Password;
         }
@@ -213,7 +225,7 @@ namespace MajdataPlay.Net
         {
             using (await LockAsync(token))
             {
-                SetLoggedIn(false);
+                SetUserProfile(null);
             }
         }
 

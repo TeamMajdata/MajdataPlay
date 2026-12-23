@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Net;
 using MajdataPlay.Net.Curl;
@@ -32,6 +33,10 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     {
                         return LoopbackHttpServer.WriteResponseAsync(stream, 200, Encoding.UTF8.GetBytes("{}"), "Set-Cookie: test=member; Path=/");
                     }
+                    if (request.Target.EndsWith("/account/profile"))
+                    {
+                        return LoopbackHttpServer.WriteResponseAsync(stream, 200, Encoding.UTF8.GetBytes("{\"username\":\"player\"}"));
+                    }
                     if (request.Target.EndsWith("/track"))
                     {
                         return LoopbackHttpServer.WriteResponseAsync(stream, 302, Array.Empty<byte>(), "Location: /public", "hash: AQID");
@@ -58,19 +63,55 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(download.ContentRange!.From, Is.EqualTo(2));
                 Assert.That(download.Content.ReadByte(), Is.EqualTo(3));
                 var requests = server.Requests.ToArray();
-                Assert.That(requests, Has.Length.EqualTo(5));
+                Assert.That(requests, Has.Length.EqualTo(6));
                 Assert.That(requests[0].Target, Is.EqualTo("/proxy/api/account/Login"));
                 Assert.That(requests[0].GetHeader("User-Agent"), Does.StartWith("MajdataPlay/"));
+                Assert.That(requests[1].Target, Is.EqualTo("/proxy/api/account/profile"));
                 Assert.That(requests[1].GetHeader("Cookie"), Is.EqualTo("test=member"));
-                Assert.That(requests[2].GetHeader("Cookie"), Is.Null);
-                Assert.That(requests[3].GetHeader("Cookie"), Is.EqualTo("test=member"));
-                Assert.That(requests[4].GetHeader("Cookie"), Is.Null);
-                Assert.That(requests[4].GetHeader("Range"), Is.EqualTo("bytes=2-"));
+                Assert.That(member.UserProfile!.Username, Is.EqualTo("player"));
+                Assert.That(guest.UserProfile, Is.Null);
+                Assert.That(requests[2].GetHeader("Cookie"), Is.EqualTo("test=member"));
+                Assert.That(requests[3].GetHeader("Cookie"), Is.Null);
+                Assert.That(requests[4].GetHeader("Cookie"), Is.EqualTo("test=member"));
+                Assert.That(requests[5].GetHeader("Cookie"), Is.Null);
+                Assert.That(requests[5].GetHeader("Range"), Is.EqualTo("bytes=2-"));
                 sessions.Reset();
-                member.SetLoggedIn(true);
+                member.SetUserProfile(new UserProfile { Username = "player" });
                 Assert.That(member.IsLoggedIn, Is.False);
                 Assert.That(await sessions.GetContext(endpoint).Catalog.GetListAsync(token), Is.Empty);
-                Assert.That(server.Requests.ToArray()[5].GetHeader("Cookie"), Is.Null);
+                Assert.That(server.Requests.ToArray()[6].GetHeader("Cookie"), Is.Null);
+            });
+        }
+
+        /// <summary>Checks that a missing login profile cannot leave the next attempt signed into the wrong account.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LoginAsync_UnconfirmedProfileDropsOnlyTheAccountCookie()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var token = timeout.Token;
+                using var server = new LoopbackHttpServer((request, stream, _) =>
+                {
+                    if (request.Target.EndsWith("/account/Login"))
+                    {
+                        return LoopbackHttpServer.WriteResponseAsync(stream, 200, Encoding.UTF8.GetBytes("{}"),
+                            "Set-Cookie: token=unconfirmed; Path=/", "Set-Cookie: machine-id=cabinet; Path=/");
+                    }
+                    return LoopbackHttpServer.WriteResponseAsync(stream, 404, Array.Empty<byte>());
+                });
+                using var transport = new CurlHttpMessageHandler();
+                using var sessions = new OnlineSessions(transport.CreateSessionHandler);
+                var context = sessions.GetContext(new ApiEndpoint { Url = new Uri(server.Url + "api/") });
+
+                Assert.That(await context.Account.LoginAsync("first", "test", token), Is.Not.Null);
+                Assert.That(context.UserProfile, Is.Null);
+                Assert.That(await context.Account.LoginAsync("second", "test", token), Is.Not.Null);
+                var requests = server.Requests.ToArray();
+                Assert.That(requests, Has.Length.EqualTo(4));
+                Assert.That(requests[1].GetHeader("Cookie"), Does.Contain("token=unconfirmed"));
+                Assert.That(requests[2].GetHeader("Cookie"), Is.EqualTo("machine-id=cabinet"));
             });
         }
 
@@ -90,6 +131,10 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                         return LoopbackHttpServer.WriteResponseAsync(stream, 200, Encoding.UTF8.GetBytes("{}"),
                             "Set-Cookie: machine-id=cabinet; Path=/", "Set-Cookie: machine-token=registration; Path=/",
                             "Set-Cookie: token=player; Path=/", "Set-Cookie: other=private; Path=/api/");
+                    }
+                    if (request.Target.EndsWith("/account/profile"))
+                    {
+                        return LoopbackHttpServer.WriteResponseAsync(stream, 200, Encoding.UTF8.GetBytes("{\"username\":\"player\"}"));
                     }
                     if (request.Target.EndsWith("/account/logout"))
                     {
@@ -112,11 +157,11 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(guest.Machine.IsSupported, Is.True);
                 Assert.That(await guest.Catalog.GetListAsync(token), Is.Empty);
                 var requests = server.Requests.ToArray();
-                Assert.That(requests, Has.Length.EqualTo(3));
-                Assert.That(requests[1].GetHeader("Cookie"), Does.Contain("token=player"));
-                Assert.That(requests[2].GetHeader("Cookie")!.Split(new[] { "; " }, StringSplitOptions.None),
+                Assert.That(requests, Has.Length.EqualTo(4));
+                Assert.That(requests[2].GetHeader("Cookie"), Does.Contain("token=player"));
+                Assert.That(requests[3].GetHeader("Cookie")!.Split(new[] { "; " }, StringSplitOptions.None),
                     Is.EquivalentTo(new[] { "machine-id=cabinet", "machine-token=registration" }));
-                player.SetLoggedIn(true);
+                player.SetUserProfile(new UserProfile { Username = "player" });
                 Assert.That(sessions.IsLoggedIn(endpoint), Is.False);
             });
         }
@@ -139,7 +184,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 using var transport = new CurlHttpMessageHandler();
                 using var sessions = new OnlineSessions(transport.CreateSessionHandler);
                 var context = sessions.GetContext(new ApiEndpoint { Url = new Uri(server.Url) });
-                context.SetLoggedIn(true);
+                context.SetUserProfile(new UserProfile { Username = "player" });
                 var foreground = context.Catalog.GetListAsync(token).AsTask();
                 var background = context.Catalog.GetFeedAsync(0, 10, token).AsTask();
                 try

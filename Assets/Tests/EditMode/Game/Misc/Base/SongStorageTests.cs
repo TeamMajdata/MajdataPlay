@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using System.Collections.Concurrent;
@@ -652,7 +653,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 MajEnv.SystemSettings.Network.Online.Enable = true;
                 await SongStorage.InitAsync();
                 var context = MajEnv.Online.GetContext(member);
-                context.SetLoggedIn(true);
+                context.SetUserProfile(new UserProfile { Username = "player" });
 
                 Assert.That(await SongStorage.RefreshUserOnlineFavAsync(), Is.True);
                 await SongStorage.RefreshRecommendAsync();

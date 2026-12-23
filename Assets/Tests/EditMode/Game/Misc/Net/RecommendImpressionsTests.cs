@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using System.Linq;
@@ -44,7 +45,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             PrivateMember.SetStaticField(typeof(RecommendImpressions), "s_focused", null);
             PrivateMember.GetStaticField<IDictionary>(typeof(SongStorage), "s_recommendStates").Clear();
             _endpoint = new ApiEndpoint { Name = "Server", Url = new Uri("https://api.invalid/api/") };
-            MajEnv.Online.GetContext(_endpoint).SetLoggedIn(true);
+            MajEnv.Online.GetContext(_endpoint).SetUserProfile(new UserProfile { Username = "player" });
             _song = new FakeSongDetail("recommended-hash", location: ChartStorageLocation.Online);
             _folder = new OnlineSongCollection(_endpoint, "Recommend", new ISongDetail[] { _song }) { Type = ChartStorageType.Recommend };
         }
@@ -154,7 +155,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                MajEnv.Online.GetContext(_endpoint).SetLoggedIn(false);
+                MajEnv.Online.GetContext(_endpoint).SetUserProfile(null);
 
                 RecommendImpressions.Commit(_folder, _song);
                 await UniTask.Delay(100, DelayType.Realtime);
@@ -174,7 +175,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 var refresh = new TaskCompletionSource<bool>();
                 RecommendImpressions.Commit(_folder, _song, refresh.Task);
                 await MajEnv.Online.LogoutAllAsync();
-                MajEnv.Online.GetContext(_endpoint).SetLoggedIn(true);
+                MajEnv.Online.GetContext(_endpoint).SetUserProfile(new UserProfile { Username = "player" });
                 refresh.SetResult(true);
                 await UniTask.Delay(100, DelayType.Realtime);
 

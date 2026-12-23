@@ -28,7 +28,7 @@ namespace MajdataPlay.Net
             _context = context;
         }
 
-        /// <summary>Signs in once using the credential format expected by MajdataNET.</summary>
+        /// <summary>Signs in once and resolves the server username, which can differ from the login email.</summary>
         /// <param name="username">The username or email supplied by the player.</param>
         /// <param name="password">The original password, transformed before submission.</param>
         /// <param name="token">Cancels the sign-in attempt.</param>
@@ -56,7 +56,12 @@ namespace MajdataPlay.Net
                 if (result.IsSuccess || (result.StatusCode == HttpStatusCode.Forbidden
                     && result.Error?.Code is ApiReturnCode.AlreadyLoggedIn or (ApiReturnCode)0))
                 {
-                    _context.SetLoggedIn(true);
+                    var profile = await ReadProfileAsync(token).ConfigureAwait(false);
+                    if (profile is null)
+                    {
+                        return "MAJTEXT_LOGIN_UNKNOWN_ERROR";
+                    }
+                    _context.SetAuthentication(NetAuthMethodOption.Plain, username, password);
                     return null;
                 }
                 MajDebug.LogWarning("Network", $"[Login] Status={result.StatusCode}, error={result.Error?.Kind}, code={result.Error?.Code}");
@@ -101,13 +106,64 @@ namespace MajdataPlay.Net
                 {
                     return null;
                 }
+                return await ReadProfileAsync(token).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Resolves the full profile for a successful cabinet grant, which can omit the avatar.</summary>
+        /// <param name="granted">The server-provided profile from the completed authorization.</param>
+        /// <param name="token">Cancels the profile request.</param>
+        /// <returns>The current player, or null if the authorization has expired.</returns>
+        /// <exception cref="OperationCanceledException">The scene canceled authorization.</exception>
+        public async ValueTask<UserProfile?> ConfirmAuthorizationAsync(UserProfile granted, CancellationToken token = default)
+        {
+            using (await _context.LockAsync(token))
+            {
+                var profile = await ReadProfileAsync(token, granted).ConfigureAwait(false);
+                if (profile is not null)
+                {
+                    _context.SetAuthentication(NetAuthMethodOption.QRCode);
+                }
+                return profile;
+            }
+        }
+
+        /// <summary>Refreshes the session under its account lock without discarding a valid profile on a transient failure.</summary>
+        /// <param name="token">Cancels the read and its retries.</param>
+        /// <param name="granted">A cabinet grant that can supply the identity if the profile service is unavailable.</param>
+        /// <returns>The confirmed profile, or null if none was available for this request.</returns>
+        /// <exception cref="OperationCanceledException">The request was canceled.</exception>
+        private async ValueTask<UserProfile?> ReadProfileAsync(CancellationToken token, UserProfile? granted = null)
+        {
+            try
+            {
                 var result = await _context.Foreground.ReadAsync<UserProfile>(_context.Client.Account.GetProfileAsync, token,
                     MajEnv.HttpRequestMaxRetry + 1, retryServerErrors: true);
-                if (result.IsSuccess || result.StatusCode == HttpStatusCode.Unauthorized)
+                if (result.StatusCode == HttpStatusCode.Unauthorized)
                 {
-                    _context.SetLoggedIn(result.IsSuccess);
+                    _context.SetUserProfile(null);
+                    return null;
                 }
-                return result.Value;
+
+                var profile = result.Value;
+                if (profile is null && (result.StatusCode is null || (int)result.StatusCode >= 500))
+                {
+                    profile = granted;
+                }
+                if (profile is null || string.IsNullOrWhiteSpace(profile.Username))
+                {
+                    return null;
+                }
+
+                _context.SetUserProfile(profile);
+                return _context.UserProfile;
+            }
+            finally
+            {
+                if (!_context.IsLoggedIn)
+                {
+                    _context.DiscardUnconfirmedLogin();
+                }
             }
         }
 
@@ -119,6 +175,10 @@ namespace MajdataPlay.Net
         {
             var result = await _context.Foreground.ReadAsync<AccountScore[]>(_context.Client.Account.GetScoresAsync, token,
                 MajEnv.HttpRequestMaxRetry + 1, retryServerErrors: true);
+            if (result.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                await _context.ExpireLoginAsync(token);
+            }
             return result.Value ?? Array.Empty<AccountScore>();
         }
 

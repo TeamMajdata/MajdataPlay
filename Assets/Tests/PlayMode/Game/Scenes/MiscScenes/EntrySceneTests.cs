@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using LitMotion;
@@ -487,7 +488,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             {
                 var context = MajEnv.Online.GetContext(endpoint);
                 context.SetAuthentication(authMethod);
-                context.SetLoggedIn(true);
+                context.SetUserProfile(new UserProfile { Username = "player" });
             }
             var detail = new MajnetSongDetail
             {

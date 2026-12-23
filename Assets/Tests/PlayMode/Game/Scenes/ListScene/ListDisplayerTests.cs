@@ -139,8 +139,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             Assert.That(name.text, Is.EqualTo("Guest"));
             Assert.That(PrivateMember.GetField<Image>(displayer, "_userAvatarDisplayer").sprite, Is.SameAs(PrivateMember.GetField<Sprite>(displayer, "_defaultAvatar")));
 
-            context.SetLoggedIn(true);
-            context.SetProfile(new UserProfile { Username = "late" }, null);
+            context.SetUserProfile(new UserProfile { Username = "late" });
             yield return null;
 
             Assert.That(name.text, Is.EqualTo("Guest"));
@@ -155,8 +154,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             var endpoint = CreateEndpoint();
             var context = MajEnv.Online.GetContext(endpoint);
             context.SetAuthentication(NetAuthMethodOption.Plain, "user", "password");
-            context.SetLoggedIn(true);
-            context.SetProfile(new UserProfile { Username = "user" }, null);
+            context.SetUserProfile(new UserProfile { Username = "user" });
             var name = PrivateMember.GetField<TextMeshProUGUI>(displayer, "_usernameDisplayer");
             var avatar = PrivateMember.GetField<Image>(displayer, "_userAvatarDisplayer");
 
@@ -165,17 +163,45 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             Assert.That(PrivateMember.GetField<GameObject>(displayer, "_errorIcon").activeSelf, Is.True);
 
             var sprite = CreateSprite("Avatar");
-            context.SetProfile(new UserProfile { Username = "user", Nickname = "Nick" }, sprite);
+            var profile = new UserProfile { Username = "user", Nickname = "Nick" };
+            context.SetUserProfile(profile);
+            context.SetAvatar(profile, sprite);
             yield return null;
 
             Assert.That(name.text, Is.EqualTo("Nick"));
             Assert.That(avatar.sprite, Is.SameAs(sprite));
+            Assert.That(PrivateMember.GetField<GameObject>(displayer, "_errorIcon").activeSelf, Is.False);
 
-            context.SetLoggedIn(false);
+            context.SetUserProfile(null);
             yield return null;
             Assert.That(context.Avatar, Is.Null);
             Assert.That(name.text, Is.EqualTo("Guest"));
             Assert.That(avatar.sprite, Is.SameAs(PrivateMember.GetField<Sprite>(displayer, "_defaultAvatar")));
+        }
+
+        /// <summary>Checks that a late avatar cannot sign a guest back in or replace a different player's image.</summary>
+        [Test]
+        public void UserInfo_OnlyAcceptsTheCurrentProfilesAvatar()
+        {
+            var context = MajEnv.Online.GetContext(CreateEndpoint());
+            var first = new UserProfile { Username = "first", AvatarId = "original" };
+            var sprite = CreateSprite("First");
+            context.SetUserProfile(first);
+            context.SetAvatar(first, sprite);
+
+            context.SetUserProfile(new UserProfile { Username = "first", AvatarId = "original", Nickname = "new" });
+            Assert.That(context.Avatar, Is.SameAs(sprite));
+            context.SetUserProfile(new UserProfile { Username = "first", AvatarId = "changed" });
+            context.SetAvatar(first, sprite);
+            Assert.That(context.Avatar, Is.Null);
+
+            context.SetUserProfile(new UserProfile { Username = "second", AvatarId = "original" });
+            context.SetAvatar(first, sprite);
+            Assert.That(context.Avatar, Is.Null);
+            context.SetUserProfile(null);
+            context.SetAvatar(first, sprite);
+            Assert.That(context.UserProfile, Is.Null);
+            Assert.That(context.Avatar, Is.Null);
         }
 
         /// <summary>Checks that a cached display stops showing the previous account when endpoints are replaced.</summary>
@@ -186,9 +212,8 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             var displayer = CreateUserInfo();
             var endpoint = CreateEndpoint();
             var context = MajEnv.Online.GetContext(endpoint);
-            context.SetLoggedIn(true);
             context.SetAuthentication(NetAuthMethodOption.QRCode);
-            context.SetProfile(new UserProfile { Username = "previous" }, null);
+            context.SetUserProfile(new UserProfile { Username = "previous" });
             displayer.DisplayUserInfo(endpoint);
             var name = PrivateMember.GetField<TextMeshProUGUI>(displayer, "_usernameDisplayer");
             Assert.That(name.text, Is.EqualTo("previous"));

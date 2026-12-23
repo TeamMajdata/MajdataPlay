@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Net;
@@ -208,7 +209,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             {
                 using var http = new StubHttpScope();
                 InitLocalSettings(8.5f);
-                MajEnv.Online.GetContext(_primary).SetLoggedIn(true);
+                MajEnv.Online.GetContext(_primary).SetUserProfile(new UserProfile { Username = "player" });
                 UserSettingSync.Api = OnlineUserSettingApi.Shared;
                 UserSettingSync.PushDebounceMilliseconds = 10000;
                 http.RespondWith(HttpStatusCode.OK, "{\"Game\":{\"TapSpeed\":9.5}}");

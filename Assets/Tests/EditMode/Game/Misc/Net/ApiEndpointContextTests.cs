@@ -54,8 +54,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             Assert.That(contexts, Is.All.SameAs(first));
             Assert.That(first.Endpoint, Is.SameAs(endpoint));
             first.SetAuthentication(NetAuthMethodOption.Plain, "entered", "entered-password");
-            first.SetLoggedIn(true);
-            first.SetProfile(new UserProfile { Username = "player", Nickname = "Player" }, null);
+            first.SetUserProfile(new UserProfile { Username = "player", Nickname = "Player" });
             first.Machine.IsRegistered = true;
 
             var other = MajEnv.Online.GetContext(CreateEndpoint());
@@ -68,8 +67,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             Assert.That(other.AuthMethod, Is.EqualTo(NetAuthMethodOption.None));
             Assert.That(other.AuthUsername, Is.EqualTo("configured"));
             Assert.That(other.AuthPassword, Is.EqualTo("configured-password"));
-            Assert.That(other.Username, Is.Empty);
-            Assert.That(other.Nickname, Is.Empty);
+            Assert.That(other.UserProfile, Is.Null);
             Assert.That(other.Avatar, Is.Null);
             Assert.That(MajEnv.Online.IsLoggedIn(endpoint), Is.True);
             Assert.That(MajEnv.Online.FindContext(endpoint)?.Machine.IsRegistered == true, Is.True);
@@ -82,9 +80,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             var endpoint = CreateEndpoint();
             var original = JsonConvert.SerializeObject(endpoint);
             var context = MajEnv.Online.GetContext(endpoint);
-            context.SetLoggedIn(true);
             context.SetAuthentication(NetAuthMethodOption.Plain, "entered", "entered-password");
-            context.SetProfile(new UserProfile { Username = "account", Nickname = "Player" }, null);
+            context.SetUserProfile(new UserProfile { Username = "account", Nickname = "Player" });
 
             var json = JsonConvert.SerializeObject(endpoint);
             Assert.That(json, Is.EqualTo(original));
@@ -95,31 +92,40 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             Assert.That(MajEnv.Online.IsLoggedIn(copy), Is.False);
         }
 
-        /// <summary>Checks display fallbacks, identity and rejection of a profile that arrives after expiry.</summary>
+        /// <summary>Checks that a server profile alone identifies a login, independently of form credentials.</summary>
         [Test]
-        public void Profile_UsesTheCurrentAccountAndIgnoresLateUpdates()
+        public void UserProfile_IsTheOnlyLoginState()
         {
             var context = MajEnv.Online.GetContext(CreateEndpoint());
-            context.SetLoggedIn(true);
             context.SetAuthentication(NetAuthMethodOption.Plain, "email", "password");
-            context.SetProfile(null, null);
-            Assert.That(context.Nickname, Is.EqualTo("email"));
+            Assert.That(context.UserProfile, Is.Null);
+            Assert.That(context.IsLoggedIn, Is.False);
 
-            var profile = new UserProfile { Username = "id", Nickname = "display" };
-            context.SetProfile(profile, null);
-            Assert.That(context.Username, Is.EqualTo("id"));
-            Assert.That(context.Nickname, Is.EqualTo("display"));
-            context.SetLoggedIn(false);
-            context.SetProfile(profile, null);
-            Assert.That(context.Username, Is.Empty);
-            Assert.That(context.Nickname, Is.Empty);
+            var profile = new UserProfile
+            {
+                Username = "player",
+                Nickname = "display",
+                AvatarId = "avatar",
+                Introduction = "bio"
+            };
+            context.SetUserProfile(profile);
+            Assert.That(context.UserProfile, Is.SameAs(profile));
+            Assert.That(context.UserProfile!.Username, Is.EqualTo("player"));
+            Assert.That(context.AuthUsername, Is.EqualTo("email"));
+            Assert.That(context.IsLoggedIn, Is.True);
 
+            context.SetUserProfile(null);
+            context.SetAvatar(profile, null);
+            Assert.That(context.UserProfile, Is.Null);
+            Assert.That(context.IsLoggedIn, Is.False);
+            Assert.That(context.AuthMethod, Is.EqualTo(NetAuthMethodOption.Plain));
+
+            context.SetUserProfile(profile);
             context.ResetAccount();
-            context.SetAuthentication(NetAuthMethodOption.QRCode);
-            context.SetLoggedIn(true);
-            context.SetProfile(null, null);
-            Assert.That(context.Username, Is.EqualTo("???"));
+            Assert.That(context.UserProfile, Is.Null);
+            Assert.That(context.IsLoggedIn, Is.False);
             Assert.That(context.AuthUsername, Is.EqualTo("configured"));
+            Assert.That(context.AuthMethod, Is.EqualTo(NetAuthMethodOption.None));
         }
 
         /// <summary>Checks that reading a guest and resetting a session both leave no requests to send.</summary>
@@ -132,13 +138,13 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 using var http = new StubHttpScope();
                 var endpoint = CreateEndpoint();
                 var prior = MajEnv.Online.GetContext(endpoint);
-                prior.SetLoggedIn(true);
                 prior.SetAuthentication(NetAuthMethodOption.Plain, "entered", "entered-password");
-                prior.SetProfile(new UserProfile { Username = "player" }, null);
+                prior.SetUserProfile(new UserProfile { Username = "player" });
                 prior.Machine.IsRegistered = true;
                 MajEnv.Online.Reset();
 
                 Assert.That(prior.IsLoggedIn, Is.False);
+                Assert.That(prior.UserProfile, Is.Null);
                 Assert.That(prior.AuthMethod, Is.EqualTo(NetAuthMethodOption.None));
                 Assert.That(prior.AuthPassword, Is.EqualTo(endpoint.Password));
                 Assert.That(MajEnv.Online.FindContext(endpoint)?.Machine.IsRegistered == true, Is.False);
@@ -164,11 +170,13 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 using var http = new StubHttpScope();
                 var endpoint = CreateEndpoint();
                 var other = CreateEndpoint();
-                MajEnv.Online.GetContext(endpoint).SetLoggedIn(true);
-                MajEnv.Online.GetContext(other).SetLoggedIn(true);
+                MajEnv.Online.GetContext(endpoint).SetUserProfile(new UserProfile { Username = "player" });
+                MajEnv.Online.GetContext(other).SetUserProfile(new UserProfile { Username = "player" });
                 http.RespondWith(HttpStatusCode.Unauthorized);
 
                 Assert.That(await OnlineUserSettingApi.Shared.FetchAsync(endpoint), Is.Null);
+                Assert.That(MajEnv.Online.GetContext(endpoint).UserProfile, Is.Null);
+                Assert.That(MajEnv.Online.GetContext(other).UserProfile, Is.Not.Null);
                 Assert.That(MajEnv.Online.IsLoggedIn(endpoint), Is.False);
                 Assert.That(MajEnv.Online.IsLoggedIn(other), Is.True);
                 Assert.That(await OnlineUserSettingApi.Shared.StoreAsync(endpoint, "{}"), Is.False);
@@ -188,7 +196,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 var endpoint = new ApiEndpoint { Url = new Uri("https://api.invalid/proxy/api") };
                 var api = OnlineUserSettingApi.Shared;
                 var context = MajEnv.Online.GetContext(endpoint);
-                context.SetLoggedIn(true);
+                context.SetUserProfile(new UserProfile { Username = "player" });
                 const string json = "{ \"name\" : \"テスト\" }\n";
                 http.RespondWith(HttpStatusCode.OK, json);
                 Assert.That(await api.FetchAsync(endpoint), Is.EqualTo(json));

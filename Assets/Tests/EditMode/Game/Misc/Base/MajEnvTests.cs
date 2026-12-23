@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.IO;
 using System.Linq;
@@ -556,7 +557,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             Assert.That(MajEnv.Online.GetContext(endpoints[0]).AuthPassword, Is.EqualTo("p"));
             Assert.That(MajEnv.Online.GetContext(endpoints[1]).AuthUsername, Is.EqualTo("x"));
 
-            MajEnv.Online.GetContext(endpoints[1]).SetLoggedIn(true);
+            MajEnv.Online.GetContext(endpoints[1]).SetUserProfile(new UserProfile { Username = "player" });
             Step("InitOnlineEndpoints");
             Assert.That(MajEnv.Online.FindContext(endpoints[1]), Is.Null);
         }

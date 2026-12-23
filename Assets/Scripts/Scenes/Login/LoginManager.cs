@@ -357,43 +357,28 @@ namespace MajdataPlay.Scenes.Login
                                     else if (task.IsCompletedSuccessfully)
                                     {
                                         var rsp = task.Result;
-                                        if (rsp.Value is { IsPending: false })
+                                        if (rsp.Value is { IsPending: false, UserInfo: { } granted })
                                         {
-                                            MajDebug.LogDebug("User has granted authorization");
                                             _loading.SetActive(true);
                                             _isReady = false;
-                                            MajDebug.LogDebug("Checking login status");
-                                            var getUserInfoTask = FetchUserDataAsync(context, token);
-                                            while (!getUserInfoTask.IsCompleted)
-                                            {
-                                                await UniTask.Yield();
-                                                if (!IsStageCurrent(stage, session))
-                                                {
-                                                    return;
-                                                }
-                                            }
+                                            var profile = await context.Account.ConfirmAuthorizationAsync(granted, token);
+                                            await UniTask.SwitchToMainThread(token);
                                             if (!IsStageCurrent(stage, session))
                                             {
                                                 return;
                                             }
-                                            MajDebug.LogInfo("Logged in");
-                                            context.SetAuthentication(NetAuthMethodOption.QRCode);
-                                            var userInfo = (UserProfile?)null;
-                                            var userScores = Array.Empty<AccountScore>();
-                                            if (getUserInfoTask.IsCompletedSuccessfully)
+                                            if (profile is null)
                                             {
-                                                var userData = getUserInfoTask.Result;
-                                                userInfo = userData.Profile;
-                                                userScores = userData.Scores;
+                                                // The one-time grant was consumed. Never poll it again.
+                                                authRequestId = string.Empty;
+                                                authCheckTask = null;
+                                                authProcessFlag = AUTH_FLAG_ERROR;
+                                                _loading.SetActive(false);
+                                                _qrCodeErrorIcon.SetActive(true);
+                                                Hint("MAJTEXT_LOGIN_SESSION_EXPIRED".i18n(), true);
+                                                continue;
                                             }
-                                            ScoreManager.LoadOnlineScores(endpoint, userScores);
-                                            await UpdateProfileAsync(context, userInfo);
-                                            if (!IsStageCurrent(stage, session))
-                                            {
-                                                return;
-                                            }
-                                            await AttachUserSettingsAsync(endpoint);
-                                            if (!IsStageCurrent(stage, session))
+                                            if (!await CompleteLoginAsync(context, token))
                                             {
                                                 return;
                                             }
@@ -543,10 +528,8 @@ namespace MajdataPlay.Scenes.Login
                                 }
                                 else
                                 {
-                                    MajDebug.LogInfo("Logged in");
                                     Hint("MAJTEXT_LOGIN_LOGIN_SUCCESS".i18n(), false);
                                     _loading.SetActive(true);
-                                    var getUserInfoTask = FetchUserDataAsync(context, token);
                                     if (!string.IsNullOrEmpty(authRequestId))
                                     {
                                         await RevokeAuthSessionAsync(context, authRequestId, token);
@@ -555,36 +538,7 @@ namespace MajdataPlay.Scenes.Login
                                             return;
                                         }
                                     }
-                                    while (!getUserInfoTask.IsCompleted)
-                                    {
-                                        await UniTask.Yield();
-                                        if (!IsStageCurrent(submitStage, submitSession))
-                                        {
-                                            return;
-                                        }
-                                    }
-                                    if (!IsStageCurrent(submitStage, submitSession))
-                                    {
-                                        return;
-                                    }
-                                    context.SetAuthentication(NetAuthMethodOption.Plain, username, password);
-                                    var userInfo = (UserProfile?)null;
-                                    var userScores = Array.Empty<AccountScore>();
-                                    if (getUserInfoTask.IsCompletedSuccessfully)
-                                    {
-                                        userInfo = getUserInfoTask.Result.Profile;
-                                        userScores = getUserInfoTask.Result.Scores;
-                                    }
-                                    ScoreManager.LoadOnlineScores(endpoint, userScores);
-                                    Hint();
-                                    _loading.SetActive(false);
-                                    await UpdateProfileAsync(context, userInfo);
-                                    if (!IsStageCurrent(submitStage, submitSession))
-                                    {
-                                        return;
-                                    }
-                                    await AttachUserSettingsAsync(endpoint);
-                                    if (!IsStageCurrent(submitStage, submitSession))
+                                    if (!await CompleteLoginAsync(context, token))
                                     {
                                         return;
                                     }
@@ -685,63 +639,55 @@ namespace MajdataPlay.Scenes.Login
         /// <summary>Switches the user settings to the copy of the account, and warns when the local copy stays in use.</summary>
         /// <param name="endpoint">The endpoint the user just logged in on.</param>
         /// <returns>A task completing when the settings have a source for this session.</returns>
+        /// <exception cref="OperationCanceledException">The scene was destroyed.</exception>
         private async UniTask AttachUserSettingsAsync(ApiEndpoint endpoint)
         {
-            var result = await UserSettingSync.AttachAsync(endpoint);
+            var token = destroyCancellationToken;
+            var result = await UserSettingSync.AttachAsync(endpoint, token);
+            await UniTask.SwitchToMainThread(token);
             if (result is UserSettingAttachResult.Degraded)
             {
                 Hint("MAJTEXT_LOGIN_SETTING_SYNC_FAILED".i18n(), true);
                 // Keep the message readable before the login scene fades out to the list.
-                await UniTask.Delay(1500);
+                await UniTask.Delay(1500, cancellationToken: token);
             }
         }
 
-        /// <summary>Resolves the player's profile and score overlay through the same session.</summary>
-        /// <param name="context">The signed-in endpoint.</param>
-        /// <param name="token">Cancels both reads.</param>
-        /// <returns>The available profile and account bests.</returns>
-        /// <exception cref="OperationCanceledException">The login stage was canceled.</exception>
-        private static async ValueTask<UserData> FetchUserDataAsync(ApiEndpointContext context, CancellationToken token)
+        /// <summary>Loads the scores, avatar and settings of the player confirmed by either sign-in method.</summary>
+        /// <param name="context">The signed-in endpoint, including the profile already returned by the server.</param>
+        /// <param name="token">Cancels work when the login scene is destroyed.</param>
+        /// <returns>Whether the same login stage is still active.</returns>
+        /// <exception cref="OperationCanceledException">The scene was destroyed.</exception>
+        private async UniTask<bool> CompleteLoginAsync(ApiEndpointContext context, CancellationToken token)
         {
-            var userInfo = await context.Account.GetProfileAsync(token);
-            var userScores = await context.Account.GetScoresAsync(token);
-            token.ThrowIfCancellationRequested();
-            return new()
-            {
-                Profile = userInfo,
-                Scores = userScores,
-            };
-        }
-        /// <summary>Loads the avatar and publishes the profile while this login stage is still active.</summary>
-        /// <param name="context">The session that initiated the login.</param>
-        /// <param name="profile">The account profile, or null when the server did not provide one.</param>
-        /// <returns>A task completing after the profile or its fallback has been applied.</returns>
-        private async UniTask UpdateProfileAsync(ApiEndpointContext context, UserProfile? profile)
-        {
-            if (profile is not UserProfile user)
-            {
-                context.SetProfile(null, null);
-                return;
-            }
-
             var stage = _authStageGeneration;
             var session = _authSessionGeneration;
-            MajDebug.LogInfo("Network", "[Login] Downloading user avatar");
-            _loading.SetActive(true);
-            Hint("MAJTEXT_LOGIN_DOWNLOADING_AVATAR".i18n(), false);
-            var avatar = await context.Account.GetAvatarAsync(user.AvatarId, destroyCancellationToken, Hint);
-            await UniTask.SwitchToMainThread();
+            var scores = await context.Account.GetScoresAsync(token);
+            await UniTask.SwitchToMainThread(token);
             if (!IsStageCurrent(stage, session))
             {
-                return;
+                return false;
             }
-            _loading.SetActive(false);
-            if (avatar is not null)
+            if (context.UserProfile is not { } profile)
             {
-                Hint();
-                MajDebug.LogInfo("Network", "[Login] User avatar has been downloaded");
+                _loading.SetActive(false);
+                Hint("MAJTEXT_LOGIN_SESSION_EXPIRED".i18n(), true);
+                return true;
             }
-            context.SetProfile(user, avatar);
+
+            ScoreManager.LoadOnlineScores(context.Endpoint, scores);
+            Hint("MAJTEXT_LOGIN_DOWNLOADING_AVATAR".i18n(), false);
+            var avatar = await context.Account.GetAvatarAsync(profile.AvatarId, token, Hint);
+            await UniTask.SwitchToMainThread(token);
+            if (!IsStageCurrent(stage, session))
+            {
+                return false;
+            }
+            context.SetAvatar(profile, avatar);
+            _loading.SetActive(false);
+            Hint();
+            await AttachUserSettingsAsync(context.Endpoint);
+            return IsStageCurrent(stage, session);
         }
 
         /// <summary>Withdraws the current QR request without logging its identifier.</summary>
@@ -767,12 +713,6 @@ namespace MajdataPlay.Scenes.Login
                 _hintText.color = isError ? _errorColor : _succeedColor;
             }
             _hintText.text = hintText;
-        }
-
-        private readonly struct UserData
-        {
-            public UserProfile? Profile { get; init; }
-            public AccountScore[] Scores { get; init; }
         }
     }
 }
