@@ -1,3 +1,4 @@
+using ChartChangeKind = MajdataNet.Client.Models.ChartChangeKind;
 using CommentSort = MajdataNet.Client.Models.CommentSort;
 using UserProfile = MajdataNet.Client.Models.UserProfile;
 using MajdataNet.Client;
@@ -462,18 +463,18 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                _http.RespondWith(HttpStatusCode.OK, "[{\"id\":\"1\",\"title\":\"A\",\"hash\":\"h\"}]");
-                var list = await Online.MaiChart.GetListAsync(_endpoint);
+                _http.RespondWith(HttpStatusCode.OK, "[{\"id\":\"00000000-0000-0000-0000-000000000001\",\"title\":\"A\",\"hash\":\"h\"}]");
+                var list = await Context.Catalog.GetListAsync();
                 Assert.That(list!.Single().Title, Is.EqualTo("A"));
 
                 _http.RespondWith(HttpStatusCode.NotFound);
                 var before = _http.Requests.Length;
-                Assert.That(await Online.MaiChart.GetListAsync(_endpoint), Is.Null);
+                Assert.That(await Context.Catalog.GetListAsync(), Is.Null);
                 Assert.That(_http.Requests.Length - before, Is.EqualTo(1));
 
                 _http.RespondWith(HttpStatusCode.OK, "{ broken");
                 before = _http.Requests.Length;
-                Assert.That(await Online.MaiChart.GetListAsync(_endpoint), Is.Null);
+                Assert.That(await Context.Catalog.GetListAsync(), Is.Null);
                 Assert.That(_http.Requests.Length - before, Is.EqualTo(MajEnv.HttpRequestMaxRetry));
             });
         }
@@ -494,7 +495,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     var infos = new JArray(ids.Select(id => new JObject
                     {
                         ["metadata"] = new JObject { ["id"] = id, ["hash"] = "h" },
-                        ["levelHashes"] = new JArray(null, new string('b', 64), null, null, null, null, null),
+                        ["levelHashes"] = JArray.FromObject(new string?[] { null, new string('b', 64), null, null, null, null, null }),
                         ["resources"] = new JObject
                         {
                             ["maidata"] = new JObject
@@ -512,9 +513,9 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     }));
                     return StubHttpScope.Respond(HttpStatusCode.OK, infos.ToString());
                 };
-                var ids = Enumerable.Range(0, 501).Select(i => i.ToString()).Append(" ").Append(null).ToArray();
+                var ids = Enumerable.Range(0, 501).Select(_ => Guid.NewGuid()).ToArray();
 
-                var infos = await Online.MaiChart.GetInfosAsync(_endpoint, ids);
+                var infos = await Context.Catalog.GetInfosAsync(ids.Append(ids[0]).ToArray());
 
                 Assert.That(_http.Requests.Length, Is.EqualTo(2));
                 Assert.That(_http.Requests.All(request => request.Method == HttpMethod.Post), Is.True);
@@ -522,10 +523,10 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 // The batches are posted concurrently, so the requests are recorded in no particular order.
                 var batches = _http.Requests.Select(request => JArray.Parse(request.Body)).OrderByDescending(batch => batch.Count).ToArray();
                 Assert.That(batches[0].Count, Is.EqualTo(500));
-                Assert.That(batches[1].Single().ToString(), Is.EqualTo("500"));
-                Assert.That(infos!.Select(info => info.Metadata!.Id), Is.EqualTo(Enumerable.Range(0, 501).Select(i => i.ToString())));
-                var resources = infos[7].Resources!;
-                Assert.That(resources.Maidata!.Url, Is.EqualTo(new Uri("https://cdn.invalid/MaiCharts/7/maidata.txt")));
+                Assert.That(batches[1].Single().ToString(), Is.EqualTo(ids[500].ToString()));
+                Assert.That(infos!.Select(info => info.Metadata!.Id), Is.EqualTo(ids));
+                var resources = infos![7].Resources!;
+                Assert.That(resources.Maidata!.Url, Is.EqualTo(new Uri($"https://cdn.invalid/MaiCharts/{ids[7]}/maidata.txt")));
                 Assert.That(resources.Maidata.Md5, Is.EqualTo("0123456789abcdef0123456789abcdef"));
                 Assert.That(resources.Maidata.Sha256, Is.EqualTo(new string('a', 64)));
                 Assert.That(resources.Maidata.Length, Is.EqualTo(3));
@@ -542,17 +543,17 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 var levelHash = new string('c', 64);
-                var chartId = Guid.NewGuid().ToString();
+                var chartId = Guid.NewGuid();
                 _http.RespondWith(HttpStatusCode.OK, "{\"metadata\":{\"id\":\"" + chartId + "\"},\"resources\":{},\"levelHashes\":[null,\"" + levelHash + "\",null,null,null,null,null]}");
-                var info = await Online.MaiChart.GetInfoAsync(_endpoint, chartId);
+                var info = (await Context.Client.Charts.GetInfoAsync(chartId)).Value;
                 Assert.That(info!.LevelHashes[1], Is.EqualTo(levelHash));
                 Assert.That(info.LevelHashes[0], Is.Null);
                 Assert.That(_http.Requests.Single().Uri.AbsolutePath, Is.EqualTo($"/api/maichart/{chartId}/info"));
 
                 _http.RespondWith(HttpStatusCode.OK, "{\"metadata\":{\"id\":\"" + chartId + "\"},\"resources\":{}}");
-                Assert.That((await Online.MaiChart.GetInfoAsync(_endpoint, chartId))!.LevelHashes, Is.Empty);
+                Assert.That((await Context.Client.Charts.GetInfoAsync(chartId)).Value!.LevelHashes, Is.Empty);
                 _http.RespondWith(HttpStatusCode.NotFound);
-                Assert.That(await Online.MaiChart.GetInfoAsync(_endpoint, Guid.NewGuid().ToString()), Is.Null);
+                Assert.That((await Context.Client.Charts.GetInfoAsync(Guid.NewGuid())).Value, Is.Null);
             });
         }
 
@@ -564,14 +565,14 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 _http.RespondWith(HttpStatusCode.OK, "{\"id\":\"majnet\",\"name\":\"MajdataNET\"}");
-                var serverInfo = await Online.GetServerInfoAsync(_endpoint);
+                var serverInfo = await Context.Catalog.GetServerInfoAsync();
                 Assert.That(serverInfo!.Id, Is.EqualTo("majnet"));
                 Assert.That(serverInfo.Name, Is.EqualTo("MajdataNET"));
                 Assert.That(_http.Requests.Single().Uri.AbsoluteUri, Is.EqualTo("https://api.invalid/api/info"));
 
                 _http.RespondWith(HttpStatusCode.NotFound);
                 var before = _http.Requests.Length;
-                Assert.That(await Online.GetServerInfoAsync(_endpoint), Is.Null);
+                Assert.That(await Context.Catalog.GetServerInfoAsync(), Is.Null);
                 Assert.That(_http.Requests.Length - before, Is.EqualTo(1));
             });
         }
@@ -584,14 +585,14 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 _http.RespondWith(HttpStatusCode.NotFound);
-                Assert.That(await Online.MaiChart.GetInfosAsync(_endpoint, new[] { "1" }), Is.Null);
+                Assert.That(await Context.Catalog.GetInfosAsync(new[] { Guid.NewGuid() }), Is.Null);
                 Assert.That(_http.Requests.Length, Is.EqualTo(1));
 
                 _http.RespondWith(HttpStatusCode.OK, "{ broken");
-                Assert.That(await Online.MaiChart.GetInfosAsync(_endpoint, new[] { "1" }), Is.Null);
+                Assert.That(await Context.Catalog.GetInfosAsync(new[] { Guid.NewGuid() }), Is.Null);
 
                 var before = _http.Requests.Length;
-                Assert.That(await Online.MaiChart.GetInfosAsync(_endpoint, Array.Empty<string>()), Is.Empty);
+                Assert.That(await Context.Catalog.GetInfosAsync(Array.Empty<Guid>()), Is.Empty);
                 Assert.That(_http.Requests.Length, Is.EqualTo(before));
             });
         }
@@ -607,16 +608,17 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 var sha256 = new string('a', 64);
+                var ids = new[] { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
                 _http.RespondWith(HttpStatusCode.OK, new JObject
                 {
                     ["to"] = "2026-11-02T08:00:00.123Z",
                     ["isComplete"] = true,
                     ["changes"] = new JArray
                     {
-                        new JObject { ["chartId"] = "added", ["kind"] = 0, ["changedAt"] = "2026-11-02T07:00:00Z", ["resources"] = null, ["metadata"] = null },
+                        new JObject { ["chartId"] = ids[0], ["kind"] = 0, ["changedAt"] = "2026-11-02T07:00:00Z", ["resources"] = null, ["metadata"] = null },
                         new JObject
                         {
-                            ["chartId"] = "modified",
+                            ["chartId"] = ids[1],
                             ["kind"] = 1,
                             ["changedAt"] = "2026-11-02T07:30:00Z",
                             ["resources"] = new JObject
@@ -626,35 +628,35 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                             },
                             ["metadata"] = new JObject { ["publicTags"] = new JArray("爆发") }
                         },
-                        new JObject { ["chartId"] = "deleted", ["kind"] = 2, ["changedAt"] = "2026-11-02T07:45:00Z", ["resources"] = null, ["metadata"] = null }
+                        new JObject { ["chartId"] = ids[2], ["kind"] = 2, ["changedAt"] = "2026-11-02T07:45:00Z", ["resources"] = null, ["metadata"] = null }
                     }
                 }.ToString());
                 var from = new DateTime(2026, 11, 1, 0, 0, 0, 5, DateTimeKind.Utc);
 
-                var response = await Online.MaiChart.GetChangesAsync(_endpoint, from.ToLocalTime(), new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Unspecified));
+                var response = await Context.Catalog.GetChangesAsync(from.ToLocalTime(), new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Unspecified));
 
-                Assert.That(response.TryDeserialize(out var changes, out _), Is.True);
+                Assert.That(response.TryGetValue(out var changes), Is.True);
                 var request = _http.Requests.Single();
                 Assert.That(request.Method, Is.EqualTo(HttpMethod.Get));
                 Assert.That(request.Uri.GetLeftPart(UriPartial.Path), Is.EqualTo("https://api.invalid/api/maichart/changes"));
-                Assert.That(request.Uri.Query, Is.EqualTo("?from=2026-11-01T00:00:00.005Z&to=2026-11-02T00:00:00.000Z"));
-                Assert.That(changes!.To, Is.EqualTo(new DateTime(2026, 11, 2, 8, 0, 0, 123, DateTimeKind.Utc)));
-                Assert.That(changes.To.Kind, Is.EqualTo(DateTimeKind.Utc));
+                Assert.That(Uri.UnescapeDataString(request.Uri.Query), Is.EqualTo("?from=2026-11-01T00:00:00.005Z&to=2026-11-02T00:00:00.000Z"));
+                Assert.That(changes!.To.UtcDateTime, Is.EqualTo(new DateTime(2026, 11, 2, 8, 0, 0, 123, DateTimeKind.Utc)));
+                Assert.That(changes.To.UtcDateTime.Kind, Is.EqualTo(DateTimeKind.Utc));
                 Assert.That(changes.IsComplete, Is.True);
-                Assert.That(changes.Changes.Select(change => change.ChartId), Is.EqualTo(new[] { "added", "modified", "deleted" }));
-                Assert.That(changes.Changes.Select(change => change.Kind), Is.EqualTo(new[] { MajNetChartChangeKind.Added, MajNetChartChangeKind.Modified, MajNetChartChangeKind.Deleted }));
+                Assert.That(changes.Changes.Select(change => change.ChartId), Is.EqualTo(ids));
+                Assert.That(changes.Changes.Select(change => change.Kind), Is.EqualTo(new[] { ChartChangeKind.Added, ChartChangeKind.Modified, ChartChangeKind.Deleted }));
                 Assert.That(changes.Changes[0].Resources, Is.Null);
                 Assert.That(changes.Changes[0].Metadata, Is.Null);
 
                 var modified = changes.Changes[1];
-                Assert.That(modified.ChangedAt, Is.EqualTo(new DateTime(2026, 11, 2, 7, 30, 0, DateTimeKind.Utc)));
-                Assert.That(modified.TryGetResourceChange(OnlineChartResourceKind.Track, out var track), Is.True);
+                Assert.That(modified.ChangedAt.UtcDateTime, Is.EqualTo(new DateTime(2026, 11, 2, 7, 30, 0, DateTimeKind.Utc)));
+                Assert.That(modified.Resources!.TryGetValue("track", out var track), Is.True);
                 Assert.That(track!.Url, Is.EqualTo(new Uri("https://cdn.invalid/track.mp3")));
                 Assert.That(track.Sha256, Is.EqualTo(sha256));
                 Assert.That(track.Length, Is.EqualTo(4));
-                Assert.That(modified.TryGetResourceChange(OnlineChartResourceKind.Video, out var video), Is.True);
+                Assert.That(modified.Resources!.TryGetValue("video", out var video), Is.True);
                 Assert.That(video, Is.Null);
-                Assert.That(modified.TryGetResourceChange(OnlineChartResourceKind.CoverArt, out _), Is.False);
+                Assert.That(modified.Resources!.TryGetValue("coverArt", out _), Is.False);
                 Assert.That(modified.Metadata!.PublicTags, Is.EqualTo(new[] { "爆发" }));
                 Assert.That(modified.Metadata.Tags, Is.Null);
             });
@@ -672,29 +674,29 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 var from = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
                 _http.RespondWith(HttpStatusCode.OK, "{\"to\":\"2026-11-02T08:00:00Z\",\"isComplete\":false,\"changes\":[]}");
-                var incomplete = await Online.MaiChart.GetChangesAsync(_endpoint, from);
-                Assert.That(incomplete.TryDeserialize(out var changes, out _), Is.True);
+                var incomplete = await Context.Catalog.GetChangesAsync(from);
+                Assert.That(incomplete.TryGetValue(out var changes), Is.True);
                 Assert.That(changes!.IsComplete, Is.False);
                 Assert.That(changes.Changes, Is.Empty);
-                Assert.That(_http.Requests.Single().Uri.Query, Is.EqualTo("?from=2026-11-01T00:00:00.000Z"));
+                Assert.That(Uri.UnescapeDataString(_http.Requests.Single().Uri.Query), Is.EqualTo("?from=2026-11-01T00:00:00.000Z"));
 
                 _http.RespondWith(HttpStatusCode.BadRequest, "{\"code\":6}");
                 var before = _http.Requests.Length;
-                var refused = await Online.MaiChart.GetChangesAsync(_endpoint, from);
-                Assert.That(refused.IsSuccessfully, Is.False);
+                var refused = await Context.Catalog.GetChangesAsync(from);
+                Assert.That(refused.IsSuccess, Is.False);
                 Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
                 Assert.That(_http.Requests.Length - before, Is.EqualTo(1));
 
                 _http.RespondWith(HttpStatusCode.OK, "{ broken");
                 before = _http.Requests.Length;
-                var broken = await Online.MaiChart.GetChangesAsync(_endpoint, from);
-                Assert.That(broken.TryDeserialize(out _, out _), Is.False);
+                var broken = await Context.Catalog.GetChangesAsync(from);
+                Assert.That(broken.TryGetValue(out _), Is.False);
                 Assert.That(_http.Requests.Length - before, Is.EqualTo(MajEnv.HttpRequestMaxRetry));
 
                 _http.Responder = _ => throw new HttpRequestException("offline");
                 before = _http.Requests.Length;
-                var offline = await Online.MaiChart.GetChangesAsync(_endpoint, from);
-                Assert.That(offline.ErrorCode, Is.EqualTo(HttpErrorCode.Unreachable));
+                var offline = await Context.Catalog.GetChangesAsync(from);
+                Assert.That(offline.Error!.Kind, Is.EqualTo(ApiErrorKind.Transport));
                 Assert.That(offline.StatusCode, Is.Null);
                 Assert.That(_http.Requests.Length - before, Is.EqualTo(MajEnv.HttpRequestMaxRetry));
             });
@@ -736,19 +738,19 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                Assert.That(await Online.Recommend.GetFeedAsync(_endpoint, 0, 10), Is.Null);
+                Assert.That(await Context.Catalog.GetFeedAsync(0, 10), Is.Null);
 
                 Context.SetLoggedIn(true);
-                _http.RespondWith(HttpStatusCode.OK, "[{\"id\":\"1\",\"title\":\"R\",\"hash\":\"h\"}]");
-                var feed = await Online.Recommend.GetFeedAsync(_endpoint, 1, 50);
+                _http.RespondWith(HttpStatusCode.OK, "[{\"id\":\"00000000-0000-0000-0000-000000000001\",\"title\":\"R\",\"hash\":\"h\"}]");
+                var feed = await Context.Catalog.GetFeedAsync(1, 50);
                 Assert.That(feed!.Single().Title, Is.EqualTo("R"));
                 Assert.That(_http.Requests.Single().Uri.Query, Is.EqualTo("?source=play-feed&page=1&pageSize=50"));
 
                 _http.RespondWith(HttpStatusCode.InternalServerError);
-                Assert.That(await Online.Recommend.GetFeedAsync(_endpoint, 0, 10), Is.Null);
+                Assert.That(await Context.Catalog.GetFeedAsync(0, 10), Is.Null);
 
                 _http.RespondWith(HttpStatusCode.Unauthorized);
-                Assert.That(await Online.Recommend.GetFeedAsync(_endpoint, 0, 10), Is.Null);
+                Assert.That(await Context.Catalog.GetFeedAsync(0, 10), Is.Null);
                 Assert.That(Context.IsLoggedIn, Is.False);
             });
         }
@@ -760,11 +762,11 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                _http.RespondWith(HttpStatusCode.OK, "{}");
+                _http.RespondWith(HttpStatusCode.NoContent);
 
-                var response = await Online.Recommend.PostImpressionsAsync(_endpoint, new[] { "a", "b" });
+                var response = await Context.Client.Recommendations.ReportImpressionsAsync(new[] { "a", "b" });
 
-                Assert.That(response.IsSuccessfully, Is.True);
+                Assert.That(response.IsSuccess, Is.True);
                 var request = _http.Requests.Single();
                 Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/api/recommend/impressions"));
                 Assert.That(request.Body, Does.Contain("play-feed"));

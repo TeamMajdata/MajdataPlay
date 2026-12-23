@@ -5,10 +5,7 @@ using UnityEngine.Scripting;
 #nullable enable
 namespace MajdataPlay.Net.Models
 {
-    /// <summary>
-    /// The metadata of an online chart, as returned by <c>GET maichart/list</c>, <c>GET recommend/feed</c> and inside
-    /// <see cref="MajNetChartInfo"/>. A field the server leaves out keeps its empty default.
-    /// </summary>
+    /// <summary>Chart metadata persisted in the local song cache, including legacy string IDs.</summary>
     [Preserve]
     [JsonObject(NamingStrategyType = typeof(CamelCaseNamingStrategy))]
     public class MajnetSongDetail
@@ -30,7 +27,7 @@ namespace MajdataPlay.Net.Models
         public string Description { get; set; } = string.Empty;
         /// <summary>Gets or sets the levels of the difficulties, from Easy to UTAGE.</summary>
         [Preserve]
-        public string[] Levels { get; set; } = Array.Empty<string>();
+        public string?[] Levels { get; set; } = Array.Empty<string?>();
         /// <summary>Gets or sets the username of the user who uploaded the chart.</summary>
         [Preserve]
         public string Uploader { get; set; } = string.Empty;

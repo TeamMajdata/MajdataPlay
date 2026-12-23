@@ -131,11 +131,23 @@ namespace MajdataPlay.Net
                         MajDebug.LogException(e);
                     }
                 }
-                await Online.Recommend.PostImpressionsAsync(endpoint, chartHashes);
+                if (Online.FindContext(endpoint) is { IsLoggedIn: true } context)
+                {
+                    await UniTask.SwitchToThreadPool();
+                    var result = await context.Client.Recommendations.ReportImpressionsAsync(chartHashes, MajEnv.GlobalCT);
+                    if (!result.IsSuccess)
+                    {
+                        MajDebug.LogWarning("Network", $"[Online] Impression report failed. Status={result.StatusCode}, error={result.Error?.Kind}");
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (MajEnv.GlobalCT.IsCancellationRequested)
+            {
+                // Impression reports are best effort and stop with the game.
             }
             catch (Exception e)
             {
-                MajDebug.LogException(e);
+                MajDebug.LogException("Network", e);
             }
         }
         private sealed class TrackerEntry

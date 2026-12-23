@@ -144,7 +144,6 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(Online.FindContext(endpoint)?.Machine.IsRegistered == true, Is.False);
                 Assert.That(Online.IsLoggedIn(endpoint), Is.False);
                 Assert.That(Online.HasSignInMethod(endpoint), Is.False);
-                Assert.That(await Online.Recommend.GetFeedAsync(endpoint, 1, 10), Is.Null);
                 Assert.That(await OnlineUserSettingApi.Shared.FetchAsync(endpoint), Is.Null);
                 Assert.That(await OnlineUserSettingApi.Shared.StoreAsync(endpoint, "{}"), Is.False);
                 Assert.That(Online.FindContext(endpoint), Is.Null);
@@ -173,7 +172,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(Online.IsLoggedIn(endpoint), Is.False);
                 Assert.That(Online.IsLoggedIn(other), Is.True);
                 Assert.That(await OnlineUserSettingApi.Shared.StoreAsync(endpoint, "{}"), Is.False);
-                Assert.That(await Online.Recommend.GetFeedAsync(endpoint, 1, 10), Is.Null);
+                Assert.That(await Online.GetContext(endpoint).Catalog.GetFeedAsync(1, 10), Is.Null);
                 Assert.That(http.Requests, Has.Length.EqualTo(1));
             });
         }

@@ -126,7 +126,7 @@ namespace MajdataPlay
                 {
                     break;
                 }
-                _levels[i] = songDetail.Levels[i];
+                _levels[i] = songDetail.Levels[i] ?? string.Empty;
             }
 
             Hash = songDetail.Hash;

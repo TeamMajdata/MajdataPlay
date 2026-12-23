@@ -58,6 +58,9 @@ namespace MajdataPlay.Net
         /// <summary>Gets the downloaded avatar to display on the main thread.</summary>
         public Sprite? Avatar { get; private set; }
 
+        /// <summary>Gets the public catalog and this player's recommendations.</summary>
+        public ChartCatalog Catalog { get; }
+
         /// <summary>Gets the player operations sharing the cabinet and account cookies.</summary>
         public AccountSession Account { get; }
 
@@ -70,6 +73,7 @@ namespace MajdataPlay.Net
         {
             Endpoint = endpoint;
             Client = new MajdataNetClient(endpoint.Url, MajEnv.SharedHttpClient, MajEnv.BackgroundHttpClient);
+            Catalog = new ChartCatalog(this);
             Account = new AccountSession(this);
             Machine = new MachineSession(this);
             AuthUsername = endpoint.Username;

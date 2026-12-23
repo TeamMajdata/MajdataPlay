@@ -1,3 +1,7 @@
+using MajdataNet.Client;
+using ChartChangeKind = MajdataNet.Client.Models.ChartChangeKind;
+using ChartChanges = MajdataNet.Client.Models.ChartChanges;
+using ChartInfo = MajdataNet.Client.Models.ChartInfo;
 using FavoriteCollection = MajdataNet.Client.Models.FavoriteCollection;
 using Cysharp.Text;
 using Cysharp.Threading.Tasks;
@@ -767,10 +771,14 @@ namespace MajdataPlay
         /// </returns>
         private static async Task<MajnetSongDetail[]?> FetchRecommendFeedAsync(ApiEndpoint api)
         {
+            if (Online.FindContext(api) is not { IsLoggedIn: true } context)
+            {
+                return null;
+            }
             var charts = new List<MajnetSongDetail>(RecommendPageSize);
             for (var page = 0; page < RecommendMaxPageCount; page++)
             {
-                var feed = await Online.Recommend.GetFeedAsync(api, page, RecommendPageSize).ConfigureAwait(false);
+                var feed = await context.Catalog.GetFeedAsync(page, RecommendPageSize, MajEnv.GlobalCT).ConfigureAwait(false);
                 if (feed is null)
                 {
                     if (page == 0)
@@ -779,7 +787,10 @@ namespace MajdataPlay
                     }
                     break;
                 }
-                charts.AddRange(feed);
+                foreach (var chart in feed)
+                {
+                    charts.Add(ChartCatalog.ToDetail(chart));
+                }
                 if (feed.Length < RecommendPageSize)
                 {
                     break;
@@ -1389,7 +1400,8 @@ namespace MajdataPlay
                 var chartCache = OnlineChartCache.Shared;
                 var syncPoint = await Task.Run(() => chartCache.GetSyncPoint(api), cancellationToken).ConfigureAwait(false);
                 var queriedServer = chartCache.GetServerKey(api);
-                var changesResponse = await Online.MaiChart.GetChangesAsync(api, GetChangesQueryStart(syncPoint), null, cancellationToken).ConfigureAwait(false);
+                var catalog = Online.GetContext(api).Catalog;
+                var changesResponse = await catalog.GetChangesAsync(GetChangesQueryStart(syncPoint), token: cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (IsUnreachable(changesResponse))
                 {
@@ -1409,18 +1421,26 @@ namespace MajdataPlay
                     }
                 }
 
-                var chartList = await Online.MaiChart.GetListAsync(api, cancellationToken).ConfigureAwait(false);
+                var chartList = await catalog.GetListAsync(cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (chartList is null)
                 {
                     return await GetUnreachableOnlineCollectionAsync(api, cacheDirectory, progressReporter, cancellationToken).ConfigureAwait(false);
                 }
-                var records = await SyncOnlineChartRecordsAsync(api, chartList, changes?.To, cancellationToken).ConfigureAwait(false);
+                var metadata = new MajnetSongDetail[chartList.Length];
+                var ids = new Guid[chartList.Length];
+                for (var i = 0; i < chartList.Length; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    metadata[i] = ChartCatalog.ToDetail(chartList[i]);
+                    ids[i] = chartList[i].Id;
+                }
+                var records = await SyncOnlineChartRecordsAsync(api, metadata, ids, changes?.To.UtcDateTime, cancellationToken).ConfigureAwait(false);
                 var charts = new (MajnetSongDetail Detail, OnlineChartRecord Record)[chartList.Length];
                 for (var i = 0; i < chartList.Length; i++)
                 {
-                    var chart = chartList[i];
-                    var record = chart.Id is not null && records.TryGetValue(chart.Id, out var synced)
+                    var chart = metadata[i];
+                    var record = records.TryGetValue(chart.Id, out var synced)
                         ? synced
                         : chartCache.CreateTransientRecord(api, chart);
                     charts[i] = (chart, record);
@@ -1457,7 +1477,7 @@ namespace MajdataPlay
         /// <exception cref="OperationCanceledException">The caller canceled fetching.</exception>
         private static async Task<string> ResolveOnlineServerAsync(ApiEndpoint api, CancellationToken cancellationToken)
         {
-            var serverInfo = await Online.GetServerInfoAsync(api, cancellationToken).ConfigureAwait(false);
+            var serverInfo = await Online.GetContext(api).Catalog.GetServerInfoAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var server = OnlineChartCache.Shared.ResolveServer(api, serverInfo);
             MajDebug.LogInfo(nameof(SongStorage), $"[Online]{api.Url.OriginalString} records its charts as server {server}");
@@ -1483,18 +1503,18 @@ namespace MajdataPlay
         /// <summary>Gets whether a failed request means the server cannot be reached at all, so reading the chart list would only wait again.</summary>
         /// <param name="response">The response of the last attempt.</param>
         /// <returns>True when the request got no status code and was not canceled; otherwise false.</returns>
-        private static bool IsUnreachable(EndpointResponse<MajNetChartChanges> response)
+        private static bool IsUnreachable(ApiResult<ChartChanges> response)
         {
-            return !response.IsSuccessfully && response.StatusCode is null && response.ErrorCode != HttpErrorCode.Canceled;
+            return response.StatusCode is null && response.Error?.Kind is ApiErrorKind.Transport or ApiErrorKind.Timeout;
         }
 
         /// <summary>Reads the changes of a chart changes query.</summary>
         /// <param name="api">The endpoint which answered the query.</param>
         /// <param name="response">The response of the last attempt.</param>
         /// <returns>The changes, or null when the query failed or the response has no range end, as from a server without the API.</returns>
-        private static MajNetChartChanges? ReadChanges(ApiEndpoint api, EndpointResponse<MajNetChartChanges> response)
+        private static ChartChanges? ReadChanges(ApiEndpoint api, ApiResult<ChartChanges> response)
         {
-            if (!response.IsSuccessfully || !response.TryDeserialize(out var changes, out _) || changes.To == default)
+            if (!response.TryGetValue(out var changes) || changes.To == default)
             {
                 MajDebug.LogInfo(nameof(SongStorage), $"[Online]{api.Url.OriginalString} provides no chart changes, reading the whole list");
                 return null;
@@ -1512,16 +1532,15 @@ namespace MajdataPlay
         /// </returns>
         /// <exception cref="OperationCanceledException">The caller canceled the refresh.</exception>
         /// <exception cref="IOException">The collection identity could not be accessed.</exception>
-        private static async Task<OnlineSongCollection?> ApplyOnlineChartChangesAsync(ApiEndpoint api, StorageDirectory cacheDirectory, MajNetChartChanges changes, CancellationToken cancellationToken)
+        private static async Task<OnlineSongCollection?> ApplyOnlineChartChangesAsync(ApiEndpoint api, StorageDirectory cacheDirectory, ChartChanges changes, CancellationToken cancellationToken)
         {
-            var chartIds = changes.Changes.Where(change => change.Kind != MajNetChartChangeKind.Deleted && !string.IsNullOrWhiteSpace(change.ChartId))
-                                          .Select(change => (string?)change.ChartId)
-                                          .Distinct(StringComparer.Ordinal)
+            var chartIds = changes.Changes.Where(change => change.Kind != ChartChangeKind.Deleted)
+                                          .Select(change => change.ChartId)
                                           .ToArray();
-            var infos = new Dictionary<string, MajNetChartInfo>(StringComparer.Ordinal);
+            var infos = new Dictionary<string, ChartInfo>(StringComparer.Ordinal);
             if (chartIds.Length > 0)
             {
-                var infoList = await Online.MaiChart.GetInfosAsync(api, chartIds, cancellationToken).ConfigureAwait(false);
+                var infoList = await Online.GetContext(api).Catalog.GetInfosAsync(chartIds, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (infoList is null)
                 {
@@ -1638,24 +1657,21 @@ namespace MajdataPlay
             }
         }
 
-        /// <summary>Adds chart info to a dictionary keyed by chart identity, skipping info without an identity.</summary>
+        /// <summary>Indexes verified SDK responses by the persistent chart identifier.</summary>
         /// <param name="infos">The dictionary receiving the info.</param>
         /// <param name="infoList">The info returned by the info API.</param>
-        private static void AddInfos(Dictionary<string, MajNetChartInfo> infos, MajNetChartInfo[] infoList)
+        private static void AddInfos(Dictionary<string, ChartInfo> infos, ChartInfo[] infoList)
         {
             foreach (var info in infoList)
             {
-                var id = info.Metadata?.Id;
-                if (!string.IsNullOrEmpty(id))
-                {
-                    infos[id!] = info;
-                }
+                infos[info.Metadata.Id.ToString("D")] = info;
             }
         }
 
         /// <summary>Fetches the file digests of an endpoint's charts and synchronizes them into the online chart cache.</summary>
         /// <param name="api">The endpoint which served the chart list.</param>
         /// <param name="chartList">The charts of the list.</param>
+        /// <param name="chartIds">The original SDK identifiers for the batch request.</param>
         /// <param name="changesTo">
         /// The end of the chart changes range queried before the list was read, which becomes the server's sync point
         /// once the digests are synchronized; null when the server provides no changes.
@@ -1668,38 +1684,22 @@ namespace MajdataPlay
         /// replaced before it would not be reported again.
         /// </remarks>
         /// <exception cref="OperationCanceledException">The caller canceled fetching.</exception>
-        private static async Task<Dictionary<string, OnlineChartRecord>> SyncOnlineChartRecordsAsync(ApiEndpoint api, ReadOnlyMemory<MajnetSongDetail> chartList, DateTime? changesTo, CancellationToken cancellationToken)
+        private static async Task<Dictionary<string, OnlineChartRecord>> SyncOnlineChartRecordsAsync(ApiEndpoint api, ReadOnlyMemory<MajnetSongDetail> chartList,
+            Guid[] chartIds, DateTime? changesTo, CancellationToken cancellationToken)
         {
-            MajNetChartInfo[]? infoList;
-            // Cleared on return, so the pool does not keep the identities alive.
-            using (var chartIds = Pool<string?>.Rent(chartList.Length, true))
-            {
-                CopyChartIds(chartList.Span, chartIds.AsSpan());
-                infoList = await Online.MaiChart.GetInfosAsync(api, chartIds.AsMemory(0, chartList.Length), cancellationToken).ConfigureAwait(false);
-            }
+            var infoList = await Online.GetContext(api).Catalog.GetInfosAsync(chartIds, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var infos = default(Dictionary<string, MajNetChartInfo>);
+            var infos = default(Dictionary<string, ChartInfo>);
             if (infoList is null)
             {
                 MajDebug.LogWarning(nameof(SongStorage), $"[Online]Failed to fetch chart file digests from {api.Url.OriginalString}, using the recorded digests");
             }
             else
             {
-                infos = new Dictionary<string, MajNetChartInfo>(StringComparer.Ordinal);
+                infos = new Dictionary<string, ChartInfo>(StringComparer.Ordinal);
                 AddInfos(infos, infoList);
             }
             return await OnlineChartCache.Shared.SyncAsync(api, chartList, infos, infos is null ? null : changesTo).ConfigureAwait(false);
-        }
-
-        /// <summary>Copies the identities of charts.</summary>
-        /// <param name="charts">The charts.</param>
-        /// <param name="chartIds">The destination, at least as long as <paramref name="charts"/>.</param>
-        private static void CopyChartIds(ReadOnlySpan<MajnetSongDetail> charts, Span<string?> chartIds)
-        {
-            for (var i = 0; i < charts.Length; i++)
-            {
-                chartIds[i] = charts[i].Id;
-            }
         }
 
         /// <summary>Lists an endpoint's charts whose chart and track are stored, without losing the online collection identity.</summary>
