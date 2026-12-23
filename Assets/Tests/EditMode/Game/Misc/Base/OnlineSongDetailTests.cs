@@ -563,7 +563,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 Assert.That(song.IsCoverLoaded, Is.True);
                 Assert.That(_http.Requests.Count, Is.EqualTo(2));
                 Assert.That(_http.Requests[0].Uri.PathAndQuery, Is.EqualTo($"/api/maichart/{song.Id}/image"));
-                Assert.That(_http.Requests[1].Uri.PathAndQuery, Is.EqualTo($"/api/maichart/{song.Id}/image?fullimage=true"));
+                Assert.That(_http.Requests[1].Uri.PathAndQuery, Is.EqualTo($"/api/maichart/{song.Id}/image?fullImage=true"));
 
                 song.Dispose();
 

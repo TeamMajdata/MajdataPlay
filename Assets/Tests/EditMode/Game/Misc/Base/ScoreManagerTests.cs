@@ -264,7 +264,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         /// <returns>The disposable online song.</returns>
         private static OnlineSongDetail OnlineSong(ApiEndpoint endpoint, string hash, params string?[] hashes)
         {
-            var detail = new MajnetSongDetail { Id = hash, Hash = hash };
+            var detail = new MajnetSongDetail { Id = Guid.NewGuid().ToString(), Hash = hash };
             var record = OnlineChartCache.Shared.CreateTransientRecord(endpoint, detail);
             record.SetLevelHashes(hashes);
             return new OnlineSongDetail(endpoint, detail, record);
