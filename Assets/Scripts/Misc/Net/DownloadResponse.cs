@@ -38,7 +38,10 @@ namespace MajdataPlay.Net
             _owner = response;
             StatusCode = response.StatusCode;
             Content = content;
-            ContentLength = response.Content?.Headers.ContentLength;
+            var headers = response.Content?.Headers;
+            ContentLength = headers is null || headers.ContentEncoding.Any(value => !string.Equals(value, "identity", StringComparison.OrdinalIgnoreCase))
+                ? null
+                : headers.ContentLength;
             ContentRange = response.Content?.Headers.ContentRange;
             Sha256Base64 = response.Headers.TryGetValues("hash", out var hashes)
                 ? hashes.FirstOrDefault(value => !string.IsNullOrEmpty(value))

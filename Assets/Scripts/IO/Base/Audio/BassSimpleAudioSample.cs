@@ -416,6 +416,15 @@ namespace MajdataPlay.IO
         public static async ValueTask<BassSimpleAudioSample> CreateFromUriAsync(Uri uri, CancellationToken token = default)
         {
             var stream = await BassHttpFileSource.CreateStreamAsync(MajEnv.SharedHttpClient, uri, BassFlags.Default, token).ConfigureAwait(false);
+            return CreateFromHttpStream(stream);
+        }
+
+        /// <summary>Takes ownership of an open HTTP stream and disables seeking for the preview.</summary>
+        /// <param name="stream">The buffered BASS stream handle.</param>
+        /// <returns>The streaming sample that frees the stream on disposal.</returns>
+        /// <exception cref="BassException">BASS could not initialize the sample.</exception>
+        internal static BassSimpleAudioSample CreateFromHttpStream(int stream)
+        {
             try
             {
                 var sample = new BassSimpleAudioSample(stream, 1, false)

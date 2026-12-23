@@ -207,7 +207,7 @@ namespace MajdataPlay
                     // A stored track plays without the network, so cached charts can be previewed offline.
                     var sample = trackFile is not null
                         ? await audioManager.LoadMusicAsync(trackFile.Location, true, false)
-                        : await audioManager.LoadMusicFromUriAsync(MajEnv.Online.GetContext(_serverInfo).Client.Files.GetTrackUri(Guid.Parse(Id)), token);
+                        : await audioManager.LoadMusicFromSourceAsync(GetResourceSource(OnlineChartResourceKind.Track), token);
 
                     StoreAudioSample(_previewAudioTrackCacheKey, sample);
 
