@@ -45,11 +45,8 @@ namespace MajdataPlay.Net
         /// <summary>Gets the downloaded avatar to display on the main thread.</summary>
         public Sprite? Avatar { get; private set; }
 
-        /// <summary>Gets or sets whether the machine is registered, or null before the first registration attempt.</summary>
-        public bool? IsMachineRegistered { get; set; }
-
-        /// <summary>Gets or sets whether the server supports registration, or null while unknown.</summary>
-        public bool? IsMachineRegistrationSupported { get; set; }
+        /// <summary>Gets the machine registration shared by QR sign-in and heartbeat.</summary>
+        public MachineSession Machine { get; }
 
         /// <summary>Starts a signed-out session with the configured credentials.</summary>
         /// <param name="endpoint">The configuration of this endpoint.</param>
@@ -57,6 +54,7 @@ namespace MajdataPlay.Net
         {
             Endpoint = endpoint;
             Client = new MajdataNetClient(endpoint.Url, MajEnv.SharedHttpClient, MajEnv.BackgroundHttpClient);
+            Machine = new MachineSession(this);
             AuthUsername = endpoint.Username;
             AuthPassword = endpoint.Password;
         }

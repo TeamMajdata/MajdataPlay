@@ -55,7 +55,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             first.SetAuthentication(NetAuthMethodOption.Plain, "entered", "entered-password");
             first.SetLoggedIn(true);
             first.SetProfile(new UserProfile { Username = "player", Nickname = "Player" }, null);
-            first.IsMachineRegistered = true;
+            first.Machine.IsRegistered = true;
 
             var other = Online.GetContext(CreateEndpoint());
             Assert.That(other, Is.Not.SameAs(first));
@@ -63,7 +63,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             Assert.That(first.Client.ApiRoot, Is.EqualTo(endpoint.Url));
             Assert.That(other.Client, Is.Not.SameAs(first.Client));
             Assert.That(other.IsLoggedIn, Is.False);
-            Assert.That(other.IsMachineRegistered, Is.Null);
+            Assert.That(other.Machine.IsRegistered, Is.Null);
             Assert.That(other.AuthMethod, Is.EqualTo(NetAuthMethodOption.None));
             Assert.That(other.AuthUsername, Is.EqualTo("configured"));
             Assert.That(other.AuthPassword, Is.EqualTo("configured-password"));
@@ -71,7 +71,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             Assert.That(other.Nickname, Is.Empty);
             Assert.That(other.Avatar, Is.Null);
             Assert.That(Online.Account.IsLoggedIn(endpoint), Is.True);
-            Assert.That(Online.Machine.IsRegistered(endpoint), Is.True);
+            Assert.That(Online.FindContext(endpoint)?.Machine.IsRegistered == true, Is.True);
         }
 
         /// <summary>Checks that sign-in and profile updates cannot reach the serialized settings.</summary>
@@ -134,13 +134,13 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 prior.SetLoggedIn(true);
                 prior.SetAuthentication(NetAuthMethodOption.Plain, "entered", "entered-password");
                 prior.SetProfile(new UserProfile { Username = "player" }, null);
-                prior.IsMachineRegistered = true;
+                prior.Machine.IsRegistered = true;
                 Online.ResetEndpointContexts();
 
                 Assert.That(prior.IsLoggedIn, Is.False);
                 Assert.That(prior.AuthMethod, Is.EqualTo(NetAuthMethodOption.None));
                 Assert.That(prior.AuthPassword, Is.EqualTo(endpoint.Password));
-                Assert.That(Online.Machine.IsRegistered(endpoint), Is.False);
+                Assert.That(Online.FindContext(endpoint)?.Machine.IsRegistered == true, Is.False);
                 Assert.That(Online.Account.IsLoggedIn(endpoint), Is.False);
                 Assert.That(Online.Account.HasSignInMethod(endpoint), Is.False);
                 Assert.That(await Online.Account.GetFavoriteCollectionsAsync(endpoint), Is.Null);

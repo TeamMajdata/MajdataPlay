@@ -319,7 +319,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
                 Password = "configured",
                 AutoLogin = true
             };
-            Online.GetContext(endpoint).IsMachineRegistrationSupported = false;
+            Online.GetContext(endpoint).Machine.IsSupported = false;
             PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.ApiEndpoints), new[] { endpoint });
             var previous = SceneSwitcher.LastScene;
             AddCleanup(() => PrivateMember.SetStaticProperty(typeof(SceneSwitcher), nameof(SceneSwitcher.LastScene), previous));

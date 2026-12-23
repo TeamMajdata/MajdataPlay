@@ -1,3 +1,4 @@
+using MajdataNet.Client;
 using System;
 using System.Collections;
 using System.Linq;
@@ -253,64 +254,105 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             });
         }
 
-        /// <summary>Checks the machine registration flow, including a server without registration support.</summary>
+        /// <summary>Checks that registration is shared by QR refreshes and a missing route is remembered.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator RegisterAsync_TracksSupport()
         {
             return UniTask.ToCoroutine(async () =>
             {
-                Assert.That(Online.Machine.IsRegistered(_endpoint), Is.False);
-                _http.RespondWith(HttpStatusCode.OK, "{}");
-                var registered = await Online.Machine.RegisterAsync(_endpoint, new MachineInfo { Name = "Cabinet" });
-                Assert.That(registered.IsSuccessfully, Is.True);
-                Assert.That(Online.Machine.IsRegistered(_endpoint), Is.True);
-                Assert.That(_http.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/api/machine/register"));
-                Assert.That(_http.Requests.Single().Body, Does.Contain("Cabinet"));
+                var info = new MachineInfo { Name = "Cabinet", Description = "Private" };
+                _http.Responder = request =>
+                {
+                    if (request.RequestUri!.AbsolutePath.EndsWith("/register"))
+                    {
+                        return StubHttpScope.Respond(HttpStatusCode.OK, "{}");
+                    }
+                    var response = StubHttpScope.Respond(HttpStatusCode.Created, "{\"requestId\":\"request\"}");
+                    response.Headers.Location = new Uri("https://portal.invalid/approve");
+                    return response;
+                };
+                var first = await Context.Machine.RequestAuthorizationAsync(info);
+                var second = await Context.Machine.RequestAuthorizationAsync(info);
+                Assert.That(first!.Value!.RequestId, Is.EqualTo("request"));
+                Assert.That(second!.Location, Is.EqualTo(new Uri("https://portal.invalid/approve")));
+                Assert.That(Context.Machine.IsRegistered, Is.True);
+                Assert.That(_http.Requests, Has.Length.EqualTo(3));
+                var request = _http.Requests[0];
+                Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/api/machine/register"));
+                var body = JObject.Parse(request.Body);
+                Assert.That((string?)body["name"], Is.EqualTo("Cabinet"));
+                Assert.That((string?)body["description"], Is.EqualTo("Private"));
+                Assert.That(_http.Requests[1].Uri.AbsolutePath, Is.EqualTo("/api/machine/auth/request"));
+                Assert.That(_http.Requests[2].Uri.AbsolutePath, Is.EqualTo("/api/machine/auth/request"));
 
                 StubHttpScope.ClearOnlineState();
                 _http.RespondWith(HttpStatusCode.NotFound);
-                var unsupported = await Online.Machine.RegisterAsync(_endpoint, new MachineInfo());
-                var cached = await Online.Machine.RegisterAsync(_endpoint, new MachineInfo());
-                Assert.That(unsupported.ErrorCode, Is.EqualTo(HttpErrorCode.NotSupported));
-                Assert.That(cached.Message, Is.EqualTo("MAJTEXT_ONLINE_MACHINE_REGISTRATION_UNSUPPORTED"));
-                Assert.That(_http.Requests.Length, Is.EqualTo(2));
-                Assert.That(Online.Machine.IsRegistered(_endpoint), Is.False);
+                Assert.That(await Context.Machine.RequestAuthorizationAsync(info), Is.Null);
+                Assert.That(await Context.Machine.RequestAuthorizationAsync(info), Is.Null);
+                Assert.That(Context.Machine.IsSupported, Is.False);
+                Assert.That(Context.Machine.IsRegistered, Is.False);
+                Assert.That(_http.Requests, Has.Length.EqualTo(4));
             });
         }
 
-        /// <summary>Checks that request bodies use the camel case naming configured for the online service.</summary>
+        /// <summary>Checks that malformed authorizations cannot advance the QR sign-in flow.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
-        public IEnumerator RegisterAsync_UsesCamelCaseBody()
+        public IEnumerator Authorization_RequiresLocationAndACompleteGrant()
         {
             return UniTask.ToCoroutine(async () =>
             {
+                var info = new MachineInfo();
+                _http.RespondWith(HttpStatusCode.ServiceUnavailable);
+                Assert.That(await Context.Machine.RequestAuthorizationAsync(info), Is.Null);
+                Assert.That(Context.Machine.IsSupported, Is.True);
+                _http.Responder = request => request.RequestUri!.AbsolutePath.EndsWith("/register")
+                    ? StubHttpScope.Respond(HttpStatusCode.OK, "{}")
+                    : StubHttpScope.Respond(HttpStatusCode.Created, "{\"requestId\":\"id\"}");
+                var invalid = await Context.Machine.RequestAuthorizationAsync(info);
+                Assert.That(invalid!.Error!.Kind, Is.EqualTo(ApiErrorKind.InvalidResponse));
+                Assert.That(Context.Machine.IsRegistered, Is.True);
+                var api = Context.Client.Machine;
+                const string id = "a+b/=&?";
+                _http.RespondWith(HttpStatusCode.Accepted);
+                Assert.That((await api.CheckAuthorizationAsync(id)).Value!.IsPending, Is.True);
+                Assert.That(_http.Requests.Last().Uri.Query, Is.EqualTo("?auth-id=" + Uri.EscapeDataString(id)));
                 _http.RespondWith(HttpStatusCode.OK, "{}");
-
-                await Online.Machine.RegisterAsync(_endpoint, new MachineInfo { Name = "Cabinet" });
-
-                Assert.That(JObject.Parse(_http.Requests.Single().Body).ContainsKey("name"), Is.True);
+                Assert.That((await api.CheckAuthorizationAsync(id)).IsSuccess, Is.False);
+                _http.RespondWith(HttpStatusCode.OK, "{\"token\":\"00112233-4444-5555-6666-777788889999\",\"userInfo\":{\"username\":\"player\"}}");
+                var grant = await api.CheckAuthorizationAsync(id);
+                Assert.That(grant.Value!.IsPending, Is.False);
+                Assert.That(grant.Value.UserInfo!.Username, Is.EqualTo("player"));
+                Assert.That((await api.RevokeAuthorizationAsync(id)).IsSuccess, Is.True);
+                var revoke = _http.Requests.Last();
+                Assert.That(revoke.Uri.AbsolutePath, Is.EqualTo("/api/machine/auth/revoke"));
+                Assert.That(revoke.Uri.Query, Is.EqualTo("?auth-id=" + Uri.EscapeDataString(id)));
+                Assert.That(revoke.Method, Is.EqualTo(HttpMethod.Post));
             });
         }
 
-        /// <summary>Checks the machine check request.</summary>
+        /// <summary>Checks that the heartbeat only revalidates confirmed registrations.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator CheckRegistrationAsync_FollowsStatus()
         {
             return UniTask.ToCoroutine(async () =>
             {
+                await Context.Machine.RevalidateAsync(default);
+                Assert.That(_http.Requests, Is.Empty);
+                Context.Machine.IsRegistered = true;
                 _http.RespondWith(HttpStatusCode.OK, "{}");
-                Assert.That(await Online.Machine.CheckRegistrationAsync(_endpoint), Is.True);
-
+                await Context.Machine.RevalidateAsync(default);
+                Assert.That(Context.Machine.IsRegistered, Is.True);
                 _http.RespondWith(HttpStatusCode.Forbidden);
-                Assert.That(await Online.Machine.CheckRegistrationAsync(_endpoint), Is.False);
+                await Context.Machine.RevalidateAsync(default);
+                Assert.That(Context.Machine.IsRegistered, Is.False);
                 Assert.That(_http.Requests[0].Uri.AbsolutePath, Is.EqualTo("/api/machine/info"));
             });
         }
 
-        /// <summary>Checks that transport failures, timeouts and cancellations are turned into unsuccessful responses.</summary>
+        /// <summary>Checks that cancellations propagate separately from transport and timeout failures.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator Requests_ReportTransportFailures()
@@ -318,81 +360,32 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 _http.Responder = _ => throw new HttpRequestException("offline");
-                Assert.That(await Online.Machine.CheckRegistrationAsync(_endpoint), Is.False);
-
+                var api = Context.Client.Machine;
+                var post = await api.RevokeAuthorizationAsync("id");
+                Assert.That(post.Error!.Kind, Is.EqualTo(ApiErrorKind.Transport));
                 _http.Responder = _ => throw new System.Threading.Tasks.TaskCanceledException("timeout");
-                Assert.That(await Online.Machine.CheckRegistrationAsync(_endpoint), Is.False);
-
-                Context.IsMachineRegistrationSupported = true;
-                _http.Responder = _ => throw new HttpRequestException("offline");
-                var post = await Online.Machine.AuthRevokeAsync(_endpoint, "id");
-                Assert.That(post.ErrorCode, Is.EqualTo(HttpErrorCode.Unreachable));
-
-                _http.Responder = _ => throw new System.Threading.Tasks.TaskCanceledException("timeout");
-                var timeout = await Online.Machine.AuthRevokeAsync(_endpoint, "id");
-                Assert.That(timeout.ErrorCode, Is.EqualTo(HttpErrorCode.Timeout));
-
-                using var canceled = new CancellationTokenSource();
-                canceled.Cancel();
-                var getCanceled = await Online.Machine.AuthCheckAsync(_endpoint, "id", canceled.Token);
-                var postCanceled = await Online.Machine.AuthRevokeAsync(_endpoint, "id", canceled.Token);
-                Assert.That(getCanceled.ErrorCode, Is.EqualTo(HttpErrorCode.Canceled));
-                Assert.That(postCanceled.ErrorCode, Is.EqualTo(HttpErrorCode.Canceled));
-            });
-        }
-
-        /// <summary>Checks the authorization requests and their registration support checks.</summary>
-        /// <returns>The test coroutine.</returns>
-        [UnityTest]
-        public IEnumerator AuthRequests_RequireRegistrationSupport()
-        {
-            return UniTask.ToCoroutine(async () =>
-            {
-                var unknown = 0;
-                foreach (var request in new Func<UniTask>[]
+                var timeout = await api.RevokeAuthorizationAsync("id");
+                Assert.That(timeout.Error!.Kind, Is.EqualTo(ApiErrorKind.Timeout));
+                var token = new CancellationToken(true);
+                var canceled = 0;
+                foreach (var request in new Func<Task>[]
                 {
-                    async () => await Online.Machine.AuthRequestAsync(_endpoint),
-                    async () => await Online.Machine.AuthCheckAsync(_endpoint, "id"),
-                    async () => await Online.Machine.AuthRevokeAsync(_endpoint, "id"),
+                    () => api.CheckAuthorizationAsync("id", token),
+                    () => api.RevokeAuthorizationAsync("id", token),
+                    () => Context.Machine.RequestAuthorizationAsync(new MachineInfo(), token)
                 })
                 {
                     try
                     {
                         await request();
                     }
-                    catch (InvalidOperationException)
+                    catch (OperationCanceledException)
                     {
-                        unknown++;
+                        canceled++;
                     }
                 }
-                Assert.That(unknown, Is.EqualTo(3));
-
-                Context.IsMachineRegistrationSupported = false;
-                Assert.That((await Online.Machine.AuthRequestAsync(_endpoint)).ErrorCode, Is.EqualTo(HttpErrorCode.NotSupported));
-                Assert.That((await Online.Machine.AuthCheckAsync(_endpoint, "id")).ErrorCode, Is.EqualTo(HttpErrorCode.NotSupported));
-                Assert.That((await Online.Machine.AuthRevokeAsync(_endpoint, "id")).ErrorCode, Is.EqualTo(HttpErrorCode.NotSupported));
-                Assert.That(_http.Requests, Is.Empty);
-
-                Context.IsMachineRegistrationSupported = true;
-                _http.RespondWith(HttpStatusCode.Created, "{\"authId\":\"x\"}");
-                var created = await Online.Machine.AuthRequestAsync(_endpoint);
-                Assert.That(created.IsSuccessfully, Is.True);
-                Assert.That(created.IsDeserializable, Is.True);
-
-                _http.RespondWith(HttpStatusCode.OK, "{}");
-                var notCreated = await Online.Machine.AuthRequestAsync(_endpoint);
-                Assert.That(notCreated.IsSuccessfully, Is.False);
-                Assert.That(notCreated.Message, Is.EqualTo("MAJTEXT_ONLINE_MACHINE_AUTH_REQUEST_FAILED"));
-
-                var check = await Online.Machine.AuthCheckAsync(_endpoint, "abc");
-                var revoke = await Online.Machine.AuthRevokeAsync(_endpoint, "abc");
-                Assert.That(check.IsSuccessfully, Is.True);
-                Assert.That(revoke.IsSuccessfully, Is.True);
-                var requests = _http.Requests;
-                Assert.That(requests[2].Uri.Query, Is.EqualTo("?auth-id=abc"));
-                Assert.That(requests[2].Method, Is.EqualTo(HttpMethod.Get));
-                Assert.That(requests[3].Uri.AbsolutePath, Is.EqualTo("/api/machine/auth/revoke"));
-                Assert.That(requests[3].Method, Is.EqualTo(HttpMethod.Post));
+                Assert.That(canceled, Is.EqualTo(3));
+                Assert.That(_http.Requests, Has.Length.EqualTo(2));
             });
         }
 
@@ -407,7 +400,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 await Online.Account.LoginAsync(_endpoint, "user", "pass");
                 Context.SetAuthentication(NetAuthMethodOption.Plain, "temporary", "temporary-password");
                 Context.SetProfile(new UserProfile { Username = "player", Nickname = "Player" }, null);
-                Context.IsMachineRegistered = true;
+                Context.Machine.IsRegistered = true;
                 _http.RespondWith(HttpStatusCode.ServiceUnavailable);
 
                 await Online.Account.LogoutAllAsync();
@@ -416,7 +409,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(Context.Username, Is.EqualTo("???"));
                 Assert.That(Context.Nickname, Is.EqualTo("???"));
                 Assert.That(Context.AuthMethod, Is.EqualTo(NetAuthMethodOption.None));
-                Assert.That(Online.Machine.IsRegistered(_endpoint), Is.True);
+                Assert.That(Context.Machine.IsRegistered, Is.True);
                 Assert.That(Context.AuthUsername, Is.EqualTo("user"));
                 Assert.That(Context.AuthPassword, Is.EqualTo("pass"));
                 Assert.That(_http.Requests.Last().Uri.AbsolutePath, Is.EqualTo("/api/account/logout"));
@@ -430,7 +423,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                Context.IsMachineRegistered = true;
+                Context.Machine.IsRegistered = true;
                 Context.SetLoggedIn(true);
                 _http.Responder = request => request.RequestUri!.AbsolutePath.EndsWith("profile")
                     ? StubHttpScope.Respond(HttpStatusCode.Unauthorized, "{}")
@@ -438,7 +431,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
 
                 await Online.HeartbeatAsync();
 
-                Assert.That(Context.IsMachineRegistered, Is.False);
+                Assert.That(Context.Machine.IsRegistered, Is.False);
                 Assert.That(Online.Account.IsLoggedIn(_endpoint), Is.False);
                 Assert.That(Context.IsLoggedIn, Is.False);
             });

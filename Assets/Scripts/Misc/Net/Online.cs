@@ -21,7 +21,7 @@ namespace MajdataPlay.Net
 {
     /// <summary>
     /// Accesses the APIs of the online servers. The APIs are grouped like the routes of the server:
-    /// <see cref="Account"/> for <c>account/*</c> and <c>avatar/*</c>, <see cref="Machine"/> for <c>machine/*</c>,
+    /// <see cref="Account"/> for <c>account/*</c> and <c>avatar/*</c>, <see cref="MachineSession"/> for <c>machine/*</c>,
     /// <see cref="MaiChart"/> for <c>maichart/*</c> and <see cref="Recommend"/> for <c>recommend/*</c>.
     /// The login and machine registration state of every endpoint and the cached responses are shared by the groups.
     /// </summary>
@@ -71,15 +71,15 @@ namespace MajdataPlay.Net
             CopyContexts(rentedBuffer);
             foreach (var context in rentedBuffer)
             {
-                if (context.IsMachineRegistered is true)
+                if (context.Machine.IsRegistered is true)
                 {
                     try
                     {
-                        using (await context.LockAsync(token))
-                        {
-                            var isAlive = await Machine.CheckRegistrationAsync(context.Endpoint, token);
-                            context.IsMachineRegistered = isAlive;
-                        }
+                        await context.Machine.RevalidateAsync(token);
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        throw;
                     }
                     catch (Exception e)
                     {
@@ -103,6 +103,10 @@ namespace MajdataPlay.Net
                                 context.SetLoggedIn(false);
                             }
                         }
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        throw;
                     }
                     catch (Exception e)
                     {
