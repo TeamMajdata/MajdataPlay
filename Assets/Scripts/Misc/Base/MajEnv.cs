@@ -165,7 +165,7 @@ namespace MajdataPlay
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             Proxy = WebRequest.GetSystemWebProxy(),
             UseProxy = true,
-            CookieContainer = new CookieContainer(),
+            CookieContainer = null,
             ConnectTimeout = HttpConnectTimeout,
             LowSpeedTimeout = HttpLowSpeedTimeout,
             LowSpeedLimit = HttpLowSpeedLimit,
@@ -173,27 +173,34 @@ namespace MajdataPlay
             MaxCachedConnections = HttpMaxCachedConnections,
             PreferredHttpVersion = CurlHttpVersions.Http3
         };
-        public static HttpClient SharedHttpClient { get; } = new HttpClient(s_httpClientHandler)
+        /// <summary>Gets the public HTTP client used by direct file streams and external services.</summary>
+        public static HttpClient SharedHttpClient { get; private set; } = CreateHttpClient(s_httpClientHandler);
+
+        /// <summary>Gets the registry of independent MajdataNET sessions.</summary>
+        public static OnlineSessions Online { get; private set; } = CreateOnlineSessions();
+
+        /// <summary>Creates an empty registry borrowing the game's libcurl transport.</summary>
+        /// <returns>A disposable set of independent endpoint sessions.</returns>
+        internal static OnlineSessions CreateOnlineSessions()
         {
-            Timeout = HttpTimeout,
-            DefaultRequestHeaders =
-            {
-                UserAgent = { new ProductInfoHeaderValue("MajdataPlay", MajInstances.GameVersion.ToString()) },
-            }
-        };
-        /// <summary>
-        /// Shares the handler (connections and cookies) with <see cref="SharedHttpClient"/>, but requests that
-        /// must outlive the scene starting them (recommendation feed, impression reports) are not cancelled
-        /// when a scene calls CancelPendingRequests on the shared client.
-        /// </summary>
-        public static HttpClient BackgroundHttpClient { get; } = new HttpClient(s_httpClientHandler, disposeHandler: false)
+            return new OnlineSessions(s_httpClientHandler.CreateSessionHandler);
+        }
+
+        /// <summary>Applies the game identity and request timeout to an HTTP channel.</summary>
+        /// <param name="handler">The transport used by this client.</param>
+        /// <param name="disposeHandler">Whether this client owns the handler.</param>
+        /// <returns>A client identifying this game version to the server.</returns>
+        internal static HttpClient CreateHttpClient(HttpMessageHandler handler, bool disposeHandler = true)
         {
-            Timeout = HttpTimeout,
-            DefaultRequestHeaders =
+            return new HttpClient(handler, disposeHandler)
             {
-                UserAgent = { new ProductInfoHeaderValue("MajdataPlay", MajInstances.GameVersion.ToString()) },
-            }
-        };
+                Timeout = HttpTimeout,
+                DefaultRequestHeaders =
+                {
+                    UserAgent = { new ProductInfoHeaderValue("MajdataPlay", MajInstances.GameVersion.ToString()) },
+                }
+            };
+        }
 
         /// <summary>Gets the user settings stored in settings.json, which are meant to follow the player.</summary>
         public static UserSetting UserSettings { get; private set; } = new();
@@ -880,6 +887,12 @@ namespace MajdataPlay
                         continue;
                     }
 
+                    if (!uri.IsAbsoluteUri || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+                        || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+                    {
+                        MajDebug.LogWarning("Network", "[Online] Ignored an invalid API root. Use an HTTP or HTTPS directory without credentials, query or fragment.");
+                        continue;
+                    }
                     if (uri.OriginalString.LastOrDefault() != '/')
                     {
                         apiEndpoint = new()
@@ -895,7 +908,7 @@ namespace MajdataPlay
                     buffer.Add(apiEndpoint);
                 }
 
-                Online.ResetEndpointContexts();
+                Online.Reset();
                 ApiEndpoints = buffer.GroupBy(x => x.Url)
                                      .Select(x => x.FirstOrDefault())
                                      .Where(x => x is not null)
@@ -1022,12 +1035,9 @@ namespace MajdataPlay
             GameManager.OnSave -= OnSave;
             // The final save only queued its upload, so give it a bounded chance to reach the account before the process ends.
             UserSettingSync.FlushOnQuit();
-            Online.ResetEndpointContexts();
-            BackgroundHttpClient.Dispose();
-            SharedHttpClient.CancelPendingRequests();
-            SharedHttpClient.Dispose();
-
             s_globalCTS.Cancel();
+            Online.Dispose();
+            SharedHttpClient.Dispose();
 #if UNITY_STANDALONE_WIN
             WinHidManager.QuitThisBs();
 #elif UNITY_STANDALONE_OSX

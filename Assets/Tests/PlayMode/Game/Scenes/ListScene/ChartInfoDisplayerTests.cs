@@ -324,7 +324,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateRankDisplayer(Canvas, 2);
             var endpoint = CreateEndpoint();
-            var context = Online.GetContext(endpoint);
+            var context = MajEnv.Online.GetContext(endpoint);
             context.SetLoggedIn(true);
             context.SetProfile(new UserProfile { Username = "me" }, null);
             PrivateMember.SetField(displayer, "_currentSongDetail", CreateOnlineSong("ranker", endpoint));
@@ -353,7 +353,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateRankDisplayer(Canvas, 2);
             var endpoint = CreateEndpoint();
-            var context = Online.GetContext(endpoint);
+            var context = MajEnv.Online.GetContext(endpoint);
             context.SetLoggedIn(true);
             context.SetProfile(new UserProfile { Username = "me" }, null);
             PrivateMember.SetField(displayer, "_currentSongDetail", CreateOnlineSong("ranker", endpoint));

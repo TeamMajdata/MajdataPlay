@@ -131,7 +131,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateUserInfo();
             var endpoint = CreateEndpoint();
-            var context = Online.GetContext(endpoint);
+            var context = MajEnv.Online.GetContext(endpoint);
             context.SetAuthentication(NetAuthMethodOption.Plain, "user", "password");
 
             displayer.DisplayUserInfo(endpoint);
@@ -153,7 +153,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateUserInfo();
             var endpoint = CreateEndpoint();
-            var context = Online.GetContext(endpoint);
+            var context = MajEnv.Online.GetContext(endpoint);
             context.SetAuthentication(NetAuthMethodOption.Plain, "user", "password");
             context.SetLoggedIn(true);
             context.SetProfile(new UserProfile { Username = "user" }, null);
@@ -185,7 +185,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             var displayer = CreateUserInfo();
             var endpoint = CreateEndpoint();
-            var context = Online.GetContext(endpoint);
+            var context = MajEnv.Online.GetContext(endpoint);
             context.SetLoggedIn(true);
             context.SetAuthentication(NetAuthMethodOption.QRCode);
             context.SetProfile(new UserProfile { Username = "previous" }, null);
@@ -193,11 +193,11 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             var name = PrivateMember.GetField<TextMeshProUGUI>(displayer, "_usernameDisplayer");
             Assert.That(name.text, Is.EqualTo("previous"));
 
-            Online.ResetEndpointContexts();
+            MajEnv.Online.Reset();
             yield return null;
 
             Assert.That(name.text, Is.EqualTo("Guest"));
-            Assert.That(Online.FindContext(endpoint), Is.Null);
+            Assert.That(MajEnv.Online.FindContext(endpoint), Is.Null);
         }
 
         /// <summary>Checks that the panel follows the server of an online song and hides for local songs.</summary>

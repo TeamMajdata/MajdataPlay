@@ -146,7 +146,14 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
             var collections = SongStorage.Collections;
             _restoreActions.Add(() => PrivateMember.SetStaticProperty(typeof(SongStorage), nameof(SongStorage.Collections), collections));
 
-            SnapshotDictionaryKeys(typeof(Online), "s_contexts");
+            var sessions = MajEnv.Online;
+            var testSessions = MajEnv.CreateOnlineSessions();
+            PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.Online), testSessions);
+            _restoreActions.Add(() =>
+            {
+                testSessions.Dispose();
+                PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.Online), sessions);
+            });
             SnapshotDictionaryKeys(typeof(ScoreManager), "s_buckets");
             SnapshotDictionaryKeys(typeof(ChartSettingStorage), "_storage");
             var onlineBuckets = PrivateMember.GetStaticField<object?>(typeof(ScoreManager), "s_onlineBuckets");

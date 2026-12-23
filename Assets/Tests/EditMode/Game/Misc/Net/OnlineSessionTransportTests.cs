@@ -1,0 +1,122 @@
+using Cysharp.Threading.Tasks;
+using MajdataPlay.Net;
+using MajdataPlay.Net.Curl;
+using MajdataPlay.Tests.Plugins.Net;
+using NUnit.Framework;
+using System;
+using System.Collections;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using UnityEngine.TestTools;
+
+#nullable enable
+namespace MajdataPlay.Tests.Game.Misc.Net
+{
+    /// <summary>Exercises the SDK, the host's HTTP channels and libcurl against local HTTP responses.</summary>
+    public class OnlineSessionTransportTests
+    {
+        /// <summary>Checks account isolation, recommendation cookies and anonymous range redirects.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Cookies_AreSharedOnlyWithinOneEndpoint()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var token = timeout.Token;
+                using var server = new LoopbackHttpServer((request, stream, _) =>
+                {
+                    if (request.Target.EndsWith("/account/Login"))
+                    {
+                        return LoopbackHttpServer.WriteResponseAsync(stream, 200, Encoding.UTF8.GetBytes("{}"), "Set-Cookie: test=member; Path=/");
+                    }
+                    if (request.Target.EndsWith("/track"))
+                    {
+                        return LoopbackHttpServer.WriteResponseAsync(stream, 302, Array.Empty<byte>(), "Location: /public", "hash: AQID");
+                    }
+                    if (request.Target == "/public")
+                    {
+                        return LoopbackHttpServer.WriteResponseAsync(stream, 206, new byte[] { 3 }, "Content-Range: bytes 2-2/3");
+                    }
+                    return LoopbackHttpServer.WriteResponseAsync(stream, 200, Encoding.UTF8.GetBytes("[]"));
+                });
+                using var transport = new CurlHttpMessageHandler();
+                using var sessions = new OnlineSessions(transport.CreateSessionHandler);
+                var root = new Uri(server.Url + "proxy/api");
+                var endpoint = new ApiEndpoint { Url = root };
+                var member = sessions.GetContext(endpoint);
+                var guest = sessions.GetContext(new ApiEndpoint { Url = root });
+                Assert.That(await member.Account.LoginAsync("player", "test", token), Is.Null);
+                Assert.That(await member.Catalog.GetFeedAsync(0, 10, token), Is.Empty);
+                Assert.That(await guest.Catalog.GetListAsync(token), Is.Empty);
+                var response = await member.Client.Files.OpenTrackAsync(Guid.NewGuid(), new RangeHeaderValue(2, null), token);
+                using var download = response.Value;
+                Assert.That(download, Is.Not.Null);
+                Assert.That(download!.Sha256Base64, Is.EqualTo("AQID"));
+                Assert.That(download.ContentRange!.From, Is.EqualTo(2));
+                Assert.That(download.Content.ReadByte(), Is.EqualTo(3));
+                var requests = server.Requests.ToArray();
+                Assert.That(requests, Has.Length.EqualTo(5));
+                Assert.That(requests[0].Target, Is.EqualTo("/proxy/api/account/Login"));
+                Assert.That(requests[0].GetHeader("User-Agent"), Does.StartWith("MajdataPlay/"));
+                Assert.That(requests[1].GetHeader("Cookie"), Is.EqualTo("test=member"));
+                Assert.That(requests[2].GetHeader("Cookie"), Is.Null);
+                Assert.That(requests[3].GetHeader("Cookie"), Is.EqualTo("test=member"));
+                Assert.That(requests[4].GetHeader("Cookie"), Is.Null);
+                Assert.That(requests[4].GetHeader("Range"), Is.EqualTo("bytes=2-"));
+                sessions.Reset();
+                member.SetLoggedIn(true);
+                Assert.That(member.IsLoggedIn, Is.False);
+                Assert.That(await sessions.GetContext(endpoint).Catalog.GetListAsync(token), Is.Empty);
+                Assert.That(server.Requests.ToArray()[5].GetHeader("Cookie"), Is.Null);
+            });
+        }
+
+        /// <summary>Checks that exiting the list interrupts foreground reads while the feed finishes normally.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator CancelForegroundRequests_LeavesFeedRunning()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var token = timeout.Token;
+                var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var server = new LoopbackHttpServer(async (request, stream, cancellation) =>
+                {
+                    await gate.Task.ConfigureAwait(false);
+                    await LoopbackHttpServer.WriteResponseAsync(stream, 200, Encoding.UTF8.GetBytes("[]")).ConfigureAwait(false);
+                });
+                using var transport = new CurlHttpMessageHandler();
+                using var sessions = new OnlineSessions(transport.CreateSessionHandler);
+                var context = sessions.GetContext(new ApiEndpoint { Url = new Uri(server.Url) });
+                context.SetLoggedIn(true);
+                var foreground = context.Catalog.GetListAsync(token).AsTask();
+                var background = context.Catalog.GetFeedAsync(0, 10, token).AsTask();
+                try
+                {
+                    Assert.That(await server.WaitForRequestsAsync(2), Is.True);
+                    sessions.CancelForegroundRequests();
+                    try
+                    {
+                        await foreground;
+                        Assert.Fail("The foreground read should be canceled.");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        Assert.That(token.IsCancellationRequested, Is.False);
+                    }
+                    Assert.That(background.IsCompleted, Is.False);
+                }
+                finally
+                {
+                    gate.TrySetResult(true);
+                }
+                Assert.That(await background, Is.Empty);
+                Assert.That(server.RequestCount, Is.EqualTo(2));
+            });
+        }
+    }
+}

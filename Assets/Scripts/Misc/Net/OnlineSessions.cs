@@ -3,6 +3,8 @@ using MajdataPlay.Buffers;
 using MajdataPlay.Diagnostics;
 using System;
 using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -10,13 +12,30 @@ using System.Threading.Tasks;
 namespace MajdataPlay.Net
 {
     /// <summary>Owns the endpoint sessions and coordinates their shared game lifecycle.</summary>
-    internal static class Online
+    internal sealed class OnlineSessions : IDisposable
     {
         /// <summary>The tag of the log messages of the online APIs.</summary>
         private const string LOG_TAG = "Network";
 
+        /// <summary>Creates handlers over the game transport with a session-specific cookie policy.</summary>
+        private readonly Func<CookieContainer?, HttpMessageHandler> _createHandler;
+
+        /// <summary>The anonymous channel used after a file redirect.</summary>
+        private readonly HttpClient _downloads;
+
+        /// <summary>Whether this registry has released its shared download channel.</summary>
+        private bool _disposed;
+
         /// <summary>Sessions by endpoint instance. Hold the dictionary lock only for lookups, resets and snapshots.</summary>
-        private static readonly Dictionary<ApiEndpoint, ApiEndpointContext> s_contexts = new();
+        private readonly Dictionary<ApiEndpoint, ApiEndpointContext> _contexts = new();
+
+        /// <summary>Creates endpoint sessions that share a transport without sharing player identities.</summary>
+        /// <param name="createHandler">Creates a handler with manual redirects and the supplied cookie store, or no cookies for null.</param>
+        public OnlineSessions(Func<CookieContainer?, HttpMessageHandler> createHandler)
+        {
+            _createHandler = createHandler;
+            _downloads = MajEnv.CreateHttpClient(createHandler(null));
+        }
 
         /// <summary>
         /// Revalidates the machine registration and the login of every endpoint that reports them, so a session that expired
@@ -24,7 +43,7 @@ namespace MajdataPlay.Net
         /// </summary>
         /// <param name="token">The token canceling the requests.</param>
         /// <returns>A task that completes when every endpoint was checked.</returns>
-        public static async ValueTask HeartbeatAsync(CancellationToken token = default)
+        public async ValueTask HeartbeatAsync(CancellationToken token = default)
         {
             using var rentedBuffer = new PooledList<ApiEndpointContext>();
             await UniTask.SwitchToThreadPool();
@@ -68,7 +87,7 @@ namespace MajdataPlay.Net
         /// <summary>Checks login state without enrolling a guest endpoint.</summary>
         /// <param name="endpoint">The configured server.</param>
         /// <returns>Whether a player is signed in.</returns>
-        public static bool IsLoggedIn(ApiEndpoint endpoint)
+        public bool IsLoggedIn(ApiEndpoint endpoint)
         {
             return FindContext(endpoint)?.IsLoggedIn == true;
         }
@@ -76,7 +95,7 @@ namespace MajdataPlay.Net
         /// <summary>Checks whether a player chose a sign-in method, even if the session expired.</summary>
         /// <param name="endpoint">The configured server.</param>
         /// <returns>Whether the results scene can offer score submission.</returns>
-        public static bool HasSignInMethod(ApiEndpoint endpoint)
+        public bool HasSignInMethod(ApiEndpoint endpoint)
         {
             return FindContext(endpoint) is { AuthMethod: not NetAuthMethodOption.None };
         }
@@ -85,7 +104,7 @@ namespace MajdataPlay.Net
         /// <param name="token">Cancels remote logout. Local credentials are always reset.</param>
         /// <returns>A task completing when all local account state has been reset.</returns>
         /// <exception cref="OperationCanceledException">The caller canceled the remote requests.</exception>
-        public static async ValueTask LogoutAllAsync(CancellationToken token = default)
+        public async ValueTask LogoutAllAsync(CancellationToken token = default)
         {
             await UniTask.SwitchToThreadPool();
             using var contexts = new PooledList<ApiEndpointContext>();
@@ -126,11 +145,11 @@ namespace MajdataPlay.Net
         /// Drops every cached response, so the next requests reach the server. Requests still running are not cached when
         /// they complete.
         /// </summary>
-        public static void ClearResponseCache()
+        public void ClearResponseCache()
         {
-            lock (s_contexts)
+            lock (_contexts)
             {
-                foreach (var context in s_contexts.Values)
+                foreach (var context in _contexts.Values)
                 {
                     context.ClearResponseCache();
                 }
@@ -141,14 +160,20 @@ namespace MajdataPlay.Net
         /// <param name="endpoint">The endpoint whose session is needed.</param>
         /// <returns>The same context for every use of this instance until the endpoints are reinitialized.</returns>
         /// <exception cref="ArgumentNullException">The endpoint is null.</exception>
-        internal static ApiEndpointContext GetContext(ApiEndpoint endpoint)
+        /// <exception cref="ArgumentException">The API root is invalid.</exception>
+        /// <exception cref="ObjectDisposedException">The game has released the registry.</exception>
+        internal ApiEndpointContext GetContext(ApiEndpoint endpoint)
         {
-            lock (s_contexts)
+            lock (_contexts)
             {
-                if (!s_contexts.TryGetValue(endpoint, out var context))
+                if (_disposed)
                 {
-                    context = new ApiEndpointContext(endpoint);
-                    s_contexts.Add(endpoint, context);
+                    throw new ObjectDisposedException(nameof(OnlineSessions));
+                }
+                if (!_contexts.TryGetValue(endpoint, out var context))
+                {
+                    context = new ApiEndpointContext(endpoint, _createHandler(new CookieContainer()), _downloads);
+                    _contexts.Add(endpoint, context);
                 }
                 return context;
             }
@@ -158,35 +183,66 @@ namespace MajdataPlay.Net
         /// <param name="endpoint">The endpoint to look up.</param>
         /// <returns>The session, or null if the endpoint has not been used.</returns>
         /// <exception cref="ArgumentNullException">The endpoint is null.</exception>
-        internal static ApiEndpointContext? FindContext(ApiEndpoint endpoint)
+        internal ApiEndpointContext? FindContext(ApiEndpoint endpoint)
         {
-            lock (s_contexts)
+            lock (_contexts)
             {
-                return s_contexts.TryGetValue(endpoint, out var context) ? context : null;
+                return _contexts.TryGetValue(endpoint, out var context) ? context : null;
             }
         }
 
-        /// <summary>Discards the previous sessions and their cached responses when the endpoints are initialized.</summary>
-        internal static void ResetEndpointContexts()
+        /// <summary>Cancels scene-owned requests without interrupting background recommendations.</summary>
+        public void CancelForegroundRequests()
         {
-            lock (s_contexts)
+            using var contexts = new PooledList<ApiEndpointContext>();
+            CopyContexts(contexts);
+            foreach (var context in contexts)
             {
-                // A view can still hold its session while the configured endpoints are replaced.
-                foreach (var context in s_contexts.Values)
-                {
-                    context.Dispose();
-                }
-                s_contexts.Clear();
+                context.CancelForegroundRequests();
             }
+        }
+
+        /// <summary>Retires the previous sessions and their cached responses when settings are reloaded.</summary>
+        public void Reset()
+        {
+            using var previous = new PooledList<ApiEndpointContext>();
+            lock (_contexts)
+            {
+                foreach (var context in _contexts.Values)
+                {
+                    previous.Add(context);
+                }
+                _contexts.Clear();
+            }
+            // Disposing a client can trigger callbacks. Do not hold the registry lock while they run.
+            foreach (var context in previous)
+            {
+                context.Dispose();
+            }
+        }
+
+        /// <summary>Closes both channels of every session and the anonymous download client.</summary>
+        public void Dispose()
+        {
+            lock (_contexts)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+                _disposed = true;
+            }
+            Reset();
+            _downloads.Dispose();
         }
 
         /// <summary>Snapshots the active sessions before issuing requests without holding the registry lock.</summary>
         /// <param name="buffer">The list receiving the contexts.</param>
-        private static void CopyContexts(PooledList<ApiEndpointContext> buffer)
+        private void CopyContexts(PooledList<ApiEndpointContext> buffer)
         {
-            lock (s_contexts)
+            lock (_contexts)
             {
-                foreach (var context in s_contexts.Values)
+                foreach (var context in _contexts.Values)
                 {
                     buffer.Add(context);
                 }

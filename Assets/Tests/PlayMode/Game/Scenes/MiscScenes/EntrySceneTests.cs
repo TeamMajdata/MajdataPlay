@@ -319,7 +319,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
                 Password = "configured",
                 AutoLogin = true
             };
-            Online.GetContext(endpoint).Machine.IsSupported = false;
+            MajEnv.Online.GetContext(endpoint).Machine.IsSupported = false;
             PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.ApiEndpoints), new[] { endpoint });
             var previous = SceneSwitcher.LastScene;
             AddCleanup(() => PrivateMember.SetStaticProperty(typeof(SceneSwitcher), nameof(SceneSwitcher.LastScene), previous));
@@ -337,7 +337,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             yield return null;
             Assert.That(PrivateMember.GetField<uint>(login, "_authStageGeneration"), Is.EqualTo(stage));
             Assert.That(endpoint.AutoLogin, Is.True);
-            Assert.That(Online.IsLoggedIn(endpoint), Is.False);
+            Assert.That(MajEnv.Online.IsLoggedIn(endpoint), Is.False);
         }
 
         /// <summary>Checks the hint colors and the clear buttons that follow the inputs.</summary>
@@ -485,7 +485,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             var endpoint = new ApiEndpoint { Name = "Test", Url = new Uri("http://majdataplay.test/api/") };
             if (authMethod != NetAuthMethodOption.None)
             {
-                var context = Online.GetContext(endpoint);
+                var context = MajEnv.Online.GetContext(endpoint);
                 context.SetAuthentication(authMethod);
                 context.SetLoggedIn(true);
             }

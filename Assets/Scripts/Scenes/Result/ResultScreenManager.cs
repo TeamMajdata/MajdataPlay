@@ -368,7 +368,7 @@ namespace MajdataPlay.Scenes.Result
             if (!MajInstances.GameManager.SystemSettings.Mod.IsAnyModActive())
             {
                 var localScoreSaveTask = ScoreManager.SaveScore(result, result.Level);
-                if (song is OnlineSongDetail onlineSong && Online.HasSignInMethod(onlineSong.ServerInfo))
+                if (song is OnlineSongDetail onlineSong && MajEnv.Online.HasSignInMethod(onlineSong.ServerInfo))
                 {
                     var task = _onlineInteractionSender.SendScoreAsync();
                     _scoreSaveTask = Task.WhenAll(localScoreSaveTask, task);

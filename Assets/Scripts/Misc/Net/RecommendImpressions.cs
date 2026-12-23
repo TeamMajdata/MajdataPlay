@@ -131,7 +131,7 @@ namespace MajdataPlay.Net
                         MajDebug.LogException(e);
                     }
                 }
-                if (Online.FindContext(endpoint) is { IsLoggedIn: true } context)
+                if (MajEnv.Online.FindContext(endpoint) is { IsLoggedIn: true } context)
                 {
                     await UniTask.SwitchToThreadPool();
                     var result = await context.Client.Recommendations.ReportImpressionsAsync(chartHashes, MajEnv.GlobalCT);
@@ -170,7 +170,7 @@ namespace MajdataPlay.Net
             private void Send(string[] chartHashes)
             {
                 // Impressions belong to the logged-in user; after logout the server would reject them anyway
-                if (s_isQuitting || !Online.IsLoggedIn(_endpoint))
+                if (s_isQuitting || !MajEnv.Online.IsLoggedIn(_endpoint))
                 {
                     return;
                 }

@@ -651,7 +651,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 _environment.Set(nameof(MajEnv.ApiEndpoints), new[] { guest, member });
                 MajEnv.SystemSettings.Network.Online.Enable = true;
                 await SongStorage.InitAsync();
-                var context = Online.GetContext(member);
+                var context = MajEnv.Online.GetContext(member);
                 context.SetLoggedIn(true);
 
                 Assert.That(await SongStorage.RefreshUserOnlineFavAsync(), Is.True);
@@ -662,7 +662,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                     "/api/recommend/feed"
                 }));
                 Assert.That(http.Requests.All(request => request.Uri.Host == member.Url.Host), Is.True);
-                Assert.That(Online.FindContext(guest), Is.Null);
+                Assert.That(MajEnv.Online.FindContext(guest), Is.Null);
 
                 context.ResetAccount();
                 Assert.That(await SongStorage.RefreshUserOnlineFavAsync(), Is.True);

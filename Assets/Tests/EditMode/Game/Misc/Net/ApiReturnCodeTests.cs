@@ -67,7 +67,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 using var http = new StubHttpScope();
                 var endpoint = new ApiEndpoint { Url = new Uri("https://api.invalid/api/") };
-                var account = Online.GetContext(endpoint).Client.Account;
+                var account = MajEnv.Online.GetContext(endpoint).Client.Account;
                 var request = new LoginRequest("test", "credential");
                 foreach (var code in new int?[] { 60001, 60004, 60005, 0, 11, 12, 69999, null })
                 {

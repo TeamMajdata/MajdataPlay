@@ -3,6 +3,7 @@ using MajdataNet.Client;
 using MajdataNet.Client.Models;
 using Nito.AsyncEx;
 using System;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -25,6 +26,15 @@ namespace MajdataPlay.Net
         /// <summary>Gets the leaderboards by chart identifier in this session.</summary>
         internal TtlCache<Guid, ChartLeaderboard> Leaderboards { get; } = new(s_cacheLifetime);
 
+        /// <summary>The requests that leave with the list scene.</summary>
+        internal OnlineChannel Foreground { get; }
+
+        /// <summary>The same authenticated handler with independent request cancellation.</summary>
+        internal OnlineChannel Background { get; }
+
+        /// <summary>Prevents late responses from reviving a retired endpoint.</summary>
+        private volatile bool _disposed;
+
         /// <summary>Serializes requests that change the session or machine registration.</summary>
         private readonly AsyncLock _lock = new();
 
@@ -38,7 +48,7 @@ namespace MajdataPlay.Net
         public MajdataNetClient Client { get; }
 
         /// <summary>Gets whether the server has confirmed a login that has not expired.</summary>
-        public bool IsLoggedIn => _isLoggedIn;
+        public bool IsLoggedIn => !_disposed && _isLoggedIn;
 
         /// <summary>Gets the sign-in method selected for this session.</summary>
         public NetAuthMethodOption AuthMethod { get; private set; }
@@ -69,10 +79,24 @@ namespace MajdataPlay.Net
 
         /// <summary>Starts a signed-out session with the configured credentials.</summary>
         /// <param name="endpoint">The configuration of this endpoint.</param>
-        public ApiEndpointContext(ApiEndpoint endpoint)
+        /// <param name="handler">The cookie-aware handler owned by this session.</param>
+        /// <param name="downloads">The shared anonymous client owned by the registry.</param>
+        /// <exception cref="ArgumentException">The endpoint is not a valid SDK API root.</exception>
+        public ApiEndpointContext(ApiEndpoint endpoint, HttpMessageHandler handler, HttpClient downloads)
         {
             Endpoint = endpoint;
-            Client = new MajdataNetClient(endpoint.Url, MajEnv.SharedHttpClient, MajEnv.BackgroundHttpClient);
+            Foreground = new OnlineChannel(handler, disposeHandler: true);
+            Background = new OnlineChannel(handler, disposeHandler: false);
+            try
+            {
+                Client = new MajdataNetClient(endpoint.Url, Foreground.Client, Background.Client, downloads);
+            }
+            catch
+            {
+                Background.Dispose();
+                Foreground.Dispose();
+                throw;
+            }
             Catalog = new ChartCatalog(this);
             Account = new AccountSession(this);
             Machine = new MachineSession(this);
@@ -84,6 +108,10 @@ namespace MajdataPlay.Net
         /// <param name="isLoggedIn">Whether the server still recognizes the account.</param>
         public void SetLoggedIn(bool isLoggedIn)
         {
+            if (_disposed && isLoggedIn)
+            {
+                return;
+            }
             if (!isLoggedIn)
             {
                 Avatar = null;
@@ -159,12 +187,28 @@ namespace MajdataPlay.Net
             }
         }
 
+        /// <summary>Cancels only the requests bound to the current scene.</summary>
+        public void CancelForegroundRequests()
+        {
+            try
+            {
+                Foreground.CancelPendingRequests();
+            }
+            catch (ObjectDisposedException) when (_disposed)
+            {
+                // An endpoint reset already canceled all of this session's requests.
+            }
+        }
+
         /// <summary>Releases the SDK and forgets credentials entered during this session.</summary>
         public void Dispose()
         {
+            _disposed = true;
             ResetAccount();
             ClearResponseCache();
             Client.Dispose();
+            Background.Dispose();
+            Foreground.Dispose();
         }
 
         /// <summary>Waits for exclusive access to the endpoint's network state.</summary>

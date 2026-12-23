@@ -42,7 +42,7 @@ namespace MajdataPlay
 
         public void DisplayUserInfo(ApiEndpoint? apiEndpoint)
         {
-            _context = apiEndpoint is null ? null : Online.FindContext(apiEndpoint);
+            _context = apiEndpoint is null ? null : MajEnv.Online.FindContext(apiEndpoint);
             gameObject.SetActive(apiEndpoint is not null);
 
             if (apiEndpoint is not null)

@@ -6,6 +6,7 @@
         "UnityEditor.TestRunner",
         "MajdataPlay.Tests.Shared",
         "MajdataPlay.Tests.Game.PlayMode",
+        "MajdataPlay.Tests.Net.PlayMode",
         "MajdataPlay.Core",
         "MajdataPlay.Core.Editor",
         "Gilzoide.SqliteNet",

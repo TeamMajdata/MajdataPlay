@@ -248,7 +248,7 @@ namespace MajdataPlay
                 MajDebug.LogInfo(nameof(SongStorage), $"Loaded chart count: {TotalChartCount}");
                 if (refreshOnline)
                 {
-                    Online.ClearResponseCache();
+                    MajEnv.Online.ClearResponseCache();
                 }
             }
             catch (Exception e)
@@ -578,7 +578,7 @@ namespace MajdataPlay
                 foreach (var api in MajEnv.ApiEndpoints.OrderBy(endpoint => endpoint.Name))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (api is null || string.IsNullOrEmpty(api.Name) || Online.FindContext(api) is not { IsLoggedIn: true } context)
+                    if (api is null || string.IsNullOrEmpty(api.Name) || MajEnv.Online.FindContext(api) is not { IsLoggedIn: true } context)
                     {
                         continue;
                     }
@@ -655,7 +655,7 @@ namespace MajdataPlay
                 var recommendCollections = new List<OnlineSongCollection>();
                 foreach (var api in MajEnv.ApiEndpoints.OrderBy(endpoint => endpoint.Name))
                 {
-                    if (api is null || string.IsNullOrEmpty(api.Name) || !Online.IsLoggedIn(api))
+                    if (api is null || string.IsNullOrEmpty(api.Name) || !MajEnv.Online.IsLoggedIn(api))
                     {
                         continue;
                     }
@@ -771,7 +771,7 @@ namespace MajdataPlay
         /// </returns>
         private static async Task<MajnetSongDetail[]?> FetchRecommendFeedAsync(ApiEndpoint api)
         {
-            if (Online.FindContext(api) is not { IsLoggedIn: true } context)
+            if (MajEnv.Online.FindContext(api) is not { IsLoggedIn: true } context)
             {
                 return null;
             }
@@ -1400,7 +1400,7 @@ namespace MajdataPlay
                 var chartCache = OnlineChartCache.Shared;
                 var syncPoint = await Task.Run(() => chartCache.GetSyncPoint(api), cancellationToken).ConfigureAwait(false);
                 var queriedServer = chartCache.GetServerKey(api);
-                var catalog = Online.GetContext(api).Catalog;
+                var catalog = MajEnv.Online.GetContext(api).Catalog;
                 var changesResponse = await catalog.GetChangesAsync(GetChangesQueryStart(syncPoint), token: cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (IsUnreachable(changesResponse))
@@ -1477,7 +1477,7 @@ namespace MajdataPlay
         /// <exception cref="OperationCanceledException">The caller canceled fetching.</exception>
         private static async Task<string> ResolveOnlineServerAsync(ApiEndpoint api, CancellationToken cancellationToken)
         {
-            var serverInfo = await Online.GetContext(api).Catalog.GetServerInfoAsync(cancellationToken).ConfigureAwait(false);
+            var serverInfo = await MajEnv.Online.GetContext(api).Catalog.GetServerInfoAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var server = OnlineChartCache.Shared.ResolveServer(api, serverInfo);
             MajDebug.LogInfo(nameof(SongStorage), $"[Online]{api.Url.OriginalString} records its charts as server {server}");
@@ -1540,7 +1540,7 @@ namespace MajdataPlay
             var infos = new Dictionary<string, ChartInfo>(StringComparer.Ordinal);
             if (chartIds.Length > 0)
             {
-                var infoList = await Online.GetContext(api).Catalog.GetInfosAsync(chartIds, cancellationToken).ConfigureAwait(false);
+                var infoList = await MajEnv.Online.GetContext(api).Catalog.GetInfosAsync(chartIds, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (infoList is null)
                 {
@@ -1687,7 +1687,7 @@ namespace MajdataPlay
         private static async Task<Dictionary<string, OnlineChartRecord>> SyncOnlineChartRecordsAsync(ApiEndpoint api, ReadOnlyMemory<MajnetSongDetail> chartList,
             Guid[] chartIds, DateTime? changesTo, CancellationToken cancellationToken)
         {
-            var infoList = await Online.GetContext(api).Catalog.GetInfosAsync(chartIds, cancellationToken).ConfigureAwait(false);
+            var infoList = await MajEnv.Online.GetContext(api).Catalog.GetInfosAsync(chartIds, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var infos = default(Dictionary<string, ChartInfo>);
             if (infoList is null)

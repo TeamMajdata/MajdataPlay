@@ -431,7 +431,7 @@ namespace MajdataPlay.Tests.Game.Scenes.ResultScene
                 Username = "user",
                 Password = "pass"
             };
-            var context = Online.GetContext(endpoint);
+            var context = MajEnv.Online.GetContext(endpoint);
             context.SetLoggedIn(true);
             context.SetAuthentication(NetAuthMethodOption.QRCode);
             var detail = new MajnetSongDetail

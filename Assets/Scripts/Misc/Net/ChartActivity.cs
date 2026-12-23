@@ -30,7 +30,7 @@ namespace MajdataPlay.Net
         {
             _id = Guid.Parse(song.Id);
             _hash = song.Hash;
-            _context = Online.GetContext(song.ServerInfo);
+            _context = MajEnv.Online.GetContext(song.ServerInfo);
         }
 
         /// <summary>Gets the chart counts and the player's vote.</summary>
@@ -142,10 +142,11 @@ namespace MajdataPlay.Net
         /// <param name="forceRefresh">Whether to bypass a live entry.</param>
         /// <returns>The cached or newly read value, or null on failure.</returns>
         /// <exception cref="OperationCanceledException">The caller canceled the operation.</exception>
-        private static async ValueTask<T?> ReadCachedAsync<TKey, T>(TtlCache<TKey, T> cache, TKey key,
+        private async ValueTask<T?> ReadCachedAsync<TKey, T>(TtlCache<TKey, T> cache, TKey key,
             Func<TKey, CancellationToken, Task<ApiResult<T>>> read, CancellationToken token, bool forceRefresh = false)
             where TKey : notnull where T : class
         {
+            var channel = _context.Foreground;
             token.ThrowIfCancellationRequested();
             try
             {
@@ -160,7 +161,7 @@ namespace MajdataPlay.Net
 
             async ValueTask<T> LoadAsync(TKey requested, CancellationToken cancellation)
             {
-                var result = await OnlineRequest.ReadAsync(ct => read(requested, ct), cancellation, MajEnv.HttpRequestMaxRetry + 1);
+                var result = await channel.ReadAsync(ct => read(requested, ct), cancellation, MajEnv.HttpRequestMaxRetry + 1);
                 // A failing loader leaves the cache empty for the next caller.
                 return result.Value ?? throw new HttpRequestException("The chart response was unavailable.");
             }

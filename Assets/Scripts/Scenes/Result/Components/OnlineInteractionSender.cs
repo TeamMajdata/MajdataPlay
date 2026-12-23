@@ -48,7 +48,7 @@ namespace MajdataPlay.Scenes.Result.Components
             }
 
             var serverInfo = onlineDetail.ServerInfo;
-            if (serverInfo is null || !Online.HasSignInMethod(serverInfo))
+            if (serverInfo is null || !MajEnv.Online.HasSignInMethod(serverInfo))
             {
                 _isLocalOrGuest = true;
                 return;

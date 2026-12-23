@@ -36,7 +36,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         [TearDown]
         public void TearDown()
         {
-            Online.ResetEndpointContexts();
+            MajEnv.Online.Reset();
         }
 
         /// <summary>Checks that concurrent requests converge on one session per instance, including for equal URLs.</summary>
@@ -47,7 +47,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             var contexts = new ApiEndpointContext[32];
             Parallel.For(0, contexts.Length, index =>
             {
-                contexts[index] = Online.GetContext(endpoint);
+                contexts[index] = MajEnv.Online.GetContext(endpoint);
             });
 
             var first = contexts[0];
@@ -58,9 +58,9 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             first.SetProfile(new UserProfile { Username = "player", Nickname = "Player" }, null);
             first.Machine.IsRegistered = true;
 
-            var other = Online.GetContext(CreateEndpoint());
+            var other = MajEnv.Online.GetContext(CreateEndpoint());
             Assert.That(other, Is.Not.SameAs(first));
-            Assert.That(first.Client, Is.SameAs(Online.GetContext(endpoint).Client));
+            Assert.That(first.Client, Is.SameAs(MajEnv.Online.GetContext(endpoint).Client));
             Assert.That(first.Client.ApiRoot, Is.EqualTo(endpoint.Url));
             Assert.That(other.Client, Is.Not.SameAs(first.Client));
             Assert.That(other.IsLoggedIn, Is.False);
@@ -71,8 +71,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             Assert.That(other.Username, Is.Empty);
             Assert.That(other.Nickname, Is.Empty);
             Assert.That(other.Avatar, Is.Null);
-            Assert.That(Online.IsLoggedIn(endpoint), Is.True);
-            Assert.That(Online.FindContext(endpoint)?.Machine.IsRegistered == true, Is.True);
+            Assert.That(MajEnv.Online.IsLoggedIn(endpoint), Is.True);
+            Assert.That(MajEnv.Online.FindContext(endpoint)?.Machine.IsRegistered == true, Is.True);
         }
 
         /// <summary>Checks that sign-in and profile updates cannot reach the serialized settings.</summary>
@@ -81,7 +81,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             var endpoint = CreateEndpoint();
             var original = JsonConvert.SerializeObject(endpoint);
-            var context = Online.GetContext(endpoint);
+            var context = MajEnv.Online.GetContext(endpoint);
             context.SetLoggedIn(true);
             context.SetAuthentication(NetAuthMethodOption.Plain, "entered", "entered-password");
             context.SetProfile(new UserProfile { Username = "account", Nickname = "Player" }, null);
@@ -89,17 +89,17 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             var json = JsonConvert.SerializeObject(endpoint);
             Assert.That(json, Is.EqualTo(original));
             var copy = JsonConvert.DeserializeObject<ApiEndpoint>(json)!;
-            Assert.That(Online.FindContext(copy), Is.Null);
-            Assert.That(Online.GetContext(copy).AuthUsername, Is.EqualTo("configured"));
-            Assert.That(Online.GetContext(copy).AuthPassword, Is.EqualTo("configured-password"));
-            Assert.That(Online.IsLoggedIn(copy), Is.False);
+            Assert.That(MajEnv.Online.FindContext(copy), Is.Null);
+            Assert.That(MajEnv.Online.GetContext(copy).AuthUsername, Is.EqualTo("configured"));
+            Assert.That(MajEnv.Online.GetContext(copy).AuthPassword, Is.EqualTo("configured-password"));
+            Assert.That(MajEnv.Online.IsLoggedIn(copy), Is.False);
         }
 
         /// <summary>Checks display fallbacks, identity and rejection of a profile that arrives after expiry.</summary>
         [Test]
         public void Profile_UsesTheCurrentAccountAndIgnoresLateUpdates()
         {
-            var context = Online.GetContext(CreateEndpoint());
+            var context = MajEnv.Online.GetContext(CreateEndpoint());
             context.SetLoggedIn(true);
             context.SetAuthentication(NetAuthMethodOption.Plain, "email", "password");
             context.SetProfile(null, null);
@@ -131,26 +131,26 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 using var http = new StubHttpScope();
                 var endpoint = CreateEndpoint();
-                var prior = Online.GetContext(endpoint);
+                var prior = MajEnv.Online.GetContext(endpoint);
                 prior.SetLoggedIn(true);
                 prior.SetAuthentication(NetAuthMethodOption.Plain, "entered", "entered-password");
                 prior.SetProfile(new UserProfile { Username = "player" }, null);
                 prior.Machine.IsRegistered = true;
-                Online.ResetEndpointContexts();
+                MajEnv.Online.Reset();
 
                 Assert.That(prior.IsLoggedIn, Is.False);
                 Assert.That(prior.AuthMethod, Is.EqualTo(NetAuthMethodOption.None));
                 Assert.That(prior.AuthPassword, Is.EqualTo(endpoint.Password));
-                Assert.That(Online.FindContext(endpoint)?.Machine.IsRegistered == true, Is.False);
-                Assert.That(Online.IsLoggedIn(endpoint), Is.False);
-                Assert.That(Online.HasSignInMethod(endpoint), Is.False);
+                Assert.That(MajEnv.Online.FindContext(endpoint)?.Machine.IsRegistered == true, Is.False);
+                Assert.That(MajEnv.Online.IsLoggedIn(endpoint), Is.False);
+                Assert.That(MajEnv.Online.HasSignInMethod(endpoint), Is.False);
                 Assert.That(await OnlineUserSettingApi.Shared.FetchAsync(endpoint), Is.Null);
                 Assert.That(await OnlineUserSettingApi.Shared.StoreAsync(endpoint, "{}"), Is.False);
-                Assert.That(Online.FindContext(endpoint), Is.Null);
-                await Online.HeartbeatAsync();
-                await Online.LogoutAllAsync();
+                Assert.That(MajEnv.Online.FindContext(endpoint), Is.Null);
+                await MajEnv.Online.HeartbeatAsync();
+                await MajEnv.Online.LogoutAllAsync();
                 Assert.That(http.Requests, Is.Empty);
-                Assert.That(Online.GetContext(endpoint), Is.Not.SameAs(prior));
+                Assert.That(MajEnv.Online.GetContext(endpoint), Is.Not.SameAs(prior));
             });
         }
 
@@ -164,15 +164,15 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 using var http = new StubHttpScope();
                 var endpoint = CreateEndpoint();
                 var other = CreateEndpoint();
-                Online.GetContext(endpoint).SetLoggedIn(true);
-                Online.GetContext(other).SetLoggedIn(true);
+                MajEnv.Online.GetContext(endpoint).SetLoggedIn(true);
+                MajEnv.Online.GetContext(other).SetLoggedIn(true);
                 http.RespondWith(HttpStatusCode.Unauthorized);
 
                 Assert.That(await OnlineUserSettingApi.Shared.FetchAsync(endpoint), Is.Null);
-                Assert.That(Online.IsLoggedIn(endpoint), Is.False);
-                Assert.That(Online.IsLoggedIn(other), Is.True);
+                Assert.That(MajEnv.Online.IsLoggedIn(endpoint), Is.False);
+                Assert.That(MajEnv.Online.IsLoggedIn(other), Is.True);
                 Assert.That(await OnlineUserSettingApi.Shared.StoreAsync(endpoint, "{}"), Is.False);
-                Assert.That(await Online.GetContext(endpoint).Catalog.GetFeedAsync(1, 10), Is.Null);
+                Assert.That(await MajEnv.Online.GetContext(endpoint).Catalog.GetFeedAsync(1, 10), Is.Null);
                 Assert.That(http.Requests, Has.Length.EqualTo(1));
             });
         }
@@ -187,7 +187,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 using var http = new StubHttpScope();
                 var endpoint = new ApiEndpoint { Url = new Uri("https://api.invalid/proxy/api") };
                 var api = OnlineUserSettingApi.Shared;
-                var context = Online.GetContext(endpoint);
+                var context = MajEnv.Online.GetContext(endpoint);
                 context.SetLoggedIn(true);
                 const string json = "{ \"name\" : \"テスト\" }\n";
                 http.RespondWith(HttpStatusCode.OK, json);

@@ -261,7 +261,7 @@ namespace MajdataPlay.Scenes.Login
                 var stage = InvalidateInputStage();
                 var session = _authSessionGeneration;
                 var endpoint = _enabledEndpoints[i];
-                var context = Online.GetContext(endpoint);
+                var context = MajEnv.Online.GetContext(endpoint);
                 var autoLogin = endpoint.AutoLogin && SceneSwitcher.LastScene == MajScenes.Title
                     && !string.IsNullOrEmpty(endpoint.Username) && !string.IsNullOrEmpty(endpoint.Password);
                 _loading.SetActive(false);

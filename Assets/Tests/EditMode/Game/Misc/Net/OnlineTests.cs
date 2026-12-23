@@ -24,7 +24,7 @@ using UnityEngine.TestTools;
 namespace MajdataPlay.Tests.Game.Misc.Net
 {
     /// <summary>
-    /// Covers request building, response handling, retries and caching of <see cref="Online"/>. Every request is answered
+    /// Covers request building, response handling, retries and caching of <see cref="OnlineSessions"/>. Every request is answered
     /// by a stub HTTP handler, so no network access happens.
     /// </summary>
     public class OnlineTests
@@ -62,7 +62,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         }
 
         /// <summary>Gets the same session used by the account, machine and chart APIs.</summary>
-        private ApiEndpointContext Context => Online.GetContext(_endpoint);
+        private ApiEndpointContext Context => MajEnv.Online.GetContext(_endpoint);
 
         /// <summary>Creates an online song served by the test endpoint.</summary>
         /// <param name="chartId">The identifier of the chart, or null for a new one.</param>
@@ -93,7 +93,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                Assert.Throws<ArgumentNullException>(() => Online.GetContext(null!));
+                Assert.Throws<ArgumentNullException>(() => MajEnv.Online.GetContext(null!));
                 var placeholder = await Context.Account.LoginAsync("YourUsername", "x");
                 var empty = await Context.Account.LoginAsync("user", string.Empty);
 
@@ -142,7 +142,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 var canceled = false;
                 try
                 {
-                    await Online.LogoutAllAsync(new CancellationToken(true));
+                    await MajEnv.Online.LogoutAllAsync(new CancellationToken(true));
                 }
                 catch (OperationCanceledException)
                 {
@@ -422,7 +422,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Context.Machine.IsRegistered = true;
                 _http.RespondWith(HttpStatusCode.ServiceUnavailable);
 
-                await Online.LogoutAllAsync();
+                await MajEnv.Online.LogoutAllAsync();
 
                 Assert.That(Context.IsLoggedIn, Is.False);
                 Assert.That(Context.Username, Is.EqualTo("???"));
@@ -448,10 +448,10 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     ? StubHttpScope.Respond(HttpStatusCode.Unauthorized, "{}")
                     : StubHttpScope.Respond(HttpStatusCode.NotFound, "{}");
 
-                await Online.HeartbeatAsync();
+                await MajEnv.Online.HeartbeatAsync();
 
                 Assert.That(Context.Machine.IsRegistered, Is.False);
-                Assert.That(Online.IsLoggedIn(_endpoint), Is.False);
+                Assert.That(MajEnv.Online.IsLoggedIn(_endpoint), Is.False);
                 Assert.That(Context.IsLoggedIn, Is.False);
             });
         }
@@ -806,7 +806,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 await song.Activity.GetSummaryAsync();
                 Assert.That(_http.Requests.Length, Is.EqualTo(3), "A stored vote refreshes the counts.");
 
-                Online.ClearResponseCache();
+                MajEnv.Online.ClearResponseCache();
                 await song.Activity.GetSummaryAsync();
                 Assert.That(_http.Requests.Length, Is.EqualTo(4));
             });
@@ -1137,7 +1137,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(_http.Requests.Length, Is.EqualTo(3));
                 Assert.That(_http.Requests[2].Uri.AbsolutePath, Is.EqualTo($"/api/maiscore/leaderboard/chart/by-id/{song.Id}"));
 
-                Online.ClearResponseCache();
+                MajEnv.Online.ClearResponseCache();
                 _http.RespondWith(HttpStatusCode.Unauthorized);
                 Assert.That(await song.Activity.GetLeaderboardAsync(), Is.Null);
                 Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master)).IsSuccess, Is.False);
@@ -1260,7 +1260,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         [Test]
         public void NetworkModels_AreIndependentOfTheGame()
         {
-            var game = typeof(Online).Assembly;
+            var game = typeof(OnlineSessions).Assembly;
             var network = typeof(ApiEndpoint).Assembly;
             Assert.That(typeof(MajdataNet.Client.Models.ScoreRequest).Assembly, Is.SameAs(typeof(MajdataNetClient).Assembly));
             Assert.That(typeof(MajdataNet.Client.Models.AccountScore).Assembly, Is.SameAs(typeof(MajdataNetClient).Assembly));

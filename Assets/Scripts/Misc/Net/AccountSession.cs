@@ -101,7 +101,7 @@ namespace MajdataPlay.Net
                 {
                     return null;
                 }
-                var result = await OnlineRequest.ReadAsync<UserProfile>(_context.Client.Account.GetProfileAsync, token,
+                var result = await _context.Foreground.ReadAsync<UserProfile>(_context.Client.Account.GetProfileAsync, token,
                     MajEnv.HttpRequestMaxRetry + 1, retryServerErrors: true);
                 if (result.IsSuccess || result.StatusCode == HttpStatusCode.Unauthorized)
                 {
@@ -117,7 +117,7 @@ namespace MajdataPlay.Net
         /// <exception cref="OperationCanceledException">The caller canceled the request.</exception>
         public async ValueTask<AccountScore[]> GetScoresAsync(CancellationToken token = default)
         {
-            var result = await OnlineRequest.ReadAsync<AccountScore[]>(_context.Client.Account.GetScoresAsync, token,
+            var result = await _context.Foreground.ReadAsync<AccountScore[]>(_context.Client.Account.GetScoresAsync, token,
                 MajEnv.HttpRequestMaxRetry + 1, retryServerErrors: true);
             return result.Value ?? Array.Empty<AccountScore>();
         }
@@ -132,7 +132,7 @@ namespace MajdataPlay.Net
             {
                 return null;
             }
-            var result = await OnlineRequest.ReadAsync<FavoriteCollection[]>(_context.Client.Account.GetFavoritesAsync, token);
+            var result = await _context.Foreground.ReadAsync<FavoriteCollection[]>(_context.Client.Account.GetFavoritesAsync, token);
             if (result.StatusCode == HttpStatusCode.Unauthorized)
             {
                 await _context.ExpireLoginAsync(token);

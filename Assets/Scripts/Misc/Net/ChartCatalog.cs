@@ -32,7 +32,7 @@ namespace MajdataPlay.Net
         /// <exception cref="OperationCanceledException">The caller canceled the read.</exception>
         public async ValueTask<ServerInfo?> GetServerInfoAsync(CancellationToken token = default)
         {
-            var result = await OnlineRequest.ReadAsync(_context.Client.Server.GetInfoAsync, token);
+            var result = await _context.Foreground.ReadAsync(_context.Client.Server.GetInfoAsync, token);
             return result.Value;
         }
 
@@ -42,7 +42,7 @@ namespace MajdataPlay.Net
         /// <exception cref="OperationCanceledException">The caller canceled the read.</exception>
         public async ValueTask<Chart[]?> GetListAsync(CancellationToken token = default)
         {
-            var result = await OnlineRequest.ReadAsync<Chart[]>(_context.Client.Charts.ListAsync, token);
+            var result = await _context.Foreground.ReadAsync<Chart[]>(_context.Client.Charts.ListAsync, token);
             return result.Value;
         }
 
@@ -53,7 +53,7 @@ namespace MajdataPlay.Net
         /// <exception cref="OperationCanceledException">The caller canceled the read.</exception>
         public async ValueTask<ChartInfo[]?> GetInfosAsync(IReadOnlyList<Guid> ids, CancellationToken token = default)
         {
-            var result = await OnlineRequest.ReadAsync(ct => _context.Client.Charts.GetInfosAsync(ids, s_batchOptions, ct), token);
+            var result = await _context.Foreground.ReadAsync(ct => _context.Client.Charts.GetInfosAsync(ids, s_batchOptions, ct), token);
             return result.Value;
         }
 
@@ -67,7 +67,7 @@ namespace MajdataPlay.Net
         {
             var start = AsUtc(from);
             DateTimeOffset? end = to is { } value ? AsUtc(value) : null;
-            return OnlineRequest.ReadAsync(ct => _context.Client.Charts.GetChangesAsync(start, end, ct), token);
+            return _context.Foreground.ReadAsync(ct => _context.Client.Charts.GetChangesAsync(start, end, ct), token);
         }
 
         /// <summary>Reads a page of the signed-in player's feed over the background channel.</summary>
@@ -83,7 +83,7 @@ namespace MajdataPlay.Net
             {
                 return null;
             }
-            var result = await OnlineRequest.ReadAsync(ct => _context.Client.Recommendations.GetFeedAsync(page, pageSize, ct),
+            var result = await _context.Background.ReadAsync(ct => _context.Client.Recommendations.GetFeedAsync(page, pageSize, ct),
                 token, MajEnv.HttpRequestMaxRetry + 1);
             if (result.StatusCode == HttpStatusCode.Unauthorized)
             {

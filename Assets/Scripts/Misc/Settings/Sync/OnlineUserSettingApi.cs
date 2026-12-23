@@ -18,11 +18,11 @@ namespace MajdataPlay.Settings.Sync
         /// <inheritdoc />
         public async ValueTask<string?> FetchAsync(ApiEndpoint endpoint, CancellationToken token = default)
         {
-            if (Online.FindContext(endpoint) is not { IsLoggedIn: true } context)
+            if (MajEnv.Online.FindContext(endpoint) is not { IsLoggedIn: true } context)
             {
                 return null;
             }
-            var result = await OnlineRequest.ReadAsync(context.Client.Settings.GetRawAsync, token, retryServerErrors: true);
+            var result = await context.Foreground.ReadAsync(context.Client.Settings.GetRawAsync, token, retryServerErrors: true);
             if (result.StatusCode == HttpStatusCode.Unauthorized)
             {
                 await context.ExpireLoginAsync(token);
@@ -33,7 +33,7 @@ namespace MajdataPlay.Settings.Sync
         /// <inheritdoc />
         public async ValueTask<bool> StoreAsync(ApiEndpoint endpoint, string json, CancellationToken token = default)
         {
-            if (Online.FindContext(endpoint) is not { IsLoggedIn: true } context)
+            if (MajEnv.Online.FindContext(endpoint) is not { IsLoggedIn: true } context)
             {
                 return false;
             }

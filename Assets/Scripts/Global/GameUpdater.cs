@@ -124,7 +124,7 @@ namespace MajdataPlay
                     var currentTime = MajTimeline.UnscaledTime;
                     if(_onlineHeartbeatTask.IsCompleted && (currentTime - _lastExecuteHeartbeatTime).TotalMinutes > 5)
                     {
-                        _onlineHeartbeatTask = Online.HeartbeatAsync(_heartbeatCts.Token).AsTask();
+                        _onlineHeartbeatTask = MajEnv.Online.HeartbeatAsync(_heartbeatCts.Token).AsTask();
                         _lastExecuteHeartbeatTime = currentTime;
                         MajDebug.LogDebug("Online heartbeat requested");
                     }

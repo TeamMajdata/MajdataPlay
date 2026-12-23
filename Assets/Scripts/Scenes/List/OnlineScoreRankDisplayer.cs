@@ -189,7 +189,7 @@ namespace MajdataPlay.Scenes.List
             _loadingIndicator.SetActive(false);
             _emptyIndicator.SetActive(false);
             var rankerIndex = 0;
-            var context = Online.FindContext(_currentSongDetail!.ServerInfo);
+            var context = MajEnv.Online.FindContext(_currentSongDetail!.ServerInfo);
             var selfUsername = string.Empty;
             if (context is { IsLoggedIn: true })
             {

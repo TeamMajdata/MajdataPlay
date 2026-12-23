@@ -131,7 +131,7 @@ namespace MajdataPlay.Scenes.Result.Components
             IsAvailable = false;
             IsFirstPlay = false;
             _canSend = allowFeedback && _song != null
-                && Online.FindContext(_song.ServerInfo) is { IsLoggedIn: true, AuthMethod: not NetAuthMethodOption.None };
+                && MajEnv.Online.FindContext(_song.ServerInfo) is { IsLoggedIn: true, AuthMethod: not NetAuthMethodOption.None };
             if (_canSend)
             {
                 // Ratings belong to the song/chart ID, shared by all its difficulties.
