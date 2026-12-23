@@ -4,7 +4,7 @@ using MajdataPlay.Diagnostics;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Json;
 using MajdataPlay.Net;
-using MajdataPlay.Net.Models;
+using AccountScore = MajdataNet.Client.Models.AccountScore;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes;
 using Newtonsoft.Json;
@@ -32,7 +32,7 @@ namespace MajdataPlay
         /// <summary>Stores signed-in scores by endpoint address and then by level hash; null outside an online session.</summary>
         private static Dictionary<string, Dictionary<string, MaiScore>>? s_onlineBuckets;
         /// <summary>Retains old account responses until the corresponding endpoint's chart list supplies level hashes.</summary>
-        private static readonly Dictionary<string, MajNetAccountSongScore[]> s_legacyOnlineScores = new(StringComparer.Ordinal);
+        private static readonly Dictionary<string, AccountScore[]> s_legacyOnlineScores = new(StringComparer.Ordinal);
         /// <summary>The legacy JSON score file consumed before chart identities can be migrated.</summary>
         private const string LegacyDatabaseFileName = "MajDatabase.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db.db";
         /// <summary>Reads legacy judge records without appending to their default collections.</summary>
@@ -204,14 +204,14 @@ namespace MajdataPlay
         /// <param name="endpoint">The endpoint returning these scores.</param>
         /// <param name="scores">The current account's best scores; old responses are resolved after chart discovery.</param>
         /// <exception cref="ArgumentNullException">The endpoint is null.</exception>
-        public static void LoadOnlineScores(ApiEndpoint endpoint, ReadOnlySpan<MajNetAccountSongScore> scores)
+        public static void LoadOnlineScores(ApiEndpoint endpoint, ReadOnlySpan<AccountScore> scores)
         {
             if (endpoint is null)
             {
                 throw new ArgumentNullException(nameof(endpoint));
             }
             var buckets = new Dictionary<string, MaiScore>(StringComparer.Ordinal);
-            var legacy = new List<MajNetAccountSongScore>();
+            var legacy = new List<AccountScore>();
             for (var i = 0; i < scores.Length; i++)
             {
                 var score = scores[i];
@@ -339,14 +339,14 @@ namespace MajdataPlay
                     stored.Add((row.Hash, row.ChartLevelInt));
                 }
             }
-            Dictionary<string, MajNetAccountSongScore[]> accountScores;
+            Dictionary<string, AccountScore[]> accountScores;
             lock (s_lock)
             {
-                accountScores = new Dictionary<string, MajNetAccountSongScore[]>(s_legacyOnlineScores, StringComparer.Ordinal);
+                accountScores = new Dictionary<string, AccountScore[]>(s_legacyOnlineScores, StringComparer.Ordinal);
             }
             var accountIdentities = accountScores.ToDictionary(
                 pair => pair.Key,
-                pair => new HashSet<(string Hash, int Level)>(pair.Value.Select(score => (score.Hash, (int)score.ChartLevel))),
+                pair => new HashSet<(string Hash, int Level)>(pair.Value.Select(score => (score.Hash, score.ChartLevel))),
                 StringComparer.Ordinal);
             foreach (var song in charts)
             {

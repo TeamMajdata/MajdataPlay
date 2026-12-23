@@ -1,5 +1,5 @@
 using MajdataNet.Client;
-using MajdataPlay.Net.Models;
+using MajdataNet.Client.Models;
 using Nito.AsyncEx;
 using System;
 using System.Threading;
@@ -45,6 +45,9 @@ namespace MajdataPlay.Net
         /// <summary>Gets the downloaded avatar to display on the main thread.</summary>
         public Sprite? Avatar { get; private set; }
 
+        /// <summary>Gets the player operations sharing the cabinet and account cookies.</summary>
+        public AccountSession Account { get; }
+
         /// <summary>Gets the machine registration shared by QR sign-in and heartbeat.</summary>
         public MachineSession Machine { get; }
 
@@ -54,6 +57,7 @@ namespace MajdataPlay.Net
         {
             Endpoint = endpoint;
             Client = new MajdataNetClient(endpoint.Url, MajEnv.SharedHttpClient, MajEnv.BackgroundHttpClient);
+            Account = new AccountSession(this);
             Machine = new MachineSession(this);
             AuthUsername = endpoint.Username;
             AuthPassword = endpoint.Password;
@@ -99,11 +103,11 @@ namespace MajdataPlay.Net
             {
                 return;
             }
-            var fallback = AuthMethod == NetAuthMethodOption.Plain && !string.IsNullOrEmpty(AuthUsername)
-                ? AuthUsername
+            var fallback = AuthMethod == NetAuthMethodOption.Plain && AuthUsername is { Length: > 0 } name
+                ? name
                 : "???";
             Username = profile?.Username ?? fallback;
-            Nickname = profile?.DisplayName ?? Username;
+            Nickname = profile?.Nickname is { Length: > 0 } nickname ? nickname : Username;
             Avatar = avatar;
         }
 

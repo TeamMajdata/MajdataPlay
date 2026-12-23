@@ -1,3 +1,4 @@
+using FavoriteCollection = MajdataNet.Client.Models.FavoriteCollection;
 using Cysharp.Text;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Buffers;
@@ -573,7 +574,7 @@ namespace MajdataPlay
                 foreach (var api in MajEnv.ApiEndpoints.OrderBy(endpoint => endpoint.Name))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (api is null || string.IsNullOrEmpty(api.Name) || !Online.Account.IsLoggedIn(api))
+                    if (api is null || string.IsNullOrEmpty(api.Name) || Online.FindContext(api) is not { IsLoggedIn: true } context)
                     {
                         continue;
                     }
@@ -581,7 +582,7 @@ namespace MajdataPlay
                     {
                         MajDebug.LogInfo(nameof(SongStorage), $"[Online]Fetching fav list from {api.Url.OriginalString}");
                         progressReporter?.Report(ZString.Format("MAJTEXT_SCANNING_FAVORITES_FROM_{0}".i18n(), api.Name));
-                        var danInfos = await Online.Account.GetFavoriteCollectionsAsync(api, cancellationToken).ConfigureAwait(false);
+                        var danInfos = await context.Account.GetFavoriteCollectionsAsync(cancellationToken).ConfigureAwait(false);
                         cancellationToken.ThrowIfCancellationRequested();
                         if (danInfos is null)
                         {
@@ -650,7 +651,7 @@ namespace MajdataPlay
                 var recommendCollections = new List<OnlineSongCollection>();
                 foreach (var api in MajEnv.ApiEndpoints.OrderBy(endpoint => endpoint.Name))
                 {
-                    if (api is null || string.IsNullOrEmpty(api.Name) || !Online.Account.IsLoggedIn(api))
+                    if (api is null || string.IsNullOrEmpty(api.Name) || !Online.IsLoggedIn(api))
                     {
                         continue;
                     }
@@ -1778,13 +1779,13 @@ namespace MajdataPlay
         /// <param name="onlineDanInfo">The endpoint-provided playlist metadata.</param>
         /// <param name="source">The endpoint which owns the playlist.</param>
         /// <returns>The resolved online collection, or null when no charts match.</returns>
-        private static Task<SongCollection?> GetOnlineDanCollectionAsync(IEnumerable<ISongDetail> allCharts, MajNetOnlineDanInfo onlineDanInfo, ApiEndpoint source)
+        private static Task<SongCollection?> GetOnlineDanCollectionAsync(IEnumerable<ISongDetail> allCharts, FavoriteCollection onlineDanInfo, ApiEndpoint source)
         {
             var danInfo = new DanInfo()
             {
                 Name = onlineDanInfo.Name,
                 Description = onlineDanInfo.Description,
-                SongHashs = onlineDanInfo.SongHashs.ToArray(),
+                SongHashs = onlineDanInfo.SongHashes.ToArray(),
                 IsPlayList = onlineDanInfo.IsPlayList,
                 IsForceGameover = onlineDanInfo.IsForceGameover
             };

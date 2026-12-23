@@ -61,11 +61,11 @@ namespace MajdataPlay.Net
                 }
                 if (IsRegistered != true)
                 {
-                    if (string.IsNullOrWhiteSpace(machine.Name))
+                    if (machine.Name is not { } name || string.IsNullOrWhiteSpace(name))
                     {
                         return null;
                     }
-                    var registration = await _context.Client.Machine.RegisterAsync(machine.Name, machine.Description, token).ConfigureAwait(false);
+                    var registration = await _context.Client.Machine.RegisterAsync(name, machine.Description, token).ConfigureAwait(false);
                     IsSupported = registration.StatusCode != HttpStatusCode.NotFound;
                     IsRegistered = registration.IsSuccess;
                     if (!registration.IsSuccess)

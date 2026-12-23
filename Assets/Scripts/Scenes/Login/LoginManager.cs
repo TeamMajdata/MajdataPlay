@@ -1,11 +1,10 @@
-using AuthorizationCheck = MajdataNet.Client.Models.AuthorizationCheck;
 using MajdataNet.Client;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Buffers;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 using MajdataPlay.Net;
-using MajdataPlay.Net.Models;
+using MajdataNet.Client.Models;
 using MajdataPlay.Settings.Sync;
 using QRCoder;
 using System;
@@ -364,7 +363,7 @@ namespace MajdataPlay.Scenes.Login
                                             _loading.SetActive(true);
                                             _isReady = false;
                                             MajDebug.LogDebug("Checking login status");
-                                            var getUserInfoTask = FetchUserDataAsync(endpoint, token);
+                                            var getUserInfoTask = FetchUserDataAsync(context, token);
                                             while (!getUserInfoTask.IsCompleted)
                                             {
                                                 await UniTask.Yield();
@@ -380,7 +379,7 @@ namespace MajdataPlay.Scenes.Login
                                             MajDebug.LogInfo("Logged in");
                                             context.SetAuthentication(NetAuthMethodOption.QRCode);
                                             var userInfo = (UserProfile?)null;
-                                            var userScores = Array.Empty<MajNetAccountSongScore>();
+                                            var userScores = Array.Empty<AccountScore>();
                                             if (getUserInfoTask.IsCompletedSuccessfully)
                                             {
                                                 var userData = getUserInfoTask.Result;
@@ -511,7 +510,7 @@ namespace MajdataPlay.Scenes.Login
                                 var username = _usernameInput.text;
                                 var password = _passwordInput.text;
                                 MajDebug.LogInfo("Trying to log in via Plain");
-                                var task = Online.Account.LoginAsync(endpoint, username, password, token);
+                                var task = context.Account.LoginAsync(username, password, token);
 
                                 _loading.SetActive(true);
                                 while (!task.IsCompleted)
@@ -527,32 +526,18 @@ namespace MajdataPlay.Scenes.Login
                                     return;
                                 }
                                 _loading.SetActive(false);
-                                if (!task.IsCompletedSuccessfully)
+                                if (task.IsCanceled)
                                 {
-                                    var e = task.AsTask().Exception;
-                                    MajDebug.LogException(e);
-                                    Hint(e.ToString(), true);
+                                    return;
+                                }
+                                if (task.IsFaulted)
+                                {
+                                    MajDebug.LogException("Network", task.AsTask().Exception!);
+                                    Hint("MAJTEXT_LOGIN_UNKNOWN_ERROR".i18n(), true);
                                     continue;
                                 }
-                                var rsp = task.Result;
-                                if (!rsp.IsSuccessfully)
+                                if (task.Result is { } errMsg)
                                 {
-                                    MajDebug.LogError($"Login failed:\nStatusCode:{rsp.StatusCode}\nErrorCode:{rsp.ErrorCode}\nMessage:{rsp.Message}");
-                                    var errMsg = rsp.ErrorCode switch
-                                    {
-                                        HttpErrorCode.Timeout => "MAJTEXT_LOGIN_CONNECT_TIMEOUT",
-                                        HttpErrorCode.InvalidRequest => rsp.Message,
-                                        HttpErrorCode.Unreachable => "MAJTEXT_LOGIN_CONNECT_UNREACHABLE",
-                                        HttpErrorCode.Unsuccessful => rsp.StatusCode switch
-                                        {
-                                            HttpStatusCode.Unauthorized => "MAJTEXT_ONLINE_USERNAME_OR_PASSWORD_INCORRECT",
-                                            HttpStatusCode.MethodNotAllowed => "MAJTEXT_ONLINE_METHOD_NOT_ALLOWED",
-                                            // LoginAsync tells pending verification and banned accounts apart
-                                            HttpStatusCode.Forbidden => string.IsNullOrEmpty(rsp.Message) ? "MAJTEXT_ONLINE_ACCESS_FORBIDDEN" : rsp.Message,
-                                            _ => "MAJTEXT_LOGIN_UNKNOWN_ERROR"
-                                        },
-                                        _ => "MAJTEXT_LOGIN_UNKNOWN_ERROR"
-                                    };
                                     Hint($"{"MAJTEXT_LOGIN_LOGIN_FAILED".i18n()}:\n{errMsg.i18n()}", true);
                                     continue;
                                 }
@@ -561,7 +546,7 @@ namespace MajdataPlay.Scenes.Login
                                     MajDebug.LogInfo("Logged in");
                                     Hint("MAJTEXT_LOGIN_LOGIN_SUCCESS".i18n(), false);
                                     _loading.SetActive(true);
-                                    var getUserInfoTask = FetchUserDataAsync(endpoint, token);
+                                    var getUserInfoTask = FetchUserDataAsync(context, token);
                                     if (!string.IsNullOrEmpty(authRequestId))
                                     {
                                         await RevokeAuthSessionAsync(context, authRequestId, token);
@@ -584,7 +569,7 @@ namespace MajdataPlay.Scenes.Login
                                     }
                                     context.SetAuthentication(NetAuthMethodOption.Plain, username, password);
                                     var userInfo = (UserProfile?)null;
-                                    var userScores = Array.Empty<MajNetAccountSongScore>();
+                                    var userScores = Array.Empty<AccountScore>();
                                     if (getUserInfoTask.IsCompletedSuccessfully)
                                     {
                                         userInfo = getUserInfoTask.Result.Profile;
@@ -711,20 +696,15 @@ namespace MajdataPlay.Scenes.Login
             }
         }
 
-        private async ValueTask<UserData> FetchUserDataAsync(ApiEndpoint endpoint, CancellationToken token = default)
+        /// <summary>Resolves the player's profile and score overlay through the same session.</summary>
+        /// <param name="context">The signed-in endpoint.</param>
+        /// <param name="token">Cancels both reads.</param>
+        /// <returns>The available profile and account bests.</returns>
+        /// <exception cref="OperationCanceledException">The login stage was canceled.</exception>
+        private static async ValueTask<UserData> FetchUserDataAsync(ApiEndpointContext context, CancellationToken token)
         {
-            var fetchProfileRsp = await Online.Account.GetProfileAsync(endpoint, token);
-            var userScores = await Online.Account.GetScoresAsync(endpoint, token);
-            var userInfo = default(UserProfile?);
-            if (fetchProfileRsp.TryDeserialize(out var userInfoOut, out var e))
-            {
-                userInfo = userInfoOut;
-            }
-            else
-            {
-                MajDebug.LogError("Failed to get user profile");
-                MajDebug.LogException(e);
-            }
+            var userInfo = await context.Account.GetProfileAsync(token);
+            var userScores = await context.Account.GetScoresAsync(token);
             token.ThrowIfCancellationRequested();
             return new()
             {
@@ -749,7 +729,7 @@ namespace MajdataPlay.Scenes.Login
             MajDebug.LogInfo("Network", "[Login] Downloading user avatar");
             _loading.SetActive(true);
             Hint("MAJTEXT_LOGIN_DOWNLOADING_AVATAR".i18n(), false);
-            var avatar = await Online.Account.GetAvatarAsync(context.Endpoint, user.AvatarId, destroyCancellationToken, Hint);
+            var avatar = await context.Account.GetAvatarAsync(user.AvatarId, destroyCancellationToken, Hint);
             await UniTask.SwitchToMainThread();
             if (!IsStageCurrent(stage, session))
             {
@@ -792,7 +772,7 @@ namespace MajdataPlay.Scenes.Login
         private readonly struct UserData
         {
             public UserProfile? Profile { get; init; }
-            public MajNetAccountSongScore[] Scores { get; init; }
+            public AccountScore[] Scores { get; init; }
         }
     }
 }

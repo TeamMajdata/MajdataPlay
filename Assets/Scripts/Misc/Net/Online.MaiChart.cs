@@ -4,6 +4,7 @@ using MajdataPlay.Buffers;
 using MajdataPlay.Collections;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Net.Models;
+using MajdataNet.Client;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;

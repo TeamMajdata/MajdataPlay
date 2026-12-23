@@ -149,7 +149,7 @@ namespace MajdataPlay.Scenes.List
         private void DisplayUserInfo()
         {
             //TODO: display multiple endpoints
-            var apiEndpoint = MajEnv.ApiEndpoints.FirstOrDefault(Online.Account.IsLoggedIn)
+            var apiEndpoint = MajEnv.ApiEndpoints.FirstOrDefault(Online.IsLoggedIn)
                            ?? MajEnv.ApiEndpoints.FirstOrDefault();
 
             _userProfileDisplayer.DisplayUserInfo(apiEndpoint);
@@ -629,7 +629,7 @@ namespace MajdataPlay.Scenes.List
             }
             await UniTask.Delay(100);
             sceneSwitcher.SetLoadingText("MAJTEXT_LOGGING_OUT".i18n() + "...");
-            var task = Online.Account.LogoutAllAsync();
+            var task = Online.LogoutAllAsync();
             while (!task.IsCompleted)
             {
                 await UniTask.Yield();

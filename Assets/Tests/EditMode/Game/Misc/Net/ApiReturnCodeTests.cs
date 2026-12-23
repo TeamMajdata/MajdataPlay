@@ -1,17 +1,23 @@
 using System;
 using System.Globalization;
 using System.Linq;
-using MajdataPlay.Net.Models;
-using Newtonsoft.Json;
+using System.Collections;
+using System.Net;
+using Cysharp.Threading.Tasks;
+using MajdataNet.Client;
+using MajdataNet.Client.Models;
+using MajdataPlay.Net;
+using MajdataPlay.Tests.Game.Misc.Support;
+using UnityEngine.TestTools;
 using NUnit.Framework;
 
 #nullable enable
-namespace MajdataPlay.Tests.Plugins.Net.Models
+namespace MajdataPlay.Tests.Game.Misc.Net
 {
     /// <summary>Pins the backend's numeric business-code contract and preserves optional or unknown status codes.</summary>
     public class ApiReturnCodeTests
     {
-        /// <summary>Checks the published number and numeric JSON representation of every backend code.</summary>
+        /// <summary>Checks the published number of every backend code.</summary>
         /// <param name="code">The declared business code.</param>
         /// <param name="expected">The number the backend sends on the wire.</param>
         [TestCase(ApiReturnCode.Error, -114514)]
@@ -37,13 +43,9 @@ namespace MajdataPlay.Tests.Plugins.Net.Models
         [TestCase(ApiReturnCode.InvalidEmailAddress, 60102)]
         [TestCase(ApiReturnCode.UsernameAlreadyExists, 60103)]
         [TestCase(ApiReturnCode.EmailAlreadyExists, 60104)]
-        public void BusinessCode_KeepsPublishedNumberAndNumericJson(ApiReturnCode code, int expected)
+        public void BusinessCode_KeepsPublishedNumber(ApiReturnCode code, int expected)
         {
-            var json = expected.ToString(CultureInfo.InvariantCulture);
-
             Assert.That((int)code, Is.EqualTo(expected));
-            Assert.That(JsonConvert.SerializeObject(code), Is.EqualTo(json));
-            Assert.That(JsonConvert.DeserializeObject<ApiReturnCode>(json), Is.EqualTo(code));
         }
 
         /// <summary>Checks that all backend members are represented and no two codes share a number.</summary>
@@ -56,31 +58,33 @@ namespace MajdataPlay.Tests.Plugins.Net.Models
             Assert.That(codes.Distinct().Count(), Is.EqualTo(codes.Length));
         }
 
-        /// <summary>Checks that status bodies preserve current, legacy and unknown numeric codes.</summary>
-        /// <param name="code">The numeric status code returned by an endpoint.</param>
-        [TestCase(60001)]
-        [TestCase(60004)]
-        [TestCase(60005)]
-        [TestCase(0)]
-        [TestCase(11)]
-        [TestCase(12)]
-        [TestCase(69999)]
-        public void NetStatus_PreservesNumericCode(int code)
+        /// <summary>Checks missing, legacy and unknown codes through the SDK's success and error readers.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Login_PreservesNumericAndMissingCodes()
         {
-            var status = JsonConvert.DeserializeObject<NetStatus>("{\"code\":" + code.ToString(CultureInfo.InvariantCulture) + "}");
-
-            Assert.That(status.Code, Is.EqualTo(code));
-        }
-
-        /// <summary>Checks that a missing code cannot be confused with a legacy successful-session code of zero.</summary>
-        /// <param name="json">The response body without a numeric business code.</param>
-        [TestCase("{}")]
-        [TestCase("{\"code\":null}")]
-        public void NetStatus_WithoutCodeKeepsNull(string json)
-        {
-            var status = JsonConvert.DeserializeObject<NetStatus>(json);
-
-            Assert.That(status.Code, Is.Null);
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var http = new StubHttpScope();
+                var endpoint = new ApiEndpoint { Url = new Uri("https://api.invalid/api/") };
+                var account = Online.GetContext(endpoint).Client.Account;
+                var request = new LoginRequest("test", "credential");
+                foreach (var code in new int?[] { 60001, 60004, 60005, 0, 11, 12, 69999, null })
+                {
+                    var number = code?.ToString(CultureInfo.InvariantCulture) ?? "null";
+                    var body = "{\"code\":" + number + "}";
+                    http.RespondWith(HttpStatusCode.OK, body);
+                    var success = await account.LoginAsync(request);
+                    Assert.That(success.IsSuccess, Is.True);
+                    Assert.That((int?)success.Value!.Code, Is.EqualTo(code));
+                    http.RespondWith(HttpStatusCode.Forbidden, body);
+                    var failure = await account.LoginAsync(request);
+                    Assert.That(failure.IsSuccess, Is.False);
+                    Assert.That((int?)failure.Error!.Code, Is.EqualTo(code));
+                }
+                http.RespondWith(HttpStatusCode.Forbidden, "{}");
+                Assert.That((await account.LoginAsync(request)).Error!.Code, Is.Null);
+            });
         }
     }
 }

@@ -75,37 +75,6 @@ namespace MajdataPlay.Tests.Plugins.Net.Models
             Assert.That(detail.Levels, Is.Empty);
         }
 
-        /// <summary>Checks that an online course description reads the camel case JSON returned by the server.</summary>
-        [Test]
-        public void OnlineDanInfo_DeserializesCamelCaseJson()
-        {
-            const string json = "{\"id\":\"dan-1\",\"name\":\"Expert\",\"createdBy\":\"author\",\"description\":\"Four songs\","
-                + "\"songHashs\":[\"aaa\",\"bbb\"],\"isPlayList\":true,\"isForceGameover\":false}";
-
-            var info = JsonConvert.DeserializeObject<MajNetOnlineDanInfo>(json);
-
-            Assert.That(info.Id, Is.EqualTo("dan-1"));
-            Assert.That(info.Name, Is.EqualTo("Expert"));
-            Assert.That(info.CreatedBy, Is.EqualTo("author"));
-            Assert.That(info.Description, Is.EqualTo("Four songs"));
-            Assert.That(info.SongHashs, Is.EqualTo(new[] { "aaa", "bbb" }));
-            Assert.That(info.IsPlayList, Is.True);
-            Assert.That(info.IsForceGameover, Is.False);
-        }
-
-        /// <summary>Checks that the optional course flags default to false when the server omits them.</summary>
-        [Test]
-        public void OnlineDanInfo_OmittedFlags_DefaultToFalse()
-        {
-            const string json = "{\"id\":\"d\",\"name\":\"n\",\"createdBy\":\"c\",\"description\":\"\",\"songHashs\":[]}";
-
-            var info = JsonConvert.DeserializeObject<MajNetOnlineDanInfo>(json);
-
-            Assert.That(info.SongHashs, Is.Empty);
-            Assert.That(info.IsPlayList, Is.False);
-            Assert.That(info.IsForceGameover, Is.False);
-        }
-
         /// <summary>Checks that the chart counts read the camel case JSON of <c>GET maichart/{chartId}/interactsum</c>.</summary>
         [Test]
         public void ChartInteractSummary_DeserializesCamelCaseJson()

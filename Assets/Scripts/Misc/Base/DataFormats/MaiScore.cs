@@ -1,3 +1,4 @@
+using AccountScore = MajdataNet.Client.Models.AccountScore;
 using MajdataPlay.Collections;
 using MajdataPlay.Net.Models;
 using MajdataPlay.Scenes.Game;
@@ -55,15 +56,15 @@ namespace MajdataPlay
         /// <param name="score">The score returned by the server.</param>
         /// <param name="levelHash">The hash resolved from chart metadata when an older server omits it.</param>
         /// <returns>A single play with the resolved or reported level hash, or an empty hash if neither is known.</returns>
-        public static MaiScore FromOnlineScore(in MajNetAccountSongScore score, string? levelHash = null)
+        public static MaiScore FromOnlineScore(AccountScore score, string? levelHash = null)
         {
             return new MaiScore
             {
                 LevelHash = levelHash ?? score.LevelHash ?? string.Empty,
-                Acc = new Accurate { DX = score.Acc.DX, Classic = score.Acc.Classic },
-                DXScore = score.DXScore,
+                Acc = new Accurate { DX = score.Acc.Dx, Classic = score.Acc.Classic },
+                DXScore = score.DxScore,
                 ComboState = (ComboState)score.ComboState,
-                Timestamp = score.Timestamp,
+                Timestamp = score.Timestamp.UtcDateTime,
                 PlayCount = 1,
             };
         }

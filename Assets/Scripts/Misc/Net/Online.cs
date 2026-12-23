@@ -21,7 +21,7 @@ namespace MajdataPlay.Net
 {
     /// <summary>
     /// Accesses the APIs of the online servers. The APIs are grouped like the routes of the server:
-    /// <see cref="Account"/> for <c>account/*</c> and <c>avatar/*</c>, <see cref="MachineSession"/> for <c>machine/*</c>,
+    /// <see cref="AccountSession"/> for <c>account/*</c> and <c>avatar/*</c>, <see cref="MachineSession"/> for <c>machine/*</c>,
     /// <see cref="MaiChart"/> for <c>maichart/*</c> and <see cref="Recommend"/> for <c>recommend/*</c>.
     /// The login and machine registration state of every endpoint and the cached responses are shared by the groups.
     /// </summary>
@@ -90,19 +90,7 @@ namespace MajdataPlay.Net
                 {
                     try
                     {
-                        using (await context.LockAsync(token))
-                        {
-                            // Logout may have completed while the heartbeat waited for this session.
-                            if (!context.IsLoggedIn)
-                            {
-                                continue;
-                            }
-                            var rsp = await Account.RequestProfileAsync(context.Endpoint, token);
-                            if (rsp.StatusCode == HttpStatusCode.Unauthorized)
-                            {
-                                context.SetLoggedIn(false);
-                            }
-                        }
+                        await context.Account.GetProfileAsync(token, onlyIfLoggedIn: true);
                     }
                     catch (OperationCanceledException) when (token.IsCancellationRequested)
                     {
@@ -116,6 +104,63 @@ namespace MajdataPlay.Net
             }
             MajDebug.LogDebug(LOG_TAG, "[Online] Heartbeat has been completed");
         }
+        /// <summary>Checks login state without enrolling a guest endpoint.</summary>
+        /// <param name="endpoint">The configured server.</param>
+        /// <returns>Whether a player is signed in.</returns>
+        public static bool IsLoggedIn(ApiEndpoint endpoint)
+        {
+            return FindContext(endpoint)?.IsLoggedIn == true;
+        }
+
+        /// <summary>Checks whether a player chose a sign-in method, even if the session expired.</summary>
+        /// <param name="endpoint">The configured server.</param>
+        /// <returns>Whether the results scene can offer score submission.</returns>
+        public static bool HasSignInMethod(ApiEndpoint endpoint)
+        {
+            return FindContext(endpoint) is { AuthMethod: not NetAuthMethodOption.None };
+        }
+
+        /// <summary>Ends player sessions without discarding cabinet registrations.</summary>
+        /// <param name="token">Cancels remote logout. Local credentials are always reset.</param>
+        /// <returns>A task completing when all local account state has been reset.</returns>
+        /// <exception cref="OperationCanceledException">The caller canceled the remote requests.</exception>
+        public static async ValueTask LogoutAllAsync(CancellationToken token = default)
+        {
+            await UniTask.SwitchToThreadPool();
+            using var contexts = new PooledList<ApiEndpointContext>();
+            CopyContexts(contexts);
+            foreach (var context in contexts)
+            {
+                using (await context.LockAsync())
+                {
+                    try
+                    {
+                        if (!token.IsCancellationRequested && (context.IsLoggedIn || context.AuthMethod != NetAuthMethodOption.None))
+                        {
+                            var result = await context.Client.Account.LogoutAsync(token).ConfigureAwait(false);
+                            if (!result.IsSuccess)
+                            {
+                                MajDebug.LogWarning(LOG_TAG, $"[Online] Logout failed. Status={result.StatusCode}, error={result.Error?.Kind}");
+                            }
+                        }
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        // Finish resetting all accounts before observing cancellation.
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // Endpoint replacement already discarded the server session.
+                    }
+                    finally
+                    {
+                        context.ResetAccount();
+                    }
+                }
+            }
+            token.ThrowIfCancellationRequested();
+        }
+
         /// <summary>Fetches the identity of the server behind an endpoint from <c>GET info</c>.</summary>
         /// <param name="apiEndpoint">The endpoint, which may be one of several addresses of the server, such as a reverse proxy.</param>
         /// <param name="token">The token canceling the request.</param>

@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -311,7 +312,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             return new MajNetSongScore
             {
-                Player = new UserProfile { Username = name, Nickname = name + "Nick" },
+                Player = new MajdataPlay.Net.Models.UserProfile { Username = name, Nickname = name + "Nick" },
                 Acc = acc,
                 ComboState = combo
             };

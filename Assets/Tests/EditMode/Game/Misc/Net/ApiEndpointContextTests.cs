@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Net;
 using MajdataPlay.Settings.Sync;
@@ -70,7 +71,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             Assert.That(other.Username, Is.Empty);
             Assert.That(other.Nickname, Is.Empty);
             Assert.That(other.Avatar, Is.Null);
-            Assert.That(Online.Account.IsLoggedIn(endpoint), Is.True);
+            Assert.That(Online.IsLoggedIn(endpoint), Is.True);
             Assert.That(Online.FindContext(endpoint)?.Machine.IsRegistered == true, Is.True);
         }
 
@@ -91,7 +92,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             Assert.That(Online.FindContext(copy), Is.Null);
             Assert.That(Online.GetContext(copy).AuthUsername, Is.EqualTo("configured"));
             Assert.That(Online.GetContext(copy).AuthPassword, Is.EqualTo("configured-password"));
-            Assert.That(Online.Account.IsLoggedIn(copy), Is.False);
+            Assert.That(Online.IsLoggedIn(copy), Is.False);
         }
 
         /// <summary>Checks display fallbacks, identity and rejection of a profile that arrives after expiry.</summary>
@@ -141,15 +142,14 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(prior.AuthMethod, Is.EqualTo(NetAuthMethodOption.None));
                 Assert.That(prior.AuthPassword, Is.EqualTo(endpoint.Password));
                 Assert.That(Online.FindContext(endpoint)?.Machine.IsRegistered == true, Is.False);
-                Assert.That(Online.Account.IsLoggedIn(endpoint), Is.False);
-                Assert.That(Online.Account.HasSignInMethod(endpoint), Is.False);
-                Assert.That(await Online.Account.GetFavoriteCollectionsAsync(endpoint), Is.Null);
+                Assert.That(Online.IsLoggedIn(endpoint), Is.False);
+                Assert.That(Online.HasSignInMethod(endpoint), Is.False);
                 Assert.That(await Online.Recommend.GetFeedAsync(endpoint, 1, 10), Is.Null);
                 Assert.That(await OnlineUserSettingApi.Shared.FetchAsync(endpoint), Is.Null);
                 Assert.That(await OnlineUserSettingApi.Shared.StoreAsync(endpoint, "{}"), Is.False);
                 Assert.That(Online.FindContext(endpoint), Is.Null);
                 await Online.HeartbeatAsync();
-                await Online.Account.LogoutAllAsync();
+                await Online.LogoutAllAsync();
                 Assert.That(http.Requests, Is.Empty);
                 Assert.That(Online.GetContext(endpoint), Is.Not.SameAs(prior));
             });
@@ -170,8 +170,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 http.RespondWith(HttpStatusCode.Unauthorized);
 
                 Assert.That(await OnlineUserSettingApi.Shared.FetchAsync(endpoint), Is.Null);
-                Assert.That(Online.Account.IsLoggedIn(endpoint), Is.False);
-                Assert.That(Online.Account.IsLoggedIn(other), Is.True);
+                Assert.That(Online.IsLoggedIn(endpoint), Is.False);
+                Assert.That(Online.IsLoggedIn(other), Is.True);
                 Assert.That(await OnlineUserSettingApi.Shared.StoreAsync(endpoint, "{}"), Is.False);
                 Assert.That(await Online.Recommend.GetFeedAsync(endpoint, 1, 10), Is.Null);
                 Assert.That(http.Requests, Has.Length.EqualTo(1));

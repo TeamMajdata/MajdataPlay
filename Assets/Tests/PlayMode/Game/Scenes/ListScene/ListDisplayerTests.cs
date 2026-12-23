@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System.Collections;
 using MajdataPlay.Net;
 using MajdataPlay.Net.Models;

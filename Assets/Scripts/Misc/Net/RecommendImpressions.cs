@@ -158,7 +158,7 @@ namespace MajdataPlay.Net
             private void Send(string[] chartHashes)
             {
                 // Impressions belong to the logged-in user; after logout the server would reject them anyway
-                if (s_isQuitting || !Online.Account.IsLoggedIn(_endpoint))
+                if (s_isQuitting || !Online.IsLoggedIn(_endpoint))
                 {
                     return;
                 }

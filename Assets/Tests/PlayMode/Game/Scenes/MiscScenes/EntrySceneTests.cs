@@ -337,7 +337,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             yield return null;
             Assert.That(PrivateMember.GetField<uint>(login, "_authStageGeneration"), Is.EqualTo(stage));
             Assert.That(endpoint.AutoLogin, Is.True);
-            Assert.That(Online.Account.IsLoggedIn(endpoint), Is.False);
+            Assert.That(Online.IsLoggedIn(endpoint), Is.False);
         }
 
         /// <summary>Checks the hint colors and the clear buttons that follow the inputs.</summary>

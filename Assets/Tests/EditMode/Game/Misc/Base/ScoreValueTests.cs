@@ -1,3 +1,4 @@
+using AccountScore = MajdataNet.Client.Models.AccountScore;
 using System;
 using MajdataPlay.Collections;
 using MajdataPlay.Net.Models;
@@ -140,24 +141,24 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         [Test]
         public void MaiScore_FromOnlineScorePreservesAccountValues()
         {
-            var source = new MajNetAccountSongScore
+            var source = new AccountScore
             {
                 LevelHash = new string('a', 64),
-                ChartLevel = MajNetChartLevel.Expert,
-                Acc = new MajNetAccuracy { DX = 100.125, Classic = 99.75 },
-                DXScore = 4294967296L,
-                ComboState = MajNetComboState.FCPlus,
+                ChartLevel = (int)ChartLevel.Expert,
+                Acc = new MajdataNet.Client.Models.Accuracy { Dx = 100.125, Classic = 99.75 },
+                DxScore = 4294967296L,
+                ComboState = MajdataNet.Client.Models.ComboState.FCPlus,
                 Timestamp = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc)
             };
 
             var local = MaiScore.FromOnlineScore(source);
 
             Assert.That(local.LevelHash, Is.EqualTo(source.LevelHash));
-            Assert.That(local.Acc.DX, Is.EqualTo(source.Acc.DX));
+            Assert.That(local.Acc.DX, Is.EqualTo(source.Acc.Dx));
             Assert.That(local.Acc.Classic, Is.EqualTo(source.Acc.Classic));
-            Assert.That(local.DXScore, Is.EqualTo(source.DXScore));
+            Assert.That(local.DXScore, Is.EqualTo(source.DxScore));
             Assert.That(local.ComboState, Is.EqualTo(ComboState.FCPlus));
-            Assert.That(local.Timestamp, Is.EqualTo(source.Timestamp));
+            Assert.That(local.Timestamp, Is.EqualTo(source.Timestamp.UtcDateTime));
             Assert.That(local.PlayCount, Is.EqualTo(1));
             Assert.That(local.JudgeDetail, Is.Null);
         }
@@ -166,7 +167,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         [Test]
         public void MaiScore_FromOnlineScoreUsesResolvedLegacyHash()
         {
-            var source = new MajNetAccountSongScore { Hash = "whole-chart" };
+            var source = new AccountScore { Hash = "whole-chart" };
             var resolved = new string('b', 64);
 
             Assert.That(MaiScore.FromOnlineScore(source).LevelHash, Is.Empty);
