@@ -81,9 +81,9 @@ namespace MajdataPlay
             var screenScale = renderingOptions.MainScreenScale;
             var subChanged = subDisplayOffset != _lastSubDisplayOffset || subDisplayScale != _lastSubDisplayScale;
             var mainChanged = screenOffset != _lastMainDisplayOffset || screenScale != _lastMainDisplayScale;
-            var isAnyUpdated = transformDisplay != _lastTransformDisplay || subChanged || mainChanged ||
-                               screenWidth != _lastScreenWidth || screenHeight != _lastScreenHeight ||
-                               layoutVersion != _lastLayoutVersion;
+            var displayChanged = transformDisplay != _lastTransformDisplay || subChanged || mainChanged;
+            var boundsChanged = displayChanged || screenWidth != _lastScreenWidth || screenHeight != _lastScreenHeight;
+            var isAnyUpdated = boundsChanged || layoutVersion != _lastLayoutVersion;
 
             if(isAnyUpdated)
             {
