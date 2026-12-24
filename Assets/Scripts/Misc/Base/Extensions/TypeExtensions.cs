@@ -6,10 +6,14 @@ namespace MajdataPlay
     {
         public static bool IsIntType(this Type source)
         {
-            return source == typeof(int) || source == typeof(long) ||
-                   source == typeof(short) || source == typeof(byte) ||
-                   source == typeof(uint) || source == typeof(ulong) ||
-                   source == typeof(ushort) || source == typeof(sbyte);
+            var isSignedWord = source == typeof(int) || source == typeof(long) || source == typeof(short);
+            if (isSignedWord)
+            {
+                return true;
+            }
+            var isUnsigned = source == typeof(byte) || source == typeof(uint) || source == typeof(ulong)
+                || source == typeof(ushort);
+            return isUnsigned || source == typeof(sbyte);
         }
         public static bool IsFloatType(this Type source)
         {

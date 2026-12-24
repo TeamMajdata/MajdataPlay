@@ -109,9 +109,8 @@ namespace MajdataPlay.Scenes.List
             {
                 return ListButtonCommand.PreviousDifficulty;
             }
-            return context.TryConsume(actions.NextDifficulty, UiTrigger.Pressed)
-                ? ListButtonCommand.NextDifficulty
-                : ListButtonCommand.None;
+            var nextDifficulty = context.TryConsume(actions.NextDifficulty, UiTrigger.Pressed);
+            return nextDifficulty ? ListButtonCommand.NextDifficulty : ListButtonCommand.None;
         }
     }
 }

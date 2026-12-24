@@ -139,16 +139,16 @@ namespace MajdataPlay.IO
             var mainScreenTransform = renderingOptions.MainScreenTransform;
             var mainScreenOffset = renderingOptions.MainScreenOffset;
 
-            var isModified = height != _lastScreenHeight ||
-                             width != _lastScreenWidth ||
-                             fingerRad != _lastFingerRadius ||
-                             aExtraRad != _lastAAreaExtraRadius ||
-                             bExtraRad != _lastBAreaExtraRadius ||
-                             cExtraRad != _lastCAreaExtraRadius ||
-                             dExtraRad != _lastDAreaExtraRadius ||
-                             eExtraRad != _lastEAreaExtraRadius ||
-                             touchRadiusAdjust != _lastTouchRadiusAdjust ||
-                             mainScreenOffset != _lastMainScreenOffset;
+            var screenChanged = height != _lastScreenHeight || width != _lastScreenWidth;
+            var geometryChanged = screenChanged || fingerRad != _lastFingerRadius;
+            if (!geometryChanged)
+            {
+                var abcChanged = aExtraRad != _lastAAreaExtraRadius || bExtraRad != _lastBAreaExtraRadius
+                    || cExtraRad != _lastCAreaExtraRadius;
+                geometryChanged = abcChanged || dExtraRad != _lastDAreaExtraRadius || eExtraRad != _lastEAreaExtraRadius;
+            }
+            var isModified = geometryChanged || touchRadiusAdjust != _lastTouchRadiusAdjust
+                || mainScreenOffset != _lastMainScreenOffset;
             if (isModified)
             {
                 _lastScreenWidth = width;

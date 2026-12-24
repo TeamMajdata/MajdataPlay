@@ -656,10 +656,11 @@ namespace MajdataPlay.Scenes.Setting
         private static float ConvertOffsetUnit(float value, bool convertToSecond)
         {
             var decimalValue = Convert.ToDecimal(value);
-            var convertedValue = convertToSecond
-                ? Math.Round((decimal)MajEnv.FRAME_LENGTH_SEC * decimalValue, 3)
-                : Math.Round(decimalValue / (decimal)MajEnv.FRAME_LENGTH_SEC, 1);
-            return Convert.ToSingle(convertedValue);
+            if (convertToSecond)
+            {
+                return Convert.ToSingle(Math.Round((decimal)MajEnv.FRAME_LENGTH_SEC * decimalValue, 3));
+            }
+            return Convert.ToSingle(Math.Round(decimalValue / (decimal)MajEnv.FRAME_LENGTH_SEC, 1));
         }
         private void OnEnable()
         {

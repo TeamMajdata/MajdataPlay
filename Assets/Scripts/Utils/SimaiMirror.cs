@@ -163,8 +163,9 @@ namespace MajdataPlay.Utils
                 }
 
                 // 以下字符表示本part结束
-                if (c == '}' || c == ')' || c == ',' || c == '/' || c == '`' ||
-                    hsStatus == 4 && c == '>')
+                var closesGroup = c is '}' or ')';
+                var endsPart = closesGroup || c is ',' or '/' or '`';
+                if (endsPart || (hsStatus == 4 && c == '>'))
                 {
                     if (isPartIgnored)
                     {

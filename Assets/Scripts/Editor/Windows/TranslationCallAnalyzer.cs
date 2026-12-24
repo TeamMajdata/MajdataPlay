@@ -65,10 +65,17 @@ namespace MajdataPlay.Editor.Windows
         internal static void Collect(Assembly assembly, IDictionary<string, HashSet<string>> keys,
             IList<string> diagnostics, IProgress<float>? progress, CancellationToken cancellationToken)
         {
-            if (assembly == null || keys == null || diagnostics == null)
+            if (assembly == null)
             {
-                throw new ArgumentNullException(assembly == null ? nameof(assembly) :
-                    keys == null ? nameof(keys) : nameof(diagnostics));
+                throw new ArgumentNullException(nameof(assembly));
+            }
+            if (keys == null)
+            {
+                throw new ArgumentNullException(nameof(keys));
+            }
+            if (diagnostics == null)
+            {
+                throw new ArgumentNullException(nameof(diagnostics));
             }
             var context = new AnalysisContext(diagnostics);
             var filter = new LocalizationCallFilter();
@@ -188,10 +195,13 @@ namespace MajdataPlay.Editor.Windows
         /// <returns>Whether the instruction invokes the parameterless instance localization hook.</returns>
         private static bool IsOptionTextCall(Instruction instruction, FieldInfo field)
         {
-            return (instruction.Code == OpCodes.Call || instruction.Code == OpCodes.Callvirt) &&
-                instruction.Operand is MethodInfo method && !method.IsStatic &&
-                method.DeclaringType == field.DeclaringType && method.Name == "InitValueTexts" &&
-                method.ReturnType == typeof(void) && method.GetParameters().Length == 0;
+            var isCall = instruction.Code == OpCodes.Call || instruction.Code == OpCodes.Callvirt;
+            if (!isCall || instruction.Operand is not MethodInfo method || method.IsStatic)
+            {
+                return false;
+            }
+            var isInitializer = method.DeclaringType == field.DeclaringType && method.Name == "InitValueTexts";
+            return isInitializer && method.ReturnType == typeof(void) && method.GetParameters().Length == 0;
         }
 
         /// <summary>Finds the inherited instance field used by option enumerators.</summary>
@@ -306,12 +316,19 @@ namespace MajdataPlay.Editor.Windows
                 return false;
             }
             var stringOut = parameters[1].ParameterType == typeof(string).MakeByRefType() && parameters[1].IsOut;
-            return (method.DeclaringType?.FullName == "MajdataPlay.StringExtensions" &&
-                ((method.Name == "i18n" && method.ReturnType == typeof(string) &&
-                    parameters[1].ParameterType == typeof(object[])) ||
-                (method.Name == "Tryi18n" && method.ReturnType == typeof(bool) && stringOut))) ||
-                (method.DeclaringType?.FullName == "MajdataPlay.i18n.Localization" &&
-                method.Name == "TryGetLocalizedText" && method.ReturnType == typeof(bool) && stringOut);
+            if (method.DeclaringType?.FullName == "MajdataPlay.StringExtensions")
+            {
+                var isTranslation = method.Name == "i18n" && method.ReturnType == typeof(string)
+                    && parameters[1].ParameterType == typeof(object[]);
+                if (isTranslation)
+                {
+                    return true;
+                }
+                return method.Name == "Tryi18n" && method.ReturnType == typeof(bool) && stringOut;
+            }
+            var isLookup = method.DeclaringType?.FullName == "MajdataPlay.i18n.Localization"
+                && method.Name == "TryGetLocalizedText";
+            return isLookup && method.ReturnType == typeof(bool) && stringOut;
         }
 
         /// <summary>Formats a readable declaring type, method, and IL offset.</summary>
@@ -328,10 +345,13 @@ namespace MajdataPlay.Editor.Windows
         /// <returns>Whether inspection can continue with other methods.</returns>
         private static bool IsInspectionFailure(Exception exception)
         {
-            return exception is ArgumentException || exception is InvalidOperationException ||
-                exception is NotSupportedException || exception is TypeLoadException ||
-                exception is System.IO.IOException || exception is BadImageFormatException ||
-                exception is MemberAccessException || exception is System.Security.SecurityException;
+            var invalidOperation = exception is ArgumentException or InvalidOperationException or NotSupportedException;
+            if (invalidOperation)
+            {
+                return true;
+            }
+            var loadFailure = exception is TypeLoadException or System.IO.IOException or BadImageFormatException;
+            return loadFailure || exception is MemberAccessException or System.Security.SecurityException;
         }
 
         /// <summary>Extracts only fully known string array contents.</summary>
@@ -1009,22 +1029,26 @@ namespace MajdataPlay.Editor.Windows
                 if (field.IsLiteral)
                 {
                     var constant = field.GetRawConstantValue();
-                    var value = constant is string text ? new Value(ValueKind.Strings, strings: new[] { text }) :
-                        constant is int number ? new Value(ValueKind.Integer, number) :
-                        constant == null ? Value.Null : Value.Unknown;
+                    var value = constant switch
+                    {
+                        string text => new Value(ValueKind.Strings, strings: new[] { text }),
+                        int number => new Value(ValueKind.Integer, number),
+                        null => Value.Null,
+                        _ => Value.Unknown
+                    };
                     _fieldValues[field] = value;
                     return value;
                 }
-                if (!field.IsStatic || !field.IsInitOnly || field.FieldType != typeof(string) ||
-                    field.DeclaringType?.TypeInitializer == null || _readingFields.Count >= 8 ||
-                    !_readingFields.Add(field))
+                var isReadOnlyString = field.IsStatic && field.IsInitOnly && field.FieldType == typeof(string);
+                var initializer = isReadOnlyString ? field.DeclaringType?.TypeInitializer : null;
+                if (initializer == null || _readingFields.Count >= 8 || !_readingFields.Add(field))
                 {
                     return Value.Unknown;
                 }
                 var result = Value.Unknown;
                 try
                 {
-                    var analysis = TryAnalyze(field.DeclaringType.TypeInitializer, null, field, false);
+                    var analysis = TryAnalyze(initializer, null, field, false);
                     Value? joined = null;
                     if (analysis != null)
                     {
@@ -1214,8 +1238,15 @@ namespace MajdataPlay.Editor.Windows
                 {
                     var field = (FieldInfo)operand!;
                     // A final initializer value is not the value observed during forward initialization.
-                    state.Stack.Add(owner is ConstructorInfo && owner.IsStatic && field.DeclaringType == owner.DeclaringType ?
-                        Equals(field, staticField) ? state.StaticValue : Value.Unknown : ReadField(field));
+                    var isStaticConstructor = owner is ConstructorInfo && owner.IsStatic;
+                    if (isStaticConstructor && field.DeclaringType == owner.DeclaringType)
+                    {
+                        state.Stack.Add(Equals(field, staticField) ? state.StaticValue : Value.Unknown);
+                    }
+                    else
+                    {
+                        state.Stack.Add(ReadField(field));
+                    }
                 }
                 else if (code == OpCodes.Ldfld)
                 {
@@ -1269,8 +1300,12 @@ namespace MajdataPlay.Editor.Windows
                 else if (code == OpCodes.Ldind_Ref || code == OpCodes.Ldobj)
                 {
                     var reference = state.Pop();
-                    state.Stack.Add(reference.Kind == ValueKind.LocalAddress ? state.Locals[reference.Number] :
-                        reference.Kind == ValueKind.ArgumentAddress ? state.Arguments[reference.Number] : Value.Unknown);
+                    state.Stack.Add(reference.Kind switch
+                    {
+                        ValueKind.LocalAddress => state.Locals[reference.Number],
+                        ValueKind.ArgumentAddress => state.Arguments[reference.Number],
+                        _ => Value.Unknown
+                    });
                 }
                 else if (code == OpCodes.Stind_Ref || code == OpCodes.Stobj)
                 {
@@ -1293,8 +1328,8 @@ namespace MajdataPlay.Editor.Windows
                 {
                     var value = state.Pop();
                     // Successful reference casts preserve identity, including aliases of this and arrays.
-                    state.Stack.Add(value.Kind == ValueKind.Array || value.Kind == ValueKind.Strings ||
-                        value.Kind == ValueKind.This || value.Kind == ValueKind.Null ? value : Value.Unknown);
+                    var isReference = value.Kind is ValueKind.Array or ValueKind.Strings or ValueKind.This or ValueKind.Null;
+                    state.Stack.Add(isReference ? value : Value.Unknown);
                 }
                 else if (code != OpCodes.Ret && code != OpCodes.Jmp)
                 {
@@ -1417,9 +1452,9 @@ namespace MajdataPlay.Editor.Windows
         /// <param name="state">The outgoing state.</param>
         private static void AllocateArray(int offset, Value length, Type elementType, State state)
         {
-            if (state.Arrays.Count >= MaxArrays || length.Kind != ValueKind.Integer ||
-                length.Number < 0 || length.Number > MaxArrayLength ||
-                (elementType != typeof(string) && elementType != typeof(object)))
+            var canAllocate = state.Arrays.Count < MaxArrays && length.Kind == ValueKind.Integer;
+            var validLength = canAllocate && length.Number >= 0 && length.Number <= MaxArrayLength;
+            if (!validLength || (elementType != typeof(string) && elementType != typeof(object)))
             {
                 state.Stack.Add(Value.Unknown);
                 return;
@@ -1577,10 +1612,13 @@ namespace MajdataPlay.Editor.Windows
                 return null;
             }
             var value = state.Peek(0);
-            bool? truth = value.Kind == ValueKind.Integer ? value.Number != 0 :
-                value.Kind == ValueKind.Null ? false :
-                value.Kind == ValueKind.Strings || value.Kind == ValueKind.Array || value.Kind == ValueKind.This ? true :
-                (bool?)null;
+            bool? truth = value.Kind switch
+            {
+                ValueKind.Integer => value.Number != 0,
+                ValueKind.Null => false,
+                ValueKind.Strings or ValueKind.Array or ValueKind.This => true,
+                _ => null
+            };
             return code == OpCodes.Brfalse || code == OpCodes.Brfalse_S ? !truth : truth;
         }
 

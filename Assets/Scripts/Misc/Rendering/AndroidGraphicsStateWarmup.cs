@@ -66,11 +66,13 @@ namespace MajdataPlay.Rendering
         /// <returns>Whether this capture can be used for the current configuration.</returns>
         internal static bool IsCompatible(GraphicsStateCollection? collection, GraphicsDeviceType graphicsDeviceType, string qualityLevelName)
         {
-            return collection != null
-                && collection.variantCount > 0
-                && collection.runtimePlatform == RuntimePlatform.Android
-                && collection.graphicsDeviceType == graphicsDeviceType
-                && string.Equals(collection.qualityLevelName, qualityLevelName, StringComparison.Ordinal);
+            if (collection == null || collection.variantCount <= 0)
+            {
+                return false;
+            }
+            var matchesDevice = collection.runtimePlatform == RuntimePlatform.Android
+                && collection.graphicsDeviceType == graphicsDeviceType;
+            return matchesDevice && string.Equals(collection.qualityLevelName, qualityLevelName, StringComparison.Ordinal);
         }
 
         /// <summary>Schedules one collection's warmup and yields frames until the native job finishes.</summary>

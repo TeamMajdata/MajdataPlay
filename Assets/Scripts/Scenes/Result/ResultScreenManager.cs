@@ -712,7 +712,8 @@ namespace MajdataPlay.Scenes.Result
 
         public void BackOrFavorite()
         {
-            if (!_isInited || _isExited || _isAdvancePending || !UiInputRouter.IsCurrentRoot(this) || !_navigation.TryClaim())
+            var ready = _isInited && !_isExited && !_isAdvancePending;
+            if (!ready || !UiInputRouter.IsCurrentRoot(this) || !_navigation.TryClaim())
             {
                 return;
             }
@@ -750,9 +751,8 @@ namespace MajdataPlay.Scenes.Result
 
         public void OpenFeedback()
         {
-            if (!CanAdvance
-             || !_feedbackPanel.IsAvailable || _feedbackPanel.IsFirstPlay || _feedbackPanel.IsOpen
-             || !UiInputRouter.IsCurrentRoot(this) || !_navigation.TryClaim())
+            var canOpen = CanAdvance && _feedbackPanel.IsAvailable && !_feedbackPanel.IsFirstPlay && !_feedbackPanel.IsOpen;
+            if (!canOpen || !UiInputRouter.IsCurrentRoot(this) || !_navigation.TryClaim())
             {
                 return;
             }

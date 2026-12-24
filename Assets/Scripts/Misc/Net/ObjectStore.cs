@@ -361,9 +361,15 @@ namespace MajdataPlay.Net
                     continue;
                 }
                 var key = entry.Name.Substring(0, entry.Name.Length - ChunkSuffix.Length);
-                var isStale = IsDigest(key)
-                    ? !referenced.Contains(key) && !IsDownloading(key)
-                    : key.StartsWith(UriChunkPrefix, StringComparison.Ordinal) && entry.LastWriteTimeUtc < staleBefore;
+                bool isStale;
+                if (IsDigest(key))
+                {
+                    isStale = !referenced.Contains(key) && !IsDownloading(key);
+                }
+                else
+                {
+                    isStale = key.StartsWith(UriChunkPrefix, StringComparison.Ordinal) && entry.LastWriteTimeUtc < staleBefore;
+                }
                 if (isStale && TryDelete(entry))
                 {
                     deleted++;
@@ -601,9 +607,15 @@ namespace MajdataPlay.Net
                         DeleteIfExists(ref chunkFile);
                     }
                     var expected = expectedSha256 ?? ReadHashHeader(response.Sha256Base64);
-                    var totalLength = isPartial
-                        ? response.ContentRange?.Length ?? (response.ContentLength + existingLength) ?? 0
-                        : response.ContentLength ?? 0;
+                    long totalLength;
+                    if (isPartial)
+                    {
+                        totalLength = response.ContentRange?.Length ?? (response.ContentLength + existingLength) ?? 0;
+                    }
+                    else
+                    {
+                        totalLength = response.ContentLength ?? 0;
+                    }
                     progress.TotalBytes = totalLength;
 
                     chunkFile ??= PartialDirectory.CreateFile(chunkName);

@@ -51,9 +51,10 @@ namespace MajdataPlay.Recording
             var options = _capturer.Options;
             AndroidCapturePolicy.RequireHardware(options);
             var mode = MajEnv.SystemSettings.Encoding.AndroidCaptureMode;
-            var cameraSupported = SystemInfo.graphicsDeviceType == GraphicsDeviceType.Vulkan
-                && GraphicsSettings.currentRenderPipeline is MajRenderPipelineAsset
-                && camera.targetTexture == null && camera.targetDisplay == 0 && camera.cameraType == CameraType.Game
+            var pipelineSupported = SystemInfo.graphicsDeviceType == GraphicsDeviceType.Vulkan
+                && GraphicsSettings.currentRenderPipeline is MajRenderPipelineAsset;
+            var targetsMainDisplay = pipelineSupported && camera.targetTexture == null && camera.targetDisplay == 0;
+            var cameraSupported = targetsMainDisplay && camera.cameraType == CameraType.Game
                 && !camera.stereoEnabled && _capturer.ReadbackOrientation != CameraReadbackOrientation.TopFirst;
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(camera.GetCancellationTokenOnDestroy(),
                 _capturer.destroyCancellationToken);

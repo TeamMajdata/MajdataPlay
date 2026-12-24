@@ -51,9 +51,9 @@ namespace MajdataPlay.IO
 
             var headerSize = renderer.IsFloat ? FloatHeaderSize : HeaderSize;
             var sampleBytes = renderer.IsFloat ? sizeof(float) : sizeof(short);
-            if (renderer.Channels <= 0 || renderer.Channels > short.MaxValue / sampleBytes ||
-                _frameBytes != renderer.Channels * sampleBytes || renderer.SampleRate <= 0 ||
-                renderer.SampleRate > int.MaxValue / _frameBytes)
+            var validChannels = renderer.Channels > 0 && renderer.Channels <= short.MaxValue / sampleBytes;
+            var validFrameSize = validChannels && _frameBytes == renderer.Channels * sampleBytes;
+            if (!validFrameSize || renderer.SampleRate <= 0 || renderer.SampleRate > int.MaxValue / _frameBytes)
             {
                 throw new ArgumentOutOfRangeException(nameof(renderer), "Invalid virtual WAV format.");
             }

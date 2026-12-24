@@ -418,9 +418,11 @@ namespace MajdataPlay.Scenes.List
             var lastCoverIndex = Math.Min(_songCount - 1, currentListCursorPos + COVER_VISIBLE_DISTANCE);
             var firstThumbnailIndex = Math.Max(0, currentListCursorPos - THUMBNAIL_VISIBLE_DISTANCE);
             var lastThumbnailIndex = Math.Min(_songCount - 1, currentListCursorPos + THUMBNAIL_VISIBLE_DISTANCE);
-            if (!_hasPendingBindings &&
-                firstCoverIndex == _firstVisibleCoverIndex && lastCoverIndex == _lastVisibleCoverIndex &&
-                firstThumbnailIndex == _firstVisibleThumbnailIndex && lastThumbnailIndex == _lastVisibleThumbnailIndex)
+            var sameCovers = !_hasPendingBindings && firstCoverIndex == _firstVisibleCoverIndex
+                && lastCoverIndex == _lastVisibleCoverIndex;
+            var sameThumbnails = sameCovers && firstThumbnailIndex == _firstVisibleThumbnailIndex
+                && lastThumbnailIndex == _lastVisibleThumbnailIndex;
+            if (sameThumbnails)
             {
                 return;
             }

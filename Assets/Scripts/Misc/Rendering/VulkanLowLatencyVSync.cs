@@ -133,8 +133,11 @@ namespace MajdataPlay.Rendering
             }
 
             var loop = PlayerLoop.GetCurrentPlayerLoop();
-            if (!InsertIntoPhase(ref loop, typeof(TimeUpdate), typeof(PlayerLoopMarker), FrameStartDelegate, true) ||
-                !InsertIntoPhase(ref loop, typeof(PostLateUpdate), typeof(FrameEndMarker), FrameEndDelegate, false))
+            var startInserted = InsertIntoPhase(ref loop, typeof(TimeUpdate),
+                typeof(PlayerLoopMarker), FrameStartDelegate, true);
+            var endInserted = startInserted && InsertIntoPhase(ref loop, typeof(PostLateUpdate),
+                typeof(FrameEndMarker), FrameEndDelegate, false);
+            if (!endInserted)
             {
                 MajDebug.LogError(nameof(VulkanLowLatencyVSync), "Failed to insert the pacing steps into the player loop");
                 return;
@@ -226,7 +229,9 @@ namespace MajdataPlay.Rendering
                 return false;
             }
 
-            var backends = (presentWait ? LayerPresentWait : 0) | (driver ? LayerDriver : 0);
+            var presentWaitFlag = presentWait ? LayerPresentWait : 0;
+            var driverFlag = driver ? LayerDriver : 0;
+            var backends = presentWaitFlag | driverFlag;
             if (_mode != PacingMode.Layer || backends != _layerBackends)
             {
                 _mode = PacingMode.Layer;
@@ -386,9 +391,11 @@ namespace MajdataPlay.Rendering
         /// <returns>The refresh period in timestamp ticks; 60 Hz when the rate is unknown or implausible, which would scale the timeouts.</returns>
         private static long RefreshPeriodTicks(double refreshRate)
         {
-            return VSyncFramePacer.IsPlausibleRefreshRate(refreshRate)
-                ? (long)(Stopwatch.Frequency / refreshRate)
-                : Stopwatch.Frequency / 60;
+            if (!VSyncFramePacer.IsPlausibleRefreshRate(refreshRate))
+            {
+                return Stopwatch.Frequency / 60;
+            }
+            return (long)(Stopwatch.Frequency / refreshRate);
         }
 #endif
 

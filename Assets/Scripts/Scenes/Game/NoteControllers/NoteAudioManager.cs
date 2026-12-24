@@ -733,9 +733,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             try
             {
                 var factory = AnswerTrackFactory;
-                track = factory is not null
-                    ? await factory(pending.Events, pending.Format, pending.Duration, pending.Volume, pending.SpeedChange, preRollSeconds)
-                    : await _audioManager.CreateAnswerTrackAsync(pending.Events, pending.Format, pending.Duration, pending.Volume, pending.SpeedChange, preRollSeconds);
+                if (factory is not null)
+                {
+                    track = await factory(pending.Events, pending.Format, pending.Duration,
+                        pending.Volume, pending.SpeedChange, preRollSeconds);
+                }
+                else
+                {
+                    track = await _audioManager.CreateAnswerTrackAsync(pending.Events, pending.Format, pending.Duration,
+                        pending.Volume, pending.SpeedChange, preRollSeconds);
+                }
             }
             catch (Exception e)
             {
@@ -786,9 +793,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             for (var i = 0; i < points.Length; i++)
             {
                 var point = points[i];
-                var timing = point.IsClock
-                    ? point.Timing * chartToOutputScale
-                    : (point.Timing - _answerOffsetSec) * chartToOutputScale + _answerOffsetSec;
+                float timing;
+                if (point.IsClock)
+                {
+                    timing = point.Timing * chartToOutputScale;
+                }
+                else
+                {
+                    timing = (point.Timing - _answerOffsetSec) * chartToOutputScale + _answerOffsetSec;
+                }
                 result[i] = new AnswerSoundPoint(timing, point.IsClock, point.IsMine, point.IsNormal);
             }
 

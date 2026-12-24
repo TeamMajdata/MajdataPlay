@@ -914,7 +914,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Slide.Utils
         }
         public static WifiTable GetWifiTable(int startPos)
         {
-            var predefinedTable = (MajEnv.UserSettings?.Judge.Mode ?? JudgeModeOption.Modern) == JudgeModeOption.Modern ? WIFISLIDE_JUDGE_QUEUE : WIFISLIDE_JUDGE_QUEUE_CLASSIC;
+            var judgeMode = MajEnv.UserSettings?.Judge.Mode ?? JudgeModeOption.Modern;
+            var isModern = judgeMode == JudgeModeOption.Modern;
+            var predefinedTable = isModern ? WIFISLIDE_JUDGE_QUEUE : WIFISLIDE_JUDGE_QUEUE_CLASSIC;
             var table = predefinedTable.Build();
             var diff = Math.Abs(1 - startPos);
 

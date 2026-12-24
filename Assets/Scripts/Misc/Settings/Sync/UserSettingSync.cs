@@ -116,9 +116,14 @@ namespace MajdataPlay.Settings.Sync
                 return UserSettingAttachResult.Attached;
             }
 
-            MajDebug.LogWarning(LOG_TAG, result is UserSettingReadResult.Empty
-                ? "The account holds no user settings, the local settings are uploaded."
-                : "The user settings of the account cannot be read, the local settings are uploaded instead.");
+            if (result is UserSettingReadResult.Empty)
+            {
+                MajDebug.LogWarning(LOG_TAG, "The account holds no user settings, the local settings are uploaded.");
+            }
+            else
+            {
+                MajDebug.LogWarning(LOG_TAG, "The user settings of the account cannot be read, the local settings are uploaded instead.");
+            }
 
             if (await StoreAsync(owner, MajEnv.SerializeUserSettings(), token))
             {

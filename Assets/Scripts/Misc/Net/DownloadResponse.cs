@@ -39,13 +39,15 @@ namespace MajdataPlay.Net
             StatusCode = response.StatusCode;
             Content = content;
             var headers = response.Content?.Headers;
-            ContentLength = headers is null || headers.ContentEncoding.Any(value => !string.Equals(value, "identity", StringComparison.OrdinalIgnoreCase))
-                ? null
-                : headers.ContentLength;
+            var isEncoded = headers != null && headers.ContentEncoding.Any(
+                value => !string.Equals(value, "identity", StringComparison.OrdinalIgnoreCase));
+            ContentLength = isEncoded ? null : headers?.ContentLength;
             ContentRange = response.Content?.Headers.ContentRange;
-            Sha256Base64 = response.Headers.TryGetValues("hash", out var hashes)
-                ? hashes.FirstOrDefault(value => !string.IsNullOrEmpty(value))
-                : null;
+            Sha256Base64 = null;
+            if (response.Headers.TryGetValues("hash", out var hashes))
+            {
+                Sha256Base64 = hashes.FirstOrDefault(value => !string.IsNullOrEmpty(value));
+            }
         }
 
         /// <summary>Takes ownership of an SDK resource after any anonymous redirects.</summary>

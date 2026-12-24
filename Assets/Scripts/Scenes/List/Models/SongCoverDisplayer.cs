@@ -275,8 +275,11 @@ namespace MajdataPlay.Scenes.List.Models
                 ChartLevel.UTAGE => "UTAGE",
                 _ => string.Empty
             };
-            var level = _songDetail != null && _selectedDifficulty < _songDetail.Levels.Length
-                ? _songDetail.Levels[_selectedDifficulty] : string.Empty;
+            var level = string.Empty;
+            if (_songDetail != null && _selectedDifficulty < _songDetail.Levels.Length)
+            {
+                level = _songDetail.Levels[_selectedDifficulty];
+            }
             _selectedLevelText.text = string.IsNullOrEmpty(level) ? "-" : level;
         }
 

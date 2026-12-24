@@ -67,9 +67,9 @@ namespace MajdataPlay.ResourceUpdate
             v2Hashes = new Dictionary<string, string>(StringComparer.Ordinal);
             diffPaths = new HashSet<string>(StringComparer.Ordinal);
 
-            if (!TryLoadHashManifest(V1ManifestResourcePath, expectedVersion: 1, out v1Hashes) ||
-                !TryLoadHashManifest(V2ManifestResourcePath, expectedVersion: 2, out v2Hashes) ||
-                !TryLoadDiffManifest(v2Hashes, out var loadedDiffPaths))
+            var loadedV1 = TryLoadHashManifest(V1ManifestResourcePath, expectedVersion: 1, out v1Hashes);
+            var loadedBoth = loadedV1 && TryLoadHashManifest(V2ManifestResourcePath, expectedVersion: 2, out v2Hashes);
+            if (!loadedBoth || !TryLoadDiffManifest(v2Hashes, out var loadedDiffPaths))
             {
                 return false;
             }
@@ -97,10 +97,11 @@ namespace MajdataPlay.ResourceUpdate
             out Dictionary<string, string> hashes)
         {
             hashes = new Dictionary<string, string>(StringComparer.Ordinal);
-            if (!TryDeserializeManifest(resourcePath, out ResourceHashManifest? manifest) || manifest == null ||
-                manifest.Version != expectedVersion ||
-                !string.Equals(manifest.Algorithm, HashAlgorithm, StringComparison.OrdinalIgnoreCase) ||
-                manifest.Files == null || manifest.Files.Count == 0)
+            var loaded = TryDeserializeManifest(resourcePath, out ResourceHashManifest? manifest);
+            var versionMatches = loaded && manifest?.Version == expectedVersion;
+            var algorithmMatches = versionMatches
+                && string.Equals(manifest?.Algorithm, HashAlgorithm, StringComparison.OrdinalIgnoreCase);
+            if (!algorithmMatches || manifest?.Files == null || manifest.Files.Count == 0)
             {
                 MajDebug.LogError($"Invalid v{expectedVersion} resource manifest: {resourcePath}");
                 return false;
@@ -110,13 +111,17 @@ namespace MajdataPlay.ResourceUpdate
             {
                 var normalizedPath = NormalizeRelativePath(path);
                 var hash = rawHash?.Trim().ToLowerInvariant();
-                if (normalizedPath == null || normalizedPath != path || hash == null || !IsSha256(hash) ||
-                    !hashes.TryAdd(normalizedPath, hash))
+                if (normalizedPath != null && normalizedPath == path && hash != null)
                 {
-                    MajDebug.LogError($"Invalid v{expectedVersion} resource entry: {path}");
-                    hashes.Clear();
-                    return false;
+                    var validHash = IsSha256(hash);
+                    if (validHash && hashes.TryAdd(normalizedPath, hash))
+                    {
+                        continue;
+                    }
                 }
+                MajDebug.LogError($"Invalid v{expectedVersion} resource entry: {path}");
+                hashes.Clear();
+                return false;
             }
 
             return true;
@@ -130,8 +135,9 @@ namespace MajdataPlay.ResourceUpdate
             IReadOnlyDictionary<string, string> v2Hashes,
             out string[] diffPaths)
         {
-            if (!TryDeserializeManifest(DiffManifestResourcePath, out ResourceDiffManifest? manifest) || manifest == null ||
-                manifest.BaseVersion != 1 || manifest.TargetVersion != 2 || manifest.Files == null)
+            var loaded = TryDeserializeManifest(DiffManifestResourcePath, out ResourceDiffManifest? manifest);
+            var versionsMatch = loaded && manifest?.BaseVersion == 1 && manifest.TargetVersion == 2;
+            if (!versionsMatch || manifest?.Files == null)
             {
                 MajDebug.LogError($"Invalid resource diff manifest: {DiffManifestResourcePath}");
                 diffPaths = Array.Empty<string>();

@@ -76,8 +76,8 @@ namespace MajdataPlay.IO
                     {
                         case DeviceManufacturerOption.General:
                         case DeviceManufacturerOption.Nov:
-                            ButtonRing = IODetector.ButtonRingDevice == ButtonRingDeviceOption.Keyboard
-                                ? new KeyboardButtonRingDevice() : new RosenButtonRingDevice();
+                            var useKeyboard = IODetector.ButtonRingDevice == ButtonRingDeviceOption.Keyboard;
+                            ButtonRing = useKeyboard ? new KeyboardButtonRingDevice() : new RosenButtonRingDevice();
                             break;
                         case DeviceManufacturerOption.Yuan: ButtonRing = new YuanButtonRingDevice(); break;
                         case DeviceManufacturerOption.Pipe: ButtonRing = new PipeButtonRingDevice(); break;

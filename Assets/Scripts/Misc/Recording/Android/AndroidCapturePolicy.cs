@@ -128,10 +128,14 @@ namespace MajdataPlay.Recording.Android
             }
             var width = options.Width;
             var height = options.Height;
-            if (width < 2 || height < 2 || width > 16384 || height > 16384 || ((width | height) & 1) != 0
-                || options.FrameRate < 1 || options.FrameRate > 240 || options.BitRate < 1000
-                || options.MaximumBitRate < options.BitRate || options.MaximumBitRate > int.MaxValue
-                || (options.RateControlMode != VideoRateControlMode.VBR && options.RateControlMode != VideoRateControlMode.CBR))
+            var sizeInRange = width >= 2 && height >= 2 && width <= 16384 && height <= 16384;
+            var validSize = sizeInRange && ((width | height) & 1) == 0;
+            var validFrameRate = validSize && options.FrameRate >= 1 && options.FrameRate <= 240;
+            var validBitRate = validFrameRate && options.BitRate >= 1000
+                && options.MaximumBitRate >= options.BitRate && options.MaximumBitRate <= int.MaxValue;
+            var validRateControl = validBitRate
+                && (options.RateControlMode == VideoRateControlMode.VBR || options.RateControlMode == VideoRateControlMode.CBR);
+            if (!validRateControl)
             {
                 throw new ArgumentOutOfRangeException(nameof(options), "Invalid Android encoder configuration.");
             }
@@ -165,8 +169,9 @@ namespace MajdataPlay.Recording.Android
             }
             foreach (var candidate in candidates)
             {
-                if (candidate.IsAlias || candidate.IsSoftwareOnly || !candidate.IsHardwareAccelerated
-                    || !candidate.SupportsSizeAndRate || !candidate.SupportsBitRate || !candidate.SupportsBitRateMode)
+                var isHardwareEncoder = !candidate.IsAlias && !candidate.IsSoftwareOnly && candidate.IsHardwareAccelerated;
+                var supportsVideo = isHardwareEncoder && candidate.SupportsSizeAndRate;
+                if (!supportsVideo || !candidate.SupportsBitRate || !candidate.SupportsBitRateMode)
                 {
                     continue;
                 }

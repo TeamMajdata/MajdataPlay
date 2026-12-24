@@ -205,9 +205,16 @@ namespace MajdataPlay
                     var audioManager = MajInstances.AudioManager;
                     var trackFile = FindStoredFile(OnlineChartResourceKind.Track);
                     // A stored track plays without the network, so cached charts can be previewed offline.
-                    var sample = trackFile is not null
-                        ? await audioManager.LoadMusicAsync(trackFile.Location, true, false)
-                        : await audioManager.LoadMusicFromSourceAsync(GetResourceSource(OnlineChartResourceKind.Track), token);
+                    AudioSampleWrap sample;
+                    if (trackFile is not null)
+                    {
+                        sample = await audioManager.LoadMusicAsync(trackFile.Location, true, false);
+                    }
+                    else
+                    {
+                        var source = GetResourceSource(OnlineChartResourceKind.Track);
+                        sample = await audioManager.LoadMusicFromSourceAsync(source, token);
+                    }
 
                     StoreAudioSample(_previewAudioTrackCacheKey, sample);
 
