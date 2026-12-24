@@ -104,7 +104,8 @@ namespace MajdataPlay.Rendering
                 var original = SourceMaterial;
                 if (Application.isPlaying)
                 {
-                    var themed = UiPvBackdropBlur.Enabled && UiPvBackdropBlur.IsLiquidGlass && _liquidGlassMaterial != null
+                    var useLiquidGlass = UiPvBackdropBlur.Enabled && UiPvBackdropBlur.IsLiquidGlass;
+                    var themed = useLiquidGlass && _liquidGlassMaterial != null
                         ? _liquidGlassMaterial : UiOutlineTheme.GetMaterial(original);
                     if (_backdropBackgroundPanel != null)
                     {
@@ -338,8 +339,9 @@ namespace MajdataPlay.Rendering
             {
                 _captureMaterial.CopyPropertiesFromMaterial(source);
             }
+            const int GeometryLast = (int)UnityEngine.Rendering.RenderQueue.GeometryLast;
             _captureMaterial.renderQueue = _drawBeforeCameraExtension
-                ? (int)UnityEngine.Rendering.RenderQueue.GeometryLast : MajUiBackdropBridge.CategoryBackgroundQueue;
+                ? GeometryLast : MajUiBackdropBridge.CategoryBackgroundQueue;
             return _captureMaterial;
         }
 

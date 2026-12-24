@@ -68,10 +68,15 @@ namespace MajdataPlay.Rendering
                     Debug.LogWarning($"RawSpriteRenderer: '{sprite.name}' uses Tight atlas packing. Sliced/Tiled require rectangular packing; using Simple geometry.", sprite);
                     useSimple = true;
                 }
-                var mesh = useSimple
-                    ? BuildSimpleMesh(sprite, flipX, flipY)
-                    : RawSpriteMeshBuilder.Build(sprite, flipX, flipY, drawMode, size,
-                        tileMode, adaptiveModeThreshold);
+                Mesh mesh;
+                if (useSimple)
+                {
+                    mesh = BuildSimpleMesh(sprite, flipX, flipY);
+                }
+                else
+                {
+                    mesh = RawSpriteMeshBuilder.Build(sprite, flipX, flipY, drawMode, size, tileMode, adaptiveModeThreshold);
+                }
                 entry = new MeshEntry(key, mesh);
                 Meshes.Add(key, entry);
             }
@@ -116,7 +121,9 @@ namespace MajdataPlay.Rendering
             var uvs = meshData.GetVertexData<Vector2>(1);
             var colors = meshData.GetVertexData<Color32>(2);
 
-            var scale = new Vector3(flipX ? -1f : 1f, flipY ? -1f : 1f, 1f);
+            var scaleX = flipX ? -1f : 1f;
+            var scaleY = flipY ? -1f : 1f;
+            var scale = new Vector3(scaleX, scaleY, 1f);
             var defaultColor = new Color32(255, 255, 255, 255);
 
             for (var i = 0; i < vertexCount; i++)
