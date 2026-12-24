@@ -148,6 +148,7 @@ BREAKING CHANGE: implicit IPv4 channels are no longer inferred.
 - 所有C#代码不要使用单行语句样式。
 - 所有C#代码都应当启用Nullable（包括Unity object），并在源码中添加`#nullable enable`
 - 为统一代码风格，局部参数尽可能地使用`var`。
+- 布尔表达式过长或逻辑复杂时，必须先按语义将子条件拆分为多个命名清晰的 `bool` 局部变量，再用这些变量组合最终条件。拆分时必须保留原有的求值顺序和短路行为，避免提前执行依赖前置条件的操作。
 - 禁止在单个文件内声明多个 `class`、`enum` 或 `struct`；需要多个类型时应拆分到独立文件。
 - 严禁滥用 `partial`；除非有明确且必要的理由（例如源生成、Unity 序列化或跨文件扩展的既有架构约束），不得将类型拆分到多个 `partial` 声明中。
 - 避免方法、构造函数含有过多的形参；当传入参数数量较多时，优先创建新的 `class` 或 `struct` 将多个参数聚合。
