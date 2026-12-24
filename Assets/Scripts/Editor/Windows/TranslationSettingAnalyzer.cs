@@ -270,8 +270,8 @@ namespace MajdataPlay.Editor.Windows
             var conditions = new List<string>();
             foreach (var attribute in property.GetCustomAttributesData())
             {
-                if (attribute.AttributeType.FullName != SettingsNamespace + "ShowInSettingUIWhenAttribute" ||
-                    attribute.ConstructorArguments.Count != 2 ||
+                var isVisibilityRule = attribute.AttributeType.FullName == SettingsNamespace + "ShowInSettingUIWhenAttribute";
+                if (!isVisibilityRule || attribute.ConstructorArguments.Count != 2 ||
                     attribute.ConstructorArguments[0].Value is not string memberPath)
                 {
                     continue;
@@ -280,9 +280,11 @@ namespace MajdataPlay.Editor.Windows
                 {
                     diagnostics.Add($"[Settings] {path}: ShowInSettingUIWhen path \"{memberPath}\" cannot be resolved from {ownerType.FullName}; the runtime always shows this entry.");
                 }
-                var values = attribute.ConstructorArguments[1].Value is IReadOnlyCollection<CustomAttributeTypedArgument> arguments
-                    ? string.Join(" or ", arguments.Select(FormatArgument))
-                    : "null";
+                var values = "null";
+                if (attribute.ConstructorArguments[1].Value is IReadOnlyCollection<CustomAttributeTypedArgument> arguments)
+                {
+                    values = string.Join(" or ", arguments.Select(FormatArgument));
+                }
                 conditions.Add($"{memberPath} = {values}");
             }
             return conditions.Count == 0 ? string.Empty : $" [shown when {string.Join(" and ", conditions)}]";
@@ -580,9 +582,17 @@ namespace MajdataPlay.Editor.Windows
         /// <returns>True for a supported integer or floating-point type; otherwise false.</returns>
         private static bool IsNumber(Type type)
         {
-            return type == typeof(int) || type == typeof(long) || type == typeof(short) || type == typeof(byte) ||
-                type == typeof(uint) || type == typeof(ulong) || type == typeof(ushort) || type == typeof(sbyte) ||
-                type == typeof(float) || type == typeof(double) || type == typeof(decimal);
+            var isSignedWord = type == typeof(int) || type == typeof(long) || type == typeof(short);
+            if (isSignedWord || type == typeof(byte))
+            {
+                return true;
+            }
+            var isUnsignedWord = type == typeof(uint) || type == typeof(ulong) || type == typeof(ushort);
+            if (isUnsignedWord || type == typeof(sbyte))
+            {
+                return true;
+            }
+            return type == typeof(float) || type == typeof(double) || type == typeof(decimal);
         }
 
         /// <summary>
@@ -611,9 +621,15 @@ namespace MajdataPlay.Editor.Windows
         {
             for (var i = 0; i < source.Templates.Count; i++)
             {
-                var usage = isNumericValue
-                    ? (i == 0 ? NumericValueUsage : NumericValueFallbackUsage)
-                    : (i == 0 ? " (option value)" : " (option value fallback)");
+                string usage;
+                if (isNumericValue)
+                {
+                    usage = i == 0 ? NumericValueUsage : NumericValueFallbackUsage;
+                }
+                else
+                {
+                    usage = i == 0 ? " (option value)" : " (option value fallback)";
+                }
                 AddKey(FormatKey(source.Templates[i], source.OptionName, value), path + usage, keys, diagnostics);
             }
         }
@@ -874,9 +890,9 @@ namespace MajdataPlay.Editor.Windows
             foreach (var attribute in attributes)
             {
                 var attributeName = attribute.AttributeType.FullName;
-                if (attributeName != SettingsNamespace + "NoTranslationAttribute" &&
-                    attributeName != SettingsNamespace + "UseTranslationAttribute" &&
-                    attributeName != SettingsNamespace + "UseGeneralTranslationAttribute")
+                var isTranslationAttribute = attributeName == SettingsNamespace + "NoTranslationAttribute"
+                    || attributeName == SettingsNamespace + "UseTranslationAttribute";
+                if (!isTranslationAttribute && attributeName != SettingsNamespace + "UseGeneralTranslationAttribute")
                 {
                     continue;
                 }

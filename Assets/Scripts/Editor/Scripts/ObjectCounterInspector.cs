@@ -264,9 +264,12 @@ namespace MajdataPlay.Editor
                     EditorGUILayout.LabelField("Range", $"{FormatDiff(min)} to {FormatDiff(max)}");
                     EditorGUILayout.LabelField("Latest", FormatLatestDiffs(diffs));
                 }
-                var gauge = info.IsJudgeTimingGaugeEnabled
-                    ? $"{FormatDiff(info.JudgeTimingGaugeAverageMSec)} (average of the latest {info.JudgeTimingGaugeScaleCount})"
-                    : "disabled";
+                var gauge = "disabled";
+                if (info.IsJudgeTimingGaugeEnabled)
+                {
+                    var average = FormatDiff(info.JudgeTimingGaugeAverageMSec);
+                    gauge = $"{average} (average of the latest {info.JudgeTimingGaugeScaleCount})";
+                }
                 EditorGUILayout.LabelField("Timing gauge", gauge);
                 EditorGUILayout.LabelField("Fast/late of notes", info.NoteFastLateDisplayOption.ToString());
                 EditorGUILayout.LabelField("Fast/late of breaks", info.BreakFastLateDisplayOption.ToString());
@@ -387,7 +390,12 @@ namespace MajdataPlay.Editor
         /// <returns>The signed difference with whether it is fast or late.</returns>
         internal static string FormatDiff(float diffMSec)
         {
-            var direction = diffMSec < 0f ? " fast" : diffMSec > 0f ? " late" : string.Empty;
+            var direction = diffMSec switch
+            {
+                < 0f => " fast",
+                > 0f => " late",
+                _ => string.Empty
+            };
             return $"{diffMSec:+0.00;-0.00;0.00} ms{direction}";
         }
 
@@ -405,7 +413,12 @@ namespace MajdataPlay.Editor
         /// <returns>The count as rich text.</returns>
         private static string FormatCount(long count)
         {
-            return count == 0 ? Colored("0", EditorGUIUtility.isProSkin ? "#6F6F6F" : "#9C9C9C") : count.ToString();
+            if (count != 0)
+            {
+                return count.ToString();
+            }
+            var color = EditorGUIUtility.isProSkin ? "#6F6F6F" : "#9C9C9C";
+            return Colored("0", color);
         }
 
         /// <summary>Indents a table row and draws its first column.</summary>

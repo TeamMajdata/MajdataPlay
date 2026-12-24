@@ -117,11 +117,13 @@ namespace MajdataPlay.Editor.Windows
         /// <returns>True when the code point is ignored by this parser.</returns>
         public static bool IsSkipped(uint codePoint)
         {
-            return codePoint > MaxCodePoint ||
-                   codePoint < 0x20 ||
-                   (codePoint >= 0x7F && codePoint <= 0x9F) ||
-                   (codePoint >= 0xD800 && codePoint <= 0xDFFF) ||
-                   codePoint == 0xFEFF;
+            var outsideRange = codePoint > MaxCodePoint || codePoint < 0x20;
+            if (outsideRange || (codePoint >= 0x7F && codePoint <= 0x9F))
+            {
+                return true;
+            }
+            var isSurrogate = codePoint >= 0xD800 && codePoint <= 0xDFFF;
+            return isSurrogate || codePoint == 0xFEFF;
         }
 
         /// <summary>Parses one range list entry: a single code point or two code points joined by a hyphen.</summary>

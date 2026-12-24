@@ -534,9 +534,15 @@ namespace MajdataPlay.Editor.Windows
             element.Q<Toggle>("checked").SetValueWithoutNotify(candidate.IsChecked);
             element.Q<Label>("change").text = candidate.Change == TranslationKeyChange.Add ? "+ Add" : "- Remove";
             element.Q<Label>("key").text = candidate.Key;
-            element.Q<Label>("note").text = candidate.Change == TranslationKeyChange.Remove
-                ? "not found by scan"
-                : candidate.IsOptional ? "optional numeric value" : string.Empty;
+            var note = element.Q<Label>("note");
+            if (candidate.Change == TranslationKeyChange.Remove)
+            {
+                note.text = "not found by scan";
+            }
+            else
+            {
+                note.text = candidate.IsOptional ? "optional numeric value" : string.Empty;
+            }
         }
 
         /// <summary>Creates reports of inferred keys and unresolved dynamic calls.</summary>
@@ -1093,9 +1099,14 @@ namespace MajdataPlay.Editor.Windows
             }
             if (_candidates.Count == 0)
             {
-                _reviewSummary.text = _hasAnalysis
-                    ? "The template matches the last scan; there is nothing to review."
-                    : $"Analyze {RuntimeAssemblyName} to propose template changes.";
+                if (_hasAnalysis)
+                {
+                    _reviewSummary.text = "The template matches the last scan; there is nothing to review.";
+                }
+                else
+                {
+                    _reviewSummary.text = $"Analyze {RuntimeAssemblyName} to propose template changes.";
+                }
                 return;
             }
             var additions = _candidates.Count(candidate => candidate.Change == TranslationKeyChange.Add);
@@ -1179,9 +1190,11 @@ namespace MajdataPlay.Editor.Windows
         /// <returns>Sorted sources, or a notice that the key is manually maintained.</returns>
         private string GetSources(string key)
         {
-            return _fixedKeys.TryGetValue(key, out var sources)
-                ? string.Join(Environment.NewLine, sources.OrderBy(source => source, StringComparer.Ordinal))
-                : "Not proven by the current assembly analysis; retained as a manually maintained key.";
+            if (!_fixedKeys.TryGetValue(key, out var sources))
+            {
+                return "Not proven by the current assembly analysis; retained as a manually maintained key.";
+            }
+            return string.Join(Environment.NewLine, sources.OrderBy(source => source, StringComparer.Ordinal));
         }
 
         /// <summary>Tests whether text matches an editor search.</summary>

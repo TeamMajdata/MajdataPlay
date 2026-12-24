@@ -290,9 +290,9 @@ namespace MajdataPlay.Editor.Windows
         {
             if (!TmpFontPrewarmer.IsDynamic(fontAsset))
             {
-                EditorGUILayout.HelpBox(DescribeStaticHandling(fontAsset), TmpFontPrewarmer.GetSourceFont(fontAsset) == null && _options.IncludeStaticAssets
-                                            ? MessageType.Warning
-                                            : MessageType.Info);
+                var description = DescribeStaticHandling(fontAsset);
+                var warn = TmpFontPrewarmer.GetSourceFont(fontAsset) == null && _options.IncludeStaticAssets;
+                EditorGUILayout.HelpBox(description, warn ? MessageType.Warning : MessageType.Info);
                 return;
             }
             if (!TmpFontPrewarmer.GetClearDynamicDataOnBuild(fontAsset))
@@ -321,11 +321,19 @@ namespace MajdataPlay.Editor.Windows
             {
                 return "Static without a source font reference: characters cannot be baked into it. Its fallbacks are still prewarmed.";
             }
-            var growth = fontAsset.isMultiAtlasTexturesEnabled
-                ? "new atlas pages are added when it is full"
-                : _options.GrowStaticAtlases
-                    ? $"the atlas grows up to {_options.MaxStaticAtlasSize} when full"
-                    : "characters that do not fit go to its fallbacks";
+            string growth;
+            if (fontAsset.isMultiAtlasTexturesEnabled)
+            {
+                growth = "new atlas pages are added when it is full";
+            }
+            else if (_options.GrowStaticAtlases)
+            {
+                growth = $"the atlas grows up to {_options.MaxStaticAtlasSize} when full";
+            }
+            else
+            {
+                growth = "characters that do not fit go to its fallbacks";
+            }
             return $"Static {fontAsset.atlasWidth}x{fontAsset.atlasHeight}: characters its source font has are baked into the atlas " +
                    $"({growth}); it stays static with a non-readable atlas.";
         }
@@ -511,11 +519,15 @@ namespace MajdataPlay.Editor.Windows
         private void RunPrewarm()
         {
             var fallbackNote = _options.IncludeFallbacks ? " and their fallbacks" : string.Empty;
-            var staticNote = _options.IncludeStaticAssets
-                ? _options.GrowStaticAtlases
-                    ? " Static assets are baked in place and their atlases may be rebuilt at a larger size."
-                    : " Static assets are baked in place."
-                : string.Empty;
+            var staticNote = string.Empty;
+            if (_options.IncludeStaticAssets)
+            {
+                staticNote = " Static assets are baked in place.";
+                if (_options.GrowStaticAtlases)
+                {
+                    staticNote = " Static assets are baked in place and their atlases may be rebuilt at a larger size.";
+                }
+            }
             var message = $"Add up to {_codePoints.Count} characters to {_fontAssets.Count} font asset(s){fallbackNote}?{staticNote}\n\n" +
                           "Modified assets are saved to disk and the change cannot be undone.";
             if (!EditorUtility.DisplayDialog(WindowTitle, message, "Prewarm", "Cancel"))
