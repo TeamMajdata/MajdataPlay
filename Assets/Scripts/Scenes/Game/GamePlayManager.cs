@@ -965,9 +965,11 @@ namespace MajdataPlay.Scenes.Game
 
             // Bake the lead-in into the music stream so it starts before chart zero and the clock can lock to it from the
             // first frame. Practice mode seeks into the track and keeps the frame-driven start.
-            var preRollSample = !IsPracticeMode && PlaybackSpeed == 1f
-                ? AudioManager.TryCreatePreRollMusic(_audioSample!, extraTime + PRE_ROLL_MARGIN_SEC)
-                : null;
+            AudioSampleWrap? preRollSample = null;
+            if (!IsPracticeMode && PlaybackSpeed == 1f)
+            {
+                preRollSample = AudioManager.TryCreatePreRollMusic(_audioSample!, extraTime + PRE_ROLL_MARGIN_SEC);
+            }
             _hasPreRollMusic = preRollSample is not null;
             if (_hasPreRollMusic)
             {
@@ -1071,9 +1073,14 @@ namespace MajdataPlay.Scenes.Game
 #endif
             await MajInstances.SceneSwitcher.FadeOutAsync(); //wait the animation
 
-            _audioStartTime = _hasPreRollMusic
-                ? (float)(_timer.ElapsedSecondsAsFloat + _preRollSeconds)
-                : (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
+            if (_hasPreRollMusic)
+            {
+                _audioStartTime = (float)(_timer.ElapsedSecondsAsFloat + _preRollSeconds);
+            }
+            else
+            {
+                _audioStartTime = (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
+            }
             _gameClock.Clear();
             _musicTimeMap.Clear();
             _thisFrameSec = _hasPreRollMusic ? -_preRollSeconds : -extraTime;
@@ -1625,18 +1632,24 @@ namespace MajdataPlay.Scenes.Game
                             }
 
                             _musicTimeMap.Update(frameInputTicks, _thisFrameSec, MajTimeline.FrameCount, inputCutoffTicks);
-                            var audioDifference = hasHeardPosition && _gameClock.IsInitialized
-                                ? (float)(heardOutputSeconds - _thisFrameSec)
-                                : (float)_audioSample.CurrentSec - (_thisFrameSec * playbackSpeed);
+                            float audioDifference;
+                            if (hasHeardPosition && _gameClock.IsInitialized)
+                            {
+                                audioDifference = (float)(heardOutputSeconds - _thisFrameSec);
+                            }
+                            else
+                            {
+                                audioDifference = (float)_audioSample.CurrentSec - (_thisFrameSec * playbackSpeed);
+                            }
                             var videoDifference = (float)_bgManager.CurrentSec - (_thisFrameSec * playbackSpeed);
                             var ratePpm = (float)((_gameClock.Rate - 1) * 1_000_000);
                             UpdateDiagnosticText(audioDifference, videoDifference, (float)latency, ratePpm, Time.unscaledDeltaTime);
 #if UNITY_ANDROID || UNITY_EDITOR
                             if (_syncTrace is not null && (_hasPreRollMusic || _musicPlaybackStartedAt.HasValue))
                             {
-                                var report = _syncTrace.Sample(_gameClock, elapsedSeconds,
-                                    hasHeardPosition ? heardOutputSeconds : double.NaN,
-                                    hasHeardPosition ? heardSourceSeconds : double.NaN,
+                                var outputPosition = hasHeardPosition ? heardOutputSeconds : double.NaN;
+                                var sourcePosition = hasHeardPosition ? heardSourceSeconds : double.NaN;
+                                var report = _syncTrace.Sample(_gameClock, elapsedSeconds, outputPosition, sourcePosition,
                                     heardSampleBefore, heardSampleAfter, _audioSample, _noteAudioManager.AnswerTrack);
                                 if (report is not null)
                                 {

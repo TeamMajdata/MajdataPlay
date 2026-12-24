@@ -311,9 +311,12 @@ namespace MajdataPlay.Timer
             }
 
             var trimDelta = deltaTime - catchUpDelta;
-            var trimLimit = _preRollAcquisition
-                ? PreRollTrimLimit
-                : Math.Abs(_filteredError) > LockThresholdSeconds ? AcquireTrimLimit : LockedTrimLimit;
+            var trimLimit = PreRollTrimLimit;
+            if (!_preRollAcquisition)
+            {
+                var acquiring = Math.Abs(_filteredError) > LockThresholdSeconds;
+                trimLimit = acquiring ? AcquireTrimLimit : LockedTrimLimit;
+            }
             var gain = _preRollAcquisition ? PreRollGain : 0.25;
             _integral += _filteredError * trimDelta * 0.05;
             _integral = Clamp(_integral, -trimLimit, trimLimit);

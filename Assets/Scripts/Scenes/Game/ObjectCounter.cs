@@ -85,11 +85,10 @@ namespace MajdataPlay.Scenes.Game
         {
             get
             {
-                return _noteJudgeStats.TapJudgedCount == TapSum &&
-                       _noteJudgeStats.HoldJudgedCount == HoldSum &&
-                       _noteJudgeStats.SlideJudgedCount == SlideSum &&
-                       _noteJudgeStats.TouchJudgedCount == TouchSum &&
-                       _noteJudgeStats.BreakJudgedCount == BreakSum;
+                var tapAndHoldFinished = _noteJudgeStats.TapJudgedCount == TapSum && _noteJudgeStats.HoldJudgedCount == HoldSum;
+                var slideAndTouchFinished = tapAndHoldFinished && _noteJudgeStats.SlideJudgedCount == SlideSum
+                    && _noteJudgeStats.TouchJudgedCount == TouchSum;
+                return slideAndTouchFinished && _noteJudgeStats.BreakJudgedCount == BreakSum;
             }
         }
 
@@ -603,6 +602,8 @@ namespace MajdataPlay.Scenes.Game
         internal ObjectCounterDebugInfo CaptureDebugInfo()
         {
             var isDanLifeEnabled = _gameInfo is not null && _gameInfo.IsDanLifeEnabled;
+            var currentHp = isDanLifeEnabled ? _gameInfo!.CurrentHP : 0;
+            var maxHp = isDanLifeEnabled ? _gameInfo!.MaxHP : 0;
 
             return new ObjectCounterDebugInfo()
             {
@@ -641,8 +642,8 @@ namespace MajdataPlay.Scenes.Game
                 SubScreenInfoOption = _subScreenInfoDisplayOption,
                 TopInfoOption = MajEnv.UserSettings.Display.TopInfo,
                 IsDanLifeEnabled = isDanLifeEnabled,
-                CurrentHP = isDanLifeEnabled ? _gameInfo.CurrentHP : 0,
-                MaxHP = isDanLifeEnabled ? _gameInfo.MaxHP : 0,
+                CurrentHP = currentHp,
+                MaxHP = maxHp,
                 TapGradeCounts = (int[])_judgedTapCount.Clone(),
                 HoldGradeCounts = (int[])_judgedHoldCount.Clone(),
                 TouchHoldGradeCounts = (int[])_judgedTouchHoldCount.Clone(),
