@@ -1012,17 +1012,28 @@ namespace MajdataPlay.IO
                 {
 #if UNITY_STANDALONE_WIN
                     case SoundBackendOption.Wasapi:
-                        return BassWasapi.IsStarted && BassWasapi.GetInfo(out var wasapi) &&
-                               wasapi.Frequency > 0 && wasapi.Channels > 0 &&
-                               BassGlobalMixer > 0 && Bass.ChannelGetInfo(BassGlobalMixer, out _);
+                        if (!BassWasapi.IsStarted || !BassWasapi.GetInfo(out var wasapi))
+                        {
+                            return false;
+                        }
+                        var hasWasapiOutput = wasapi.Frequency > 0 && wasapi.Channels > 0;
+                        return hasWasapiOutput && BassGlobalMixer > 0 && Bass.ChannelGetInfo(BassGlobalMixer, out _);
                     case SoundBackendOption.Asio:
-                        return BassAsio.IsStarted && BassAsio.GetInfo(out var asio) && asio.Outputs > 0 &&
-                               BassAsio.Rate > 0 && BassGlobalMixer > 0 && Bass.ChannelGetInfo(BassGlobalMixer, out _);
+                        if (!BassAsio.IsStarted || !BassAsio.GetInfo(out var asio))
+                        {
+                            return false;
+                        }
+                        var hasAsioOutput = asio.Outputs > 0 && BassAsio.Rate > 0;
+                        return hasAsioOutput && BassGlobalMixer > 0 && Bass.ChannelGetInfo(BassGlobalMixer, out _);
 #endif
                     case SoundBackendOption.BassSimple:
                         var device = Bass.CurrentDevice;
-                        return device > Bass.NoSoundDevice && Bass.GetDeviceInfo(device, out var bassDevice) &&
-                               bassDevice.IsEnabled && bassDevice.IsInitialized && Bass.GetInfo(out _);
+                        if (device <= Bass.NoSoundDevice || !Bass.GetDeviceInfo(device, out var bassDevice))
+                        {
+                            return false;
+                        }
+                        var isDeviceReady = bassDevice.IsEnabled && bassDevice.IsInitialized;
+                        return isDeviceReady && Bass.GetInfo(out _);
                     default:
                         return false;
                 }
