@@ -42,9 +42,17 @@ namespace MajdataPlay.IO
             float repeatInterval,
             out int direction)
         {
-            direction = positivePressed ? 1 : negativePressed ? -1 : 0;
-            if (direction == 0)
+            if (positivePressed)
             {
+                direction = 1;
+            }
+            else if (negativePressed)
+            {
+                direction = -1;
+            }
+            else
+            {
+                direction = 0;
                 Reset();
                 return false;
             }
