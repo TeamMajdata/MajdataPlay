@@ -212,6 +212,15 @@ namespace MajdataPlay.Recording.Android
             }
         }
 
+        /// <summary>Checks whether the camera texture can be submitted without conversion or a resolve.</summary>
+        /// <param name="source">The existing camera texture supplied by MRP.</param>
+        /// <returns>True for a created, single-sample RGBA8 texture of the configured size.</returns>
+        private bool MatchesSurface(RenderTexture source)
+        {
+            var matchesSize = source.IsCreated() && source.width == _width && source.height == _height;
+            return matchesSize && source.graphicsFormat == GraphicsFormat.R8G8B8A8_UNorm && source.antiAliasing == 1;
+        }
+
         /// <summary>Inspects or submits one camera texture from MRP's ordered command stream.</summary>
         /// <param name="source">Resolved color, owned by MRP.</param>
         /// <param name="commands">Commands executed before the final display copy.</param>
@@ -223,8 +232,7 @@ namespace MajdataPlay.Recording.Android
                 return;
             }
             _lastFrame = frame;
-            if (source == null || !source.IsCreated() || source.width != _width || source.height != _height
-                || source.graphicsFormat != GraphicsFormat.R8G8B8A8_UNorm || source.antiAliasing != 1)
+            if (source == null || !MatchesSurface(source))
             {
                 _failure = $"Surface requires resolved RGBA8 color at {_width}x{_height}.";
                 return;

@@ -91,9 +91,14 @@ namespace MajdataPlay.Recording.Android
         /// <exception cref="NotSupportedException">Hardware or swapchain initialization failed.</exception>
         public void Open(string component, EncoderOptions options)
         {
-            var id = MajSurfaceOpen(GCHandle.ToIntPtr(_owner), s_write, s_seek, component,
-                options.Format == VideoEncodingFormat.HEVC ? 1 : 0, options.Width, options.Height,
-                options.FrameRate, checked((int)options.BitRate), options.RateControlMode == VideoRateControlMode.CBR ? 1 : 0);
+            var owner = GCHandle.ToIntPtr(_owner);
+            var useHevc = options.Format == VideoEncodingFormat.HEVC ? 1 : 0;
+            var width = options.Width;
+            var height = options.Height;
+            var frameRate = options.FrameRate;
+            var bitRate = checked((int)options.BitRate);
+            var useCbr = options.RateControlMode == VideoRateControlMode.CBR ? 1 : 0;
+            var id = MajSurfaceOpen(owner, s_write, s_seek, component, useHevc, width, height, frameRate, bitRate, useCbr);
             if (id <= 0)
             {
                 throw new NotSupportedException($"Vulkan surface setup failed for {component} (native error {id}).");
