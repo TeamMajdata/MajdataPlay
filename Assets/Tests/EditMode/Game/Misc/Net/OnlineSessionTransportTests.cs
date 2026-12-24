@@ -66,7 +66,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(requests, Has.Length.EqualTo(6));
                 foreach (var request in requests)
                 {
-                    Assert.That(request.GetHeader("User-Agent"), Is.EqualTo(MajEnv.HTTP_USER_AGENT), request.Target);
+                    Assert.That(request.GetHeader("User-Agent"), Is.EqualTo(MajEnv.UserAgent), request.Target);
                 }
                 Assert.That(requests[0].Target, Is.EqualTo("/proxy/api/account/Login"));
                 Assert.That(requests[1].Target, Is.EqualTo("/proxy/api/account/profile"));

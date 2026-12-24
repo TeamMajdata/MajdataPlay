@@ -85,12 +85,19 @@ namespace MajdataPlay
         };
 
 #if UNITY_ANDROID // Android Only (User Agent)
-        public static string HTTP_USER_AGENT { get; } = $"MajdataPlay Android/{MajInstances.GameVersion.ToString()}";
+        public const string ProductName = "MajdataPlay Android";
 #elif UNITY_IOS // iOS Only (User Agent)
-        public static string HTTP_USER_AGENT { get; } = $"MajdataPlay iOS/{MajInstances.GameVersion.ToString()}";
+        public const string ProductName = "MajdataPlay iOS";
+#elif UNITY_STANDALONE_LINUX // Linux Only (User Agent)
+        public const string ProductName = "MajdataPlay Linux";
+#elif UNITY_STANDALONE_OSX // macOS Only (User Agent)
+        public const string ProductName = "MajdataPlay macOS";
+#elif UNITY_STANDALONE_WIN // Windows Only (User Agent)
+        public const string ProductName = "MajdataPlay Windows";
 #else
-        public static string HTTP_USER_AGENT { get; } = $"MajdataPlay/{MajInstances.GameVersion.ToString()}";
+        public const string ProductName = "MajdataPlay Unknown";
 #endif
+        public static string UserAgent { get; } = $"{ProductName}/{MajInstances.GameVersion.ToString()}";
         internal static HardwareEncoder HWEncoder { get; set; } = HardwareEncoder.None;
         internal static RunningMode Mode { get; set; } = RunningMode.Play;
 #if UNITY_EDITOR
@@ -189,7 +196,7 @@ namespace MajdataPlay
         /// <param name="handler">The transport used by this client.</param>
         /// <param name="disposeHandler">Whether this client owns the handler.</param>
         /// <param name="useGameTimeout">Whether to apply <see cref="HttpTimeout"/> or keep the framework default for diagnostics.</param>
-        /// <returns>A client using the platform-specific <see cref="HTTP_USER_AGENT"/>.</returns>
+        /// <returns>A client using the platform-specific <see cref="UserAgent"/>.</returns>
         /// <exception cref="ArgumentNullException">The handler is null.</exception>
         /// <exception cref="FormatException">The configured user agent is not a valid HTTP User-Agent value.</exception>
         internal static HttpClient CreateHttpClient(HttpMessageHandler handler, bool disposeHandler = true, bool useGameTimeout = true)
@@ -199,7 +206,7 @@ namespace MajdataPlay
             {
                 client.Timeout = HttpTimeout;
             }
-            client.DefaultRequestHeaders.UserAgent.ParseAdd(HTTP_USER_AGENT);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
             return client;
         }
 
@@ -470,7 +477,7 @@ namespace MajdataPlay
             IsLowMemoryDevice = SystemInfo.systemMemorySize < 4096;
 
             UnityWebRequestFactory.Timeout = HttpTimeout;
-            UnityWebRequestFactory.UserAgent = HTTP_USER_AGENT;
+            UnityWebRequestFactory.UserAgent = UserAgent;
 
             GameManager.OnAppQuit += OnApplicationQuit;
             GameManager.OnSave += OnSave;

@@ -87,14 +87,14 @@ namespace MajdataPlay.Tests.Game.Misc.Base
 #elif UNITY_IOS
             Assert.That(MajEnv.HTTP_USER_AGENT, Does.StartWith("MajdataPlay iOS/"));
 #else
-            Assert.That(MajEnv.HTTP_USER_AGENT, Does.StartWith("MajdataPlay/"));
+            Assert.That(MajEnv.UserAgent, Does.StartWith("MajdataPlay/"));
 #endif
             Assert.That(MajEnv.Randomizer, Is.SameAs(MajEnv.Randomizer));
             Assert.That(MajEnv.GameProcess.Id, Is.GreaterThan(0));
             Assert.That(MajEnv.GlobalCT.IsCancellationRequested, Is.False);
             Assert.That(Handler.CookieContainer, Is.Null, "Public requests must not send account cookies.");
             Assert.That(MajEnv.SharedHttpClient.Timeout, Is.EqualTo(MajEnv.HttpTimeout));
-            Assert.That(MajEnv.SharedHttpClient.DefaultRequestHeaders.UserAgent.ToString(), Is.EqualTo(MajEnv.HTTP_USER_AGENT));
+            Assert.That(MajEnv.SharedHttpClient.DefaultRequestHeaders.UserAgent.ToString(), Is.EqualTo(MajEnv.UserAgent));
             Assert.That(MajEnv.UserJsonReaderOption.Converters, Is.Not.Empty);
             Assert.That(MajInstances.GameVersion.ToString(), Is.EqualTo("0.1.51"));
         }

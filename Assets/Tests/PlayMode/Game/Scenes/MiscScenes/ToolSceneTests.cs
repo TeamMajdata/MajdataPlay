@@ -191,8 +191,8 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
 
             var httpClient = PrivateMember.GetField<HttpClient>(page, "_httpClient");
             var curl = PrivateMember.GetField<HttpClient>(page, "_curl");
-            Assert.That(httpClient.DefaultRequestHeaders.UserAgent.ToString(), Is.EqualTo(MajEnv.HTTP_USER_AGENT));
-            Assert.That(curl.DefaultRequestHeaders.UserAgent.ToString(), Is.EqualTo(MajEnv.HTTP_USER_AGENT));
+            Assert.That(httpClient.DefaultRequestHeaders.UserAgent.ToString(), Is.EqualTo(MajEnv.UserAgent));
+            Assert.That(curl.DefaultRequestHeaders.UserAgent.ToString(), Is.EqualTo(MajEnv.UserAgent));
 
             PrivateMember.Invoke(page, "Log", "first");
             PrivateMember.Invoke(page, "Log", "second");
