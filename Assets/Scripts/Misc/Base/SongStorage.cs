@@ -234,9 +234,14 @@ namespace MajdataPlay
                 var oldCollections = Collections;
                 var oldCharts = s_allCharts;
                 var oldRecommendCharts = s_recommendCharts;
-                snapshot = await Task.Run(() => refreshOnline
-                    ? CreateOnlineSnapshotAsync(progressReporter, cancellationToken)
-                    : CreateLocalSnapshotAsync(progressReporter, cancellationToken), cancellationToken).ConfigureAwait(false);
+                snapshot = await Task.Run(() =>
+                {
+                    if (refreshOnline)
+                    {
+                        return CreateOnlineSnapshotAsync(progressReporter, cancellationToken);
+                    }
+                    return CreateLocalSnapshotAsync(progressReporter, cancellationToken);
+                }, cancellationToken).ConfigureAwait(false);
                 progressReporter?.Report("MAJTEXT_CLEANING_UP".i18n());
                 cancellationToken.ThrowIfCancellationRequested();
                 snapshot = AddRecommendCollections(snapshot);
@@ -310,11 +315,13 @@ namespace MajdataPlay
                         && collection.Type == ChartStorageType.List)
                     .ToList();
                 collections.AddRange(onlineCollections);
-                var onlinePlaylists = MajEnv.SystemSettings.Network.Online.Enable
-                    ? Collections.OfType<OnlineSongCollection>()
+                var onlinePlaylists = Array.Empty<OnlineSongCollection>();
+                if (MajEnv.SystemSettings.Network.Online.Enable)
+                {
+                    onlinePlaylists = Collections.OfType<OnlineSongCollection>()
                         .Where(collection => collection.Type is ChartStorageType.PlayList or ChartStorageType.Dan)
-                        .ToArray()
-                    : Array.Empty<OnlineSongCollection>();
+                        .ToArray();
+                }
                 var favoriteHashes = new HashSet<string>(s_myFavorites.ExportHashSet());
                 var snapshot = await BuildSnapshotAsync(collections, s_localPlaylistDefinitions, favoriteHashes, cancellationToken).ConfigureAwait(false);
                 return await RebindOnlinePlaylistsAsync(snapshot, onlinePlaylists, cancellationToken).ConfigureAwait(false);
@@ -1056,9 +1063,15 @@ namespace MajdataPlay
                     .ToArray();
                 var scanningText = "MAJTEXT_SCANNING_CHARTS".i18n();
                 progressReporter?.Report(FormatScanProgress(scanningText, 0d));
-                Action<double>? reportProgress = progressReporter is null
-                    ? null
-                    : progress => progressReporter.Report(FormatScanProgress(scanningText, Math.Min(99.99d, progress * 100d)));
+                Action<double>? reportProgress = null;
+                if (progressReporter is not null)
+                {
+                    reportProgress = progress =>
+                    {
+                        var percent = Math.Min(99.99d, progress * 100d);
+                        progressReporter.Report(FormatScanProgress(scanningText, percent));
+                    };
+                }
                 using var scanner = new SongCollectionScanner(cancellationToken, reportProgress);
                 var scans = new Task<SongCollection>[directories.Length];
                 for (var i = 0; i < directories.Length; i++)
@@ -1814,14 +1827,16 @@ namespace MajdataPlay
                     MajDebug.LogError(nameof(SongStorage), "Failed to load dan, songs are empty or unable to find:" + danInfo.Name);
                     return default;
                 }
+                var collectionType = danInfo.IsPlayList ? ChartStorageType.PlayList : ChartStorageType.Dan;
+                var course = danInfo.IsPlayList ? null : danInfo;
                 if (source is not null)
                 {
                     return new OnlineSongCollection(source, danInfo.Name, targetCharts)
                     {
                         Definition = danInfo,
                         Id = id,
-                        Type = danInfo.IsPlayList ? ChartStorageType.PlayList : ChartStorageType.Dan,
-                        DanInfo = danInfo.IsPlayList ? null : danInfo
+                        Type = collectionType,
+                        DanInfo = course
                     };
                 }
                 else
@@ -1829,8 +1844,8 @@ namespace MajdataPlay
                     return new SongCollection(danInfo.Name, targetCharts)
                     {
                         Id = id,
-                        Type = danInfo.IsPlayList ? ChartStorageType.PlayList : ChartStorageType.Dan,
-                        DanInfo = danInfo.IsPlayList ? null : danInfo
+                        Type = collectionType,
+                        DanInfo = course
                     };
                 }
             });

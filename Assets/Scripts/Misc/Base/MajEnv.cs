@@ -489,6 +489,10 @@ namespace MajdataPlay
 
             // Check iOS Native Settings
 #if UNITY_IOS 
+            static string MaskSetting(string? value)
+            {
+                return string.IsNullOrEmpty(value) ? "<empty>" : "***";
+            }
             MajDebug.LogInfo($"""
 
                              ===== Majdata iOS Settings Debug =====
@@ -504,15 +508,15 @@ namespace MajdataPlay
 
                              MajnetEnabled:    {IOSNativeSettings.MajnetEnabled}
                              MajnetApi:        {IOSNativeSettings.MajnetApi}
-                             MajnetUsername:   {(string.IsNullOrEmpty(IOSNativeSettings.MajnetUsername) ? "<empty>" : "***")}
-                             MajnetPassword:   {(string.IsNullOrEmpty(IOSNativeSettings.MajnetPassword) ? "<empty>" : "***")}
+                             MajnetUsername:   {MaskSetting(IOSNativeSettings.MajnetUsername)}
+                             MajnetPassword:   {MaskSetting(IOSNativeSettings.MajnetPassword)}
                              MajnetAutoLogin:  {IOSNativeSettings.MajnetAutoLogin}
 
                              CustomEnabled:    {IOSNativeSettings.CustomEnabled}
                              CustomName:       {IOSNativeSettings.CustomName}
                              CustomApi:        {IOSNativeSettings.CustomApi}
-                             CustomUsername:   {(string.IsNullOrEmpty(IOSNativeSettings.CustomUsername) ? "<empty>" : "***")}
-                             CustomPassword:   {(string.IsNullOrEmpty(IOSNativeSettings.CustomPassword) ? "<empty>" : "***")}
+                             CustomUsername:   {MaskSetting(IOSNativeSettings.CustomUsername)}
+                             CustomPassword:   {MaskSetting(IOSNativeSettings.CustomPassword)}
                              CustomAutoLogin:  {IOSNativeSettings.CustomAutoLogin}
 
                              ===============================
@@ -562,9 +566,9 @@ namespace MajdataPlay
 
             UserSettings = ReadSettings<UserSetting>(userDocument, serializer, userFile, UserSettingsFileName);
             // Before system-settings.json exists, its settings can only come from an older settings.json.
-            SystemSettings = systemFile is not null
-                ? ReadSettings<SystemSetting>(systemDocument, serializer, systemFile, SystemSettingsFileName)
-                : ReadSettings<SystemSetting>(systemDocument, serializer, userFile, UserSettingsFileName);
+            var sourceFile = systemFile ?? userFile;
+            var sourceName = systemFile is not null ? SystemSettingsFileName : UserSettingsFileName;
+            SystemSettings = ReadSettings<SystemSetting>(systemDocument, serializer, sourceFile, sourceName);
             UserSettingsPath = userFile ?? CreateSettingsFile(UserSettingsFileName, UserSettings);
             SystemSettingsPath = systemFile ?? CreateSettingsFile(SystemSettingsFileName, SystemSettings);
 
@@ -887,8 +891,11 @@ namespace MajdataPlay
                         continue;
                     }
 
-                    if (!uri.IsAbsoluteUri || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
-                        || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+                    var isHttpRoot = uri.IsAbsoluteUri
+                        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+                    var hasCleanRoot = isHttpRoot && uri.UserInfo.Length == 0
+                        && uri.Query.Length == 0 && uri.Fragment.Length == 0;
+                    if (!hasCleanRoot)
                     {
                         MajDebug.LogWarning("Network", "[Online] Ignored an invalid API root. Use an HTTP or HTTPS directory without credentials, query or fragment.");
                         continue;
@@ -1099,9 +1106,11 @@ namespace MajdataPlay
             {
                 WriteText(temp, text);
                 var live = RootDirectory.FindFile(name);
-                return live is null
-                    ? FileSystem.File.Move(temp.Location, RootDirectory.Location, name)
-                    : FileSystem.File.Replace(temp.Location, live.Location);
+                if (live is null)
+                {
+                    return FileSystem.File.Move(temp.Location, RootDirectory.Location, name);
+                }
+                return FileSystem.File.Replace(temp.Location, live.Location);
             }
             catch
             {

@@ -150,9 +150,11 @@ namespace MajdataPlay.Net
             token.ThrowIfCancellationRequested();
             try
             {
-                return forceRefresh
-                    ? await cache.RefreshAsync(key, LoadAsync, token).ConfigureAwait(false)
-                    : await cache.GetOrAddAsync(key, LoadAsync, token).ConfigureAwait(false);
+                if (forceRefresh)
+                {
+                    return await cache.RefreshAsync(key, LoadAsync, token).ConfigureAwait(false);
+                }
+                return await cache.GetOrAddAsync(key, LoadAsync, token).ConfigureAwait(false);
             }
             catch (HttpRequestException)
             {
