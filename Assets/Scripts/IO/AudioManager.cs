@@ -589,11 +589,11 @@ namespace MajdataPlay.IO
             {
                 return null;
             }
-            (byte[]? encodedData, double gain) = sample switch
+            (byte[]? encodedData, AudioLevel level) = sample switch
             {
-                BassAudioSample bass => (bass.EncodedData, bass.NormalizationGain),
-                BassSimpleAudioSample simple => (simple.EncodedData, simple.NormalizationGain),
-                _ => (null, 1),
+                BassAudioSample bass => (bass.EncodedData, bass.Level),
+                BassSimpleAudioSample simple => (simple.EncodedData, simple.Level),
+                _ => (null, AudioLevel.Unmeasured),
             };
             if (encodedData is null)
             {
@@ -619,7 +619,7 @@ namespace MajdataPlay.IO
                 var wav = new PreRollTrackWav(reader, preRollFrames);
                 var useMixer = MajEnv.SystemSettings.Audio.Backend is SoundBackendOption.Asio or SoundBackendOption.Wasapi;
                 playback = BassVirtualTrack.TryCreate(wav, useMixer, useMixer ? GetBassGlobalMixer() : 0,
-                    sample.SupportsSpeedChange, gain: gain);
+                    sample.SupportsSpeedChange, level: level);
                 if (playback is null)
                 {
                     return null;

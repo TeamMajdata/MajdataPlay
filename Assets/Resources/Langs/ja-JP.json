@@ -210,6 +210,8 @@
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_3": "3秒",
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_4": "4秒",
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_5": "5秒",
+    "MAJSETTING_PROPERTY_LoudnessNormalization": "ラウドネス正規化",
+    "MAJSETTING_PROPERTY_LoudnessNormalization_DESC": "譜面の楽曲を一定のラウドネスで再生し、曲ごとの音量差を抑えます",
     "MAJSETTING_PROPERTY_MainScreenOffset": "メイン画面位置オフセット",
     "MAJSETTING_PROPERTY_MainScreenOffset_DESC": "メインゲーム画面の表示位置を調整します。表示の位置合わせを微調整するために使用します。",
     "MAJSETTING_PROPERTY_MainScreenPosition": "メイン画面の位置",
