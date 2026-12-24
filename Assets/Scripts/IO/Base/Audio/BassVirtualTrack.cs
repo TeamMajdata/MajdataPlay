@@ -102,9 +102,9 @@ namespace MajdataPlay.IO
                 Bass.ChannelSetAttribute(stream, ChannelAttribute.Buffer, 0);
                 if (useMixer)
                 {
-                    return BassAudioSample.CreateFromStream(stream, globalMixer, speedChange: true, gain: gain);
+                    return BassAudioSample.CreateFromStream(stream, globalMixer, speedChange: true, level);
                 }
-                return BassSimpleAudioSample.CreateFromStream(decode, stream, speedChange: true, gain: gain);
+                return BassSimpleAudioSample.CreateFromStream(decode, stream, speedChange: true, level);
             }
             catch (Exception e)
             {
