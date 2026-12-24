@@ -64,8 +64,11 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(download.Content.ReadByte(), Is.EqualTo(3));
                 var requests = server.Requests.ToArray();
                 Assert.That(requests, Has.Length.EqualTo(6));
+                foreach (var request in requests)
+                {
+                    Assert.That(request.GetHeader("User-Agent"), Is.EqualTo(MajEnv.HTTP_USER_AGENT), request.Target);
+                }
                 Assert.That(requests[0].Target, Is.EqualTo("/proxy/api/account/Login"));
-                Assert.That(requests[0].GetHeader("User-Agent"), Does.StartWith("MajdataPlay/"));
                 Assert.That(requests[1].Target, Is.EqualTo("/proxy/api/account/profile"));
                 Assert.That(requests[1].GetHeader("Cookie"), Is.EqualTo("test=member"));
                 Assert.That(member.UserProfile!.Username, Is.EqualTo("player"));

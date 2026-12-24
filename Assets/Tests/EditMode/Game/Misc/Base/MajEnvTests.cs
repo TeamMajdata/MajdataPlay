@@ -94,6 +94,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             Assert.That(MajEnv.GlobalCT.IsCancellationRequested, Is.False);
             Assert.That(Handler.CookieContainer, Is.Null, "Public requests must not send account cookies.");
             Assert.That(MajEnv.SharedHttpClient.Timeout, Is.EqualTo(MajEnv.HttpTimeout));
+            Assert.That(MajEnv.SharedHttpClient.DefaultRequestHeaders.UserAgent.ToString(), Is.EqualTo(MajEnv.HTTP_USER_AGENT));
             Assert.That(MajEnv.UserJsonReaderOption.Converters, Is.Not.Empty);
             Assert.That(MajInstances.GameVersion.ToString(), Is.EqualTo("0.1.51"));
         }

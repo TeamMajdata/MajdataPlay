@@ -28,7 +28,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Threading;
 using UnityEngine;
 using MajdataPlay.Net.Handlers;
@@ -186,20 +185,22 @@ namespace MajdataPlay
             return new OnlineSessions(s_httpClientHandler.CreateSessionHandler);
         }
 
-        /// <summary>Applies the game identity and request timeout to an HTTP channel.</summary>
+        /// <summary>Creates an HTTP channel with the game identity and an optional game timeout.</summary>
         /// <param name="handler">The transport used by this client.</param>
         /// <param name="disposeHandler">Whether this client owns the handler.</param>
-        /// <returns>A client identifying this game version to the server.</returns>
-        internal static HttpClient CreateHttpClient(HttpMessageHandler handler, bool disposeHandler = true)
+        /// <param name="useGameTimeout">Whether to apply <see cref="HttpTimeout"/> or keep the framework default for diagnostics.</param>
+        /// <returns>A client using the platform-specific <see cref="HTTP_USER_AGENT"/>.</returns>
+        /// <exception cref="ArgumentNullException">The handler is null.</exception>
+        /// <exception cref="FormatException">The configured user agent is not a valid HTTP User-Agent value.</exception>
+        internal static HttpClient CreateHttpClient(HttpMessageHandler handler, bool disposeHandler = true, bool useGameTimeout = true)
         {
-            return new HttpClient(handler, disposeHandler)
+            var client = new HttpClient(handler, disposeHandler);
+            if (useGameTimeout)
             {
-                Timeout = HttpTimeout,
-                DefaultRequestHeaders =
-                {
-                    UserAgent = { new ProductInfoHeaderValue("MajdataPlay", MajInstances.GameVersion.ToString()) },
-                }
-            };
+                client.Timeout = HttpTimeout;
+            }
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(HTTP_USER_AGENT);
+            return client;
         }
 
         /// <summary>Gets the user settings stored in settings.json, which are meant to follow the player.</summary>

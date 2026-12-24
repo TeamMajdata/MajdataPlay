@@ -86,6 +86,8 @@ namespace MajdataPlay.Tests.Plugins.Net.Curl
             using var server = LoopbackHttpServer.Respond(200, "hello", "Content-Type: text/plain; charset=utf-8", "X-Test: one");
             using var handler = new CurlHttpMessageHandler();
             using var client = new HttpClient(handler);
+            const string UserAgent = "TestClient Android/1.0";
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
             using var request = new HttpRequestMessage(HttpMethod.Get, server.Url + "path?q=1");
             request.Headers.Add("X-Request", "abc");
 
@@ -105,6 +107,7 @@ namespace MajdataPlay.Tests.Plugins.Net.Curl
             Assert.That(received!.Method, Is.EqualTo("GET"));
             Assert.That(received.Target, Is.EqualTo("/path?q=1"));
             Assert.That(received.GetHeader("X-Request"), Is.EqualTo("abc"));
+            Assert.That(received.GetHeader("User-Agent"), Is.EqualTo(UserAgent));
         });
 
         /// <summary>Checks that the response reports the HTTP version of the server's status line.</summary>
