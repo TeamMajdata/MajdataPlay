@@ -137,10 +137,11 @@ namespace MajdataPlay.Scenes.Result.Components
                 // Ratings belong to the song/chart ID, shared by all its difficulties.
                 // Capture this before saving the current result increments PlayCount.
                 var history = ScoreManager.GetSongScores(song);
-                IsFirstPlay = history.Easy.PlayCount == 0 && history.Basic.PlayCount == 0
-                    && history.Advance.PlayCount == 0 && history.Expert.PlayCount == 0
-                    && history.Master.PlayCount == 0 && history.ReMaster.PlayCount == 0
-                    && history.UTAGE.PlayCount == 0;
+                var unplayedThroughExpert = history.Easy.PlayCount == 0 && history.Basic.PlayCount == 0
+                    && history.Advance.PlayCount == 0 && history.Expert.PlayCount == 0;
+                var unplayedThroughReMaster = unplayedThroughExpert && history.Master.PlayCount == 0
+                    && history.ReMaster.PlayCount == 0;
+                IsFirstPlay = unplayedThroughReMaster && history.UTAGE.PlayCount == 0;
             }
             SetVisible(false);
             if (!_canSend)
@@ -286,7 +287,11 @@ namespace MajdataPlay.Scenes.Result.Components
 
         public void SelectVote(int vote)
         {
-            if (IsBusy || _loading || !_loaded || !_canSend || (vote != 1 && vote != -1)) return;
+            var readyToVote = !IsBusy && !_loading && _loaded && _canSend;
+            if (!readyToVote || (vote != 1 && vote != -1))
+            {
+                return;
+            }
             _vote = _vote == vote ? 0 : vote;
             RefreshControls();
         }
