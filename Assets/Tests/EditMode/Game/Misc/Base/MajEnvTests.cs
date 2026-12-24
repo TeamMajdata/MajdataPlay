@@ -82,13 +82,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             Assert.That(MajEnv.FRAME_LENGTH_MSEC, Is.EqualTo(1000f / 60).Within(1e-4f));
             Assert.That(MajEnv.SupportedAudioFormats, Does.Contain(".mp3"));
             Assert.That(MajEnv.SupportedVideoFormats, Does.Contain(".mp4"));
-#if UNITY_ANDROID
-            Assert.That(MajEnv.HTTP_USER_AGENT, Does.StartWith("MajdataPlay Android/"));
-#elif UNITY_IOS
-            Assert.That(MajEnv.HTTP_USER_AGENT, Does.StartWith("MajdataPlay iOS/"));
-#else
-            Assert.That(MajEnv.UserAgent, Does.StartWith("MajdataPlay/"));
-#endif
+            Assert.That(MajEnv.UserAgent, Is.EqualTo($"{MajEnv.ProductName}/{MajInstances.GameVersion}"));
             Assert.That(MajEnv.Randomizer, Is.SameAs(MajEnv.Randomizer));
             Assert.That(MajEnv.GameProcess.Id, Is.GreaterThan(0));
             Assert.That(MajEnv.GlobalCT.IsCancellationRequested, Is.False);
