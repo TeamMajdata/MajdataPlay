@@ -17,6 +17,7 @@ using System.Threading.Tasks;
 using MajdataPlay.Recording;
 using MajdataPlay.Net;
 using MajdataPlay.Scenes.Result.Components;
+using MajdataPlay.Scenes.Result.Components.Indicators;
 using UnityEngine.Serialization;
 using System.Threading;
 using LitMotion;
@@ -100,6 +101,11 @@ namespace MajdataPlay.Scenes.Result
         [SerializeField]
         [FormerlySerializedAs("onlineInteractionSender")]
         private OnlineInteractionSender _onlineInteractionSender;
+
+        /// <summary>Recording status in the result screen's rotating indicator line.</summary>
+        [SerializeField]
+        [FormerlySerializedAs("RecordSaveIndicator")]
+        private RecordSaveIndicator _recordSaveIndicator = null!;
 
         [SerializeField]
         private SongFeedbackPanel _feedbackPanel;
@@ -538,14 +544,20 @@ namespace MajdataPlay.Scenes.Result
             {
                 await UniTask.Delay(3000, cancellationToken: token);
             }
+            // A synchronous stop can mean either a completed save or no recording at all.
+            var isBuiltIn = MajEnv.SystemSettings.Common.RecordMode == RecordModeOption.FFmpeg;
+            var hadRecording = isBuiltIn && (Recorder.IsRecording || Recorder.IsSaving);
             var recordingSave = Recorder.StopRecordAsync();
-            if (MajEnv.SystemSettings.Common.RecordMode == RecordModeOption.FFmpeg &&
-                (!recordingSave.IsCompletedSuccessfully || Recorder.LastSaveFailed))
+            if (isBuiltIn)
             {
-                await ShowRecordingSaveAsync(recordingSave, token);
+                var hasSaveStatus = hadRecording || !recordingSave.IsCompletedSuccessfully || Recorder.LastSaveFailed;
+                if (hasSaveStatus)
+                {
+                    await ShowRecordingSaveAsync(recordingSave, token);
+                }
             }
             await UniTask.WaitUntil(() => scoreSave.IsCompleted && recordingSave.IsCompleted, cancellationToken: token);
-            if (recordingSave.IsFaulted && MajEnv.SystemSettings.Common.RecordMode != RecordModeOption.FFmpeg)
+            if (recordingSave.IsFaulted && !isBuiltIn)
             {
                 MajDebug.LogException(recordingSave.Exception.GetBaseException());
             }
@@ -558,62 +570,31 @@ namespace MajdataPlay.Scenes.Result
             CabinetLed.SetButtonLight(Color.green, 3);
         }
 
-        /// <summary>Shows elapsed save time in the space reserved for the disabled confirmation button.</summary>
+        /// <summary>Updates the recording indicator until the save completes and preserves the failure notice.</summary>
         /// <param name="save">The recording task, which continues even if the screen is destroyed.</param>
         /// <param name="token">Cancels only the result screen's progress display.</param>
         /// <returns>Completion of the save and any failure notice.</returns>
         /// <exception cref="OperationCanceledException">The result screen was destroyed.</exception>
         private async UniTask ShowRecordingSaveAsync(Task save, CancellationToken token)
         {
-            var button = (RectTransform)_confirmBtnAnim.transform;
-            // The button's CanvasGroup is hidden until saving finishes, so the status is its sibling.
-            var status = new GameObject("RecordingSaveStatus", typeof(RectTransform), typeof(Image));
-            try
+            var start = Time.unscaledTime;
+            var displayed = -1;
+            while (!save.IsCompleted)
             {
-                var panel = (RectTransform)status.transform;
-                panel.SetParent(button.parent, false);
-                status.layer = button.parent.gameObject.layer;
-                panel.localPosition = button.localPosition;
-                panel.sizeDelta = new Vector2(248f, 68f);
-                var background = status.GetComponent<Image>();
-                background.raycastTarget = false;
-                background.color = new Color(0.18f, 0.14f, 0.13f, 0.88f);
-                var label = new GameObject("Status", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
-                label.rectTransform.SetParent(panel, false);
-                label.gameObject.layer = status.layer;
-                label.rectTransform.sizeDelta = panel.sizeDelta - new Vector2(16f, 8f);
-                // The title's Latin font would rasterize missing glyphs during the first save frame.
-                label.font = _feedbackPanel.ConfirmationFont;
-                label.alignment = TextAlignmentOptions.Center;
-                label.raycastTarget = false;
-                label.enableAutoSizing = true;
-                label.fontSizeMin = 15f;
-                label.fontSizeMax = 28f;
-                var format = "MAJTEXT_SAVING_RECORDING".i18n() + " {0}s";
-                var start = Time.unscaledTime;
-                var displayed = -1;
-                while (!save.IsCompleted)
+                var elapsed = (int)(Time.unscaledTime - start);
+                if (elapsed != displayed)
                 {
-                    var elapsed = (int)(Time.unscaledTime - start);
-                    if (elapsed != displayed)
-                    {
-                        label.SetText(format, elapsed);
-                        displayed = elapsed;
-                    }
-                    await UniTask.Yield(PlayerLoopTiming.Update, token);
+                    _recordSaveIndicator.SetSaving(elapsed);
+                    displayed = elapsed;
                 }
-                if (!save.IsCompletedSuccessfully || Recorder.LastSaveFailed)
-                {
-                    label.text = "MAJTEXT_RECORDING_SAVE_FAILED".i18n();
-                    await UniTask.Delay(2500, ignoreTimeScale: true, cancellationToken: token);
-                }
+                await UniTask.Yield(PlayerLoopTiming.Update, token);
             }
-            finally
+
+            var saved = save.IsCompletedSuccessfully && !Recorder.LastSaveFailed;
+            _recordSaveIndicator.SetResult(saved);
+            if (!saved)
             {
-                if (status != null)
-                {
-                    Destroy(status);
-                }
+                await UniTask.Delay(2500, ignoreTimeScale: true, cancellationToken: token);
             }
         }
 
