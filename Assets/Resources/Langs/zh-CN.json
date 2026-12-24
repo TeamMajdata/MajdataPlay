@@ -210,6 +210,8 @@
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_3": "3秒",
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_4": "4秒",
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_5": "5秒",
+    "MAJSETTING_PROPERTY_LoudnessNormalization": "响度均衡",
+    "MAJSETTING_PROPERTY_LoudnessNormalization_DESC": "以统一的响度播放谱面音乐，减小不同乐曲之间的音量差异",
     "MAJSETTING_PROPERTY_MainScreenOffset": "主屏位置偏移",
     "MAJSETTING_PROPERTY_MainScreenOffset_DESC": "微调主画面位置",
     "MAJSETTING_PROPERTY_MainScreenPosition": "主屏幕位置",
