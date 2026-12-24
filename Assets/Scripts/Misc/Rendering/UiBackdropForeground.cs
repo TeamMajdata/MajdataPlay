@@ -233,10 +233,15 @@ namespace MajdataPlay.Rendering
         public Material GetModifiedMaterial(Material baseMaterial)
         {
             var owner = _owner;
-            if (!Application.isPlaying || !isActiveAndEnabled || owner == null || !owner.isActiveAndEnabled ||
-                !owner.SupportsCurrentStyle || (_liquidOnly && !UiPvBackdropBlur.IsLiquidGlass) ||
-                (_renderQueueOverride < 0 && owner.SourceRole != UiBackdropSourceRole.Peripheral && !owner.IsCategory) ||
-                !UiPvBackdropBlur.Enabled || baseMaterial == null)
+            if (!Application.isPlaying || !isActiveAndEnabled || owner == null || !owner.isActiveAndEnabled)
+            {
+                ReleaseMaterial();
+                return baseMaterial!;
+            }
+            var styleSupported = owner.SupportsCurrentStyle && (!_liquidOnly || UiPvBackdropBlur.IsLiquidGlass);
+            var hasQueue = styleSupported && (_renderQueueOverride >= 0
+                || owner.SourceRole == UiBackdropSourceRole.Peripheral || owner.IsCategory);
+            if (!hasQueue || !UiPvBackdropBlur.Enabled || baseMaterial == null)
             {
                 ReleaseMaterial();
                 return baseMaterial!;
@@ -256,8 +261,16 @@ namespace MajdataPlay.Rendering
                 // Native TMP/SVG or stencil modifiers may update the same source object during a material rebuild.
                 _material.CopyPropertiesFromMaterial(baseMaterial);
             }
-            _material.renderQueue = _renderQueueOverride >= 0 ? _renderQueueOverride
-                : owner.IsCategory ? MajUiBackdropBridge.CategoryQueue : MajUiBackdropBridge.ButtonGlyphQueueLowerBound;
+            if (_renderQueueOverride >= 0)
+            {
+                _material.renderQueue = _renderQueueOverride;
+            }
+            else
+            {
+                _material.renderQueue = owner.IsCategory
+                    ? MajUiBackdropBridge.CategoryQueue
+                    : MajUiBackdropBridge.ButtonGlyphQueueLowerBound;
+            }
             return _material;
         }
 
