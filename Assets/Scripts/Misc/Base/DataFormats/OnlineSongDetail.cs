@@ -629,9 +629,13 @@ namespace MajdataPlay
                 var directUri = kind == OnlineChartResourceKind.Maidata ? null : _record.GetUrl(kind);
                 try
                 {
-                    var source = directUri is { IsAbsoluteUri: true } && directUri.UserInfo.Length == 0
-                        && (directUri.Scheme == Uri.UriSchemeHttps || (directUri.Scheme == Uri.UriSchemeHttp && _serverInfo.Url.Scheme == Uri.UriSchemeHttp))
-                        ? new DownloadSource(directUri)
+                    var scheme = directUri is { IsAbsoluteUri: true } && directUri.UserInfo.Length == 0
+                        ? directUri.Scheme
+                        : null;
+                    var isHttps = scheme == Uri.UriSchemeHttps;
+                    var isAllowedHttp = scheme == Uri.UriSchemeHttp && _serverInfo.Url.Scheme == Uri.UriSchemeHttp;
+                    var source = isHttps || isAllowedHttp
+                        ? new DownloadSource(directUri!)
                         : GetResourceSource(kind);
                     var download = await Objects.GetOrDownloadAsync(source, digest.Sha256, progress, token).ConfigureAwait(false);
                     return download.File;
