@@ -101,6 +101,38 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             Assert.That(_last.alpha, Is.Zero);
         }
 
+        /// <summary>Checks that a notice arriving on the outgoing status gets time to be read.</summary>
+        [Test]
+        public void RequestTurn_WhileFadingOut_RestoresTheCurrentStatusAndResumesRotation()
+        {
+            _carousel.Advance(0f);
+            _carousel.Advance(2.5f);
+            _carousel.Advance(0.375f);
+            _carousel.RequestTurn(_first);
+            _carousel.Advance(0.375f);
+            Assert.That(_first.alpha, Is.EqualTo(1f));
+            Assert.That(_last.alpha, Is.Zero);
+            AssertTransition(_first, _last);
+        }
+
+        /// <summary>Checks that prioritizing a notice changes only the next turn, with no overlapping text.</summary>
+        [Test]
+        public void RequestTurn_HiddenNotice_FadesSequentiallyAndResumesInOrder()
+        {
+            Activate(_inactive);
+            _carousel.Advance(0f);
+            _carousel.RequestTurn(_last);
+            _carousel.Advance(0.375f);
+            Assert.That(_first.alpha, Is.EqualTo(0.5f).Within(0.001f));
+            Assert.That(_last.alpha, Is.Zero);
+            _carousel.Advance(0.375f);
+            _carousel.Advance(0.75f);
+            Assert.That(_first.alpha, Is.Zero);
+            Assert.That(_last.alpha, Is.EqualTo(1f));
+            AssertTransition(_last, _first);
+            AssertTransition(_first, _inactive);
+        }
+
         /// <summary>Checks that showing the result after feedback uses the newly available statuses.</summary>
         /// <returns>The frames in which Unity updates the carousel.</returns>
         [UnityTest]

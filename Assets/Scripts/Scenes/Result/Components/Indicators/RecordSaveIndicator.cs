@@ -62,6 +62,7 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
             _textDisplayer.textWrappingMode = TextWrappingModes.Normal;
             _savingIconDisplayer.gameObject.SetActive(!saved);
             _successIconDisplayer.gameObject.SetActive(saved);
+            gameObject.SetActive(true);
             if (saved)
             {
                 _textDisplayer.text = "MAJTEXT_RECORDING_SAVED".i18n();
@@ -71,8 +72,12 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
                 _savingIconDisplayer.canvasRenderer.SetAlpha(1f);
                 _savingIconDisplayer.color = new Color32(255, 53, 0, 255);
                 _textDisplayer.text = "MAJTEXT_RECORDING_SAVE_FAILED".i18n();
+                var carousel = GetComponentInParent<ResultIndicatorCarousel>();
+                if (carousel != null && TryGetComponent<CanvasGroup>(out var group))
+                {
+                    carousel.RequestTurn(group);
+                }
             }
-            gameObject.SetActive(true);
         }
 
         private void OnDestroy()

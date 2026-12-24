@@ -22,6 +22,9 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
         /// <summary>Index of the status being displayed, or -1 while all statuses are inactive.</summary>
         private int _currentIndex = -1;
 
+        /// <summary>Urgent status to show after the outgoing fade, or -1 for normal rotation.</summary>
+        private int _requestedIndex = -1;
+
         /// <summary>Time spent at full opacity since selecting the current status.</summary>
         private float _heldSeconds;
 
@@ -31,6 +34,7 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
         private void OnEnable()
         {
             _currentIndex = -1;
+            _requestedIndex = -1;
             foreach (var group in _indicators)
             {
                 if (group != null)
@@ -45,6 +49,27 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
             Advance(Time.unscaledDeltaTime);
         }
 
+        /// <summary>Starts a turn for an urgent notice, preserving both fades if another status is visible.</summary>
+        /// <param name="indicator">The active status that needs to be read before confirmation becomes available.</param>
+        internal void RequestTurn(CanvasGroup indicator)
+        {
+            var index = Array.IndexOf(_indicators, indicator);
+            if (index < 0 || !indicator.isActiveAndEnabled)
+            {
+                return;
+            }
+
+            if (index == _currentIndex)
+            {
+                // A new notice on the outgoing status reverses its fade and gets a full hold.
+                _requestedIndex = -1;
+                _heldSeconds = 0f;
+                return;
+            }
+            _requestedIndex = index;
+            _heldSeconds = HoldDuration;
+        }
+
         /// <summary>Fades out the current status completely before fading in the next available one.</summary>
         /// <param name="deltaTime">Unscaled seconds since the last frame.</param>
         internal void Advance(float deltaTime)
@@ -56,13 +81,7 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
                 {
                     current.alpha = 0f;
                 }
-                _currentIndex = FindNextIndex();
-                if (_currentIndex >= 0)
-                {
-                    _heldSeconds = 0f;
-                    _visibility = 1f;
-                    _indicators[_currentIndex].alpha = 1f;
-                }
+                BeginTurn(FindNextIndex(), visible: true);
                 return;
             }
 
@@ -88,8 +107,22 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
             current.alpha = Mathf.SmoothStep(0f, 1f, _visibility);
             if (fadeOut && _visibility == 0f)
             {
-                _currentIndex = nextIndex;
-                _heldSeconds = 0f;
+                BeginTurn(nextIndex, visible: false);
+            }
+        }
+
+        /// <summary>Selects a status and resumes normal rotation from its position.</summary>
+        /// <param name="index">The selected status, or -1 for an empty line.</param>
+        /// <param name="visible">Whether the line was empty and can be filled immediately.</param>
+        private void BeginTurn(int index, bool visible)
+        {
+            _currentIndex = index;
+            _requestedIndex = -1;
+            _heldSeconds = 0f;
+            _visibility = visible ? 1f : 0f;
+            if (index >= 0)
+            {
+                _indicators[index].alpha = _visibility;
             }
         }
 
@@ -97,6 +130,15 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
         /// <returns>The next active index, or -1 when no indicator is available.</returns>
         private int FindNextIndex()
         {
+            if (_requestedIndex >= 0)
+            {
+                var requested = _indicators[_requestedIndex];
+                if (requested != null && requested.isActiveAndEnabled)
+                {
+                    return _requestedIndex;
+                }
+                _requestedIndex = -1;
+            }
             for (var offset = 1; offset <= _indicators.Length; offset++)
             {
                 var index = (_currentIndex + offset) % _indicators.Length;

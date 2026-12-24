@@ -429,6 +429,15 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             var icon = status.Find("Saving").GetComponent<SVGImage>();
             yield return WaitUntil(() => icon.canvasRenderer.GetAlpha() < 0.75f);
             Assert.That(icon.canvasRenderer.GetAlpha(), Is.LessThan(0.75f));
+            // The save can fail just as the score status takes over the line.
+            var score = manager.GetComponentInChildren<ScoreUploadIndicator>(true);
+            score.SetSuccess();
+            score.SetText("Score uploaded");
+            var scoreGroup = score.GetComponent<CanvasGroup>();
+            var recordGroup = status.GetComponent<CanvasGroup>();
+            yield return WaitUntil(() => scoreGroup.alpha == 1f);
+            Assert.That(scoreGroup.alpha, Is.EqualTo(1f));
+            Assert.That(recordGroup.alpha, Is.Zero);
             save.SetException(new InvalidOperationException("Simulated save failure"));
             _ = save.Task.Exception;
             var failed = "MAJTEXT_RECORDING_SAVE_FAILED".i18n();
@@ -442,6 +451,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             yield return WaitUntil(() => confirm.Active);
             Assert.That(confirm.Active, Is.True);
             Assert.That(label.text, Is.EqualTo(failed));
+            Assert.That(recordGroup.alpha, Is.EqualTo(1f), "The failure must be visible before leaving is allowed.");
         }
 
         /// <summary>Checks that closing the screen releases the pulse and leaves the recording task alone.</summary>
