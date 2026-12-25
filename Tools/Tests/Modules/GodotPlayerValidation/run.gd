@@ -138,6 +138,46 @@ func at_beat(player: AudioStreamPlayer, beat: float, adjustment := 0.0, speed :=
     while audio_time(player) < target:
         await process_frame
 
+func title_scanned() -> void:
+    while current_scene.get_node(MAIN + "Title echo bg/LoadingPrefab").visible:
+        await process_frame
+
+# TitleManager only reads the button ring and sensor E4 on desktop, so other releases must not leave the scene.
+func check_title_releases() -> bool:
+    var center: Vector2 = current_scene.get_node(MAIN.trim_suffix("/")).get_global_rect().get_center()
+    for pressed in [true, false]:
+        send_key(KEY_T, pressed)
+        mouse_contact(center, pressed)
+        contact(center, pressed, 1)
+        await process_frame
+        await process_frame
+    for frame in range(8):
+        await process_frame
+    if current_scene.name != "Title" or root.get_node("PlayerSession/GlobalCanvas").visible:
+        fail("A release outside the ring buttons and sensor E4 left the title")
+        return false
+    return true
+
+# Offline play goes straight to the song list, without stopping at the login scene.
+func enter_offline_list(touch: bool) -> bool:
+    if touch:
+        var sensor: Node2D = root.get_node("PlayerSession/IOManager/E4")
+        var mesh: PackedVector2Array = sensor.get_meta("sensor_triangles")
+        var point := sensor.to_global((mesh[0] + mesh[1] + mesh[2]) / 3)
+        contact(point, true)
+        await process_frame
+        await process_frame
+        contact(point, false)
+    else:
+        await key_stroke(KEY_C)
+    while not current_scene or current_scene.name != "List":
+        if current_scene and current_scene.name == "Login":
+            fail("Offline play stopped at the login scene")
+            return false
+        await process_frame
+    await process_frame
+    return true
+
 func contact(position: Vector2, pressed: bool, index := 0) -> void:
     var touch := InputEventScreenTouch.new()
     touch.index = index
@@ -282,13 +322,9 @@ func check_failures(skins: String) -> void:
         return
     while current_scene.get_node(MAIN + "Title echo bg/LoadingPrefab").visible:
         await process_frame
-    await key_stroke(KEY_ENTER)
-    # Login and List are entered without the automatic reveal and open the curtain themselves.
-    await scene_named("Login")
-    while overlay.visible:
-        await process_frame
-    await key_stroke(KEY_X)
-    await scene_named("List")
+    # List is entered without the automatic reveal and opens the curtain itself.
+    if not await enter_offline_list(false):
+        return
     while overlay.visible:
         await process_frame
     # Uncached local covers wait for the original scroll delay behind their loading indicator.
@@ -681,9 +717,8 @@ func check_transition() -> void:
             fail("Incorrect triangle mask %s at center, edge, corner %s" % [amount, [center, edge, corner]])
             return
     surface.queue_free()
-    while current_scene.get_node(MAIN + "Title echo bg/LoadingPrefab").visible:
-        await process_frame
-    await key_stroke(KEY_ENTER)
+    await title_scanned()
+    await key_stroke(KEY_C)
     var partial_close := false
     var rotated := false
     var previous := spinner.rotation
@@ -696,13 +731,18 @@ func check_transition() -> void:
                 fail("Incorrect decoration or loading text timing")
                 return
         await process_frame
-    await scene_named("Login")
+    await scene_named("List")
     if not partial_close or not rotated or not overlay.visible:
         fail("The closing mask skipped its animation")
         return
-    # Confirm the guest step while the prior reveal is still active.
-    await key_stroke(KEY_X)
-    await scene_named("List")
+    # Leave for the settings while the prior reveal is still active.
+    while overlay.visible and float(shader.get_shader_parameter("_MajSceneTransitionProgress")) > 0.9:
+        await process_frame
+    if not overlay.visible:
+        fail("The list was revealed without an animation")
+        return
+    await key_stroke(KEY_A)
+    await scene_named("Setting")
     while overlay.visible:
         await process_frame
     if text.visible or float(shader.get_shader_parameter("_MajSceneTransitionProgress")) > 0.0001:
@@ -2828,8 +2868,6 @@ func check_cabinet() -> void:
     while current_scene.get_node(MAIN + "Title echo bg/LoadingPrefab").visible:
         await process_frame
     print("PIPE_TITLE_READY")
-    await scene_named("Login")
-    print("PIPE_LOGIN_READY")
     await scene_named("List")
     await create_timer(0.5).timeout
     print("PIPE_INPUT_PASSED")
@@ -2960,7 +2998,8 @@ func check_service() -> void:
     await key_stroke(KEY_KP_9)
     await scene_named("Test")
     await key_stroke(KEY_X)
-    await scene_named("List")
+    # The --test-mode start keeps Title as the scene that follows the tester.
+    await scene_named("Title")
     print("GODOT_SERVICE_VALIDATION_PASSED 34 contacts, 12 keyboard bindings, original keys only")
     finish()
 
@@ -3258,12 +3297,16 @@ func check_online() -> void:
     if username.text != "player" or not panel.get_node("Username input/Clear_button").visible:
         fail("Username input was consumed by cabinet controls")
         return
-    await key_stroke(KEY_ENTER)
-    if not password.has_focus():
-        fail("Enter did not focus the password field")
-        return
+    password.grab_focus()
     await type_keyword(password, "test")
     await key_stroke(KEY_ENTER)
+    await create_timer(0.5).timeout
+    if current_scene.name != "Login" or panel.get_node("Loading").visible:
+        fail("Enter submitted the account, which only the A4 control does")
+        return
+    if password.has_focus():
+        password.release_focus()
+    await key_stroke(KEY_C)
     await scene_named("List")
     if current_scene.get_node(SUB + "UserInfo/UserName").text != "Player":
         fail("The account profile did not reach the list")
@@ -3469,6 +3512,10 @@ func run() -> void:
     var online_index := OS.get_cmdline_user_args().find("--online")
     if online_index >= 0:
         configure_loopback(int(OS.get_cmdline_user_args()[online_index + 1]))
+    if OS.get_cmdline_user_args().has("--no-endpoint"):
+        var options := FileAccess.open(storage.get_current_dir().path_join("system-settings.json"), FileAccess.WRITE)
+        options.store_string(JSON.stringify({"Network": {"Online": {"Enable": true, "ApiEndpoints": []}}}))
+        options.close()
     if OS.get_cmdline_user_args().has("--skin"):
         var folder := storage.get_current_dir().path_join("Skins/partial/TapSkins")
         var tap := "res://../Assets/StreamingAssets/Skins/default/TapSkins/tap.png"
@@ -3608,15 +3655,22 @@ func run() -> void:
     var buttons := OS.get_cmdline_user_args().has("--button-motion")
     if buttons and not await check_title_motion():
         return
-    while current_scene.get_node(MAIN + "Title echo bg/LoadingPrefab").visible:
-        await process_frame
-    await key_stroke(KEY_ENTER)
-    await scene_named("Login")
+    await title_scanned()
+    if not await check_title_releases():
+        return
     if online_index >= 0:
+        await key_stroke(KEY_C)
+        await scene_named("Login")
         await check_online()
         return
-    await key_stroke(KEY_X)
-    await scene_named("List")
+    if OS.get_cmdline_user_args().has("--no-endpoint"):
+        await key_stroke(KEY_C)
+        await scene_named("List")
+        print("GODOT_LOGIN_SKIP_PASSED")
+        finish()
+        return
+    if not await enter_offline_list(buttons):
+        return
     var title: Label = current_scene.get_node(MAIN + "CoverList/CenterCoverDisplayer/ChartMetadataDisplayer/Title")
     if OS.get_cmdline_user_args().has("--library"):
         await check_library()

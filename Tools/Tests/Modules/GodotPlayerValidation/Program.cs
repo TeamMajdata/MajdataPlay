@@ -80,10 +80,6 @@ namespace MajdataPlay.Tests.GodotPlayerValidation
                             ledCheck = VerifyLightsAsync(lights, token);
                             await PulseAsync(buttons, 3, token);
                         }
-                        else if (line == "[Scene] Login")
-                        {
-                            await PulseAsync(buttons, 4, token);
-                        }
                         else if (movie && line.StartsWith("[List] EX-AID", StringComparison.Ordinal))
                         {
                             started = line.Contains("Expert 9+", StringComparison.Ordinal);
@@ -158,9 +154,6 @@ namespace MajdataPlay.Tests.GodotPlayerValidation
                             break;
                         case "PIPE_TITLE_READY":
                             await PulseAsync(buttons, 3, token);
-                            break;
-                        case "PIPE_LOGIN_READY":
-                            await PulseAsync(buttons, 4, token);
                             break;
                         case "PIPE_INPUT_PASSED":
                             passed = true;

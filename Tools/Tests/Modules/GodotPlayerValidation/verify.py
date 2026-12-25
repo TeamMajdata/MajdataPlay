@@ -86,6 +86,7 @@ CASES = {
     "tools": Case("GODOT_TOOL_SCENES_PASSED", graphics=True),
     "slide-test": Case("GODOT_SLIDE_TEST_PASSED", "--slide-test"),
     "online": Case("LOOPBACK_VALIDATION_PASSED"),
+    "login-skip": Case("GODOT_LOGIN_SKIP_PASSED", "--no-endpoint"),
     "recommend": Case("GODOT_RECOMMEND_VALIDATION_PASSED", "--recommend"),
     "heartbeat": Case("GODOT_HEARTBEAT_VALIDATION_PASSED", "--heartbeat", timeout=390),
     "online-round": Case("LOOPBACK_VALIDATION_PASSED", "--round", timeout=215),
@@ -297,6 +298,8 @@ def validate(name, case, log):
                 raise ValueError(f"{kind} did not activate at its slow-speed appearance time")
         if "No more Note can use" in play or "No more EachLine can use" in play:
             raise ValueError("A source note pool was exhausted")
+    if name == "login-skip" and "[Scene] Login" not in log:
+        raise ValueError("Online play must reach List through the login scene")
     if name == "break-detail" and RESULT not in log:
         raise ValueError("The break test did not check the saved result")
     if name == "scenes":

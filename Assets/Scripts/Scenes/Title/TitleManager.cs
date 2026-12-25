@@ -2,10 +2,10 @@ using Cysharp.Threading.Tasks;
 #if GODOT
 using Godot;
 using MajdataPlay.GodotPlayer;
-using MajdataPlay.Scenes.Test;
 #else
 using LitMotion;
 using LitMotion.Extensions;
+using SceneTiming = Cysharp.Threading.Tasks.UniTask;
 #endif
 using MajdataPlay.Settings;
 using MajdataPlay.Extensions;
@@ -42,14 +42,18 @@ namespace MajdataPlay.Scenes.Title
         /// <summary>Original loading message rectangle.</summary>
         private readonly SceneText _echoText;
 
+        /// <summary>Original loading indicator beside the echo text.</summary>
+        private readonly Control _loadingIndicator;
+
         /// <summary>Whether the original title initialization has completed.</summary>
         private bool _flag;
 
-        /// <summary>Connects the original manager to the exported text component.</summary>
-        /// <param name="label">Echo text in the Title scene.</param>
-        internal TitleManager(Label label)
+        /// <summary>Connects the original manager to the exported echo panel.</summary>
+        /// <param name="panel">Echo background in the Title scene.</param>
+        internal TitleManager(Control panel)
         {
-            _echoText = new SceneText(label);
+            _echoText = new SceneText(panel.GetNode<Label>("Echo"));
+            _loadingIndicator = panel.GetNode<Control>("LoadingPrefab");
         }
 #else
         [SerializeField]
@@ -150,46 +154,6 @@ namespace MajdataPlay.Scenes.Title
             }));
         }
 
-        /// <summary>Loads the title data in the original order, using the skin task owned by Init.</summary>
-        /// <param name="token">Cancelled when the title is removed from the scene tree.</param>
-        /// <returns>The task observed by the exported title scene.</returns>
-        /// <exception cref="OperationCanceledException">The title scene has closed.</exception>
-        internal async Task InitializeAsync(CancellationToken token)
-        {
-            var session = PlayerSession.Instance;
-            _echoText.text = session.Text("MAJTEXT_LOADING_SCORE_STORAGE") + "...";
-            await ScoreManager.InitAsync().AsTask();
-            token.ThrowIfCancellationRequested();
-            await ChartSettingStorage.InitAsync();
-            await Task.Delay(2000, token);
-            _echoText.text = session.Text("MAJTEXT_LOADING_SKIN") + "...";
-            await session.LoadingSkin;
-            token.ThrowIfCancellationRequested();
-            _echoText.text = session.Text("MAJTEXT_SCANNING_CHARTS") + "...";
-            await InitializeSongStorageAsync(token);
-            token.ThrowIfCancellationRequested();
-            session.RestoreCatalog();
-            _acceptInput = true;
-            _flag = true;
-        }
-
-        /// <summary>Forwards an unhandled desktop key or pointing device release to the title actions.</summary>
-        /// <param name="service">Whether this release came from the test button.</param>
-        internal void Release(bool service)
-        {
-            if (!_acceptInput || !UiInputRouter.IsCurrentRoot(this))
-            {
-                return;
-            }
-            if (service)
-            {
-                EnterTestMode();
-            }
-            else
-            {
-                NextScene();
-            }
-        }
 #else
         private void OnEnable()
         {
@@ -228,6 +192,16 @@ namespace MajdataPlay.Scenes.Title
                 Destroy(GameObject.Find("EventSystem"));
             }
         }
+#endif
+#if GODOT
+        /// <summary>Initializes title services and song collections within the converted scene's lifetime.</summary>
+        /// <param name="cancellationToken">Cancelled when the title is removed from the scene tree.</param>
+        /// <returns>The initialization task observed by the title scene.</returns>
+        /// <exception cref="OperationCanceledException">The title scene has closed.</exception>
+        internal async Task InitAsync(CancellationToken cancellationToken)
+        {
+            await SceneTiming.Yield(cancellationToken);
+#else
         /// <summary>Initializes title services and song collections within the component's lifetime.</summary>
         /// <returns>A player-loop initialization operation.</returns>
         async UniTaskVoid InitAsync()
@@ -235,28 +209,33 @@ namespace MajdataPlay.Scenes.Title
             var cancellationToken = destroyCancellationToken;
             await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate, cancellationToken);
             MajInstances.AudioManager.PlaySFX("MajdataPlay.wav");
+#endif
             MajInstances.AudioManager.PlaySFX("bgm_title.mp3");
 
             _echoText.text = $"{"MAJTEXT_LOADING_SCORE_STORAGE".i18n()}...";
-            await UniTask.DelayFrame(9, cancellationToken: cancellationToken);
+            await SceneTiming.DelayFrame(9, cancellationToken: cancellationToken);
             var task1 = ScoreManager.InitAsync().AsValueTask();
             while (!task1.IsCompleted)
             {
-                await UniTask.Yield(cancellationToken);
+                await SceneTiming.Yield(cancellationToken);
             }
 
             task1 = ChartSettingStorage.InitAsync();
 
             while (!task1.IsCompleted)
             {
-                await UniTask.Yield(cancellationToken);
+                await SceneTiming.Yield(cancellationToken);
             }
-            await UniTask.Delay(2000, cancellationToken: cancellationToken);
+            await SceneTiming.Delay(2000, cancellationToken: cancellationToken);
             _echoText.text = $"{"MAJTEXT_LOADING_SKIN".i18n()}...";
+#if GODOT
+            var task2 = PlayerSession.Instance.LoadingSkin;
+#else
             var task2 = MajInstances.SkinManager.InitAsync();
+#endif
             while (!task2.IsCompleted)
             {
-                await UniTask.Yield(cancellationToken);
+                await SceneTiming.Yield(cancellationToken);
             }
 
             _echoText.text = $"{"MAJTEXT_SCANNING_CHARTS".i18n()}...";
@@ -265,7 +244,7 @@ namespace MajdataPlay.Scenes.Title
             {
                 while (true)
                 {
-                    await UniTask.Yield(PlayerLoopTiming.Update, cancellationToken);
+                    await SceneTiming.Yield(cancellationToken);
 
                     if (task3.IsCompleted)
                     {
@@ -280,12 +259,17 @@ namespace MajdataPlay.Scenes.Title
                         }
                         else
                         {
+#if GODOT
+                            PlayerSession.Instance.RestoreCatalog();
+#endif
                             _echoText.text = "MAJTEXT_PRESS_ANY_KEY".i18n();
                             _acceptInput = true;
+#if !GODOT
 
                             var list = new string[] { "game_init.wav", "game_init_2.wav", "game_init_3.wav" };
                             MajInstances.AudioManager.PlaySFX(list[UnityEngine.Random.Range(0, list.Length)]);
 
+#endif
                         }
                         break;
                     }
@@ -298,7 +282,6 @@ namespace MajdataPlay.Scenes.Title
             }
         }
 
-#endif
         /// <summary>Initializes song storage, refreshes local and online collections, and restores the saved selection.</summary>
         /// <param name="cancellationToken">Cancels initialization and refreshes when the title component is destroyed.</param>
         /// <returns>A task that completes after the song library and selection are ready.</returns>
@@ -406,6 +389,15 @@ namespace MajdataPlay.Scenes.Title
                    .AddTo(_titleEntranceMotions);
         }
 
+#endif
+#if GODOT
+        /// <summary>Hides the converted loading indicator once the scan has settled.</summary>
+        void FinishLoadingAnimation()
+        {
+            _loadingIndicator.Hide();
+        }
+
+#else
         void StartLoadingAnimation()
         {
             if (_isInitializationDone)
@@ -511,9 +503,7 @@ namespace MajdataPlay.Scenes.Title
             _acceptInput = false;
             _flag = false;
             MajInstances.AudioManager.StopSFX("bgm_title.mp3");
-#if GODOT
-            IOListener.NextScene = nameof(MajScenes.List);
-#else
+#if !GODOT
             MajInstances.AudioManager.StopSFX("MajdataPlay.wav");
 #endif
             MajInstances.SceneSwitcher.SwitchScene(nameof(MajScenes.Test));
@@ -523,11 +513,9 @@ namespace MajdataPlay.Scenes.Title
             _acceptInput = false;
             _flag = false;
             MajInstances.AudioManager.StopSFX("bgm_title.mp3");
-#if GODOT
-            // The port retains an explicit guest step even without a configured endpoint.
-            MajInstances.SceneSwitcher.SwitchScene("Login", false);
-#else
+#if !GODOT
             MajInstances.AudioManager.StopSFX("MajdataPlay.wav");
+#endif
             if (MajEnv.SystemSettings.Network.Online.Enable)
             {
                 MajInstances.SceneSwitcher.SwitchScene("Login", false);
@@ -536,7 +524,6 @@ namespace MajdataPlay.Scenes.Title
             {
                 MajInstances.SceneSwitcher.SwitchScene("List", false);
             }
-#endif
         }
 
 #if !GODOT
