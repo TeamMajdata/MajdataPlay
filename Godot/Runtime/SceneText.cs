@@ -30,10 +30,10 @@ namespace MajdataPlay.GodotPlayer
             set => _label.Visible = value;
         }
 
-        /// <summary>Gets the visible text of the converted label, or sets a text with optional TextMeshPro tags.</summary>
+        /// <summary>Gets or sets the text including its TextMeshPro tags.</summary>
         internal string text
         {
-            get => _label.Text;
+            get => _formatted?.Text ?? _label.Text;
             set => SetMarkup(value);
         }
 
@@ -71,12 +71,12 @@ namespace MajdataPlay.GodotPlayer
         {
             if (_formatted == null)
             {
-                if (!value.Contains('<') || _label.HasMeta("marquee"))
+                if (!value.Contains('<'))
                 {
                     _label.Text = value;
                     return;
                 }
-                _formatted = FormattedText.Attach(_label);
+                _formatted = FormattedText.For(_label);
             }
             _formatted.SetText(value);
         }

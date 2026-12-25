@@ -66,6 +66,7 @@ CASES = {
     "option-pool": Case("GODOT_OPTION_POOL_PASSED", "--option-pool", graphics=True),
     "settings": Case("GODOT_SETTING_VALIDATION_PASSED", "--settings"),
     "covers": Case("GODOT_COVER_VALIDATION_PASSED", "--covers"),
+    "markup": Case("GODOT_MARKUP_VALIDATION_PASSED", "--markup"),
     "preview": Case("GODOT_PREVIEW_VALIDATION_PASSED", "--preview"),
     "runtime": Case(RUNTIME, "--runtime-info"),
     "runtime-hidden": Case(RUNTIME + " hidden", "--hide-runtime"),

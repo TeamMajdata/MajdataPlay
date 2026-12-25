@@ -12,8 +12,8 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Sibling strings created only for overflowing text, as in the Unity component.</summary>
         private Label? _main, _copy;
 
-        /// <summary>Source character limit restored when scrolling stops.</summary>
-        private int _characters;
+        /// <summary>Holds the tags of the source and draws the text while it does not scroll.</summary>
+        private readonly FormattedText _formatted;
 
         /// <summary>Source child clipping restored when the marquee is disabled.</summary>
         private bool _clip;
@@ -29,16 +29,23 @@ namespace MajdataPlay.GodotPlayer
         internal MarqueeView(Label source)
         {
             Source = source;
+            _formatted = FormattedText.For(source);
         }
 
+        /// <summary>Gets the source text including its tags.</summary>
+        internal string Text => _formatted.Text;
+
         /// <summary>Measures the unwrapped source with the resolved font and original text size.</summary>
-        /// <param name="text">Current text to measure.</param>
-        /// <returns>Ceiling of the preferred width in canvas units.</returns>
-        internal float Measure(string text)
+        /// <returns>Ceiling of the preferred width in canvas units, without the characters of the tags.</returns>
+        internal float Measure()
         {
+            if (_formatted.IsTagged)
+            {
+                return Mathf.Ceil(_formatted.MeasureWidth());
+            }
             var font = Source.GetThemeFont("font");
             var size = Source.GetThemeFontSize("font_size");
-            return Mathf.Ceil(font.GetStringSize(text, fontSize: size).X);
+            return Mathf.Ceil(font.GetStringSize(Source.Text, fontSize: size).X);
         }
 
         /// <summary>Sets up the clipping rectangle and the two source text runs.</summary>
@@ -48,12 +55,11 @@ namespace MajdataPlay.GodotPlayer
         {
             if (!_prepared)
             {
-                _characters = Source.VisibleCharacters;
                 _clip = Source.ClipContents;
                 _wrap = Source.AutowrapMode;
                 _prepared = true;
             }
-            Source.VisibleCharacters = 0;
+            _formatted.Suspend(true);
             Source.ClipContents = true;
             Source.AutowrapMode = TextServer.AutowrapMode.Off;
             _main ??= CreateChildText("Marquee Text");
@@ -69,7 +75,7 @@ namespace MajdataPlay.GodotPlayer
             {
                 return;
             }
-            Source.VisibleCharacters = _characters;
+            _formatted.Suspend(false);
             Source.ClipContents = _clip;
             Source.AutowrapMode = _wrap;
             _main?.Hide();
@@ -100,13 +106,20 @@ namespace MajdataPlay.GodotPlayer
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 ClipText = true
             };
+            foreach (var key in new[] { "text_em", "bold" })
+            {
+                if (Source.HasMeta(key))
+                {
+                    label.SetMeta(key, Source.GetMeta(key));
+                }
+            }
             Source.AddChild(label);
             return label;
         }
 
         /// <summary>Copies the authored text style whenever the source title or viewport changes.</summary>
         /// <param name="label">Child string to synchronize.</param>
-        /// <param name="text">Full source title.</param>
+        /// <param name="text">Full source title including its tags.</param>
         /// <param name="width">Preferred width of one run.</param>
         private void Sync(Label label, string text, float width)
         {
@@ -116,14 +129,14 @@ namespace MajdataPlay.GodotPlayer
             {
                 label.AddThemeColorOverride(name, Source.GetThemeColor(name));
             }
-            foreach (var name in new[] { "outline_size", "shadow_offset_x", "shadow_offset_y", "shadow_outline_size" })
+            foreach (var name in new[] { "line_spacing", "outline_size", "shadow_offset_x", "shadow_offset_y", "shadow_outline_size" })
             {
                 label.AddThemeConstantOverride(name, Source.GetThemeConstant(name));
             }
             label.HorizontalAlignment = Source.HorizontalAlignment;
             label.VerticalAlignment = Source.VerticalAlignment;
             label.SelfModulate = Source.SelfModulate;
-            label.Text = text;
+            FormattedText.For(label).SetText(text);
             label.Size = new Vector2(width, Source.Size.Y);
             label.Show();
         }

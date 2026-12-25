@@ -44,7 +44,7 @@ SDF_SHADER = "TextMeshPro/Distance Field"
 OVERFLOW = {"0": "Overflow", "1": "Ellipsis", "2": "Masking", "3": "Truncate"}
 BOLD, ITALIC = 1, 2
 LABEL_KEYS = {"theme_override_fonts/font", "theme_override_styles/normal", "script", "metadata/size_range",
-              "metadata/text_em", "grow_vertical", "autowrap_mode", "clip_text", "text_overrun_behavior", "text",
+              "metadata/text_em", "metadata/bold", "grow_vertical", "autowrap_mode", "clip_text", "text_overrun_behavior", "text",
               "theme_override_font_sizes/font_size", "horizontal_alignment", "vertical_alignment"}
 LABEL_PREFIXES = ("theme_override_constants/", "theme_override_colors/")
 MATERIAL_KEYS = {"metadata/ui_shader", "metadata/ui_alpha", "metadata/ui_parameters"}

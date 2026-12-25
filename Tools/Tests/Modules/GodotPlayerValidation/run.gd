@@ -1868,13 +1868,13 @@ func check_failure(retry: bool) -> void:
     print("GODOT_ENFORCED_VALIDATION_PASSED ", "retry" if retry else "skip")
     finish()
 
-func add_chart(folder: String, chart: String, files: Dictionary, commands := "") -> bool:
+func add_chart(folder: String, chart: String, files: Dictionary, commands := "", title := folder) -> bool:
     # Test charts contain only commands and notes. Their media are the installed originals.
     var target := storage.get_current_dir().path_join("MaiCharts/Test").path_join(folder)
     if DirAccess.make_dir_recursive_absolute(target) != OK:
         return false
     var file := FileAccess.open(target.path_join("maidata.txt"), FileAccess.WRITE)
-    file.store_string("&title=%s\n&artist=Test\n&first=0\n%s&des_1=Test\n&lv_1=1\n&inote_1=%s\n" % [folder, commands, chart])
+    file.store_string("&title=%s\n&artist=Test\n&first=0\n%s&des_1=Test\n&lv_1=1\n&inote_1=%s\n" % [title, commands, chart])
     file.close()
     for name in files:
         if DirAccess.copy_absolute(files[name], target.path_join(name)) != OK:
@@ -1903,6 +1903,8 @@ func add_test_charts() -> bool:
         return add_chart("Empty", "E", track) and add_chart("Syntax", "(120){4}1,(x)2,E", track) \
             and add_chart("Track", "(120){4}1,E", {"track.mp3": song.path_join("maidata.txt")}) \
             and add_chart("Chain", "(120){4}1,1-3[4:1]-5,E", track) and add_chart("Long", "(120){8}" + "1,".repeat(400) + "E", track)
+    if OS.get_cmdline_user_args().has("--markup"):
+        return add_chart("Styles", "(120){4}1,E", track, "", MARKUP) and add_chart("Long", "(120){4}1,E", track, "", LONG_MARKUP)
     if OS.get_cmdline_user_args().has("--covers"):
         # The source detects the format of a cover from its content, whatever its file is called.
         var picture := storage.get_current_dir().path_join("picture.webp")
@@ -1919,6 +1921,44 @@ func add_test_charts() -> bool:
         return add_chart("Delayed", "(120){1},,,,,,,,1,E", media, "&mv_seek=2\n&mv_wait=14\n") \
             and add_chart("Ended", "(120){1},,1,E", media, "&mv_seek=100000\n&mv_wait=-1\n")
     return true
+
+# Song titles may use the tags of TextMeshPro, which hides every known one and shows the others as text.
+const MARKUP := "<color=red>R</COLOR><#0F08>g</color> <b>b<i>i</b></i><u>u</u><s>s</s><sub>1</sub><alpha=#80>a<link=\"x\">l</link> <x> 1<2 <color=pink> <noparse><b></noparse>"
+const MARKUP_TEXT := "Rg bius1al <x> 1<2 <color=pink> <b>"
+const LONG_MARKUP := "<size=200%>Twice the size, twice the size, twice the size, twice the size, twice the size"
+
+func check_markup() -> void:
+    if not await select_test_chart(MARKUP_TEXT):
+        return
+    var title: Label = current_scene.get_node(SONG_TITLE)
+    if not title.get_node("FormattedText").visible or title.visible_characters != 0 or title.has_node("Marquee Text"):
+        fail("The tags of a short title were not rendered")
+        return
+    var plain := LONG_MARKUP.trim_prefix("<size=200%>")
+    if not await select_test_chart(plain):
+        return
+    await process_frame
+    await process_frame
+    var run: Label = title.get_node_or_null("Marquee Text")
+    if not run or not run.visible or run.text != plain or not is_formatted(run) or title.get_node("FormattedText").visible:
+        fail("The marquee did not render the tags of a long title")
+        return
+    var size := title.get_theme_font_size("font_size") * 2
+    var width := ceilf(title.get_theme_font("font").get_string_size(plain, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+    if absf(run.size.x - width) > 0.01:
+        fail("The marquee measured the tags of its title " + str([run.size.x, width]))
+        return
+    await key_stroke(KEY_C)
+    await scene_named("Game")
+    var info: Label = current_scene.get_node(SUB + "Static/ChartInfo/Metadata/Title")
+    if info.text != plain:
+        fail("The round showed the tags of the title " + info.text)
+        return
+    while not current_scene.get_node("NoteAudioManager").playing:
+        await process_frame
+    await skip_track("List")
+    print("GODOT_MARKUP_VALIDATION_PASSED styles, unknown tags and marquee width")
+    finish()
 
 ## Gives the color of a texture with a single pixel, or null for a picture.
 func plain_color(image: TextureRect) -> Variant:
@@ -4415,6 +4455,9 @@ func run() -> void:
         return
     if OS.get_cmdline_user_args().has("--covers"):
         await check_covers()
+        return
+    if OS.get_cmdline_user_args().has("--markup"):
+        await check_markup()
         return
     if OS.get_cmdline_user_args().has("--mines"):
         await check_mines()

@@ -74,7 +74,7 @@ namespace MajdataPlay.Misc.Base
                 }
                 return;
             }
-            var text = _view.Source.Text;
+            var text = _view.Text;
             var viewportSize = _view.Source.Size;
             if (_isDirty || _lastText != text || _lastViewportSize != viewportSize)
             {
@@ -199,8 +199,8 @@ namespace MajdataPlay.Misc.Base
             {
                 return;
             }
-            _lastText = _view.Source.Text;
-            var preferredWidth = _view.Measure(_lastText);
+            _lastText = _view.Text;
+            var preferredWidth = _view.Measure();
 #else
             if (!CacheComponents())
             {

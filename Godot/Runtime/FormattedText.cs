@@ -9,8 +9,17 @@ namespace MajdataPlay.GodotPlayer
     /// <remarks>The label keeps its rectangle, font, alignment and tint, and holds the text without the markup.</remarks>
     internal sealed partial class FormattedText : Control
     {
-        /// <summary>Size of superscript glyphs, equal in all TextMeshPro font assets of the game.</summary>
-        private const float SuperscriptScale = 0.5f;
+        /// <summary>Size of superscript and subscript glyphs, equal in all TextMeshPro font assets of the game.</summary>
+        private const float ScriptScale = 0.5f;
+
+        /// <summary>Weight of the bold style, equal in all font assets of the game, in the unit of a font variation.</summary>
+        private const float BoldWeight = 0.75f;
+
+        /// <summary>Slant of the italic style, equal in all font assets of the game.</summary>
+        private const float ItalicShear = 0.35f;
+
+        /// <summary>Height of a strikethrough line in units of the font size. The font assets range from 0.2 to 0.22.</summary>
+        private const float StrikethroughHeight = 0.21f;
 
         /// <summary>The converted label.</summary>
         private Label _label = null!;
@@ -27,10 +36,36 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Offset which the converter added to the label for the anchor Godot lacks, in units of the font size.</summary>
         private float _inset;
 
+        /// <summary>Fonts of the bold and italic runs.</summary>
+        private readonly Dictionary<TextRunStyle, Font> _fonts = new();
+
+        /// <summary>The text with its tags and the characters which the label holds for it.</summary>
+        private string _value = string.Empty, _plain = string.Empty;
+
+        /// <summary>Whether the current text contains tags.</summary>
+        private bool _isTagged;
+
+        /// <summary>Whether a marquee draws the text instead.</summary>
+        private bool _isSuspended;
+
+        /// <summary>Gets whether the label currently shows a text with tags.</summary>
+        internal bool IsTagged => _isTagged && _label.Text == _plain;
+
+        /// <summary>Gets the text of the label including its tags.</summary>
+        internal string Text => _label.Text == _plain ? _value : _label.Text;
+
+        /// <summary>Gets the text attached to a label, attaching it on the first use.</summary>
+        /// <param name="label">The converted label.</param>
+        /// <returns>The only formatted text of the label.</returns>
+        internal static FormattedText For(Label label)
+        {
+            return label.GetNodeOrNull<FormattedText>(nameof(FormattedText)) ?? Attach(label);
+        }
+
         /// <summary>Attaches the text to its label.</summary>
         /// <param name="label">The converted label, which remains the source of the font and the layout.</param>
         /// <returns>The attached text.</returns>
-        internal static FormattedText Attach(Label label)
+        private static FormattedText Attach(Label label)
         {
             var text = new FormattedText
             {
@@ -43,8 +78,15 @@ namespace MajdataPlay.GodotPlayer
             text.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             text.ReadMetrics();
             // An auto-sized label changes its font size and offsets while drawing itself.
-            label.ThemeChanged += text.QueueRedraw;
+            label.ThemeChanged += text.OnThemeChanged;
             return text;
+        }
+
+        /// <summary>Follows the font and the size of the label.</summary>
+        private void OnThemeChanged()
+        {
+            _fonts.Clear();
+            QueueRedraw();
         }
 
         /// <summary>Resolves the line metrics of the label.</summary>
@@ -88,10 +130,67 @@ namespace MajdataPlay.GodotPlayer
         internal void SetText(string value)
         {
             var plain = TextMarkup.Parse(value, _runs);
-            Visible = plain != null;
-            _label.VisibleCharacters = plain == null ? -1 : 0;
-            _label.Text = plain ?? value;
+            _isTagged = plain != null;
+            _value = value;
+            _plain = plain ?? value;
+            _label.Text = _plain;
+            UpdateVisibility();
             QueueRedraw();
+        }
+
+        /// <summary>Hides the text while a marquee draws its scrolling copies.</summary>
+        /// <param name="isSuspended">Whether the marquee is active.</param>
+        internal void Suspend(bool isSuspended)
+        {
+            _isSuspended = isSuspended;
+            UpdateVisibility();
+        }
+
+        /// <summary>Shows the runs, the glyphs of the label or neither.</summary>
+        private void UpdateVisibility()
+        {
+            Visible = _isTagged && !_isSuspended;
+            _label.VisibleCharacters = _isTagged || _isSuspended ? 0 : -1;
+        }
+
+        /// <summary>Measures the tagged text without wrapping.</summary>
+        /// <returns>The preferred width in canvas units.</returns>
+        internal float MeasureWidth()
+        {
+            return Measure(_label.GetThemeFont("font"), _label.GetThemeFontSize("font_size"), _label.Size.X).X;
+        }
+
+        /// <summary>Resolves the font of a run.</summary>
+        /// <param name="font">Font of the label with the source fallbacks.</param>
+        /// <param name="style">The styles added by the tags.</param>
+        /// <returns>The font of the label, or a bold or italic variation of it.</returns>
+        private Font GetFont(Font font, TextRunStyle style)
+        {
+            style &= TextRunStyle.Bold | TextRunStyle.Italic;
+            if (_label.HasMeta("bold"))
+            {
+                // The label is bold already, and TextMeshPro does not add the style twice.
+                style &= ~TextRunStyle.Bold;
+            }
+            if (style == TextRunStyle.None)
+            {
+                return font;
+            }
+            if (_fonts.TryGetValue(style, out var variant))
+            {
+                return variant;
+            }
+            var variation = (font as FontVariation)?.Duplicate() as FontVariation ?? new FontVariation { BaseFont = font };
+            if (style.HasFlag(TextRunStyle.Bold))
+            {
+                variation.VariationEmbolden += BoldWeight;
+            }
+            if (style.HasFlag(TextRunStyle.Italic))
+            {
+                variation.VariationTransform = new Transform2D(1f, 0f, -ItalicShear, 1f, 0f, 0f);
+            }
+            _fonts.Add(style, variation);
+            return variation;
         }
 
         /// <inheritdoc/>
@@ -130,27 +229,24 @@ namespace MajdataPlay.GodotPlayer
         }
 
         /// <summary>Draws the runs of one line.</summary>
-        /// <param name="font">Font with the source fallbacks.</param>
+        /// <param name="labelFont">Font with the source fallbacks.</param>
         /// <param name="size">Resolved size of the label.</param>
         /// <param name="width">Width of the text rectangle.</param>
         /// <param name="first">First run of the line.</param>
         /// <param name="end">First run after the line.</param>
         /// <param name="origin">Left end of the baseline.</param>
-        private void DrawLine(Font font, int size, float width, int first, int end, Vector2 origin)
+        private void DrawLine(Font labelFont, int size, float width, int first, int end, Vector2 origin)
         {
             var advance = 0f;
             for (var i = first; i < end; i++)
             {
                 var run = _runs[i];
+                var font = GetFont(labelFont, run.Style);
                 advance = run.Position is { } position ? position * width : advance;
                 var glyphs = GetGlyphSize(run, size);
-                var lift = run.Raised ? _ascent * GetRunSize(run, size) * SuperscriptScale : 0f;
-                var color = _label.SelfModulate;
-                if (run.Tint is { } tint)
-                {
-                    color = new Color(tint, Math.Min(tint.A, color.A));
-                }
-                var start = origin + new Vector2(advance, -lift);
+                var color = run.Tint ?? _label.SelfModulate;
+                color.A = Math.Min(run.Alpha, _label.SelfModulate.A);
+                var start = origin + new Vector2(advance, -GetLift(run, size));
                 if (run.Cell <= 0f)
                 {
                     DrawGlyphs(font, start, run.Text, glyphs, color);
@@ -165,7 +261,46 @@ namespace MajdataPlay.GodotPlayer
                         DrawGlyphs(font, start + new Vector2(cell * index + margin, 0f), character, glyphs, color);
                     }
                 }
-                advance += GetAdvance(font, size, run);
+                var length = GetAdvance(labelFont, size, run);
+                DrawLines(font, start, length, glyphs, run.Style, color);
+                advance += length;
+            }
+        }
+
+        /// <summary>Gets the height of the baseline of a run above the baseline of its line.</summary>
+        /// <param name="run">The run.</param>
+        /// <param name="size">Label size in pixels.</param>
+        /// <returns>The distance in canvas units, which is negative for a subscript.</returns>
+        private float GetLift(in TextRun run, int size)
+        {
+            if (run.Style.HasFlag(TextRunStyle.Superscript))
+            {
+                return _ascent * GetRunSize(run, size) * ScriptScale;
+            }
+            if (run.Style.HasFlag(TextRunStyle.Subscript))
+            {
+                return -_descent * GetRunSize(run, size) * ScriptScale;
+            }
+            return 0f;
+        }
+
+        /// <summary>Draws the underline and the strikethrough line of a run.</summary>
+        /// <param name="font">Font which defines the position and the thickness.</param>
+        /// <param name="start">Left end of the baseline.</param>
+        /// <param name="length">Advance of the run.</param>
+        /// <param name="size">Glyph size in pixels.</param>
+        /// <param name="style">Styles of the run.</param>
+        /// <param name="color">Color of the glyphs.</param>
+        private void DrawLines(Font font, Vector2 start, float length, int size, TextRunStyle style, Color color)
+        {
+            var thickness = Math.Max(1f, font.GetUnderlineThickness(size));
+            if (style.HasFlag(TextRunStyle.Underline))
+            {
+                DrawRect(new Rect2(start + new Vector2(0f, font.GetUnderlinePosition(size)), length, thickness), color);
+            }
+            if (style.HasFlag(TextRunStyle.Strikethrough))
+            {
+                DrawRect(new Rect2(start - new Vector2(0f, StrikethroughHeight * size), length, thickness), color);
             }
         }
 
@@ -317,13 +452,13 @@ namespace MajdataPlay.GodotPlayer
         /// <param name="size">Label size in pixels.</param>
         /// <param name="run">The measured run.</param>
         /// <returns>The advance in canvas units.</returns>
-        private static float GetAdvance(Font font, int size, in TextRun run)
+        private float GetAdvance(Font font, int size, in TextRun run)
         {
             if (run.Cell > 0f)
             {
                 return run.Cell * GetRunSize(run, size) * run.Text.Length;
             }
-            return font.GetStringSize(run.Text, fontSize: GetGlyphSize(run, size)).X;
+            return GetFont(font, run.Style).GetStringSize(run.Text, fontSize: GetGlyphSize(run, size)).X;
         }
 
         /// <summary>Gets the font size of a run, which also defines its line metrics.</summary>
@@ -332,17 +467,17 @@ namespace MajdataPlay.GodotPlayer
         /// <returns>The size in whole pixels.</returns>
         private static int GetRunSize(in TextRun run, int size)
         {
-            return Math.Max(1, Mathf.RoundToInt(size * run.Scale));
+            return Math.Max(1, Mathf.RoundToInt(size * run.Scale + run.Growth));
         }
 
-        /// <summary>Gets the size of the drawn glyphs, which is reduced for superscripts.</summary>
+        /// <summary>Gets the size of the drawn glyphs, which is reduced for superscripts and subscripts.</summary>
         /// <param name="run">The run.</param>
         /// <param name="size">Label size in pixels.</param>
         /// <returns>The size in whole pixels.</returns>
         private static int GetGlyphSize(in TextRun run, int size)
         {
-            var scale = run.Raised ? SuperscriptScale : 1f;
-            return Math.Max(1, Mathf.RoundToInt(size * run.Scale * scale));
+            var isScript = (run.Style & (TextRunStyle.Superscript | TextRunStyle.Subscript)) != TextRunStyle.None;
+            return Math.Max(1, Mathf.RoundToInt((size * run.Scale + run.Growth) * (isScript ? ScriptScale : 1f)));
         }
     }
 }

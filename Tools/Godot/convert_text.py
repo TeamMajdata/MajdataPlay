@@ -284,6 +284,9 @@ def label_lines(node, fonts, margins):
             fields["shadow"] = "Vector2(" + ", ".join(decimal(value) for value in style["shadow"]) + ")"
             fields["shadow_outline"] = decimal(style["shadow_outline"])
         yield "metadata/text_em = { " + ", ".join(f"{quoted(key)}: {value}" for key, value in fields.items()) + " }"
+    if node.get("embolden"):
+        # A bold tag does not change a label which is bold already.
+        yield "metadata/bold = true"
     align = vertical(node["alignment"])
     if align:
         # The control grows to its line box. Keep the edge or center on which Unity places the text.
