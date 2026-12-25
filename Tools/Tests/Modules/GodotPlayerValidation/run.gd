@@ -883,7 +883,8 @@ func check_boot() -> bool:
     if not is_zero_approx(covered.call()) or message.visible or not is_zero_approx(overlay.modulate.a):
         fail("The player booted behind a closed curtain")
         return false
-    while current_scene and current_scene.name == "Init" and covered.call() < 1.0:
+    # The eased mask rounds to one a few milliseconds before the delayed overlay does.
+    while current_scene and current_scene.name == "Init" and (covered.call() < 1.0 or overlay.modulate.a < 1.0):
         await process_frame
     if not current_scene or current_scene.name != "Init" or not message.visible or overlay.modulate.a < 1.0:
         fail("Init was left before its curtain had closed")
