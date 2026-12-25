@@ -17,7 +17,7 @@ namespace MajdataPlay.Editor
     /// <summary>
     /// Builds the OpenHarmony player from the command line:
     /// <c>-buildTarget OpenHarmony -executeMethod MajdataPlay.Editor.OpenHarmonyBuild.Build</c>.
-    /// Run it in a project copy made by <c>Tools/Tuanjie/prepare_project.sh</c>, whose README lists the arguments.
+    /// Run it in a project copy made by <c>Tools/Tuanjie/prepare_project.py</c>, whose README lists the arguments.
     /// </summary>
     public static class OpenHarmonyBuild
     {
@@ -32,6 +32,9 @@ namespace MajdataPlay.Editor
         private const string DefaultProjectPath = "Builds/OpenHarmony/Project";
         private const string DefaultGraphicsApis = "vulkan,gles3";
         private const string DefaultCompatibleSdkVersion = "5.0.1(13)";
+
+        /// <summary>Gets whether the editor runs on Windows, where DevEco Studio has another directory layout.</summary>
+        private static bool IsWindows => Application.platform == RuntimePlatform.WindowsEditor;
 
         /// <summary>Builds the player and exits the editor with a non-zero code on failure.</summary>
         public static void Build()
@@ -119,7 +122,7 @@ namespace MajdataPlay.Editor
         {
             var devEcoContents = FindDevEcoContents(GetValue(arguments, "devEcoPath", "DEVECO_HOME"));
             var sdkPath = GetToolPath(GetValue(arguments, "sdkPath", "OHOS_SDK"), devEcoContents, "sdk/default/openharmony");
-            var jdkPath = GetToolPath(GetValue(arguments, "jdkPath", "OHOS_JDK"), devEcoContents, "jbr/Contents/Home");
+            var jdkPath = GetToolPath(GetValue(arguments, "jdkPath", "OHOS_JDK"), devEcoContents, IsWindows ? "jbr" : "jbr/Contents/Home");
             var nodePath = GetToolPath(GetValue(arguments, "nodePath", "OHOS_NODE"), devEcoContents, "tools/node");
             if (sdkPath is not null)
             {
@@ -160,7 +163,7 @@ namespace MajdataPlay.Editor
             }
 
             var version = match.Groups[1].Value;
-            var source = Path.GetFullPath(sdkPath).TrimEnd('/');
+            var source = Path.GetFullPath(sdkPath).TrimEnd('/', '\\');
             if (Path.GetFileName(source) == version)
             {
                 return source;
@@ -169,29 +172,59 @@ namespace MajdataPlay.Editor
             var directory = Path.GetFullPath("Library/OpenHarmonySdk");
             var link = Path.Combine(directory, version);
             Directory.CreateDirectory(directory);
-            using var process = System.Diagnostics.Process.Start("/bin/ln", $"-sfn \"{source}\" \"{link}\"");
+            CreateDirectoryLink(source, link);
+            return link;
+        }
+
+        /// <summary>Creates or replaces a link to a directory.</summary>
+        /// <param name="source">The existing directory.</param>
+        /// <param name="link">The path of the link.</param>
+        /// <exception cref="IOException">The link could not be created.</exception>
+        private static void CreateDirectoryLink(string source, string link)
+        {
+            var program = "/bin/ln";
+            var programArguments = $"-sfn \"{source}\" \"{link}\"";
+            if (IsWindows)
+            {
+                // Unlike a symbolic link, a junction needs no administrator rights. Without /s, rmdir removes only the link.
+                program = "cmd.exe";
+                programArguments = $"/d /s /c \"(if exist \"{link}\" rmdir \"{link}\") & mklink /J \"{link}\" \"{source}\"\"";
+            }
+
+            var startInfo = new System.Diagnostics.ProcessStartInfo(program, programArguments)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var process = System.Diagnostics.Process.Start(startInfo);
             process.WaitForExit();
             if (process.ExitCode != 0)
             {
                 throw new IOException($"Could not link {source} to {link}");
             }
-            return link;
         }
 
         /// <summary>Finds the contents of DevEco Studio.</summary>
         /// <param name="devEcoPath">The application given by the caller, or null to search the usual directories.</param>
-        /// <returns>The contents directory, or null when DevEco Studio is not installed.</returns>
+        /// <returns>The directory that contains <c>sdk</c>, <c>jbr</c> and <c>tools</c>, or null when it is not installed.</returns>
         /// <exception cref="ArgumentException">The given application does not exist.</exception>
         private static string? FindDevEcoContents(string? devEcoPath)
         {
             if (devEcoPath is not null)
             {
-                var contents = Path.Combine(devEcoPath, "Contents");
+                var contents = IsWindows ? devEcoPath : Path.Combine(devEcoPath, "Contents");
                 if (!Directory.Exists(contents))
                 {
                     throw new ArgumentException($"DevEco Studio was not found at {devEcoPath}");
                 }
                 return contents;
+            }
+
+            if (IsWindows)
+            {
+                var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                var installation = Path.Combine(programs, "Huawei", "DevEco Studio");
+                return Directory.Exists(installation) ? installation : null;
             }
 
             const string applicationContents = "Applications/DevEco-Studio.app/Contents";
@@ -216,7 +249,7 @@ namespace MajdataPlay.Editor
                 return null;
             }
 
-            var path = Path.Combine(devEcoContents, relativePath);
+            var path = Path.GetFullPath(Path.Combine(devEcoContents, relativePath));
             return Directory.Exists(path) ? path : null;
         }
 

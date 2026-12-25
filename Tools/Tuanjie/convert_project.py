@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Converts a copy of the project from Unity 6000.3 to the 2022.3 formats that Tuanjie 1.11 reads.
 
-Run it through prepare_project.sh. It edits files in place, so it refuses directories without the copy marker.
+Run it through prepare_project.py. It edits files in place, so it refuses directories without the copy marker.
 Every step is idempotent; the source project is the original, so nothing is backed up in the copy.
 """
 
@@ -318,10 +318,10 @@ def main():
         fail("usage: convert_project.py COPY")
     root = Path(sys.argv[1]).resolve()
     if not (root / MARKER).is_file():
-        fail(f"{root} is not a copy made by prepare_project.sh")
-    manifest = (TOOLS / "manifest.json").read_text()
+        fail(f"{root} is not a copy made by prepare_project.py")
+    manifest = (TOOLS / "manifest.json").read_text(encoding="utf-8")
     json.loads(manifest)
-    (root / "Packages" / "manifest.json").write_text(manifest)
+    (root / "Packages" / "manifest.json").write_text(manifest, encoding="utf-8")
     remove_assets(root)
     patch_asmdefs(root)
     add_format_usage_alias(root)

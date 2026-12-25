@@ -7,13 +7,14 @@ commit files from the copy.
 
 | File | Purpose |
 | --- | --- |
-| `prepare_project.sh` | Creates or updates the copy, then runs the converter |
+| `prepare_project.py` | Creates or updates the copy, then runs the converter |
 | `convert_project.py` | Converts the copy: packages, settings, importers, serialized assets |
 | `manifest.json` | Packages of the copy |
 | `build_sqlite.sh` | Builds the SQLite library that `com.gilzoide.sqlite-net` does not ship for OpenHarmony |
 | `SQLite/` | Importer settings that `build_sqlite.sh` installs beside the library |
 
-The scripts need macOS or Linux with bash, Git, rsync and Python 3.8 or later.
+The Python scripts run on Windows, macOS and Linux and need Git and Python 3.8 or later. `build_sqlite.sh` needs bash on
+macOS or Linux, but its result is committed, so a normal build does not run it.
 
 ## Requirements
 
@@ -30,16 +31,24 @@ The scripts need macOS or Linux with bash, Git, rsync and Python 3.8 or later.
 ## Build
 
 ```bash
-# Once, after installing DevEco Studio. The library lands in Assets/Plugins/OpenHarmony/SQLite.
-bash Tools/Tuanjie/build_sqlite.sh
-
 # After every change of the repository. The path may contain only letters, digits, '.', '_' and '-'.
-bash Tools/Tuanjie/prepare_project.sh "$HOME/MajdataPlay-Tuanjie"
+python3 Tools/Tuanjie/prepare_project.py "$HOME/MajdataPlay-Tuanjie"
 
 "$TUANJIE/Tuanjie.app/Contents/MacOS/Tuanjie" -batchmode -quit -nographics \
   -projectPath "$HOME/MajdataPlay-Tuanjie" -buildTarget OpenHarmony \
   -executeMethod MajdataPlay.Editor.OpenHarmonyBuild.Build \
   -outputPath "$HOME/MajdataPlay-Tuanjie/Builds/MajdataPlay.hap" -graphicsApi gles3 -development -logFile -
+```
+
+On Windows, use a short path for the copy, because package paths can exceed the limit of 260 characters. The editor is
+not a console program, so PowerShell must be told to wait for it:
+
+```powershell
+py -3 Tools\Tuanjie\prepare_project.py C:\MajTuanjie
+
+$tuanjie = 'C:\Program Files\Tuanjie\Hub\Editor\2022.3.62t21\Editor\Tuanjie.exe'   # Adjust to your installation
+$process = Start-Process $tuanjie -Wait -PassThru -ArgumentList '-batchmode -quit -nographics -projectPath C:\MajTuanjie -buildTarget OpenHarmony -executeMethod MajdataPlay.Editor.OpenHarmonyBuild.Build -outputPath C:\MajTuanjie\Builds\MajdataPlay.hap -development -logFile C:\MajTuanjie\build.log'
+$process.ExitCode
 ```
 
 `-buildTarget OpenHarmony` is required: the build class exists only while OpenHarmony is the active target.
@@ -50,7 +59,7 @@ bash Tools/Tuanjie/prepare_project.sh "$HOME/MajdataPlay-Tuanjie"
 | `-exportProject` | | Exports a DevEco Studio project instead of a package |
 | `-development` | | Development player; the default is a release player |
 | `-graphicsApi LIST` | `OHOS_GRAPHICS_API` | `gles3`, `vulkan` or both in order; the default is `vulkan,gles3` |
-| `-devEcoPath PATH` | `DEVECO_HOME` | `DevEco-Studio.app`; searched in the `Applications` directories |
+| `-devEcoPath PATH` | `DEVECO_HOME` | `DevEco-Studio.app`, searched in the `Applications` directories; on Windows the installation directory, by default `C:\Program Files\Huawei\DevEco Studio` |
 | `-sdkPath PATH` | `OHOS_SDK` | Directory that contains `native` and `toolchains` |
 | `-jdkPath PATH` | `OHOS_JDK` | JDK root |
 | `-nodePath PATH` | `OHOS_NODE` | Directory that contains `bin/node` |
@@ -72,6 +81,17 @@ its command line. Otherwise export the project and let DevEco Studio sign it aut
 
 The bundle name `com.bbben.MajdataPlay` is set by `convert_project.py`. It must stay equal to the directory name
 in `MajEnv`, because the system gives each application the directory `Download/<bundle name>`.
+
+## Run and debug
+
+`hdc` is in `sdk/default/openharmony/toolchains` of DevEco Studio:
+
+```bash
+hdc list targets
+hdc install -r MajdataPlay.hap
+hdc shell aa start -a TuanjiePlayerAbility -b com.bbben.MajdataPlay
+hdc hilog
+```
 
 ## What the converter changes
 
