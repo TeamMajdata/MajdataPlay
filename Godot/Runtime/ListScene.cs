@@ -123,15 +123,16 @@ namespace MajdataPlay.GodotPlayer
             loading.Hide();
         }
 
-        /// <summary>Pauses the original recommendation dwell timer when the application loses focus.</summary>
-        /// <param name="what">The application lifecycle notification from the Godot window.</param>
+        /// <summary>Pauses the recommendation dwell timer like CoverListManager.OnApplicationPause.</summary>
+        /// <remarks>The source keeps running in the background on desktop, so losing the focus does not pause it.</remarks>
+        /// <param name="what">The application lifecycle notification from Godot.</param>
         public override void _Notification(int what)
         {
-            if (what == NotificationApplicationFocusOut)
+            if (what == NotificationApplicationPaused)
             {
                 RecommendImpressions.Suspend();
             }
-            else if (what == NotificationApplicationFocusIn)
+            else if (what == NotificationApplicationResumed)
             {
                 RecommendImpressions.Resume();
             }

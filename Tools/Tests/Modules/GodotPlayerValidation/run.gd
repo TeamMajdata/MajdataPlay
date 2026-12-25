@@ -4045,6 +4045,8 @@ func check_online() -> void:
             if not selected_collection().ends_with("(Loopback)"):
                 fail("The test recommendation feed was not presented")
                 return
+            # The source keeps running without the focus, so the dwell still counts.
+            root.propagate_notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
             await create_timer(1.25).timeout
             await key_stroke(KEY_PAGEDOWN)
             await create_timer(1.25).timeout
