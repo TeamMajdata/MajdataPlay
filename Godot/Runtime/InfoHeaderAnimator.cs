@@ -30,7 +30,7 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Whether the fadeOut trigger waits for the visible state.</summary>
         private bool _isFadeOutRequested;
 
-        /// <summary>Starts in the Idle-off state.</summary>
+        /// <summary>Starts in the Idle-off state, whose zero scale is part of the converted scene.</summary>
         /// <param name="header">The converted title.</param>
         /// <param name="scene">The game root holding the clip keys.</param>
         internal InfoHeaderAnimator(Control header, Node scene)
@@ -38,7 +38,6 @@ namespace MajdataPlay.GodotPlayer
             _header = header;
             _fadeIn = scene.GetMeta("infoHeaderFadeIn").AsVector2Array();
             _fadeOut = scene.GetMeta("infoHeaderFadeOut").AsVector2Array();
-            Apply(0);
         }
 
         /// <summary>Sets the fadeIn trigger.</summary>
