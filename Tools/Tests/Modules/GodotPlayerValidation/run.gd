@@ -808,7 +808,22 @@ func check_button_motion() -> void:
         fail("Missing authored indicators or radial masks")
         return
     var duration := float(button.get_meta("animationDuration"))
+    var splash: TextureRect = root.get_node("PlayerSession/GlobalCanvas/Main_Display/Image/Image")
+    var span := float(splash.material.get_shader_parameter("_MajSceneTriangleFadeSpan"))
+    var covered := 0
+    while float(splash.material.get_shader_parameter("_MajSceneTransitionProgress")) > span:
+        covered += 1
+        if button.modulate.a != 0:
+            fail("The button faded in behind the loading canvas")
+            return
+        await process_frame
+    if covered == 0:
+        fail("The list was revealed before its buttons could be observed")
+        return
     await create_timer(2 * duration).timeout
+    if button.modulate.a < 0.99:
+        fail("The button did not fade in after the ring was revealed")
+        return
     var released := float(button.get_meta("releasedScale"))
     if abs(button.scale.x - released) > 0.001 or float(mask.get_shader_parameter("amount")) != 0:
         fail("Buttons did not reveal at their released scale")
