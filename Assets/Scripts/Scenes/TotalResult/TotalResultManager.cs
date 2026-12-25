@@ -294,7 +294,7 @@ namespace MajdataPlay.Scenes.TotalResult
             MajInstances.AudioManager.StopSFX("bgm_dan.mp3");
             _isExited = true;
 #if GODOT
-            PlayerSession.Instance.Switch(MajScenes.List);
+            PlayerSession.Instance.Switch(MajScenes.List, false);
 #else
             MajInstances.SceneSwitcher.SwitchScene("List", false);
 #endif

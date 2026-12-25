@@ -199,6 +199,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Suppresses navigation until the destination enters the scene tree.</summary>
         private bool _changing;
 
+        /// <summary>The last scene that completed <see cref="Enter"/>.</summary>
+        private Node? _entered;
+
         /// <summary>Outstanding recording stop operation at a navigation boundary.</summary>
         private Task? _recordingSave;
 
@@ -505,6 +508,7 @@ namespace MajdataPlay.GodotPlayer
                 UiInputRouter.Register(handler, root);
                 root.TreeExiting += () => UiInputRouter.Unregister(handler);
             }
+            _entered = root;
             _changing = false;
 #if GODOT_PC
             OnSceneChanged?.Invoke(this, (_scene, LastScene));
@@ -623,6 +627,24 @@ namespace MajdataPlay.GodotPlayer
             return _motion.PlayAsync(false);
         }
 
+        /// <summary>Opens the curtain for a scene that was entered without the automatic reveal.</summary>
+        /// <param name="scene">The scene that completed <see cref="Enter"/>.</param>
+        /// <param name="frames">The frames the source controller renders before its reveal.</param>
+        /// <returns>The opening motion, or a completed task when the scene has been left meanwhile.</returns>
+        /// <remarks>Called while the scene starts, it opens the curtain even if the rest of the startup fails.</remarks>
+        /// <exception cref="OperationCanceledException">The application is closing.</exception>
+        internal async Task RevealAsync(Node scene, int frames)
+        {
+            for (var i = 0; i < frames; i++)
+            {
+                await NextFrameAsync(_shutdown.Token);
+            }
+            if (_entered == scene && !_changing && !_quitting)
+            {
+                await FadeOutAsync();
+            }
+        }
+
         /// <summary>Forwards a native file drop to the shared archive and directory importer.</summary>
         /// <param name="paths">Absolute file and directory names delivered by the Godot window.</param>
         private void OnFilesDropped(string[] paths)
@@ -683,6 +705,8 @@ namespace MajdataPlay.GodotPlayer
         /// <param name="next">Scene to load once the canvas is covered.</param>
         /// <param name="autoFadeOut">Whether to start the automatic post-load opening motion.</param>
         /// <returns>The pending navigation, observed by the application loop and shared importer.</returns>
+        /// <exception cref="InvalidOperationException">The destination could not be loaded or did not start.</exception>
+        /// <exception cref="OperationCanceledException">The application is closing.</exception>
         private async Task NavigateAsync(MajScenes next, bool autoFadeOut)
         {
             InputManager.ClearAllSubscriber();
@@ -699,6 +723,7 @@ namespace MajdataPlay.GodotPlayer
             {
                 RestoreCatalog();
             }
+            var previous = GetTree().CurrentScene;
             var leavesGame = _scene == MajScenes.Game && next == MajScenes.Practice;
             var mustFinish = leavesGame || next is MajScenes.List or MajScenes.Game;
             if (mustFinish && BeginRecordingSave())
@@ -712,15 +737,17 @@ namespace MajdataPlay.GodotPlayer
             while (_changing && !_quitting)
             {
                 await NextFrameAsync(_shutdown.Token);
+                var current = GetTree().CurrentScene;
+                if (_changing && current != null && current != previous && current != _entered && current.IsNodeReady())
+                {
+                    throw new InvalidOperationException($"{next} did not start.");
+                }
             }
-            if (_quitting || _scene != next || next is MajScenes.Empty or MajScenes.Game or MajScenes.Practice)
+            if (_quitting || _scene != next || !autoFadeOut)
             {
                 return;
             }
-            if (autoFadeOut)
-            {
-                await SceneTiming.Delay(_motion.RevealDelay);
-            }
+            await SceneTiming.Delay(_motion.RevealDelay);
             if (!_changing && !_quitting && _scene == next)
             {
                 _ = FadeOutAsync();
@@ -749,6 +776,7 @@ namespace MajdataPlay.GodotPlayer
 
         /// <summary>Installs the selected Unity scene conversion after its source services have stopped.</summary>
         /// <param name="next">The requested destination.</param>
+        /// <remarks>A destination that cannot be loaded leaves the current scene in place and reopens the curtain.</remarks>
         private void ChangeScene(MajScenes next)
         {
             var path = next == MajScenes.View ? "unused/View" : next.ToString();
@@ -757,6 +785,7 @@ namespace MajdataPlay.GodotPlayer
             {
                 _changing = false;
                 GD.PushError($"[Scene] Could not load {next} ({error}).");
+                _ = FadeOutAsync();
             }
         }
 

@@ -37,6 +37,7 @@ namespace MajdataPlay.GodotPlayer
         {
             var session = PlayerSession.Instance;
             session.Enter(this);
+            _ = session.RevealAsync(this, 2);
             DifficultyColors = GetMeta("difficulty_colors").AsColorArray();
             var canvas = GetNode<Control>("CanvasTemplate");
             Profile = new UserInfoDisplayer(canvas.GetNode<Control>("Sub_Display/UserInfo"));

@@ -50,12 +50,13 @@ namespace MajdataPlay.GodotPlayer
                 }
             }
             panel.GetNode<Label>("Title").Text = panel.GetNode<Label>("Button5/Text (TMP)").Text;
+            _ = session.RevealAsync(this, 0);
             var guest = panel.GetNode<Control>("Button5");
             SceneControls.Bind(guest, () =>
             {
                 if (UiInputRouter.IsCurrentRoot(this))
                 {
-                    session.Switch(MajScenes.List);
+                    session.Switch(MajScenes.List, false);
                 }
             });
         }
@@ -69,7 +70,7 @@ namespace MajdataPlay.GodotPlayer
                 if (_login.Completion.Exception != null)
                 {
                     GD.PushWarning($"[Login] {_login.Completion.Exception.GetBaseException().GetType().Name}");
-                    PlayerSession.Instance.Switch(MajScenes.List);
+                    PlayerSession.Instance.Switch(MajScenes.List, false);
                     return;
                 }
                 ((IUiInputHandler)_login).HandleInput(ref context);
@@ -77,7 +78,7 @@ namespace MajdataPlay.GodotPlayer
             }
             if (context.TryConsume(_actions.Cancel, UiTrigger.ClickCompleted))
             {
-                PlayerSession.Instance.Switch(MajScenes.List);
+                PlayerSession.Instance.Switch(MajScenes.List, false);
             }
         }
 

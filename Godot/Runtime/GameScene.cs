@@ -561,7 +561,7 @@ namespace MajdataPlay.GodotPlayer
                 {
                     GD.PushError($"[Game] Transition failed. {failure.GetBaseException().Message}");
                     _exitTask = null;
-                    PlayerSession.Instance.Switch(MajScenes.List);
+                    PlayerSession.Instance.Switch(MajScenes.List, false);
                 }
                 return;
             }
@@ -769,7 +769,7 @@ namespace MajdataPlay.GodotPlayer
             await session.FadeInAsync();
             await Task.Delay(after, token);
             token.ThrowIfCancellationRequested();
-            session.Switch(target);
+            session.Switch(target, target is MajScenes.Result or MajScenes.TotalResult);
         }
 
         /// <summary>Checks the original statistics just before the game controller snapshots this stage.</summary>
@@ -818,7 +818,12 @@ namespace MajdataPlay.GodotPlayer
             transition.TweenInterval(0.2);
             transition.TweenCallback(Callable.From(() =>
             {
-                session.Switch(_round.NextRound() ? MajScenes.Game : MajScenes.Result);
+                if (_round.NextRound())
+                {
+                    session.Switch(MajScenes.Game, false);
+                    return;
+                }
+                session.Switch(MajScenes.Result);
             }));
         }
 
@@ -862,10 +867,10 @@ namespace MajdataPlay.GodotPlayer
                 if (_round?.IsPracticeMode == true)
                 {
                     session.Round = _round.CreatePractice(_round.TimeRange);
-                    session.Switch(MajScenes.Practice);
+                    session.Switch(MajScenes.Practice, false);
                     return;
                 }
-                session.Switch(MajScenes.List);
+                session.Switch(MajScenes.List, false);
             }
         }
 

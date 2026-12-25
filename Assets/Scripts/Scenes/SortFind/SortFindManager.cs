@@ -299,7 +299,7 @@ namespace MajdataPlay.Scenes.SortFind
                 orderBy.SortBy = _sortType;
             }
 #if GODOT
-            PlayerSession.Instance.Switch(MajScenes.List);
+            PlayerSession.Instance.Switch(MajScenes.List, false);
 #else
             MajInstances.SceneSwitcher.SwitchScene("List", false);
 #endif
