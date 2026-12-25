@@ -1657,6 +1657,11 @@
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
         </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.Byte">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
         <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.Double">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
@@ -2012,6 +2017,16 @@
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
         </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.GameIORecord">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.GameIORecordArray">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
         <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.InteractionSummary">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
@@ -2157,7 +2172,32 @@
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
         </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.ScoreDetails">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.ScoreModification">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.ScoreModificationArray">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.ScoreModificationType">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
         <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.ScoreRequest">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.ScoreSubmissionResult">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
@@ -2633,6 +2673,12 @@
         <member name="T:MajdataNet.Client.Models.AccountScore">
             <summary>Describes one best score and its representative chart difficulty.</summary>
         </member>
+        <member name="P:MajdataNet.Client.Models.AccountScore.Id">
+            <summary>Gets or sets the stable best-score identifier, or an empty string from an older server.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.AccountScore.Modifications">
+            <summary>Gets or sets the ordered plays that established or improved best values.</summary>
+        </member>
         <member name="P:MajdataNet.Client.Models.AccountScore.Acc">
             <summary>Gets or sets the best accuracies.</summary>
         </member>
@@ -2656,6 +2702,9 @@
         </member>
         <member name="P:MajdataNet.Client.Models.AccountScore.Timestamp">
             <summary>Gets or sets the time of the latest submission.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.AccountScore.UserAgent">
+            <summary>Gets or sets the User-Agent of the last play to set a personal best in any metric, if known.</summary>
         </member>
         <member name="T:MajdataNet.Client.Models.AccountState">
             <summary>Identifies an account’s current login state.</summary>
@@ -3496,6 +3545,24 @@
         <member name="P:MajdataNet.Client.Models.FavoriteCollection.IsForceGameover">
             <summary>Gets or sets whether a failed song ends the run.</summary>
         </member>
+        <member name="T:MajdataNet.Client.Models.GameIORecord">
+            <summary>Describes one input event submitted with a play, in occurrence order.</summary>
+        </member>
+        <member name="F:MajdataNet.Client.Models.GameIORecord.MaxRecordsPerPlay">
+            <summary>The maximum number of events that fit in one mebibyte of packed data.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.GameIORecord.Version">
+            <summary>Gets or sets the wire format version from 0 through 127.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.GameIORecord.InputId">
+            <summary>Gets or sets the combined input number, with sensors from 0 through 127 and buttons from 128 through 255.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.GameIORecord.State">
+            <summary>Gets or sets the input state, either 0 or 1.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.GameIORecord.TimestampMs">
+            <summary>Gets or sets the signed timestamp in milliseconds relative to the play, from -2147483648 through 2147483647.</summary>
+        </member>
         <member name="T:MajdataNet.Client.Models.InteractionSummary">
             <summary>Holds the interaction counters and the current account’s vote for one chart.</summary>
         </member>
@@ -3556,6 +3623,12 @@
         <member name="T:MajdataNet.Client.Models.LeaderboardEntry">
             <summary>Describes one player on a chart leaderboard.</summary>
         </member>
+        <member name="P:MajdataNet.Client.Models.LeaderboardEntry.Id">
+            <summary>Gets or sets the stable best-score identifier, or an empty string from an older server.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.LeaderboardEntry.Modifications">
+            <summary>Gets or sets the ordered plays that established or improved best values.</summary>
+        </member>
         <member name="P:MajdataNet.Client.Models.LeaderboardEntry.Player">
             <summary>Gets or sets the public player profile.</summary>
         </member>
@@ -3567,6 +3640,9 @@
         </member>
         <member name="P:MajdataNet.Client.Models.LeaderboardEntry.Timestamp">
             <summary>Gets or sets the timestamp associated with the score.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.LeaderboardEntry.UserAgent">
+            <summary>Gets or sets the User-Agent of the last play to set a personal best in any metric, if known.</summary>
         </member>
         <member name="T:MajdataNet.Client.Models.LegacyComment">
             <summary>A live comment in the game compatibility response.</summary>
@@ -3624,6 +3700,9 @@
         </member>
         <member name="P:MajdataNet.Client.Models.LegacyScoreRequest.ComboState">
             <summary>Gets or sets the combo grade.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.LegacyScoreRequest.Records">
+            <summary>Gets or sets optional input events in occurrence order, or null to omit the recording.</summary>
         </member>
         <member name="T:MajdataNet.Client.Models.LevelLeaderboard">
             <summary>The highest scores for one level hash.</summary>
@@ -3874,6 +3953,12 @@
         <member name="T:MajdataNet.Client.Models.RecentPlay">
             <summary>Describes a play in the recent history of a named account.</summary>
         </member>
+        <member name="P:MajdataNet.Client.Models.RecentPlay.Id">
+            <summary>Gets or sets the play identifier, or an empty string from an older server.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.RecentPlay.PlayRecordId">
+            <summary>Gets or sets the individual play identifier, or an empty string from an older server.</summary>
+        </member>
         <member name="P:MajdataNet.Client.Models.RecentPlay.ChartId">
             <summary>Gets or sets the chart identifier.</summary>
         </member>
@@ -3903,6 +3988,9 @@
         </member>
         <member name="P:MajdataNet.Client.Models.RecentPlay.Timestamp">
             <summary>Gets or sets the time of the play.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.RecentPlay.UserAgent">
+            <summary>Gets or sets the User-Agent sent for this play, if known.</summary>
         </member>
         <member name="T:MajdataNet.Client.Models.RecommendationSource">
             <summary>Identifies the surface that served a recommendation.</summary>
@@ -3939,6 +4027,72 @@
         </member>
         <member name="P:MajdataNet.Client.Models.RegistrationRequest.TurnstileResponse">
             <summary>Gets or sets the verification response supplied by the host.</summary>
+        </member>
+        <member name="T:MajdataNet.Client.Models.ScoreDetails">
+            <summary>Describes a best score or an individual play independently of the current chart catalog.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.Id">
+            <summary>Gets or sets the identifier of the requested score document.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.PlayerId">
+            <summary>Gets or sets the identifier of the player.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.LevelHash">
+            <summary>Gets or sets the level hash associated with the score.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.ChartId">
+            <summary>Gets or sets the chart played, or the chart of the latest best-score submission.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.Acc">
+            <summary>Gets or sets the recorded accuracies.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.DxScore">
+            <summary>Gets or sets the recorded DX score.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.ComboState">
+            <summary>Gets or sets the recorded combo grade.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.Timestamp">
+            <summary>Gets or sets the time of the play or the latest best-score submission.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.UserAgent">
+            <summary>Gets or sets the User-Agent of the play or latest best-score improvement, if known.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.Modifications">
+            <summary>Gets or sets the ordered best-score changes, or null for an individual play.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.PlayRecordId">
+            <summary>Gets or sets the individual play identifier, or null for a best score.</summary>
+        </member>
+        <member name="T:MajdataNet.Client.Models.ScoreModification">
+            <summary>Identifies a play that established or improved at least one field of a best score.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreModification.PlayRecordId">
+            <summary>Gets or sets the 24-character identifier of the source play.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreModification.Type">
+            <summary>Gets or sets the best-score fields established or improved by the play.</summary>
+        </member>
+        <member name="T:MajdataNet.Client.Models.ScoreModificationType">
+            <summary>Identifies the best-score fields established or improved by one play.</summary>
+        </member>
+        <member name="F:MajdataNet.Client.Models.ScoreModificationType.None">
+            <summary>No best-score field changed.</summary>
+        </member>
+        <member name="F:MajdataNet.Client.Models.ScoreModificationType.DxAccuracy">
+            <summary>The DX accuracy was established or improved.</summary>
+        </member>
+        <member name="F:MajdataNet.Client.Models.ScoreModificationType.ClassicAccuracy">
+            <summary>The classic accuracy was established or improved.</summary>
+        </member>
+        <member name="F:MajdataNet.Client.Models.ScoreModificationType.DxScore">
+            <summary>The DX score was established or improved.</summary>
+        </member>
+        <member name="F:MajdataNet.Client.Models.ScoreModificationType.ComboState">
+            <summary>The combo state was established or improved.</summary>
+        </member>
+        <member name="F:MajdataNet.Client.Models.ScoreModificationType.Initial">
+            <summary>The play created the best score and established all four fields.</summary>
         </member>
         <member name="T:MajdataNet.Client.Models.ScoreQuery">
             <summary>Filters the signed-in account’s scores. Values in a field are encoded as repeated parameters.</summary>
@@ -3978,6 +4132,18 @@
         </member>
         <member name="P:MajdataNet.Client.Models.ScoreRequest.ComboState">
             <summary>Gets or sets the combo grade.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreRequest.Records">
+            <summary>Gets or sets optional input events in occurrence order, or null to omit the recording.</summary>
+        </member>
+        <member name="T:MajdataNet.Client.Models.ScoreSubmissionResult">
+            <summary>Identifies the best score and individual play created by a level-hash submission.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreSubmissionResult.Id">
+            <summary>Gets or sets the stable identifier of the player's best score for the level.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreSubmissionResult.PlayRecordId">
+            <summary>Gets or sets the identifier of this individual play.</summary>
         </member>
         <member name="T:MajdataNet.Client.Models.ScoreTotals">
             <summary>A page of player totals ordered by cumulative DX accuracy.</summary>
@@ -4357,19 +4523,36 @@
             <exception cref="T:System.ArgumentException">The query, chart selection, time range or mode is invalid.</exception>
             <exception cref="T:System.OperationCanceledException">The caller canceled the request.</exception>
         </member>
+        <member name="M:MajdataNet.Client.ScoresApi.GetDetailsAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Reads a best score or individual play by its score document identifier.</summary>
+            <param name="scoreId">A 24-character hexadecimal best-score or individual-play identifier.</param>
+            <param name="cancellationToken">Cancels the operation.</param>
+            <returns>The score details, or an error when the identifier is unknown. Raw IO events are not returned.</returns>
+            <exception cref="T:System.ArgumentException">The score identifier is not 24 hexadecimal characters.</exception>
+            <exception cref="T:System.OperationCanceledException">The caller canceled the operation.</exception>
+        </member>
         <member name="M:MajdataNet.Client.ScoresApi.SubmitAsync(System.String,MajdataNet.Client.Models.ScoreRequest,System.Threading.CancellationToken)">
-            <summary>Submits a play by level hash. A lost response never triggers a retry or a legacy submission.</summary>
+            <summary>Submits a play by level hash without returning the server-assigned identifiers.</summary>
             <param name="levelHash">The played level's 64 lowercase hexadecimal characters.</param>
-            <param name="score">The chart ID and result, without routing or legacy fields.</param>
+            <param name="score">The chart ID and result, including optional IO events, without routing or legacy fields.</param>
             <param name="cancellationToken">Cancels the request, which may already have reached the service.</param>
-            <returns>The submission outcome. HTTP 200 has no payload.</returns>
+            <returns>The submission outcome without the response identifiers. A lost response never triggers a retry or legacy submission.</returns>
+            <exception cref="T:System.ArgumentException">The level hash or score is invalid.</exception>
+            <exception cref="T:System.OperationCanceledException">The caller canceled the request.</exception>
+        </member>
+        <member name="M:MajdataNet.Client.ScoresApi.SubmitWithResultAsync(System.String,MajdataNet.Client.Models.ScoreRequest,System.Threading.CancellationToken)">
+            <summary>Submits a play by level hash and reads the identifiers assigned to the best score and this play.</summary>
+            <param name="levelHash">The played level's 64 lowercase hexadecimal characters.</param>
+            <param name="score">The chart ID and result, including optional IO events, without routing or legacy fields.</param>
+            <param name="cancellationToken">Cancels the request, which may already have reached the service.</param>
+            <returns>The submission identifiers or an error. A lost or invalid response can leave the outcome unknown and never triggers another submission.</returns>
             <exception cref="T:System.ArgumentException">The level hash or score is invalid.</exception>
             <exception cref="T:System.OperationCanceledException">The caller canceled the request.</exception>
         </member>
         <member name="M:MajdataNet.Client.ScoresApi.SubmitLegacyAsync(System.Guid,MajdataNet.Client.Models.LegacyScoreRequest,System.Threading.CancellationToken)">
             <summary>Submits a play to the compatibility endpoint selected by the caller.</summary>
             <param name="chartId">The played chart.</param>
-            <param name="score">The original chart hash, level index and result.</param>
+            <param name="score">The original chart hash, level index and result, including optional IO events.</param>
             <param name="cancellationToken">Cancels the request, which may already have reached the service.</param>
             <returns>The submission outcome. A rejected chart hash is not retried.</returns>
             <exception cref="T:System.ArgumentException">The score, chart hash or difficulty index is invalid.</exception>
@@ -4386,6 +4569,24 @@
             <param name="accuracy">The DX and classic percentages.</param>
             <param name="dxScore">The nonnegative DX score.</param>
             <exception cref="T:System.ArgumentException">The accuracy is missing or the score is outside protocol bounds.</exception>
+        </member>
+        <member name="M:MajdataNet.Client.ScoresApi.CreateLevelScoreRequest(System.String,MajdataNet.Client.Models.ScoreRequest)">
+            <summary>Validates and serializes a play for the level-hash submission route.</summary>
+            <param name="levelHash">The played level's 64 lowercase hexadecimal characters.</param>
+            <param name="score">The chart ID and result, including optional IO events.</param>
+            <returns>The request ready to send to the service.</returns>
+            <exception cref="T:System.ArgumentException">The level hash, score or IO events are invalid.</exception>
+        </member>
+        <member name="M:MajdataNet.Client.ScoresApi.ValidateRecords(MajdataNet.Client.Models.GameIORecord[],System.String)">
+            <summary>Validates optional game input events before serialization.</summary>
+            <param name="records">The events in occurrence order, or null when omitted.</param>
+            <param name="name">The public argument containing the events.</param>
+            <exception cref="T:System.ArgumentException">The array is too long or an event is missing or outside protocol bounds.</exception>
+        </member>
+        <member name="M:MajdataNet.Client.ScoresApi.ValidateScoreId(System.String)">
+            <summary>Validates the hexadecimal document identifier used by score lookup.</summary>
+            <param name="scoreId">The unescaped identifier.</param>
+            <exception cref="T:System.ArgumentException">The identifier is not exactly 24 hexadecimal characters.</exception>
         </member>
         <member name="M:MajdataNet.Client.ScoresApi.ValidateLevelHash(System.String)">
             <summary>Validates the shared level identifier used for scores and rankings.</summary>
