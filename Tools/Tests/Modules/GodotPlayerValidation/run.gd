@@ -3,6 +3,7 @@ extends SceneTree
 # Exercise the regular input and audio paths with MAJTITLE's existing Easy chart.
 const MAIN := "CanvasTemplate/Main_Display/"
 const SUB := "CanvasTemplate/Sub_Display/"
+const SONG_TITLE := MAIN + "CoverList/CenterCoverDisplayer/ChartMetadataDisplayer/Title"
 const KEYS := [KEY_W, KEY_E, KEY_D, KEY_C, KEY_X, KEY_Z, KEY_A, KEY_Q]
 # Navigation names used by the cases, resolved to the source action maps. Ring keys, function
 # keys and text input are sent unchanged.
@@ -18,7 +19,11 @@ const SENSORS := {
 const BEAT := 60.0 / 130.0
 const OFFSET := 0.04
 
+const NEVER := 9223372036854775807
+
 var deadline := 0
+# Report the state shortly before verify.py stops the process.
+var process_deadline := NEVER
 var storage: DirAccess
 var obs: RefCounted
 var effects: Array[AudioStreamPlayer] = []
@@ -39,6 +44,8 @@ func _initialize() -> void:
         root.mouse_passthrough = true
     var short_case := OS.get_cmdline_user_args().has("--search")
     deadline = Time.get_ticks_msec() + (45000 if short_case else 165000)
+    if OS.has_environment("MAJDATA_TEST_TIMEOUT"):
+        process_deadline = int(OS.get_environment("MAJDATA_TEST_TIMEOUT")) * 1000 - 5000
     start.call_deferred()
 
 func start() -> void:
@@ -49,12 +56,14 @@ func _process(_delta: float) -> bool:
     for effect in effects:
         if is_instance_valid(effect) and effect.playing:
             played[effect.name] = true
-    if Time.get_ticks_msec() > deadline:
-        fail("Timed out waiting for the next scene or audio frame")
+    if Time.get_ticks_msec() > mini(deadline, process_deadline):
+        var scene := str(current_scene.name) if current_scene else "no scene"
+        fail("Timed out waiting for the next scene or audio frame in " + scene)
     return false
 
 func finish(code := 0) -> void:
-    deadline = 9223372036854775807
+    deadline = NEVER
+    process_deadline = NEVER
     var session := root.get_node_or_null("PlayerSession")
     if session and session.has_method("RequestQuit"):
         session.RequestQuit(code)
@@ -118,6 +127,11 @@ func send_key(code: Key, pressed: bool) -> void:
     dispatch(event)
 
 func key_stroke(code: Key) -> void:
+    var selection := ""
+    var song := ""
+    if code in [KEY_LEFT, KEY_RIGHT] and current_scene and current_scene.name == "List":
+        selection = current_scene.get_node(MAIN + "CoverList/Progress").text
+        song = current_scene.get_node(SONG_TITLE).text
     send_key(code, true)
     await process_frame
     await process_frame
@@ -132,6 +146,11 @@ func key_stroke(code: Key) -> void:
     if code in [KEY_LEFT, KEY_RIGHT] and current_scene and current_scene.name == "List":
         # Let CoverListManager's 250 ms selection motion complete before reading settled metadata.
         await create_timer(0.28).timeout
+        # The position changes at once, but the metadata only follows at the end of the motion.
+        var limit := Time.get_ticks_msec() + 5000
+        while current_scene.get_node(MAIN + "CoverList/Progress").text != selection \
+                and current_scene.get_node(SONG_TITLE).text == song and Time.get_ticks_msec() < limit:
+            await process_frame
 
 func selected_level() -> String:
     var slots: Control = current_scene.get_node(MAIN + "CoverList/SongCovers")
@@ -270,6 +289,7 @@ func check_sensors(style: String) -> void:
         fail("Incorrect idle sensor opacity " + str(area.self_modulate))
         return
     var point: Vector2 = manager.to_global(Vector2.DOWN.rotated(-PI / 8) * 4.1)
+    var last := Time.get_ticks_msec()
     contact(point, true)
     contact(manager.global_position, true, 1)
     await process_frame
@@ -284,19 +304,36 @@ func check_sensors(style: String) -> void:
     var feedback := current_scene.get_node("Effects/NoteEffects/TouchFeedbackEffects")
     var outer: Sprite2D = feedback.get_node("A1")
     var center: Sprite2D = feedback.get_node("C")
-    # The clip lasts a third of a second. Follow all of it before reading the picture back,
-    # which can take longer than that on a busy machine.
+    # Follow the whole clip before reading the picture back, which can outlast it on a busy machine.
+    # A clip that was not observed because the player itself stood still is played again.
     var shown := {}
     var peaks := {}
-    var limit := Time.get_ticks_msec() + 2000
-    while Time.get_ticks_msec() < limit:
-        for sprite in [outer, center]:
-            if sprite.visible:
-                shown[sprite] = true
-                peaks[sprite] = maxf(peaks.get(sprite, 0.0), minf(sprite.self_modulate.a, sprite.scale.x))
-        if not shown.is_empty() and not outer.visible and not center.visible:
+    for attempt in range(5):
+        if attempt > 0:
+            contact(point, false)
+            contact(manager.global_position, false, 1)
+            await process_frame
+            await process_frame
+            last = Time.get_ticks_msec()
+            contact(point, true)
+            contact(manager.global_position, true, 1)
+        shown.clear()
+        peaks.clear()
+        var stall := 0
+        var limit := Time.get_ticks_msec() + 2000
+        while Time.get_ticks_msec() < limit:
+            await process_frame
+            stall = maxi(stall, Time.get_ticks_msec() - last)
+            last = Time.get_ticks_msec()
+            for sprite in [outer, center]:
+                if sprite.visible:
+                    shown[sprite] = true
+                    peaks[sprite] = maxf(peaks.get(sprite, 0.0), minf(sprite.self_modulate.a, sprite.scale.x))
+            if not shown.is_empty() and not outer.visible and not center.visible:
+                break
+        # The clip is visible for thirteen of its samples at 60 per second.
+        if stall < 180:
             break
-        await process_frame
     if feedback.get_child_count() != 33 or shown.has(outer) != (style != "Brightness") or shown.has(center) != (style != "Classic"):
         fail("Wrong touch feedback range " + str([style, shown.has(outer), shown.has(center)]))
         return

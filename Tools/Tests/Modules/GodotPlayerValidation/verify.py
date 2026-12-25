@@ -564,6 +564,8 @@ def run_case(name, engine, output, renderer="mobile", song=None, levels=None, fo
     case = CASES[name]
     env = {key: value for key, value in os.environ.items() if not key.startswith("MAJDATA_TEST_")}
     env["GODOT"] = engine
+    if "MAJDATA_TEST_CAPTURE" in os.environ:
+        env["MAJDATA_TEST_CAPTURE"] = os.environ["MAJDATA_TEST_CAPTURE"]
     if song:
         env["MAJDATA_TEST_SONG"] = song
         env["MAJDATA_TEST_LEVELS"] = ",".join(levels)
@@ -576,6 +578,7 @@ def run_case(name, engine, output, renderer="mobile", song=None, levels=None, fo
         recording = Path(scratch) / "capture.mp4"
         if case.marker == RECORD:
             env["MAJDATA_TEST_RECORDING"] = str(recording)
+        env["MAJDATA_TEST_TIMEOUT"] = str(case.timeout)
         with logfile.open("wb") as stream:
             if name == "mobile-cache":
                 verify_mobile_cache(command(name, case, engine, renderer), env, stream)
