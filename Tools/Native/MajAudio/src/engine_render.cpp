@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <thread>
+#include <utility>
 
 #include "engine.h"
 
@@ -20,13 +21,17 @@ void Engine::Render(float* destination, int32_t frames, int64_t first_frame, int
     std::fill_n(destination, kStereo * frames, 0.0f);
     if (mixing_.exchange(true, std::memory_order_acquire)) {
         // A control thread has just begun to apply commands because no callback had arrived for long. Waiting for it is not
-        // allowed here, and one more silent callback after such a pause is not heard.
+        // allowed here, and one more silent callback after such a pause is not heard. The next one records the pause.
+        unmixed_gap_frames_ += gap_frames;
+        // The callbacks are back, so no control thread takes their place again.
+        last_callback_ns_.store(started_ns, std::memory_order_relaxed);
         return;
     }
+    gap_frames += std::exchange(unmixed_gap_frames_, 0);
     if (first_frame != next_frame_) {
         gap_frames += first_frame - next_frame_;
         for (Channel* channel = channels_.first(); channel; channel = channel->next) {
-            channel->Realign(first_frame);
+            channel->Hold(next_frame_, first_frame);
         }
     }
     OutputClock clock {};

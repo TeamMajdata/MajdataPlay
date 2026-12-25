@@ -17,7 +17,7 @@ struct CapturedAudio {
     const float* samples;
     int32_t frames;
     int64_t first_frame;
-    // The frames that were neither mixed nor heard before this callback.
+    // The frames before this callback that were not mixed, whether the output counts them or not.
     int64_t gap_frames;
     // The time of the callback.
     int64_t time_ns;
@@ -81,8 +81,8 @@ private:
     // Audio thread only.
     uint64_t session_ = 0;
     int64_t start_time_ns_ = 0;
-    bool has_first_frame_ = false;
-    int64_t first_frame_ = 0;
+    // The frames since the first captured one, with everything that silence replaces.
+    int64_t timeline_frames_ = 0;
     bool delay_is_final_ = false;
     // Silence that has to be written before the next captured frame.
     int64_t owed_silence_ = 0;

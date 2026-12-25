@@ -93,7 +93,7 @@ struct TrackOptions {
     // Read fails from this frame on.
     int64_t fail_at = -1;
     int read_delay_us = 0;
-    // Read waits while this is set.
+    // Read and Seek wait while this is set.
     std::shared_ptr<std::atomic<bool>> gate = nullptr;
     // Produces a smooth ramp instead of noise, which makes the position audible: the left sample is frame / 2^24.
     bool counts_frames = false;
@@ -112,9 +112,7 @@ public:
         if (options_.read_delay_us > 0) {
             std::this_thread::sleep_for(std::chrono::microseconds(options_.read_delay_us));
         }
-        while (options_.gate && options_.gate->load()) {
-            SleepMs(1);
-        }
+        WaitForGate();
         int32_t result = 0;
         if (options_.fail_at >= 0 && position_ >= options_.fail_at) {
             result = MAJ_AUDIO_ERROR_DECODE;
@@ -137,11 +135,18 @@ public:
     MajAudioResult Seek(int64_t frame) override {
         CHECK(!busy_.load());
         ++decoder_seeks;
+        WaitForGate();
         position_ = frame;
         return MAJ_AUDIO_OK;
     }
 
 private:
+    void WaitForGate() const {
+        while (options_.gate && options_.gate->load()) {
+            SleepMs(1);
+        }
+    }
+
     const TrackOptions options_;
     const int32_t channels_;
     int64_t position_ = 0;
@@ -199,6 +204,31 @@ private:
 };
 
 using Audio = std::vector<float>;
+
+// Lets a test reach a private member, which an explicit instantiation of this template may name. The tag declares the function.
+template <typename Tag, auto Pointer>
+struct PrivateMember {
+    friend typename Tag::Type& Get(Tag, typename Tag::Owner& owner) { return owner.*Pointer; }
+};
+
+struct EngineMixing {
+    using Owner = maj_audio::Engine;
+    using Type = std::atomic<bool>;
+    friend Type& Get(EngineMixing, Owner&);
+};
+template struct PrivateMember<EngineMixing, &maj_audio::Engine::mixing_>;
+
+// Stands in for a control thread that applies commands because no callbacks arrive. A callback meanwhile cannot mix.
+class BusyMixer {
+public:
+    explicit BusyMixer(MajAudioEngine* engine) : mixing_(Get(EngineMixing(), *engine->engine)) { CHECK(!mixing_.exchange(true)); }
+    ~BusyMixer() { mixing_.store(false); }
+    BusyMixer(const BusyMixer&) = delete;
+    BusyMixer& operator=(const BusyMixer&) = delete;
+
+private:
+    std::atomic<bool>& mixing_;
+};
 
 class TestEngine {
 public:

@@ -185,6 +185,36 @@ void TestCallbackAfterSkippedFrames() {
     MajAudio_ChannelDestroy(channel);
 }
 
+void TestCallbackWhileTheMixerIsBusy() {
+    TestOutput* output = nullptr;
+    TestEngine engine(&output);
+    MajAudioChannel* const channel = engine.Create({ 1, 480000 }, MAJ_AUDIO_CHANNEL_MEMORY);
+    CHECK_OK(MajAudio_ChannelPlay(channel, 0));
+    engine.Render(480);
+    // A time to come stops the clock at the frames that the test sets.
+    output->clock_time_ns = maj_audio::MonotonicNow() + 3600000000000;
+    output->clock_known = true;
+    {
+        const BusyMixer busy(engine.handle);
+        Audio unused(2 * kCallback);
+        output->Pull(unused.data(), kCallback, 48000);
+        CHECK_NEAR(Position(channel), 480, 1e-6);
+        output->clock_frame = 600;
+        CHECK_NEAR(Heard(channel), 480, 1e-6);
+    }
+    Audio expected(2 * 480);
+    AddTrack(&expected, 0, 1, 480, 480);
+    CHECK_AUDIO(engine.Render(480), expected);
+    CHECK_NEAR(Position(channel), 960, 1e-6);
+    // The position rests while the frames of the silent callback are heard: 480 to 720.
+    const double heard[][2] = { { 400, 400 }, { 480, 480 }, { 600, 480 }, { 719, 480 }, { 720, 480 }, { 800, 560 }, { 1200, 960 } };
+    for (const auto& [frame, position] : heard) {
+        output->clock_frame = frame;
+        CHECK_NEAR(Heard(channel), position, 1e-6);
+    }
+    MajAudio_ChannelDestroy(channel);
+}
+
 void TestHistoryIsNeverTorn() {
     // For one distant frame, entry i gives the position i, but any mixture of two entries gives something absurd.
     constexpr int64_t kDistantFrame = int64_t { 1 } << 30;
@@ -228,6 +258,7 @@ int main() {
     TestRequestedState();
     TestDeviceClock();
     TestCallbackAfterSkippedFrames();
+    TestCallbackWhileTheMixerIsBusy();
     TestHistoryIsNeverTorn();
     CheckNoErrorsLogged();
     return 0;

@@ -87,8 +87,8 @@ public:
     void Announce(int64_t frame);
     // Silences the channel because its handle was destroyed.
     void Halt();
-    // Continues the history after output frames that were never requested from the mixer.
-    void Realign(int64_t frame);
+    // Keeps the position during output frames that were never mixed, from the first frame until the next one that is.
+    void Hold(int64_t from, int64_t until);
     // Adds the audio of the next frames.
     void Mix(float* destination, int32_t frames, int64_t first_frame);
 

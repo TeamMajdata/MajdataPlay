@@ -72,7 +72,7 @@ void Recorder::GetStatus(MajAudioRecorderStatus* status) {
 void Recorder::Begin(uint64_t session, int64_t start_time_ns) {
     session_ = session;
     start_time_ns_ = start_time_ns;
-    has_first_frame_ = false;
+    timeline_frames_ = 0;
     delay_is_final_ = false;
     owed_silence_ = 0;
     first_written_.store(written_.load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -86,16 +86,16 @@ bool Recorder::Capture(const CapturedAudio& audio) {
     if (requested_session_.load(std::memory_order_acquire) != session_) {
         return false;
     }
-    if (!has_first_frame_) {
-        has_first_frame_ = true;
-        first_frame_ = audio.first_frame;
-    } else if (audio.gap_frames > 0) {
+    // A gap before the first captured frame lies before the recording.
+    if (timeline_frames_ > 0 && audio.gap_frames > 0) {
+        timeline_frames_ += audio.gap_frames;
         owed_silence_ += audio.gap_frames;
         StoreSum(&silent_frames_, audio.gap_frames);
     }
     if (!delay_is_final_) {
         UpdateDelay(audio);
     }
+    timeline_frames_ += audio.frames;
 
     const int64_t silence = std::min(owed_silence_, FreeFrames());
     Append(nullptr, silence);
@@ -112,13 +112,13 @@ bool Recorder::Capture(const CapturedAudio& audio) {
 
 void Recorder::UpdateDelay(const CapturedAudio& audio) {
     if (audio.clock) {
-        // The clock counts only mixed frames, so gaps since the first frame have to be taken out.
-        const double frames_since_first = audio.clock->frame - static_cast<double>(first_frame_)
-            + static_cast<double>(silent_frames_.load(std::memory_order_relaxed));
+        // The clock does not count the time without a device stream, so only the distance to this callback can be used.
+        const double frames_since_first = static_cast<double>(timeline_frames_) + audio.clock->frame
+            - static_cast<double>(audio.first_frame);
         const double clock_time = static_cast<double>(audio.clock->time_ns - start_time_ns_) / kNanosecondsPerSecond;
         playback_delay_.store(std::max(0.0, clock_time - frames_since_first / sample_rate_), std::memory_order_relaxed);
         delay_is_final_ = true;
-    } else if (audio.first_frame == first_frame_) {
+    } else if (timeline_frames_ == 0) {
         // Until the latency is known, the delay covers only the wait for the first callback.
         playback_delay_.store(static_cast<double>(audio.time_ns - start_time_ns_) / kNanosecondsPerSecond, std::memory_order_relaxed);
     }

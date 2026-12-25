@@ -148,6 +148,28 @@ void TestSuspendedDevice() {
     MajAudio_ChannelDestroy(channel);
 }
 
+void TestCallbacksComeBack() {
+    // The first callback after a stall cannot mix. From then on no control thread takes the place of the audio thread again,
+    // because that could silence the next callback, too.
+    TestOutput* output = nullptr;
+    TestEngine engine(&output);
+    MajAudioChannel* const channel = engine.Create({ 1, 48000 }, MAJ_AUDIO_CHANNEL_MEMORY);
+    MajAudioChannel* const destroyed = engine.Create({ 2, 48000 }, MAJ_AUDIO_CHANNEL_MEMORY);
+    SleepMs(150);
+    const int64_t returned = maj_audio::MonotonicNow();
+    {
+        const BusyMixer busy(engine.handle);
+        engine.Render(kCallback);
+    }
+    CHECK_OK(MajAudio_ChannelPlay(channel, 0));
+    MajAudio_ChannelDestroy(destroyed);
+    SleepMs(30);
+    const bool applied = channel->channel->state().playing;
+    // A test that was held up itself is a stall again.
+    CHECK(!applied || maj_audio::MonotonicNow() - returned > 90000000);
+    MajAudio_ChannelDestroy(channel);
+}
+
 struct Stress {
     TestEngine* engine;
     std::vector<MajAudioChannel*> channels;
@@ -358,6 +380,7 @@ int main() {
     }
     TestEngineFirst();
     TestSuspendedDevice();
+    TestCallbacksComeBack();
     TestDestroyEngineDuringCalls();
     for (uint32_t seed = 0; seed < 4; ++seed) {
         TestStress(seed < 2, seed);

@@ -132,9 +132,10 @@ void Channel::End(int64_t frame) {
     Publish();
 }
 
-void Channel::Realign(int64_t frame) {
+void Channel::Hold(int64_t from, int64_t until) {
     if (playing()) {
-        PushPosition(frame, position(), rate());
+        PushPosition(from, position(), 0);
+        PushPosition(until, position(), rate());
     }
 }
 

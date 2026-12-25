@@ -257,6 +257,9 @@ bool StreamChannel::HasDecoded(int32_t frames) {
 }
 
 double StreamChannel::rate() {
+    if (dry_) {
+        return 0;
+    }
     const AudioBlock* const block = CurrentBlock();
     return block ? block->step : 1;
 }

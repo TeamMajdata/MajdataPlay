@@ -190,6 +190,10 @@ private:
     OutputMatrix matrix_;
     int64_t busy_ns_ = 0;
 
+    // Used by the audio thread only, even while it finds the members above in use: the gaps that callbacks reported which
+    // could not mix.
+    int64_t unmixed_gap_frames_ = 0;
+
     // Published by the audio thread.
     std::atomic<int64_t> mixed_frames_ { 0 };
     std::atomic<int64_t> callbacks_ { 0 };

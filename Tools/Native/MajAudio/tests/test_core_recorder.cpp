@@ -117,6 +117,33 @@ void TestGaps() {
     MajAudio_ChannelDestroy(channel);
 }
 
+void TestGapsWhileTheMixerIsBusy() {
+    TestOutput* output = nullptr;
+    TestEngine engine(&output);
+    TestRecorder recorder(engine, 5000);
+    MajAudioChannel* const channel = engine.Create({ 1, 480000 }, MAJ_AUDIO_CHANNEL_MEMORY);
+    CHECK_OK(MajAudio_ChannelPlay(channel, 0));
+    CHECK_OK(MajAudio_RecorderStart(recorder.handle));
+    engine.Render(kCallback);
+    Audio silence(2 * kCallback, 7.0f);
+    {
+        // Two callbacks that report gaps cannot mix. What they lost is silence in the recording, as it was in the output.
+        const BusyMixer busy(engine.handle);
+        output->Pull(silence.data(), kCallback, 1000);
+        CHECK_AUDIO(silence, Audio(silence.size()));
+        output->Pull(silence.data(), kCallback, 300);
+        CHECK_AUDIO(silence, Audio(silence.size()));
+    }
+    engine.Render(2 * kCallback);
+    Audio expected = Track(0, kCallback);
+    Append(&expected, Audio(2 * (1300 + 2 * kCallback)));
+    Append(&expected, Track(kCallback, 2 * kCallback));
+    CHECK_AUDIO(recorder.Read(), expected);
+    CHECK_EQUAL(recorder.Status().silent_frames, 1300 + 2 * kCallback);
+    CHECK_EQUAL(recorder.Status().dropped_frames, 0);
+    MajAudio_ChannelDestroy(channel);
+}
+
 void TestSlowReader() {
     TestOutput* output = nullptr;
     TestEngine engine(&output);
@@ -176,13 +203,18 @@ void TestDelayWithLateClock() {
     CHECK_NEAR(recorder.Status().playback_delay_seconds, provisional, 0);
     Audio unused(2 * kCallback);
     output->Pull(unused.data(), kCallback, 1000);
+    {
+        // The output counts the frames of a callback that cannot mix, but not the gap that this callback reports.
+        const BusyMixer busy(engine.handle);
+        output->Pull(unused.data(), kCallback, 500);
+    }
 
-    // Frame 1200 is heard 100 ms after the start. The capture began at frame 480, and 1000 frames were lost in between.
-    output->clock_frame = 1200;
+    // Frame 1440 is heard 100 ms after the start. The capture began at frame 480, and 1500 frames were lost in between.
+    output->clock_frame = 1440;
     output->clock_time_ns = after + 100000000;
     output->clock_known = true;
     engine.Render(kCallback);
-    const double expected = 0.1 - (720.0 + 1000.0) / kRate;
+    const double expected = 0.1 - (960.0 + 1500.0) / kRate;
     const double delay = recorder.Status().playback_delay_seconds;
     CHECK(delay >= expected - 1e-9 && delay <= expected + static_cast<double>(after - before) / 1e9 + 1e-9);
     // Stable from then on, whatever the clock says.
@@ -197,6 +229,7 @@ int main() {
     TestCapture();
     TestMatrixAndSilence();
     TestGaps();
+    TestGapsWhileTheMixerIsBusy();
     TestSlowReader();
     TestDelayWithLateClock();
     return 0;
