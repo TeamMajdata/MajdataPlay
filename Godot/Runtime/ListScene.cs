@@ -108,7 +108,7 @@ namespace MajdataPlay.GodotPlayer
             PlayerSession.Instance.TrackSelectionTask(task, token);
         }
 
-        /// <summary>Applies a completed request only to its original converted slot.</summary>
+        /// <summary>Applies a completed request only to its original converted slot. A failed request keeps the indicator.</summary>
         /// <param name="request">Shared transfer of this chart's image.</param>
         /// <param name="target">The exported cover or thumbnail control.</param>
         /// <param name="loading">The slot's original loading indicator.</param>
@@ -117,19 +117,10 @@ namespace MajdataPlay.GodotPlayer
         /// <exception cref="OperationCanceledException">The slot is no longer bound.</exception>
         private static async Task ShowCoverAsync(Task<Texture2D?> request, TextureRect target, Control loading, CancellationToken token)
         {
-            try
-            {
-                var texture = await request;
-                token.ThrowIfCancellationRequested();
-                target.Texture = texture;
-            }
-            finally
-            {
-                if (!token.IsCancellationRequested)
-                {
-                    loading.Hide();
-                }
-            }
+            var texture = await request;
+            token.ThrowIfCancellationRequested();
+            target.Texture = texture;
+            loading.Hide();
         }
 
         /// <summary>Pauses the original recommendation dwell timer when the application loses focus.</summary>

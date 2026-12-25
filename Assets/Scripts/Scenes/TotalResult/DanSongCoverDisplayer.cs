@@ -155,7 +155,11 @@ namespace MajdataPlay.Scenes.TotalResult
         {
             await UniTask.SwitchToMainThread(token);
 #endif
+#if GODOT
+            _coverDisplayer.sprite = SceneSprites.White;
+#else
             _coverDisplayer.sprite = null!;
+#endif
             _loadingIndicator.SetActive(true);
 #if GODOT
             var cover = await PlayerSession.Instance.LoadCoverAsync(songDetail, 0, token);

@@ -67,9 +67,11 @@ namespace MajdataPlay.GodotPlayer
             _pending?.Cancel();
             _pending?.Dispose();
             _pending = null;
-            Image.Texture = PlayerSession.CachedCover(detail);
+            var cached = PlayerSession.CachedCover(detail);
+            // The source clears the sprite while a cover is loading, so its mask shows a plain white disc.
+            Image.Texture = cached ?? SceneSprites.White;
             _loading.Hide();
-            if (Image.Texture == null)
+            if (cached == null)
             {
                 _pending = new CancellationTokenSource();
                 Owner.RequestCover(detail, Image, _loading, loadDelayMS, _pending.Token);

@@ -65,6 +65,7 @@ CASES = {
     "startup-import": Case("GODOT_STARTUP_IMPORT_VALIDATION_PASSED", "--startup-import"),
     "option-pool": Case("GODOT_OPTION_POOL_PASSED", "--option-pool", graphics=True),
     "settings": Case("GODOT_SETTING_VALIDATION_PASSED", "--settings"),
+    "covers": Case("GODOT_COVER_VALIDATION_PASSED", "--covers"),
     "preview": Case("GODOT_PREVIEW_VALIDATION_PASSED", "--preview"),
     "runtime": Case(RUNTIME, "--runtime-info"),
     "runtime-hidden": Case(RUNTIME + " hidden", "--hide-runtime"),

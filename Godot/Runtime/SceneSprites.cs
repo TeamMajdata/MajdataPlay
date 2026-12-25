@@ -18,6 +18,13 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Gets an opaque black surface.</summary>
         internal static Texture2D Black => _black ??= Create(Colors.Black);
 
+        /// <summary>Gets the stand-in for the artwork which the source shows for a song without a cover.</summary>
+        /// <remarks>
+        /// The source artwork is Assets/Sprites/dummy.png. It is not staged until its license is confirmed, and this
+        /// property is the only place to change afterwards.
+        /// </remarks>
+        internal static Texture2D EmptySongCover => Black;
+
         /// <summary>Releases the textures when the player closes.</summary>
         internal static void Release()
         {

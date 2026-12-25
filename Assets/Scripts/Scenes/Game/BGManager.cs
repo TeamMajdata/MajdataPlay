@@ -94,8 +94,7 @@ namespace MajdataPlay.Scenes.Game
             _videoRenderer.SelfModulate = _coverRenderer.SelfModulate;
             _videoPlayer = new BackgroundPlayer(_videoRenderer);
             _videoPlayer.ErrorReceived += OnVideoError;
-            using var pixel = Godot.Image.CreateEmpty(1, 1, false, Godot.Image.Format.Rgb8);
-            _defaultSprite = Godot.ImageTexture.CreateFromImage(pixel);
+            _defaultSprite = GodotPlayer.SceneSprites.EmptySongCover;
             SetBackgroundPic(null);
         }
 
@@ -111,7 +110,6 @@ namespace MajdataPlay.Scenes.Game
             _videoPlayer.ErrorReceived -= OnVideoError;
             _videoPlayer.Close();
             _coverRenderer.Texture = null;
-            _defaultSprite.Dispose();
         }
 
         /// <summary>Advances a playing movie, whose clock is not owned by an engine component.</summary>

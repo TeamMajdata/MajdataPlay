@@ -854,7 +854,7 @@ namespace MajdataPlay.GodotPlayer
         /// <param name="song">Source song selected by this pooled slot.</param>
         /// <param name="delay">Delay before requesting an uncached cover, in milliseconds.</param>
         /// <param name="token">Cancelled when the source slot is rebound or released.</param>
-        /// <returns>The shared texture, or null if the chart has no readable cover.</returns>
+        /// <returns>The shared texture, the empty cover of a song without one, or null for an unreadable file.</returns>
         /// <exception cref="OperationCanceledException">The selection changed before delivery.</exception>
         internal async Task<Texture2D?> LoadCoverAsync(ISongDetail song, int delay, CancellationToken token)
         {
@@ -875,7 +875,7 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Gets the cover already stored for a song, decoding it once for every waiting control.</summary>
         /// <param name="song">The song whose files are available locally.</param>
         /// <param name="token">Cancels this caller's wait without affecting other controls.</param>
-        /// <returns>The shared texture, or null if the chart has no readable cover.</returns>
+        /// <returns>The shared texture, the empty cover of a song without one, or null for an unreadable file.</returns>
         /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
         internal async Task<Texture2D?> ReadCoverAsync(ISongDetail song, CancellationToken token)
         {
@@ -883,7 +883,7 @@ namespace MajdataPlay.GodotPlayer
             var path = song.CoverPath;
             if (string.IsNullOrEmpty(path))
             {
-                return null;
+                return SceneSprites.EmptySongCover;
             }
             if (Cache.Sprite.TryGetValue(path, out var cached))
             {
@@ -900,14 +900,15 @@ namespace MajdataPlay.GodotPlayer
             return await pending.WaitAsync(token);
         }
 
-        /// <summary>Shows a stored cover as soon as it has been decoded.</summary>
+        /// <summary>Shows a stored cover as soon as it has been decoded, and the empty cover authored in the scene until then.</summary>
         /// <param name="song">The song whose files are available locally.</param>
         /// <param name="target">The control receiving the cover while its scene is loaded.</param>
         /// <returns>An operation that completes after the control was updated or its scene was left.</returns>
         internal async Task ShowCoverAsync(ISongDetail song, TextureRect target)
         {
-            target.Texture = CachedCover(song);
-            if (target.Texture != null)
+            var cached = CachedCover(song);
+            target.Texture = cached ?? SceneSprites.EmptySongCover;
+            if (cached != null)
             {
                 return;
             }

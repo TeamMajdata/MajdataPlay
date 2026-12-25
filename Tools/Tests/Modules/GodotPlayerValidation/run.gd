@@ -1910,6 +1910,12 @@ func add_test_charts() -> bool:
         return add_chart("Empty", "E", track) and add_chart("Syntax", "(120){4}1,(x)2,E", track) \
             and add_chart("Track", "(120){4}1,E", {"track.mp3": song.path_join("maidata.txt")}) \
             and add_chart("Chain", "(120){4}1,1-3[4:1]-5,E", track) and add_chart("Long", "(120){8}" + "1,".repeat(400) + "E", track)
+    if OS.get_cmdline_user_args().has("--covers"):
+        # The source detects the format of a cover from its content, whatever its file is called.
+        var picture := storage.get_current_dir().path_join("picture.webp")
+        var broken := {"bg.png": song.path_join("maidata.txt")}
+        return Image.load_from_file(song.path_join("bg.jpg")).save_webp(picture) == OK and add_chart("Broken", "(120){4}1,E", track.merged(broken)) \
+            and add_chart("WebP", "(120){4}1,E", track.merged({"bg.jpg": picture})) and add_chart("NoCover", "(120){4}1,E", track)
     if OS.get_cmdline_user_args().has("--mines"):
         return add_chart("Mines", "(120){2},,1f,C1m,1-5m[2:1],,B1f,,,,,,,,,,,,,,,,,,,,,,,,2,E", track)
     if OS.get_cmdline_user_args().has("--background"):
@@ -1920,6 +1926,53 @@ func add_test_charts() -> bool:
         return add_chart("Delayed", "(120){1},,,,,,,,1,E", media, "&mv_seek=2\n&mv_wait=14\n") \
             and add_chart("Ended", "(120){1},,1,E", media, "&mv_seek=100000\n&mv_wait=-1\n")
     return true
+
+## Gives the color of a texture with a single pixel, or null for a picture.
+func plain_color(image: TextureRect) -> Variant:
+    return image.texture.get_image().get_pixel(0, 0) if image.texture and image.texture.get_size() == Vector2.ONE else null
+
+func check_covers() -> void:
+    var slots: Array[Node] = []
+    for item in current_scene.get_node(MAIN + "CoverList").find_children("LoadingPrefab", "", true, false):
+        slots.append(item)
+    var counts := [0, 0]
+    var watch := func():
+        for item in slots.filter(func(item): return is_instance_valid(item) and item.is_visible_in_tree()):
+            var parent: Node = item.get_parent()
+            var cover: TextureRect = parent.get_node("SongCover") if parent.has_node("SongCover") else parent.get_node("Cover")
+            counts[int(plain_color(cover) == Color.WHITE)] += 1
+    process_frame.connect(watch)
+    var expected := {"Broken": null, "WebP": null, "NoCover": Color.BLACK}
+    for name in expected:
+        if not await select_test_chart(name):
+            return
+        var selected: Control = current_scene.get_node(MAIN + "CoverList/SongCovers").get_child(-1)
+        while selected.get_node("LoadingPrefab").visible:
+            await process_frame
+        # The background is requested when the selection has settled, and waits for the same delay again.
+        await create_timer(1.0).timeout
+        for cover in [selected.get_node("SongCover"), current_scene.get_node(MAIN + "Background/SongCover")]:
+            var is_picture: bool = cover.texture != null and cover.texture.get_width() > 1
+            if plain_color(cover) != expected[name] or is_picture != (name == "WebP"):
+                fail("Wrong cover of " + name + " " + str([cover.get_path(), cover.texture, plain_color(cover)]))
+                return
+    process_frame.disconnect(watch)
+    if counts[0] > 0 or counts[1] == 0:
+        fail("A cover did not show the white disc of the source while loading " + str(counts))
+        return
+    await key_stroke(KEY_C)
+    await scene_named("Game")
+    var info: Control = current_scene.get_node(SUB + "Static/ChartInfo")
+    while info.get_node("LoadingPrefab").visible:
+        await process_frame
+    if plain_color(info.get_node("EmbeddedSongCoverDisplayer/CoverImage")) != Color.BLACK:
+        fail("The round did not show the empty cover")
+        return
+    while not current_scene.get_node("NoteAudioManager").playing:
+        await process_frame
+    await skip_track("List")
+    print("GODOT_COVER_VALIDATION_PASSED loading ", counts[1], ", empty, unreadable and WebP")
+    finish()
 
 func check_mines() -> void:
     # The verifier compares the logged displays and fireworks of this automatic round.
@@ -3847,6 +3900,9 @@ func check_spinners(expected: int) -> bool:
 func check_online() -> void:
     var panel: Control = current_scene.get_node(MAIN + "Components")
     var qr: TextureRect = panel.get_node("QRContainer/QRCode")
+    if not is_plain(qr, Color(0.5, 0.5, 0.5)) or not qr.get_node("Loading").visible:
+        fail("The QR code did not show the gray square of the source while loading")
+        return
     while not qr.texture or qr.get_node("Loading").visible:
         await process_frame
     if not await check_spinners(2):
@@ -3924,10 +3980,19 @@ func check_online() -> void:
                 break
             await key_stroke(KEY_UP)
         var messages := watch_messages()
+        var discs := []
+        var watch := func():
+            if current_scene and current_scene.name == "Game" and current_scene.get_node(SUB + "Static/ChartInfo/LoadingPrefab").visible:
+                discs.append(plain_color(current_scene.get_node(SUB + "Static/ChartInfo/EmbeddedSongCoverDisplayer/CoverImage")))
+        process_frame.connect(watch)
         await play_easy()
+        process_frame.disconnect(watch)
         if not current_scene or current_scene.name != "List":
             return
         if OS.get_cmdline_user_args().has("--online-media"):
+            if discs.is_empty() or discs.any(func(tint): return tint != Color.WHITE):
+                fail("The round did not show the white disc of the source while downloading its cover " + str(discs.size()))
+                return
             print("[Validation] Messages of the online round ", messages)
             if not messages.any(func(text): return is_localized(text, "MAJTEXT_DOWNLOADING_AUDIO_TRACK", "...\n0.00%")):
                 fail("The download did not start at the source percentage")
@@ -4330,6 +4395,9 @@ func run() -> void:
         return
     if OS.get_cmdline_user_args().has("--load-errors"):
         await check_load_errors()
+        return
+    if OS.get_cmdline_user_args().has("--covers"):
+        await check_covers()
         return
     if OS.get_cmdline_user_args().has("--mines"):
         await check_mines()

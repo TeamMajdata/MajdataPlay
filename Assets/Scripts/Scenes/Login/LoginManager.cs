@@ -422,7 +422,7 @@ namespace MajdataPlay.Scenes.Login
                 _passwordComponent.SetActive(true);
 
 #if GODOT
-                _qrCodeComponent.Texture = null;
+                _qrCodeComponent.Texture = SceneSprites.White;
                 _qrCodeComponent.SelfModulate = new Color(0.5f, 0.5f, 0.5f);
 #else
                 _qrCodeRawImage.texture = null!;
@@ -620,7 +620,7 @@ namespace MajdataPlay.Scenes.Login
                                 _qrCodeErrorIcon.SetActive(false);
                                 _qrCodeLoading.SetActive(true);
 #if GODOT
-                                _qrCodeComponent.Texture = null;
+                                _qrCodeComponent.Texture = SceneSprites.White;
                                 _qrCodeComponent.SelfModulate = new Color(0.5f, 0.5f, 0.5f);
 #else
                                 _qrCodeRawImage.texture = null!;

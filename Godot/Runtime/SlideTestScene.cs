@@ -142,6 +142,7 @@ namespace MajdataPlay.GodotPlayer
             _time = new TimeDisplayer(GetNode<Control>("CanvasTemplate/Sub_Display/Dynamic/Time"));
             var board = GetNode<Control>("CanvasTemplate/Sub_Display/Static");
             _subBackground = new LoadSubBg(board.GetNode<TextureRect>("BG"));
+            board.GetNode<TextureRect>("ChartInfo/EmbeddedSongCoverDisplayer/CoverImage").Texture = SceneSprites.White;
             _ = new RecorderStatusDisplayer(board.GetNode<TextureRect>("Indicators/RecorderStateDisplayer"));
             ChartDisplay.HidePreview(board.GetNode<Control>("ChartAnalyzer"));
             _manager = new SlideTestManager(this);

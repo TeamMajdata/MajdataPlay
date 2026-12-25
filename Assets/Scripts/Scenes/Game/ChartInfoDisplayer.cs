@@ -43,6 +43,7 @@ namespace MajdataPlay.Scenes.Game
             var cover = panel.GetNode<Control>("EmbeddedSongCoverDisplayer");
             level = new SceneText(cover.GetNode<Label>("LevelCircle/Level"));
             coverImg = new SceneImage(cover.GetNode<TextureRect>("CoverImage"));
+            coverImg.sprite = SceneSprites.White;
             _loadingObj = panel.GetNode<Control>("LoadingPrefab");
         }
 #else
