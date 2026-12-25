@@ -1,3 +1,4 @@
+#if !UNITY_OPENHARMONY || UNITY_EDITOR
 #nullable enable
 using System;
 
@@ -14,3 +15,4 @@ namespace MajdataPlay.Recording.Android
         }
     }
 }
+#endif

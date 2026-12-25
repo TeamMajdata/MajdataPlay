@@ -1,5 +1,7 @@
 #nullable enable
+#if !UNITY_OPENHARMONY || UNITY_EDITOR
 using MajdataPlay.FFmpeg;
+#endif
 using MajdataPlay.Settings.Runtime;
 using System;
 using System.Collections.Generic;
@@ -7,8 +9,10 @@ using System.Text;
 
 namespace MajdataPlay.Settings
 {
+    /// <summary>Configures the built-in FFmpeg recorder; empty on OpenHarmony, which has no FFmpeg library.</summary>
     public class FFmpegEncodingOptions
     {
+#if !UNITY_OPENHARMONY || UNITY_EDITOR
         /// <summary>Selects an Android hardware video input path, independently of the encoded format.</summary>
 #if !UNITY_ANDROID
         [HideInSettingUI]
@@ -56,5 +60,6 @@ namespace MajdataPlay.Settings
         [HideInSettingUI]
         [NoTranslation(TranslationTarget.OptionValue)]
         public MediaContainerFormat ContainerFormat { get; set; } = SettingDefaults.FFmpegEncoding.ContainerFormat;
+#endif
     }
 }

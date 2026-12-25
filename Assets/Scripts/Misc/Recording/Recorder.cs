@@ -1,3 +1,4 @@
+#if !UNITY_OPENHARMONY || UNITY_EDITOR
 using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg;
 using MajdataPlay.IO;
@@ -51,6 +52,12 @@ namespace MajdataPlay.Recording
                 return;
             }
             s_isInited = true;
+            // The OpenHarmony player compiles Recorder.OpenHarmony.cs instead; this keeps the Editor consistent with it.
+            if (PlatformInfo.IsOpenHarmony && MajEnv.SystemSettings.Common.RecordMode != RecordModeOption.Disable)
+            {
+                MajDebug.LogWarning(nameof(Recorder), $"Recording is not available on OpenHarmony, record mode {MajEnv.SystemSettings.Common.RecordMode} is ignored.");
+                return;
+            }
             if ((PlatformInfo.IsAndroid || PlatformInfo.IsIOS) && MajEnv.SystemSettings.Common.RecordMode == RecordModeOption.OBSTrigger)
             {
                 MajDebug.LogWarning(nameof(Recorder), "OBS Trigger recording is not supported on mobile platforms.");
@@ -185,3 +192,4 @@ namespace MajdataPlay.Recording
         }
     }
 }
+#endif

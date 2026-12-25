@@ -1,3 +1,4 @@
+#if !UNITY_OPENHARMONY || UNITY_EDITOR
 #nullable enable
 using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg;
@@ -734,3 +735,4 @@ namespace MajdataPlay.Recording
         }
     }
 }
+#endif
