@@ -254,7 +254,9 @@ namespace MajdataPlay.GodotPlayer
             TaskTracker.InitializeRuntime();
 #endif
             GetTree().AutoAcceptQuit = false;
+#if GODOT_ANDROID || GODOT_IOS
             Input.JoyConnectionChanged += Controls.OnJoyConnectionChanged;
+#endif
             GetWindow().FilesDropped += OnFilesDropped;
             _portrait = GetWindow().ContentScaleSize;
             _reference = _portrait;
@@ -1133,16 +1135,13 @@ namespace MajdataPlay.GodotPlayer
             }
             switch (input)
             {
+#if GODOT_ANDROID || GODOT_IOS
                 case InputEventJoypadButton button:
                     Controls.Joypad(button);
                     break;
+#endif
                 case InputEventKey key:
-                    var hasTextInput = _scene is MajScenes.Login or MajScenes.Result;
-                    var editing = hasTextInput && GetViewport().GuiGetFocusOwner() is LineEdit;
-                    if (!editing || !key.Pressed || key.Keycode == Key.Escape)
-                    {
-                        Controls.KeyEvent(key, _scene);
-                    }
+                    Controls.KeyEvent(key);
                     break;
                 case InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse:
                     Pointer(-1, mouse.Position, mouse.Pressed);
@@ -1336,7 +1335,9 @@ namespace MajdataPlay.GodotPlayer
             _updater.Dispose();
             _runtimeInfo?.Dispose();
             GetWindow().FilesDropped -= OnFilesDropped;
+#if GODOT_ANDROID || GODOT_IOS
             Input.JoyConnectionChanged -= Controls.OnJoyConnectionChanged;
+#endif
 #if GODOT_ANDROID
             Rendering.MajAndroidDisplayResolution.Restore();
             Platform.Android.AndroidRuntime.Shutdown();

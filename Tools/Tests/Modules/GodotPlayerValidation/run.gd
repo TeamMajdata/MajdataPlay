@@ -4,6 +4,17 @@ extends SceneTree
 const MAIN := "CanvasTemplate/Main_Display/"
 const SUB := "CanvasTemplate/Sub_Display/"
 const KEYS := [KEY_W, KEY_E, KEY_D, KEY_C, KEY_X, KEY_Z, KEY_A, KEY_Q]
+# Navigation names used by the cases, resolved to the source action maps. Ring keys, function
+# keys and text input are sent unchanged.
+const RING := {KEY_UP: KEY_W, KEY_RIGHT: KEY_D, KEY_ENTER: KEY_C, KEY_ESCAPE: KEY_X,
+    KEY_LEFT: KEY_Z, KEY_DOWN: KEY_Q, KEY_F3: KEY_KP_MULTIPLY}
+const SENSORS := {
+    "List": {KEY_PAGEUP: "B8", KEY_PAGEDOWN: "B1", KEY_F: "B2", KEY_R: "C1"},
+    "Setting": {KEY_PAGEUP: "B8", KEY_PAGEDOWN: "B1", KEY_UP: "E4", KEY_DOWN: "E6"},
+    "SortFind": {KEY_UP: "E4", KEY_DOWN: "E6", KEY_ESCAPE: "A5"},
+    "Practice": {KEY_LEFT: "A6", KEY_RIGHT: "B5", KEY_PAGEUP: "B4", KEY_PAGEDOWN: "A3",
+        KEY_UP: "B2", KEY_DOWN: "B7"},
+}
 const BEAT := 60.0 / 130.0
 const OFFSET := 0.04
 
@@ -13,6 +24,7 @@ var obs: RefCounted
 var effects: Array[AudioStreamPlayer] = []
 var played := {}
 var native_audio := false
+var sensor_contacts := {}
 
 func _initialize() -> void:
     # Keep verification silent even on a desktop with CoreAudio output.
@@ -68,6 +80,21 @@ func dispatch(event: InputEvent) -> void:
     root.gui_disable_input = true
 
 func send_key(code: Key, pressed: bool) -> void:
+    if sensor_contacts.has(code):
+        # Release the control that was pressed even if it has changed the scene.
+        contact(sensor_contacts[code], pressed, code)
+        sensor_contacts.erase(code)
+        return
+    var scene := str(current_scene.name) if current_scene else ""
+    var sensor: String = SENSORS.get(scene, {}).get(code, "")
+    if pressed and not sensor.is_empty():
+        sensor_contacts[code] = sensor_center(sensor)
+        contact(sensor_contacts[code], true, code)
+        return
+    # A focused field submits with Enter. Escape still leaves a round in GameScene.
+    var native: bool = scene == "Game" or (code == KEY_ENTER and scene in ["Login", "SortFind"])
+    if not native:
+        code = RING.get(code, code)
     var event := InputEventKey.new()
     event.physical_keycode = code
     event.keycode = code
@@ -1904,15 +1931,17 @@ func check_carousel() -> void:
     print("GODOT_CAROUSEL_VALIDATION_PASSED original pool, 7 covers, 13 thumbnails, reversal and ring")
     finish()
 
+func sensor_center(name: String) -> Vector2:
+    var sensors: Node2D = root.get_node("PlayerSession/IOManager")
+    var polygon: PackedVector2Array = sensors.get_node(name).get_meta("sensor_triangles")
+    return sensors.to_global((polygon[0] + polygon[1] + polygon[2]) / 3)
+
 func swipe_three(left: bool) -> void:
     # QuickSlide_OppositeSwipesCancelPendingSteps uses C, then simultaneous B7/E7 or B3/E3.
-    var sensors: Node2D = root.get_node("PlayerSession/IOManager")
     var names := ["C1", "B7", "E7"] if left else ["C1", "B3", "E3"]
     var points: Array[Vector2] = []
     for name in names:
-        var polygon: PackedVector2Array = sensors.get_node(name).get_meta("sensor_triangles")
-        var center := (polygon[0] + polygon[1] + polygon[2]) / 3
-        points.append(sensors.to_global(center))
+        points.append(sensor_center(name))
     # Timer timeouts run after input dispatch. Submit C on a process boundary so it gets
     # its own published frame before the two simultaneous outer contacts.
     await process_frame
@@ -2588,6 +2617,19 @@ func check_service() -> void:
         if buttons.get_child(i).text != "OFF":
             fail("Button failed to turn off " + str(i))
             return
+    for code in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ENTER, KEY_SPACE, KEY_F3, KEY_PAGEUP]:
+        var event := InputEventKey.new()
+        event.physical_keycode = code
+        event.pressed = true
+        dispatch(event)
+        await process_frame
+        await process_frame
+        for child in buttons.get_children():
+            if child.text != "OFF":
+                fail("Only the original bindings may press the ring " + OS.get_keycode_string(code))
+                return
+        event.pressed = false
+        dispatch(event)
     var pad := [JOY_BUTTON_Y, JOY_BUTTON_B, JOY_BUTTON_A, JOY_BUTTON_X, JOY_BUTTON_DPAD_UP,
         JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_LEFT_SHOULDER,
         JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_LEFT_STICK, JOY_BUTTON_RIGHT_STICK]
@@ -2598,16 +2640,11 @@ func check_service() -> void:
         dispatch(event)
         await process_frame
         await process_frame
-        if buttons.get_child(i).text != "ON":
-            fail("Gamepad binding failed to turn on " + str(i))
+        if buttons.get_child(i).text != "OFF":
+            fail("A desktop gamepad must not press the ring " + str(i))
             return
         event.pressed = false
         dispatch(event)
-        await process_frame
-        await process_frame
-        if buttons.get_child(i).text != "OFF":
-            fail("Gamepad binding failed to turn off " + str(i))
-            return
     await hold(KEY_KP_9, 5.15)
     if not sensors.visible or buttons.visible:
         fail("Holding TEST did not return to the sensor page")
@@ -2620,7 +2657,7 @@ func check_service() -> void:
     await scene_named("Test")
     await key_stroke(KEY_X)
     await scene_named("List")
-    print("GODOT_SERVICE_VALIDATION_PASSED 34 contacts, 12 keyboard and 12 gamepad bindings")
+    print("GODOT_SERVICE_VALIDATION_PASSED 34 contacts, 12 keyboard bindings, original keys only")
     finish()
 
 func check_preview() -> void:

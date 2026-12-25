@@ -392,9 +392,6 @@ namespace MajdataPlay.IO
                     TouchPanel.OnPreUpdate();
 #endif
                     UpdatePointerInput(buttonStates, buttonPressTicks, sensorStates, sensorPressTicks);
-#if GODOT
-                    GodotPlayer.PlayerSession.Instance.Controls.MergeEvents(buttonStates, buttonPressTicks, sensorStates, sensorPressTicks);
-#endif
                     UpdateButtonState(buttonStates, buttonPressTicks);
                     UpdateSensorState(sensorStates, sensorPressTicks);
                     devicesSampled = true;

@@ -1,6 +1,5 @@
 #nullable enable
 using Godot;
-using System;
 using System.Collections.Generic;
 
 namespace MajdataPlay.IO
@@ -8,9 +7,6 @@ namespace MajdataPlay.IO
     /// <summary>Publishes Godot button and pointer events to the shared cabinet input state machines.</summary>
     internal sealed class GodotInput
     {
-        /// <summary>Button contacts separated by keyboard and gamepad device.</summary>
-        private readonly Dictionary<long, ulong> _contacts = new();
-
         /// <summary>World points that remain pressed at the next device snapshot.</summary>
         private readonly Dictionary<int, Vector4> _positions = new();
 
@@ -28,12 +24,6 @@ namespace MajdataPlay.IO
 
         /// <summary>Gets whether the original pointer policy should suppress the mouse this frame.</summary>
         internal bool HasScreenTouches => _positions.Count != 0 || _guiContacts.Count > (_guiContacts.Contains(-1) ? 1 : 0);
-
-        /// <summary>First physical key transition time per source.</summary>
-        private readonly long[] _pressTicks = new long[UiInputSource.SourceCount];
-
-        /// <summary>Current state and short presses not yet merged into a sample.</summary>
-        private ulong _held, _pressed;
 
         /// <summary>Restores the original settings for the scene's touch geometry.</summary>
         /// <param name="scene">Scene receiving the next input events.</param>
@@ -135,66 +125,22 @@ namespace MajdataPlay.IO
             _began.Clear();
         }
 
-        /// <summary>Merges translated keys into the physical sampling buffers before debounce.</summary>
-        /// <param name="buttons">Twelve physical button states.</param>
-        /// <param name="buttonTicks">Button transition times.</param>
-        /// <param name="sensors">The unmerged sensor layout with separate center halves.</param>
-        /// <param name="sensorTicks">Sensor transition times.</param>
-        internal void MergeEvents(Span<SwitchStatus> buttons, Span<long> buttonTicks,
-            Span<SwitchStatus> sensors, Span<long> sensorTicks)
-        {
-            for (var bits = _held | _pressed; bits != 0; bits &= bits - 1)
-            {
-                var index = System.Numerics.BitOperations.TrailingZeroCount(bits);
-                var button = index < UiInputSource.ButtonCount;
-                var channel = button ? index : index - UiInputSource.ButtonCount;
-                if (!button && channel > (int)SensorArea.C)
-                {
-                    channel++;
-                }
-                var states = button ? buttons : sensors;
-                var ticks = button ? buttonTicks : sensorTicks;
-                states[channel] = SwitchStatus.On;
-                if (ticks[channel] == 0 || (_pressTicks[index] > 0 && _pressTicks[index] < ticks[channel]))
-                {
-                    ticks[channel] = _pressTicks[index];
-                }
-            }
-            _pressed = 0;
-            Array.Clear(_pressTicks);
-        }
-
 #if GODOT_ANDROID || GODOT_IOS
         /// <summary>Gets the most recently used controller for the configured external ring.</summary>
         internal int CurrentJoypad { get; private set; } = -1;
-#endif
 
-        /// <summary>Maps one gamepad button using KeyboardHelper's physical bindings.</summary>
+        /// <summary>Selects the gamepad sampled by the original external ring.</summary>
         /// <param name="input">Button press or release from a connected gamepad.</param>
         internal void Joypad(InputEventJoypadButton input)
         {
-#if GODOT_ANDROID || GODOT_IOS
             CurrentJoypad = input.Device;
-#else
-            var bindings = KeyboardHelper.ButtonBindings;
-            for (var i = 0; i < bindings.Length; i++)
-            {
-                if (input.ButtonIndex == KeyboardHelper.ToGamepadButton(bindings[i]))
-                {
-                    var id = JoypadContact(input.Device, i);
-                    SetContact(id, input.Pressed ? UiInputSource.From((ButtonZone)i).Bit : 0);
-                    return;
-                }
-            }
-#endif
         }
 
-        /// <summary>Releases disconnected gamepads while keeping other current devices pressed.</summary>
+        /// <summary>Follows the current gamepad across connections.</summary>
         /// <param name="device">The gamepad device identifier.</param>
         /// <param name="connected">Whether this is a connection event.</param>
         internal void OnJoyConnectionChanged(long device, bool connected)
         {
-#if GODOT_ANDROID || GODOT_IOS
             if (connected)
             {
                 CurrentJoypad = (int)device;
@@ -203,156 +149,34 @@ namespace MajdataPlay.IO
             {
                 CurrentJoypad = -1;
             }
-#else
-            if (connected)
-            {
-                return;
-            }
-            for (var i = 0; i < KeyboardHelper.ButtonBindings.Length; i++)
-            {
-                SetContact(JoypadContact(device, i), 0);
-            }
+        }
 #endif
-        }
 
-        /// <summary>Separates gamepad devices from pointer and keyboard contacts.</summary>
-        /// <param name="device">Device identifier assigned by Godot.</param>
-        /// <param name="index">Cabinet channel from the shared binding map.</param>
-        /// <returns>The per-device contact identifier.</returns>
-        private static long JoypadContact(long device, int index)
-        {
-            return 1 + device * UiInputSource.ButtonCount + index;
-        }
-
-        /// <summary>Maps keyboard events to the original ring bindings and desktop navigation keys.</summary>
+        /// <summary>Publishes a key to the original binding table read by the configured devices.</summary>
         /// <param name="key">The incoming Godot key event.</param>
-        /// <param name="scene">The scene interpreting the confirm key.</param>
-        internal void KeyEvent(InputEventKey key, MajScenes scene)
+        internal void KeyEvent(InputEventKey key)
         {
-            var code = key.PhysicalKeycode != Key.None ? key.PhysicalKeycode : key.Keycode;
-            var id = -(long)code - 2;
-            if (!key.Pressed)
-            {
-                ApplyRingKey(code, false);
-                SetContact(id, 0);
-                return;
-            }
             if (key.Echo)
             {
                 return;
             }
-            var sensor = (scene, code) switch
+            var code = key.PhysicalKeycode != Key.None ? key.PhysicalKeycode : key.Keycode;
+            foreach (var binding in KeyboardHelper.ButtonBindings)
             {
-                (MajScenes.SortFind, Key.Up) => SensorArea.E4,
-                (MajScenes.SortFind, Key.Down) => SensorArea.E6,
-                (MajScenes.Setting, Key.Pageup) => SensorArea.B8,
-                (MajScenes.Setting, Key.Pagedown) => SensorArea.B1,
-                (MajScenes.Setting, Key.Up) => SensorArea.E4,
-                (MajScenes.Setting, Key.Down) => SensorArea.E6,
-                (MajScenes.List, Key.F) => SensorArea.B2,
-                (MajScenes.List, Key.R) => SensorArea.C,
-                (MajScenes.List, Key.Pageup) => SensorArea.B8,
-                (MajScenes.List, Key.Pagedown) => SensorArea.B1,
-                (MajScenes.Practice, Key.Left or Key.Z) => SensorArea.A6,
-                (MajScenes.Practice, Key.Right or Key.D) => SensorArea.B5,
-                (MajScenes.Practice, Key.Pageup or Key.A) => SensorArea.B4,
-                (MajScenes.Practice, Key.Pagedown or Key.E) => SensorArea.A3,
-                (MajScenes.Practice, Key.Up or Key.W) => SensorArea.B2,
-                (MajScenes.Practice, Key.Down or Key.Q) => SensorArea.B7,
-                _ => (SensorArea?)null
-            };
-            if (sensor.HasValue)
-            {
-                SetContact(id, UiInputSource.From(sensor.Value).Bit);
-                return;
-            }
-            if (scene == MajScenes.SortFind && code != Key.Escape)
-            {
-                // Native LineEdit owns printable keys, caret movement, IME and submit.
-                return;
-            }
-            if (ApplyRingKey(code, true))
-            {
-                return;
-            }
-            if (scene == MajScenes.Game)
-            {
-                return;
-            }
-            ButtonZone? button = code switch
-            {
-                Key.F3 when scene == MajScenes.List => ButtonZone.P1,
-                Key.Left => ButtonZone.A6,
-                Key.Right => ButtonZone.A3,
-                Key.Up => ButtonZone.A1,
-                Key.Down => ButtonZone.A8,
-                Key.Escape => ButtonZone.A5,
-                Key.Enter or Key.KpEnter or Key.Space when scene == MajScenes.Login => ButtonZone.A5,
-                Key.Enter or Key.KpEnter or Key.Space => ButtonZone.A4,
-                _ => null
-            };
-            if (button.HasValue)
-            {
-                SetContact(id, UiInputSource.From(button.Value).Bit);
-            }
-        }
-
-        /// <summary>Feeds hardware keys into the same configured device as the original player.</summary>
-        /// <param name="code">Physical key published by Godot.</param>
-        /// <param name="pressed">True on key down.</param>
-        /// <returns>Whether the key is assigned by the original keyboard binding table.</returns>
-        private bool ApplyRingKey(Key code, bool pressed)
-        {
-            var bindings = KeyboardHelper.ButtonBindings;
-            for (var i = 0; i < bindings.Length; i++)
-            {
-                var binding = bindings[i];
                 if (KeyboardHelper.ToUnityKeyCode(binding) != code)
                 {
                     continue;
                 }
-                KeyboardHelper.SetKeyDown(binding, pressed);
+                KeyboardHelper.SetKeyDown(binding, key.Pressed);
 #if GODOT_PC
+                // Other rings merge the function keys while reading their own reports.
                 if (GameDeviceManager.ButtonRing is KeyboardButtonRingDevice keyboard)
                 {
                     keyboard.Sample();
                 }
-                else if (pressed)
-                {
-                    SetContact(-(long)code - 2, UiInputSource.From((ButtonZone)i).Bit);
-                }
 #endif
-                return true;
+                return;
             }
-            return false;
-        }
-
-        /// <summary>Tracks overlapping sources without releasing a sensor still held by another finger.</summary>
-        /// <param name="id">The source to change.</param>
-        /// <param name="mask">The new controls activated by the source.</param>
-        private void SetContact(long id, ulong mask)
-        {
-            if (mask == 0)
-            {
-                _contacts.Remove(id);
-            }
-            else
-            {
-                _contacts[id] = mask;
-            }
-            ulong next = 0;
-            foreach (var source in _contacts.Values)
-            {
-                next |= source;
-            }
-            var pressed = next & ~_held;
-            var ticks = InputClock.Now;
-            for (var pending = pressed; pending != 0; pending &= pending - 1)
-            {
-                _pressTicks[System.Numerics.BitOperations.TrailingZeroCount(pending)] = ticks;
-            }
-            _pressed |= pressed;
-            _held = next;
         }
 
         /// <summary>Ends host contacts and retires the previous scene's frame generation.</summary>
@@ -365,14 +189,10 @@ namespace MajdataPlay.IO
                 keyboard.Reset();
             }
 #endif
-            _contacts.Clear();
             _guiContacts.Clear();
             _mouse = null;
             _positions.Clear();
             _began.Clear();
-            Array.Clear(_pressTicks);
-            _held = 0;
-            _pressed = 0;
             InputManager.ResetUIInputForSceneChange();
         }
     }
