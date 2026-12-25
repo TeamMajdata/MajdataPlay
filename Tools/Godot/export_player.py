@@ -474,11 +474,7 @@ def export(target, release):
     output = Path(tempfile.mkdtemp(prefix=target + "-", dir=WORK))
     log = output / "export.log"
     engine = engine_command()
-    command = [engine, "--path", str(PROJECT)]
-    if sys.platform == "darwin":
-        command.extend(["--rendering-method", "mobile", "--audio-driver", "Dummy"])
-    else:
-        command.append("--headless")
+    command = [engine, "--headless", "--path", str(PROJECT)]
     command.extend(["--export-release" if release else "--export-debug", preset, str(output / filename)])
     pack = PROJECT / "Majdata.mobile"
     if mobile:
