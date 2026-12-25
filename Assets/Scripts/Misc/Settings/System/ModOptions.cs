@@ -29,8 +29,8 @@ namespace MajdataPlay.Settings
 
         public bool IsAnyModActive()
         {
-            return !(PlaybackSpeed == 1f &&
-                !AllBreak && !AllEx && !AllTouch && AutoPlay == AutoplayModeOption.Disable && JudgeStyle == JudgeStyleOption.DEFAULT);
+            var changesNotes = PlaybackSpeed != 1f || AllBreak || AllEx || AllTouch;
+            return changesNotes || AutoPlay != AutoplayModeOption.Disable || JudgeStyle != JudgeStyleOption.DEFAULT;
         }
     }
 }

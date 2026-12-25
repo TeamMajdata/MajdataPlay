@@ -74,6 +74,8 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             Activate(_manager);
             yield return WaitUntil(() => PrivateMember.GetField<bool>(_manager, "_isInited"), 5f);
             Assert.That(PrivateMember.GetField<bool>(_manager, "_isInited"), Is.True, "The list did not initialize.");
+            // Initialization suppresses navigation until one explicit input frame observes no input.
+            InputSimulator.Step();
             yield return null;
         }
 
@@ -221,16 +223,16 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             InputSimulator.SetSensor(SensorArea.C, true);
             for (var i = 0; i < 5; i++)
             {
-                InputSimulator.Step();
+                InputSimulator.Step(0.5f);
                 yield return null;
             }
-            var pressTime = PrivateMember.GetField<float>(_manager, "_cAreaPressTime");
+            var pressTime = PrivateMember.GetField<UiHoldState>(_manager, "_centerHold").HeldDuration;
             InputSimulator.SetSensor(SensorArea.C, false);
             InputSimulator.Step();
             yield return null;
 
             Assert.That(pressTime, Is.LessThan(1f));
-            Assert.That(PrivateMember.GetField<float>(_manager, "_cAreaPressTime"), Is.EqualTo(-1f));
+            Assert.That(PrivateMember.GetField<UiHoldState>(_manager, "_centerHold").IsHeld, Is.False);
             Assert.That(Array.IndexOf(_songs, _covers.SelectedSong), Is.GreaterThanOrEqualTo(0));
         }
 
@@ -260,6 +262,58 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
 
             Assert.That(Array.IndexOf(_songs, _covers.SelectedSong), Is.GreaterThan(0));
             Assert.That(PrivateMember.GetField<int>(_manager, "_quickSlideRemaining"), Is.EqualTo(0));
+        }
+
+        /// <summary>Checks that a swipe cancels favorite and center holds and leaves no stale prefix on disable.</summary>
+        /// <returns>The scene initialization coroutine.</returns>
+        [UnityTest]
+        public IEnumerator QuickSlide_CancelsCompetingHoldsAndResetsOnDisable()
+        {
+            yield return StartScene();
+            var favorite = PrivateMember.GetField<FavoriteAdder>(_manager, "_favoriteAdder");
+            InputSimulator.SetSensor(SensorArea.B2, true);
+            InputSimulator.Step();
+            Assert.That(favorite.State, Is.True);
+            PrivateMember.SetField(favorite, "_pressTimer", 0.25f);
+            InputSimulator.SetSensor(SensorArea.C, true);
+            InputSimulator.Step();
+            Assert.That(favorite.State, Is.False);
+            Assert.That(PrivateMember.GetField<float>(favorite, "_pressTimer"), Is.Zero);
+            Assert.That(PrivateMember.GetField<UiHoldState>(_manager, "_centerHold").IsHeld, Is.False);
+
+            _manager.enabled = false;
+            _manager.enabled = true;
+            InputSimulator.SetSensor(SensorArea.B7, true);
+            InputSimulator.Step();
+            Assert.That(PrivateMember.GetField<int>(_manager, "_quickSlideRemaining"), Is.Zero);
+            Assert.That(favorite.State, Is.False);
+        }
+
+        /// <summary>Checks a pair of opposite swipes cancels even before the first animation step.</summary>
+        /// <returns>The scene initialization coroutine.</returns>
+        [UnityTest]
+        public IEnumerator QuickSlide_OppositeSwipesCancelPendingSteps()
+        {
+            yield return StartScene();
+            InputSimulator.SetSensor(SensorArea.C, true);
+            InputSimulator.Step();
+            InputSimulator.SetSensor(SensorArea.B7, true);
+            InputSimulator.SetSensor(SensorArea.E7, true);
+            InputSimulator.Step();
+            Assert.That(PrivateMember.GetField<int>(_manager, "_quickSlideRemaining"), Is.EqualTo(9));
+            Assert.That(PrivateMember.GetField<UiHoldState>(_manager, "_centerHold").IsHeld, Is.False);
+            InputSimulator.SetSensor(SensorArea.C, false);
+            InputSimulator.SetSensor(SensorArea.B7, false);
+            InputSimulator.SetSensor(SensorArea.E7, false);
+            InputSimulator.Step();
+            InputSimulator.SetSensor(SensorArea.C, true);
+            InputSimulator.Step();
+            InputSimulator.SetSensor(SensorArea.B3, true);
+            InputSimulator.SetSensor(SensorArea.E3, true);
+            InputSimulator.Step();
+            Assert.That(PrivateMember.GetField<int>(_manager, "_quickSlideRemaining"), Is.Zero);
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_quickSlideMotionActive"), Is.False);
+            Assert.That(_covers.SelectedSong, Is.SameAs(_songs[0]));
         }
 
         /// <summary>Checks that the sort button leaves for the sort and search scene.</summary>
@@ -487,7 +541,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
         {
             yield return StartScene(onlineEnabled: true);
             PrivateMember.SetField(_manager, "_inactiveTimeSec", 100f);
-            PrivateMember.Invoke(_manager, "OnAnyInput", null, default(InputEventArgs));
+            InputSimulator.SetSensor(SensorArea.D1, true);
+            InputSimulator.Step();
+            InputSimulator.SetSensor(SensorArea.D1, false);
             Assert.That(PrivateMember.GetField<float>(_manager, "_inactiveTimeSec"), Is.LessThan(1f));
             ExpectSceneSwitch();
 

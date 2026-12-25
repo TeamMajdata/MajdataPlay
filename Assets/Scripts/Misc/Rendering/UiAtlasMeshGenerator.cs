@@ -197,8 +197,9 @@ namespace MajdataPlay.Rendering
             var generator = s_generator;
             var rect = source.GetPixelAdjustedRect();
             generator._geometryCanvas!.referencePixelsPerUnit = source.canvas != null ? source.canvas.referencePixelsPerUnit : 100f;
-            generator.rectTransform.pivot = new Vector2(rect.width != 0f ? -rect.x / rect.width : 0.5f,
-                rect.height != 0f ? -rect.y / rect.height : 0.5f);
+            var pivotX = rect.width != 0f ? -rect.x / rect.width : 0.5f;
+            var pivotY = rect.height != 0f ? -rect.y / rect.height : 0.5f;
+            generator.rectTransform.pivot = new Vector2(pivotX, pivotY);
             generator.rectTransform.sizeDelta = rect.size;
             generator.sprite = legacy;
             generator.overrideSprite = null;
@@ -505,9 +506,12 @@ namespace MajdataPlay.Rendering
         /// <returns>The mapped coordinate.</returns>
         private static float Remap(float value, float minimum, float maximum, float resultMinimum, float resultMaximum)
         {
-            return Mathf.Abs(maximum - minimum) > Epsilon
-                ? resultMinimum + (value - minimum) * (resultMaximum - resultMinimum) / (maximum - minimum)
-                : resultMinimum;
+            var range = maximum - minimum;
+            if (Mathf.Abs(range) > Epsilon)
+            {
+                return resultMinimum + (value - minimum) * (resultMaximum - resultMinimum) / range;
+            }
+            return resultMinimum;
         }
     }
 }

@@ -28,7 +28,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Threading;
 using UnityEngine;
 using MajdataPlay.Net.Handlers;
@@ -86,12 +85,19 @@ namespace MajdataPlay
         };
 
 #if UNITY_ANDROID // Android Only (User Agent)
-        public static string HTTP_USER_AGENT { get; } = $"MajdataPlay Android/{MajInstances.GameVersion.ToString()}";
+        public const string ProductName = "MajdataPlay Android";
 #elif UNITY_IOS // iOS Only (User Agent)
-        public static string HTTP_USER_AGENT { get; } = $"MajdataPlay iOS/{MajInstances.GameVersion.ToString()}";
+        public const string ProductName = "MajdataPlay iOS";
+#elif UNITY_STANDALONE_LINUX // Linux Only (User Agent)
+        public const string ProductName = "MajdataPlay Linux";
+#elif UNITY_STANDALONE_OSX // macOS Only (User Agent)
+        public const string ProductName = "MajdataPlay macOS";
+#elif UNITY_STANDALONE_WIN // Windows Only (User Agent)
+        public const string ProductName = "MajdataPlay Windows";
 #else
-        public static string HTTP_USER_AGENT { get; } = $"MajdataPlay/{MajInstances.GameVersion.ToString()}";
+        public const string ProductName = "MajdataPlay Unknown";
 #endif
+        public static string UserAgent { get; } = $"{ProductName}/{MajInstances.GameVersion.ToString()}";
         internal static HardwareEncoder HWEncoder { get; set; } = HardwareEncoder.None;
         internal static RunningMode Mode { get; set; } = RunningMode.Play;
 #if UNITY_EDITOR
@@ -165,7 +171,7 @@ namespace MajdataPlay
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             Proxy = WebRequest.GetSystemWebProxy(),
             UseProxy = true,
-            CookieContainer = new CookieContainer(),
+            CookieContainer = null,
             ConnectTimeout = HttpConnectTimeout,
             LowSpeedTimeout = HttpLowSpeedTimeout,
             LowSpeedLimit = HttpLowSpeedLimit,
@@ -173,27 +179,36 @@ namespace MajdataPlay
             MaxCachedConnections = HttpMaxCachedConnections,
             PreferredHttpVersion = CurlHttpVersions.Http3
         };
-        public static HttpClient SharedHttpClient { get; } = new HttpClient(s_httpClientHandler)
+        /// <summary>Gets the public HTTP client used by direct file streams and external services.</summary>
+        public static HttpClient SharedHttpClient { get; private set; } = CreateHttpClient(s_httpClientHandler);
+
+        /// <summary>Gets the registry of independent MajdataNET sessions.</summary>
+        public static OnlineSessions Online { get; private set; } = CreateOnlineSessions();
+
+        /// <summary>Creates an empty registry borrowing the game's libcurl transport.</summary>
+        /// <returns>A disposable set of independent endpoint sessions.</returns>
+        internal static OnlineSessions CreateOnlineSessions()
         {
-            Timeout = HttpTimeout,
-            DefaultRequestHeaders =
-            {
-                UserAgent = { new ProductInfoHeaderValue("MajdataPlay", MajInstances.GameVersion.ToString()) },
-            }
-        };
-        /// <summary>
-        /// Shares the handler (connections and cookies) with <see cref="SharedHttpClient"/>, but requests that
-        /// must outlive the scene starting them (recommendation feed, impression reports) are not cancelled
-        /// when a scene calls CancelPendingRequests on the shared client.
-        /// </summary>
-        public static HttpClient BackgroundHttpClient { get; } = new HttpClient(s_httpClientHandler, disposeHandler: false)
+            return new OnlineSessions(s_httpClientHandler.CreateSessionHandler);
+        }
+
+        /// <summary>Creates an HTTP channel with the game identity and an optional game timeout.</summary>
+        /// <param name="handler">The transport used by this client.</param>
+        /// <param name="disposeHandler">Whether this client owns the handler.</param>
+        /// <param name="useGameTimeout">Whether to apply <see cref="HttpTimeout"/> or keep the framework default for diagnostics.</param>
+        /// <returns>A client using the platform-specific <see cref="UserAgent"/>.</returns>
+        /// <exception cref="ArgumentNullException">The handler is null.</exception>
+        /// <exception cref="FormatException">The configured user agent is not a valid HTTP User-Agent value.</exception>
+        internal static HttpClient CreateHttpClient(HttpMessageHandler handler, bool disposeHandler = true, bool useGameTimeout = true)
         {
-            Timeout = HttpTimeout,
-            DefaultRequestHeaders =
+            var client = new HttpClient(handler, disposeHandler);
+            if (useGameTimeout)
             {
-                UserAgent = { new ProductInfoHeaderValue("MajdataPlay", MajInstances.GameVersion.ToString()) },
+                client.Timeout = HttpTimeout;
             }
-        };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
+            return client;
+        }
 
         /// <summary>Gets the user settings stored in settings.json, which are meant to follow the player.</summary>
         public static UserSetting UserSettings { get; private set; } = new();
@@ -462,7 +477,7 @@ namespace MajdataPlay
             IsLowMemoryDevice = SystemInfo.systemMemorySize < 4096;
 
             UnityWebRequestFactory.Timeout = HttpTimeout;
-            UnityWebRequestFactory.UserAgent = HTTP_USER_AGENT;
+            UnityWebRequestFactory.UserAgent = UserAgent;
 
             GameManager.OnAppQuit += OnApplicationQuit;
             GameManager.OnSave += OnSave;
@@ -482,6 +497,10 @@ namespace MajdataPlay
 
             // Check iOS Native Settings
 #if UNITY_IOS 
+            static string MaskSetting(string? value)
+            {
+                return string.IsNullOrEmpty(value) ? "<empty>" : "***";
+            }
             MajDebug.LogInfo($"""
 
                              ===== Majdata iOS Settings Debug =====
@@ -497,15 +516,15 @@ namespace MajdataPlay
 
                              MajnetEnabled:    {IOSNativeSettings.MajnetEnabled}
                              MajnetApi:        {IOSNativeSettings.MajnetApi}
-                             MajnetUsername:   {(string.IsNullOrEmpty(IOSNativeSettings.MajnetUsername) ? "<empty>" : "***")}
-                             MajnetPassword:   {(string.IsNullOrEmpty(IOSNativeSettings.MajnetPassword) ? "<empty>" : "***")}
+                             MajnetUsername:   {MaskSetting(IOSNativeSettings.MajnetUsername)}
+                             MajnetPassword:   {MaskSetting(IOSNativeSettings.MajnetPassword)}
                              MajnetAutoLogin:  {IOSNativeSettings.MajnetAutoLogin}
 
                              CustomEnabled:    {IOSNativeSettings.CustomEnabled}
                              CustomName:       {IOSNativeSettings.CustomName}
                              CustomApi:        {IOSNativeSettings.CustomApi}
-                             CustomUsername:   {(string.IsNullOrEmpty(IOSNativeSettings.CustomUsername) ? "<empty>" : "***")}
-                             CustomPassword:   {(string.IsNullOrEmpty(IOSNativeSettings.CustomPassword) ? "<empty>" : "***")}
+                             CustomUsername:   {MaskSetting(IOSNativeSettings.CustomUsername)}
+                             CustomPassword:   {MaskSetting(IOSNativeSettings.CustomPassword)}
                              CustomAutoLogin:  {IOSNativeSettings.CustomAutoLogin}
 
                              ===============================
@@ -555,9 +574,9 @@ namespace MajdataPlay
 
             UserSettings = ReadSettings<UserSetting>(userDocument, serializer, userFile, UserSettingsFileName);
             // Before system-settings.json exists, its settings can only come from an older settings.json.
-            SystemSettings = systemFile is not null
-                ? ReadSettings<SystemSetting>(systemDocument, serializer, systemFile, SystemSettingsFileName)
-                : ReadSettings<SystemSetting>(systemDocument, serializer, userFile, UserSettingsFileName);
+            var sourceFile = systemFile ?? userFile;
+            var sourceName = systemFile is not null ? SystemSettingsFileName : UserSettingsFileName;
+            SystemSettings = ReadSettings<SystemSetting>(systemDocument, serializer, sourceFile, sourceName);
             UserSettingsPath = userFile ?? CreateSettingsFile(UserSettingsFileName, UserSettings);
             SystemSettingsPath = systemFile ?? CreateSettingsFile(SystemSettingsFileName, SystemSettings);
 
@@ -880,6 +899,15 @@ namespace MajdataPlay
                         continue;
                     }
 
+                    var isHttpRoot = uri.IsAbsoluteUri
+                        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+                    var hasCleanRoot = isHttpRoot && uri.UserInfo.Length == 0
+                        && uri.Query.Length == 0 && uri.Fragment.Length == 0;
+                    if (!hasCleanRoot)
+                    {
+                        MajDebug.LogWarning("Network", "[Online] Ignored an invalid API root. Use an HTTP or HTTPS directory without credentials, query or fragment.");
+                        continue;
+                    }
                     if (uri.OriginalString.LastOrDefault() != '/')
                     {
                         apiEndpoint = new()
@@ -888,14 +916,14 @@ namespace MajdataPlay
                             Url = new Uri(uri.OriginalString + "/"),
                             Username = apiEndpoint.Username,
                             Password = apiEndpoint.Password,
+                            AutoLogin = apiEndpoint.AutoLogin,
                         };
                     }
 
-                    apiEndpoint.RuntimeConfig.AuthUsername = apiEndpoint.Username;
-                    apiEndpoint.RuntimeConfig.AuthPassword = apiEndpoint.Password;
                     buffer.Add(apiEndpoint);
                 }
 
+                Online.Reset();
                 ApiEndpoints = buffer.GroupBy(x => x.Url)
                                      .Select(x => x.FirstOrDefault())
                                      .Where(x => x is not null)
@@ -1022,10 +1050,9 @@ namespace MajdataPlay
             GameManager.OnSave -= OnSave;
             // The final save only queued its upload, so give it a bounded chance to reach the account before the process ends.
             UserSettingSync.FlushOnQuit();
-            SharedHttpClient.CancelPendingRequests();
-            SharedHttpClient.Dispose();
-
             s_globalCTS.Cancel();
+            Online.Dispose();
+            SharedHttpClient.Dispose();
 #if UNITY_STANDALONE_WIN
             WinHidManager.QuitThisBs();
 #elif UNITY_STANDALONE_OSX
@@ -1087,9 +1114,11 @@ namespace MajdataPlay
             {
                 WriteText(temp, text);
                 var live = RootDirectory.FindFile(name);
-                return live is null
-                    ? FileSystem.File.Move(temp.Location, RootDirectory.Location, name)
-                    : FileSystem.File.Replace(temp.Location, live.Location);
+                if (live is null)
+                {
+                    return FileSystem.File.Move(temp.Location, RootDirectory.Location, name);
+                }
+                return FileSystem.File.Replace(temp.Location, live.Location);
             }
             catch
             {

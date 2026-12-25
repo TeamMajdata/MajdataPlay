@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using MajdataPlay.Collections;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Rendering;
 using MajdataPlay.Scenes.List.Models;
@@ -121,6 +122,8 @@ namespace MajdataPlay.Tests.Game.Rendering
             LogAssert.Expect(LogType.Error, new Regex("Outlined UI resources are missing"));
             Assert.That(UiOutlineTheme.TryGetOutlinedSprite(clone, out _), Is.False,
                 "Runtime texture resizing must invalidate an otherwise unchanged Sprite pair.");
+            // Deliver the queued error before the test runner checks this test's log expectations.
+            MajDebug.FlushLog();
             Assert.That(resizedTexture.Reinitialize(first.texture.width, first.texture.height,
                 TextureFormat.Alpha8, false), Is.True);
             Assert.That(UiOutlineTheme.TryGetOutlinedSprite(clone, out var recovered), Is.True,

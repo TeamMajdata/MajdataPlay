@@ -11,6 +11,9 @@ namespace MajdataPlay.Settings
 
             public const float Track = 1f;
 
+            /// <summary>The default of <see cref="VolumeOptions.LoudnessNormalization"/>.</summary>
+            public const bool LoudnessNormalization = true;
+
             public const float Answer = 0.8f;
 
             public const float Tap = 0.3f;

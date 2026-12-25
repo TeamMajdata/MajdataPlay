@@ -61,11 +61,44 @@ namespace MajdataPlay.Tests.Game.IO
             return CreateWav(channels, samples);
         }
 
+        /// <summary>Builds a 16-bit PCM WAV file with a 997 Hz sine, the reference tone of loudness measurements.</summary>
+        /// <param name="channels">The number of interleaved channels, which all carry the same signal.</param>
+        /// <param name="frames">The number of frames.</param>
+        /// <param name="amplitude">The peak amplitude from 0 to 1.</param>
+        /// <param name="sampleRate">The sample rate.</param>
+        /// <returns>The WAV file bytes.</returns>
+        public static byte[] CreateSineWave(int channels, int frames, float amplitude, int sampleRate = SampleRate)
+        {
+            return CreateWav(channels, CreateSineSamples(channels, frames, amplitude, sampleRate), sampleRate);
+        }
+
+        /// <summary>Generates the interleaved 16-bit samples of a 997 Hz sine.</summary>
+        /// <param name="channels">The number of interleaved channels, which all carry the same signal.</param>
+        /// <param name="frames">The number of frames.</param>
+        /// <param name="amplitude">The peak amplitude from 0 to 1.</param>
+        /// <param name="sampleRate">The sample rate.</param>
+        /// <returns>The interleaved samples.</returns>
+        public static short[] CreateSineSamples(int channels, int frames, float amplitude, int sampleRate = SampleRate)
+        {
+            const double Frequency = 997;
+            var samples = new short[frames * channels];
+            for (var frame = 0; frame < frames; frame++)
+            {
+                var value = (short)Math.Round(Math.Sin(2 * Math.PI * Frequency * frame / sampleRate) * amplitude * short.MaxValue);
+                for (var channel = 0; channel < channels; channel++)
+                {
+                    samples[(frame * channels) + channel] = value;
+                }
+            }
+            return samples;
+        }
+
         /// <summary>Builds a 16-bit PCM WAV file from interleaved samples.</summary>
         /// <param name="channels">The number of interleaved channels.</param>
         /// <param name="samples">The interleaved samples.</param>
+        /// <param name="sampleRate">The sample rate.</param>
         /// <returns>The WAV file bytes.</returns>
-        public static byte[] CreateWav(int channels, short[] samples)
+        public static byte[] CreateWav(int channels, short[] samples, int sampleRate = SampleRate)
         {
             using var stream = new MemoryStream();
             using var writer = new BinaryWriter(stream, Encoding.ASCII);
@@ -77,8 +110,8 @@ namespace MajdataPlay.Tests.Game.IO
             writer.Write(16);
             writer.Write((short)1);
             writer.Write((short)channels);
-            writer.Write(SampleRate);
-            writer.Write(SampleRate * channels * sizeof(short));
+            writer.Write(sampleRate);
+            writer.Write(sampleRate * channels * sizeof(short));
             writer.Write((short)(channels * sizeof(short)));
             writer.Write((short)16);
             writer.Write(Encoding.ASCII.GetBytes("data"));

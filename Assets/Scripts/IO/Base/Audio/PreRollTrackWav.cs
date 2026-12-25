@@ -44,13 +44,16 @@ namespace MajdataPlay.IO
         public int FrameBytes => _reader.FrameBytes;
 
         /// <inheritdoc/>
+        public bool IsFloat => true;
+
+        /// <inheritdoc/>
         public long FrameCount => _preRollFrames + _reader.FrameCount;
 
         /// <summary>Gets the length of the prepended silence in seconds.</summary>
         internal double PreRollSeconds => (double)_preRollFrames / _reader.SampleRate;
 
         /// <inheritdoc/>
-        public void RenderPcm16(long startFrame, int frameCount, Span<byte> destination)
+        public void RenderPcm(long startFrame, int frameCount, Span<byte> destination)
         {
             if (startFrame < 0)
             {

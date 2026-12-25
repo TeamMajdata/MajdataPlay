@@ -134,14 +134,16 @@ namespace MajdataPlay.Diagnostics
             }
 
             var hasGpuComplete = _gpuCompleteSampleCount > 0;
+            var averageGpuComplete = hasGpuComplete ? _startToGpuCompleteSumMs / _gpuCompleteSampleCount : -1;
+            var maxGpuComplete = hasGpuComplete ? _maxStartToGpuCompleteMs : -1;
             return new FrameLatencySnapshot(_sampleCount,
                 _mainThreadSumMs / _sampleCount,
                 _presentWaitSumMs / _sampleCount,
                 _renderThreadSumMs / _sampleCount,
                 _gpuSumMs / _sampleCount,
                 _startToPresentSumMs / _sampleCount,
-                hasGpuComplete ? _startToGpuCompleteSumMs / _gpuCompleteSampleCount : -1,
-                hasGpuComplete ? _maxStartToGpuCompleteMs : -1);
+                averageGpuComplete,
+                maxGpuComplete);
         }
 
         /// <summary>Discards all accumulated frames.</summary>

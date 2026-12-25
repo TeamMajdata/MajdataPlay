@@ -86,6 +86,10 @@ namespace MajdataPlay
         public static TestRuntimeConfig RuntimeConfig { get; } = new TestRuntimeConfig();
         /// <summary>Gets or sets the configured offline fixture endpoints.</summary>
         public static Net.ApiEndpoint[] ApiEndpoints { get; set; } = Array.Empty<Net.ApiEndpoint>();
+        /// <summary>Gets the in-process endpoint registry used by the linked storage code.</summary>
+        public static Net.Online Online { get; } = new();
+        /// <summary>Gets the application token for the fixture lifetime.</summary>
+        public static CancellationToken GlobalCT => CancellationToken.None;
         /// <summary>Gets a placeholder for the unused HTTP client boundary.</summary>
         public static object SharedHttpClient { get; } = new object();
         /// <summary>Gets the network settings for the current process.</summary>

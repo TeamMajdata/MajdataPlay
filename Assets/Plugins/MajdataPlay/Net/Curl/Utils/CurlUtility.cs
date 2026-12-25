@@ -24,6 +24,16 @@ namespace MajdataPlay.Net.Curl.Utils
             _androidCAPath = Path.Combine(Application.persistentDataPath, "Runtime", "Networking", "ca.pem");
         }
 
+        /// <summary>Formats a header for both the outgoing request and its provisional diagnostic record.</summary>
+        /// <param name="header">The field name and values exposed by the HTTP message.</param>
+        /// <returns>Space-separated User-Agent products and comments, or a comma-separated list for other headers.</returns>
+        /// <exception cref="ArgumentNullException">The header has no collection of values.</exception>
+        public static string FormatHeaderValue(KeyValuePair<string, IEnumerable<string>> header)
+        {
+            var isUserAgent = string.Equals(header.Key, "User-Agent", StringComparison.OrdinalIgnoreCase);
+            return string.Join(isUserAgent ? " " : ", ", header.Value);
+        }
+
         /// <summary>
         /// Points <paramref name="curlEasy"/> at the platform's CA certificate bundle file, where the platform needs one.
         /// The SSL option bits a platform needs come from <see cref="GetPlatformSslOptions"/> instead.

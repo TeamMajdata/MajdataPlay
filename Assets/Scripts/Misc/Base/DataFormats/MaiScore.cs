@@ -1,4 +1,6 @@
+using AccountScore = MajdataNet.Client.Models.AccountScore;
 using MajdataPlay.Collections;
+using Sdk = MajdataNet.Client.Models;
 using MajdataPlay.Scenes.Game;
 using System;
 
@@ -47,6 +49,63 @@ namespace MajdataPlay
                 Late = result.Late,
                 ComboState = result.ComboState,
                 Timestamp = DateTime.Now,
+            };
+        }
+
+        /// <summary>Creates a local display record from an account's best score for one level.</summary>
+        /// <param name="score">The score returned by the server.</param>
+        /// <param name="levelHash">The hash resolved from chart metadata when an older server omits it.</param>
+        /// <returns>A single play with the resolved or reported level hash, or an empty hash if neither is known.</returns>
+        public static MaiScore FromOnlineScore(AccountScore score, string? levelHash = null)
+        {
+            return new MaiScore
+            {
+                LevelHash = levelHash ?? score.LevelHash ?? string.Empty,
+                Acc = new Accurate { DX = score.Acc.Dx, Classic = score.Acc.Classic },
+                DXScore = score.DxScore,
+                ComboState = (ComboState)score.ComboState,
+                Timestamp = score.Timestamp.UtcDateTime,
+                PlayCount = 1,
+            };
+        }
+
+        /// <summary>Creates a level score request without including local-only statistics.</summary>
+        /// <param name="chartId">The identifier of the played chart.</param>
+        /// <returns>The SDK score body. The level hash travels in the route.</returns>
+        public Sdk.ScoreRequest ToOnlineScore(Guid chartId)
+        {
+            return new Sdk.ScoreRequest
+            {
+                ChartId = chartId,
+                Acc = new Sdk.Accuracy { Dx = Acc.DX, Classic = Acc.Classic },
+                DxScore = DXScore,
+                ComboState = (Sdk.ComboState)ComboState
+            };
+        }
+
+        /// <summary>Creates the score body used by servers without level-hash routing.</summary>
+        /// <param name="hash">The whole-chart hash.</param>
+        /// <param name="level">The difficulty played.</param>
+        /// <returns>The legacy SDK score body.</returns>
+        /// <exception cref="ArgumentException">The chart hash is missing.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The difficulty is invalid.</exception>
+        public Sdk.LegacyScoreRequest ToLegacyScore(string hash, ChartLevel level)
+        {
+            if (string.IsNullOrWhiteSpace(hash))
+            {
+                throw new ArgumentException("A chart hash is required.", nameof(hash));
+            }
+            if ((uint)level > (uint)ChartLevel.UTAGE)
+            {
+                throw new ArgumentOutOfRangeException(nameof(level));
+            }
+            return new Sdk.LegacyScoreRequest
+            {
+                Hash = hash,
+                ChartLevel = (int)level,
+                Acc = new Sdk.Accuracy { Dx = Acc.DX, Classic = Acc.Classic },
+                DxScore = DXScore,
+                ComboState = (Sdk.ComboState)ComboState
             };
         }
     }

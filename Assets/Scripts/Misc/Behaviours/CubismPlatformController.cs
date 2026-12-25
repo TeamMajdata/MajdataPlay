@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
+#nullable enable
 namespace MajdataPlay.Behaviours
 {
     public sealed class CubismPlatformController : MajBehaviour
@@ -10,9 +11,9 @@ namespace MajdataPlay.Behaviours
         protected override void Awake()
         {
             base.Awake();
-            if ((PlatformInfo.IsAndroid && PlatformInfo.Is32bitProcessor) ||
-                (PlatformInfo.IsWindows && PlatformInfo.IsArm64Processor) ||
-                (PlatformInfo.IsLinux && !PlatformInfo.IsX64Processor))
+            var unsupportedAndroid = PlatformInfo.IsAndroid && PlatformInfo.Is32bitProcessor;
+            var unsupportedWindows = !unsupportedAndroid && PlatformInfo.IsWindows && PlatformInfo.IsArm64Processor;
+            if (unsupportedAndroid || unsupportedWindows || (PlatformInfo.IsLinux && !PlatformInfo.IsX64Processor))
             {
                 gameObject.SetActive(false);
             }

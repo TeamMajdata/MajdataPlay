@@ -1,7 +1,9 @@
 ﻿using MajdataPlay.Buffers;
 using MajdataPlay.Diagnostics;
+using MajdataPlay.Rendering;
 using MajdataPlay.Scenes.Game.Buffers;
 using MajdataPlay.Scenes.Game.Notes.Behaviours;
+using MajdataPlay.Scenes.Game.Notes.Skins;
 using MajdataPlay.Scenes.View;
 using MajdataPlay.Utils;
 using System;
@@ -22,6 +24,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         NotePool<TouchPoolingInfo, TouchQueueInfo> touchPool;
         NotePool<TouchHoldPoolingInfo, TouchQueueInfo> touchHoldPool;
         EachLinePool eachLinePool;
+
+        /// <summary>Keeps the chart's border resources alive between uses by pooled notes.</summary>
+        private readonly List<(Sprite Sprite, RawSpriteResources.MeshEntry? Mesh, RawSpriteResources.MaterialEntry? Material)> _touchHoldBorders = new();
 
         [SerializeField]
         GameObject tapPrefab;
@@ -80,10 +85,66 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             tapPool = new(tapPrefab, tapParent, _tapInfos.ToArray(), Math.Max(tapPoolCapacity, 0));
             holdPool = new(holdPrefab, holdParent, _holdInfos.ToArray(), Math.Max(holdPoolCapacity, 0));
             touchPool = new(touchPrefab, touchParent, _touchInfos.ToArray(), Math.Max(touchPoolCapacity, 0));
+            if (touchHoldPoolCapacity > 0 && _touchHoldInfos.Count > 0)
+            {
+                var border = touchHoldPrefab.GetComponentInChildren<RawSpriteRenderer>(true);
+                PrepareTouchHoldBorders(border, MajInstances.SkinManager.GetTouchHoldSkin());
+            }
             touchHoldPool = new(touchHoldPrefab, touchHoldParent, _touchHoldInfos.ToArray(), Math.Max(touchHoldPoolCapacity, 0));
             eachLinePool = new(eachLinePrefab, eachLineParent, _eachLineInfos.ToArray(), Math.Max(eachLinePoolCapacity, 0));
             State = ComponentState.Running;
         }
+        /// <summary>Builds shared resources before the first TouchHold enables its border.</summary>
+        /// <param name="border">The prefab renderer defining the mesh and material settings.</param>
+        /// <param name="skin">The selected skin for this chart.</param>
+        internal void PrepareTouchHoldBorders(RawSpriteRenderer border, TouchHoldSkin skin)
+        {
+            if (_touchHoldInfos.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var info in _touchHoldInfos)
+            {
+                PrepareBorder(border, skin.GetBorder(info.IsBreak, info.IsMine));
+            }
+            PrepareBorder(border, skin.Off);
+        }
+
+        /// <summary>Retains one shared mesh and material per distinct border sprite.</summary>
+        /// <param name="border">The source renderer, which remains unmodified.</param>
+        /// <param name="sprite">The skin sprite to prepare, if available.</param>
+        private void PrepareBorder(RawSpriteRenderer border, Sprite? sprite)
+        {
+            if (sprite == null)
+            {
+                return;
+            }
+            foreach (var entry in _touchHoldBorders)
+            {
+                if (entry.Sprite == sprite)
+                {
+                    return;
+                }
+            }
+
+            var mesh = RawSpriteResources.AcquireMesh(sprite, border.FlipX, border.FlipY,
+                border.DrawMode, border.Size, border.TileMode, border.AdaptiveModeThreshold);
+            var material = RawSpriteResources.AcquireMaterial(border.SharedMaterial, sprite.texture);
+            _touchHoldBorders.Add((sprite, mesh, material));
+        }
+
+        /// <summary>Releases only the pool's references, leaving live renderers intact.</summary>
+        private void ReleaseTouchHoldBorders()
+        {
+            foreach (var entry in _touchHoldBorders)
+            {
+                RawSpriteResources.Release(entry.Mesh);
+                RawSpriteResources.Release(entry.Material);
+            }
+            _touchHoldBorders.Clear();
+        }
+
         void Start()
         {
             _noteTimeProvider = Majdata<INoteController>.Instance!;
@@ -165,6 +226,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             holdPool?.Dispose();
             touchPool?.Dispose();
             touchHoldPool?.Dispose();
+            ReleaseTouchHoldBorders();
             eachLinePool?.Dispose();
             Majdata<NotePoolManager>.Free();
         }
@@ -174,6 +236,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             holdPool?.Dispose();
             touchPool?.Dispose();
             touchHoldPool?.Dispose();
+            ReleaseTouchHoldBorders();
             eachLinePool?.Dispose();
 
             for (var i = 0; i < transform.childCount; i++)

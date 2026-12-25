@@ -20,7 +20,24 @@ namespace MajdataPlay.IO
 
         private float _volume = 1f;
 
-        private double _gain = 1f;
+#if UNITY_ANDROID || UNITY_EDITOR
+        /// <summary>Gets the rendered position on the playing handle, or NaN when unavailable.</summary>
+        internal double RenderedSeconds
+        {
+            get
+            {
+                if (_isDisposed)
+                {
+                    return double.NaN;
+                }
+                var bytes = Bass.ChannelGetPosition(_stream, PositionFlags.Bytes | PositionFlags.Decode);
+                return bytes < 0 ? double.NaN : Bass.ChannelBytes2Seconds(_stream, bytes);
+            }
+        }
+#endif
+
+        /// <summary>The level measured when the track was decoded; the volume setter resolves its gain.</summary>
+        private readonly AudioLevel _level;
         private bool _isSpeedChangeSupported = false;
         public override bool IsLoop
         {
@@ -67,7 +84,7 @@ namespace MajdataPlay.IO
             set
             {
                 ThrowIfDisposed();
-                _volume = (float)(value.Clamp(0, 2) * _gain * MajEnv.UserSettings.Volume.Global.Clamp(0, 1));
+                _volume = value.Clamp(0, 2) * _level.Gain(MajEnv.UserSettings.Volume.LoudnessNormalization) * AudioManager.BassSourceGain;
                 Bass.ChannelSetAttribute(_stream, ChannelAttribute.Volume, _volume);
             }
         }
@@ -162,7 +179,13 @@ namespace MajdataPlay.IO
             }
         }
         readonly GCHandle _dataHandle;
-        BassSimpleAudioSample(int stream, double gain, GCHandle dataHandle, bool speedChange = false)
+        /// <summary>Creates a sample that plays a channel and may own the pinned bytes it reads.</summary>
+        /// <param name="stream">The playback channel; the sample frees it when it is disposed.</param>
+        /// <param name="level">The measured level whose gain is applied when setting the volume.</param>
+        /// <param name="dataHandle">The pin of the encoded bytes the channel reads; the sample frees it when it is disposed.</param>
+        /// <param name="speedChange">Whether the channel was created by the tempo add-on.</param>
+        /// <exception cref="ArgumentException"><paramref name="stream"/> is zero.</exception>
+        BassSimpleAudioSample(int stream, AudioLevel level, GCHandle dataHandle, bool speedChange = false)
         {
             if (stream is 0)
             {
@@ -170,7 +193,7 @@ namespace MajdataPlay.IO
             }
 
             _stream = stream;
-            _gain = gain;
+            _level = level;
             _isSpeedChangeSupported = speedChange;
             _length = Bass.ChannelBytes2Seconds(_stream, Bass.ChannelGetLength(_stream));
             Bass.ChannelStop(_stream);
@@ -179,7 +202,12 @@ namespace MajdataPlay.IO
             MajDebug.LogInfo(Bass.LastError);
             _dataHandle = dataHandle;
         }
-        public BassSimpleAudioSample(int stream, double gain, bool speedChange = false): this(stream, gain, default, speedChange)
+        /// <summary>Creates a sample that plays a channel created elsewhere.</summary>
+        /// <param name="stream">The playback channel; the sample frees it when it is disposed.</param>
+        /// <param name="level">The measured level whose gain is applied when setting the volume.</param>
+        /// <param name="speedChange">Whether the channel was created by the tempo add-on.</param>
+        /// <exception cref="ArgumentException"><paramref name="stream"/> is zero.</exception>
+        public BassSimpleAudioSample(int stream, AudioLevel level, bool speedChange = false): this(stream, level, default, speedChange)
         {
 
         }
@@ -240,8 +268,8 @@ namespace MajdataPlay.IO
         /// <summary>Gets the encoded track bytes when the sample was loaded into memory.</summary>
         internal byte[]? EncodedData { get; private set; }
 
-        /// <summary>Gets the normalization gain already measured for this sample.</summary>
-        internal double NormalizationGain => _gain;
+        /// <summary>Gets the level measured for this sample, or <see cref="AudioLevel.Unmeasured"/> when it is not normalized.</summary>
+        internal AudioLevel Level => _level;
 
         /// <inheritdoc />
         public ValueTask<float[]> DecodeMonoAsync(int sampleRate, CancellationToken token = default)
@@ -291,12 +319,12 @@ namespace MajdataPlay.IO
         /// <param name="decode">The decode channel the playback stream reads; the sample frees it when disposed.</param>
         /// <param name="stream">The playback channel.</param>
         /// <param name="speedChange">Whether the playback channel was created by the tempo add-on.</param>
-        /// <param name="gain">The normalization gain to apply when setting the volume.</param>
+        /// <param name="level">The measured level whose gain is applied when setting the volume.</param>
         /// <returns>The sample.</returns>
         /// <exception cref="ArgumentException"><paramref name="stream"/> is zero.</exception>
-        internal static BassSimpleAudioSample CreateFromStream(int decode, int stream, bool speedChange, double gain)
+        internal static BassSimpleAudioSample CreateFromStream(int decode, int stream, bool speedChange, AudioLevel level)
         {
-            var sample = new BassSimpleAudioSample(stream, gain, default, speedChange)
+            var sample = new BassSimpleAudioSample(stream, level, default, speedChange)
             {
                 CanSeek = true,
             };
@@ -324,28 +352,10 @@ namespace MajdataPlay.IO
                 }
                 Bass.LastError.EnsureSuccessStatusCode();
                 Bass.ChannelSetAttribute(stream, ChannelAttribute.Buffer, 0);
-                //scan the peak here
-                var bytelength = Bass.ChannelGetLength(decode);
-                var gain = 1d;
-                if (normalize)
-                {
-                    double channelmax = 0;
-                    var thisCursorPos = 0L;
-                    var lastCursorPos = -1L;
-                    while (((thisCursorPos = Bass.ChannelGetPosition(decode, PositionFlags.Decode | PositionFlags.Bytes)) < bytelength) &&
-                            thisCursorPos != lastCursorPos)
-                    {
-                        lastCursorPos = thisCursorPos;
-                        var level = (double)BitHelper.LoWord(Bass.ChannelGetLevel(decode)) / 32768;
-                        if (level > channelmax)
-                        {
-                            channelmax = level;
-                        }
-                    }
-                    gain = 1 / channelmax;
-                }
+                // The scan reads a stream of its own, so the playback channels stay at the start.
+                var level = normalize ? BassAudioLevelScanner.Measure(addr, data.LongLength) : AudioLevel.Unmeasured;
 
-                var sample = new BassSimpleAudioSample(stream, gain, handle, speedChange)
+                var sample = new BassSimpleAudioSample(stream, level, handle, speedChange)
                 {
                     CanSeek = true,
                     EncodedData = data,
@@ -400,9 +410,18 @@ namespace MajdataPlay.IO
         public static async ValueTask<BassSimpleAudioSample> CreateFromUriAsync(Uri uri, CancellationToken token = default)
         {
             var stream = await BassHttpFileSource.CreateStreamAsync(MajEnv.SharedHttpClient, uri, BassFlags.Default, token).ConfigureAwait(false);
+            return CreateFromHttpStream(stream);
+        }
+
+        /// <summary>Takes ownership of an open HTTP stream and disables seeking for the preview.</summary>
+        /// <param name="stream">The buffered BASS stream handle.</param>
+        /// <returns>The streaming sample that frees the stream on disposal.</returns>
+        /// <exception cref="BassException">BASS could not initialize the sample.</exception>
+        internal static BassSimpleAudioSample CreateFromHttpStream(int stream)
+        {
             try
             {
-                var sample = new BassSimpleAudioSample(stream, 1, false)
+                var sample = new BassSimpleAudioSample(stream, AudioLevel.Unmeasured, false)
                 {
                     CanSeek = false,
                 };

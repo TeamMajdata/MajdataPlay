@@ -58,7 +58,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(user.Display.SlidePathStyle, Is.EqualTo(SlidePathStyle.Classic));
             Assert.That(user.Display.BGInfo, Is.EqualTo(BGInfoOption.Combo));
             Assert.That(user.Display.DisplaySensor, Is.False);
+            Assert.That(user.Display.TouchRadiusDisplay, Is.EqualTo(TouchRadiusMode.Disable));
             Assert.That(user.Volume.Global, Is.EqualTo(0.3f));
+            Assert.That(user.Volume.LoudnessNormalization, Is.True);
             Assert.That(user.Touch.TouchSimulationRadius, Is.EqualTo(0.5f));
             Assert.That(user.Touch.TouchCAreaExtraRadius, Is.EqualTo(0.25f));
             Assert.That(system.Common.RecordMode, Is.EqualTo(RecordModeOption.Disable));
@@ -126,6 +128,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             user.Judge.AudioOffset = -1.5f;
             user.Display.Skin = "custom";
             user.Display.SensorOpacity = 40;
+            user.Display.TouchRadiusDisplay = TouchRadiusMode.Base;
             user.Touch.TouchRadiusAdjust = 0.35f;
             system.Common.RecordMode = RecordModeOption.FFmpeg;
             system.Rendering.RenderQuality = RenderingQualityOption.Beautiful;
@@ -150,6 +153,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(restoredUser.Judge.AudioOffset, Is.EqualTo(-1.5f));
             Assert.That(restoredUser.Display.Skin, Is.EqualTo("custom"));
             Assert.That(restoredUser.Display.SensorOpacity, Is.EqualTo(40));
+            Assert.That(restoredUser.Display.TouchRadiusDisplay, Is.EqualTo(TouchRadiusMode.Base));
             Assert.That(restoredUser.Touch.TouchRadiusAdjust, Is.EqualTo(0.35f));
             Assert.That(restoredSystem.Common.RecordMode, Is.EqualTo(RecordModeOption.FFmpeg));
             Assert.That(restoredSystem.Rendering.RenderQuality, Is.EqualTo(RenderingQualityOption.Beautiful));
@@ -178,6 +182,25 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(JObject.Parse(json)["Display"]!["SlidePathStyle"]!.Value<string>(), Is.EqualTo("Medium"));
             Assert.That(Read(json).User.Display.SlidePathStyle, Is.EqualTo(SlidePathStyle.Medium));
             Assert.That(Read("{\"Display\":{\"Skin\":\"default\"}}").User.Display.SlidePathStyle, Is.EqualTo(SlidePathStyle.Classic));
+        }
+
+        /// <summary>
+        /// Checks that a disabled loudness normalization survives a JSON round trip, and that it is enabled for a
+        /// settings.json written before the option existed.
+        /// </summary>
+        [Test]
+        public void Json_StoresTheLoudnessNormalization()
+        {
+            var setting = new UserSetting();
+            setting.Volume.LoudnessNormalization = false;
+
+            var json = Write(setting);
+            var older = Read("{\"Volume\":{\"Track\":0.5}}").User;
+
+            Assert.That(JObject.Parse(json)["Volume"]!["LoudnessNormalization"]!.Value<bool>(), Is.False);
+            Assert.That(Read(json).User.Volume.LoudnessNormalization, Is.False);
+            Assert.That(older.Volume.Track, Is.EqualTo(0.5f));
+            Assert.That(older.Volume.LoudnessNormalization, Is.True);
         }
 
         /// <summary>
@@ -215,6 +238,21 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             {
                 Assert.That(translations.ContainsKey($"MAJSETTING_PROPERTY_SlidePathStyle_OPTION_{value}"), Is.True, $"{code} {value}");
             }
+        }
+
+        /// <summary>Checks that every bundled language names the loudness normalization option and describes it.</summary>
+        /// <param name="code">The language code.</param>
+        [TestCase("en-US")]
+        [TestCase("ja-JP")]
+        [TestCase("zh-CN")]
+        [TestCase("zh-TW")]
+        public void LoudnessNormalization_IsTranslatedInEveryBundledLanguage(string code)
+        {
+            var language = Localization.Parse(Resources.Load<TextAsset>("Langs/" + code).text)!;
+            var translations = language.GetTranslations();
+
+            Assert.That(translations.ContainsKey("MAJSETTING_PROPERTY_LoudnessNormalization"), Is.True, code);
+            Assert.That(translations.ContainsKey("MAJSETTING_PROPERTY_LoudnessNormalization_DESC"), Is.True, code);
         }
 
         /// <summary>Checks that every bundled language names the Touch menu, which holds the simulated touch radii.</summary>

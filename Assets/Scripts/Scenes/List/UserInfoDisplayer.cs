@@ -1,5 +1,4 @@
 using MajdataPlay.Net;
-using System.Net;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -29,11 +28,12 @@ namespace MajdataPlay
         [FormerlySerializedAs("Error_icon")]
         GameObject _errorIcon;
 
-        ApiEndpoint? _currentApiEndpoint;
+        /// <summary>The displayed session, cached so frame updates do not look it up again.</summary>
+        private ApiEndpointContext? _context;
 
         void Update()
         {
-            if(_currentApiEndpoint is null)
+            if (_context is null)
             {
                 return;
             }
@@ -42,7 +42,7 @@ namespace MajdataPlay
 
         public void DisplayUserInfo(ApiEndpoint? apiEndpoint)
         {
-            _currentApiEndpoint = apiEndpoint;
+            _context = apiEndpoint is null ? null : MajEnv.Online.FindContext(apiEndpoint);
             gameObject.SetActive(apiEndpoint is not null);
 
             if (apiEndpoint is not null)
@@ -60,21 +60,19 @@ namespace MajdataPlay
 
         void Refresh()
         {
-            var runtimeConfig = _currentApiEndpoint!.RuntimeConfig;
-            if (runtimeConfig.AuthMethod == NetAuthMethodOption.None || !runtimeConfig.IsLoggedIn)
+            if (_context?.UserProfile is not { } profile)
             {
                 _usernameDisplayer.text = "Guest";
                 _userAvatarDisplayer.sprite = _defaultAvatar;
-                _currentApiEndpoint = null;
+                _errorIcon.SetActive(false);
+                _context = null;
             }
             else
             {
-                _userAvatarDisplayer.sprite = runtimeConfig.Avatar ?? _defaultAvatar;
-                if (runtimeConfig.Avatar is null)
-                {
-                    _errorIcon.SetActive(true);
-                }
-                _usernameDisplayer.text = string.IsNullOrEmpty(runtimeConfig.Nickname) ? runtimeConfig.Username : runtimeConfig.Nickname;
+                var avatar = _context.Avatar;
+                _userAvatarDisplayer.sprite = avatar ?? _defaultAvatar;
+                _errorIcon.SetActive(avatar is null);
+                _usernameDisplayer.text = profile.Nickname is { Length: > 0 } nickname ? nickname : profile.Username;
             }
         }
     }

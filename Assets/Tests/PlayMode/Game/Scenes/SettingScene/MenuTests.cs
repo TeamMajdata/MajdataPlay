@@ -22,6 +22,24 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
         /// <summary>The settings instance shown by fixture menus.</summary>
         private SettingFixture _settings = null!;
 
+        /// <summary>Gets whether the next-option sensors are held in the current published frame.</summary>
+        /// <returns>True when any next-option sensor is on.</returns>
+        private static bool IsNextPressed()
+        {
+            return InputManager.CheckSensorStatusInThisFrame(SensorArea.E4, SwitchStatus.On) ||
+                InputManager.CheckSensorStatusInThisFrame(SensorArea.B4, SwitchStatus.On) ||
+                InputManager.CheckSensorStatusInThisFrame(SensorArea.B3, SwitchStatus.On);
+        }
+
+        /// <summary>Gets whether the previous-option sensors are held in the current published frame.</summary>
+        /// <returns>True when any previous-option sensor is on.</returns>
+        private static bool IsPreviousPressed()
+        {
+            return InputManager.CheckSensorStatusInThisFrame(SensorArea.E6, SwitchStatus.On) ||
+                InputManager.CheckSensorStatusInThisFrame(SensorArea.B5, SwitchStatus.On) ||
+                InputManager.CheckSensorStatusInThisFrame(SensorArea.B6, SwitchStatus.On);
+        }
+
         /// <summary>Creates the inactive manager and the settings instance.</summary>
         [SetUp]
         public void SetUp()
@@ -66,7 +84,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             Activate(menu);
 
             menu.SwitchOption(1);
-            menu.HandleInput();
+            menu.HandleInput(IsNextPressed(), IsPreviousPressed());
             menu.ToHead();
             menu.ToTail();
             menu.ToOption("Mode");
@@ -163,11 +181,11 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
         {
             var menu = CreateMenu(_manager, _settings);
             menu.ToOption(nameof(SettingFixture.Mode));
-            menu.HandleInput();
+            menu.HandleInput(IsNextPressed(), IsPreviousPressed());
 
             InputSimulator.SetSensor(SensorArea.E4, true);
             InputSimulator.Step();
-            menu.HandleInput();
+            menu.HandleInput(IsNextPressed(), IsPreviousPressed());
 
             Assert.That(_settings.Mode, Is.EqualTo(FixtureMode.Second));
         }
@@ -391,11 +409,11 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             var settings = new ConditionalSettingFixture();
             var menu = CreateMenu(_manager, settings);
             menu.ToOption(nameof(ConditionalSettingFixture.Advanced));
-            menu.HandleInput();
+            menu.HandleInput(IsNextPressed(), IsPreviousPressed());
 
             InputSimulator.SetSensor(SensorArea.E4, true);
             InputSimulator.Step();
-            menu.HandleInput();
+            menu.HandleInput(IsNextPressed(), IsPreviousPressed());
             yield return null;
 
             Assert.That(settings.Advanced, Is.True);

@@ -1,3 +1,4 @@
+using System;
 using MajdataPlay.Behaviours.UI;
 using MajdataPlay.Editor;
 using MajdataPlay.Scenes.Result;
@@ -111,7 +112,8 @@ namespace MajdataPlay.Tests.Game.EditorTools
             var inspector = _objects.Track((ButtonAnimationInspector)UnityEditor.Editor.CreateEditor(button));
 
             var previewStartedAt = EditorApplication.timeSinceStartup;
-            PrivateMember.Invoke(inspector, "StartPreview");
+            PrivateMember.Invoke(inspector, "StartPreview",
+                (Action<ButtonAnimation>)(static animation => animation.PlayClickAnimationPreview()));
             var previewCheckedAt = EditorApplication.timeSinceStartup;
             var previewDuration = Mathf.Max(animationDuration, 0f) * 2f + 0.1d;
 
@@ -124,6 +126,39 @@ namespace MajdataPlay.Tests.Game.EditorTools
             PrivateMember.Invoke(inspector, "RepaintPreview");
 
             Assert.That(PrivateMember.GetField<bool>(inspector, "_isPreviewing"), Is.False);
+            Assert.That(button.transform.localScale, Is.EqualTo(new Vector3(2f, 2f, 2f)));
+        }
+
+        /// <summary>
+        /// Checks that the enabled/disabled preview restores the shown state, layer and scale it started from.
+        /// </summary>
+        /// <param name="originalActive">Whether the button was shown before the preview started.</param>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ButtonAnimationInspector_EnabledDisabledPreviewRestoresState(bool originalActive)
+        {
+            var button = _objects.Add<ButtonAnimation>("Button");
+            PrivateMember.SetField(button, "_releasedScale", 1.2f);
+            PrivateMember.SetField(button, "_collapsedScale", 0.25f);
+            PrivateMember.SetField(button, "_animationDuration", 0.4f);
+            button.transform.localScale = new Vector3(2f, 2f, 2f);
+            button.Active = originalActive;
+            button.gameObject.layer = 7;
+            var inspector = _objects.Track((ButtonAnimationInspector)UnityEditor.Editor.CreateEditor(button));
+
+            PrivateMember.Invoke(inspector, "StartPreview",
+                (Action<ButtonAnimation>)(static animation => animation.PlayEnabledDisabledAnimationPreview()));
+
+            Assert.That(PrivateMember.GetField<bool>(inspector, "_isPreviewing"), Is.True);
+            Assert.That(button.Active, Is.False, "the preview starts by retracting towards the disabled state");
+            Assert.That(button.transform.localScale.x, Is.EqualTo(1.2f).Within(1e-4f));
+
+            PrivateMember.SetField(inspector, "_previewRepaintUntil", 0d);
+            PrivateMember.Invoke(inspector, "RepaintPreview");
+
+            Assert.That(PrivateMember.GetField<bool>(inspector, "_isPreviewing"), Is.False);
+            Assert.That(button.Active, Is.EqualTo(originalActive));
+            Assert.That(button.gameObject.layer, Is.EqualTo(7));
             Assert.That(button.transform.localScale, Is.EqualTo(new Vector3(2f, 2f, 2f)));
         }
 

@@ -174,11 +174,9 @@ namespace MajdataPlay.Rendering
             {
                 return false;
             }
-            if (s_outlinedSprites != null && s_alphaTemplate != null && s_verifiedSprites.TryGetValue(source, out var verified) &&
-                verified.SourceTexture == texture && verified.Outlined != null && verified.OutlinedTexture != null &&
-                !source.packed && !verified.Outlined.packed &&
-                texture.width == verified.Size.x && texture.height == verified.Size.y &&
-                verified.OutlinedTexture.width == verified.Size.x && verified.OutlinedTexture.height == verified.Size.y)
+            var resourcesReady = s_outlinedSprites != null && s_alphaTemplate != null;
+            if (resourcesReady && s_verifiedSprites.TryGetValue(source, out var verified)
+                && verified.Matches(source, texture))
             {
                 outlined = verified.Outlined;
                 return true;
@@ -189,11 +187,17 @@ namespace MajdataPlay.Rendering
                 return false;
             }
             LoadResources();
-            if (s_alphaTemplate == null || !s_outlinedSprites!.TryGetValue(source.name, out var candidate) ||
-                source.packed || candidate.packed || source.rect != candidate.rect ||
-                source.pivot != candidate.pivot || source.border != candidate.border ||
-                source.pixelsPerUnit != candidate.pixelsPerUnit ||
-                source.texture.width != candidate.texture.width || source.texture.height != candidate.texture.height)
+            if (s_alphaTemplate == null || !s_outlinedSprites!.TryGetValue(source.name, out var candidate))
+            {
+                ReportResourceError();
+                return false;
+            }
+            var sameRect = !source.packed && !candidate.packed && source.rect == candidate.rect;
+            var sameGeometry = sameRect && source.pivot == candidate.pivot && source.border == candidate.border
+                && source.pixelsPerUnit == candidate.pixelsPerUnit;
+            var sameSize = sameGeometry && source.texture.width == candidate.texture.width
+                && source.texture.height == candidate.texture.height;
+            if (!sameSize)
             {
                 ReportResourceError();
                 return false;
@@ -260,6 +264,21 @@ namespace MajdataPlay.Rendering
                 Outlined = outlined;
                 OutlinedTexture = outlinedTexture;
                 Size = size;
+            }
+
+            /// <summary>Checks that both cached atlas textures still match the verified sprite pair.</summary>
+            /// <param name="source">The original sprite to check for packing changes.</param>
+            /// <param name="texture">The current texture of the original sprite.</param>
+            /// <returns>True if the mapping can be reused without inspecting the sprite geometry.</returns>
+            internal bool Matches(Sprite source, Texture2D texture)
+            {
+                if (SourceTexture != texture || Outlined == null || OutlinedTexture == null)
+                {
+                    return false;
+                }
+                var unpacked = !source.packed && !Outlined.packed;
+                var sourceMatches = unpacked && texture.width == Size.x && texture.height == Size.y;
+                return sourceMatches && OutlinedTexture.width == Size.x && OutlinedTexture.height == Size.y;
             }
         }
 

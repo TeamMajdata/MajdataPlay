@@ -245,9 +245,15 @@ namespace MajdataPlay.i18n
                 }
             }
 
-            var message = fallbackKeys is null
-                ? $"Missing translation for \"{key}\" in language \"{language}\""
-                : $"Missing translation for \"{key}\" and its fallbacks ({fallbackKeys}) in language \"{language}\"";
+            string message;
+            if (fallbackKeys is null)
+            {
+                message = $"Missing translation for \"{key}\" in language \"{language}\"";
+            }
+            else
+            {
+                message = $"Missing translation for \"{key}\" and its fallbacks ({fallbackKeys}) in language \"{language}\"";
+            }
             if (isExpected)
             {
                 MajDebug.LogDebug(nameof(Localization), message);

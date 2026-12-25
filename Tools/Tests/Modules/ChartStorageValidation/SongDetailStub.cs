@@ -14,7 +14,7 @@ namespace MajdataPlay
     internal sealed class ChartFixture
     {
         /// <summary>Gets the server ID used to match a list entry to its cache record.</summary>
-        public string? Id { get; init; }
+        public string Id { get; init; } = string.Empty;
         /// <summary>Gets the stable chart hash selected by a regression case.</summary>
         public string Hash { get; init; } = string.Empty;
         /// <summary>Gets the sortable fixture title.</summary>

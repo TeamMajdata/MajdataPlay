@@ -1,3 +1,4 @@
+using AccountScore = MajdataNet.Client.Models.AccountScore;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -46,7 +47,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         private object? _savedOnlineBuckets;
 
         /// <summary>The old account responses pending level-hash resolution before the test.</summary>
-        private KeyValuePair<string, MajNetAccountSongScore[]>[] _savedLegacyOnlineScores = Array.Empty<KeyValuePair<string, MajNetAccountSongScore[]>>();
+        private KeyValuePair<string, AccountScore[]>[] _savedLegacyOnlineScores = Array.Empty<KeyValuePair<string, AccountScore[]>>();
 
         /// <summary>The initialization flag before the test.</summary>
         private bool _savedIsInited;
@@ -55,7 +56,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         private static Dictionary<string, MaiScore> Buckets => PrivateMember.GetStaticField<Dictionary<string, MaiScore>>(typeof(ScoreManager), "s_buckets");
 
         /// <summary>Gets account responses that require their endpoint's chart metadata.</summary>
-        private static Dictionary<string, MajNetAccountSongScore[]> LegacyOnlineScores => PrivateMember.GetStaticField<Dictionary<string, MajNetAccountSongScore[]>>(typeof(ScoreManager), "s_legacyOnlineScores");
+        private static Dictionary<string, AccountScore[]> LegacyOnlineScores => PrivateMember.GetStaticField<Dictionary<string, AccountScore[]>>(typeof(ScoreManager), "s_legacyOnlineScores");
 
         /// <summary>Gets the score database opened through <see cref="MajDatabase"/>, or null.</summary>
         private static MajDatabaseHandle? Database => PrivateMember.GetStaticField<MajDatabaseHandle?>(typeof(MajDatabase), "s_scores");
@@ -69,7 +70,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             _root = _environment.UseTemporaryLayout(_temporary);
             _savedBuckets = new List<KeyValuePair<string, MaiScore>>(Buckets).ToArray();
             _savedOnlineBuckets = PrivateMember.GetStaticField<object?>(typeof(ScoreManager), "s_onlineBuckets");
-            _savedLegacyOnlineScores = new List<KeyValuePair<string, MajNetAccountSongScore[]>>(LegacyOnlineScores).ToArray();
+            _savedLegacyOnlineScores = new List<KeyValuePair<string, AccountScore[]>>(LegacyOnlineScores).ToArray();
             _savedIsInited = PrivateMember.GetStaticField<bool>(typeof(ScoreManager), "s_isInited");
             ResetStore();
         }
@@ -263,7 +264,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         /// <returns>The disposable online song.</returns>
         private static OnlineSongDetail OnlineSong(ApiEndpoint endpoint, string hash, params string?[] hashes)
         {
-            var detail = new MajnetSongDetail { Id = hash, Hash = hash };
+            var detail = new MajnetSongDetail { Id = Guid.NewGuid().ToString(), Hash = hash };
             var record = OnlineChartCache.Shared.CreateTransientRecord(endpoint, detail);
             record.SetLevelHashes(hashes);
             return new OnlineSongDetail(endpoint, detail, record);
@@ -277,17 +278,18 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             var hash = new string('a', 64);
             using var online = OnlineSong(endpoint, "shared", null, null, null, hash);
             var local = new FakeSongDetail("shared") { LevelHashValues = new string?[] { null, null, null, hash } };
-            var timestamp = new DateTime(2024, 5, 6);
+            var timestamp = new DateTimeOffset(2024, 5, 6, 0, 0, 0, TimeSpan.FromHours(8));
             ScoreManager.LoadOnlineScores(endpoint, new[]
             {
-                new MajNetAccountSongScore { LevelHash = hash, ChartLevel = ChartLevel.Expert, DXScore = 777, ComboState = ComboState.AP, Timestamp = timestamp, Acc = new Accurate { DX = 100, Classic = 100 } },
+                new AccountScore { LevelHash = hash, ChartLevel = (int)ChartLevel.Expert, DxScore = 777, ComboState = MajdataNet.Client.Models.ComboState.AP, Timestamp = timestamp, Acc = new MajdataNet.Client.Models.Accuracy { Dx = 100, Classic = 100 } },
             });
 
             var expert = ScoreManager.GetScore(online, ChartLevel.Expert);
             Assert.That(expert.DXScore, Is.EqualTo(777));
             Assert.That(expert.PlayCount, Is.EqualTo(1));
             Assert.That(expert.ComboState, Is.EqualTo(ComboState.AP));
-            Assert.That(expert.Timestamp, Is.EqualTo(timestamp));
+            Assert.That(expert.Timestamp, Is.EqualTo(new DateTime(2024, 5, 5, 16, 0, 0, DateTimeKind.Utc)));
+            Assert.That(expert.Timestamp.Kind, Is.EqualTo(DateTimeKind.Utc));
             Assert.That(ScoreManager.GetScore(local, ChartLevel.Expert).PlayCount, Is.EqualTo(0));
 
             ScoreManager.UnloadOnlineScores();
@@ -304,19 +306,19 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             var hash = new string('b', 64);
             using var firstSong = OnlineSong(first, "same-chart", hash);
             using var secondSong = OnlineSong(second, "same-chart", hash);
-            ScoreManager.LoadOnlineScores(first, new[] { new MajNetAccountSongScore { LevelHash = hash, DXScore = 100 } });
-            ScoreManager.LoadOnlineScores(second, new[] { new MajNetAccountSongScore { LevelHash = hash, DXScore = 200 } });
+            ScoreManager.LoadOnlineScores(first, new[] { new AccountScore { LevelHash = hash, DxScore = 100 } });
+            ScoreManager.LoadOnlineScores(second, new[] { new AccountScore { LevelHash = hash, DxScore = 200 } });
 
             Assert.That(ScoreManager.GetScore(firstSong, ChartLevel.Easy).DXScore, Is.EqualTo(100));
             Assert.That(ScoreManager.GetScore(secondSong, ChartLevel.Easy).DXScore, Is.EqualTo(200));
 
-            ScoreManager.LoadOnlineScores(first, ReadOnlySpan<MajNetAccountSongScore>.Empty);
+            ScoreManager.LoadOnlineScores(first, ReadOnlySpan<AccountScore>.Empty);
 
             Assert.That(ScoreManager.GetScore(firstSong, ChartLevel.Easy).DXScore, Is.Zero);
             Assert.That(ScoreManager.GetScore(secondSong, ChartLevel.Easy).DXScore, Is.EqualTo(200));
 
             var equivalentFirst = new ApiEndpoint { Name = "renamed", Url = first.Url };
-            ScoreManager.LoadOnlineScores(equivalentFirst, new[] { new MajNetAccountSongScore { LevelHash = hash, DXScore = 300 } });
+            ScoreManager.LoadOnlineScores(equivalentFirst, new[] { new AccountScore { LevelHash = hash, DxScore = 300 } });
             Assert.That(ScoreManager.GetScore(firstSong, ChartLevel.Easy).DXScore, Is.EqualTo(300));
             Assert.That(ScoreManager.GetScore(secondSong, ChartLevel.Easy).DXScore, Is.EqualTo(200));
         }
@@ -330,8 +332,8 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             using var song = OnlineSong(endpoint, "chart", hash);
             ScoreManager.LoadOnlineScores(endpoint, new[]
             {
-                new MajNetAccountSongScore { LevelHash = hash, DXScore = 900, Acc = new Accurate { DX = 100, Classic = 80 }, ComboState = ComboState.FC },
-                new MajNetAccountSongScore { LevelHash = hash, DXScore = 500, Acc = new Accurate { DX = 90, Classic = 99 }, ComboState = ComboState.AP },
+                new AccountScore { LevelHash = hash, DxScore = 900, Acc = new MajdataNet.Client.Models.Accuracy { Dx = 100, Classic = 80 }, ComboState = MajdataNet.Client.Models.ComboState.FC },
+                new AccountScore { LevelHash = hash, DxScore = 500, Acc = new MajdataNet.Client.Models.Accuracy { Dx = 90, Classic = 99 }, ComboState = MajdataNet.Client.Models.ComboState.AP },
             });
 
             var score = ScoreManager.GetScore(song, ChartLevel.Easy);
@@ -381,7 +383,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 var endpoint = Endpoint("first");
                 var hash = new string('d', 64);
                 using var song = OnlineSong(endpoint, "chart", hash);
-                ScoreManager.LoadOnlineScores(endpoint, new[] { new MajNetAccountSongScore { LevelHash = hash, DXScore = 1900, Acc = new Accurate { DX = 100, Classic = 100 } } });
+                ScoreManager.LoadOnlineScores(endpoint, new[] { new AccountScore { LevelHash = hash, DxScore = 1900, Acc = new MajdataNet.Client.Models.Accuracy { Dx = 100, Classic = 100 } } });
 
                 Assert.That(await ScoreManager.SaveScore(CreateResult(song, 1000, 90, ComboState.FC, 10), ChartLevel.Easy), Is.True);
                 Assert.That(ScoreManager.GetScore(song, ChartLevel.Easy).DXScore, Is.EqualTo(1900));
@@ -581,15 +583,15 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 var secondHash = new string('f', 64);
                 using var firstSong = OnlineSong(first, "old-online", firstHash);
                 using var secondSong = OnlineSong(second, "old-online", secondHash);
-                ScoreManager.LoadOnlineScores(first, new[] { new MajNetAccountSongScore { Hash = "old-online", ChartLevel = ChartLevel.Easy, DXScore = 100 } });
-                ScoreManager.LoadOnlineScores(second, new[] { new MajNetAccountSongScore { Hash = "old-online", ChartLevel = ChartLevel.Easy, DXScore = 200 } });
+                ScoreManager.LoadOnlineScores(first, new[] { new AccountScore { Hash = "old-online", ChartLevel = (int)ChartLevel.Easy, DxScore = 100 } });
+                ScoreManager.LoadOnlineScores(second, new[] { new AccountScore { Hash = "old-online", ChartLevel = (int)ChartLevel.Easy, DxScore = 200 } });
 
                 await ScoreManager.MigrateLegacyScoresAsync(new ISongDetail[] { firstSong, secondSong });
 
                 Assert.That(ScoreManager.GetScore(firstSong, ChartLevel.Easy).DXScore, Is.EqualTo(100));
                 Assert.That(ScoreManager.GetScore(secondSong, ChartLevel.Easy).DXScore, Is.EqualTo(200));
                 Assert.That(Database!.Read(static connection => connection.ExecuteScalar<int>("SELECT COUNT(*) FROM LevelScores")), Is.Zero);
-                ScoreManager.LoadOnlineScores(first, ReadOnlySpan<MajNetAccountSongScore>.Empty);
+                ScoreManager.LoadOnlineScores(first, ReadOnlySpan<AccountScore>.Empty);
                 Assert.That(ScoreManager.GetScore(firstSong, ChartLevel.Easy).DXScore, Is.Zero);
                 Assert.That(ScoreManager.GetScore(secondSong, ChartLevel.Easy).DXScore, Is.EqualTo(200));
             });
@@ -621,7 +623,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 InsertLegacyScore(metadata.Hash, ChartLevel.Master, 1300, 3, new DateTime(2020, 1, 1));
                 ScoreManager.LoadOnlineScores(endpoint, new[]
                 {
-                    new MajNetAccountSongScore { Hash = metadata.Hash, ChartLevel = ChartLevel.Master, DXScore = 1700 },
+                    new AccountScore { Hash = metadata.Hash, ChartLevel = (int)ChartLevel.Master, DxScore = 1700 },
                 });
 
                 await ScoreManager.MigrateLegacyScoresAsync(new ISongDetail[] { played, unplayed });

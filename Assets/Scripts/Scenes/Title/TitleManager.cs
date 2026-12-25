@@ -17,8 +17,14 @@ using MajdataPlay.Diagnostics;
 #nullable enable
 namespace MajdataPlay.Scenes.Title
 {
-    public class TitleManager : MonoBehaviour
+    public class TitleManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Title;
+
+        /// <summary>Whether the title is ready to accept releases.</summary>
+        private bool _acceptInput;
+
         [SerializeField]
         RectTransform _xxlbRect = null!;
 
@@ -63,8 +69,25 @@ namespace MajdataPlay.Scenes.Title
         const float ECHO_TEXT_FADE_DURATION_SEC = 20f / 60f;
         const float LOADING_ROTATION_DURATION_SEC = 3f;
 
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            // Releases are read directly from the frame, with no pending actions.
+        }
+
         void Awake()
         {
+            Majdata<TitleManager>.Instance = this;
             _xxlbTargetX = _xxlbRect.anchoredPosition.x;
             _majdataPlayTargetX = _majdataPlayRect.anchoredPosition.x;
             _echoBackgroundTargetWidth = _echoBackground.sizeDelta.x;
@@ -134,7 +157,7 @@ namespace MajdataPlay.Scenes.Title
                         else
                         {
                             _echoText.text = "MAJTEXT_PRESS_ANY_KEY".i18n();
-                            InputManager.BindAnyArea(OnAreaClick);
+                            _acceptInput = true;
 
                             var list = new string[] { "game_init.wav", "game_init_2.wav", "game_init_3.wav" };
                             MajInstances.AudioManager.PlaySFX(list[UnityEngine.Random.Range(0, list.Length)]);
@@ -308,44 +331,57 @@ namespace MajdataPlay.Scenes.Title
             graphic.color = color;
         }
 
-        private void OnAreaClick(object sender, InputEventArgs e)
+        /// <summary>Processes releases in device order, stopping at the first transition.</summary>
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
         {
-            if (e.IsDown)
+            var frame = context.Frame;
+            if (!_acceptInput || !frame.IsValid)
+            {
                 return;
-            if (e.IsButton)
-            {
-                switch (e.BZone)
-                {
-                    case ButtonZone.Test:
-                        if (_flag)
-                        {
-                            EnterTestMode();
-                        }
-                        return;
-                }
-                NextScene();
             }
-            else
+            for (var i = 0; i < UiInputSource.ButtonCount; i++)
             {
+                var button = (ButtonZone)i;
+                if (!frame.GetState(button).ReleasedThisFrame)
+                {
+                    continue;
+                }
+                if (button != ButtonZone.Test)
+                {
+                    NextScene();
+                    return;
+                }
+                if (_flag)
+                {
+                    EnterTestMode();
+                    return;
+                }
+            }
 #if UNITY_ANDROID || UNITY_IOS
-                NextScene();
-#else
-                switch (e.SArea)
+            for (var i = 0; i < UiInputSource.SensorCount; i++)
+            {
+                if (frame.GetState((SensorArea)i).ReleasedThisFrame)
                 {
-                    case SensorArea.A8:
-                        MajInstances.AudioManager.OpenAsioPannel();
-                        break;
-                    case SensorArea.E4:
-                        NextScene();
-                        break;
+                    NextScene();
+                    return;
                 }
-#endif
             }
+#else
+            if (frame.GetState(SensorArea.A8).ReleasedThisFrame)
+            {
+                MajInstances.AudioManager.OpenAsioPannel();
+            }
+            if (frame.GetState(SensorArea.E4).ReleasedThisFrame)
+            {
+                NextScene();
+            }
+#endif
         }
 
         void EnterTestMode()
         {
-            InputManager.UnbindAnyArea(OnAreaClick);
+            _acceptInput = false;
             _flag = false;
             MajInstances.AudioManager.StopSFX("bgm_title.mp3");
             MajInstances.AudioManager.StopSFX("MajdataPlay.wav");
@@ -353,7 +389,7 @@ namespace MajdataPlay.Scenes.Title
         }
         void NextScene()
         {
-            InputManager.UnbindAnyArea(OnAreaClick);
+            _acceptInput = false;
             _flag = false;
             MajInstances.AudioManager.StopSFX("bgm_title.mp3");
             MajInstances.AudioManager.StopSFX("MajdataPlay.wav");
@@ -369,6 +405,11 @@ namespace MajdataPlay.Scenes.Title
 
         void OnDestroy()
         {
+            if (ReferenceEquals(Majdata<TitleManager>.Instance, this))
+            {
+                Majdata<TitleManager>.Free();
+            }
+            _acceptInput = false;
             _titleEntranceMotions.Cancel();
             _loadingRotationMotion.TryCancel();
         }

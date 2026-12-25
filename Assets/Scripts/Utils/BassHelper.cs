@@ -1,3 +1,7 @@
+#if UNITY_EDITOR_WIN || UNITY_EDITOR_LINUX || (!UNITY_EDITOR && (UNITY_ANDROID || UNITY_STANDALONE_WIN || UNITY_STANDALONE_LINUX))
+#define BASS_AAC_AVAILABLE
+#endif
+#nullable enable
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 using ManagedBass;
@@ -20,7 +24,9 @@ namespace MajdataPlay.Utils
                 {
                     0 => Bass.CreateStream(buffer, offset, length, flags),
                     1 => BassOpus.CreateStream(buffer, offset, length, flags),
+#if BASS_AAC_AVAILABLE
                     2 => BassAac.CreateStream(buffer, offset, length, flags),
+#endif
                     _ => throw new ArgumentOutOfRangeException()
                 };
                 if (decode == 0)
@@ -56,7 +62,7 @@ namespace MajdataPlay.Utils
                 {
                     0 => Bass.CreateStream(buffer, offset, length, flags),
                     1 => BassOpus.CreateStream(buffer, offset, length, flags),
-#if UNITY_ANDROID || UNITY_STANDALONE_WIN || UNITY_STANDALONE_LINUX
+#if BASS_AAC_AVAILABLE
                     2 => BassAac.CreateStream(buffer, offset, length, flags),
 #endif
                     _ => throw new ArgumentOutOfRangeException()

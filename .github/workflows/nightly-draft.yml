@@ -32,16 +32,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
-    env:
-      ASSETS_DIR: ${{ runner.temp }}/nightly-assets
-
     steps:
       - name: Resolve the nightly release and its commit
         id: source
         run: |
           set -euo pipefail
-          if ! gh release view "$SOURCE_TAG" >/dev/null 2>&1; then
-            echo "::error::Release '$SOURCE_TAG' does not exist; wait for the next nightly build or point SOURCE_TAG at another release."
+          if ! asset_count="$(gh api "repos/$GH_REPO/releases/tags/$SOURCE_TAG" |
+            jq -er --arg tag "$SOURCE_TAG" 'select(.tag_name == $tag and .draft == false) | .assets | length')"; then
+            echo "::error::Could not resolve a published release with the exact tag '$SOURCE_TAG'."
             exit 1
           fi
 
@@ -52,7 +50,6 @@ jobs:
             commit_sha="$(gh api "repos/$GH_REPO/git/tags/$commit_sha" --jq '.object.sha')"
           fi
 
-          asset_count="$(gh release view "$SOURCE_TAG" --json assets --jq '.assets | length')"
           {
             echo "commit_sha=$commit_sha"
             echo "asset_count=$asset_count"
@@ -63,6 +60,8 @@ jobs:
         if: ${{ steps.source.outputs.asset_count != '0' }}
         run: |
           set -euo pipefail
+          ASSETS_DIR="$RUNNER_TEMP/nightly-assets"
+          echo "ASSETS_DIR=$ASSETS_DIR" >> "$GITHUB_ENV"
           mkdir -p "$ASSETS_DIR"
           gh release download "$SOURCE_TAG" --dir "$ASSETS_DIR"
           ls -la "$ASSETS_DIR"

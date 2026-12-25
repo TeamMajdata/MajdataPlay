@@ -24,7 +24,9 @@ is idempotent, repeated build-phase IDs from append exports are removed per
 target without reordering unique phases, and an unexpected generated Xcode phase
 is rejected. The signing test exercises a runner temp path containing spaces, checks
 the masked password and verifies that the certificate action owns keychain cleanup.
-Android lanes are checked against the shared frozen Fastlane bundle.
+Android lanes are checked against the shared frozen Fastlane bundle. The build
+jobs are checked for the shared FFmpeg Git LFS fetch script and its Git LFS
+provisioning for the Mac runners.
 
 The mobile export tests cover initial and subsequent iOS exports, including empty
 Xcode directories and paths containing spaces. Android cache tests invalidate

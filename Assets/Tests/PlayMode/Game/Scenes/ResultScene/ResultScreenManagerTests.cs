@@ -44,6 +44,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             Activate(_dxScore);
 
             _manager = AddInactive<ResultScreenManager>("ResultScreen", canvas);
+            CreateResultConfirmButton(_manager);
             _manager.IsDebug = true;
             _manager.accDX = CreateText("Acc", canvas);
             _manager.criticalLabel = CreateText("CriticalLabel", canvas);

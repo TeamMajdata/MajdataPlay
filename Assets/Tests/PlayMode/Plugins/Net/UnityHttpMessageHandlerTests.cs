@@ -79,6 +79,8 @@ namespace MajdataPlay.Tests.Plugins.Net.PlayMode
         {
             using var server = LoopbackHttpServer.Respond(200, "hello", "X-Test: one");
             using var client = new HttpClient(new UnityHttpMessageHandler());
+            const string UserAgent = "TestClient iOS/1.0";
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
             using var request = new HttpRequestMessage(HttpMethod.Get, server.Url + "path");
             request.Headers.Add("X-Request", "abc");
 
@@ -94,6 +96,7 @@ namespace MajdataPlay.Tests.Plugins.Net.PlayMode
             Assert.That(response.ReasonPhrase, Is.EqualTo("OK"), "No error text leaves the default reason phrase.");
             Assert.That(received!.Target, Is.EqualTo("/path"));
             Assert.That(received.GetHeader("X-Request"), Is.EqualTo("abc"));
+            Assert.That(received.GetHeader("User-Agent"), Is.EqualTo(UserAgent));
         });
 
         /// <summary>Checks that content headers of the response, such as its type, are exposed on the content.</summary>

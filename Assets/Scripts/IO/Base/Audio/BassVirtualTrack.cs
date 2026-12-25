@@ -15,11 +15,11 @@ namespace MajdataPlay.IO
         /// <param name="globalMixer">The global mixer; ignored when <paramref name="useMixer"/> is false.</param>
         /// <param name="tempo">Whether the sample needs the tempo stream the music sample uses.</param>
         /// <param name="preRollFrames">The number of silent frames to prepend to the source.</param>
-        /// <param name="gain">The normalization gain to apply to the playback stream.</param>
+        /// <param name="level">The measured level whose gain the sample applies; the default applies none.</param>
         /// <returns>The sample, or null when BASS cannot create the track.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
         internal static AudioSampleWrap? TryCreate(IWavPcmSource source, bool useMixer, int globalMixer, bool tempo,
-            long preRollFrames = 0, double gain = 1)
+            long preRollFrames = 0, AudioLevel level = default)
         {
             if (source is null)
             {
@@ -38,7 +38,9 @@ namespace MajdataPlay.IO
             }
 
             var procedures = new VirtualWavFileProcedures(wav);
-            var decode = Bass.CreateStream(StreamSystem.NoBuffer, BassFlags.Decode, procedures);
+            // Match the virtual file on both handles so BASS never requantizes music to PCM16.
+            var sampleFlags = source.IsFloat ? BassFlags.Float : BassFlags.Default;
+            var decode = Bass.CreateStream(StreamSystem.NoBuffer, BassFlags.Decode | sampleFlags, procedures);
             if (decode == 0)
             {
                 MajDebug.LogWarning($"[VirtualTrack] Cannot create the virtual stream: {Bass.LastError}");
@@ -50,7 +52,7 @@ namespace MajdataPlay.IO
                 if (!useMixer)
                 {
                     // BassSimple plays a non-decoding stream on the device; the decode stream stays available for PCM queries.
-                    var playback = Bass.CreateStream(StreamSystem.NoBuffer, BassFlags.Default, new VirtualWavFileProcedures(wav));
+                    var playback = Bass.CreateStream(StreamSystem.NoBuffer, sampleFlags, new VirtualWavFileProcedures(wav));
                     if (playback == 0)
                     {
                         MajDebug.LogWarning($"[VirtualTrack] Cannot create the virtual playback stream: {Bass.LastError}");
@@ -61,7 +63,7 @@ namespace MajdataPlay.IO
                     try
                     {
                         Bass.ChannelSetAttribute(playback, ChannelAttribute.Buffer, 0);
-                        return BassSimpleAudioSample.CreateFromStream(decode, playback, speedChange: false, gain: gain);
+                        return BassSimpleAudioSample.CreateFromStream(decode, playback, speedChange: false, level: level);
                     }
                     catch (Exception e)
                     {
@@ -75,7 +77,7 @@ namespace MajdataPlay.IO
                 try
                 {
                     Bass.ChannelSetAttribute(decode, ChannelAttribute.Buffer, 0);
-                    return BassAudioSample.CreateFromStream(decode, globalMixer, speedChange: false, gain: gain);
+                    return BassAudioSample.CreateFromStream(decode, globalMixer, speedChange: false, level: level);
                 }
                 catch (Exception e)
                 {
@@ -87,7 +89,7 @@ namespace MajdataPlay.IO
 
             // The music sample is created from a tempo stream as well, so the virtual track mirrors its processing latency.
             var flags = useMixer ? BassFlags.Decode | BassFlags.FxFreeSource : BassFlags.Default;
-            var stream = BassFx.TempoCreate(decode, flags);
+            var stream = BassFx.TempoCreate(decode, flags | sampleFlags);
             if (stream == 0)
             {
                 MajDebug.LogWarning($"[VirtualTrack] Cannot create the virtual tempo stream: {Bass.LastError}");
@@ -98,9 +100,11 @@ namespace MajdataPlay.IO
             try
             {
                 Bass.ChannelSetAttribute(stream, ChannelAttribute.Buffer, 0);
-                return useMixer
-                    ? BassAudioSample.CreateFromStream(stream, globalMixer, speedChange: true, gain: gain)
-                    : BassSimpleAudioSample.CreateFromStream(decode, stream, speedChange: true, gain: gain);
+                if (useMixer)
+                {
+                    return BassAudioSample.CreateFromStream(stream, globalMixer, speedChange: true, level);
+                }
+                return BassSimpleAudioSample.CreateFromStream(decode, stream, speedChange: true, level);
             }
             catch (Exception e)
             {

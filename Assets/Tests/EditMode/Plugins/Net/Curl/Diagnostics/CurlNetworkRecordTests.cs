@@ -60,7 +60,9 @@ namespace MajdataPlay.Tests.Plugins.Net.Curl.Diagnostics
             {
                 Content = new StringContent("{}", Encoding.UTF8, "application/json")
             };
-            request.Headers.Add("X-Client", "majdata");
+            request.Headers.Add("X-Client", new[] { "first", "second" });
+            const string UserAgent = "TestClient Android/1.0";
+            request.Headers.UserAgent.ParseAdd(UserAgent);
 
             var snapshot = Create(request, cookies: "token=1").GetSnapshot();
 
@@ -73,6 +75,8 @@ namespace MajdataPlay.Tests.Plugins.Net.Curl.Diagnostics
             Assert.That(snapshot.AreRequestHeadersProvisional, Is.True);
             var names = snapshot.RequestHeaders.Select(x => x.Key).ToArray();
             Assert.That(names.First(), Is.EqualTo("X-Client"), "Message headers come first.");
+            Assert.That(snapshot.RequestHeaders.First().Value, Is.EqualTo("first, second"));
+            Assert.That(snapshot.RequestHeaders.Single(x => x.Key == "User-Agent").Value, Is.EqualTo(UserAgent));
             Assert.That(names, Does.Contain("Content-Type"), "Content headers follow.");
             Assert.That(names.Last(), Is.EqualTo("Cookie"), "The container's cookies come last.");
             Assert.That(snapshot.RequestCookies, Is.EqualTo("token=1"));

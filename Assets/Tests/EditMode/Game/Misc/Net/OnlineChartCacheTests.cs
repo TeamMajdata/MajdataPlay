@@ -4,9 +4,18 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
+using ChartChangeKind = MajdataNet.Client.Models.ChartChangeKind;
+using ChartChanges = MajdataNet.Client.Models.ChartChanges;
+using ChartChange = MajdataNet.Client.Models.ChartChange;
+using ChartInfo = MajdataNet.Client.Models.ChartInfo;
+using ChartResource = MajdataNet.Client.Models.ChartResource;
+using ChartResources = MajdataNet.Client.Models.ChartResources;
+using ServerInfo = MajdataNet.Client.Models.ServerInfo;
+using SdkChart = MajdataNet.Client.Models.Chart;
 using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.Misc.Support;
 using NUnit.Framework;
@@ -77,12 +86,12 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         /// <summary>Creates the info API's description of a file with the given content.</summary>
         /// <param name="content">The file content.</param>
         /// <returns>The file description.</returns>
-        private static MajNetChartResource Resource(string content)
+        private static ChartResource Resource(string content)
         {
             var bytes = Encoding.UTF8.GetBytes(content);
             using var sha256 = SHA256.Create();
             using var md5 = MD5.Create();
-            return new MajNetChartResource
+            return new ChartResource
             {
                 Url = new Uri("https://cdn.invalid/" + content),
                 Sha256 = ObjectStore.ToHex(sha256.ComputeHash(bytes)),
@@ -96,14 +105,14 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         /// <param name="maidata">The chart file, or null.</param>
         /// <param name="track">The track, or null.</param>
         /// <returns>The info keyed by chart identity.</returns>
-        private static Dictionary<string, MajNetChartInfo> Info(string id, MajNetChartResource? maidata, MajNetChartResource? track)
+        private static Dictionary<string, ChartInfo> Info(string id, ChartResource? maidata, ChartResource? track)
         {
-            return new Dictionary<string, MajNetChartInfo>
+            return new Dictionary<string, ChartInfo>
             {
-                [id] = new MajNetChartInfo
+                [id] = new ChartInfo
                 {
-                    Metadata = Chart(id),
-                    Resources = new MajNetChartResources { Maidata = maidata, Track = track },
+                    Metadata = new SdkChart { Id = Guid.TryParse(id, out var value) ? value : Guid.Empty, Hash = "hash" },
+                    Resources = new ChartResources { Maidata = maidata, Track = track },
                 },
             };
         }
@@ -143,11 +152,10 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 var chart = Chart("level-hashes");
                 var firstHash = new string('a', 64);
                 var secondHash = new string('b', 64);
-                var infos = new Dictionary<string, MajNetChartInfo>
+                var infos = new Dictionary<string, ChartInfo>
                 {
-                    [chart.Id] = new MajNetChartInfo
+                    [chart.Id] = new ChartInfo
                     {
-                        Metadata = chart,
                         LevelHashes = new string?[] { null, null, null, null, firstHash, null, null },
                     },
                 };
@@ -195,6 +203,9 @@ namespace MajdataPlay.Tests.Game.Misc.Net
 
                 Assert.That(indexSql, Does.Contain("unique").IgnoreCase);
                 Assert.That(indexSql, Does.Contain("\"ChartId\", \"Server\""));
+                var listIndex = MajDatabase.Runtime.Read(connection => connection.ExecuteScalar<string>(
+                    "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'IX_OnlineChartCache_Server_IsListed_ListOrder_Id'"));
+                Assert.That(listIndex, Does.Contain("\"Server\", \"IsListed\", \"ListOrder\", \"Id\""));
 
                 var other = new ApiEndpoint { Name = "Other", Url = new Uri("https://other.invalid/api/") };
                 await _cache.SyncAsync(_endpoint, new[] { Chart("1") }, null);
@@ -202,7 +213,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 await _cache.SyncAsync(other, new[] { Chart("1") }, null);
 
                 Assert.That(CountRows(), Is.EqualTo(2));
-                Assert.That(_cache.ResolveServer(other, new MajNetServerInfo { Id = " " }), Is.EqualTo("https://other.invalid/api/"));
+                Assert.That(_cache.ResolveServer(other, new ServerInfo { Id = " " }), Is.EqualTo("https://other.invalid/api/"));
             });
         }
 
@@ -213,19 +224,26 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
+                var removedId = Guid.NewGuid().ToString();
                 var proxy = new ApiEndpoint { Name = "Proxy", Url = new Uri("https://proxy.invalid/majdata/api/") };
-                var serverInfo = new MajNetServerInfo { Id = "majnet", Name = "MajdataNET" };
+                var serverInfo = new ServerInfo { Id = "majnet", Name = "MajdataNET" };
 
                 Assert.That(_cache.ResolveServer(_endpoint, serverInfo), Is.EqualTo("majnet"));
                 Assert.That(_cache.ResolveServer(proxy, serverInfo), Is.EqualTo("majnet"));
-                var direct = (await _cache.SyncAsync(_endpoint, new[] { Chart("1"), Chart("2") }, Info("1", Resource("maidata"), null)))["1"];
-                var proxied = (await _cache.SyncAsync(proxy, new[] { Chart("1"), Chart("2") }, Info("1", Resource("maidata"), null)))["1"];
+                var direct = (await _cache.SyncAsync(_endpoint, new[] { Chart("1"), Chart(removedId) }, Info("1", Resource("maidata"), null)))["1"];
+                var proxied = (await _cache.SyncAsync(proxy, new[] { Chart("1"), Chart(removedId) }, Info("1", Resource("maidata"), null)))["1"];
 
                 Assert.That(CountRows(), Is.EqualTo(2));
                 Assert.That(direct.Server, Is.EqualTo("majnet"));
                 Assert.That(proxied.Server, Is.EqualTo("majnet"));
                 Assert.That(proxied.TryGetDigest(OnlineChartResourceKind.Maidata, out _), Is.True);
                 Assert.That(MajDatabase.Runtime.Read(connection => connection.ExecuteScalar<int>("SELECT COUNT(*) FROM OnlineServers WHERE Server = 'majnet'")), Is.EqualTo(2));
+
+                var version = _cache.GetListVersion(_endpoint);
+                var changes = Changes(DateTime.UtcNow, (ChartChangeKind.Deleted, removedId));
+                var update = await _cache.ApplyChangesAsync(proxy, changes, new Dictionary<string, ChartInfo>());
+                Assert.That(update!.PreviousVersion, Is.SameAs(version));
+                Assert.That(_cache.GetListVersion(_endpoint), Is.SameAs(update.Version).And.Not.SameAs(version));
             });
         }
 
@@ -240,7 +258,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 var proxy = new ApiEndpoint { Name = "Proxy", Url = new Uri("https://proxy.invalid/majdata/api/") };
-                var serverInfo = new MajNetServerInfo { Id = "majnet" };
+                var serverInfo = new ServerInfo { Id = "majnet" };
                 var kept = Resource("kept track");
                 await _cache.SyncAsync(_endpoint, new[] { Chart("1"), Chart("2") }, null);
                 _cache.ResolveServer(proxy, serverInfo);
@@ -267,8 +285,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 var proxy = new ApiEndpoint { Name = "Proxy", Url = new Uri("https://proxy.invalid/majdata/api/") };
                 var unknown = new ApiEndpoint { Name = "Unknown", Url = new Uri("https://unknown.invalid/api/") };
                 var infos = Info("1", Resource("maidata"), Resource("track"));
-                _cache.ResolveServer(_endpoint, new MajNetServerInfo { Id = "majnet" });
-                _cache.ResolveServer(proxy, new MajNetServerInfo { Id = "majnet" });
+                _cache.ResolveServer(_endpoint, new ServerInfo { Id = "majnet" });
+                _cache.ResolveServer(proxy, new ServerInfo { Id = "majnet" });
                 await _cache.SyncAsync(_endpoint, new[] { Chart("1") }, infos);
                 StoreObject(infos["1"].Resources!.Maidata!.Sha256);
                 StoreObject(infos["1"].Resources!.Track!.Sha256);
@@ -294,7 +312,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 var proxy = new ApiEndpoint { Name = "Proxy", Url = new Uri("https://proxy.invalid/majdata/api/") };
                 var other = new ApiEndpoint { Name = "Other", Url = new Uri("https://other.invalid/api/") };
-                var serverInfo = new MajNetServerInfo { Id = "majnet" };
+                var serverInfo = new ServerInfo { Id = "majnet" };
                 var first = new DateTime(2026, 11, 1, 8, 0, 0, 123, DateTimeKind.Utc);
                 var second = new DateTime(2026, 11, 2, 8, 0, 0, 456, DateTimeKind.Utc);
                 Assert.That(_cache.GetSyncPoint(_endpoint), Is.Null);
@@ -341,7 +359,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
 
                 Assert.That(transient.GetSyncPoint(_endpoint), Is.Null);
                 Assert.That(_cache.GetSyncPoint(_endpoint), Is.Null);
-                Assert.That(await transient.ApplyChangesAsync(_endpoint, Changes(DateTime.UtcNow), new Dictionary<string, MajNetChartInfo>()), Is.Null);
+                Assert.That(await transient.ApplyChangesAsync(_endpoint, Changes(DateTime.UtcNow), new Dictionary<string, ChartInfo>()), Is.Null);
             });
         }
 
@@ -349,13 +367,13 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         /// <param name="to">The end of the range.</param>
         /// <param name="changes">The kind and chart identity of every change, in order.</param>
         /// <returns>The changes.</returns>
-        private static MajNetChartChanges Changes(DateTime to, params (MajNetChartChangeKind Kind, string ChartId)[] changes)
+        private static ChartChanges Changes(DateTime to, params (ChartChangeKind Kind, string ChartId)[] changes)
         {
-            return new MajNetChartChanges
+            return new ChartChanges
             {
                 To = to,
                 IsComplete = true,
-                Changes = changes.Select(change => new MajNetChartChange { ChartId = change.ChartId, Kind = change.Kind, ChangedAt = to }).ToArray(),
+                Changes = changes.Select(change => new ChartChange { ChartId = Guid.Parse(change.ChartId), Kind = change.Kind, ChangedAt = to }).ToArray(),
             };
         }
 
@@ -390,6 +408,257 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             });
         }
 
+        /// <summary>Checks that empty ranges advance the cursor without reading or rewriting any chart rows.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ApplyChangesAsync_EmptyRangeOnlyWritesCursor()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var start = DateTime.UtcNow;
+                await _cache.SyncAsync(_endpoint, new[] { Chart("kept") }, null, start);
+                var version = _cache.GetListVersion(_endpoint);
+                Assert.That(version, Is.Not.Null);
+                var queries = new List<string>();
+                MajDatabase.Runtime.Write(connection =>
+                {
+                    connection.Tracer = queries.Add;
+                    connection.Trace = true;
+                });
+                var updated = await _cache.ApplyChangesAsync(_endpoint, Changes(start.AddMinutes(1)), new Dictionary<string, ChartInfo>());
+                MajDatabase.Runtime.Write(connection => connection.Trace = false);
+
+                Assert.That(updated!.IsEmpty, Is.True);
+                Assert.That(queries.Any(sql => sql.Contains("OnlineChartChangeQueries")), Is.True);
+                Assert.That(queries.Any(sql => sql.Contains("OnlineChartCache")), Is.False);
+                Assert.That(_cache.GetListVersion(_endpoint), Is.SameAs(version));
+                Assert.That(_cache.GetSyncPoint(_endpoint)!.Value.ChangesTo, Is.EqualTo(start.AddMinutes(1)));
+            });
+        }
+
+        /// <summary>Checks the edits returned when a chart is removed and added again in one range.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ApplyChangesAsync_ReturnsOnlyFinalRowsInListOrder()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var returningId = Guid.NewGuid().ToString();
+                var newId = Guid.NewGuid().ToString();
+                var removedId = Guid.NewGuid().ToString();
+                var start = DateTime.UtcNow;
+                await _cache.SyncAsync(_endpoint, new[] { Chart("kept"), Chart(returningId) }, null, start);
+                var changes = Changes(start.AddMinutes(1),
+                    (ChartChangeKind.Added, removedId),
+                    (ChartChangeKind.Deleted, returningId),
+                    (ChartChangeKind.Added, returningId),
+                    (ChartChangeKind.Added, newId),
+                    (ChartChangeKind.Modified, returningId),
+                    (ChartChangeKind.Deleted, removedId));
+                var infos = new[] { removedId, returningId, newId }.ToDictionary(id => id, id => new ChartInfo { Metadata = new SdkChart { Id = Guid.Parse(id) } });
+                var update = await _cache.ApplyChangesAsync(_endpoint, changes, infos);
+
+                Assert.That(update!.Added.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { newId, returningId }));
+                Assert.That(update.Replacements[returningId], Is.Null);
+                Assert.That(ListedChartIds(OnlineChartCache.GetEndpointKey(_endpoint)), Is.EqualTo(new[] { newId, returningId, "kept" }));
+            });
+        }
+
+        /// <summary>Checks ordering, record identity, download URLs and level hashes across uneven worker ranges.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LoadListedAsync_LargeListKeepsOrderAndSkipsInvalidRows()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var charts = Enumerable.Range(0, 1025).Select(i => Chart($"id-{i}", $"hash-{i}")).ToArray();
+                charts[1].Description = new string('音', 4096) + "\n\"end\"";
+                charts[513].Description = new string('曲', 2048);
+                var track = Resource("track");
+                var infos = charts.ToDictionary(chart => chart.Id, chart => new ChartInfo
+                {
+                    LevelHashes = new string?[] { null, track.Sha256 },
+                    Resources = new ChartResources { Track = track }
+                });
+                await _cache.SyncAsync(_endpoint, charts, infos);
+                var version = _cache.GetListVersion(_endpoint);
+
+                var complete = await _cache.LoadListedAsync(_endpoint, infos);
+
+                Assert.That(complete.Select(pair => pair.Detail.Id), Is.EqualTo(charts.Select(chart => chart.Id)));
+                Assert.That(complete.Select(pair => pair.Detail.Description), Is.EqualTo(charts.Select(chart => chart.Description)));
+                Assert.That(complete.All(pair => pair.Record.ChartId == pair.Detail.Id && pair.Record.ChartHash == pair.Detail.Hash), Is.True);
+                Assert.That(complete.All(pair => pair.Record.LevelHashes[1] == track.Sha256 && pair.Record.GetUrl(OnlineChartResourceKind.Track) == track.Url), Is.True);
+                Assert.That(_cache.GetListVersion(_endpoint), Is.SameAs(version));
+
+                MajDatabase.Runtime.Write(connection =>
+                {
+                    connection.Execute("UPDATE OnlineChartCache SET Detail = '{' WHERE ListOrder IN (0, 255, 512, 1024)");
+                    connection.Execute("UPDATE OnlineChartCache SET Detail = '{}' WHERE ListOrder IN (256, 511, 768)");
+                    connection.Execute("UPDATE OnlineChartCache SET Detail = Detail || '{}' WHERE ListOrder = 1023");
+                    connection.Execute("UPDATE OnlineChartCache SET LevelHashes = 'invalid' WHERE ListOrder = 1");
+                });
+
+                var partial = await _cache.LoadListedAsync(_endpoint, infos);
+
+                var invalid = new HashSet<int> { 0, 255, 256, 511, 512, 768, 1023, 1024 };
+                Assert.That(partial.Select(pair => pair.Detail.Id), Is.EqualTo(charts.Where((_, index) => !invalid.Contains(index)).Select(chart => chart.Id)));
+                Assert.That(partial[0].Record.LevelHashes.IsEmpty, Is.True);
+                Assert.That(partial[1].Record.LevelHashes[1], Is.EqualTo(track.Sha256));
+                Assert.That(_cache.GetListVersion(_endpoint), Is.Null);
+            });
+        }
+
+        /// <summary>Requests cancellation as soon as a worker looks up the first decoded chart's file info.</summary>
+        private sealed class CancelingInfos : Dictionary<string, ChartInfo>, IReadOnlyDictionary<string, ChartInfo>
+        {
+            /// <summary>Stores the token source shared with the list read.</summary>
+            private readonly CancellationTokenSource _source;
+
+            /// <summary>Creates an empty info map which cancels a read already in progress.</summary>
+            /// <param name="source">The source to cancel during lookup.</param>
+            public CancelingInfos(CancellationTokenSource source)
+            {
+                _source = source;
+            }
+
+            /// <summary>Signals cancellation during the first lookup, independently of worker scheduling.</summary>
+            /// <param name="key">The decoded chart identity.</param>
+            /// <param name="value">The info of the chart, if present.</param>
+            /// <returns>False because this info map is empty.</returns>
+            bool IReadOnlyDictionary<string, ChartInfo>.TryGetValue(string key, out ChartInfo value)
+            {
+                _source.Cancel();
+                return TryGetValue(key, out value);
+            }
+        }
+
+        /// <summary>Checks that canceling during deserialization propagates cancellation and leaves the list readable.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LoadListedAsync_CanceledDuringDecodeDoesNotReturnPartialList()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var charts = Enumerable.Range(0, 513).Select(i => Chart(i.ToString())).ToArray();
+                await _cache.SyncAsync(_endpoint, charts, null);
+                var version = _cache.GetListVersion(_endpoint);
+                using var source = new CancellationTokenSource();
+                try
+                {
+                    await _cache.LoadListedAsync(_endpoint, new CancelingInfos(source), source.Token);
+                    Assert.Fail("A canceled decode must not return a partial list.");
+                }
+                catch (OperationCanceledException e)
+                {
+                    Assert.That(e.CancellationToken, Is.EqualTo(source.Token));
+                }
+
+                var restored = await _cache.LoadListedAsync(_endpoint, new Dictionary<string, ChartInfo>());
+                Assert.That(restored.Select(pair => pair.Detail.Id), Is.EqualTo(charts.Select(chart => chart.Id)));
+                Assert.That(_cache.GetListVersion(_endpoint), Is.SameAs(version));
+            });
+        }
+
+        /// <summary>Checks that a list with unreadable metadata is never used as the basis for a later repair.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LoadListedAsync_InvalidMetadataInvalidatesReuse()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var damagedId = Guid.NewGuid().ToString();
+                var start = DateTime.UtcNow;
+                await _cache.SyncAsync(_endpoint, new[] { Chart("kept"), Chart(damagedId) }, null, start);
+                var version = _cache.GetListVersion(_endpoint);
+                MajDatabase.Runtime.Write(connection => connection.Execute("UPDATE OnlineChartCache SET Detail = '{' WHERE ChartId = ?", damagedId));
+                var infos = Info(damagedId, null, null);
+
+                var partial = await _cache.LoadListedAsync(_endpoint, new Dictionary<string, ChartInfo>());
+                var update = await _cache.ApplyChangesAsync(_endpoint, Changes(start.AddMinutes(1), (ChartChangeKind.Modified, damagedId)), infos);
+                var repaired = await _cache.LoadListedAsync(_endpoint, infos);
+
+                Assert.That(partial.Single().Detail.Id, Is.EqualTo("kept"));
+                Assert.That(update!.PreviousVersion, Is.Not.SameAs(version));
+                Assert.That(repaired.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { "kept", damagedId }));
+            });
+        }
+
+        /// <summary>Checks batching, promotion of an unlisted chart and isolation of another server's records.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ApplyChangesAsync_BatchesLookupsAndPromotesUnlistedRows()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var promotedId = Guid.NewGuid().ToString();
+                var other = new ApiEndpoint { Name = "Other", Url = new Uri("https://other.invalid/api/") };
+                var charts = Enumerable.Range(0, 1001).Select(i => Chart(Guid.NewGuid().ToString())).ToArray();
+                await _cache.SyncAsync(_endpoint, charts, null, DateTime.UtcNow);
+                await _cache.SyncAsync(other, new[] { Chart(charts[0].Id) }, null);
+                _cache.GetOrCreateRecord(_endpoint, Chart("unlisted"));
+                _cache.GetOrCreateRecord(_endpoint, Chart(promotedId));
+                var changes = charts.Take(1000).Select(chart => (ChartChangeKind.Deleted, chart.Id))
+                    .Append((ChartChangeKind.Added, promotedId))
+                    .Append((ChartChangeKind.Modified, charts[1000].Id))
+                    .ToArray();
+                var infos = Info(promotedId, null, null);
+                infos[charts[1000].Id] = new ChartInfo { Metadata = new SdkChart { Id = Guid.Parse(charts[1000].Id), Hash = "revision" } };
+
+                var records = await _cache.ApplyChangesAsync(_endpoint, Changes(DateTime.UtcNow, changes), infos);
+                var listed = await _cache.LoadListedAsync(_endpoint, infos);
+
+                Assert.That(records!.Added.Single().Detail.Id, Is.EqualTo(promotedId));
+                Assert.That(records.Replacements[charts[1000].Id]!.Value.Record.ChartHash, Is.EqualTo("revision"));
+                Assert.That(listed.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { promotedId, charts[1000].Id }));
+                Assert.That(listed[1].Record.ChartHash, Is.EqualTo("revision"));
+                Assert.That(CountOnlineChartRows("unlisted"), Is.EqualTo(1));
+                Assert.That(ListedChartIds(OnlineChartCache.GetEndpointKey(other)), Is.EqualTo(new[] { charts[0].Id }));
+            });
+        }
+
+        /// <summary>Checks that a cancellation during an update rolls back both chart writes and the query cursor.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ApplyChangesAsync_CanceledDuringWriteRollsBackRange()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var firstId = Guid.NewGuid().ToString();
+                var secondId = Guid.NewGuid().ToString();
+                var start = DateTime.UtcNow;
+                await _cache.SyncAsync(_endpoint, new[] { Chart(firstId), Chart(secondId) }, null, start);
+                using var cancellation = new CancellationTokenSource();
+                MajDatabase.Runtime.Write(connection =>
+                {
+                    connection.Trace = true;
+                    connection.Tracer = sql =>
+                    {
+                        if (sql.Contains("delete", StringComparison.OrdinalIgnoreCase) && sql.Contains("OnlineChartCache"))
+                        {
+                            cancellation.Cancel();
+                        }
+                    };
+                });
+                var changes = Changes(start.AddMinutes(1), (ChartChangeKind.Deleted, firstId), (ChartChangeKind.Deleted, secondId));
+                try
+                {
+                    await _cache.ApplyChangesAsync(_endpoint, changes, new Dictionary<string, ChartInfo>(), cancellation.Token);
+                    Assert.Fail("A canceled write must not publish its cursor.");
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                {
+                    // The first delete reached SQLite before the next cancellation check.
+                }
+                finally
+                {
+                    MajDatabase.Runtime.Write(connection => connection.Trace = false);
+                }
+                Assert.That(ListedChartIds(OnlineChartCache.GetEndpointKey(_endpoint)), Is.EqualTo(new[] { firstId, secondId }));
+                Assert.That(_cache.GetSyncPoint(_endpoint)!.Value.ChangesTo, Is.EqualTo(start));
+            });
+        }
+
         /// <summary>
         /// Checks that applying changes puts added charts first, updates modified charts from their info, removes the rows
         /// of deleted charts and of charts the info no longer knows, records the end of the range and keeps the time of the
@@ -401,35 +670,46 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
+                var firstId = Guid.NewGuid().ToString();
+                var modifiedId = Guid.NewGuid().ToString();
+                var deletedId = Guid.NewGuid().ToString();
+                var missingId = Guid.NewGuid().ToString();
+                var addedA = Guid.NewGuid().ToString();
+                var addedB = Guid.NewGuid().ToString();
+                var unknownId = Guid.NewGuid().ToString();
                 var server = OnlineChartCache.GetEndpointKey(_endpoint);
                 var fullSyncTo = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
                 var changesTo = new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc);
-                await _cache.SyncAsync(_endpoint, new[] { Chart("1"), Chart("2"), Chart("3"), Chart("4") }, null, fullSyncTo);
+                await _cache.SyncAsync(_endpoint, new[] { Chart(firstId), Chart(modifiedId), Chart(deletedId), Chart(missingId) }, null, fullSyncTo);
                 var fullSyncAt = _cache.GetSyncPoint(_endpoint)!.Value.FullSyncAt;
                 var track = Resource("new track");
-                var infos = Info("2", Resource("maidata"), track);
-                infos["2"].Metadata!.PublicTags = new[] { "爆发" };
-                foreach (var added in Info("a", Resource("a maidata"), Resource("a track")).Concat(Info("b", null, null)))
+                var infos = Info(modifiedId, Resource("maidata"), track);
+                infos[modifiedId].Metadata!.PublicTags = new[] { "爆发" };
+                foreach (var added in Info(addedA, Resource("a maidata"), Resource("a track")).Concat(Info(addedB, null, null)))
                 {
                     infos.Add(added.Key, added.Value);
                 }
                 var changes = Changes(
                     changesTo,
-                    (MajNetChartChangeKind.Added, "a"),
-                    (MajNetChartChangeKind.Modified, "2"),
-                    (MajNetChartChangeKind.Deleted, "3"),
-                    (MajNetChartChangeKind.Modified, "4"),
-                    (MajNetChartChangeKind.Added, "b"),
-                    (MajNetChartChangeKind.Deleted, "unknown"));
+                    (ChartChangeKind.Added, addedA),
+                    (ChartChangeKind.Modified, modifiedId),
+                    (ChartChangeKind.Deleted, deletedId),
+                    (ChartChangeKind.Modified, missingId),
+                    (ChartChangeKind.Added, addedB),
+                    (ChartChangeKind.Deleted, unknownId));
 
-                var listed = await _cache.ApplyChangesAsync(_endpoint, changes, infos);
+                var changed = await _cache.ApplyChangesAsync(_endpoint, changes, infos);
+                var listed = await _cache.LoadListedAsync(_endpoint, infos);
 
-                Assert.That(listed!.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { "b", "a", "1", "2" }));
-                Assert.That(ListedChartIds(server), Is.EqualTo(new[] { "b", "a", "1", "2" }));
-                Assert.That(CountOnlineChartRows("3"), Is.Zero);
+                Assert.That(changed!.Added.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { addedB, addedA }));
+                Assert.That(changed.Replacements.Keys, Is.EquivalentTo(new[] { modifiedId, deletedId, missingId }));
+                Assert.That(changed.Replacements[modifiedId]!.Value.Record.GetUrl(OnlineChartResourceKind.Track), Is.EqualTo(track.Url));
+                Assert.That(listed.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { addedB, addedA, firstId, modifiedId }));
+                Assert.That(ListedChartIds(server), Is.EqualTo(new[] { addedB, addedA, firstId, modifiedId }));
+                Assert.That(CountOnlineChartRows(deletedId), Is.Zero);
                 // The info API no longer knows chart 4, which the server deleted after the range, so its row is gone too.
-                Assert.That(CountOnlineChartRows("4"), Is.Zero);
-                var modified = listed.Single(chart => chart.Detail.Id == "2");
+                Assert.That(CountOnlineChartRows(missingId), Is.Zero);
+                var modified = listed.Single(chart => chart.Detail.Id == modifiedId);
                 Assert.That(modified.Detail.PublicTags, Is.EqualTo(new[] { "爆发" }));
                 Assert.That(modified.Record.TryGetDigest(OnlineChartResourceKind.Track, out var digest), Is.True);
                 Assert.That(digest.Sha256, Is.EqualTo(track.Sha256));
@@ -439,9 +719,10 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(point.FullSyncAt, Is.EqualTo(fullSyncAt));
 
                 // A range overlapping the last one reports the same changes again, which leaves the list as it is.
-                var again = await _cache.ApplyChangesAsync(_endpoint, changes, infos);
-                Assert.That(again!.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { "b", "a", "1", "2" }));
-                Assert.Throws<ArgumentException>(() => _cache.ApplyChangesAsync(_endpoint, new MajNetChartChanges { To = changesTo }, infos).GetAwaiter().GetResult());
+                Assert.That(await _cache.ApplyChangesAsync(_endpoint, changes, infos), Is.Not.Null);
+                var again = await _cache.LoadListedAsync(_endpoint, infos);
+                Assert.That(again.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { addedB, addedA, firstId, modifiedId }));
+                Assert.Throws<ArgumentException>(() => _cache.ApplyChangesAsync(_endpoint, new ChartChanges { To = changesTo }, infos).GetAwaiter().GetResult());
             });
         }
 
@@ -455,14 +736,17 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
+                var storedId = Guid.NewGuid().ToString();
+                var missingId = Guid.NewGuid().ToString();
+                var unlistedId = Guid.NewGuid().ToString();
                 var server = OnlineChartCache.GetEndpointKey(_endpoint);
-                var infos = new Dictionary<string, MajNetChartInfo>();
-                foreach (var id in new[] { "1", "2", "4" })
+                var infos = new Dictionary<string, ChartInfo>();
+                foreach (var id in new[] { storedId, missingId, unlistedId })
                 {
                     infos[id] = Info(id, Resource(id + " maidata"), Resource(id + " track"))[id];
                 }
-                await _cache.SyncAsync(_endpoint, new[] { Chart("1"), Chart("2"), Chart("4") }, infos);
-                foreach (var id in new[] { "1", "4" })
+                await _cache.SyncAsync(_endpoint, new[] { Chart(storedId), Chart(missingId), Chart(unlistedId) }, infos);
+                foreach (var id in new[] { storedId, unlistedId })
                 {
                     StoreObject(infos[id].Resources!.Maidata!.Sha256);
                     StoreObject(infos[id].Resources!.Track!.Sha256);
@@ -470,25 +754,26 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 var to = new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc);
 
                 // A deleted chart loses its row whether or not its files are stored, so the stored objects are released.
-                var listed = await _cache.ApplyChangesAsync(_endpoint, Changes(to, (MajNetChartChangeKind.Deleted, "1"), (MajNetChartChangeKind.Deleted, "2")), new Dictionary<string, MajNetChartInfo>());
+                var removed = await _cache.ApplyChangesAsync(_endpoint, Changes(to, (ChartChangeKind.Deleted, storedId), (ChartChangeKind.Deleted, missingId)), new Dictionary<string, ChartInfo>());
 
-                Assert.That(listed!.Select(chart => chart.Detail.Id), Is.EqualTo(new[] { "4" }));
-                Assert.That(CountOnlineChartRows("1"), Is.Zero);
-                Assert.That(CountOnlineChartRows("2"), Is.Zero);
+                Assert.That(removed!.Replacements.Keys, Is.EquivalentTo(new[] { storedId, missingId }));
+                Assert.That(ListedChartIds(server), Is.EqualTo(new[] { unlistedId }));
+                Assert.That(CountOnlineChartRows(storedId), Is.Zero);
+                Assert.That(CountOnlineChartRows(missingId), Is.Zero);
                 Assert.That(_cache.GetReferencedDigests(), Is.EquivalentTo(new[]
                 {
-                    infos["4"].Resources!.Maidata!.Sha256,
-                    infos["4"].Resources!.Track!.Sha256,
+                    infos[unlistedId].Resources!.Maidata!.Sha256,
+                    infos[unlistedId].Resources!.Track!.Sha256,
                 }));
 
                 // The info API no longer knows a modified chart, so the server deleted it after the range; its row goes too.
                 var afterDeletion = await _cache.ApplyChangesAsync(
                     _endpoint,
-                    Changes(to.AddHours(1), (MajNetChartChangeKind.Modified, "4")),
-                    new Dictionary<string, MajNetChartInfo>());
+                    Changes(to.AddHours(1), (ChartChangeKind.Modified, unlistedId)),
+                    new Dictionary<string, ChartInfo>());
 
-                Assert.That(afterDeletion, Is.Empty);
-                Assert.That(CountOnlineChartRows("4"), Is.Zero);
+                Assert.That(afterDeletion!.Replacements[unlistedId], Is.Null);
+                Assert.That(CountOnlineChartRows(unlistedId), Is.Zero);
                 Assert.That(ListedChartIds(server), Is.Empty);
                 Assert.That(_cache.GetReferencedDigests(), Is.Empty);
             });
@@ -545,7 +830,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(await ReadColumnAsync("Server", "1"), Is.EqualTo("https://api.invalid/api/"));
                 Assert.That(_cache.GetReferencedDigests(), Does.Contain(maidata.Sha256));
 
-                _cache.ResolveServer(_endpoint, new MajNetServerInfo { Id = "majnet" });
+                _cache.ResolveServer(_endpoint, new ServerInfo { Id = "majnet" });
                 Assert.That(await ReadColumnAsync("Server", "1"), Is.EqualTo("majnet"));
             });
         }
@@ -616,7 +901,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         /// <param name="server">The server key.</param>
         /// <param name="maidata">The chart file the row records.</param>
         /// <param name="isDeletedOnServer">Whether the row marks the chart deleted on the server.</param>
-        private static void InsertLegacyRow(SQLite.SQLiteConnection connection, string chartId, string server, MajNetChartResource maidata, bool isDeletedOnServer)
+        private static void InsertLegacyRow(SQLite.SQLiteConnection connection, string chartId, string server, ChartResource maidata, bool isDeletedOnServer)
         {
             connection.Execute(
                 "INSERT INTO OnlineChartCache (ChartId, Server, ChartHash, Detail, LevelHashes, IsResolved, MaidataMd5, MaidataSha256, IsListed, ListOrder, IsDeletedOnServer, UpdatedAtTicks) " +
@@ -710,7 +995,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                var malformed = new MajNetChartResource { Sha256 = "not-a-digest", Md5 = "md5" };
+                var malformed = new ChartResource { Sha256 = "not-a-digest", Md5 = "md5" };
 
                 var record = (await _cache.SyncAsync(_endpoint, new[] { Chart("1") }, Info("1", Resource("maidata"), malformed)))["1"];
 
@@ -770,7 +1055,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                var infos = new Dictionary<string, MajNetChartInfo>();
+                var infos = new Dictionary<string, ChartInfo>();
                 foreach (var id in new[] { "complete", "no-track", "missing-objects" })
                 {
                     infos[id] = Info(id, Resource(id + " maidata"), Resource(id + " track"))[id];

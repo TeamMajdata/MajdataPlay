@@ -1,118 +1,102 @@
-using System;
 using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game;
+using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Settings;
-using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.GamePlay.PlayMode.Support;
 using NUnit.Framework;
+using UnityEngine.TestTools.Constraints;
+using Action = MajdataPlay.Scenes.Game.FnController.FnAction;
+using Is = UnityEngine.TestTools.Constraints.Is;
+using P1Behavior = MajdataPlay.Settings.GameplaySubScreenClickBehaviorOption;
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.GamePlay.Manager
 {
-    /// <summary>Checks rotated shortcut mappings, input arming, hold thresholds and action priority.</summary>
+    /// <summary>Exercises Game shortcuts through isolated UI publications without modifying device state.</summary>
     public class FnControllerTests
     {
-        /// <summary>Tracks the gameplay objects created by each test.</summary>
+        /// <summary>Test-owned scene objects.</summary>
         private TestObjects _objects = null!;
 
-        /// <summary>Restores game settings and timeline values after each test.</summary>
+        /// <summary>Settings restored after each case.</summary>
         private GamePlaySettingsScope _settings = null!;
 
-        /// <summary>The existing published button controls, whose state is changed without polling devices.</summary>
-        private object[] _buttons = Array.Empty<object>();
-
-        /// <summary>The existing published sensor controls, whose state is changed without polling devices.</summary>
-        private object[] _sensors = Array.Empty<object>();
-
-        /// <summary>The published button states restored after each test.</summary>
-        private SwitchStatus[] _previousButtonStates = Array.Empty<SwitchStatus>();
-
-        /// <summary>The published sensor states restored after each test.</summary>
-        private SwitchStatus[] _previousSensorStates = Array.Empty<SwitchStatus>();
-
-        /// <summary>The gameplay state observed by the controller.</summary>
+        /// <summary>The scene input root.</summary>
         private GamePlayManager _manager = null!;
 
-        /// <summary>The shortcut controller under test.</summary>
+        /// <summary>The shortcut recognizer hosted by the manager.</summary>
         private FnController _controller = null!;
 
-        /// <summary>Creates a controller with every combination enabled and a quarter-second frame duration.</summary>
+        /// <summary>Input publications isolated from the global device manager.</summary>
+        private GamePlayInputFrames _input = null!;
+
+        /// <summary>Installs an independent scene root and enables all three ring shortcuts.</summary>
         [SetUp]
         public void SetUp()
         {
             _objects = new TestObjects();
             _settings = new GamePlaySettingsScope();
-            _buttons = GetInputControls("_buttons");
-            _sensors = GetInputControls("_sensors");
-            _previousButtonStates = CaptureControlStates(_buttons);
-            _previousSensorStates = CaptureControlStates(_sensors);
-            foreach (var control in _buttons)
-            {
-                PrivateMember.SetProperty(control, "State", SwitchStatus.Off);
-            }
-            foreach (var control in _sensors)
-            {
-                PrivateMember.SetProperty(control, "State", SwitchStatus.Off);
-            }
             _settings.UserSettings.Game.TrackSkip = true;
             _settings.UserSettings.Game.FastRetry = true;
             _settings.UserSettings.Game.FastPractice = true;
-            _settings.UserSettings.Game.GameplaySubScreenClickBehavior = GameplaySubScreenClickBehaviorOption.TrackSkip_1_Sec_Delay;
+            _settings.UserSettings.Game.GameplaySubScreenClickBehavior = P1Behavior.TrackSkip_1_Sec_Delay;
             _settings.SetDeltaTime(0.25f);
+            _input = new GamePlayInputFrames();
             _manager = _objects.Add<GamePlayManager>();
             _controller = _manager.gameObject.AddComponent<FnController>();
-            _controller.Init(_manager);
+            _controller.Init();
+            PrivateMember.SetField(_manager, "_fnController", _controller);
         }
 
-        /// <summary>Destroys the gameplay objects and restores input, settings and timeline values.</summary>
+        /// <summary>Destroys the scene objects and restores the settings.</summary>
         [TearDown]
         public void TearDown()
         {
-            _objects?.Dispose();
-            RestoreControlStates(_buttons, _previousButtonStates);
-            RestoreControlStates(_sensors, _previousSensorStates);
-            _settings?.Dispose();
+            _objects.Dispose();
+            _settings.Dispose();
         }
 
-        /// <summary>Checks the outer and touch mappings for all supported screen rotations.</summary>
-        /// <param name="rotation">The gameplay screen rotation.</param>
-        /// <param name="trackSkip">The expected track skip keys.</param>
-        /// <param name="fastRetry">The expected fast retry keys.</param>
-        /// <param name="fastPractice">The expected fast practice keys.</param>
-        [TestCase(GameplayScreenRotationAngleOption.Zero, "2367", "3456", "1278")]
+        /// <summary>Checks all three logical chords against rotated button and touch inputs.</summary>
+        /// <param name="rotation">Screen rotation applied at initialization.</param>
+        /// <param name="skip">Physical skip positions.</param>
+        /// <param name="retry">Physical retry positions.</param>
+        /// <param name="practice">Physical practice positions.</param>
+        [TestCase(GameplayScreenRotationAngleOption.Zero, "2367", "3456", "7812")]
         [TestCase(GameplayScreenRotationAngleOption._90, "4581", "5678", "1234")]
         [TestCase(GameplayScreenRotationAngleOption._180, "6723", "7812", "3456")]
         [TestCase(GameplayScreenRotationAngleOption._270, "8145", "1234", "5678")]
         public void Initialize_MapsButtonsAndSensorsForScreenRotation(
-            GameplayScreenRotationAngleOption rotation, string trackSkip, string fastRetry, string fastPractice)
+            GameplayScreenRotationAngleOption rotation, string skip, string retry, string practice)
         {
             _settings.SystemSettings.Rendering.GameplayScreenRotationAngle = rotation;
-            _controller.Init(_manager);
-
-            AssertKeyMapping("2367", trackSkip);
-            AssertKeyMapping("3456", fastRetry);
-            AssertKeyMapping("1278", fastPractice);
+            _controller.Init(useTouchChords: true);
+            Arm();
+            foreach (var (keys, action) in new[] { (skip, Action.TrackSkip), (retry, Action.FastRetry), (practice, Action.FastPractice) })
+            {
+                Assert.That(Step(keys, elapsed: 0.5f), Is.EqualTo(action));
+                Step();
+                Assert.That(Step(sensors: keys, elapsed: 0.5f), Is.EqualTo(action));
+                Step();
+            }
         }
 
-        /// <summary>Checks that ended gameplay clears every timer and requires another release before arming.</summary>
+        /// <summary>Checks that ending a run cancels its partial hold before the next dispatch.</summary>
         [Test]
         public void UpdateInputState_ResetsAfterGameplayEnded()
         {
-            SetState(GamePlayStatus.Ended);
-            PrivateMember.SetField(_controller, "_2367PressTime", 1f);
-            PrivateMember.SetField(_controller, "_3456PressTime", 1f);
-            PrivateMember.SetField(_controller, "_1278PressTime", 1f);
-            PrivateMember.SetField(_controller, "_p1PressTime", 1f);
-            PrivateMember.SetField(_controller, "_isFnKeyInputArmed", true);
-
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-
-            AssertPressTimesAreZero();
-            Assert.That(PrivateMember.GetField<bool>(_controller, "_isFnKeyInputArmed"), Is.False);
+            Arm();
+            Step("2367");
+            PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Ended);
+            var context = Publish("2367");
+            ((IUiInputHandler)_manager).HandleInput(ref context);
+            Assert.That(context.Consumed, Is.Zero);
+            Assert.That(Step("2367", elapsed: 1f), Is.EqualTo(Action.None));
+            Step();
+            Assert.That(Step("2367", elapsed: 0.5f), Is.EqualTo(Action.TrackSkip));
         }
 
-        /// <summary>Checks that gameplay before the end arms shortcuts after a released frame without accumulating holds.</summary>
-        /// <param name="state">The gameplay state before the end.</param>
+        /// <summary>Checks that the root accepts a chord in each previously supported state.</summary>
+        /// <param name="state">The current gameplay stage.</param>
         [TestCase(GamePlayStatus.Start)]
         [TestCase(GamePlayStatus.Loading)]
         [TestCase(GamePlayStatus.Running)]
@@ -120,21 +104,16 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         [TestCase(GamePlayStatus.WaitForEnd)]
         public void UpdateInputState_ArmsAfterTheKeysAreReleased(GamePlayStatus state)
         {
-            SetState(state);
-            PrivateMember.SetField(_controller, "_2367PressTime", 1f);
-
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            Assert.That(PrivateMember.GetField<bool>(_controller, "_isFnKeyInputArmed"), Is.True);
-            AssertPressTimesAreZero();
-
-            PrivateMember.SetField(_controller, "_3456PressTime", 0.25f);
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            AssertPressTimesAreZero();
+            PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), state);
+            Arm();
+            var context = Publish("2367");
+            ((IUiInputHandler)_manager).HandleInput(ref context);
+            Assert.That(context.Consumed, Is.EqualTo(context.Frame.HeldSources));
             Assert.That(_manager.State, Is.EqualTo(state));
         }
 
-        /// <summary>Checks that an inherited hold of any shortcut button prevents arming until it is released.</summary>
-        /// <param name="button">The button held while entering active gameplay.</param>
+        /// <summary>Checks that every ring button and P1 must be released after the startup delay.</summary>
+        /// <param name="button">The button carried into the scene.</param>
         [TestCase(ButtonZone.A1)]
         [TestCase(ButtonZone.A2)]
         [TestCase(ButtonZone.A3)]
@@ -146,307 +125,335 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         [TestCase(ButtonZone.P1)]
         public void UpdateInputState_WaitsForInheritedButtonHoldToBeReleased(ButtonZone button)
         {
-            SetPressedButtons(button);
-            _controller.UpdateInputState();
-            SetState(GamePlayStatus.Running);
-
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            Assert.That(PrivateMember.GetField<bool>(_controller, "_isFnKeyInputArmed"), Is.False);
-            AssertPressTimesAreZero();
-
-            SetPressedButtons();
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            Assert.That(PrivateMember.GetField<bool>(_controller, "_isFnKeyInputArmed"), Is.True);
+            var inherited = button == ButtonZone.P1 ? "P" : ((int)button + 1).ToString();
+            Step(inherited, elapsed: 1f);
+            Step(inherited);
+            Assert.That(Step("12345678P", elapsed: 1f), Is.EqualTo(Action.None));
+            Step();
+            Assert.That(Step("2367", elapsed: 0.5f), Is.EqualTo(Action.TrackSkip));
         }
 
-        /// <summary>Checks that all three combinations trigger at half a second and do not execute a scene transition.</summary>
-        /// <param name="combination">The logical combination whose mapped buttons are pressed.</param>
-        /// <param name="expectedAction">The action selected when the hold threshold is reached.</param>
-        [TestCase("2367", FnController.FnAction.TrackSkip)]
-        [TestCase("3456", FnController.FnAction.FastRetry)]
-        [TestCase("1278", FnController.FnAction.FastPractice)]
+        /// <summary>Checks the inclusive threshold and one command per uninterrupted hold.</summary>
+        /// <param name="combination">Physical ring keys.</param>
+        /// <param name="expectedAction">The command expected at the threshold.</param>
+        [TestCase("2367", Action.TrackSkip)]
+        [TestCase("3456", Action.FastRetry)]
+        [TestCase("7812", Action.FastPractice)]
         public void UpdateInputState_RequiresHalfSecondForCombinations(string combination, object expectedAction)
         {
-            ArmInput();
-            SetPressedCombination(combination);
-
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(expectedAction));
-            Assert.That(_manager.State, Is.EqualTo(GamePlayStatus.Running));
+            Arm();
+            Assert.That(Step(combination), Is.EqualTo(Action.None));
+            Assert.That(Step(combination), Is.EqualTo(expectedAction));
+            Assert.That(Step(combination, elapsed: 1f), Is.EqualTo(Action.None));
         }
 
-        /// <summary>Checks that releasing a combination restarts its hold threshold.</summary>
+        /// <summary>Checks that a missing contact resets the current hold.</summary>
         [Test]
         public void UpdateInputState_ResetsCombinationHoldOnRelease()
         {
-            ArmInput();
-            SetPressedCombination("2367");
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-
-            SetPressedButtons();
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            AssertPressTimesAreZero();
-
-            SetPressedCombination("2367");
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.TrackSkip));
+            Arm();
+            Step("2367");
+            Step("237");
+            Assert.That(Step("2367"), Is.EqualTo(Action.None));
+            Assert.That(Step("2367"), Is.EqualTo(Action.TrackSkip));
         }
 
-        /// <summary>Checks that switching combinations cannot inherit another combination's hold duration.</summary>
+        /// <summary>Checks that changing chords or input device starts a new hold.</summary>
         [Test]
         public void UpdateInputState_ResetsPreviousCombinationWhenSwitching()
         {
-            ArmInput();
-            SetPressedCombination("2367");
-            _controller.UpdateInputState();
-
-            SetPressedCombination("3456");
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            Assert.That(PrivateMember.GetField<float>(_controller, "_2367PressTime"), Is.Zero);
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.FastRetry));
+            _controller.Init(useTouchChords: true);
+            Arm();
+            Step("2367");
+            Assert.That(Step("3456"), Is.EqualTo(Action.None));
+            Assert.That(Step(sensors: "3456"), Is.EqualTo(Action.None));
+            Assert.That(Step(sensors: "3456"), Is.EqualTo(Action.FastRetry));
         }
 
-        /// <summary>Checks that settings disable the corresponding combination.</summary>
-        /// <param name="combination">The disabled combination whose mapped buttons are pressed.</param>
+        /// <summary>Checks that disabling a chord leaves its physical input unclaimed.</summary>
+        /// <param name="combination">The disabled chord.</param>
         [TestCase("2367")]
         [TestCase("3456")]
-        [TestCase("1278")]
+        [TestCase("7812")]
         public void UpdateInputState_IgnoresDisabledCombinations(string combination)
         {
             _settings.UserSettings.Game.TrackSkip = false;
             _settings.UserSettings.Game.FastRetry = false;
             _settings.UserSettings.Game.FastPractice = false;
-            _controller.Init(_manager);
-            ArmInput();
-            SetPressedCombination(combination);
-
-            for (var i = 0; i < 4; i++)
-            {
-                Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            }
-            AssertPressTimesAreZero();
+            _controller.Init();
+            Arm();
+            var context = Publish(combination);
+            Assert.That(_controller.UpdateInputState(ref context, 1f), Is.EqualTo(Action.None));
+            Assert.That(context.Consumed, Is.Zero);
         }
 
-        /// <summary>Checks combination priority when all outer buttons are pressed together.</summary>
-        /// <param name="trackSkip">Whether track skip is enabled.</param>
-        /// <param name="fastRetry">Whether fast retry is enabled.</param>
-        /// <param name="expectedAction">The highest priority enabled action.</param>
-        [TestCase(true, true, FnController.FnAction.TrackSkip)]
-        [TestCase(false, true, FnController.FnAction.FastRetry)]
-        [TestCase(false, false, FnController.FnAction.FastPractice)]
-        public void UpdateInputState_PrioritizesEnabledCombinations(bool trackSkip, bool fastRetry, object expectedAction)
+        /// <summary>Checks priority and that only the selected chord is claimed.</summary>
+        /// <param name="skip">Enables track skip.</param>
+        /// <param name="retry">Enables fast retry.</param>
+        /// <param name="expectedAction">Highest priority enabled command.</param>
+        [TestCase(true, true, Action.TrackSkip)]
+        [TestCase(false, true, Action.FastRetry)]
+        [TestCase(false, false, Action.FastPractice)]
+        public void UpdateInputState_PrioritizesEnabledCombinations(bool skip, bool retry, object expectedAction)
         {
-            _settings.UserSettings.Game.TrackSkip = trackSkip;
-            _settings.UserSettings.Game.FastRetry = fastRetry;
-            _controller.Init(_manager);
-            ArmInput();
-            SetPressedButtons(ButtonZone.A1, ButtonZone.A2, ButtonZone.A3, ButtonZone.A4,
-                ButtonZone.A5, ButtonZone.A6, ButtonZone.A7, ButtonZone.A8);
-
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(expectedAction));
+            _settings.UserSettings.Game.TrackSkip = skip;
+            _settings.UserSettings.Game.FastRetry = retry;
+            _controller.Init();
+            Arm();
+            var context = Publish("12345678");
+            Assert.That(_controller.UpdateInputState(ref context, 0.5f), Is.EqualTo(expectedAction));
+            Assert.That(context.Consumed, Is.EqualTo(Mask(skip ? "2367" : retry ? "3456" : "7812")));
         }
 
-        /// <summary>Checks that immediate sub-screen actions trigger on the first pressed frame.</summary>
-        /// <param name="behavior">The configured immediate sub-screen behavior.</param>
-        /// <param name="expectedAction">The selected gameplay action.</param>
-        [TestCase(GameplaySubScreenClickBehaviorOption.TrackSkip, FnController.FnAction.QuickTrackSkip)]
-        [TestCase(GameplaySubScreenClickBehaviorOption.FastRetry, FnController.FnAction.FastRetry)]
-        public void UpdateInputState_TriggersImmediateSubScreenAction(GameplaySubScreenClickBehaviorOption behavior, object expectedAction)
+        /// <summary>Checks that immediate P1 actions work independently of ring settings.</summary>
+        /// <param name="behavior">Sub-screen setting.</param>
+        /// <param name="expectedAction">Expected command.</param>
+        [TestCase(P1Behavior.TrackSkip, Action.QuickTrackSkip)]
+        [TestCase(P1Behavior.FastRetry, Action.FastRetry)]
+        public void UpdateInputState_TriggersImmediateSubScreenAction(P1Behavior behavior, object expectedAction)
         {
             _settings.UserSettings.Game.TrackSkip = false;
             _settings.UserSettings.Game.FastRetry = false;
-            _settings.UserSettings.Game.FastPractice = false;
             _settings.UserSettings.Game.GameplaySubScreenClickBehavior = behavior;
-            _controller.Init(_manager);
-            ArmInput();
-            SetPressedButtons(ButtonZone.P1);
-
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(expectedAction));
+            _controller.Init();
+            Arm();
+            Assert.That(Step("P"), Is.EqualTo(expectedAction));
         }
 
-        /// <summary>Checks the one-second sub-screen threshold and its priority over held combinations.</summary>
-        /// <param name="behavior">The configured delayed sub-screen behavior.</param>
-        /// <param name="expectedAction">The selected action after one second.</param>
-        [TestCase(GameplaySubScreenClickBehaviorOption.TrackSkip_1_Sec_Delay, FnController.FnAction.QuickTrackSkip)]
-        [TestCase(GameplaySubScreenClickBehaviorOption.FastRetry_1_Sec_Delay, FnController.FnAction.FastRetry)]
-        public void UpdateInputState_PrioritizesDelayedSubScreenAction(GameplaySubScreenClickBehaviorOption behavior, object expectedAction)
+        /// <summary>Checks the inclusive one-second P1 threshold and priority over the ring.</summary>
+        /// <param name="behavior">Sub-screen setting.</param>
+        /// <param name="expectedAction">Expected command.</param>
+        [TestCase(P1Behavior.TrackSkip_1_Sec_Delay, Action.QuickTrackSkip)]
+        [TestCase(P1Behavior.FastRetry_1_Sec_Delay, Action.FastRetry)]
+        public void UpdateInputState_PrioritizesDelayedSubScreenAction(P1Behavior behavior, object expectedAction)
         {
             _settings.UserSettings.Game.GameplaySubScreenClickBehavior = behavior;
-            _controller.Init(_manager);
-            ArmInput();
-            SetPressedButtons(ButtonZone.P1, ButtonZone.A1, ButtonZone.A2, ButtonZone.A3, ButtonZone.A4,
-                ButtonZone.A5, ButtonZone.A6, ButtonZone.A7, ButtonZone.A8);
-
-            for (var i = 0; i < 3; i++)
-            {
-                Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            }
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(expectedAction));
+            _controller.Init();
+            Arm();
+            Assert.That(Step("P12345678", elapsed: 0.75f), Is.EqualTo(Action.None));
+            Assert.That(Step("P12345678"), Is.EqualTo(expectedAction));
         }
 
-        /// <summary>Checks that disabled sub-screen input cannot trigger a combination held alongside it.</summary>
+        /// <summary>Checks that P1 and a ring chord cannot borrow each other's partial hold.</summary>
+        [Test]
+        public void UpdateInputState_ReleasingP1RestartsTheRingHold()
+        {
+            Arm();
+            Step("2367");
+            Step("P2367", elapsed: 0.75f);
+            Assert.That(Step("2367"), Is.EqualTo(Action.None));
+            Assert.That(Step("P2367"), Is.EqualTo(Action.None));
+            Assert.That(Step("2367"), Is.EqualTo(Action.None));
+            Assert.That(Step("2367"), Is.EqualTo(Action.TrackSkip));
+        }
+
+        /// <summary>Checks that disabled P1 still takes priority over the ring.</summary>
         [Test]
         public void UpdateInputState_DisabledSubScreenDoesNotFallThroughToCombinations()
         {
-            _settings.UserSettings.Game.GameplaySubScreenClickBehavior = GameplaySubScreenClickBehaviorOption.None;
-            _controller.Init(_manager);
-            ArmInput();
-            SetPressedButtons(ButtonZone.P1, ButtonZone.A2, ButtonZone.A3, ButtonZone.A6, ButtonZone.A7);
-
-            for (var i = 0; i < 4; i++)
-            {
-                Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            }
+            _settings.UserSettings.Game.GameplaySubScreenClickBehavior = P1Behavior.None;
+            _controller.Init();
+            Arm();
+            Assert.That(Step("P2367", elapsed: 2f), Is.EqualTo(Action.None));
         }
 
-        /// <summary>Checks that touch-only shortcuts follow the same mobile platform restriction as before extraction.</summary>
-        [Test]
-        public void UpdateInputState_UsesTouchCombinationsOnlyOnMobile()
+        /// <summary>Checks both platform policies without requiring a mobile device.</summary>
+        /// <param name="enabled">Whether a complete touch chord is supported.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void UpdateInputState_UsesTouchCombinationsOnlyOnMobile(bool enabled)
         {
-            ArmInput();
-            PrivateMember.SetProperty(_sensors[(int)SensorArea.A2], "State", SwitchStatus.On);
-            PrivateMember.SetProperty(_sensors[(int)SensorArea.A3], "State", SwitchStatus.On);
-            PrivateMember.SetProperty(_sensors[(int)SensorArea.A6], "State", SwitchStatus.On);
-            PrivateMember.SetProperty(_sensors[(int)SensorArea.A7], "State", SwitchStatus.On);
-
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-#if UNITY_ANDROID || UNITY_IOS
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.TrackSkip));
-#else
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-#endif
+            _controller.Init(enabled);
+            Arm();
+            var action = Step(sensors: "2367", elapsed: 0.5f);
+            Assert.That(action, Is.EqualTo(enabled ? Action.TrackSkip : Action.None));
         }
 
-        /// <summary>Checks that a partial button combination and a partial touch combination are not combined.</summary>
+        /// <summary>Checks that partial button and touch sets cannot be combined on mobile.</summary>
         [Test]
         public void UpdateInputState_RequiresOneCompleteInputSource()
         {
-            ArmInput();
-            PrivateMember.SetProperty(_sensors[(int)SensorArea.A6], "State", SwitchStatus.On);
-            PrivateMember.SetProperty(_sensors[(int)SensorArea.A7], "State", SwitchStatus.On);
-            SetPressedButtons(ButtonZone.A2, ButtonZone.A3);
-
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            AssertPressTimesAreZero();
+            _controller.Init(useTouchChords: true);
+            Arm();
+            Assert.That(Step("23", "67", 1f), Is.EqualTo(Action.None));
         }
 
-        /// <summary>Checks that the gameplay update entry point advances its shortcut controller after the one-second start-up wait.</summary>
+        /// <summary>Checks that the start delay and arming frame are both required.</summary>
         [Test]
-        public void GamePlayManagerOnUpdate_UpdatesTheShortcutControllerAfterStartupWait()
+        public void UpdateInputState_WaitsOneSecondBeforeArming()
         {
-            PrivateMember.SetField(_manager, "_fnController", _controller);
-            SetState(GamePlayStatus.Ended);
-            PrivateMember.SetField(_controller, "_2367PressTime", 1f);
-            PrivateMember.SetField(_controller, "_isFnKeyInputArmed", true);
-
-            // Four quarter-second frames only fill the one-second wait.
             for (var i = 0; i < 4; i++)
             {
-                _manager.OnUpdate();
+                Step();
             }
-            Assert.That(PrivateMember.GetField<float>(_controller, "_2367PressTime"), Is.EqualTo(1f));
-            Assert.That(PrivateMember.GetField<bool>(_controller, "_isFnKeyInputArmed"), Is.True);
-
-            _manager.OnUpdate();
-
-            AssertPressTimesAreZero();
-            Assert.That(PrivateMember.GetField<bool>(_controller, "_isFnKeyInputArmed"), Is.False);
+            Assert.That(Step("7812", elapsed: 1f), Is.EqualTo(Action.None));
+            Step();
+            Assert.That(Step("7812", elapsed: 0.5f), Is.EqualTo(Action.FastPractice));
         }
 
-        /// <summary>Checks the expected physical button and sensor numbers for one logical combination.</summary>
-        /// <param name="combination">The logical combination suffix used by the controller's mappings.</param>
-        /// <param name="keys">The expected physical key numbers, in mapping order.</param>
-        private void AssertKeyMapping(string combination, string keys)
+        /// <summary>Checks that a replacement frame or second dispatch cannot advance a hold twice.</summary>
+        [Test]
+        public void UpdateInputState_RejectsDuplicateAndExpiredPublications()
         {
-            var buttons = PrivateMember.GetField<ButtonZone[]>(_controller, "_buttonKeyFor" + combination);
-            var sensors = PrivateMember.GetField<SensorArea[]>(_controller, "_sensorAreaFor" + combination);
-            for (var i = 0; i < keys.Length; i++)
+            Arm();
+            var first = Publish("3456");
+            Assert.That(_controller.UpdateInputState(ref first, 0.25f), Is.EqualTo(Action.None));
+            var duplicate = new UiInputContext(first.Frame);
+            Assert.That(_controller.UpdateInputState(ref duplicate, 0.25f), Is.EqualTo(Action.None));
+            var next = Publish("3456");
+            Assert.That(_controller.UpdateInputState(ref duplicate, 1f), Is.EqualTo(Action.None));
+            Assert.That(_controller.UpdateInputState(ref next, 0.25f), Is.EqualTo(Action.FastRetry));
+        }
+
+        /// <summary>Checks loss of focus and device generation changes during a hold.</summary>
+        /// <param name="reset">Whether the device generation changes instead of an explicit cancellation.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void UpdateInputState_RequiresReleaseAfterFocusLoss(bool reset)
+        {
+            Arm();
+            Step("P", elapsed: 0.75f);
+            if (reset)
             {
-                var index = keys[i] - '1';
-                Assert.That(buttons[i], Is.EqualTo((ButtonZone)index));
-                Assert.That(sensors[i], Is.EqualTo((SensorArea)index));
+                _input.Generation++;
             }
-        }
-
-        /// <summary>Enters running gameplay and supplies the released frame required to arm shortcut input.</summary>
-        private void ArmInput()
-        {
-            SetState(GamePlayStatus.Running);
-            Assert.That(_controller.UpdateInputState(), Is.EqualTo(FnController.FnAction.None));
-            Assert.That(PrivateMember.GetField<bool>(_controller, "_isFnKeyInputArmed"), Is.True);
-        }
-
-        /// <summary>Sets the gameplay state without invoking scene lifecycle methods.</summary>
-        /// <param name="state">The state to report to the controller.</param>
-        private void SetState(GamePlayStatus state)
-        {
-            PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), state);
-        }
-
-        /// <summary>Publishes a new frame with only the specified outer buttons held.</summary>
-        /// <param name="buttons">The buttons to hold for the next input frame.</param>
-        private void SetPressedButtons(params ButtonZone[] buttons)
-        {
-            foreach (var control in _buttons)
+            else
             {
-                PrivateMember.SetProperty(control, "State", SwitchStatus.Off);
+                ((IUiInputHandler)_manager).CancelInput();
             }
-            foreach (var button in buttons)
+            Assert.That(Step("P", elapsed: 1f), Is.EqualTo(Action.None));
+            Step();
+            Assert.That(Step("P", elapsed: 1f), Is.EqualTo(Action.QuickTrackSkip));
+        }
+
+        /// <summary>Checks that note ownership is applied before an otherwise winning shortcut in the same frame.</summary>
+        [Test]
+        public void GameRoot_NoteReservationInterruptsTheChordAtItsThreshold()
+        {
+            var notes = _objects.Add<NoteManager>();
+            PrivateMember.SetField(_manager, "_noteManager", notes);
+            PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Running);
+            Arm();
+            Step("2367");
+            notes.ReportHoldInput(SensorArea.A2, ButtonZone.A2);
+            var context = Publish("2367");
+            ((IUiInputHandler)_manager).HandleInput(ref context);
+            Assert.That(context.Consumed, Is.EqualTo(Mask("2", "2")));
+            Assert.That(_manager.State, Is.EqualTo(GamePlayStatus.Running));
+
+            notes.Clear();
+            var next = Publish("2367");
+            notes.BlockUiInput(ref next);
+            Assert.That(next.Consumed, Is.Zero);
+            Assert.That(_controller.UpdateInputState(ref next, 0.25f), Is.EqualTo(Action.None));
+            Assert.That(Step("2367"), Is.EqualTo(Action.TrackSkip));
+        }
+
+        /// <summary>Checks that blocking a higher priority chord leaves unrelated combinations and P1 usable.</summary>
+        [Test]
+        public void UpdateInputState_ClaimsOnlyAnUnblockedAlternative()
+        {
+            Arm();
+            var context = Publish("12345678");
+            context.BlockSources(Mask("2", "2"));
+            Assert.That(_controller.UpdateInputState(ref context, 0.5f), Is.EqualTo(Action.FastRetry));
+            Assert.That(context.Consumed, Is.EqualTo(Mask("23456", "2")));
+            Step();
+            var subScreen = Publish("P12345678");
+            subScreen.BlockSources(Mask("12345678", "12345678"));
+            Assert.That(_controller.UpdateInputState(ref subScreen, 1f), Is.EqualTo(Action.QuickTrackSkip));
+        }
+
+        /// <summary>Checks that manual start accepts a fresh A4 edge and cannot carry it into a retry.</summary>
+        /// <param name="touch">Whether the start contact is on the touch panel.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GameRoot_ManualStartWaitsForANewUnclaimedPress(bool touch)
+        {
+            var root = (IUiInputHandler)_manager;
+            PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Loading);
+            Arm();
+            PrivateMember.SetField(_manager, "_waitingForManualStart", true);
+            var buttons = touch ? "" : "4";
+            var sensors = touch ? "4" : "";
+            var blocked = Publish(buttons, sensors);
+            blocked.BlockSources(blocked.Frame.HeldSources);
+            root.HandleInput(ref blocked);
+            var held = Publish(buttons, sensors);
+            root.HandleInput(ref held);
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_waitingForManualStart"), Is.True);
+
+            var release = Publish("");
+            root.HandleInput(ref release);
+            var start = Publish(buttons, sensors);
+            root.HandleInput(ref start);
+            Assert.That(start.Consumed, Is.EqualTo(start.Frame.HeldSources));
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_waitingForManualStart"), Is.False);
+            Assert.That(Step("3456", elapsed: 1f), Is.EqualTo(Action.None));
+            Step();
+            Assert.That(Step("3456", elapsed: 0.5f), Is.EqualTo(Action.FastRetry));
+        }
+
+        /// <summary>Measures the warmed note reservation and shortcut path across changing physical chords.</summary>
+        [Test]
+        public void GameRoot_HoldReservationsAndChordChangesDoNotAllocate()
+        {
+            var notes = _objects.Add<NoteManager>();
+            PrivateMember.SetField(_manager, "_noteManager", notes);
+            PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Running);
+            var root = (IUiInputHandler)_manager;
+            var blocked = Mask("2367");
+            var retry = Mask("3456");
+            Arm();
+
+            TestDelegate dispatch = () =>
             {
-                PrivateMember.SetProperty(_buttons[(int)button], "State", SwitchStatus.On);
-            }
+                for (var i = 0; i < 128; i++)
+                {
+                    notes.ReportHoldInput(SensorArea.A2, ButtonZone.A2);
+                    var context = new UiInputContext(_input.Publish(i % 2 == 0 ? blocked : retry));
+                    root.HandleInput(ref context);
+                }
+            };
+            dispatch();
+            Assert.That(dispatch, Is.Not.AllocatingGCMemory());
+            Assert.That(_manager.State, Is.EqualTo(GamePlayStatus.Running));
         }
 
-        /// <summary>Publishes a frame holding the outer buttons mapped to one logical combination.</summary>
-        /// <param name="combination">The logical combination suffix used by the controller's mappings.</param>
-        private void SetPressedCombination(string combination)
+        /// <summary>Completes the startup delay and publishes a released frame.</summary>
+        private void Arm()
         {
-            SetPressedButtons(PrivateMember.GetField<ButtonZone[]>(_controller, "_buttonKeyFor" + combination));
+            Step(elapsed: 1f);
+            Step();
         }
 
-        /// <summary>Gets the existing control objects stored in an input manager memory field.</summary>
-        /// <param name="fieldName">The input manager field that contains the controls.</param>
-        /// <returns>An array referring to the existing controls without replacing the readonly field.</returns>
-        private static object[] GetInputControls(string fieldName)
+        /// <summary>Simulates one publication and advances the shortcut recognizer.</summary>
+        /// <param name="buttons">Ring positions and P for the sub-screen button.</param>
+        /// <param name="sensors">Outer touch positions.</param>
+        /// <param name="elapsed">Gameplay frame duration in seconds.</param>
+        /// <returns>The recognized command.</returns>
+        private Action Step(string buttons = "", string sensors = "", float elapsed = 0.25f)
         {
-            var memory = PrivateMember.GetStaticField<object>(typeof(InputManager), fieldName);
-            return (object[])memory.GetType().GetMethod("ToArray")!.Invoke(memory, null)!;
+            var context = Publish(buttons, sensors);
+            return _controller.UpdateInputState(ref context, elapsed);
         }
 
-        /// <summary>Captures the current published states of the specified controls.</summary>
-        /// <param name="controls">The button or sensor controls whose states are captured.</param>
-        /// <returns>The original published state of each control.</returns>
-        private static SwitchStatus[] CaptureControlStates(object[] controls)
+        /// <summary>Publishes raw contacts without touching the global input manager.</summary>
+        /// <param name="buttons">Button positions.</param>
+        /// <param name="sensors">Touch positions.</param>
+        /// <returns>A context scoped to this frame.</returns>
+        private UiInputContext Publish(string buttons, string sensors = "")
         {
-            var states = new SwitchStatus[controls.Length];
-            for (var i = 0; i < controls.Length; i++)
-            {
-                states[i] = PrivateMember.GetProperty<SwitchStatus>(controls[i], "State");
-            }
-            return states;
+            return new UiInputContext(_input.Publish(Mask(buttons, sensors)));
         }
 
-        /// <summary>Restores published control states without raising events or changing device state.</summary>
-        /// <param name="controls">The existing button or sensor controls.</param>
-        /// <param name="states">The original published state of each control.</param>
-        private static void RestoreControlStates(object[] controls, SwitchStatus[] states)
+        /// <summary>Encodes the specified device states in cabinet order.</summary>
+        /// <param name="buttons">Button positions.</param>
+        /// <param name="sensors">Touch positions.</param>
+        /// <returns>The global physical contact mask.</returns>
+        private static ulong Mask(string buttons, string sensors = "")
         {
-            for (var i = 0; i < states.Length; i++)
-            {
-                PrivateMember.SetProperty(controls[i], "State", states[i]);
-            }
-        }
-
-        /// <summary>Asserts that all combination and sub-screen hold timers are zero.</summary>
-        private void AssertPressTimesAreZero()
-        {
-            Assert.That(PrivateMember.GetField<float>(_controller, "_2367PressTime"), Is.Zero);
-            Assert.That(PrivateMember.GetField<float>(_controller, "_3456PressTime"), Is.Zero);
-            Assert.That(PrivateMember.GetField<float>(_controller, "_1278PressTime"), Is.Zero);
-            Assert.That(PrivateMember.GetField<float>(_controller, "_p1PressTime"), Is.Zero);
+            return GamePlayInputFrames.Buttons(buttons) | GamePlayInputFrames.Sensors(sensors);
         }
     }
 }

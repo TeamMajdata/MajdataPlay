@@ -7,7 +7,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
-using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -89,9 +88,6 @@ namespace MajdataPlay.Net
         private const string HexDigits = "0123456789abcdef";
         /// <summary>The number of leading digest digits naming an object's parent directory.</summary>
         private const int PrefixLength = 2;
-        /// <summary>The response header in which MajdataNET endpoints send the Base64 SHA-256 digest of a redirected file.</summary>
-        private const string HashHeaderName = "hash";
-
         /// <summary>Guards <see cref="s_shared"/>.</summary>
         private static readonly object s_sharedLock = new();
         /// <summary>Stores the store of the application, or null before the first access.</summary>
@@ -365,9 +361,15 @@ namespace MajdataPlay.Net
                     continue;
                 }
                 var key = entry.Name.Substring(0, entry.Name.Length - ChunkSuffix.Length);
-                var isStale = IsDigest(key)
-                    ? !referenced.Contains(key) && !IsDownloading(key)
-                    : key.StartsWith(UriChunkPrefix, StringComparison.Ordinal) && entry.LastWriteTimeUtc < staleBefore;
+                bool isStale;
+                if (IsDigest(key))
+                {
+                    isStale = !referenced.Contains(key) && !IsDownloading(key);
+                }
+                else
+                {
+                    isStale = key.StartsWith(UriChunkPrefix, StringComparison.Ordinal) && entry.LastWriteTimeUtc < staleBefore;
+                }
                 if (isStale && TryDelete(entry))
                 {
                     deleted++;
@@ -398,11 +400,28 @@ namespace MajdataPlay.Net
         /// <exception cref="HttpException">The request or the integrity check failed after the applicable retries.</exception>
         /// <exception cref="IOException">The store could not be read or written.</exception>
         /// <exception cref="UnauthorizedAccessException">The storage denied access.</exception>
-        public async Task<StoredObject> GetOrDownloadAsync(Uri uri, string? expectedSha256, INetProgress? progress, CancellationToken token)
+        public Task<StoredObject> GetOrDownloadAsync(Uri uri, string? expectedSha256, INetProgress? progress, CancellationToken token)
         {
-            if (uri is null)
+            return GetOrDownloadAsync(new DownloadSource(uri), expectedSha256, progress, token);
+        }
+
+        /// <summary>Shares a verified transfer regardless of whether its source is a public URL or an SDK endpoint.</summary>
+        /// <param name="source">The file source to open on each attempt.</param>
+        /// <param name="expectedSha256">The expected lowercase digest, or null to learn it during the transfer.</param>
+        /// <param name="progress">The optional progress receiver.</param>
+        /// <param name="token">Cancels this caller's wait for the shared object.</param>
+        /// <returns>The stored file and digests, or a missing file for HTTP 404.</returns>
+        /// <exception cref="ArgumentNullException">The source is null.</exception>
+        /// <exception cref="ArgumentException">The expected digest is invalid.</exception>
+        /// <exception cref="OperationCanceledException">This caller canceled its request.</exception>
+        /// <exception cref="HttpException">The transfer or integrity check failed.</exception>
+        /// <exception cref="IOException">The object store could not be read or written.</exception>
+        /// <exception cref="UnauthorizedAccessException">The storage denied access.</exception>
+        public async Task<StoredObject> GetOrDownloadAsync(DownloadSource source, string? expectedSha256, INetProgress? progress, CancellationToken token)
+        {
+            if (source is null)
             {
-                throw new ArgumentNullException(nameof(uri));
+                throw new ArgumentNullException(nameof(source));
             }
             if (expectedSha256 is not null && !IsDigest(expectedSha256))
             {
@@ -413,7 +432,7 @@ namespace MajdataPlay.Net
             {
                 return StoredObject.Stored(stored, expectedSha256);
             }
-            var download = Join(expectedSha256 ?? uri.AbsoluteUri, uri, expectedSha256, progress);
+            var download = Join(expectedSha256 ?? source.Uri.AbsoluteUri, source, expectedSha256, progress);
             try
             {
                 return await download.Completion.WaitAsync(token).ConfigureAwait(false);
@@ -437,11 +456,11 @@ namespace MajdataPlay.Net
 
         /// <summary>Joins the running download of a key, or starts one.</summary>
         /// <param name="key">The digest, or the URI when the digest is not known.</param>
-        /// <param name="uri">The URI answering with the content.</param>
+        /// <param name="source">The source of this download.</param>
         /// <param name="expectedSha256">The expected digest, or null.</param>
         /// <param name="progress">The optional progress receiver of the joining request.</param>
         /// <returns>The joined download.</returns>
-        private SharedDownload Join(string key, Uri uri, string? expectedSha256, INetProgress? progress)
+        private SharedDownload Join(string key, DownloadSource source, string? expectedSha256, INetProgress? progress)
         {
             lock (_downloadsLock)
             {
@@ -451,7 +470,7 @@ namespace MajdataPlay.Net
                     var previous = download?.Completion;
                     var started = new SharedDownload(key);
                     // Task.Run keeps the download from completing, and removing itself, before it is registered.
-                    started.Completion = Task.Run(() => RunAsync(started, previous, uri, expectedSha256));
+                    started.Completion = Task.Run(() => RunAsync(started, previous, source, expectedSha256));
                     _downloads[key] = started;
                     download = started;
                 }
@@ -487,10 +506,10 @@ namespace MajdataPlay.Net
         /// <summary>Runs one shared download after the abandoned download it replaces, and unregisters it when it ends.</summary>
         /// <param name="download">The shared download.</param>
         /// <param name="previous">The abandoned download of the same key, or null.</param>
-        /// <param name="uri">The URI answering with the content.</param>
+        /// <param name="source">The source of this download.</param>
         /// <param name="expectedSha256">The expected digest, or null.</param>
         /// <returns>The stored object, or a result without a file when the content does not exist.</returns>
-        private async Task<StoredObject> RunAsync(SharedDownload download, Task? previous, Uri uri, string? expectedSha256)
+        private async Task<StoredObject> RunAsync(SharedDownload download, Task? previous, DownloadSource source, string? expectedSha256)
         {
             try
             {
@@ -505,7 +524,7 @@ namespace MajdataPlay.Net
                         // The abandoned download's outcome belongs to the requests that left it.
                     }
                 }
-                return await DownloadAsync(uri, expectedSha256, download.Progress, download.Cancellation.Token).ConfigureAwait(false);
+                return await DownloadAsync(source, expectedSha256, download.Progress, download.Cancellation.Token).ConfigureAwait(false);
             }
             finally
             {
@@ -520,7 +539,7 @@ namespace MajdataPlay.Net
         }
 
         /// <summary>Downloads content, verifies it and places it under its digest.</summary>
-        /// <param name="uri">The URI answering with the content.</param>
+        /// <param name="source">The source of this download.</param>
         /// <param name="expectedSha256">The expected digest, or null to learn it from the content.</param>
         /// <param name="progress">The receiver of the download progress.</param>
         /// <param name="token">The token stopping the download.</param>
@@ -528,14 +547,15 @@ namespace MajdataPlay.Net
         /// <exception cref="OperationCanceledException">The download was stopped.</exception>
         /// <exception cref="HttpException">The request or the integrity check failed after the applicable retries.</exception>
         /// <exception cref="IOException">The store could not be read or written.</exception>
-        private async Task<StoredObject> DownloadAsync(Uri uri, string? expectedSha256, INetProgress progress, CancellationToken token)
+        private async Task<StoredObject> DownloadAsync(DownloadSource source, string? expectedSha256, INetProgress progress, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             if (expectedSha256 is not null && Find(expectedSha256) is { } stored)
             {
                 return StoredObject.Stored(stored, expectedSha256);
             }
-            var chunkName = GetChunkName(uri, expectedSha256);
+            var uri = source.Uri.GetLeftPart(UriPartial.Path);
+            var chunkName = GetChunkName(source.Uri, expectedSha256);
             var chunkFile = PartialDirectory.FindFile(chunkName);
             for (var i = 0; i <= MajEnv.HttpRequestMaxRetry; i++)
             {
@@ -543,16 +563,11 @@ namespace MajdataPlay.Net
                 try
                 {
                     var existingLength = chunkFile?.Entry?.Length ?? 0;
-                    using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-                    if (existingLength > 0)
-                    {
-                        request.Headers.Range = HttpRange.From(existingLength).ToRangeHeaderValue();
-                    }
-                    using var response = await MajEnv.SharedHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                    using var response = await source.OpenAsync(existingLength, token).ConfigureAwait(false);
                     if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && chunkFile is not null)
                     {
                         // The range starts at the end of a partial download that already holds the whole content.
-                        var expectedChunk = expectedSha256 ?? ReadHashHeader(response);
+                        var expectedChunk = expectedSha256 ?? ReadHashHeader(response.Sha256Base64);
                         var digests = ComputeDigests(chunkFile);
                         if (digests.Sha256 == expectedChunk)
                         {
@@ -568,32 +583,53 @@ namespace MajdataPlay.Net
                         DeleteIfExists(ref chunkFile);
                         return StoredObject.NotFound;
                     }
-                    if (!response.IsSuccessStatusCode)
+                    if (response.Content is not { } responseStream)
                     {
-                        throw new HttpException(uri.OriginalString, HttpErrorCode.Unsuccessful, response.StatusCode);
+                        throw new HttpException(uri, HttpErrorCode.Unsuccessful, response.StatusCode);
                     }
                     MajDebug.LogDebug(nameof(ObjectStore), $"Received http response {(int)response.StatusCode} from: {uri}");
 
                     var isPartial = response.StatusCode == HttpStatusCode.PartialContent;
+                    if (isPartial && response.ContentRange is { } range && range.From != existingLength)
+                    {
+                        MajDebug.LogWarning(nameof(ObjectStore), "The returned byte range does not match the partial file. Restarting the download.");
+                        DeleteIfExists(ref chunkFile);
+                        if (i == MajEnv.HttpRequestMaxRetry)
+                        {
+                            throw new HttpException(uri, HttpErrorCode.IntegrityCheckFailed);
+                        }
+                        continue;
+                    }
                     if (!isPartial && existingLength > 0)
                     {
                         MajDebug.LogWarning(nameof(ObjectStore), "Server does not support partial download. Falling back to full download.");
                         existingLength = 0;
                         DeleteIfExists(ref chunkFile);
                     }
-                    var expected = expectedSha256 ?? ReadHashHeader(response);
-                    var receivedLength = response.Content.Headers.ContentLength ?? 0;
-                    var totalLength = isPartial ? receivedLength + existingLength : receivedLength;
+                    var expected = expectedSha256 ?? ReadHashHeader(response.Sha256Base64);
+                    long totalLength;
+                    if (isPartial)
+                    {
+                        totalLength = response.ContentRange?.Length ?? (response.ContentLength + existingLength) ?? 0;
+                    }
+                    else
+                    {
+                        totalLength = response.ContentLength ?? 0;
+                    }
                     progress.TotalBytes = totalLength;
 
                     chunkFile ??= PartialDirectory.CreateFile(chunkName);
                     using (var chunkStream = chunkFile.OpenWrite(append: isPartial))
                     {
-                        using var responseStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
                         await CopyWithProgressAsync(responseStream, chunkStream, progress, existingLength, totalLength, token).ConfigureAwait(false);
                     }
                     token.ThrowIfCancellationRequested();
 
+                    if (isPartial && response.ContentRange?.Length is { } length && chunkFile.Entry?.Length != length)
+                    {
+                        // A server may return a bounded slice. Resume it instead of publishing a truncated object.
+                        throw new IOException("The partial response did not complete the file.");
+                    }
                     var computed = ComputeDigests(chunkFile);
                     if (expected is not null && computed.Sha256 != expected)
                     {
@@ -601,7 +637,7 @@ namespace MajdataPlay.Net
                         DeleteIfExists(ref chunkFile);
                         if (i == MajEnv.HttpRequestMaxRetry)
                         {
-                            throw new HttpException(uri.OriginalString, HttpErrorCode.IntegrityCheckFailed);
+                            throw new HttpException(uri, HttpErrorCode.IntegrityCheckFailed);
                         }
                         continue;
                     }
@@ -611,7 +647,7 @@ namespace MajdataPlay.Net
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
                     // The partial download is kept, so the next download of the same content resumes it.
-                    MajDebug.LogWarning(nameof(ObjectStore), $"Request for resource \"{uri}\" was canceled");
+                    MajDebug.LogDebug("Network", $"[ObjectStore] Canceled the transfer of {uri}");
                     throw;
                 }
                 catch (Exception e) when (e is not HttpException || ((HttpException)e).ErrorCode == HttpErrorCode.IntegrityCheckFailed)
@@ -624,18 +660,18 @@ namespace MajdataPlay.Net
                         }
                         if (e is InvalidOperationException)
                         {
-                            throw new HttpException(uri.OriginalString, HttpErrorCode.InvalidRequest);
+                            throw new HttpException(uri, HttpErrorCode.InvalidRequest);
                         }
-                        if (e is TaskCanceledException)
+                        if (e is OperationCanceledException or TimeoutException)
                         {
-                            throw new HttpException(uri.OriginalString, HttpErrorCode.Timeout);
+                            throw new HttpException(uri, HttpErrorCode.Timeout);
                         }
-                        MajDebug.LogError(nameof(ObjectStore), $"Failed to request resource: {uri}\n{e}");
-                        throw new HttpException(uri.OriginalString, HttpErrorCode.Unreachable);
+                        MajDebug.LogError("Network", $"[ObjectStore] Resource request failed. Uri={uri}, error={e.GetType().Name}");
+                        throw new HttpException(uri, HttpErrorCode.Unreachable);
                     }
                 }
             }
-            throw new HttpException(uri.OriginalString, HttpErrorCode.Unreachable);
+            throw new HttpException(uri, HttpErrorCode.Unreachable);
         }
 
         /// <summary>Gets the name of the partial download of a content.</summary>
@@ -688,28 +724,20 @@ namespace MajdataPlay.Net
         }
 
         /// <summary>Reads the Base64 SHA-256 digest a MajdataNET endpoint sends with a redirected file.</summary>
-        /// <param name="response">The response.</param>
-        /// <returns>The digest as lowercase hexadecimal, or null when the header is missing or malformed.</returns>
-        private static string? ReadHashHeader(HttpResponseMessage response)
+        /// <param name="value">The first digest supplied by the file API or the public file server.</param>
+        /// <returns>The digest as lowercase hexadecimal, or null when it is missing or malformed.</returns>
+        private static string? ReadHashHeader(string? value)
         {
-            if (!response.Headers.TryGetValues(HashHeaderName, out var values))
+            if (string.IsNullOrEmpty(value))
             {
                 return null;
             }
-            foreach (var value in values)
+            Span<byte> digest = stackalloc byte[Sha256Length];
+            if (Convert.TryFromBase64String(value!, digest, out var written) && written == Sha256Length)
             {
-                if (string.IsNullOrEmpty(value))
-                {
-                    continue;
-                }
-                Span<byte> digest = stackalloc byte[Sha256Length];
-                if (Convert.TryFromBase64String(value, digest, out var written) && written == Sha256Length)
-                {
-                    return ToHex(digest);
-                }
-                MajDebug.LogWarning(nameof(ObjectStore), $"Ignored a malformed hash header: {value}");
-                return null;
+                return ToHex(digest);
             }
+            MajDebug.LogWarning(nameof(ObjectStore), "Ignored a malformed hash header.");
             return null;
         }
 

@@ -82,7 +82,7 @@ namespace MajdataPlay.Scenes.Setting
             }
         }
 
-        internal void HandleInput()
+        internal void HandleInput(bool moveNextPressed, bool movePreviousPressed)
         {
             if (!_isSelected || _data is null)
             {
@@ -91,14 +91,6 @@ namespace MajdataPlay.Scenes.Setting
 
             // Synchronize before editing, too, so input starts from the latest setting.
             RefreshIfChanged();
-            var moveNextPressed =
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.E4, SwitchStatus.On) ||
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.B4, SwitchStatus.On) ||
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.B3, SwitchStatus.On);
-            var movePreviousPressed =
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.E6, SwitchStatus.On) ||
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.B5, SwitchStatus.On) ||
-                InputManager.CheckSensorStatusInThisFrame(SensorArea.B6, SwitchStatus.On);
 
             if (_inputRepeat.Update(
                 moveNextPressed,

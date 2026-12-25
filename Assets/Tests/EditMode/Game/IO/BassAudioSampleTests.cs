@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Runtime.InteropServices;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.IO;
 using MajdataPlay.Settings;
@@ -66,6 +67,34 @@ namespace MajdataPlay.Tests.Game.IO
             _temporary.Dispose();
         }
 
+        /// <summary>Exercises two float WAV decodes with over-range peaks, a sub-PCM16 value and a seek.</summary>
+        [Test]
+        public void PreRoll_FloatRoundTripPreservesPeaksAndLowBits()
+        {
+            var data = BassTestSupport.CreateSquareWave(2, 4096, 0.25f);
+            using var reader = BassPcmReader.TryCreate(data);
+            Assert.That(reader, Is.Not.Null);
+            Assert.That(reader!.FrameBytes, Is.EqualTo(8));
+            using var initial = new PreRollTrackWav(reader, 5);
+            var wav = new AnswerTrackWav(initial);
+            var buffer = new byte[(int)wav.Length];
+            Assert.That(wav.Read(0, buffer), Is.EqualTo(buffer.Length));
+            var body = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(buffer.AsSpan(AnswerTrackWav.FloatHeaderSize));
+            body[10] = 1.125f;
+            body[11] = -0.000001f;
+            using var decoded = BassPcmReader.TryCreate(buffer);
+            Assert.That(decoded, Is.Not.Null);
+            Assert.That(decoded!.FrameCount, Is.EqualTo(4101));
+            var pair = new byte[8];
+            Assert.That(decoded.ReadFrames(5, pair), Is.EqualTo(8));
+            Assert.That(BitConverter.ToSingle(pair, 0), Is.EqualTo(1.125f));
+            Assert.That(BitConverter.ToSingle(pair, 4), Is.EqualTo(-0.000001f));
+            Assert.That(decoded.ReadFrames(0, pair), Is.EqualTo(8));
+            Assert.That(pair, Is.All.Zero);
+            Assert.That(decoded.ReadFrames(4100, pair), Is.EqualTo(8));
+            Assert.That(decoded.ReadFrames(4101, pair), Is.Zero);
+        }
+
         /// <summary>Checks the length, seeking and looping of a simple sample.</summary>
         [Test]
         public void Simple_ReportsLengthSeekAndLoop()
@@ -119,6 +148,34 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(normalized.Volume, Is.EqualTo(1f).Within(0.05f), "a half amplitude source doubles its gain");
         }
 
+        /// <summary>Checks that muted playback leaves relative music and effect gains intact for capture.</summary>
+        [Test]
+        public void OutputGain_KeepsSourceVolumesIndependentOfMaster()
+        {
+            using var output = new BassOutputGain(_mixer, 0f);
+            var previous = PrivateMember.GetStaticField<BassOutputGain?>(typeof(AudioManager), "s_bassOutputGain");
+            PrivateMember.SetStaticField(typeof(AudioManager), "s_bassOutputGain", output);
+            try
+            {
+                _settings.UserSettings.Volume.Global = 0f;
+                using var simple = BassSimpleAudioSample.Create(WriteWave("simple.wav", 4410, 0.5f), normalize: false);
+                using var mixed = BassAudioSample.Create(WriteWave("mixed.wav", 4410, 0.5f), _mixer, normalize: false);
+                simple.SetVolume(0.8f);
+                mixed.SetVolume(0.6f);
+                Assert.That(simple.Volume, Is.EqualTo(0.8f).Within(1e-4f));
+                Assert.That(mixed.Volume, Is.EqualTo(0.6f).Within(1e-4f));
+                _settings.UserSettings.Volume.Global = 0.5f;
+                simple.SetVolume(0.8f);
+                mixed.SetVolume(0.6f);
+                Assert.That(simple.Volume, Is.EqualTo(0.8f).Within(1e-4f));
+                Assert.That(mixed.Volume, Is.EqualTo(0.6f).Within(1e-4f));
+            }
+            finally
+            {
+                PrivateMember.SetStaticField(typeof(AudioManager), "s_bassOutputGain", previous);
+            }
+        }
+
         /// <summary>Checks that speed changes only apply to samples created for them.</summary>
         [Test]
         public void Simple_SpeedChangeNeedsTempoSupport()
@@ -170,7 +227,7 @@ namespace MajdataPlay.Tests.Game.IO
 
             Assert.That(() => BassSimpleAudioSample.Create(garbage.Location),
                 Throws.InstanceOf<ArgumentOutOfRangeException>().Or.InstanceOf<BassException>());
-            Assert.Throws<ArgumentException>(() => new BassSimpleAudioSample(0, 1));
+            Assert.Throws<ArgumentException>(() => new BassSimpleAudioSample(0, AudioLevel.Unmeasured));
         }
 
         /// <summary>Checks that a simple sample can wrap a stream created elsewhere.</summary>
@@ -180,7 +237,7 @@ namespace MajdataPlay.Tests.Game.IO
             var wav = BassTestSupport.CreateSquareWave(2, 22050, 0.5f);
             var stream = Bass.CreateStream(wav, 0, wav.Length, BassFlags.Default);
 
-            using var sample = new BassSimpleAudioSample(stream, 1);
+            using var sample = new BassSimpleAudioSample(stream, AudioLevel.Unmeasured);
 
             Assert.That(sample.Length.TotalSeconds, Is.EqualTo(0.5).Within(0.01));
             Assert.That(sample.CanSeek, Is.False);
@@ -256,8 +313,158 @@ namespace MajdataPlay.Tests.Game.IO
         [Test]
         public void Mixer_InvalidHandles_Throw()
         {
-            Assert.Throws<ArgumentException>(() => new BassAudioSample(0, _mixer, 1));
-            Assert.Throws<ArgumentException>(() => new BassAudioSample(1, 0, 1));
+            Assert.Throws<ArgumentException>(() => new BassAudioSample(0, _mixer, AudioLevel.Unmeasured));
+            Assert.Throws<ArgumentException>(() => new BassAudioSample(1, 0, AudioLevel.Unmeasured));
+        }
+
+        /// <summary>Checks the measured level of reference sines decoded by BASS.</summary>
+        /// <remarks>Mono plays on both speakers, so it measures the same as two identical channels.</remarks>
+        /// <param name="channels">The channel count.</param>
+        /// <param name="sampleRate">The sample rate.</param>
+        /// <param name="expectedLoudness">The expected loudness in LUFS.</param>
+        [TestCase(2, 44100, -20.0)]
+        [TestCase(2, 48000, -20.0)]
+        [TestCase(1, 44100, -20.0)]
+        public void LevelScanner_MeasuresReferenceSine(int channels, int sampleRate, double expectedLoudness)
+        {
+            var level = Measure(BassTestSupport.CreateSineWave(channels, 3 * sampleRate, 0.1f, sampleRate));
+
+            Assert.That(level.HasLoudness, Is.True);
+            Assert.That(level.Loudness, Is.EqualTo(expectedLoudness).Within(0.2));
+            Assert.That(level.Peak, Is.EqualTo(0.1f).Within(1e-3f));
+        }
+
+        /// <summary>Checks that silence and undecodable data are measured as levels without a gain.</summary>
+        [Test]
+        public void LevelScanner_SilentOrInvalidTrack_HasNoGain()
+        {
+            var silent = Measure(BassTestSupport.CreateSineWave(2, BassTestSupport.SampleRate, 0f));
+            var invalid = Measure(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 });
+
+            Assert.That(silent.Gain(true), Is.EqualTo(1f));
+            Assert.That(silent.Gain(false), Is.EqualTo(1f));
+            Assert.That(invalid.HasLoudness, Is.False);
+            Assert.That(invalid.Gain(true), Is.EqualTo(1f));
+            Assert.That(invalid.Gain(false), Is.EqualTo(1f));
+        }
+
+        /// <summary>Checks that a loud track is turned down to the target, and that the switch applies to a created sample.</summary>
+        /// <param name="mixed">Whether to test the mixer sample instead of the simple one.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Normalization_LoudTrack_FollowsTheSwitch(bool mixed)
+        {
+            var wav = BassTestSupport.CreateSineWave(2, 2 * BassTestSupport.SampleRate, 0.9f);
+            using var sample = CreateSample("loud.wav", wav, mixed, normalize: true);
+            var level = GetLevel(sample);
+            Assert.That(level.Loudness, Is.EqualTo(-0.92).Within(0.3));
+            Assert.That(level.Peak, Is.EqualTo(0.9f).Within(1e-3f));
+            var balanced = 0.5 * Math.Pow(10, (-10 - level.Loudness) / 20);
+            var peakOnly = 0.5 / level.Peak;
+
+            _settings.UserSettings.Volume.LoudnessNormalization = true;
+            sample.SetVolume(1f);
+            Assert.That(sample.Volume, Is.EqualTo(balanced).Within(1e-3));
+
+            _settings.UserSettings.Volume.LoudnessNormalization = false;
+            sample.SetVolume(1f);
+            Assert.That(sample.Volume, Is.EqualTo(peakOnly).Within(1e-3));
+
+            _settings.UserSettings.Volume.LoudnessNormalization = true;
+            sample.SetVolume(1f);
+            Assert.That(sample.Volume, Is.EqualTo(balanced).Within(1e-3));
+        }
+
+        /// <summary>Checks that a quiet track is raised no further than its peak allows.</summary>
+        /// <param name="mixed">Whether to test the mixer sample instead of the simple one.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Normalization_QuietTrackWithHighPeak_IsCappedAtThePeakGain(bool mixed)
+        {
+            const int BurstFrames = 220;
+            var samples = BassTestSupport.CreateSineSamples(2, 3 * BassTestSupport.SampleRate, 0.02f);
+            var burst = BassTestSupport.CreateSineSamples(2, BurstFrames, 0.95f);
+            burst.CopyTo(samples, samples.Length / 2);
+            using var sample = CreateSample("quiet.wav", BassTestSupport.CreateWav(2, samples), mixed, normalize: true);
+            var level = GetLevel(sample);
+            Assert.That(level.Loudness, Is.LessThan(-20), "the target gain alone would clip the burst");
+            Assert.That(level.Peak, Is.EqualTo(0.95f).Within(0.01f));
+
+            _settings.UserSettings.Volume.LoudnessNormalization = true;
+            sample.SetVolume(1f);
+
+            Assert.That(sample.Volume, Is.EqualTo(0.5 / level.Peak).Within(1e-3));
+        }
+
+        /// <summary>Checks that the switch changes neither samples without normalization nor audio too short for a loudness.</summary>
+        /// <param name="mixed">Whether to test the mixer sample instead of the simple one.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Normalization_PlainOrShortAudio_IgnoresTheSwitch(bool mixed)
+        {
+            var loud = BassTestSupport.CreateSineWave(2, BassTestSupport.SampleRate, 0.9f);
+            using var plain = CreateSample("plain-loud.wav", loud, mixed, normalize: false);
+            using var brief = CreateSample("brief.wav", BassTestSupport.CreateSquareWave(2, 4410, 0.5f), mixed, normalize: true);
+
+            foreach (var enabled in new[] { true, false })
+            {
+                _settings.UserSettings.Volume.LoudnessNormalization = enabled;
+                plain.SetVolume(1f);
+                brief.SetVolume(1f);
+                Assert.That(plain.Volume, Is.EqualTo(0.5f).Within(1e-4f), $"plain, switch {enabled}");
+                Assert.That(brief.Volume, Is.EqualTo(1f).Within(1e-3f), $"brief, switch {enabled}");
+            }
+        }
+
+        /// <summary>Checks that measuring a track leaves its playback channels at the start.</summary>
+        /// <param name="mixed">Whether to test the mixer sample instead of the simple one.</param>
+        /// <param name="speedChange">Whether the sample plays through a tempo stream.</param>
+        [Test]
+        public void Normalization_StartsAtTheBeginning([Values] bool mixed, [Values] bool speedChange)
+        {
+            var wav = BassTestSupport.CreateSineWave(2, BassTestSupport.SampleRate, 0.5f);
+            using var sample = CreateSample("start.wav", wav, mixed, normalize: true, speedChange);
+
+            Assert.That(sample.CurrentSec, Is.Zero);
+            Assert.That(sample.Length.TotalSeconds, Is.EqualTo(1).Within(0.01));
+            if (!mixed)
+            {
+                var decode = PrivateMember.GetField<int>(sample, "_decode");
+                Assert.That(Bass.ChannelGetPosition(decode, PositionFlags.Decode | PositionFlags.Bytes), Is.Zero);
+            }
+        }
+
+        /// <summary>Checks that the pre-roll track resolves the same gain as the music sample it wraps.</summary>
+        /// <param name="mixed">Whether to test the mixer backend instead of the simple one.</param>
+        /// <param name="speedChange">Whether the samples play through a tempo stream.</param>
+        [Test]
+        public void PreRollMusic_AppliesTheGainOfItsSource([Values] bool mixed, [Values] bool speedChange)
+        {
+            var savedMixer = PrivateMember.GetStaticField<int>(typeof(AudioManager), "BassGlobalMixer");
+            PrivateMember.SetStaticField(typeof(AudioManager), "BassGlobalMixer", _mixer);
+            try
+            {
+                _settings.SystemSettings.Audio.Backend = mixed ? SoundBackendOption.Wasapi : SoundBackendOption.BassSimple;
+                var wav = BassTestSupport.CreateSineWave(2, BassTestSupport.SampleRate, 0.9f);
+                using var music = CreateSample("music.wav", wav, mixed, normalize: true, speedChange);
+                using var wrapped = AudioManager.TryCreatePreRollMusic(music, 0.5);
+                Assert.That(wrapped, Is.Not.Null);
+                var level = GetLevel(music);
+
+                foreach (var enabled in new[] { true, false })
+                {
+                    _settings.UserSettings.Volume.LoudnessNormalization = enabled;
+                    music.SetVolume(0.8f);
+                    wrapped!.SetVolume(0.8f);
+                    Assert.That(wrapped.Volume, Is.EqualTo(0.4f * level.Gain(enabled)).Within(1e-4f), $"switch {enabled}");
+                    Assert.That(wrapped.Volume, Is.EqualTo(music.Volume).Within(1e-5f), $"switch {enabled}");
+                }
+                Assert.That(level.Gain(true), Is.LessThan(level.Gain(false)), "the switch must matter for this track");
+            }
+            finally
+            {
+                PrivateMember.SetStaticField(typeof(AudioManager), "BassGlobalMixer", savedMixer);
+            }
         }
 
         /// <summary>Checks that the empty sample is inert.</summary>
@@ -286,6 +493,48 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(empty.Length, Is.EqualTo(TimeSpan.Zero));
             Assert.That(empty.CanSeek, Is.True);
             Assert.That(empty.DisposeAsync().IsCompletedSuccessfully, Is.True);
+        }
+
+        /// <summary>Measures encoded audio held in memory.</summary>
+        /// <param name="data">The encoded file bytes.</param>
+        /// <returns>The measured level.</returns>
+        private static AudioLevel Measure(byte[] data)
+        {
+            var handle = GCHandle.Alloc(data, GCHandleType.Pinned);
+            try
+            {
+                return BassAudioLevelScanner.Measure(handle.AddrOfPinnedObject(), data.LongLength);
+            }
+            finally
+            {
+                handle.Free();
+            }
+        }
+
+        /// <summary>Gets the level a BASS sample measured when it was created.</summary>
+        /// <param name="sample">The simple or mixer sample.</param>
+        /// <returns>The level of the sample.</returns>
+        private static AudioLevel GetLevel(AudioSampleWrap sample)
+        {
+            return sample is BassAudioSample mixer ? mixer.Level : ((BassSimpleAudioSample)sample).Level;
+        }
+
+        /// <summary>Writes an audio file and loads it as a BASS sample.</summary>
+        /// <param name="name">The file name.</param>
+        /// <param name="data">The encoded file bytes.</param>
+        /// <param name="mixed">Whether to create the mixer sample instead of the simple one.</param>
+        /// <param name="normalize">Whether the sample measures its level.</param>
+        /// <param name="speedChange">Whether the sample plays through a tempo stream.</param>
+        /// <returns>The sample, owned by the caller.</returns>
+        private AudioSampleWrap CreateSample(string name, byte[] data, bool mixed, bool normalize, bool speedChange = false)
+        {
+            var file = _temporary.Directory.CreateFile(name);
+            file.WriteAllBytes(data);
+            if (mixed)
+            {
+                return BassAudioSample.Create(file.Location, _mixer, normalize, speedChange);
+            }
+            return BassSimpleAudioSample.Create(file.Location, normalize, speedChange);
         }
 
         /// <summary>Writes a square wave WAV file into the temporary directory.</summary>

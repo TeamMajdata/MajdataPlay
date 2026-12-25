@@ -427,6 +427,31 @@ namespace MajdataPlay.Tests.Game.GamePlay.PlayMode
             Assert.That(rig.CenterText.color.a, Is.EqualTo(0f).Within(1e-5f), "The difference fades out");
         });
 
+        /// <summary>Checks that idle frames do not rebuild score text and the next judgement refreshes it.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator OnLateUpdate_SkipsUnchangedScoreText()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                _settings.UserSettings.Display.BGInfo = BGInfoOption.Combo;
+                var rig = await CreateCountedCounterAsync();
+                Report(_tap, JudgeGrade.Perfect, 0f);
+                _counter.OnLateUpdate();
+                rig.Critical.havePropertiesChanged = false;
+                rig.CenterText.havePropertiesChanged = false;
+
+                _counter.OnLateUpdate();
+                Assert.That(rig.Critical.havePropertiesChanged, Is.False);
+                Assert.That(rig.CenterText.havePropertiesChanged, Is.False);
+
+                Report(_tap, JudgeGrade.Perfect, 0f);
+                _counter.OnLateUpdate();
+                Assert.That(rig.Critical.text, Is.EqualTo("2"));
+                Assert.That(rig.CenterText.text, Is.EqualTo("2"));
+            });
+        }
+
         /// <summary>Checks the judge counts and the judge top info.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

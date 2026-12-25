@@ -87,8 +87,9 @@ namespace MajdataPlay.Rendering
             get
             {
                 EnsureCapabilities();
-                return s_profileSupported && _encodingVersion == CurrentEncodingVersion &&
-                    IsValidTexture(_profileTexture, TextureFormat.RGHalf) ? _profileTexture : null;
+                var supported = s_profileSupported && _encodingVersion == CurrentEncodingVersion;
+                var valid = supported && IsValidTexture(_profileTexture, TextureFormat.RGHalf);
+                return valid ? _profileTexture : null;
             }
         }
 
@@ -163,8 +164,8 @@ namespace MajdataPlay.Rendering
             }
             var width = texture.width;
             var height = texture.height;
-            return width > 0 && height > 0 && width <= s_maximumTextureSize && height <= s_maximumTextureSize &&
-                texture.mipmapCount == 1 && !GraphicsFormatUtility.IsSRGBFormat(texture.graphicsFormat);
+            var validSize = width > 0 && height > 0 && width <= s_maximumTextureSize && height <= s_maximumTextureSize;
+            return validSize && texture.mipmapCount == 1 && !GraphicsFormatUtility.IsSRGBFormat(texture.graphicsFormat);
         }
 
         /// <summary>Combines the existing atlas UV mapping with one matching source-distance tile.</summary>
@@ -288,11 +289,12 @@ namespace MajdataPlay.Rendering
             internal bool Matches(in Contour other)
             {
                 const float tolerance = 1e-6f;
-                return string.Equals(_spriteName, other._spriteName, StringComparison.Ordinal) &&
-                    (_size - other._size).sqrMagnitude <= tolerance && (_rect - other._rect).sqrMagnitude <= tolerance &&
-                    (_corners - other._corners).sqrMagnitude <= tolerance && (_shape - other._shape).sqrMagnitude <= tolerance &&
-                    (_circle - other._circle).sqrMagnitude <= tolerance && Mathf.Abs(_clipSmoothness - other._clipSmoothness) <= 0.001f &&
-                    Mathf.Abs(_alphaContourThreshold - other._alphaContourThreshold) <= tolerance;
+                var sameSprite = string.Equals(_spriteName, other._spriteName, StringComparison.Ordinal)
+                    && (_size - other._size).sqrMagnitude <= tolerance && (_rect - other._rect).sqrMagnitude <= tolerance;
+                var sameShape = sameSprite && (_corners - other._corners).sqrMagnitude <= tolerance
+                    && (_shape - other._shape).sqrMagnitude <= tolerance && (_circle - other._circle).sqrMagnitude <= tolerance;
+                return sameShape && Mathf.Abs(_clipSmoothness - other._clipSmoothness) <= 0.001f
+                    && Mathf.Abs(_alphaContourThreshold - other._alphaContourThreshold) <= tolerance;
             }
         }
 

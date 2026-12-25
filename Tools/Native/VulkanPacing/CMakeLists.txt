@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.20)
 project(MajdataPlayVulkanPacing LANGUAGES CXX)
 
 set(UNITY_PLUGIN_API "${CMAKE_CURRENT_SOURCE_DIR}/Unity" CACHE PATH "Unity native plug-in headers")
-# Reuse the repository's pinned Vulkan-Headers copy instead of vendoring a second one.
-set(MAJVK_VULKAN_HEADERS "${CMAKE_CURRENT_SOURCE_DIR}/../../FFmpeg/Native/ThirdParty/Vulkan-Headers/include" CACHE PATH "Vulkan headers")
+# Reuse the pinned Vulkan-Headers copy of the FFmpeg plugin's build tools (MajFFmpeg submodule) instead of vendoring a second one.
+set(MAJVK_VULKAN_HEADERS "${CMAKE_CURRENT_SOURCE_DIR}/../../../Assets/Plugins/MajdataPlay/FFmpeg/Tools~/FFmpeg/Native/ThirdParty/Vulkan-Headers/include" CACHE PATH "Vulkan headers")
 option(MAJVK_BUILD_TESTS "Build the deterministic layer tests" OFF)
 
 function(majvk_configure target)

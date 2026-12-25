@@ -5,14 +5,24 @@ using System.Reflection;
 using System.Runtime.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using MajdataPlay.Behaviours.UI;
 using MajdataPlay.Collections;
 using MajdataPlay.Databases;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.i18n;
 using MajdataPlay.IO;
+using MajdataPlay.Net;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes.Skins;
 using MajdataPlay.Scenes.List;
+using MajdataPlay.Scenes.Title;
+using MajdataPlay.Scenes.Login;
+using MajdataPlay.Scenes.Setting;
+using MajdataPlay.Scenes.SortFind;
+using MajdataPlay.Scenes.Practice;
+using MajdataPlay.Scenes.Result;
+using MajdataPlay.Scenes.TotalResult;
+using MajdataPlay.Scenes.Calibrator;
 using MajdataPlay.Settings;
 using MajdataPlay.Settings.Runtime;
 using MajdataPlay.Timer;
@@ -75,6 +85,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
             var timeProvider = MajTimeline.TimeProvider;
             var deltaTime = MajTimeline.UnscaledDeltaTime;
             var timeScale = MajTimeline.TimeScale;
+            var lastUpdateTime = PrivateMember.GetStaticField<TimeSpan>(typeof(MajTimeline), "_lastUpdateTime");
             Clock = new FakeTimeProvider { Ticks = TimeSpan.FromSeconds(100).Ticks };
             MajTimeline.TimeProvider = Clock;
             MajTimeline.TimeScale = 1f;
@@ -84,6 +95,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
                 MajTimeline.TimeProvider = timeProvider;
                 MajTimeline.TimeScale = timeScale;
                 SetDeltaTime(deltaTime);
+                PrivateMember.SetStaticField(typeof(MajTimeline), "_lastUpdateTime", lastUpdateTime);
             });
 
             // Production code logs through MajDebug asynchronously; those logs cannot be attributed to a test.
@@ -134,6 +146,14 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
             var collections = SongStorage.Collections;
             _restoreActions.Add(() => PrivateMember.SetStaticProperty(typeof(SongStorage), nameof(SongStorage.Collections), collections));
 
+            var sessions = MajEnv.Online;
+            var testSessions = MajEnv.CreateOnlineSessions();
+            PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.Online), testSessions);
+            _restoreActions.Add(() =>
+            {
+                testSessions.Dispose();
+                PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.Online), sessions);
+            });
             SnapshotDictionaryKeys(typeof(ScoreManager), "s_buckets");
             SnapshotDictionaryKeys(typeof(ChartSettingStorage), "_storage");
             var onlineBuckets = PrivateMember.GetStaticField<object?>(typeof(ScoreManager), "s_onlineBuckets");
@@ -143,8 +163,19 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
             SnapshotSingleton<SkinManager>();
             SnapshotSingleton<AudioManager>();
             SnapshotSingleton<SceneSwitcher>();
+            var currentScene = SceneSwitcher.CurrentScene;
+            _restoreActions.Add(() => PrivateMember.SetStaticProperty(
+                typeof(SceneSwitcher), nameof(SceneSwitcher.CurrentScene), currentScene));
             SnapshotSingleton<BackgroundVideoController>();
             SnapshotSingleton<ListManager>();
+            SnapshotSingleton<TitleManager>();
+            SnapshotSingleton<LoginManager>();
+            SnapshotSingleton<SettingManager>();
+            SnapshotSingleton<SortFindManager>();
+            SnapshotSingleton<PracticeManager>();
+            SnapshotSingleton<ResultScreenManager>();
+            SnapshotSingleton<TotalResultManager>();
+            SnapshotSingleton<CalibratorManager>();
             SnapshotSingleton<CoverListManager>();
             SnapshotSingleton<CollectionListManager>();
             SnapshotSingleton<GameInfo>();
@@ -215,7 +246,21 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
         /// <param name="component">The component.</param>
         protected static void Activate(Component component)
         {
+            if (component is IUiInputRoot root)
+            {
+                PrivateMember.SetStaticProperty(typeof(SceneSwitcher), nameof(SceneSwitcher.CurrentScene), root.InputScene);
+            }
             component.gameObject.SetActive(true);
+        }
+
+        /// <summary>Wires the result manager to its own confirmation button before activation.</summary>
+        /// <param name="manager">The inactive result screen containing the button.</param>
+        protected void CreateResultConfirmButton(ResultScreenManager manager)
+        {
+            var confirm = AddInactiveUi<ButtonAnimation>("Button4", manager.transform);
+            PrivateMember.SetField(manager, "_confirmBtnAnim", confirm);
+            PrivateMember.SetField(confirm, "_bindButton", new[] { ButtonZone.A4 });
+            Activate(confirm);
         }
 
         /// <summary>Creates an active canvas so TextMeshPro can generate meshes for children.</summary>

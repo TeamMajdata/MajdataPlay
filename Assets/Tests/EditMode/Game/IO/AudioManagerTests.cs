@@ -3,6 +3,11 @@ using System.Collections;
 using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.IO;
+using MajdataPlay.Net;
+using MajdataPlay.Tests.Game.Misc.Support;
+using System.IO;
+using System.Net;
+using System.Net.Http;
 using MajdataPlay.Settings;
 using ManagedBass;
 using ManagedBass.Mix;
@@ -311,6 +316,49 @@ namespace MajdataPlay.Tests.Game.IO
             });
         }
 
+        /// <summary>Checks that an SDK redirect feeds both BASS backends and the stream owns the response.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ChartPreview_UsesSdkStreamForBass()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var http = new StubHttpScope();
+                var endpoint = new ApiEndpoint { Url = new Uri("https://api.invalid/prefix/api/") };
+                var id = Guid.NewGuid();
+                var source = DownloadSource.ForChart(MajEnv.Online.GetContext(endpoint).Client.Files, id, OnlineChartResourceKind.Track);
+                var track = new Uri("https://cdn.invalid/preview.wav");
+                var wav = BassTestSupport.CreateSquareWave(2, 22050, 0.5f);
+                PrivateMember.SetStaticField(typeof(AudioManager), "BassGlobalMixer", _mixer);
+                PrivateMember.SetStaticProperty(typeof(AudioManager), nameof(AudioManager.MixingMatrix), new float[,] { { 1f, 0f }, { 0f, 1f } });
+                foreach (var backend in new[] { SoundBackendOption.BassSimple, SoundBackendOption.Wasapi })
+                {
+                    _settings.SystemSettings.Audio.Backend = backend;
+                    using var stream = new MemoryStream(wav, false);
+                    http.Responder = request =>
+                    {
+                        if (request.RequestUri == track)
+                        {
+                            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) };
+                        }
+                        var redirect = new HttpResponseMessage(HttpStatusCode.Redirect);
+                        redirect.Headers.Location = track;
+                        return redirect;
+                    };
+                    using (var preview = await _manager.LoadMusicFromSourceAsync(source))
+                    {
+                        Assert.That(preview.IsEmpty, Is.False);
+                        Assert.That(preview.CanSeek, Is.False);
+                    }
+                    await UniTask.SwitchToMainThread();
+                    Assert.That(stream.CanRead, Is.False);
+                }
+                Assert.That(http.Requests, Has.Length.EqualTo(4));
+                Assert.That(http.Requests[0].Uri.AbsolutePath, Is.EqualTo($"/prefix/api/maichart/{id}/track"));
+                Assert.That(http.Requests[1].Uri, Is.EqualTo(track));
+            });
+        }
+
         /// <summary>Checks which backends can create a recorder without an initialized output.</summary>
         [Test]
         public void CreateAudioRecorder_DependsOnTheBackend()
@@ -319,6 +367,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.Throws<NotSupportedException>(() => _manager.CreateAudioRecorder());
 
             _settings.SystemSettings.Audio.Backend = SoundBackendOption.Wasapi;
+#if UNITY_STANDALONE_WIN
             Assert.Throws<InvalidOperationException>(() => _manager.CreateAudioRecorder(), "no global mixer yet");
 
             PrivateMember.SetStaticField(typeof(AudioManager), "BassGlobalMixer", _mixer);
@@ -328,6 +377,11 @@ namespace MajdataPlay.Tests.Game.IO
             using var recorder = _manager.CreateAudioRecorder();
             Assert.That(recorder.Channels, Is.EqualTo(2));
             Assert.That(recorder.SampleRate, Is.EqualTo(BassTestSupport.SampleRate));
+#else
+            Assert.Throws<NotSupportedException>(() => _manager.CreateAudioRecorder());
+            _settings.SystemSettings.Audio.Backend = SoundBackendOption.Asio;
+            Assert.Throws<NotSupportedException>(() => _manager.CreateAudioRecorder());
+#endif
         }
 
         /// <summary>Checks that the ASIO control panel is only opened for the ASIO backend and pause notifications are accepted.</summary>

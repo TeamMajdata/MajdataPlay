@@ -1,5 +1,7 @@
+using AccountScore = MajdataNet.Client.Models.AccountScore;
 using System;
 using MajdataPlay.Collections;
+using Sdk = MajdataNet.Client.Models;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Tests.Game.Misc.Support;
 using NUnit.Framework;
@@ -119,6 +121,68 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             Assert.That(score.Late, Is.EqualTo(4));
             Assert.That(score.ComboState, Is.EqualTo(ComboState.FC));
             Assert.That(score.Timestamp, Is.GreaterThanOrEqualTo(before));
+        }
+
+        /// <summary>Checks that every wire value still maps to the corresponding game value by number.</summary>
+        [Test]
+        public void MaiScore_MatchesGameAndWireEnums()
+        {
+            foreach (ChartLevel level in Enum.GetValues(typeof(ChartLevel)))
+            {
+                Assert.That(new MaiScore().ToLegacyScore("hash", level).ChartLevel, Is.EqualTo((int)level));
+            }
+            foreach (ComboState state in Enum.GetValues(typeof(ComboState)))
+            {
+                Assert.That(((Sdk.ComboState)state).ToString(), Is.EqualTo(state.ToString()));
+            }
+        }
+
+        /// <summary>Checks that an account best retains its original precision, timestamp and level identity.</summary>
+        [Test]
+        public void MaiScore_FromOnlineScorePreservesAccountValues()
+        {
+            var source = new AccountScore
+            {
+                LevelHash = new string('a', 64),
+                ChartLevel = (int)ChartLevel.Expert,
+                Acc = new Sdk.Accuracy { Dx = 100.125, Classic = 99.75 },
+                DxScore = 4294967296L,
+                ComboState = Sdk.ComboState.FCPlus,
+                Timestamp = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc)
+            };
+
+            var local = MaiScore.FromOnlineScore(source);
+
+            Assert.That(local.LevelHash, Is.EqualTo(source.LevelHash));
+            Assert.That(local.Acc.DX, Is.EqualTo(source.Acc.Dx));
+            Assert.That(local.Acc.Classic, Is.EqualTo(source.Acc.Classic));
+            Assert.That(local.DXScore, Is.EqualTo(source.DxScore));
+            Assert.That(local.ComboState, Is.EqualTo(ComboState.FCPlus));
+            Assert.That(local.Timestamp, Is.EqualTo(source.Timestamp.UtcDateTime));
+            Assert.That(local.PlayCount, Is.EqualTo(1));
+            Assert.That(local.JudgeDetail, Is.Null);
+        }
+
+        /// <summary>Checks the level hash supplied by chart discovery for older account responses.</summary>
+        [Test]
+        public void MaiScore_FromOnlineScoreUsesResolvedLegacyHash()
+        {
+            var source = new AccountScore { Hash = "whole-chart" };
+            var resolved = new string('b', 64);
+
+            Assert.That(MaiScore.FromOnlineScore(source).LevelHash, Is.Empty);
+            Assert.That(MaiScore.FromOnlineScore(source, resolved).LevelHash, Is.EqualTo(resolved));
+        }
+
+        /// <summary>Checks that a submission requires a chart identifier and a supported difficulty.</summary>
+        [Test]
+        public void MaiScore_ToOnlineScoreRejectsInvalidRouting()
+        {
+            var score = new MaiScore();
+
+            Assert.Throws<ArgumentException>(() => score.ToLegacyScore(string.Empty, ChartLevel.Basic));
+            Assert.Throws<ArgumentOutOfRangeException>(() => score.ToLegacyScore("chart", (ChartLevel)(-1)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => score.ToLegacyScore("chart", (ChartLevel)7));
         }
 
         /// <summary>Checks the default values of a new score record.</summary>

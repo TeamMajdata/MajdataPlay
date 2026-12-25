@@ -53,7 +53,7 @@ namespace MajdataPlay.IO
         private static int s_lastId;
 
         /// <summary>The response that owns the connection; disposed when the source closes.</summary>
-        private readonly HttpResponseMessage _response;
+        private readonly IDisposable _response;
         /// <summary>The response body read by the callbacks.</summary>
         private readonly Stream _content;
         /// <summary>The body length reported to BASS, or zero when it is unknown.</summary>
@@ -75,12 +75,13 @@ namespace MajdataPlay.IO
         /// <summary>Wraps an HTTP response whose headers have been received.</summary>
         /// <param name="response">The successful response; owned by the new source.</param>
         /// <param name="content">The body stream of <paramref name="response"/>.</param>
+        /// <param name="length">The decoded length, or zero if unknown.</param>
         /// <param name="displayUri">The URI without its query, for log messages.</param>
-        private BassHttpFileSource(HttpResponseMessage response, Stream content, string displayUri)
+        internal BassHttpFileSource(IDisposable response, Stream content, long length, string displayUri)
         {
             _response = response;
             _content = content;
-            _length = GetContentLength(response);
+            _length = length;
             _displayUri = displayUri;
             _id = Interlocked.Increment(ref s_lastId);
         }
@@ -122,7 +123,7 @@ namespace MajdataPlay.IO
                 }
                 response.EnsureSuccessStatusCode();
                 var content = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-                var source = new BassHttpFileSource(response, content, displayUri);
+                var source = new BassHttpFileSource(response, content, GetContentLength(response), displayUri);
                 // The source owns the response from here on and releases it on every path.
                 response = null;
 
@@ -141,7 +142,7 @@ namespace MajdataPlay.IO
         /// <exception cref="OperationCanceledException"><paramref name="token"/> was cancelled.</exception>
         /// <exception cref="IOException">The response body failed before BASS could identify the format.</exception>
         /// <exception cref="BassException">BASS could not create the stream.</exception>
-        private int CreateStream(BassFlags flags, CancellationToken token)
+        internal int CreateStream(BassFlags flags, CancellationToken token)
         {
             s_sources[_id] = this;
             var stream = 0;
@@ -244,8 +245,14 @@ namespace MajdataPlay.IO
             }
             try
             {
-                _content.Dispose();
-                _response.Dispose();
+                try
+                {
+                    _content.Dispose();
+                }
+                finally
+                {
+                    _response.Dispose();
+                }
             }
             catch (Exception e)
             {

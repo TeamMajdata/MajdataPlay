@@ -279,6 +279,35 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SortFindScene
             Assert.That(PrivateMember.GetField<bool>(_manager, "_isExited"), Is.False);
         }
 
+        /// <summary>Checks disabling a view cancels a pending confirmation and rejects native callbacks.</summary>
+        /// <returns>The menu startup coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Disable_DropsPendingConfirmAndNativeSubmission()
+        {
+            yield return StartManager();
+            _search.text = "pending";
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.Step();
+            _manager.enabled = false;
+            _search.onSubmit.Invoke(_search.text);
+            InputSimulator.SetButton(ButtonZone.A4, false);
+            InputSimulator.Step();
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.Step();
+            _manager.enabled = true;
+            for (var i = 0; i < 8; i++)
+            {
+                InputSimulator.Step(0.05f);
+            }
+            Assert.That(PrivateMember.GetField<bool>(_manager, "_isExited"), Is.False);
+            Assert.That(SongStorage.OrderBy.Keyword, Is.Empty);
+            InputSimulator.SetButton(ButtonZone.A4, false);
+            InputSimulator.Step();
+            ExpectSceneSwitch();
+            InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A4);
+            Assert.That(SongStorage.OrderBy.Keyword, Is.EqualTo("pending"));
+        }
+
         /// <summary>Checks that submitting the search applies the order once.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

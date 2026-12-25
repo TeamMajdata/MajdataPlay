@@ -1531,13 +1531,10 @@ namespace MajdataPlay.Scenes.Game
             var endFlagPos = slideText.IndexOf('K');
             var startPos = 0;
             var endPos = 0;
-            var isInvalid = endFlagPos == -1 ||
-                            endFlagPos == slideText.Length - 1 ||
-                            !int.TryParse(slideText.Slice(0, 1), out startPos) ||
-                            !int.TryParse(slideText.Slice(endFlagPos + 1, 1), out endPos) ||
-                            !startPos.InRange(1, 8) ||
-                            !endPos.InRange(1, 8);
-            if (isInvalid)
+            var hasEndKey = endFlagPos != -1 && endFlagPos != slideText.Length - 1;
+            var parsedKeys = hasEndKey && int.TryParse(slideText.Slice(0, 1), out startPos)
+                && int.TryParse(slideText.Slice(endFlagPos + 1, 1), out endPos);
+            if (!parsedKeys || !startPos.InRange(1, 8) || !endPos.InRange(1, 8))
             {
                 throw new InvalidSimaiSyntaxException(timing.RawTextPositionX, timing.RawTextPositionY, note.RawContent);
             }

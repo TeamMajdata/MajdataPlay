@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.IO;
+using MajdataPlay.Utils;
 using ManagedBass;
 using NUnit.Framework;
 using UnityEngine.TestTools;
@@ -65,6 +66,137 @@ namespace MajdataPlay.Tests.Game.IO
 
                 await AssertThrowsAsync<HttpRequestException>(() => BassHttpFileSource.CreateStreamAsync(client, s_uri, BassFlags.Decode).AsTask());
                 Assert.That(BassHttpFileSource.ActiveSourceCount, Is.EqualTo(0));
+            });
+        }
+
+        /// <summary>Checks that the mobile registration strategy selects BASSOpus for memory and buffered streams.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator RegisteredOpusPlugin_DecodesMemoryAndHttpWithoutClaimingWav()
+        {
+#if UNITY_EDITOR_OSX
+            const string library = AudioManager.AppleOpusPluginName;
+#elif UNITY_EDITOR_WIN
+            var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Windows/x64/bassopus.dll";
+#else
+            var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Linux/x64/libbassopus.so";
+#endif
+            // A quarter second of 48 kHz mono silence encoded with libopus.
+            var opus = Convert.FromBase64String(
+                "T2dnUwACAAAAAAAAAABUJRAiAAAAAGi+AaABE09wdXNIZWFkAQE4AYC7AAAAAABPZ2dTAAAAAAAAAAAAAFQlECIBAAAAmkto" +
+                "/AE8T3B1c1RhZ3MMAAAATGF2ZjYzLjEuMTAyAQAAABwAAABlbmNvZGVyPUxhdmM2My4xLjEwMiBsaWJvcHVzT2dnUwAEGDAA" +
+                "AAAAAABUJRAiAgAAABXXBukNAwMDAwMDAwMDAwMDA/j//vj//vj//vj//vj//vj//vj//vj//vj//vj//vj//vj//vj//g==");
+            return CheckDecoderPlugin(library, opus, ChannelType.OPUS);
+        }
+
+#if UNITY_EDITOR_WIN || UNITY_EDITOR_LINUX
+        /// <summary>Exercises BASS_AAC on editor hosts that ship the same decoder as Android.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator RegisteredAacPlugin_DecodesMemoryAndHttpWithoutClaimingWav()
+        {
+#if UNITY_EDITOR_WIN
+            var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Windows/x64/bass_aac.dll";
+#else
+            var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Linux/x64/libbass_aac.so";
+#endif
+            return CheckDecoderPlugin(library, CreateAacSilence(), ChannelType.AAC);
+        }
+#elif UNITY_EDITOR_OSX
+        /// <summary>Checks that registering the Apple Opus decoder leaves AAC decoding to CoreAudio.</summary>
+        [Test]
+        public void RegisteredOpusPlugin_LeavesAacOnCoreAudio()
+        {
+            var plugin = AudioManager.RegisterDecoderPlugin(AudioManager.AppleOpusPluginName);
+            Assert.That(plugin, Is.Not.Zero, Bass.LastError.ToString());
+            try
+            {
+                var aac = CreateAacSilence();
+                var stream = BassHelper.CreateStream(aac, 0, aac.Length, BassFlags.Decode);
+                try
+                {
+                    var info = Bass.ChannelGetInfo(stream);
+                    Assert.That(info.Plugin, Is.Zero);
+                    Assert.That(info.ChannelType, Is.EqualTo(ChannelType.CA));
+                }
+                finally
+                {
+                    Bass.StreamFree(stream);
+                }
+            }
+            finally
+            {
+                Bass.PluginFree(plugin);
+            }
+        }
+#endif
+
+        /// <summary>Creates a quarter second of 48 kHz mono silence encoded as AAC-LC in ADTS.</summary>
+        /// <returns>The encoded audio bytes.</returns>
+        private static byte[] CreateAacSilence()
+        {
+            return Convert.FromBase64String(
+                "//FMQANf/NwATGF2YzYzLjEuMTAyAAIwQA7/8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF//AEYIAf/" +
+                "8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF//AEYIAf/8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF/" +
+                "/AEYIAf/8UxAAX/8ARggB//xTEABf/wBGCAH//FMQAF//AEYIAc=");
+        }
+
+        /// <summary>Verifies decoder selection by content, including a stream served under a WAV URL.</summary>
+        /// <param name="library">Plugin name or absolute library path.</param>
+        /// <param name="encoded">Encoded audio fixture.</param>
+        /// <param name="expectedType">BASS channel type for the fixture.</param>
+        /// <returns>The test coroutine.</returns>
+        private static IEnumerator CheckDecoderPlugin(string library, byte[] encoded, ChannelType expectedType)
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var plugin = AudioManager.RegisterDecoderPlugin(library);
+                Assert.That(plugin, Is.Not.Zero, Bass.LastError.ToString());
+                try
+                {
+                    var flags = BassFlags.Decode | BassFlags.Float | BassFlags.Prescan;
+                    var memory = BassHelper.CreateStream(encoded, 0, encoded.Length, flags);
+                    try
+                    {
+                        var info = Bass.ChannelGetInfo(memory);
+                        Assert.That(info.Plugin, Is.EqualTo(plugin));
+                        Assert.That(info.ChannelType, Is.EqualTo(expectedType));
+                        Assert.That(info.Flags.HasFlag(BassFlags.Float), Is.True);
+                    }
+                    finally
+                    {
+                        Bass.StreamFree(memory);
+                    }
+
+                    using var client = new HttpClient(new StaticHandler(HttpStatusCode.OK, encoded));
+                    var stream = await BassHttpFileSource.CreateStreamAsync(client, s_uri, BassFlags.Decode);
+                    try
+                    {
+                        Assert.That(Bass.ChannelGetInfo(stream).Plugin, Is.EqualTo(plugin));
+                        var buffer = new byte[512];
+                        Assert.That(Bass.ChannelGetData(stream, buffer, buffer.Length), Is.GreaterThan(0));
+                    }
+                    finally
+                    {
+                        Bass.StreamFree(stream);
+                    }
+                    await WaitUntil(() => BassHttpFileSource.ActiveSourceCount == 0);
+
+                    var wav = BassTestSupport.CreateSquareWave(1, 8000, 0.5f);
+                    var other = BassHelper.CreateStream(wav, 0, wav.Length, BassFlags.Decode);
+                    try
+                    {
+                        Assert.That(Bass.ChannelGetInfo(other).Plugin, Is.Zero);
+                    }
+                    finally
+                    {
+                        Bass.StreamFree(other);
+                    }
+                }
+                finally
+                {
+                    Bass.PluginFree(plugin);
+                }
             });
         }
 

@@ -22,16 +22,24 @@ namespace MajdataPlay.Recording
     /// If muxing fails, the video-only capture is kept in the output directory instead. Control the recorder on the Unity main
     /// thread. The recorder owns the audio recorder but not the capturer component.
     /// </remarks>
-    public sealed class FFmpegRecorder : IRecorder
+    public sealed partial class FFmpegRecorder : IRecorder
     {
         /// <summary>Sets how often the worker drains captured audio to the temporary PCM file.</summary>
         private const int AudioDrainIntervalMilliseconds = 20;
         /// <summary>Sets how many seconds of audio one drain pass can move.</summary>
         private const int AudioDrainBufferDivisor = 10;
+        /// <summary>Leaves sample headroom for AAC overshoot without boosting quiet recordings.</summary>
+        private const float RecordingPeakLimit = 0.85f;
+        /// <summary>Stores the requested recording volume independently from the device playback volume.</summary>
+        private readonly float _audioGain;
+        /// <summary>Tracks the maximum absolute sample on the drain worker until the final drain completes.</summary>
+        private float _audioPeak;
         /// <summary>Supplies the camera video.</summary>
         private readonly FFmpegCameraCapturer _capturer;
         /// <summary>Supplies the final audio mix.</summary>
         private readonly IAudioRecorder _audioRecorder;
+        /// <summary>Identifies the latest deferred start so a withdrawn request cannot consume a later start.</summary>
+        private object? _restartAfterSave;
         /// <summary>Stores the current lifecycle step.</summary>
         private RecorderState _state;
         /// <summary>Stores the output name prefix, usually the chart title.</summary>
@@ -56,6 +64,15 @@ namespace MajdataPlay.Recording
         /// <exception cref="ArgumentNullException">The capturer or audio recorder is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">The container is not defined.</exception>
         public FFmpegRecorder(FFmpegCameraCapturer capturer, IAudioRecorder audioRecorder, MediaContainerFormat container)
+            : this(capturer, audioRecorder, container, 1f)
+        {
+        }
+
+        /// <inheritdoc cref="FFmpegRecorder(FFmpegCameraCapturer, IAudioRecorder, MediaContainerFormat)"/>
+        /// <param name="audioGain">The linear recording volume, applied after whole-recording peak protection.</param>
+        /// <exception cref="ArgumentOutOfRangeException">The requested audio gain is outside zero to one.</exception>
+        public FFmpegRecorder(FFmpegCameraCapturer capturer, IAudioRecorder audioRecorder, MediaContainerFormat container,
+            float audioGain)
         {
             if (capturer == null)
             {
@@ -65,6 +82,11 @@ namespace MajdataPlay.Recording
             {
                 throw new ArgumentOutOfRangeException(nameof(container));
             }
+            if (!(audioGain >= 0f && audioGain <= 1f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(audioGain));
+            }
+            _audioGain = audioGain;
             _capturer = capturer;
             _audioRecorder = audioRecorder ?? throw new ArgumentNullException(nameof(audioRecorder));
             ContainerFormat = container;
@@ -83,6 +105,12 @@ namespace MajdataPlay.Recording
             Finalizing
         }
 
+        /// <summary>Tracks the game's outstanding save across scenes and recorder replacements, with failures observed.</summary>
+        internal static Task PendingSave { get; private set; } = Task.CompletedTask;
+
+        /// <summary>Preserves the previous outcome for the result screen without replaying the exception.</summary>
+        internal bool LastSaveFailed => _finalizeTask.IsFaulted || _finalizeTask.IsCanceled;
+
         /// <summary>Gets whether a recording is starting or capturing.</summary>
         public bool IsRecording => _state == RecorderState.Starting || _state == RecorderState.Recording;
         /// <summary>Gets whether the capturer component still exists and this recorder is not disposed.</summary>
@@ -99,7 +127,7 @@ namespace MajdataPlay.Recording
         }
 
         /// <summary>Opens the capture files and starts video and audio capture together.</summary>
-        /// <returns>A task completing when capture has begun; calls while not idle complete immediately.</returns>
+        /// <returns>Completion of startup after any outstanding save. Repeated requests share the pending start.</returns>
         /// <exception cref="ObjectDisposedException">The recorder has been disposed.</exception>
         /// <exception cref="InvalidOperationException">The capturer cannot start or stopped before capture began.</exception>
         /// <exception cref="NotSupportedException">The capturer's encoder or GPU readback is unavailable.</exception>
@@ -107,13 +135,40 @@ namespace MajdataPlay.Recording
         public Task StartRecordAsync()
         {
             EnsureIsOpen();
-            if (_state != RecorderState.Idle)
+            if (_restartAfterSave != null || _state == RecorderState.Starting)
+            {
+                return _startTask;
+            }
+            if (_state == RecorderState.Recording)
             {
                 return Task.CompletedTask;
             }
+            if (!PendingSave.IsCompleted)
+            {
+                var request = new object();
+                _restartAfterSave = request;
+                _startTask = StartAfterSaveAsync(PendingSave, request);
+                return _startTask;
+            }
+            _finalizeTask = Task.CompletedTask;
             _state = RecorderState.Starting;
             _startTask = StartCoreAsync();
             return _startTask;
+        }
+
+        /// <summary>Yields until the previous take has finished saving, without blocking the Unity thread.</summary>
+        /// <param name="save">The observed completion of the previous save.</param>
+        /// <param name="request">Identity of the start request waiting for this save.</param>
+        /// <returns>Completion of the requested start unless stopped or disposed in the meantime.</returns>
+        private async Task StartAfterSaveAsync(Task save, object request)
+        {
+            await save;
+            if (!ReferenceEquals(_restartAfterSave, request) || _isDisposed)
+            {
+                return;
+            }
+            _restartAfterSave = null;
+            await StartRecordAsync();
         }
 
         /// <summary>Stops recording without waiting for the output; failures are logged.</summary>
@@ -121,7 +176,7 @@ namespace MajdataPlay.Recording
         public void StopRecord()
         {
             EnsureIsOpen();
-            _ = LogFailureAsync(StopRecordAsync(), "stop");
+            _ = StopAndObserveAsync();
         }
 
         /// <summary>Stops capture and waits until the output file has been written.</summary>
@@ -150,11 +205,10 @@ namespace MajdataPlay.Recording
             {
                 return;
             }
-            if (_capturer == null || _capturer.State == CameraCaptureState.Error || _capturer.State == CameraCaptureState.Stopped
-                || _audioDrainTask.IsFaulted)
+            if (VideoStopped || _audioDrainTask.IsFaulted)
             {
                 MajDebug.LogWarning(nameof(FFmpegRecorder), "A recording source stopped unexpectedly; finalizing the recording");
-                _ = LogFailureAsync(StopCoreAsync(), "finalize");
+                _ = StopAndObserveAsync();
             }
         }
 
@@ -170,7 +224,22 @@ namespace MajdataPlay.Recording
             _ = LogFailureAsync(DisposeCoreAsync(), "dispose");
         }
 
-        /// <summary>Starts the capturer and, from its Started event, the audio recorder and its drain worker.</summary>
+        /// <summary>Gets whether the active video producer has stopped or encountered a fault.</summary>
+        private bool VideoStopped
+        {
+            get
+            {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if (_surface is not null)
+                {
+                    return !_surface.Healthy;
+                }
+#endif
+                return _capturer == null || _capturer.State == CameraCaptureState.Error || _capturer.State == CameraCaptureState.Stopped;
+            }
+        }
+
+        /// <summary>Starts the selected video source, the audio recorder and its drain worker.</summary>
         /// <returns>A task completing when capture has begun.</returns>
         private async Task StartCoreAsync()
         {
@@ -180,21 +249,12 @@ namespace MajdataPlay.Recording
             {
                 files = RecordingFiles.Create(_name, ContainerFormat);
                 audioOutput = FileSystem.File.OpenWrite(files.AudioPath);
-                // Started is raised in the same call that starts the capture clock, giving both streams one origin.
-                _capturer.Started += OnCaptureStarted;
-                try
-                {
-                    await _capturer.StartRecordingAsync(files.VideoPath);
-                }
-                finally
-                {
-                    _capturer.Started -= OnCaptureStarted;
-                }
-                if (!_capturer.IsRecording)
-                {
-                    throw new InvalidOperationException("The capturer stopped before recording began.");
-                }
-
+#if UNITY_ANDROID && !UNITY_EDITOR
+                await StartAndroidVideoAsync(files.VideoPath);
+#else
+                await StartCameraAsync(files.VideoPath);
+#endif
+                _audioPeak = 0f;
                 var drainStop = new CancellationTokenSource();
                 var drainOutput = audioOutput;
                 audioOutput = null;
@@ -203,15 +263,28 @@ namespace MajdataPlay.Recording
                     CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
                 _files = files;
                 _state = RecorderState.Recording;
-                MajDebug.LogInfo(nameof(FFmpegRecorder), $"Recording {_capturer.Width}x{_capturer.Height}@{_capturer.FrameRate} "
-                    + $"{_capturer.EncoderName} with {_audioRecorder.SampleRate} Hz x{_audioRecorder.Channels} audio");
+#if UNITY_ANDROID && !UNITY_EDITOR
+                var settings = _capturer.Options;
+                var encoder = _surface is not null ? "Vulkan Surface" : _capturer.EncoderName;
+                var video = $"{settings.Width}x{settings.Height}@{settings.FrameRate} {encoder}";
+#else
+                var video = $"{_capturer.Width}x{_capturer.Height}@{_capturer.FrameRate} {_capturer.EncoderName}";
+#endif
+                MajDebug.LogInfo(nameof(FFmpegRecorder), $"Recording {video} with {_audioRecorder.SampleRate} Hz x{_audioRecorder.Channels} audio");
             }
+#if UNITY_ANDROID && !UNITY_EDITOR
+            catch (Exception startupError)
+#else
             catch
+#endif
             {
                 try
                 {
                     try
                     {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                        await RollBackAndroidStartAsync(startupError);
+#endif
                         _audioRecorder.Stop();
                     }
                     finally
@@ -235,19 +308,75 @@ namespace MajdataPlay.Recording
             }
         }
 
+        /// <summary>Starts the original FFmpeg camera capture and synchronizes audio to its start event.</summary>
+        /// <param name="path">New video-only output path.</param>
+        /// <param name="token">Cancels the acquisition and startup of the encoder.</param>
+        /// <returns>Completion of camera startup.</returns>
+        /// <exception cref="OperationCanceledException">The recording was canceled before startup completed.</exception>
+        /// <exception cref="InvalidOperationException">The capturer stopped during preparation.</exception>
+        private async Task StartCameraAsync(string path, CancellationToken token = default)
+        {
+            // Started is raised in the same call that starts the capture clock, giving both streams one origin.
+            _capturer.Started += OnCaptureStarted;
+            try
+            {
+                await _capturer.StartRecordingAsync(path, token);
+            }
+            finally
+            {
+                _capturer.Started -= OnCaptureStarted;
+            }
+            if (!_capturer.IsRecording)
+            {
+                throw new InvalidOperationException("The capturer stopped before recording began.");
+            }
+        }
+
         /// <summary>Starts audio capture at the capturer's clock origin.</summary>
         /// <param name="capturer">The capturer that began recording.</param>
         private void OnCaptureStarted(FFmpegCameraCapturer capturer)
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // Started runs synchronously on the main thread before the first camera callback.
+            Android.AndroidCapturePolicy.RequireOpenedHardware(capturer.EncoderType, capturer.EncoderName, capturer.Options.Format);
+#endif
             _audioRecorder.Start();
         }
 
-        /// <summary>Waits for a pending start, then finalizes an active recording or waits for one already finalizing.</summary>
-        /// <returns>A task completing when no recording is active.</returns>
-        private async Task StopCoreAsync()
+        /// <summary>Stops capture for callers that need cleanup to finish but do not own the failure.</summary>
+        /// <returns>The observed save, including any work started by a previous recorder.</returns>
+        internal Task StopAndObserveAsync()
+        {
+            _ = StopCoreAsync();
+            return PendingSave;
+        }
+
+        /// <summary>Shares a single stop operation among all concurrent callers.</summary>
+        /// <returns>The original task for an active take, or an observed wait when already idle.</returns>
+        private Task StopCoreAsync()
+        {
+            _restartAfterSave = null;
+            if (_state == RecorderState.Idle)
+            {
+                return PendingSave;
+            }
+            if (_finalizeTask.IsCompleted)
+            {
+                _finalizeTask = StopAndFinalizeAsync();
+                PendingSave = ObserveSaveAsync(_finalizeTask);
+            }
+            return _finalizeTask;
+        }
+
+        /// <summary>Stops a starting camera before draining the recording, if it actually started.</summary>
+        /// <returns>Completion of the single finalization attempt.</returns>
+        private async Task StopAndFinalizeAsync()
         {
             if (_state == RecorderState.Starting)
             {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                _preparing?.Cancel();
+#endif
                 try
                 {
                     await _startTask;
@@ -260,9 +389,23 @@ namespace MajdataPlay.Recording
             }
             if (_state == RecorderState.Recording)
             {
-                _finalizeTask = FinalizeAsync();
+                await FinalizeAsync();
             }
-            await _finalizeTask;
+        }
+
+        /// <summary>Observes the shared task even when callers only poll completion during navigation.</summary>
+        /// <param name="save">The take's one stop task.</param>
+        /// <returns>Successful completion after either saving or failure recovery.</returns>
+        private static async Task ObserveSaveAsync(Task save)
+        {
+            try
+            {
+                await save;
+            }
+            catch (Exception)
+            {
+                // FinalizeAsync reports the error and recovery files together. Never rethrow it on disposal.
+            }
         }
 
         /// <summary>Stops both sources in one frame, waits for their files, and writes the output.</summary>
@@ -289,7 +432,11 @@ namespace MajdataPlay.Recording
                 var videoCompletion = Task.CompletedTask;
                 try
                 {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                    videoCompletion = StopAndroidVideoAsync();
+#else
                     videoCompletion = _capturer.StopRecordingAsync();
+#endif
                 }
                 catch (Exception error)
                 {
@@ -310,12 +457,11 @@ namespace MajdataPlay.Recording
                     ExceptionDispatchInfo.Capture(stopError).Throw();
                 }
                 await WriteOutputAsync(files);
-                DeleteTemporaryFile(files.AudioPath);
-                DeleteTemporaryFile(files.VideoPath);
             }
-            catch
+            catch (Exception error)
             {
-                MajDebug.LogError(nameof(FFmpegRecorder), $"Recording finalization failed; untransferred recovery sources are retained: video={files.VideoPath}; PCM={files.AudioPath}");
+                MajDebug.LogError(nameof(FFmpegRecorder), $"Recording finalization failed: {error} "
+                    + $"Recovery paths: video={files.VideoPath}; PCM={files.AudioPath}; output={files.MuxedPath}");
                 throw;
             }
             finally
@@ -325,46 +471,67 @@ namespace MajdataPlay.Recording
             }
         }
 
-        /// <summary>Muxes the temporary files into a local file and moves it into the output directory.</summary>
-        /// <param name="files">The files of the finished recording.</param>
-        /// <returns>A task completing after the output has been moved.</returns>
-        private async Task WriteOutputAsync(RecordingFiles files)
+        /// <summary>Snapshots the completed capture and schedules every file operation on a worker.</summary>
+        /// <param name="files">The closed input files and reserved output names.</param>
+        /// <returns>Completion of muxing, final storage transfer and temporary file cleanup.</returns>
+        private Task WriteOutputAsync(RecordingFiles files)
         {
             var sampleRate = _audioRecorder.SampleRate;
             var channels = _audioRecorder.Channels;
-            // The capture DSP sees audio before the device plays it; delaying it restores what was heard with each frame.
             var audioDelay = _audioRecorder.PlaybackDelay;
             var container = ContainerFormat;
+            var directory = MajEnv.RecordOutputsDirectory;
+            var gain = _audioPeak > RecordingPeakLimit ? _audioGain * (RecordingPeakLimit / _audioPeak) : _audioGain;
+            MajDebug.LogInfo(nameof(FFmpegRecorder),
+                $"Audio mix peak={_audioPeak:F6}, requested gain={_audioGain:F6}, applied gain={gain:F6}");
+            MajDebug.LogInfo(nameof(FFmpegRecorder), $"Saving {files.OutputName} on a worker");
+            return Task.Run(() => WriteOutput(files, directory, sampleRate, channels, audioDelay, container, gain));
+        }
+
+        /// <summary>Muxes and publishes a complete capture without returning to the player loop between file operations.</summary>
+        /// <param name="files">The inputs, local staging file and final names.</param>
+        /// <param name="directory">The destination captured by the main thread.</param>
+        /// <param name="sampleRate">PCM sample rate in hertz.</param>
+        /// <param name="channels">Number of interleaved PCM channels.</param>
+        /// <param name="audioDelay">Measured time until the first captured frame played.</param>
+        /// <param name="container">Requested output container.</param>
+        /// <param name="gain">Linear gain after whole-recording peak protection.</param>
+        /// <exception cref="IOException">An input, output or storage transfer failed.</exception>
+        /// <exception cref="InvalidOperationException">FFmpeg failed to encode or mux the recording.</exception>
+        /// <exception cref="NotSupportedException">The requested container cannot store the recording.</exception>
+        private static void WriteOutput(RecordingFiles files, StorageDirectory directory, int sampleRate, int channels,
+            TimeSpan audioDelay, MediaContainerFormat container, float gain)
+        {
+            string? audioCodec;
             try
             {
-                var audioCodec = await Task.Run(() =>
-                {
-                    using var profile = UnityProfiler.Create("FFmpegRecorder.Mux");
-                    using (var pcm = FileSystem.File.OpenRead(files.AudioPath))
-                    using (var output = FileSystem.File.OpenWrite(files.MuxedPath))
-                    {
-                        return FFmpegMediaMuxer.Mux(files.VideoPath, pcm, sampleRate, channels, output, container, audioDelay);
-                    }
-                });
-                MoveToOutputDirectory(files.MuxedPath, files.OutputName);
-                MajDebug.LogInfo(nameof(FFmpegRecorder), $"Saved {files.OutputName} with {audioCodec ?? "no"} audio "
-                    + $"delayed by {audioDelay.TotalMilliseconds:F1} ms");
+                using var profile = UnityProfiler.Create("FFmpegRecorder.Mux");
+                using var pcm = FileSystem.File.OpenRead(files.AudioPath);
+                using var output = FileSystem.File.OpenWrite(files.MuxedPath);
+                audioCodec = FFmpegMediaMuxer.Mux(files.VideoPath, pcm, sampleRate, channels, output, container,
+                    audioDelay, CancellationToken.None, gain);
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
                 DeleteTemporaryFile(files.MuxedPath);
-                MajDebug.LogError(nameof(FFmpegRecorder), $"Muxing failed; keeping the video-only capture as {files.VideoOnlyOutputName}");
+                MajDebug.LogError(nameof(FFmpegRecorder), $"Muxing failed, keeping the video-only capture as {files.VideoOnlyOutputName}");
                 try
                 {
-                    MoveToOutputDirectory(files.VideoPath, files.VideoOnlyOutputName);
+                    MoveToOutputDirectory(files.VideoPath, directory, files.VideoOnlyOutputName);
                 }
                 catch (Exception moveError)
                 {
-                    // Keep the muxing failure as the reported error.
                     MajDebug.LogError(nameof(FFmpegRecorder), $"Cannot keep the video-only capture: {moveError.Message}");
                 }
                 throw;
             }
+
+            // A transfer failure must keep the already muxed file as well as the recoverable inputs.
+            MoveToOutputDirectory(files.MuxedPath, directory, files.OutputName);
+            DeleteTemporaryFile(files.AudioPath);
+            DeleteTemporaryFile(files.VideoPath);
+            MajDebug.LogInfo(nameof(FFmpegRecorder), $"Saved {files.OutputName} with {audioCodec ?? "no"} audio "
+                + $"delayed by {audioDelay.TotalMilliseconds:F1} ms");
         }
 
         /// <summary>Copies captured audio to the PCM file until asked to stop, then drains the remainder and closes the file.</summary>
@@ -408,6 +575,20 @@ namespace MajdataPlay.Recording
             int count;
             while ((count = _audioRecorder.Read(samples)) > 0)
             {
+                var peak = _audioPeak;
+                for (var i = 0; i < count; i++)
+                {
+                    var amplitude = Math.Abs(samples[i]);
+                    if (float.IsNaN(amplitude) || float.IsInfinity(amplitude))
+                    {
+                        samples[i] = 0f;
+                    }
+                    else if (amplitude > peak)
+                    {
+                        peak = amplitude;
+                    }
+                }
+                _audioPeak = peak;
                 output.Write(MemoryMarshal.AsBytes(samples.AsSpan(0, count)));
             }
         }
@@ -418,7 +599,7 @@ namespace MajdataPlay.Recording
         {
             try
             {
-                await StopCoreAsync();
+                await StopAndObserveAsync();
             }
             finally
             {
@@ -428,12 +609,12 @@ namespace MajdataPlay.Recording
 
         /// <summary>Moves a local file into the output directory, copying when the directory uses another storage backend.</summary>
         /// <param name="sourcePath">The local file to move.</param>
+        /// <param name="outputDirectory">The selected output directory.</param>
         /// <param name="outputName">The file name in the output directory.</param>
-        private static void MoveToOutputDirectory(string sourcePath, string outputName)
+        /// <exception cref="IOException">The move or cross-provider copy failed.</exception>
+        private static void MoveToOutputDirectory(string sourcePath, StorageDirectory outputDirectory, string outputName)
         {
-            // Runs on the continuation of the stop, usually the Unity main thread; a copy across storage backends can stall it.
             using var profile = UnityProfiler.Create("FFmpegRecorder.MoveToOutputDirectory");
-            var outputDirectory = MajEnv.RecordOutputsDirectory;
             var source = FileSystem.File.Open(sourcePath);
             if (ReferenceEquals(source.FileSystem, outputDirectory.FileSystem))
             {

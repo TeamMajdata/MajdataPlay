@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using System.Linq;
@@ -5,6 +6,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using Cysharp.Threading.Tasks;
+using MajdataPlay.IO;
 using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
 using MajdataPlay.Scenes.Result.Components;
@@ -350,6 +352,41 @@ namespace MajdataPlay.Tests.Game.Scenes.ResultScene
             Assert.That(missing.ToString(), Is.Empty, $"The panel face has no glyph for: {missing}");
         }
 
+        /// <summary>
+        /// Checks that re-enabling the panel while the like contact stays held does not vote until the contact releases
+        /// and a new press arrives.
+        /// </summary>
+        [Test]
+        public void OnPreUpdate_ContinuousLikeHoldAcrossCancel_DoesNotVote()
+        {
+            PrivateMember.SetField(_panel, "_loaded", true);
+            var buffer = new UiInputFrame.Buffer();
+            var buttons = new InputControlState[UiInputSource.ButtonCount];
+            var sensors = new InputControlState[UiInputSource.SensorCount];
+            var like = (int)SensorArea.C;
+            sensors[like].Update(true, true, false, 0.01f);
+            DispatchPanel(buffer.Publish(9, 1, buttons, sensors, 0, 0));
+            PrivateMember.SetField(_panel, "_vote", 0);
+            ((IUiInputHandler)_panel).CancelInput();
+
+            sensors[like].Update(true, false, false, 0.01f);
+            DispatchPanel(buffer.Publish(10, 1, buttons, sensors, 0, 0));
+            Assert.That(PrivateMember.GetField<int>(_panel, "_vote"), Is.EqualTo(0), "a held contact after reopening is not a new press");
+            sensors[like].Update(false, false, true, 0.01f);
+            DispatchPanel(buffer.Publish(11, 1, buttons, sensors, 0, 0));
+            sensors[like].Update(true, true, false, 0.01f);
+            DispatchPanel(buffer.Publish(12, 1, buttons, sensors, 0, 0));
+            Assert.That(PrivateMember.GetField<int>(_panel, "_vote"), Is.EqualTo(1), "a real release and new press votes again");
+        }
+
+        /// <summary>Routes one synthetic frame through the panel's input contract.</summary>
+        /// <param name="frame">The independent test publication.</param>
+        private void DispatchPanel(in UiInputFrame frame)
+        {
+            var context = new UiInputContext(frame);
+            ((IUiInputHandler)_panel).HandleInput(ref context);
+        }
+
         /// <summary>Loads the font the labels of the panel are drawn with.</summary>
         /// <returns>The font asset.</returns>
         private static TMP_FontAsset LoadPanelFace()
@@ -377,8 +414,9 @@ namespace MajdataPlay.Tests.Game.Scenes.ResultScene
                 Username = "user",
                 Password = "pass"
             };
-            endpoint.RuntimeConfig.IsLoggedIn = true;
-            endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.QRCode;
+            var context = MajEnv.Online.GetContext(endpoint);
+            context.SetUserProfile(new UserProfile { Username = "player" });
+            context.SetAuthentication(NetAuthMethodOption.QRCode);
             var detail = new MajnetSongDetail
             {
                 Id = Guid.NewGuid().ToString(),

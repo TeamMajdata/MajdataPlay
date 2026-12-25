@@ -133,7 +133,7 @@ namespace MajdataPlay.Scenes.Setting
             }
             MoveOption(direction);
         }
-        internal void HandleInput()
+        internal void HandleInput(bool moveNextPressed, bool movePreviousPressed)
         {
             if (!_isInitialized || _displayedOptionCount == 0)
             {
@@ -144,7 +144,7 @@ namespace MajdataPlay.Scenes.Setting
             {
                 SnapDisplayerTo(SelectedIndex);
             }
-            FindVisibleOption(SelectedIndex)?.HandleInput();
+            FindVisibleOption(SelectedIndex)?.HandleInput(moveNextPressed, movePreviousPressed);
             // An edited option, such as the rendering compatibility switch, shows or hides its dependent options at once.
             if (UpdateOptionVisibility())
             {

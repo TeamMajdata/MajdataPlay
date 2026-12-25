@@ -1,6 +1,5 @@
 ﻿using Cysharp.Threading.Tasks;
 using MajdataPlay.Net.Curl;
-using MajdataPlay.Net.Handlers;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,6 +13,7 @@ using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.UI;
 
+#nullable enable
 namespace MajdataPlay.Scenes.Other
 {
     public class MultiHttpTest : MonoBehaviour
@@ -25,31 +25,27 @@ namespace MajdataPlay.Scenes.Other
         [SerializeField] string payload = "";
 
         [Header("UI")]
-        [SerializeField] private Text logText;
-        [SerializeField] private Button curlButton;
-        [SerializeField] private Button httpClientButton;
-        [SerializeField] private Button unityWebRequestButton;
+        [SerializeField] private Text? logText;
+        [SerializeField] private Button? curlButton;
+        [SerializeField] private Button? httpClientButton;
+        [SerializeField] private Button? unityWebRequestButton;
 
         // Curl client and HttpClient instances
-        private HttpClient _curl;
-        private HttpClient _httpClient;
+        private HttpClient _curl = null!;
+        private HttpClient _httpClient = null!;
 
         // Logging and cancellation
         private StringBuilder _log = new();
-        private CancellationTokenSource _cts;
+        private CancellationTokenSource _cts = null!;
 
         void Start()
         {
-            // 初始化客户端（根据需要调整参数）
-            //_curl = new CurlHttpClient(true) { PreferredVersion = HttpVersion.PreferH3, VerifySSL = true };
-
-            CurlHttpMessageHandler chm = new CurlHttpMessageHandler()
+            var curlHandler = new CurlHttpMessageHandler
             {
                 MaxConnectionsPerServer = 64
             };
-            UnityHttpMessageHandler _unityHttpHandler = new UnityHttpMessageHandler();
-            _httpClient = new HttpClient();
-            _curl = new(chm);
+            _httpClient = MajEnv.CreateHttpClient(new HttpClientHandler(), useGameTimeout: false);
+            _curl = MajEnv.CreateHttpClient(curlHandler, useGameTimeout: false);
 
             if (curlButton != null)
                 curlButton.onClick.AddListener(() => RunCurlBatch().Forget());
@@ -62,6 +58,7 @@ namespace MajdataPlay.Scenes.Other
         void OnDestroy()
         {
             _httpClient?.Dispose();
+            _curl?.Dispose();
             _cts?.Cancel();
             _cts?.Dispose();
         }
@@ -281,7 +278,7 @@ namespace MajdataPlay.Scenes.Other
         }
 
         // ---------- Helpers ----------
-        private static string ComputeSha256Hex(byte[] data)
+        private static string ComputeSha256Hex(byte[]? data)
         {
             if (data == null || data.Length == 0)
                 return "0".PadLeft(64, '0'); // 空 body 的 sha256 表示为 64 个 0（可按需修改）

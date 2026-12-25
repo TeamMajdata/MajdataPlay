@@ -6,6 +6,7 @@
         "UnityEditor.TestRunner",
         "MajdataPlay.Tests.Shared",
         "MajdataPlay.Tests.Game.PlayMode",
+        "MajdataPlay.Tests.Net.PlayMode",
         "MajdataPlay.Core",
         "MajdataPlay.Core.Editor",
         "Gilzoide.SqliteNet",
@@ -16,6 +17,7 @@
         "MajdataPlay.Diagnostics",
         "MajdataPlay.Drawing",
         "MajdataPlay.FFmpeg",
+        "MajdataPlay.FFmpeg.Recording",
         "MajdataPlay.IO",
         "MajdataPlay.IO.Ports",
         "MajdataPlay.MajRenderPipe",
@@ -40,6 +42,7 @@
     "allowUnsafeCode": false,
     "overrideReferences": true,
     "precompiledReferences": [
+        "MajdataNet.Client.dll",
         "MajSimai.dll",
         "nunit.framework.dll",
         "Newtonsoft.Json.dll",

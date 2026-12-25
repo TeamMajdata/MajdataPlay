@@ -19,6 +19,14 @@ namespace MajdataPlay.Settings
         [OptionEnumerator(typeof(AudioVolumeEnumerator))]
         public float Track { get; set; } = SettingDefaults.Volume.Track;
 
+        /// <summary>
+        /// Gets or sets whether chart music is played at a common loudness instead of only being peak normalized.
+        /// </summary>
+        /// <remarks>
+        /// Only the playback gain changes; <see cref="Track"/> and <see cref="ChartSetting.TrackVolumeOffset"/> still apply on top.
+        /// </remarks>
+        public bool LoudnessNormalization { get; set; } = SettingDefaults.Volume.LoudnessNormalization;
+
         [Step("0.05")]
         [Range("0", "2")]
         [OptionEnumerator(typeof(AudioVolumeEnumerator))]

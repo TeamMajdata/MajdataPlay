@@ -75,6 +75,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.PracticeScene
             Majdata<GameInfo>.Instance = info;
             Activate(_manager);
             yield return WaitUntil(() => PrivateMember.GetField<bool>(_manager, "_isInited"), 5f);
+            // Initialization suppresses playback speed input until one explicit input frame observes no input.
+            InputSimulator.Step();
+            yield return null;
         }
 
         /// <summary>Gets the practice start time.</summary>
@@ -325,19 +328,5 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.PracticeScene
             Assert.That(_track.StopCount, Is.GreaterThanOrEqualTo(1));
         }
 
-        /// <summary>Checks the held duration helper.</summary>
-        [Test]
-        public void UpdateHeldDuration_AccumulatesWhilePressed()
-        {
-            SetDeltaTime(0.25f);
-            var arguments = new object?[] { 1f, true };
-
-            var held = PrivateMember.InvokeStatic<float>(typeof(PracticeManager), "UpdateHeldDuration", arguments);
-            Assert.That(held, Is.EqualTo(1.25f));
-            Assert.That(arguments[0], Is.EqualTo(1.25f));
-
-            arguments[1] = false;
-            Assert.That(PrivateMember.InvokeStatic<float>(typeof(PracticeManager), "UpdateHeldDuration", arguments), Is.EqualTo(0f));
-        }
     }
 }

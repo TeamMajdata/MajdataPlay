@@ -1,5 +1,3 @@
-﻿using Cysharp.Threading.Tasks;
-using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 using MajdataPlay.Settings;
 using UnityEngine;
@@ -7,204 +5,58 @@ using UnityEngine;
 #nullable enable
 namespace MajdataPlay.Scenes.Game
 {
-    /// <summary>Recognizes gameplay shortcuts and requests their actions from the gameplay manager.</summary>
+    /// <summary>Recognizes gameplay shortcuts from the scene's input dispatch.</summary>
     [DisallowMultipleComponent]
     internal sealed class FnController : MajBehaviour
     {
-        private const int InitWaitTimeSec = 1;
+        /// <summary>Seconds to ignore input while entering the scene.</summary>
+        private const float StartupSeconds = 1f;
 
-        /// <summary>Whether the track skip shortcut is enabled.</summary>
-        private bool _isTrackSkipAvailable;
+        /// <summary>Continuous hold required for a four-key shortcut.</summary>
+        private const float ChordSeconds = 0.5f;
 
-        /// <summary>Whether the fast retry shortcut is enabled.</summary>
-        private bool _isFastRetryAvailable;
+        /// <summary>Whether this platform accepts a complete touch chord as an alternative to buttons.</summary>
+#if UNITY_ANDROID || UNITY_IOS
+        private const bool UseTouchChords = true;
+#else
+        private const bool UseTouchChords = false;
+#endif
 
-        /// <summary>Whether the fast practice shortcut is enabled.</summary>
-        private bool _isFastPracticeAvailable;
+        /// <summary>Physical sub-screen button, independent of the ring rotation.</summary>
+        private static readonly ulong s_subScreen = UiInputSource.From(ButtonZone.P1).Bit;
 
-        /// <summary>The accumulated hold time of the track skip combination.</summary>
-        private float _2367PressTime;
+        /// <summary>Rotated track skip binding, empty when disabled.</summary>
+        private Chord _trackSkip;
 
-        /// <summary>The accumulated hold time of the fast retry combination.</summary>
-        private float _3456PressTime;
+        /// <summary>Rotated fast retry binding, empty when disabled.</summary>
+        private Chord _fastRetry;
 
-        /// <summary>The accumulated hold time of the fast practice combination.</summary>
-        private float _1278PressTime;
+        /// <summary>Rotated fast practice binding, empty when disabled.</summary>
+        private Chord _fastPractice;
 
-        /// <summary>The accumulated hold time of the sub-screen button.</summary>
-        private float _p1PressTime;
+        /// <summary>The configured P1 action and delay.</summary>
+        private GameplaySubScreenClickBehaviorOption _subScreenBehavior;
 
-        /// <summary>Whether every shortcut input has been released since gameplay became active.</summary>
-        private bool _isFnKeyInputArmed;
+        /// <summary>Contacts that must all be released after entering or regaining focus.</summary>
+        private ulong _armingSources;
 
-        private float _initWaitTimer = 0;
+        /// <summary>Whether the first neutral frame has been observed.</summary>
+        private bool _armed;
 
-        /// <summary>The rotated outer buttons for the track skip combination.</summary>
-        private readonly ButtonZone[] _buttonKeyFor2367 = new ButtonZone[4];
+        /// <summary>The physical chord contributing to the current hold.</summary>
+        private ulong _activeSources;
 
-        /// <summary>The rotated outer buttons for the fast retry combination.</summary>
-        private readonly ButtonZone[] _buttonKeyFor3456 = new ButtonZone[4];
+        /// <summary>Time spent holding the current chord without interruption.</summary>
+        private UiHoldState _hold;
 
-        /// <summary>The rotated outer buttons for the fast practice combination.</summary>
-        private readonly ButtonZone[] _buttonKeyFor1278 = new ButtonZone[4];
+        /// <summary>Elapsed time since the controller was initialized.</summary>
+        private UiHoldState _startup;
 
-        /// <summary>The rotated touch sensors for the track skip combination.</summary>
-        private readonly SensorArea[] _sensorAreaFor2367 = new SensorArea[4];
+        /// <summary>Prevents duplicate dispatch from advancing a hold twice.</summary>
+        private UiFrameGate _gate;
 
-        /// <summary>The rotated touch sensors for the fast retry combination.</summary>
-        private readonly SensorArea[] _sensorAreaFor3456 = new SensorArea[4];
-
-        /// <summary>The rotated touch sensors for the fast practice combination.</summary>
-        private readonly SensorArea[] _sensorAreaFor1278 = new SensorArea[4];
-
-        /// <summary>The action and hold delay configured for the sub-screen button.</summary>
-        private GameplaySubScreenClickBehaviorOption _gameplaySubScreenClickBehavior;
-
-        /// <summary>The manager that executes gameplay transitions requested by shortcuts.</summary>
-        private GamePlayManager _gpManager = null!;
-
-        /// <summary>Loads shortcut settings and maps inputs to the current screen rotation.</summary>
-        /// <param name="gpManager">The manager that owns this controller and executes gameplay transitions.</param>
-        internal void Init(GamePlayManager gpManager)
-        {
-            _gpManager = gpManager;
-            var userSettings = MajEnv.UserSettings;
-            var systemSettings = MajEnv.SystemSettings;
-            _isTrackSkipAvailable = userSettings.Game.TrackSkip;
-            _isFastRetryAvailable = userSettings.Game.FastRetry;
-            _isFastPracticeAvailable = userSettings.Game.FastPractice;
-            _gameplaySubScreenClickBehavior = userSettings.Game.GameplaySubScreenClickBehavior;
-            _isFnKeyInputArmed = false;
-            ResetFnKeyPressTimes();
-
-            switch (systemSettings.Rendering.GameplayScreenRotationAngle)
-            {
-                case GameplayScreenRotationAngleOption._90:
-                    _buttonKeyFor2367[0] = ButtonZone.A4;
-                    _buttonKeyFor2367[1] = ButtonZone.A5;
-                    _buttonKeyFor2367[2] = ButtonZone.A8;
-                    _buttonKeyFor2367[3] = ButtonZone.A1;
-
-                    _buttonKeyFor3456[0] = ButtonZone.A5;
-                    _buttonKeyFor3456[1] = ButtonZone.A6;
-                    _buttonKeyFor3456[2] = ButtonZone.A7;
-                    _buttonKeyFor3456[3] = ButtonZone.A8;
-
-                    _sensorAreaFor2367[0] = SensorArea.A4;
-                    _sensorAreaFor2367[1] = SensorArea.A5;
-                    _sensorAreaFor2367[2] = SensorArea.A8;
-                    _sensorAreaFor2367[3] = SensorArea.A1;
-
-                    _sensorAreaFor3456[0] = SensorArea.A5;
-                    _sensorAreaFor3456[1] = SensorArea.A6;
-                    _sensorAreaFor3456[2] = SensorArea.A7;
-                    _sensorAreaFor3456[3] = SensorArea.A8;
-
-                    _buttonKeyFor1278[0] = ButtonZone.A1;
-                    _buttonKeyFor1278[1] = ButtonZone.A2;
-                    _buttonKeyFor1278[2] = ButtonZone.A3;
-                    _buttonKeyFor1278[3] = ButtonZone.A4;
-
-                    _sensorAreaFor1278[0] = SensorArea.A1;
-                    _sensorAreaFor1278[1] = SensorArea.A2;
-                    _sensorAreaFor1278[2] = SensorArea.A3;
-                    _sensorAreaFor1278[3] = SensorArea.A4;
-                    break;
-                case GameplayScreenRotationAngleOption._180:
-                    _buttonKeyFor2367[0] = ButtonZone.A6;
-                    _buttonKeyFor2367[1] = ButtonZone.A7;
-                    _buttonKeyFor2367[2] = ButtonZone.A2;
-                    _buttonKeyFor2367[3] = ButtonZone.A3;
-
-                    _buttonKeyFor3456[0] = ButtonZone.A7;
-                    _buttonKeyFor3456[1] = ButtonZone.A8;
-                    _buttonKeyFor3456[2] = ButtonZone.A1;
-                    _buttonKeyFor3456[3] = ButtonZone.A2;
-
-                    _sensorAreaFor2367[0] = SensorArea.A6;
-                    _sensorAreaFor2367[1] = SensorArea.A7;
-                    _sensorAreaFor2367[2] = SensorArea.A2;
-                    _sensorAreaFor2367[3] = SensorArea.A3;
-
-                    _sensorAreaFor3456[0] = SensorArea.A7;
-                    _sensorAreaFor3456[1] = SensorArea.A8;
-                    _sensorAreaFor3456[2] = SensorArea.A1;
-                    _sensorAreaFor3456[3] = SensorArea.A2;
-
-                    _buttonKeyFor1278[0] = ButtonZone.A3;
-                    _buttonKeyFor1278[1] = ButtonZone.A4;
-                    _buttonKeyFor1278[2] = ButtonZone.A5;
-                    _buttonKeyFor1278[3] = ButtonZone.A6;
-
-                    _sensorAreaFor1278[0] = SensorArea.A3;
-                    _sensorAreaFor1278[1] = SensorArea.A4;
-                    _sensorAreaFor1278[2] = SensorArea.A5;
-                    _sensorAreaFor1278[3] = SensorArea.A6;
-                    break;
-                case GameplayScreenRotationAngleOption._270:
-                    _buttonKeyFor2367[0] = ButtonZone.A8;
-                    _buttonKeyFor2367[1] = ButtonZone.A1;
-                    _buttonKeyFor2367[2] = ButtonZone.A4;
-                    _buttonKeyFor2367[3] = ButtonZone.A5;
-
-                    _buttonKeyFor3456[0] = ButtonZone.A1;
-                    _buttonKeyFor3456[1] = ButtonZone.A2;
-                    _buttonKeyFor3456[2] = ButtonZone.A3;
-                    _buttonKeyFor3456[3] = ButtonZone.A4;
-
-                    _sensorAreaFor2367[0] = SensorArea.A8;
-                    _sensorAreaFor2367[1] = SensorArea.A1;
-                    _sensorAreaFor2367[2] = SensorArea.A4;
-                    _sensorAreaFor2367[3] = SensorArea.A5;
-
-                    _sensorAreaFor3456[0] = SensorArea.A1;
-                    _sensorAreaFor3456[1] = SensorArea.A2;
-                    _sensorAreaFor3456[2] = SensorArea.A3;
-                    _sensorAreaFor3456[3] = SensorArea.A4;
-
-                    _buttonKeyFor1278[0] = ButtonZone.A5;
-                    _buttonKeyFor1278[1] = ButtonZone.A6;
-                    _buttonKeyFor1278[2] = ButtonZone.A7;
-                    _buttonKeyFor1278[3] = ButtonZone.A8;
-
-                    _sensorAreaFor1278[0] = SensorArea.A5;
-                    _sensorAreaFor1278[1] = SensorArea.A6;
-                    _sensorAreaFor1278[2] = SensorArea.A7;
-                    _sensorAreaFor1278[3] = SensorArea.A8;
-                    break;
-                default:
-                    _buttonKeyFor2367[0] = ButtonZone.A2;
-                    _buttonKeyFor2367[1] = ButtonZone.A3;
-                    _buttonKeyFor2367[2] = ButtonZone.A6;
-                    _buttonKeyFor2367[3] = ButtonZone.A7;
-
-                    _buttonKeyFor3456[0] = ButtonZone.A3;
-                    _buttonKeyFor3456[1] = ButtonZone.A4;
-                    _buttonKeyFor3456[2] = ButtonZone.A5;
-                    _buttonKeyFor3456[3] = ButtonZone.A6;
-
-                    _sensorAreaFor2367[0] = SensorArea.A2;
-                    _sensorAreaFor2367[1] = SensorArea.A3;
-                    _sensorAreaFor2367[2] = SensorArea.A6;
-                    _sensorAreaFor2367[3] = SensorArea.A7;
-
-                    _sensorAreaFor3456[0] = SensorArea.A3;
-                    _sensorAreaFor3456[1] = SensorArea.A4;
-                    _sensorAreaFor3456[2] = SensorArea.A5;
-                    _sensorAreaFor3456[3] = SensorArea.A6;
-
-                    _buttonKeyFor1278[0] = ButtonZone.A1;
-                    _buttonKeyFor1278[1] = ButtonZone.A2;
-                    _buttonKeyFor1278[2] = ButtonZone.A7;
-                    _buttonKeyFor1278[3] = ButtonZone.A8;
-
-                    _sensorAreaFor1278[0] = SensorArea.A1;
-                    _sensorAreaFor1278[1] = SensorArea.A2;
-                    _sensorAreaFor1278[2] = SensorArea.A7;
-                    _sensorAreaFor1278[3] = SensorArea.A8;
-                    break;
-            }
-        }
+        /// <summary>The input generation in which the controller was armed.</summary>
+        private uint _generation;
 
         /// <summary>The gameplay action selected by the current shortcut input.</summary>
         internal enum FnAction
@@ -225,196 +77,157 @@ namespace MajdataPlay.Scenes.Game
             FastPractice,
         }
 
-        /// <summary>Updates shortcut input after the notes and executes the selected gameplay action.</summary>
-        internal void OnUpdate()
+        /// <summary>Loads the shortcut settings and maps the ring to the configured screen rotation.</summary>
+        /// <param name="useTouchChords">Whether all four contacts may come from the touch panel.</param>
+        internal void Init(bool useTouchChords = UseTouchChords)
         {
-            using (UnityProfiler.Create("FnController.OnUpdate"))
-            {
-                if (_initWaitTimer < InitWaitTimeSec)
-                {
-                    _initWaitTimer += MajTimeline.DeltaTime;
-                    return;
-                }
-                switch (UpdateInputState())
-                {
-                    case FnAction.TrackSkip:
-                        _gpManager.SkipTrack().Forget();
-                        break;
-                    case FnAction.QuickTrackSkip:
-                        _gpManager.SkipTrack(quickReturn: true).Forget();
-                        break;
-                    case FnAction.FastRetry:
-                        _gpManager.FastRetry().Forget();
-                        break;
-                    case FnAction.FastPractice:
-                        _gpManager.FastPractice();
-                        break;
-                }
-            }
+            var settings = MajEnv.UserSettings.Game;
+            var offset = (int)MajEnv.SystemSettings.Rendering.GameplayScreenRotationAngle * 2;
+            var skip = new Chord(offset, useTouchChords, SensorArea.A2, SensorArea.A3, SensorArea.A6, SensorArea.A7);
+            var retry = new Chord(offset, useTouchChords, SensorArea.A3, SensorArea.A4, SensorArea.A5, SensorArea.A6);
+            var practice = new Chord(offset, useTouchChords, SensorArea.A7, SensorArea.A8, SensorArea.A1, SensorArea.A2);
+            _armingSources = s_subScreen | skip.Sources | retry.Sources | practice.Sources;
+            _trackSkip = settings.TrackSkip ? skip : default;
+            _fastRetry = settings.FastRetry ? retry : default;
+            _fastPractice = settings.FastPractice ? practice : default;
+            _subScreenBehavior = settings.GameplaySubScreenClickBehavior;
+            _startup.Cancel();
+            CancelInput();
         }
 
-        /// <summary>Updates shortcut holds and selects an action without performing a gameplay transition.</summary>
-        /// <returns>The action selected by the current inputs, settings and hold times.</returns>
-        internal FnAction UpdateInputState()
+        private void OnDisable()
         {
-            if (_gpManager.State is GamePlayStatus.Ended)
-            {
-                _isFnKeyInputArmed = false;
-                ResetFnKeyPressTimes();
-                return FnAction.None;
-            }
-            if (!_isFnKeyInputArmed)
-            {
-                // Do not inherit a shortcut that was pressed while entering this Game scene.
-                ResetFnKeyPressTimes();
-                if (IsFnKeyInputReleased())
-                {
-                    _isFnKeyInputArmed = true;
-                }
-                return FnAction.None;
-            }
-
-            UpdatePressTimes();
-            return GetAction();
+            CancelInput();
         }
 
-        /// <summary>Accumulates the highest priority pressed shortcut and resets the other combination timers.</summary>
-        private void UpdatePressTimes()
+        /// <summary>Discards progress and requires neutral controls before accepting another shortcut.</summary>
+        internal void CancelInput()
         {
-            var isTrackSkipPressed = _isTrackSkipAvailable && IsShortcutPressed(_buttonKeyFor2367, _sensorAreaFor2367);
-            var isFastRetryPressed = _isFastRetryAvailable && IsShortcutPressed(_buttonKeyFor3456, _sensorAreaFor3456);
-            var isFastPracticePressed = _isFastPracticeAvailable && IsShortcutPressed(_buttonKeyFor1278, _sensorAreaFor1278);
-            var isSubScreenPressed = InputManager.CheckButtonStatus(ButtonZone.P1, SwitchStatus.On);
+            _armed = false;
+            _activeSources = 0;
+            _hold.Cancel();
+        }
 
-            if (isSubScreenPressed)
+        /// <summary>Claims the highest priority available shortcut and advances only its continuous hold.</summary>
+        /// <param name="context">The scene's dispatch after higher priority input claims.</param>
+        /// <param name="deltaTime">The scaled gameplay frame duration in seconds.</param>
+        /// <returns>The action that reached its threshold, or none when waiting for input.</returns>
+        internal FnAction UpdateInputState(ref UiInputContext context, float deltaTime)
+        {
+            if (!_gate.TryEnter(context.Frame))
             {
-                _p1PressTime += MajTimeline.DeltaTime;
+                return FnAction.None;
             }
-            else if (isTrackSkipPressed)
+            if (_generation != context.Frame.Generation)
             {
-                _2367PressTime += MajTimeline.DeltaTime;
-                _3456PressTime = 0;
-                _1278PressTime = 0;
+                _generation = context.Frame.Generation;
+                CancelInput();
             }
-            else if (isFastRetryPressed)
+            if (!_startup.IsAtLeast(StartupSeconds))
             {
-                _3456PressTime += MajTimeline.DeltaTime;
-                _2367PressTime = 0;
-                _1278PressTime = 0;
+                _startup.Advance(true, deltaTime);
+                return FnAction.None;
             }
-            else if (isFastPracticePressed)
+            if (!_armed)
             {
-                _1278PressTime += MajTimeline.DeltaTime;
-                _2367PressTime = 0;
-                _3456PressTime = 0;
+                _armed = (context.Frame.HeldSources & _armingSources) == 0;
+                return FnAction.None;
+            }
+
+            var threshold = ChordSeconds;
+            FnAction action;
+            ulong sources;
+            if (context.TryConsumeChord(s_subScreen))
+            {
+                sources = s_subScreen;
+                var delayed = _subScreenBehavior is GameplaySubScreenClickBehaviorOption.TrackSkip_1_Sec_Delay
+                    or GameplaySubScreenClickBehaviorOption.FastRetry_1_Sec_Delay;
+                threshold = delayed ? 1f : 0f;
+                action = _subScreenBehavior switch
+                {
+                    GameplaySubScreenClickBehaviorOption.TrackSkip or
+                        GameplaySubScreenClickBehaviorOption.TrackSkip_1_Sec_Delay => FnAction.QuickTrackSkip,
+                    GameplaySubScreenClickBehaviorOption.FastRetry or
+                        GameplaySubScreenClickBehaviorOption.FastRetry_1_Sec_Delay => FnAction.FastRetry,
+                    _ => FnAction.None
+                };
+            }
+            else if (_trackSkip.TryConsume(ref context, out sources))
+            {
+                action = FnAction.TrackSkip;
+            }
+            else if (_fastRetry.TryConsume(ref context, out sources))
+            {
+                action = FnAction.FastRetry;
+            }
+            else if (_fastPractice.TryConsume(ref context, out sources))
+            {
+                action = FnAction.FastPractice;
             }
             else
             {
-                ResetFnKeyPressTimes();
+                action = FnAction.None;
             }
+
+            if (_activeSources != sources)
+            {
+                _hold.Cancel();
+                _activeSources = sources;
+            }
+            _hold.Advance(action != FnAction.None, deltaTime);
+            if (!_hold.IsAtLeast(threshold))
+            {
+                return FnAction.None;
+            }
+            CancelInput();
+            return action;
         }
 
-        /// <summary>Selects the configured action when its hold threshold is reached.</summary>
-        /// <returns>The highest priority eligible action, or no action while its hold threshold is unmet.</returns>
-        private FnAction GetAction()
+        /// <summary>Two independent physical alternatives for a single rotated shortcut.</summary>
+        private readonly struct Chord
         {
-            if (_p1PressTime != 0)
-            {
-                switch (_gameplaySubScreenClickBehavior)
-                {
-                    case GameplaySubScreenClickBehaviorOption.TrackSkip:
-                    case GameplaySubScreenClickBehaviorOption.TrackSkip_1_Sec_Delay when _p1PressTime >= 1f:
-                        return FnAction.QuickTrackSkip;
-                    case GameplaySubScreenClickBehaviorOption.FastRetry:
-                    case GameplaySubScreenClickBehaviorOption.FastRetry_1_Sec_Delay when _p1PressTime >= 1f:
-                        return FnAction.FastRetry;
-                    default:
-                        return FnAction.None;
-                }
-            }
-            else if (_2367PressTime >= 0.5f && _isTrackSkipAvailable)
-            {
-                return FnAction.TrackSkip;
-            }
-            else if (_3456PressTime >= 0.5f && _isFastRetryAvailable)
-            {
-                return FnAction.FastRetry;
-            }
-            else if (_1278PressTime >= 0.5f && _isFastPracticeAvailable)
-            {
-                return FnAction.FastPractice;
-            }
-            return FnAction.None;
-        }
+            /// <summary>Buttons that must all be held together.</summary>
+            private readonly ulong _buttons;
 
-        /// <summary>Checks whether a full outer button or mobile touch combination is held.</summary>
-        /// <param name="buttons">The outer buttons that must all be pressed.</param>
-        /// <param name="sensors">The mobile touch sensors that must all be pressed.</param>
-        /// <returns>Whether either supported input source reports the entire combination as pressed.</returns>
-        private static bool IsShortcutPressed(ButtonZone[] buttons, SensorArea[] sensors)
-        {
-            var areButtonsPressed = true;
-            for (var i = 0; i < buttons.Length; i++)
-            {
-                if (!InputManager.CheckButtonStatus(buttons[i], SwitchStatus.On))
-                {
-                    areButtonsPressed = false;
-                    break;
-                }
-            }
-#if UNITY_ANDROID || UNITY_IOS
-            if (areButtonsPressed)
-            {
-                return true;
-            }
-            for (var i = 0; i < sensors.Length; i++)
-            {
-                if (!InputManager.CheckSensorStatus(sensors[i], SwitchStatus.On))
-                {
-                    return false;
-                }
-            }
-            return true;
-#else
-            return areButtonsPressed;
-#endif
-        }
+            /// <summary>Touch contacts that must all be held together on supported platforms.</summary>
+            private readonly ulong _sensors;
 
-        /// <summary>Clears the accumulated hold time of every shortcut.</summary>
-        private void ResetFnKeyPressTimes()
-        {
-            _3456PressTime = 0;
-            _2367PressTime = 0;
-            _1278PressTime = 0;
-            _p1PressTime = 0;
-        }
+            /// <summary>Gets all possible contacts for the initial release check.</summary>
+            internal ulong Sources => _buttons | _sensors;
 
-        /// <summary>Checks that every shortcut input is released before accepting a new hold.</summary>
-        /// <returns>Whether P1 and all mapped buttons and supported touch sensors are released.</returns>
-        private bool IsFnKeyInputReleased()
-        {
-            if (InputManager.CheckButtonStatus(ButtonZone.P1, SwitchStatus.On))
+            /// <summary>Builds the physical masks once at scene initialization.</summary>
+            /// <param name="offset">Clockwise rotation in ring positions.</param>
+            /// <param name="useTouch">Whether to include an independent touch alternative.</param>
+            /// <param name="areas">Logical outer ring positions of the shortcut.</param>
+            internal Chord(int offset, bool useTouch, params SensorArea[] areas)
             {
-                return false;
+                _buttons = 0;
+                _sensors = 0;
+                foreach (var area in areas)
+                {
+                    var rotated = area.Diff(offset);
+                    _buttons |= UiInputSource.From(rotated.ToButtonZone()).Bit;
+                    if (useTouch)
+                    {
+                        _sensors |= UiInputSource.From(rotated).Bit;
+                    }
+                }
             }
-            for (var i = 0; i < _buttonKeyFor2367.Length; i++)
+
+            /// <summary>Tries buttons before touch without combining contacts from different devices.</summary>
+            /// <param name="context">The live input dispatch.</param>
+            /// <param name="sources">The claimed physical chord, or zero when unavailable.</param>
+            /// <returns>True when one complete alternative was available.</returns>
+            internal bool TryConsume(ref UiInputContext context, out ulong sources)
             {
-                if (InputManager.CheckButtonStatus(_buttonKeyFor2367[i], SwitchStatus.On) ||
-                    InputManager.CheckButtonStatus(_buttonKeyFor3456[i], SwitchStatus.On) ||
-                    InputManager.CheckButtonStatus(_buttonKeyFor1278[i], SwitchStatus.On))
+                if (context.TryConsumeChord(_buttons))
                 {
-                    return false;
+                    sources = _buttons;
+                    return true;
                 }
-#if UNITY_ANDROID || UNITY_IOS
-                if (InputManager.CheckSensorStatus(_sensorAreaFor2367[i], SwitchStatus.On) ||
-                    InputManager.CheckSensorStatus(_sensorAreaFor3456[i], SwitchStatus.On) ||
-                    InputManager.CheckSensorStatus(_sensorAreaFor1278[i], SwitchStatus.On))
-                {
-                    return false;
-                }
-#endif
+                sources = context.TryConsumeChord(_sensors) ? _sensors : 0;
+                return sources != 0;
             }
-            return true;
         }
     }
 }

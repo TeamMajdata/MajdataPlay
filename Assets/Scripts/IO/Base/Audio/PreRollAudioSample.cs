@@ -86,6 +86,16 @@ namespace MajdataPlay.IO
         /// <summary>Gets the length of the prepended silence in seconds.</summary>
         internal double PreRollSeconds => _preRollSeconds;
 
+#if UNITY_ANDROID || UNITY_EDITOR
+        /// <summary>Gets the rendered position in chart seconds for BassSimple diagnostics.</summary>
+        internal double RenderedSeconds => _playback is BassSimpleAudioSample bass
+            ? bass.RenderedSeconds - _preRollSeconds
+            : double.NaN;
+
+        /// <summary>Gets the borrowed music reader for timing diagnostics. The answer track has no reader.</summary>
+        internal BassPcmReader? MusicReader { get; init; }
+#endif
+
         /// <inheritdoc/>
         public override bool IsLoop
         {

@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Net;
-using MajdataPlay.Net.Models;
+using MajdataNet.Client.Models;
 
 namespace MajdataPlay
 {
@@ -126,97 +126,46 @@ namespace MajdataPlay.Net
         public string Name { get; init; } = "fixture";
         /// <summary>Gets the endpoint URI, never contacted by this harness.</summary>
         public Uri Url { get; init; } = new Uri("https://chart-storage.invalid/");
-        /// <summary>Gets the authentication boundary.</summary>
-        public TestEndpointConfig RuntimeConfig { get; } = new TestEndpointConfig();
-    }
-
-    /// <summary>Supplies the endpoint authentication flag.</summary>
-    public sealed class TestEndpointConfig
-    {
-        /// <summary>Gets whether the offline endpoint is authenticated.</summary>
-        public bool IsLoggedIn { get; set; }
     }
 
     /// <summary>Provides explicit in-process chart-list and playlist fixtures without any network execution.</summary>
-    internal static partial class Online
+    internal sealed class Online
     {
         /// <summary>Gets or sets deterministic offline playlist responses for endpoint refresh cases.</summary>
-        public static Func<ApiEndpoint, CancellationToken, Task<MajNetOnlineDanInfo[]?>>? FavoritesHandler { get; set; }
+        public static Func<ApiEndpoint, CancellationToken, Task<FavoriteCollection[]?>>? FavoritesHandler { get; set; }
         /// <summary>Gets or sets an explicitly configured in-process chart-list response.</summary>
         public static Func<ApiEndpoint, CancellationToken, Task<ChartFixture[]?>>? ChartListHandler { get; set; }
+        /// <summary>Gets the endpoints signed in by the active playlist fixture.</summary>
+        internal static HashSet<ApiEndpoint> SignedInEndpoints { get; } = new();
+
         /// <summary>Leaves the nonexistent response cache unchanged.</summary>
-        public static void ClearResponseCache()
+        public void ClearResponseCache()
         {
         }
 
-        /// <summary>Supplies the chart APIs read by production storage.</summary>
-        internal static partial class MaiChart
+        /// <summary>Creates a catalog and account bound to an offline fixture.</summary>
+        /// <param name="endpoint">The requested endpoint.</param>
+        /// <returns>The session used to read fixture responses.</returns>
+        public ApiEndpointContext GetContext(ApiEndpoint endpoint)
         {
-            /// <summary>Runs a configured offline chart-list fixture or rejects execution outside this harness's scope.</summary>
-            /// <param name="endpoint">The requested endpoint.</param>
-            /// <param name="cancellationToken">Cancels the deterministic offline API boundary.</param>
-            /// <returns>The configured chart-list response without any network access.</returns>
-            /// <exception cref="InvalidOperationException">The harness entered an online network branch.</exception>
-            /// <exception cref="OperationCanceledException">The caller canceled the fixture request.</exception>
-            public static Task<ChartFixture[]?> GetListAsync(ApiEndpoint endpoint, CancellationToken cancellationToken = default)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var handler = ChartListHandler ?? throw new InvalidOperationException("Online requests are outside the chart-storage harness.");
-                return handler(endpoint, cancellationToken);
-            }
+            return new ApiEndpointContext(endpoint);
         }
 
-        /// <summary>Supplies the account APIs read by production storage.</summary>
-        internal static class Account
+        /// <summary>Looks up the session for a signed-in fixture endpoint.</summary>
+        /// <param name="endpoint">The requested endpoint.</param>
+        /// <returns>The session, or null if this endpoint has no account fixture.</returns>
+        public ApiEndpointContext? FindContext(ApiEndpoint endpoint)
         {
-            /// <summary>Runs only an explicitly configured in-process playlist response.</summary>
-            /// <param name="endpoint">The requested endpoint.</param>
-            /// <param name="cancellationToken">Cancels the deterministic offline API boundary.</param>
-            /// <returns>The configured response task without issuing any network request.</returns>
-            /// <exception cref="InvalidOperationException">No offline response handler was configured.</exception>
-            /// <exception cref="OperationCanceledException">The request was canceled.</exception>
-            public static Task<MajNetOnlineDanInfo[]?> GetFavoriteCollectionsAsync(ApiEndpoint endpoint, CancellationToken cancellationToken = default)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                return FavoritesHandler?.Invoke(endpoint, cancellationToken)
-                    ?? throw new InvalidOperationException("Online requests are outside the chart-storage harness.");
-            }
+            return IsLoggedIn(endpoint) ? GetContext(endpoint) : null;
         }
 
-        /// <summary>Supplies the recommendation APIs read by production storage.</summary>
-        internal static class Recommend
+        /// <summary>Checks whether a fixture endpoint is signed in.</summary>
+        /// <param name="endpoint">The endpoint to look up.</param>
+        /// <returns>True for endpoints in the current signed-in set.</returns>
+        public bool IsLoggedIn(ApiEndpoint endpoint)
         {
-            /// <summary>Rejects recommendation requests outside the managed storage fixture scope.</summary>
-            /// <param name="endpoint">The endpoint whose recommendations were requested.</param>
-            /// <param name="page">The requested page number.</param>
-            /// <param name="pageSize">The maximum number of requested charts.</param>
-            /// <returns>No response because recommendation requests are unsupported.</returns>
-            /// <exception cref="InvalidOperationException">Recommendation fetching is outside this harness's scope.</exception>
-            public static Task<ChartFixture[]?> GetFeedAsync(ApiEndpoint endpoint, int page, int pageSize)
-            {
-                throw new InvalidOperationException("Recommendation requests are outside the chart-storage harness.");
-            }
+            return SignedInEndpoints.Contains(endpoint);
         }
-    }
-}
-
-namespace MajdataPlay.Net.Models
-{
-    /// <summary>Supplies the online playlist shape referenced by production storage.</summary>
-    internal sealed class MajNetOnlineDanInfo
-    {
-        /// <summary>Gets the fixture endpoint identity.</summary>
-        public string Id { get; init; } = string.Empty;
-        /// <summary>Gets the display name.</summary>
-        public string Name { get; init; } = string.Empty;
-        /// <summary>Gets the description.</summary>
-        public string Description { get; init; } = string.Empty;
-        /// <summary>Gets the chart hashes.</summary>
-        public string[] SongHashs { get; init; } = Array.Empty<string>();
-        /// <summary>Gets the playlist flag.</summary>
-        public bool IsPlayList { get; init; }
-        /// <summary>Gets the forced game-over flag.</summary>
-        public bool IsForceGameover { get; init; }
     }
 }
 

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Net.Http;
 using MajdataPlay.IO;
 using MajdataPlay.Scenes.Other;
 using MajdataPlay.Scenes.Test;
@@ -87,7 +88,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
 
             InputSimulator.SetButton(ButtonZone.A3, true);
             InputSimulator.SetButton(ButtonZone.Test, true);
-            InputSimulator.Step();
+            InputSimulator.Step(2f);
             for (var i = 0; i < 3; i++)
             {
                 UnityMessages.Send(listener, "Update");
@@ -187,6 +188,11 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             PrivateMember.SetField(page, "logText", log);
             Activate(page);
             yield return null;
+
+            var httpClient = PrivateMember.GetField<HttpClient>(page, "_httpClient");
+            var curl = PrivateMember.GetField<HttpClient>(page, "_curl");
+            Assert.That(httpClient.DefaultRequestHeaders.UserAgent.ToString(), Is.EqualTo(MajEnv.UserAgent));
+            Assert.That(curl.DefaultRequestHeaders.UserAgent.ToString(), Is.EqualTo(MajEnv.UserAgent));
 
             PrivateMember.Invoke(page, "Log", "first");
             PrivateMember.Invoke(page, "Log", "second");

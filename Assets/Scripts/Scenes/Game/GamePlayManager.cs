@@ -7,6 +7,7 @@ using MajdataPlay.IO;
 using MajdataPlay.Net;
 using MajdataPlay.Numerics;
 using MajdataPlay.Recording;
+using MajdataPlay.Recording.Android;
 using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Scenes.List;
@@ -31,8 +32,11 @@ using UnityEngine.UI;
 namespace MajdataPlay.Scenes.Game
 {
 #nullable enable
-    public class GamePlayManager : MajBehaviour, INoteController
+    public class GamePlayManager : MajBehaviour, INoteController, IUiInputRoot
     {
+        /// <summary>Gets the logical scene that owns these gameplay controls.</summary>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Game;
+
         public float NoteSpeed { get; private set; } = 7f;
         public float TouchSpeed { get; private set; } = 7f;
         public bool IsClassicMode
@@ -153,6 +157,16 @@ namespace MajdataPlay.Scenes.Game
         /// <summary>The controller that owns gameplay shortcut input and hold state.</summary>
         private FnController _fnController = null!;
 
+        /// <summary>Recognizes the end-of-track prompt when it is visible.</summary>
+        private SkipButton? _skipButton;
+
+        /// <summary>Accepts a new A4 button or sensor press at the manual start prompt.</summary>
+        private readonly UiActionBinding _manualStart = new(UiActionSampling.ControlState,
+            UiActionAggregation.PerSource, ButtonZone.A4, SensorArea.A4);
+
+        /// <summary>Whether the loading sequence is waiting for a manual start command.</summary>
+        private bool _waitingForManualStart;
+
         private Accurate _historyAccurate;
 
         private bool _isEnforceFastRetry = false;
@@ -221,6 +235,10 @@ namespace MajdataPlay.Scenes.Game
         private const float PRE_ROLL_MARGIN_SEC = 0.5f;
 
         private readonly AudioLockedGameClock _gameClock = new();
+#if UNITY_ANDROID || UNITY_EDITOR
+        /// <summary>Tracks Android BassSimple startup and recovery for this play only.</summary>
+        private AudioSyncTrace? _syncTrace;
+#endif
         private MusicTimeMap _musicTimeMap = new();
         /// <summary>The provider used for the previous chart clock sample.</summary>
         private ITimeProvider? _musicTimeProvider;
@@ -314,8 +332,9 @@ namespace MajdataPlay.Scenes.Game
             MajInstances.BackgroundVideo.Hide();
 
             _chartInfoDisplayer.SetMetadata(_songDetail, _gameInfo.CurrentLevel);
+            _skipButton = _skipBtn.GetComponent<SkipButton>();
             _fnController = GetComponent<FnController>();
-            _fnController.Init(this);
+            _fnController.Init();
         }
         private void Start()
         {
@@ -946,9 +965,11 @@ namespace MajdataPlay.Scenes.Game
 
             // Bake the lead-in into the music stream so it starts before chart zero and the clock can lock to it from the
             // first frame. Practice mode seeks into the track and keeps the frame-driven start.
-            var preRollSample = !IsPracticeMode && PlaybackSpeed == 1f
-                ? AudioManager.TryCreatePreRollMusic(_audioSample!, extraTime + PRE_ROLL_MARGIN_SEC)
-                : null;
+            AudioSampleWrap? preRollSample = null;
+            if (!IsPracticeMode && PlaybackSpeed == 1f)
+            {
+                preRollSample = AudioManager.TryCreatePreRollMusic(_audioSample!, extraTime + PRE_ROLL_MARGIN_SEC);
+            }
             _hasPreRollMusic = preRollSample is not null;
             if (_hasPreRollMusic)
             {
@@ -995,7 +1016,25 @@ namespace MajdataPlay.Scenes.Game
             token.ThrowIfCancellationRequested();
             if (wait4Recorder.IsFaulted)
             {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                var failure = wait4Recorder.Exception.GetBaseException();
+                var outputUnavailable = AndroidCapturePolicy.IsOutputUnavailable(failure);
+                if (MajEnv.SystemSettings.Common.RecordMode != RecordModeOption.FFmpeg ||
+                    (!outputUnavailable && !AndroidCapturePolicy.IsHardwareUnavailable(failure)))
+                {
+                    throw failure;
+                }
+                await UniTask.SwitchToMainThread();
+                if (!Recording.Recorder.HasReportedCameraFailure(failure))
+                {
+                    MajDebug.LogError(nameof(Recording.Recorder), $"Cannot start Android hardware recording: {failure.Message}");
+                }
+                var message = outputUnavailable ? "MAJTEXT_RECORDING_SAVE_FAILED" : "MAJTEXT_ERR_HARDWARE_RECORDING";
+                _sceneSwitcher.SetLoadingText(message.i18n(), Color.red);
+                await UniTask.Delay(1500, true, cancellationToken: token);
+#else
                 throw wait4Recorder.Exception.GetBaseException();
+#endif
             }
             await UniTask.SwitchToMainThread();
             _sceneSwitcher.SetLoadingText("Loading...");
@@ -1005,23 +1044,43 @@ namespace MajdataPlay.Scenes.Game
             if (_isManualStartGame)
             {
                 _sceneSwitcher.SetLoadingText($"{"MAJTEXT_GAME_PRESS_4TH_BUTTON_TO_CONTINUE".i18n()}...");
-                do
+                _waitingForManualStart = true;
+                try
                 {
-                    // Read the shared scene input after GameUpdater has sampled this frame.
-                    await UniTask.Yield(PlayerLoopTiming.LastUpdate, token);
+                    while (_waitingForManualStart)
+                    {
+                        await UniTask.Yield(PlayerLoopTiming.LastUpdate, token);
+                    }
                 }
-                while (!(InputManager.IsButtonPressedInThisFrame(ButtonZone.A4) ||
-                         InputManager.IsSensorPressedInThisFrame(SensorArea.A4)));
+                finally
+                {
+                    _waitingForManualStart = false;
+                }
                 _sceneSwitcher.SetLoadingText("Loading...");
                 await UniTask.Yield(token);
             }
             _sceneSwitcher.SetLoadingText(string.Empty);
 
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (Application.platform == RuntimePlatform.Android && MajDebug.MinLogLevel == LogLevel.Debug &&
+                MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.BassSimple)
+            {
+                _syncTrace = new AudioSyncTrace();
+                MajDebug.LogDebug("Audio", $"[SyncTrace] start song={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_songDetail):X8} " +
+                    $"online={_songDetail.IsOnline} preRoll={_preRollSeconds:F4} speed={PlaybackSpeed} " +
+                    $"answer={_noteAudioManager.AnswerTrack is not null} firstClock={firstClockTiming:F4}");
+            }
+#endif
             await MajInstances.SceneSwitcher.FadeOutAsync(); //wait the animation
 
-            _audioStartTime = _hasPreRollMusic
-                ? (float)(_timer.ElapsedSecondsAsFloat + _preRollSeconds)
-                : (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
+            if (_hasPreRollMusic)
+            {
+                _audioStartTime = (float)(_timer.ElapsedSecondsAsFloat + _preRollSeconds);
+            }
+            else
+            {
+                _audioStartTime = (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
+            }
             _gameClock.Clear();
             _musicTimeMap.Clear();
             _thisFrameSec = _hasPreRollMusic ? -_preRollSeconds : -extraTime;
@@ -1193,14 +1252,81 @@ namespace MajdataPlay.Scenes.Game
                 ComponentPreUpdate();
             }
         }
+        /// <summary>Finishes note updates before Game receives the current UI publication.</summary>
         internal void OnUpdate()
         {
             using (UnityProfiler.Create("GamePlayManager.OnUpdate"))
             {
                 NoteManagerUpdate();
-                _fnController.OnUpdate();
             }
         }
+
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <summary>Clears pending shortcut progress when the scene loses input ownership.</summary>
+        void IUiInputHandler.CancelInput()
+        {
+            _manualStart.Cancel();
+            if (_fnController != null)
+            {
+                _fnController.CancelInput();
+            }
+        }
+
+        /// <summary>Executes at most one gameplay shortcut after the notes have processed this frame.</summary>
+        /// <param name="context">The current scene input and its physical ownership mask.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            if (State == GamePlayStatus.Ended)
+            {
+                ((IUiInputHandler)this).CancelInput();
+                return;
+            }
+            if (_noteManager != null)
+            {
+                _noteManager.BlockUiInput(ref context);
+            }
+            if (_waitingForManualStart && context.TryConsume(_manualStart, UiTrigger.Pressed))
+            {
+                _waitingForManualStart = false;
+                // The start press must not double as the A4 contact of a retry chord.
+                ((IUiInputHandler)this).CancelInput();
+                return;
+            }
+            if (State == GamePlayStatus.WaitForEnd && _skipButton != null && _skipButton.TryConsume(ref context))
+            {
+                EndGame().Forget();
+                return;
+            }
+            if (_fnController == null || !_fnController.isActiveAndEnabled)
+            {
+                return;
+            }
+            switch (_fnController.UpdateInputState(ref context, MajTimeline.DeltaTime))
+            {
+                case FnController.FnAction.TrackSkip:
+                    SkipTrack().Forget();
+                    break;
+                case FnController.FnAction.QuickTrackSkip:
+                    SkipTrack(quickReturn: true).Forget();
+                    break;
+                case FnController.FnAction.FastRetry:
+                    FastRetry().Forget();
+                    break;
+                case FnController.FnAction.FastPractice:
+                    FastPractice();
+                    break;
+            }
+        }
+
         internal void OnLateUpdate()
         {
             using (UnityProfiler.Create("GamePlayManager.OnLateUpdate"))
@@ -1506,12 +1632,31 @@ namespace MajdataPlay.Scenes.Game
                             }
 
                             _musicTimeMap.Update(frameInputTicks, _thisFrameSec, MajTimeline.FrameCount, inputCutoffTicks);
-                            var audioDifference = hasHeardPosition && _gameClock.IsInitialized
-                                ? (float)(heardOutputSeconds - _thisFrameSec)
-                                : (float)_audioSample.CurrentSec - (_thisFrameSec * playbackSpeed);
+                            float audioDifference;
+                            if (hasHeardPosition && _gameClock.IsInitialized)
+                            {
+                                audioDifference = (float)(heardOutputSeconds - _thisFrameSec);
+                            }
+                            else
+                            {
+                                audioDifference = (float)_audioSample.CurrentSec - (_thisFrameSec * playbackSpeed);
+                            }
                             var videoDifference = (float)_bgManager.CurrentSec - (_thisFrameSec * playbackSpeed);
                             var ratePpm = (float)((_gameClock.Rate - 1) * 1_000_000);
                             UpdateDiagnosticText(audioDifference, videoDifference, (float)latency, ratePpm, Time.unscaledDeltaTime);
+#if UNITY_ANDROID || UNITY_EDITOR
+                            if (_syncTrace is not null && (_hasPreRollMusic || _musicPlaybackStartedAt.HasValue))
+                            {
+                                var outputPosition = hasHeardPosition ? heardOutputSeconds : double.NaN;
+                                var sourcePosition = hasHeardPosition ? heardSourceSeconds : double.NaN;
+                                var report = _syncTrace.Sample(_gameClock, elapsedSeconds, outputPosition, sourcePosition,
+                                    heardSampleBefore, heardSampleAfter, _audioSample, _noteAudioManager.AnswerTrack);
+                                if (report is not null)
+                                {
+                                    MajDebug.LogDebug("Audio", report);
+                                }
+                            }
+#endif
                         }
                         break;
                 }
@@ -1671,14 +1816,15 @@ namespace MajdataPlay.Scenes.Game
             {
                 return;
             }
+            await MajInstances.SceneSwitcher.FadeInAsync();
             State = GamePlayStatus.Ended;
+            _sceneSwitcher.SetLoadingText($"{"MAJTEXT_WAITING_FOR_RECORDER".i18n()}...");
             var wait4Recorder = Recording.Recorder.StopRecordAsync();
             while (!wait4Recorder.IsCompleted)
             {
-                _sceneSwitcher.SetLoadingText($"{"MAJTEXT_WAITING_FOR_RECORDER".i18n()}...");
                 await UniTask.Yield();
             }
-            MajInstances.SceneSwitcher.FadeIn();
+            _sceneSwitcher.SetLoadingText(string.Empty);
             await UniTask.Delay(400);
             ClearAllResources();
             MajInstances.SceneSwitcher.SwitchScene("Game", false);

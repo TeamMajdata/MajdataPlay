@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using System.Linq;
@@ -32,7 +33,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         private OnlineSongCollection _folder = null!;
 
         /// <summary>Gets the private tracker table.</summary>
-        private static IDictionary Entries => PrivateMember.GetStaticField<IDictionary>(typeof(RecommendImpressions), "_entries");
+        private static IDictionary Entries => PrivateMember.GetStaticField<IDictionary>(typeof(RecommendImpressions), "s_entries");
 
         /// <summary>Resets the trackers and prepares a logged-in endpoint with one recommended song.</summary>
         [SetUp]
@@ -41,10 +42,10 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             _http = new StubHttpScope();
             _http.RespondWith(HttpStatusCode.OK, "{}");
             Entries.Clear();
-            PrivateMember.SetStaticField(typeof(RecommendImpressions), "_focused", null);
+            PrivateMember.SetStaticField(typeof(RecommendImpressions), "s_focused", null);
             PrivateMember.GetStaticField<IDictionary>(typeof(SongStorage), "s_recommendStates").Clear();
             _endpoint = new ApiEndpoint { Name = "Server", Url = new Uri("https://api.invalid/api/") };
-            _endpoint.RuntimeConfig.IsLoggedIn = true;
+            MajEnv.Online.GetContext(_endpoint).SetUserProfile(new UserProfile { Username = "player" });
             _song = new FakeSongDetail("recommended-hash", location: ChartStorageLocation.Online);
             _folder = new OnlineSongCollection(_endpoint, "Recommend", new ISongDetail[] { _song }) { Type = ChartStorageType.Recommend };
         }
@@ -54,7 +55,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         public void TearDown()
         {
             Entries.Clear();
-            PrivateMember.SetStaticField(typeof(RecommendImpressions), "_focused", null);
+            PrivateMember.SetStaticField(typeof(RecommendImpressions), "s_focused", null);
             PrivateMember.GetStaticField<IDictionary>(typeof(SongStorage), "s_recommendStates").Clear();
             _http.Dispose();
         }
@@ -154,13 +155,36 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         {
             return UniTask.ToCoroutine(async () =>
             {
-                _endpoint.RuntimeConfig.IsLoggedIn = false;
+                MajEnv.Online.GetContext(_endpoint).SetUserProfile(null);
 
                 RecommendImpressions.Commit(_folder, _song);
                 await UniTask.Delay(100, DelayType.Realtime);
 
                 Assert.That(Entries.Count, Is.EqualTo(1));
                 Assert.That(_http.Requests, Is.Empty);
+            });
+        }
+
+        /// <summary>Checks that a delayed report cannot be sent for a different player on the same server.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Commit_AccountChangesDuringRefresh_DiscardsOldImpressions()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var refresh = new TaskCompletionSource<bool>();
+                RecommendImpressions.Commit(_folder, _song, refresh.Task);
+                await MajEnv.Online.LogoutAllAsync();
+                MajEnv.Online.GetContext(_endpoint).SetUserProfile(new UserProfile { Username = "player" });
+                refresh.SetResult(true);
+                await UniTask.Delay(100, DelayType.Realtime);
+
+                Assert.That(_http.Requests, Has.Length.EqualTo(1));
+                Assert.That(_http.Requests[0].Uri.AbsolutePath, Is.EqualTo("/api/account/logout"));
+                RecommendImpressions.Commit(_folder, _song);
+                await WaitForRequestsAsync(2);
+                Assert.That(_http.Requests, Has.Length.EqualTo(2));
+                Assert.That(_http.Requests[1].Uri.AbsolutePath, Is.EqualTo("/api/recommend/impressions"));
             });
         }
 
@@ -201,9 +225,9 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             RecommendImpressions.Focus(otherFolder, _song);
 
             Assert.That(Entries.Count, Is.EqualTo(2));
-            Assert.That(PrivateMember.GetStaticField<object?>(typeof(RecommendImpressions), "_focused"), Is.Not.Null);
+            Assert.That(PrivateMember.GetStaticField<object?>(typeof(RecommendImpressions), "s_focused"), Is.Not.Null);
             RecommendImpressions.Blur();
-            Assert.That(PrivateMember.GetStaticField<object?>(typeof(RecommendImpressions), "_focused"), Is.Null);
+            Assert.That(PrivateMember.GetStaticField<object?>(typeof(RecommendImpressions), "s_focused"), Is.Null);
         }
     }
 }

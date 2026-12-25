@@ -2,15 +2,17 @@ using System;
 #nullable enable
 namespace MajdataPlay.IO
 {
-    /// <summary>Presents a rendered answer track as the bytes of a 16-bit PCM WAV file.</summary>
+    /// <summary>Presents a PCM16 answer track or a float32 music stream as a seekable WAV file.</summary>
     /// <remarks>
     /// The file is generated on demand, so a full-length track never has to exist in memory. Reads are pure functions of the
     /// requested file offset, which lets the backend read the file in any order.
     /// </remarks>
     public sealed class AnswerTrackWav
     {
-        /// <summary>Holds the size of the canonical WAV header this class writes.</summary>
+        /// <summary>Holds the size of the canonical PCM16 WAV header.</summary>
         public const int HeaderSize = 44;
+        /// <summary>Includes the two-byte format extension size and twelve-byte fact chunk for IEEE float.</summary>
+        internal const int FloatHeaderSize = 58;
 
         readonly IWavPcmSource _renderer;
         readonly byte[] _header;
@@ -31,7 +33,7 @@ namespace MajdataPlay.IO
         /// <param name="renderer">The source that produces the PCM.</param>
         /// <param name="preRollFrames">The number of silent frames to prepend.</param>
         /// <exception cref="ArgumentNullException"><paramref name="renderer"/> is null.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">The track is too long for a WAV file or the pre-roll is negative.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The format, total size or pre-roll is invalid.</exception>
         internal AnswerTrackWav(IWavPcmSource renderer, long preRollFrames = 0)
         {
             if (renderer is null)
@@ -47,28 +49,43 @@ namespace MajdataPlay.IO
             _frameBytes = renderer.FrameBytes;
             _preRollFrames = preRollFrames;
 
-            var dataSize = (preRollFrames + renderer.FrameCount) * _frameBytes;
-            if (dataSize > int.MaxValue - 36)
+            var headerSize = renderer.IsFloat ? FloatHeaderSize : HeaderSize;
+            var sampleBytes = renderer.IsFloat ? sizeof(float) : sizeof(short);
+            var validChannels = renderer.Channels > 0 && renderer.Channels <= short.MaxValue / sampleBytes;
+            var validFrameSize = validChannels && _frameBytes == renderer.Channels * sampleBytes;
+            if (!validFrameSize || renderer.SampleRate <= 0 || renderer.SampleRate > int.MaxValue / _frameBytes)
             {
-                throw new ArgumentOutOfRangeException(nameof(renderer), dataSize, "The track is too long for a WAV file.");
+                throw new ArgumentOutOfRangeException(nameof(renderer), "Invalid virtual WAV format.");
             }
-
-            _header = new byte[HeaderSize];
+            var maxFrames = (int.MaxValue - headerSize) / _frameBytes;
+            if (renderer.FrameCount < 0 || renderer.FrameCount > maxFrames - preRollFrames)
+            {
+                throw new ArgumentOutOfRangeException(nameof(renderer), "The track is too long for a WAV file.");
+            }
+            var frames = (int)(preRollFrames + renderer.FrameCount);
+            var dataSize = frames * _frameBytes;
+            Length = headerSize + dataSize;
+            _header = new byte[headerSize];
             WriteTag(_header, 0, "RIFF");
-            WriteInt32(_header, 4, (int)dataSize + 36);
+            WriteInt32(_header, 4, (int)Length - 8);
             WriteTag(_header, 8, "WAVE");
             WriteTag(_header, 12, "fmt ");
-            WriteInt32(_header, 16, 16);
-            WriteInt16(_header, 20, 1);
+            WriteInt32(_header, 16, renderer.IsFloat ? 18 : 16);
+            WriteInt16(_header, 20, (short)(renderer.IsFloat ? 3 : 1));
             WriteInt16(_header, 22, (short)renderer.Channels);
             WriteInt32(_header, 24, renderer.SampleRate);
             WriteInt32(_header, 28, renderer.SampleRate * _frameBytes);
             WriteInt16(_header, 32, (short)_frameBytes);
-            WriteInt16(_header, 34, 16);
-            WriteTag(_header, 36, "data");
-            WriteInt32(_header, 40, (int)dataSize);
-
-            Length = HeaderSize + dataSize;
+            WriteInt16(_header, 34, (short)(sampleBytes * 8));
+            if (renderer.IsFloat)
+            {
+                WriteInt16(_header, 36, 0);
+                WriteTag(_header, 38, "fact");
+                WriteInt32(_header, 42, 4);
+                WriteInt32(_header, 46, frames);
+            }
+            WriteTag(_header, headerSize - 8, "data");
+            WriteInt32(_header, headerSize - 4, dataSize);
         }
 
         /// <summary>Gets the length of the WAV file in bytes.</summary>
@@ -91,15 +108,15 @@ namespace MajdataPlay.IO
             {
                 var count = (int)Math.Min(destination.Length, Length - position);
                 var headerCount = 0;
-                if (position < HeaderSize)
+                if (position < _header.Length)
                 {
-                    headerCount = (int)Math.Min(count, HeaderSize - position);
+                    headerCount = (int)Math.Min(count, _header.Length - position);
                     _header.AsSpan((int)position, headerCount).CopyTo(destination);
                 }
 
                 if (headerCount < count)
                 {
-                    var dataPosition = position + headerCount - HeaderSize;
+                    var dataPosition = position + headerCount - _header.Length;
                     if (dataPosition < 0)
                     {
                         dataPosition = 0;
@@ -137,7 +154,7 @@ namespace MajdataPlay.IO
             {
                 var bodyFrames = (int)(bodyEnd - bodyStart);
                 var destinationOffset = (int)((bodyStart - firstFrame) * _frameBytes);
-                _renderer.RenderPcm16(bodyStart - _preRollFrames, bodyFrames,
+                _renderer.RenderPcm(bodyStart - _preRollFrames, bodyFrames,
                     window.Slice(destinationOffset, bodyFrames * _frameBytes));
             }
             window.Slice(offsetInFrame, destination.Length).CopyTo(destination);

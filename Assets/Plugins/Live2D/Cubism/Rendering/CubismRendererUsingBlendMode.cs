@@ -13,6 +13,7 @@ using UnityEngine.Rendering;
 
 
 
+#nullable enable
 namespace Live2D.Cubism.Rendering
 {
     /// <summary>
@@ -293,19 +294,25 @@ namespace Live2D.Cubism.Rendering
             MeshRenderer.SetPropertyBlock(property);
         }
 
-        /// <summary>
-        /// 仅用于桥接器已确认 Normal/Over、无遮罩/离屏/拦截器的 drawable。
-        /// 不绑定目标，允许普通模型直接加入 MRP 已开启的原生场景 Pass。
-        /// </summary>
+        /// <summary>Draws a simple Normal/Over drawable in the active MRP pass without switching targets.</summary>
+        /// <remarks>Only unmasked models without offscreen composition or render interceptors are supported.</remarks>
+        /// <param name="buffer">The camera command buffer targeting the active scene attachments.</param>
         public void DrawSimple(CommandBuffer buffer)
         {
-            if (!MeshRenderer || DrawObjectType != CubismModelTypes.DrawObjectType.Drawable) return;
+            if (!MeshRenderer || DrawObjectType != CubismModelTypes.DrawObjectType.Drawable)
+            {
+                return;
+            }
             ApplyMainTexture();
             ApplyScreenColor();
             ApplyMultiplyColor();
             ApplyVertexColors();
             ApplyTransform();
-            buffer.DrawMesh(Mesh, Matrix4x4.identity, DrawMaterial ?? Material, 0, 0, PropertyBlock);
+
+            // ApplyTransform already supplies model-local and drawable-local offsets to the shader.
+            var parent = RenderController.transform.parent;
+            var parentToWorld = parent != null ? parent.localToWorldMatrix : Matrix4x4.identity;
+            buffer.DrawMesh(Mesh, parentToWorld, DrawMaterial ?? Material, 0, 0, PropertyBlock);
         }
 
         /// <summary>Adds this renderer to the command buffer for full Cubism composition.</summary>

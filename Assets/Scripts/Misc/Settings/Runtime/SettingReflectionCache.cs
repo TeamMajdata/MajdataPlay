@@ -289,13 +289,9 @@ namespace MajdataPlay.Settings
             NameTranslation = nameTranslation;
             OptionName = nameTranslation.OptionName;
             NameKey = nameTranslation.IsTranslated ? nameTranslation.GetKey(0, OptionName) : OptionName;
-            IsOffsetOption = property.Name is
-                "SlideFadeInOffset" or
-                "AudioOffset" or
-                "JudgeOffset" or
-                "AnswerOffset" or
-                "TouchPanelOffset" or
-                "DisplayOffset";
+            var propertyName = property.Name;
+            var isTimingOffset = propertyName is "SlideFadeInOffset" or "AudioOffset" or "JudgeOffset" or "AnswerOffset";
+            IsOffsetOption = isTimingOffset || propertyName is "TouchPanelOffset" or "DisplayOffset";
 
             var type = property.PropertyType;
             if (type.IsEnum)

@@ -91,6 +91,26 @@ namespace MajdataPlay.Tests.Plugins.Rendering
             Assert.That(_attachments.TryPrepare(64, 32, 1, false, true, false, FilterMode.Point), Is.False);
         }
 
+        /// <summary>Checks that capture can recover from one rejected target without retrying every frame.</summary>
+        [Test]
+        public void TryPrepare_CaptureRetriesOnceWithBackedStorage()
+        {
+            Assert.That(_attachments.TryPrepare(64, 32, 1, true, true, true, FilterMode.Point), Is.True);
+            // Simulate a device losing the targets and rejecting the first attempt to recreate them.
+            PrivateMember.Invoke(_attachments, "ReleaseTextures");
+            PrivateMember.SetField(_attachments, "_allocationFailures", 1);
+            Assert.That(_attachments.TryPrepare(64, 32, 1, true, true, true, FilterMode.Point), Is.False);
+            Assert.That(_attachments.TryPrepare(64, 32, 1, true, true, true, FilterMode.Point, captureRequested: true), Is.True);
+            Assert.That(_attachments.DepthStencil.memorylessMode, Is.EqualTo(RenderTextureMemoryless.None));
+            Assert.That(_attachments.ResolvedColor.IsCreated(), Is.True);
+            Assert.That(PrivateMember.GetField<int>(_attachments, "_allocationFailures"), Is.Zero);
+
+            PrivateMember.Invoke(_attachments, "ReleaseTextures");
+            PrivateMember.SetField(_attachments, "_allocationFailures", 2);
+            Assert.That(_attachments.TryPrepare(64, 32, 1, true, true, true, FilterMode.Point, captureRequested: true), Is.False);
+            Assert.That(_attachments.TryPrepare(32, 32, 1, true, true, true, FilterMode.Point, captureRequested: true), Is.True);
+        }
+
         /// <summary>Checks a depth-only native target that renders directly to the camera target.</summary>
         [Test]
         public void TryPrepare_DirectSingleSample_AllocatesDepthOnly()

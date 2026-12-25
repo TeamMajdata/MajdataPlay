@@ -1,4 +1,4 @@
-﻿using Cysharp.Threading.Tasks;
+using Cysharp.Threading.Tasks;
 using MajdataPlay.Extensions;
 using MajdataPlay.Numerics;
 using MajdataPlay.Utils;
@@ -183,7 +183,7 @@ namespace MajdataPlay.IO
             encoded = encoded.Replace("+", "%2B");
             using (UnityWebRequest www = UnityWebRequestMultimedia.GetAudioClip(encoded, AudioType.UNKNOWN))
             {
-                www.SetRequestHeader("User-Agent", MajEnv.HTTP_USER_AGENT);
+                www.SetRequestHeader("User-Agent", MajEnv.UserAgent);
                 www.SendWebRequest();
                 while (!www.isDone) ;
                 var myClip = DownloadHandlerAudioClip.GetContent(www);
@@ -200,7 +200,7 @@ namespace MajdataPlay.IO
             encoded = encoded.Replace("+", "%2B");
             using (UnityWebRequest www = UnityWebRequestMultimedia.GetAudioClip(encoded, AudioType.UNKNOWN))
             {
-                www.SetRequestHeader("User-Agent", MajEnv.HTTP_USER_AGENT);
+                www.SetRequestHeader("User-Agent", MajEnv.UserAgent);
                 await www.SendWebRequest();
                 var myClip = DownloadHandlerAudioClip.GetContent(www);
                 return new UnityAudioSample(myClip, gameObject)

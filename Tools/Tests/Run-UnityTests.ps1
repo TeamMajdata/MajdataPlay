@@ -33,6 +33,10 @@ Optional semicolon separated Unity -assemblyNames list, for example
 .PARAMETER Coverage
 Collects code coverage for the MajdataPlay.* production assemblies.
 
+.PARAMETER CheckNativeLeaks
+Enables Unity Collections leak detection with allocation stacks. Fails the run if Unity reports a
+native leak, including during shutdown after the test results have been written.
+
 .PARAMETER SkipProjectSync
 Reuses the staged project files as they are; repository changes made since the last sync, including
 test changes, are not picked up.
@@ -60,6 +64,7 @@ param(
     [string]$TestFilter,
     [string]$AssemblyNames,
     [switch]$Coverage,
+    [switch]$CheckNativeLeaks,
     [switch]$SkipProjectSync,
     [switch]$NoLibrarySeed,
     [switch]$NoGraphics,
@@ -257,12 +262,48 @@ function Invoke-Unity {
     if ($IsWindowsHost) {
         $startArguments['WindowStyle'] = 'Hidden'
     }
-    $process = Start-Process @startArguments
+    if ($CheckNativeLeaks) {
+        # Do not accept a log left by a previous invocation if Unity fails to start.
+        if (Test-Path -LiteralPath $LogFile) {
+            Remove-Item -LiteralPath $LogFile -Force
+        }
+        $previousMode = $env:UNITY_JOBS_NATIVE_LEAK_DETECTION_MODE
+        try {
+            $env:UNITY_JOBS_NATIVE_LEAK_DETECTION_MODE = '2'
+            $process = Start-Process @startArguments
+        }
+        finally {
+            $env:UNITY_JOBS_NATIVE_LEAK_DETECTION_MODE = $previousMode
+        }
+    }
+    else {
+        $process = Start-Process @startArguments
+    }
     if (!$process.WaitForExit($TimeoutMinutes * 60 * 1000)) {
         $process.Kill()
         throw "Unity timed out after $TimeoutMinutes minutes. Log: $LogFile"
     }
     return $process.ExitCode
+}
+
+function Test-NativeLeakLog {
+    param(
+        [Parameter(Mandatory)][string]$Platform,
+        [Parameter(Mandatory)][string]$LogFile
+    )
+    # Unity can report leaks after the NUnit XML is complete, even with an exit code of zero.
+    if (!(Test-Path -LiteralPath $LogFile -PathType Leaf) -or
+        !(Select-String -LiteralPath $LogFile -SimpleMatch 'Native leak detection mode: EnabledWithStackTrace' -Quiet)) {
+        Write-Host "[$Platform] Could not verify native leak detection. Log: $LogFile" -ForegroundColor Red
+        return $false
+    }
+    $leak = Select-String -LiteralPath $LogFile -Pattern 'Leak Detected\s*:' | Select-Object -First 1
+    if ($leak) {
+        Write-Host "[$Platform] $($leak.Line.Trim()) Log: ${LogFile}:$($leak.LineNumber)" -ForegroundColor Red
+        return $false
+    }
+    Write-Host "[$Platform] No native leaks reported." -ForegroundColor Green
+    return $true
 }
 
 function Write-TestSummary {
@@ -300,6 +341,15 @@ function Write-TestSummary {
             $message = ($node.InnerText.Trim() -split "`n")[0]
         }
         Write-Host "  FAILED $($case.fullname): $message" -ForegroundColor Red
+    }
+    if ($CheckNativeLeaks) {
+        if ($ExitCode -ne 0) {
+            Write-Host "[$Platform] Unity exited with code $ExitCode. Log: $LogFile" -ForegroundColor Red
+            return $false
+        }
+        if (!(Test-NativeLeakLog -Platform $Platform -LogFile $LogFile)) {
+            return $false
+        }
     }
     return ([int]$run.failed -eq 0 -and [int]$run.total -gt 0)
 }

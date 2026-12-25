@@ -2,6 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using MajdataPlay.Editor;
 using MajdataPlay.Extensions;
+using MajdataPlay.IO;
 using MajdataPlay.Numerics;
 using UnityEngine;
 #nullable enable
@@ -64,6 +65,21 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
         protected readonly static Range<float> DEFAULT_HOLD_BODY_CHECK_RANGE = new Range<float>(float.MinValue, float.MinValue, ContainsType.Closed);
         protected readonly static Range<float> CLASSIC_HOLD_BODY_CHECK_RANGE = new Range<float>(float.MinValue, float.MaxValue, ContainsType.Closed);
+
+        /// <summary>Reserves manual hold input from the head judgment window through the final body check.</summary>
+        /// <param name="button">The ring button accepted by the note, or null for sensor-only holds.</param>
+        protected void ReportHoldInput(ButtonZone? button)
+        {
+            if (!IsInited || IsEnded || IsMine || IsAutoplay || !NoteController.IsStart)
+            {
+                return;
+            }
+            // The body scoring window omits both ends and can be empty for a short hold.
+            if (IsJudged || JudgableRange.InRange(ThisFrameSec))
+            {
+                NoteManager.ReportHoldInput(SensorPos, button);
+            }
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected virtual float GetRemainingTime() => MathF.Max(Length - GetTimeSpanToJudgeTiming(), 0);

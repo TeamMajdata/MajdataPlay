@@ -1,3 +1,7 @@
+using ChartInfo = MajdataNet.Client.Models.ChartInfo;
+using ChartResource = MajdataNet.Client.Models.ChartResource;
+using ChartResources = MajdataNet.Client.Models.ChartResources;
+using Chart = MajdataNet.Client.Models.Chart;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -105,10 +109,10 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         /// <param name="bytes">The file content.</param>
         /// <param name="name">The file name in the direct URI.</param>
         /// <returns>The file description.</returns>
-        private static MajNetChartResource Resource(byte[] bytes, string name)
+        private static ChartResource Resource(byte[] bytes, string name)
         {
             using var md5 = MD5.Create();
-            return new MajNetChartResource
+            return new ChartResource
             {
                 Url = new Uri("https://cdn.invalid/MaiCharts/" + name),
                 Sha256 = Sha256(bytes),
@@ -167,12 +171,12 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         /// <param name="resources">The files reported by the info API, or null when the info is not known.</param>
         /// <param name="id">The chart identity, or null for a new one.</param>
         /// <returns>The song.</returns>
-        private async UniTask<OnlineSongDetail> CreateSyncedSongAsync(MajNetChartResources? resources, string? id = null)
+        private async UniTask<OnlineSongDetail> CreateSyncedSongAsync(ChartResources? resources, string? id = null)
         {
             var detail = Detail(id: id);
             var infos = resources is null
                 ? null
-                : new Dictionary<string, MajNetChartInfo> { [detail.Id] = new MajNetChartInfo { Metadata = detail, Resources = resources } };
+                : new Dictionary<string, ChartInfo> { [detail.Id] = new ChartInfo { Metadata = new Chart { Id = Guid.Parse(detail.Id) }, Resources = resources } };
             var records = await _cache.SyncAsync(_endpoint, new[] { detail }, infos);
             return new OnlineSongDetail(_endpoint, detail, records[detail.Id]);
         }
@@ -282,7 +286,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 var maidata = Resource(s_chart, "1/maidata.txt");
                 var digest = maidata.Sha256;
                 Objects.Directory.CreateDirectory(digest.Substring(0, 2)).CreateFile(digest).WriteAllBytes(s_chart);
-                using var song = await CreateSyncedSongAsync(new MajNetChartResources { Maidata = maidata });
+                using var song = await CreateSyncedSongAsync(new ChartResources { Maidata = maidata });
 
                 var chart = await song.GetMaidataAsync();
 
@@ -302,7 +306,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             return UniTask.ToCoroutine(async () =>
             {
                 _http.Responder = _ => Bytes(HttpStatusCode.OK, s_chart);
-                using var song = await CreateSyncedSongAsync(new MajNetChartResources { Maidata = Resource(s_chart, "1/maidata.txt") });
+                using var song = await CreateSyncedSongAsync(new ChartResources { Maidata = Resource(s_chart, "1/maidata.txt") });
 
                 var chart = await song.GetMaidataAsync();
 
@@ -324,7 +328,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             {
                 var outdated = Resource(Encoding.UTF8.GetBytes(ChartFixture.CreateMaidata("Outdated")), "1/maidata.txt");
                 _http.Responder = _ => Bytes(HttpStatusCode.OK, s_chart);
-                using var song = await CreateSyncedSongAsync(new MajNetChartResources { Maidata = outdated });
+                using var song = await CreateSyncedSongAsync(new ChartResources { Maidata = outdated });
 
                 var chart = await song.GetMaidataAsync();
 
@@ -420,7 +424,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                     Assert.That(path, Is.EqualTo(Objects.Find(Sha256(video))!.Location));
                     Assert.That(await song.GetVideoPathAsync(), Is.EqualTo(path));
                     Assert.That(song.IsVideoLoaded, Is.True);
-                    Assert.That(_http.Requests[0].Uri.AbsolutePath, Does.EndWith("/video"));
+                    Assert.That(_http.Requests[0].Uri.AbsolutePath, Is.EqualTo($"/api/maichart/{song.Id}/video"));
                 }
 
                 _http.Responder = _ => Bytes(HttpStatusCode.NotFound, Array.Empty<byte>());
@@ -430,7 +434,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 }
 
                 var before = _http.Requests.Length;
-                using (var song = await CreateSyncedSongAsync(new MajNetChartResources { Maidata = Resource(s_chart, "1/maidata.txt") }))
+                using (var song = await CreateSyncedSongAsync(new ChartResources { Maidata = Resource(s_chart, "1/maidata.txt") }))
                 {
                     Assert.That(await song.GetVideoPathAsync(), Is.Empty);
                     Assert.That(_http.Requests.Length, Is.EqualTo(before));
@@ -470,8 +474,8 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 var track = new byte[] { 5, 6, 7 };
                 var resource = Resource(track, "1/track.mp3");
                 _http.Responder = _ => Bytes(HttpStatusCode.OK, track);
-                using var first = await CreateSyncedSongAsync(new MajNetChartResources { Track = resource });
-                using var second = await CreateSyncedSongAsync(new MajNetChartResources { Track = resource });
+                using var first = await CreateSyncedSongAsync(new ChartResources { Track = resource });
+                using var second = await CreateSyncedSongAsync(new ChartResources { Track = resource });
 
                 await DownloadTrackAsync(first);
                 await DownloadTrackAsync(second);
@@ -558,6 +562,8 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 Assert.That(song.IsCompressedCoverLoaded, Is.True);
                 Assert.That(song.IsCoverLoaded, Is.True);
                 Assert.That(_http.Requests.Count, Is.EqualTo(2));
+                Assert.That(_http.Requests[0].Uri.PathAndQuery, Is.EqualTo($"/api/maichart/{song.Id}/image"));
+                Assert.That(_http.Requests[1].Uri.PathAndQuery, Is.EqualTo($"/api/maichart/{song.Id}/image?fullImage=true"));
 
                 song.Dispose();
 
@@ -578,7 +584,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 var png = CreatePng();
                 var coverArt = Resource(png, "1/bg.png");
                 _http.Responder = _ => Bytes(HttpStatusCode.OK, png);
-                using var song = await CreateSyncedSongAsync(new MajNetChartResources { CoverArt = coverArt });
+                using var song = await CreateSyncedSongAsync(new ChartResources { CoverArt = coverArt });
 
                 var cover = await song.GetCoverAsync(true);
                 await UniTask.SwitchToMainThread();

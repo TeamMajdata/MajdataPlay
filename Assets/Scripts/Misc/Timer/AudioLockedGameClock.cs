@@ -30,6 +30,8 @@ namespace MajdataPlay.Timer
         private const double RateSlewPerSecond = 0.003;
         /// <summary>Limits the temporary rate used to catch up an initial phase error.</summary>
         private const double MaxCatchUpDeviation = 0.05;
+        /// <summary>Sets the initial phase error at or below which no temporary catch-up rate is used.</summary>
+        private const double MinInitialCatchUpPhaseSeconds = 0.0002;
         /// <summary>Defines the exclusive limit for trusting an initial phase error as output latency.</summary>
         private const double MaxInitialCatchUpPhaseSeconds = 0.25;
         /// <summary>Sets the tolerated difference between actual and expected audio advancement.</summary>
@@ -95,6 +97,9 @@ namespace MajdataPlay.Timer
 
         /// <summary>Gets the phase error between the heard audio position and the game time in seconds.</summary>
         internal double PhaseError => _phaseError;
+
+        /// <summary>Gets the filtered phase error used to select the correction limit, in seconds.</summary>
+        internal double FilteredError => _filteredError;
 
         /// <summary>
         /// Gets a value indicating whether the clock has locked to the audio position and its error is below the start
@@ -306,9 +311,12 @@ namespace MajdataPlay.Timer
             }
 
             var trimDelta = deltaTime - catchUpDelta;
-            var trimLimit = _preRollAcquisition
-                ? PreRollTrimLimit
-                : Math.Abs(_filteredError) > LockThresholdSeconds ? AcquireTrimLimit : LockedTrimLimit;
+            var trimLimit = PreRollTrimLimit;
+            if (!_preRollAcquisition)
+            {
+                var acquiring = Math.Abs(_filteredError) > LockThresholdSeconds;
+                trimLimit = acquiring ? AcquireTrimLimit : LockedTrimLimit;
+            }
             var gain = _preRollAcquisition ? PreRollGain : 0.25;
             _integral += _filteredError * trimDelta * 0.05;
             _integral = Clamp(_integral, -trimLimit, trimLimit);
@@ -326,7 +334,7 @@ namespace MajdataPlay.Timer
         void StartCatchUp(double minimumSeconds)
         {
             var absoluteError = Math.Abs(_phaseError);
-            if (minimumSeconds > 0 && absoluteError > LockedTrimLimit && absoluteError < MaxInitialCatchUpPhaseSeconds)
+            if (minimumSeconds > 0 && absoluteError > MinInitialCatchUpPhaseSeconds && absoluteError < MaxInitialCatchUpPhaseSeconds)
             {
                 _catchUpRemaining = Math.Max(minimumSeconds, absoluteError / MaxCatchUpDeviation);
                 _rate = 1 + _phaseError / _catchUpRemaining;

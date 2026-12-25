@@ -99,9 +99,10 @@ and continues with the remaining backends or the timer.
 
 ## Building
 
-Requirements: llvm-mingw (the toolchain pinned in `Tools/FFmpeg/dependencies.lock.json`), CMake and Ninja
-(the copies bundled with the project's Unity Editor Android support are found automatically), and the
-repository's Vulkan-Headers copy in `Tools/FFmpeg/Native/ThirdParty/Vulkan-Headers`. That copy predates
+Requirements: llvm-mingw (the toolchain pinned in the FFmpeg plugin's
+`Assets/Plugins/MajdataPlay/FFmpeg/Tools~/FFmpeg/dependencies.lock.json`; the plugin is the MajFFmpeg submodule),
+CMake and Ninja (the copies bundled with the project's Unity Editor Android support are found automatically), and
+the Vulkan-Headers copy in `Assets/Plugins/MajdataPlay/FFmpeg/Tools~/FFmpeg/Native/ThirdParty/Vulkan-Headers`. That copy predates
 `VK_AMD_anti_lag`, so the layer declares the few definitions it needs, taken from Vulkan-Headers 1.4.328, when
 the headers lack them. The Unity plug-in API headers in `Unity/` are copied from Unity and keep their license
 (`Unity/LICENSE.md`).
@@ -110,8 +111,8 @@ the headers lack them. The Unity plug-in API headers in `Unity/` are copied from
 ./Tools/Native/VulkanPacing/build.ps1 -Test
 ```
 
-The script looks for llvm-mingw in `-LlvmMingw`, `LLVM_MINGW`, then `Tools/FFmpeg/.build/toolchains` or
-`FFMPEG_BUILD_ROOT/toolchains`; `Tools/FFmpeg/build-dependencies.py` (`ensure_llvm`) fetches and verifies the
+The script looks for llvm-mingw in `-LlvmMingw`, `LLVM_MINGW`, then `Assets/Plugins/MajdataPlay/FFmpeg/Tools~/FFmpeg/.build/toolchains`
+or `FFMPEG_BUILD_ROOT/toolchains`; `Assets/Plugins/MajdataPlay/FFmpeg/Tools~/FFmpeg/build-dependencies.py` (`ensure_llvm`) fetches and verifies the
 pinned archive. `-Test` builds and runs `tests/VulkanPacingTests.cpp` for the host first. The tests model Unity's
 interceptor registration, the inner layers and a driver, and cover present waiting, window resize (including
 presentations of the retired swapchain), fullscreen toggle, out-of-date and failed recreation, the replacement of

@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using MajdataPlay.Diagnostics;
+using MajdataPlay.Settings;
 using MajdataPlay.UnsafeKit;
 using UnityEngine;
 using UnityEngine.InputSystem.EnhancedTouch;
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     /// <summary>Shared screen geometry and touch-radius mapping, updated on Unity's main thread.</summary>
@@ -137,16 +139,16 @@ namespace MajdataPlay.IO
             var mainScreenTransform = renderingOptions.MainScreenTransform;
             var mainScreenOffset = renderingOptions.MainScreenOffset;
 
-            var isModified = height != _lastScreenHeight ||
-                             width != _lastScreenWidth ||
-                             fingerRad != _lastFingerRadius ||
-                             aExtraRad != _lastAAreaExtraRadius ||
-                             bExtraRad != _lastBAreaExtraRadius ||
-                             cExtraRad != _lastCAreaExtraRadius ||
-                             dExtraRad != _lastDAreaExtraRadius ||
-                             eExtraRad != _lastEAreaExtraRadius ||
-                             touchRadiusAdjust != _lastTouchRadiusAdjust ||
-                             mainScreenOffset != _lastMainScreenOffset;
+            var screenChanged = height != _lastScreenHeight || width != _lastScreenWidth;
+            var geometryChanged = screenChanged || fingerRad != _lastFingerRadius;
+            if (!geometryChanged)
+            {
+                var abcChanged = aExtraRad != _lastAAreaExtraRadius || bExtraRad != _lastBAreaExtraRadius
+                    || cExtraRad != _lastCAreaExtraRadius;
+                geometryChanged = abcChanged || dExtraRad != _lastDAreaExtraRadius || eExtraRad != _lastEAreaExtraRadius;
+            }
+            var isModified = geometryChanged || touchRadiusAdjust != _lastTouchRadiusAdjust
+                || mainScreenOffset != _lastMainScreenOffset;
             if (isModified)
             {
                 _lastScreenWidth = width;
@@ -174,6 +176,7 @@ namespace MajdataPlay.IO
         public static void Dispose()
         {
             if (!IsInitialized) return;
+            TouchRadiusFrame.Begin(TouchRadiusMode.Disable);
             UnsafeHelper.Free(_posData);
             _posData = null;
             _unitCircle = ReadOnlyMemory<Vector4>.Empty;
@@ -356,6 +359,10 @@ namespace MajdataPlay.IO
             }
 
             rawPositionData = newP;
+            if (TouchRadiusFrame.Enabled)
+            {
+                TouchRadiusFrame.Add(cubeRay, userRad, newP, a_extraRad, b_extraRad, c_extraRad, d_extraRad, e_extraRad);
+            }
         }
 
     }

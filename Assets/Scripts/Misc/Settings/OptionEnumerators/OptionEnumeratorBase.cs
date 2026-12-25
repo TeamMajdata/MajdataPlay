@@ -141,12 +141,8 @@ namespace MajdataPlay.Settings.OptionEnumerators
             ModeFlag = FLAG_FIELD_MODE;
             _memberType = fieldInfo.FieldType;
             _attributes = SettingReflectionCache.GetAttributes(fieldInfo);
-            IsFloatType = _memberType == typeof(float) || _memberType == typeof(double) ||
-                          _memberType == typeof(decimal);
-            IsIntType = _memberType == typeof(int) || _memberType == typeof(long) ||
-                        _memberType == typeof(short) || _memberType == typeof(byte) ||
-                        _memberType == typeof(uint) || _memberType == typeof(ulong) ||
-                        _memberType == typeof(ushort) || _memberType == typeof(sbyte);
+            IsFloatType = _memberType.IsFloatType();
+            IsIntType = _memberType.IsIntType();
             IsOptional = GetCustomAttribute<OptionalAttribute>() != null;
             IsReadOnly = GetCustomAttribute<ReadOnlyOptionAttribute>() != null || FieldInfo.IsInitOnly;
             Name = fieldInfo.Name;
@@ -169,12 +165,8 @@ namespace MajdataPlay.Settings.OptionEnumerators
             ModeFlag = FLAG_PROPERTY_MODE;
             _memberType = propertyInfo.PropertyType;
             _attributes = SettingReflectionCache.GetAttributes(propertyInfo);
-            IsFloatType = _memberType == typeof(float) || _memberType == typeof(double) ||
-                          _memberType == typeof(decimal);
-            IsIntType = _memberType == typeof(int) || _memberType == typeof(long) ||
-                        _memberType == typeof(short) || _memberType == typeof(byte) ||
-                        _memberType == typeof(uint) || _memberType == typeof(ulong) ||
-                        _memberType == typeof(ushort) || _memberType == typeof(sbyte);
+            IsFloatType = _memberType.IsFloatType();
+            IsIntType = _memberType.IsIntType();
             IsOptional = GetCustomAttribute<OptionalAttribute>() != null;
             IsReadOnly = GetCustomAttribute<ReadOnlyOptionAttribute>() != null || !PropertyInfo.CanWrite;
             Name = propertyInfo.Name;
@@ -257,9 +249,16 @@ namespace MajdataPlay.Settings.OptionEnumerators
             {
                 return IsOptional ? "UNSET" : "NULL";
             }
-            return value is IFormattable formattable
-                ? formattable.ToString(null, CultureInfo.InvariantCulture)
-                : value.ToString() ?? (IsOptional ? "UNSET" : "NULL");
+            if (value is IFormattable formattable)
+            {
+                return formattable.ToString(null, CultureInfo.InvariantCulture);
+            }
+            var text = value.ToString();
+            if (text is not null)
+            {
+                return text;
+            }
+            return IsOptional ? "UNSET" : "NULL";
         }
         public virtual void RefreshLocalization()
         {

@@ -56,6 +56,11 @@ namespace UnityEngine
         }
     }
 
+    /// <summary>Models a texture borrowed from the camera during callback dispatch.</summary>
+    public sealed class RenderTexture
+    {
+    }
+
     /// <summary>Provides the initialization phase used by the production registry.</summary>
     public enum RuntimeInitializeLoadType
     {

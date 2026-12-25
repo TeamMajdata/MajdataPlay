@@ -402,9 +402,10 @@ namespace MajdataPlay
                     (MajMSAAMode)parameters.MSAASamples, parameters.ResolveToScreen, parameters.MipmapBias);
 #if UNITY_ANDROID && !UNITY_EDITOR
             // 两个比例独立相乘；兼容模式暂时恢复原系统缓冲。
-            MajAndroidDisplayResolution.Configure(GraphicsSettings.currentRenderPipeline is MajRenderPipelineAsset
-                && !MajEnv.SystemSettings.Rendering.CompatibilityMode
-                ? MajEnv.SystemSettings.Rendering.SystemResolutionScaling : 100);
+            var useSystemScaling = GraphicsSettings.currentRenderPipeline is MajRenderPipelineAsset
+                && !MajEnv.SystemSettings.Rendering.CompatibilityMode;
+            var scaling = useSystemScaling ? MajEnv.SystemSettings.Rendering.SystemResolutionScaling : 100;
+            MajAndroidDisplayResolution.Configure(scaling);
 #endif
 #if UNITY_STANDALONE || UNITY_EDITOR
             // SetQualityLevel 会应用资产的 VSync 值，同步方式继续尊重独立显示选项。
@@ -478,6 +479,7 @@ namespace MajdataPlay
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             MajAndroidDisplayResolution.Tick();
+            Recorder.OnLateUpdate();
 #endif
             ChangeTimerIfRequested();
             ChartImporter.OnUpdate();
@@ -576,7 +578,14 @@ namespace MajdataPlay
         private void OnApplicationPause(bool pause)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (!pause) MajAndroidDisplayResolution.RequestRefresh();
+            if (pause && Recorder.IsRecording)
+            {
+                Recorder.StopRecord();
+            }
+            else if (!pause)
+            {
+                MajAndroidDisplayResolution.RequestRefresh();
+            }
 #endif
             if (OnAppPause is not null)
             {

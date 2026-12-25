@@ -8,15 +8,16 @@ using System.Runtime.InteropServices;
 
 namespace MajdataPlay.IO
 {
-    /// <summary>Captures the final mix of a Bass output channel through a DSP callback.</summary>
+    /// <summary>Captures a BASS output mix before the playback volume effect.</summary>
     /// <remarks>
     /// Each instance attaches its own DSP and owns its own buffer, so several recorders on one channel run independently.
-    /// The DSP runs on the Bass output thread after every other DSP on the channel and copies the mix into a
-    /// bounded buffer under a short lock. At most the front stereo pair of a multichannel device mix is kept,
-    /// because <see cref="AudioManager.MixingMatrix"/> routes the stereo game mix to every speaker pair.
+    /// The capture DSP runs on the BASS output thread. Android device recording queues blocks in native code
+    /// for the reader to process. Other backends copy the mix under a short lock. At most the front stereo pair
+    /// of a multichannel mix is kept because <see cref="AudioManager.MixingMatrix"/> routes audio to every pair.
     /// <para>
-    /// While recording, the DSP places every block on the playback timeline: a block is heard at its processing time plus
-    /// the output latency reported by a <see cref="BassOutputLatencyProbe"/>. The first block sets <see cref="PlaybackDelay"/>.
+    /// The first block sets <see cref="PlaybackDelay"/> from its mixer time and device latency.
+    /// Android follows the delivered sample count because changes in device buffering alone do not
+    /// interrupt the mix. Other outputs track each block through <see cref="BassOutputLatencyProbe"/>.
     /// When the output thread stops delivering audio, for example while a blocking garbage collection suspends it, a later
     /// block is heard later than the frames already captured imply; silence for that gap is inserted before the block so
     /// that captured frame n is still heard at <see cref="PlaybackDelay"/> plus n divided by <see cref="SampleRate"/>.
@@ -26,8 +27,8 @@ namespace MajdataPlay.IO
     {
         /// <summary>Limits recorded channels to the front stereo pair.</summary>
         private const int MaximumRecordedChannels = 2;
-        /// <summary>Places this DSP after all other DSP and FX on the channel so it observes the final mix.</summary>
-        private const int DspPriority = int.MinValue;
+        /// <summary>Runs immediately before the playback volume effect. Keep the Android native tap in sync.</summary>
+        private const int DspPriority = int.MinValue + 1;
         /// <summary>Sets how many block durations a block may be heard late before the time is treated as an output gap.</summary>
         /// <remarks>
         /// With a measured latency, a late callback that did not starve the device is offset by a smaller buffered amount, so its
@@ -62,7 +63,11 @@ namespace MajdataPlay.IO
         /// <summary>Indicates whether the DSP receives 32-bit float samples rather than signed 16-bit samples.</summary>
         private readonly bool _isFloatSource;
         /// <summary>Measures how long captured blocks take to reach the output device.</summary>
-        private readonly BassOutputLatencyProbe _latencyProbe;
+        private readonly BassOutputLatencyProbe? _latencyProbe;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        /// <summary>Collects device blocks without entering IL2CPP on the BASS output thread.</summary>
+        private Android.AndroidBassCapture? _deviceTap;
+#endif
         /// <summary>Stores the <see cref="Stopwatch"/> timestamp of the latest <see cref="Start"/>.</summary>
         private long _startTimestamp;
         /// <summary>Indicates whether a block has been captured since the latest <see cref="Start"/>.</summary>
@@ -104,21 +109,18 @@ namespace MajdataPlay.IO
         /// <summary>Stores the first failure inside the DSP callback, which cannot throw across the native boundary.</summary>
         private Exception? _captureError;
 
-        /// <summary>Attaches a capture DSP to a Bass output channel.</summary>
-        /// <param name="channel">The Bass mixer or device output stream whose final mix is captured.</param>
-        /// <param name="bufferSeconds">The number of seconds of audio buffered for a slow consumer, at least one.</param>
-        /// <param name="latencyProbe">The probe for the backend playing <paramref name="channel"/>; the recorder owns it once constructed.</param>
-        /// <exception cref="ArgumentNullException"><paramref name="latencyProbe"/> is null.</exception>
-        /// <exception cref="ArgumentOutOfRangeException"><paramref name="bufferSeconds"/> is less than one.</exception>
+        /// <summary>Inspects a BASS channel and allocates the consumer's sample buffer.</summary>
+        /// <param name="channel">Output channel owned by the audio manager.</param>
+        /// <param name="bufferSeconds">Maximum number of buffered seconds.</param>
+        /// <exception cref="ArgumentOutOfRangeException">The duration is less than one second.</exception>
         /// <exception cref="NotSupportedException">The channel uses 8-bit samples.</exception>
-        /// <exception cref="InvalidOperationException">Bass cannot describe the channel or attach the DSP.</exception>
-        public BassAudioRecorder(int channel, int bufferSeconds, BassOutputLatencyProbe latencyProbe)
+        /// <exception cref="InvalidOperationException">BASS cannot describe the channel.</exception>
+        private BassAudioRecorder(int channel, int bufferSeconds)
         {
             if (bufferSeconds < 1)
             {
                 throw new ArgumentOutOfRangeException(nameof(bufferSeconds));
             }
-            _latencyProbe = latencyProbe ?? throw new ArgumentNullException(nameof(latencyProbe));
             if (!Bass.ChannelGetInfo(channel, out var info))
             {
                 throw new InvalidOperationException($"Cannot read the Bass output channel format: {Bass.LastError}");
@@ -135,6 +137,20 @@ namespace MajdataPlay.IO
             SampleRate = info.Frequency;
             Channels = Math.Min(info.Channels, MaximumRecordedChannels);
             _buffer = new AudioSampleRingBuffer(Channels, checked(SampleRate * bufferSeconds));
+        }
+
+        /// <summary>Attaches a capture DSP to a Bass output channel.</summary>
+        /// <param name="channel">The Bass mixer or device output stream whose final mix is captured.</param>
+        /// <param name="bufferSeconds">The number of seconds of audio buffered for a slow consumer, at least one.</param>
+        /// <param name="latencyProbe">The probe for the backend playing <paramref name="channel"/>; the recorder owns it once constructed.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="latencyProbe"/> is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="bufferSeconds"/> is less than one.</exception>
+        /// <exception cref="NotSupportedException">The channel uses 8-bit samples.</exception>
+        /// <exception cref="InvalidOperationException">Bass cannot describe the channel or attach the DSP.</exception>
+        public BassAudioRecorder(int channel, int bufferSeconds, BassOutputLatencyProbe latencyProbe)
+            : this(channel, bufferSeconds)
+        {
+            _latencyProbe = latencyProbe ?? throw new ArgumentNullException(nameof(latencyProbe));
             _selfHandle = GCHandle.Alloc(this);
             _dsp = Bass.ChannelSetDSP(channel, s_dspProcedure, GCHandle.ToIntPtr(_selfHandle), DspPriority);
             if (_dsp == 0)
@@ -146,6 +162,24 @@ namespace MajdataPlay.IO
             MajDebug.LogInfo(nameof(BassAudioRecorder), $"Attached to channel {channel}: {SampleRate} Hz, "
                 + $"{_sourceChannels} source channels, recording {Channels}, float={_isFloatSource}");
         }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        /// <summary>Creates a native Android mixer callback that can continue during managed collections.</summary>
+        /// <param name="channel">Device stream owned by the audio manager.</param>
+        /// <param name="bufferSeconds">Maximum duration of an undrained recording.</param>
+        /// <returns>A recorder using the original timeline with a native producer.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The buffer duration is invalid.</exception>
+        /// <exception cref="NotSupportedException">The sample format is unsupported.</exception>
+        /// <exception cref="InvalidOperationException">The stream or latency probe is unavailable.</exception>
+        internal static BassAudioRecorder CreateForAndroidDevice(int channel, int bufferSeconds)
+        {
+            var recorder = new BassAudioRecorder(channel, bufferSeconds);
+            var stride = recorder._sourceChannels * (recorder._isFloatSource ? sizeof(float) : sizeof(short));
+            recorder._deviceTap = new Android.AndroidBassCapture(channel, recorder.SampleRate, stride, recorder._buffer.CapacityFrames);
+            MajDebug.LogInfo(nameof(BassAudioRecorder), $"Native Android mixer tap: {recorder.SampleRate} Hz, {recorder.Channels} channels");
+            return recorder;
+        }
+#endif
 
         /// <inheritdoc/>
         public int SampleRate { get; }
@@ -169,7 +203,7 @@ namespace MajdataPlay.IO
             {
                 lock (_gate)
                 {
-                    return _buffer.DroppedFrames;
+                    return CountDroppedFrames();
                 }
             }
         }
@@ -181,6 +215,7 @@ namespace MajdataPlay.IO
             {
                 lock (_gate)
                 {
+                    DrainDeviceBlocks();
                     return _hasFirstBlock ? ToTimeSpan(_firstFrameHeardSeconds) : TimeSpan.Zero;
                 }
             }
@@ -245,6 +280,9 @@ namespace MajdataPlay.IO
                 _isSettling = false;
                 _settleReferenceLatencySeconds = 0;
                 _settleDeadlineSeconds = 0;
+#if UNITY_ANDROID && !UNITY_EDITOR
+                _deviceTap?.Start();
+#endif
                 _isRecording = true;
             }
         }
@@ -259,7 +297,8 @@ namespace MajdataPlay.IO
             double averageLatencySeconds;
             int latencyMeasurements;
             int outputGaps;
-            double insertedSilenceSeconds;
+            long capturedFrames;
+            long insertedSilenceFrames;
             double largestDeviationSeconds;
             lock (_gate)
             {
@@ -269,14 +308,19 @@ namespace MajdataPlay.IO
                     return;
                 }
                 _isRecording = false;
+#if UNITY_ANDROID && !UNITY_EDITOR
+                _deviceTap?.Stop();
+#endif
+                DrainDeviceBlocks();
                 captureError = _captureError;
-                droppedFrames = _buffer.DroppedFrames;
+                droppedFrames = CountDroppedFrames();
                 playbackDelaySeconds = _hasFirstBlock ? _firstFrameHeardSeconds : 0;
                 firstBlockDelaySeconds = _firstBlockDelaySeconds;
                 averageLatencySeconds = _outputLatencyCount == 0 ? 0 : _outputLatencySum / _outputLatencyCount;
                 latencyMeasurements = _outputLatencyCount;
                 outputGaps = _outputGapCount;
-                insertedSilenceSeconds = _insertedSilenceFrames / (double)SampleRate;
+                insertedSilenceFrames = _insertedSilenceFrames;
+                capturedFrames = _timelineFrames - insertedSilenceFrames;
                 largestDeviationSeconds = _largestTimelineDeviationSeconds;
             }
             if (captureError is not null)
@@ -290,11 +334,12 @@ namespace MajdataPlay.IO
             if (outputGaps > 0)
             {
                 MajDebug.LogWarning(nameof(BassAudioRecorder), $"The output stopped delivering audio {outputGaps} times; inserted "
-                    + $"{insertedSilenceSeconds * 1000:F1} ms of silence to keep the recording on the playback timeline");
+                    + $"{insertedSilenceFrames * 1000d / SampleRate:F1} ms of silence to keep the recording on the playback timeline");
             }
             MajDebug.LogInfo(nameof(BassAudioRecorder), $"The first captured frame was played {playbackDelaySeconds * 1000:F1} ms after Start "
                 + $"(first block {firstBlockDelaySeconds * 1000:F1} ms, average output latency {averageLatencySeconds * 1000:F1} ms "
-                + $"from {latencyMeasurements} measurements, largest uncorrected timeline deviation {largestDeviationSeconds * 1000:F1} ms)");
+                + $"from {latencyMeasurements} measurements, largest uncorrected timeline deviation {largestDeviationSeconds * 1000:F1} ms). "
+                + $"Frames captured={capturedFrames}, dropped={droppedFrames}, inserted={insertedSilenceFrames}");
         }
 
         /// <inheritdoc/>
@@ -303,6 +348,7 @@ namespace MajdataPlay.IO
             lock (_gate)
             {
                 EnsureIsOpen();
+                DrainDeviceBlocks();
                 return _buffer.Read(destination);
             }
         }
@@ -317,6 +363,10 @@ namespace MajdataPlay.IO
                 {
                     return;
                 }
+#if UNITY_ANDROID && !UNITY_EDITOR
+                _deviceTap?.Dispose();
+                _deviceTap = null;
+#endif
                 _isDisposed = true;
                 _isRecording = false;
             }
@@ -326,7 +376,7 @@ namespace MajdataPlay.IO
                 MajDebug.LogWarning(nameof(BassAudioRecorder), $"Cannot remove the recording DSP: {Bass.LastError}");
             }
             _dsp = 0;
-            _latencyProbe.Dispose();
+            _latencyProbe?.Dispose();
             if (_selfHandle.IsAllocated)
             {
                 _selfHandle.Free();
@@ -355,38 +405,122 @@ namespace MajdataPlay.IO
                 var processedSeconds = (Stopwatch.GetTimestamp() - _startTimestamp) / (double)Stopwatch.Frequency;
                 var sampleBytes = _isFloatSource ? sizeof(float) : sizeof(short);
                 var blockSeconds = length / sampleBytes / _sourceChannels / (double)SampleRate;
-                var measuredLatency = _latencyProbe.Measure(blockSeconds);
-                if (measuredLatency >= 0)
-                {
-                    _lastOutputLatencySeconds = measuredLatency;
-                    _outputLatencySum += measuredLatency;
-                    _outputLatencyCount++;
-                }
-                // Sounds started before this block is mixed play from its first frame, so the block's first frame is heard after its latency.
-                var outputLatency = Math.Max(_lastOutputLatencySeconds, 0);
-                var heardSeconds = processedSeconds + outputLatency;
-                if (!_hasFirstBlock)
-                {
-                    _hasFirstBlock = true;
-                    _firstBlockDelaySeconds = processedSeconds;
-                    _firstFrameHeardSeconds = heardSeconds;
-                }
-                else
-                {
-                    FillOutputGap(processedSeconds, outputLatency, blockSeconds);
-                }
-                _previousBlockLatencySeconds = outputLatency;
-                int storedFrames;
-                if (_isFloatSource)
-                {
-                    storedFrames = _buffer.Write(new ReadOnlySpan<float>((void*)buffer, length / sizeof(float)), _sourceChannels);
-                }
-                else
-                {
-                    storedFrames = _buffer.Write(new ReadOnlySpan<short>((void*)buffer, length / sizeof(short)), _sourceChannels);
-                }
-                _timelineFrames += storedFrames;
+                AppendBlock(buffer, length, processedSeconds, blockSeconds, _latencyProbe!.Measure(blockSeconds), useDeviceClock: false);
             }
+        }
+
+        /// <summary>Counts frames lost at either queue, while holding the recorder gate.</summary>
+        /// <returns>The total number of dropped frames.</returns>
+        private long CountDroppedFrames()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return _buffer.DroppedFrames + (_deviceTap?.DroppedFrames ?? 0);
+#else
+            return _buffer.DroppedFrames;
+#endif
+        }
+
+        /// <summary>Consumes timestamped mixer blocks under the recorder gate, including after stop.</summary>
+        private void DrainDeviceBlocks()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            var tap = _deviceTap;
+            if (tap == null)
+            {
+                return;
+            }
+            var stride = _sourceChannels * (_isFloatSource ? sizeof(float) : sizeof(short));
+            while (tap.TryBorrow(out var data, out var bytes, out var time, out var latency))
+            {
+                var duration = bytes / stride / (double)SampleRate;
+                var deadline = ExpectedDeviceTime + GapThreshold(duration);
+                if (_hasFirstBlock && time > deadline)
+                {
+                    time = tap.ConfirmTime(deadline);
+                    if (time < 0)
+                    {
+                        // Retain the block at the queue head. Stop always allows the final drain.
+                        return;
+                    }
+                }
+                try
+                {
+                    AppendBlock(data, bytes, time, duration, latency, useDeviceClock: true);
+                }
+                finally
+                {
+                    tap.Release();
+                }
+            }
+#endif
+        }
+
+        /// <summary>Places a block on the audio timeline using its original output time, independent of consumer scheduling.</summary>
+        /// <param name="buffer">Borrowed interleaved samples.</param>
+        /// <param name="length">Number of source bytes.</param>
+        /// <param name="processedSeconds">Elapsed seconds at the mixer callback.</param>
+        /// <param name="blockSeconds">Duration of the source block in seconds.</param>
+        /// <param name="measuredLatency">Output latency at the callback, or a negative value if unavailable.</param>
+        /// <param name="useDeviceClock">Whether callback timing has already been checked for catch-up blocks.</param>
+        private unsafe void AppendBlock(IntPtr buffer, int length, double processedSeconds, double blockSeconds,
+            double measuredLatency, bool useDeviceClock)
+        {
+            if (measuredLatency >= 0)
+            {
+                _lastOutputLatencySeconds = measuredLatency;
+                _outputLatencySum += measuredLatency;
+                _outputLatencyCount++;
+            }
+            // Sounds started before this block is mixed play from its first frame, so the block's first frame is heard after its latency.
+            var outputLatency = Math.Max(_lastOutputLatencySeconds, 0);
+            var heardSeconds = processedSeconds + outputLatency;
+            if (!_hasFirstBlock)
+            {
+                _hasFirstBlock = true;
+                _firstBlockDelaySeconds = processedSeconds;
+                _firstFrameHeardSeconds = heardSeconds;
+            }
+            else if (useDeviceClock)
+            {
+                // AAudio may change its buffering without losing samples. Repair only a
+                // persistent delay in the source, measured before playback latency is added.
+                var deficit = processedSeconds - ExpectedDeviceTime;
+                if (deficit > GapThreshold(blockSeconds))
+                {
+                    InsertSilence(deficit);
+                    _outputGapCount++;
+                }
+                else
+                {
+                    _largestTimelineDeviationSeconds = Math.Max(_largestTimelineDeviationSeconds, Math.Abs(deficit));
+                }
+            }
+            else
+            {
+                FillOutputGap(processedSeconds, outputLatency, blockSeconds);
+            }
+            _previousBlockLatencySeconds = outputLatency;
+            int storedFrames;
+            if (_isFloatSource)
+            {
+                storedFrames = _buffer.Write(new ReadOnlySpan<float>((void*)buffer, length / sizeof(float)), _sourceChannels);
+            }
+            else
+            {
+                storedFrames = _buffer.Write(new ReadOnlySpan<short>((void*)buffer, length / sizeof(short)), _sourceChannels);
+            }
+            _timelineFrames += storedFrames;
+        }
+
+        /// <summary>Gets the next mixer time from the initial callback and the number of frames accounted for.</summary>
+        private double ExpectedDeviceTime => _firstBlockDelaySeconds + (_timelineFrames / (double)SampleRate);
+
+        /// <summary>Computes the minimum sustained delay that warrants gap compensation.</summary>
+        /// <param name="blockSeconds">Duration of the current device block.</param>
+        /// <returns>The gap threshold in seconds.</returns>
+        private static double GapThreshold(double blockSeconds)
+        {
+            return Math.Max(GapThresholdBlocks * blockSeconds, MinimumGapThresholdSeconds);
         }
 
         /// <summary>Inserts silence when a block is heard later than the frames already stored imply; call while holding the gate.</summary>
@@ -404,7 +538,7 @@ namespace MajdataPlay.IO
         {
             var expectedSeconds = _firstFrameHeardSeconds + (_timelineFrames / (double)SampleRate);
             var latenessSeconds = processedSeconds + outputLatency - expectedSeconds;
-            var thresholdSeconds = Math.Max(GapThresholdBlocks * blockSeconds, MinimumGapThresholdSeconds);
+            var thresholdSeconds = GapThreshold(blockSeconds);
             if (latenessSeconds > thresholdSeconds)
             {
                 InsertSilence(latenessSeconds);

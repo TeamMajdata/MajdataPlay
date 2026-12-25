@@ -344,10 +344,12 @@ namespace MajdataPlay.Settings
 
         public RenderingParameters GetEffectiveParameters()
         {
-            return CompatibilityMode
-                ? new RenderingParameters(50, 1, 2, false)
-                : new RenderingParameters(_renderScale, (int)_antiAliasing, 2 - (int)_textureQuality,
-                    _renderScale == 100 && _outputMode == RenderingOutputMode.Direct);
+            if (CompatibilityMode)
+            {
+                return new RenderingParameters(50, 1, 2, false);
+            }
+            var directOutput = _renderScale == 100 && _outputMode == RenderingOutputMode.Direct;
+            return new RenderingParameters(_renderScale, (int)_antiAliasing, 2 - (int)_textureQuality, directOutput);
         }
 
         /// <summary>Gets the base artwork strategy after applying the temporary compatibility override.</summary>
@@ -396,8 +398,8 @@ namespace MajdataPlay.Settings
             }
             _renderScale = 100;
             _antiAliasing = RenderingAntialiasingOption.Disabled;
-            _textureQuality = _quality == RenderingQualityOption.EnergySaving
-                ? RenderingTextureQualityOption.Medium : RenderingTextureQualityOption.High;
+            var isEnergySaving = _quality == RenderingQualityOption.EnergySaving;
+            _textureQuality = isEnergySaving ? RenderingTextureQualityOption.Medium : RenderingTextureQualityOption.High;
             _outputMode = RenderingOutputMode.Direct;
             _uiOutlineMode = _quality switch
             {
@@ -454,9 +456,15 @@ namespace MajdataPlay.Settings
             {
                 if (!_hasSerializedUIOutlineMode)
                 {
-                    _uiOutlineMode = _legacyUIOutline ? UiOutlineMode.All
-                        : _legacyUIBackgroundMode == LegacyUiBackgroundMode.OutlinedAlpha
-                            ? UiOutlineMode.Performance : UiOutlineMode.None;
+                    if (_legacyUIOutline)
+                    {
+                        _uiOutlineMode = UiOutlineMode.All;
+                    }
+                    else
+                    {
+                        var outlined = _legacyUIBackgroundMode == LegacyUiBackgroundMode.OutlinedAlpha;
+                        _uiOutlineMode = outlined ? UiOutlineMode.Performance : UiOutlineMode.None;
+                    }
                     if (_uiOutlineMode == UiOutlineMode.All && _legacyUIBackdropBlur)
                     {
                         _uiOutlineMode = _uiBackdropStyle == UiBackdropStyle.LiquidGlass

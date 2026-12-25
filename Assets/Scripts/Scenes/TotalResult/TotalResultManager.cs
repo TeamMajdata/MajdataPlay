@@ -12,10 +12,17 @@ using MajdataPlay.Settings;
 using UnityEngine.Serialization;
 using System;
 
+#nullable enable
 namespace MajdataPlay.Scenes.TotalResult
 {
-    public class TotalResultManager : MonoBehaviour
+    public class TotalResultManager : MonoBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.TotalResult;
+
+        /// <summary>Gets whether the exit action completed for the processed input frame.</summary>
+        private readonly UiActionBinding _exitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
+
         [SerializeField]
         [FormerlySerializedAs("hpDisplayer")]
         GameObject _hpDisplayer;
@@ -47,6 +54,7 @@ namespace MajdataPlay.Scenes.TotalResult
         bool _isInited = false;
         void Awake()
         {
+            Majdata<TotalResultManager>.Instance = this;
             InputManager.TouchButtonRingEdge = 4.8f;
             CabinetLed.SetAllLight(Color.white);
 
@@ -127,23 +135,44 @@ namespace MajdataPlay.Scenes.TotalResult
             CabinetLed.SetButtonLight(Color.green, 3);
             _isInited = true;
         }
-        void Update()
+        private void OnEnable()
         {
-            if(_isExited || !_isInited)
+            UiInputRouter.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            _exitInput.Cancel();
+        }
+
+        /// <summary>Handles the frame's exit action after the input has been sampled.</summary>
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            var frame = context.Frame;
+            if (_isExited || !_isInited || !frame.IsValid)
             {
                 return;
             }
-
-            if(InputManager.IsButtonClickCompletedInThisFrame(ButtonZone.A4))
+            if (context.TryConsume(_exitInput, UiTrigger.ClickCompleted))
             {
                 MajInstances.AudioManager.StopSFX("bgm_dan.mp3");
                 _isExited = true;
                 MajInstances.SceneSwitcher.SwitchScene("List", false);
-                
             }
         }
         void OnDestroy()
         {
+            if (ReferenceEquals(Majdata<TotalResultManager>.Instance, this))
+            {
+                Majdata<TotalResultManager>.Free();
+            }
             InputManager.TouchButtonRingEdge = 5.4f;
         }
     }
