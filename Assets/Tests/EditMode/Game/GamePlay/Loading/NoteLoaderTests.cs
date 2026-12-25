@@ -249,6 +249,26 @@ namespace MajdataPlay.Tests.Game.GamePlay.Loading
             Assert.That(syntaxError.Message, Does.Contain("(at L7:C4)"));
         }
 
+        /// <summary>Checks that a failed load waits for its group workers but never reports their errors instead of its own.</summary>
+        [Test]
+        public void ObserveGroupsAsync_WaitsWithoutThrowingWorkerErrors()
+        {
+            var pending = new TaskCompletionSource<bool>();
+            var groups = new List<Task>
+            {
+                Task.FromException(new KeyNotFoundException("worker")),
+                Task.FromCanceled(new CancellationToken(true)),
+                pending.Task,
+            };
+
+            var observed = PrivateMember.InvokeStatic<Task>(typeof(NoteLoader), "ObserveGroupsAsync", groups);
+            Assert.That(observed.IsCompleted, Is.False);
+
+            pending.SetResult(true);
+            Assert.That(observed.Wait(TimeSpan.FromSeconds(5)), Is.True);
+            Assert.That(observed.Status, Is.EqualTo(TaskStatus.RanToCompletion));
+        }
+
         /// <summary>Checks the hold info: duration, magnitude of a negative speed and both key flags.</summary>
         [Test]
         public void CreateHold_BuildsAHoldInfo()

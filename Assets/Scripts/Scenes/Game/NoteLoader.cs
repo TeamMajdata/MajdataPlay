@@ -626,10 +626,12 @@ namespace MajdataPlay.Scenes.Game
                 }
 
             }
-            finally
+            catch (Exception)
             {
-                await Task.WhenAll(touchTasks);
+                await ObserveGroupsAsync(touchTasks);
+                throw;
             }
+            await Task.WhenAll(touchTasks);
             token.ThrowIfCancellationRequested();
             _slideUpdater.AddSlideQueueInfos(_slideQueueInfos);
 #if GODOT
@@ -650,6 +652,25 @@ namespace MajdataPlay.Scenes.Game
             using (members)
             {
                 await allocation.ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Waits for the group workers of a failed load without replacing the error being reported.</summary>
+        /// <param name="groups">The group assignments started before the failure.</param>
+        /// <returns>The completion of every worker, whatever its outcome.</returns>
+        private static async Task ObserveGroupsAsync(IReadOnlyCollection<Task> groups)
+        {
+            try
+            {
+                await Task.WhenAll(groups);
+            }
+            catch (OperationCanceledException)
+            {
+                // The failed or canceled load already reports the reason.
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogWarning(e);
             }
         }
 
