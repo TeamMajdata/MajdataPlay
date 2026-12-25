@@ -287,7 +287,10 @@ namespace MajdataPlay.Scenes.Result.Components
                 _fade.TryCancel();
 #endif
                 IsBusy = false;
-                if (IsAlive) RefreshControls();
+                if (IsAlive)
+                {
+                    RefreshControls();
+                }
             }
         }
 
@@ -383,7 +386,10 @@ namespace MajdataPlay.Scenes.Result.Components
 #else
                 await UniTask.SwitchToMainThread();
 #endif
-                if (IsAlive) _status.text = "MAJTEXT_FEEDBACK_LOAD_FAILED".i18n();
+                if (IsAlive)
+                {
+                    _status.text = "MAJTEXT_FEEDBACK_LOAD_FAILED".i18n();
+                }
                 MajDebug.LogException(e);
             }
             finally
@@ -394,7 +400,10 @@ namespace MajdataPlay.Scenes.Result.Components
                 await UniTask.SwitchToMainThread();
 #endif
                 _loading = false;
-                if (IsAlive) RefreshControls();
+                if (IsAlive)
+                {
+                    RefreshControls();
+                }
             }
         }
 
@@ -481,7 +490,10 @@ namespace MajdataPlay.Scenes.Result.Components
 #else
                 await UniTask.SwitchToMainThread();
 #endif
-                if (IsAlive) ShowFailure(null);
+                if (IsAlive)
+                {
+                    ShowFailure(null);
+                }
                 MajDebug.LogException(e);
                 return false;
             }
