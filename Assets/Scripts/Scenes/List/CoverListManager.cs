@@ -408,12 +408,7 @@ namespace MajdataPlay.Scenes.List
             
             var shouldUpdateDisplayer = _listDesiredPos != oldDesiredPos || forceUpdate;
             SelectedSong = _songCoverBindings.AsSpan()[_listDesiredPos].SongDetail;
-#if GODOT
-            _currentCollection.Index = _listDesiredPos;
-            _progressDisplayer.text = $"{_listDesiredPos + 1}/{_songCount}";
-#else
             _progressDisplayer.text = $"{_listDesiredPos + 1}/<size=70%>{_songCount}";
-#endif
             UpdateListConfiguration();
             if (disableAnimation)
             {

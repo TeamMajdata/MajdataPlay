@@ -163,11 +163,7 @@ namespace MajdataPlay.Scenes.TotalResult
             var totalAchievementValue = _gameInfo.TotalAchievement(isClassic);
             if (_gameInfo.IsDanLifeEnabled)
             {
-#if GODOT
-                _hpTextDisplayer.SetFormatted($"{_gameInfo.CurrentHP}/<size=75%>{_gameInfo.MaxHP}");
-#else
                 _hpTextDisplayer.text = $"{_gameInfo.CurrentHP}/<size=75%>{_gameInfo.MaxHP}";
-#endif
                 _hpSlider.value = _gameInfo.CurrentHP / (float)_gameInfo.MaxHP;
             }
             else

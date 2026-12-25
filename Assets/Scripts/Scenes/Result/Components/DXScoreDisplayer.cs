@@ -43,10 +43,10 @@ namespace MajdataPlay.Scenes.Result.Components
         /// <param name="animationDuration">Roll duration in seconds.</param>
         private void PlayScoreTextAnimation(long targetScore, long totalScore, int rank, float animationDuration)
         {
-            _dxScoreDisplayer.SetFormatted(FormatScore(0, totalScore, rank));
+            _dxScoreDisplayer.text = FormatScore(0, totalScore, rank);
             _motion.TweenMethod(Callable.From<double>(value =>
             {
-                _dxScoreDisplayer.SetFormatted(FormatScore((long)Math.Floor(value), totalScore, rank));
+                _dxScoreDisplayer.text = FormatScore((long)Math.Floor(value), totalScore, rank);
             }), 0d, (double)targetScore, animationDuration);
         }
 #else

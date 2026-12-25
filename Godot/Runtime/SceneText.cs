@@ -11,6 +11,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>The label from the Unity scene or prefab.</summary>
         private readonly Label _label;
 
+        /// <summary>Draws the TextMeshPro markup, created with the first formatted text.</summary>
+        private FormattedText? _formatted;
+
         /// <summary>The original maximum font size for this rectangle.</summary>
         private readonly int _fontSize;
 
@@ -31,18 +34,22 @@ namespace MajdataPlay.GodotPlayer
             set => _label.Visible = value;
         }
 
-        /// <summary>Gets or sets the text displayed by the converted label.</summary>
+        /// <summary>Gets the visible text of the converted label, or sets a text with optional TextMeshPro tags.</summary>
         internal string text
         {
             get => _label.Text;
-            set => _label.Text = value;
+            set => SetMarkup(value);
         }
 
         /// <summary>Gets or sets the original message tint.</summary>
         internal Color color
         {
             get => _label.SelfModulate;
-            set => _label.SelfModulate = value;
+            set
+            {
+                _label.SelfModulate = value;
+                _formatted?.QueueRedraw();
+            }
         }
 
         /// <summary>Copies an original ZString counter buffer into a native Godot label.</summary>
@@ -59,15 +66,23 @@ namespace MajdataPlay.GodotPlayer
         /// <param name="count">Number of characters to present.</param>
         internal void SetCharArray(char[]? characters, int offset, int count)
         {
-            _label.Text = characters == null ? string.Empty : new string(characters, offset, count);
+            SetMarkup(characters == null ? string.Empty : new string(characters, offset, count));
         }
 
-        /// <summary>Removes TMP-only formatting when targeting a plain Godot label.</summary>
-        /// <param name="value">Formatted numeric text from a source display component.</param>
-        internal void SetFormatted(string value)
+        /// <summary>Shows plain text through the label and tagged text through the formatted renderer.</summary>
+        /// <param name="value">The text assigned by an original controller.</param>
+        private void SetMarkup(string value)
         {
-            var plain = value.Replace("<pos=30%>", " ");
-            Fit(System.Text.RegularExpressions.Regex.Replace(plain, "<[^>]+>", string.Empty).Trim());
+            if (_formatted == null)
+            {
+                if (!value.Contains('<') || _label.HasMeta("marquee"))
+                {
+                    _label.Text = value;
+                    return;
+                }
+                _formatted = FormattedText.Attach(_label);
+            }
+            _formatted.SetText(value);
         }
 
         /// <summary>Fits a translated single line in the same width as its source text rectangle.</summary>

@@ -305,11 +305,7 @@ namespace MajdataPlay.Scenes.List
                 row.UsernameDisplayer.text = player.Nickname is { Length: > 0 } nickname ? nickname : player.Username;
                 row.RankDisplayer.color = _rankerRankColors[index];
                 var combo = CombostateToStr(score.ComboState);
-#if GODOT
-                row.AccurateDisplayer.SetFormatted($"{combo}<pos=30%>{(int)score.Acc}.<size=70%>{(int)((score.Acc - Math.Truncate(score.Acc)) * 10000):D4}%");
-#else
                 row.AccurateDisplayer.text = $"{combo}<pos=30%>{(int)score.Acc}.<size=70%>{(int)((score.Acc - Math.Truncate(score.Acc)) * 10000):D4}%";
-#endif
             }
             RefreshPersonalRank();
         }

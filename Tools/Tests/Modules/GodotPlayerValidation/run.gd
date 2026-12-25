@@ -878,6 +878,9 @@ func check_search() -> void:
     if current_scene.get_node(title_path).text != "MAJTITLE" or current_scene.get_node(count_path).text != "1/1":
         fail("SongCollection did not filter by keyword")
         return
+    if not is_formatted(current_scene.get_node(count_path)):
+        fail("The source size tag of the song count was not rendered")
+        return
     field = await open_search()
     if field.text != "majtitle" or current_scene.get_node(MAIN + "Text (TMP) (3)").text != changed:
         fail("Did not restore the last confirmed keyword and order")
@@ -914,6 +917,13 @@ func check_search() -> void:
         return
     print("SEARCH_VALIDATION_PASSED ", selected, " / ", total)
     finish(0)
+
+# Tells whether TextMeshPro markup is drawn by the formatted renderer while the label holds the plain text.
+func is_formatted(label: Label) -> bool:
+    for child in label.get_children(true):
+        if child is Control and child.visible and child.size.is_equal_approx(label.size):
+            return label.visible_characters == 0 and not label.text.is_empty() and not label.text.contains("<")
+    return false
 
 func selected_tab(parent: Control) -> Control:
     for item in parent.get_children():
@@ -3326,6 +3336,10 @@ func check_online() -> void:
     if rank_value != "#2" or first != "rival":
         fail("The ranking order or current player's position was lost")
         return
+    var rate: Label = ranking.get_node("Rankers/Ranker #1/Accurate")
+    if not is_formatted(rate) or not rate.text.ends_with("%"):
+        fail("The source tags of the ranking rows were not rendered " + rate.text)
+        return
     if info.get_node("OnlineInteraction/Play/Text").text != "3" or info.get_node("OnlineInteraction/Thumb/Text").text != "4":
         fail("The activity counters were not refreshed")
         return
@@ -4007,6 +4021,9 @@ func play_easy() -> void:
             return
     var accuracy := float(current_scene.get_node(MAIN + "SongResult/Acc/Current").text.trim_suffix("%"))
     var dx: String = current_scene.get_node(MAIN + "SongResult/DXScoreDisplayer/DxScore").text
+    if not is_formatted(current_scene.get_node(MAIN + "SongResult/DXScoreDisplayer/DxScore")):
+        fail("The source color tags of the DX score were not rendered")
+        return
     # Accept frame jitter at grade boundaries while checking the actual DX and accuracy values.
     var expected_dx: int = totals[0] * 3 + totals[1] * 2 + totals[2]
     var actual_dx := int(dx.get_slice("/", 0).get_slice(" ", dx.count(" ")))

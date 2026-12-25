@@ -181,12 +181,8 @@ namespace MajdataPlay
                 sb.Append(_frameTimingDiagnostics.OverlaySummary);
             }
 
-#if GODOT
-            _textDisplayer.SetFormatted(sb.ToString());
-#else
             var text = sb.AsArraySegment();
             _textDisplayer.SetCharArray(text.Array, text.Offset, text.Count);
-#endif
         }
 
         /// <summary>Captures frame timings while the diagnostics option is on and discards them when it is turned off.</summary>
