@@ -650,7 +650,10 @@ func check_recording() -> void:
         return
     if OS.get_cmdline_user_args().has("--minimize"):
         root.mode = Window.MODE_MINIMIZED
-        await create_timer(0.5).timeout
+        # The system animates the window away, which takes longer on a busy machine.
+        var deadline := Time.get_ticks_msec() + 5000
+        while DisplayServer.window_can_draw() and Time.get_ticks_msec() < deadline:
+            await process_frame
         print("[Validation] Minimized capture mode ", root.mode, " visible ", DisplayServer.window_can_draw())
         if DisplayServer.window_can_draw():
             fail("The display did not hide the recording window")
