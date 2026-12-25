@@ -2710,6 +2710,10 @@ func check_course(force_exit: bool) -> void:
         if int(life.text) != initial_hp:
             fail("Incorrect initial or recovered life at stage " + str(stage + 1) + " " + life.text)
             return
+        var section: Control = current_scene.get_node(SUB + "Dynamic/Time")
+        await process_frame
+        if not check_timebar(section, current_scene.Seconds, track.stream.get_length() * 2.0):
+            return
         if force_exit:
             break
         if stage == 0:

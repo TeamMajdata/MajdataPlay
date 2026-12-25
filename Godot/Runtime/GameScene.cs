@@ -64,6 +64,12 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Gets the playable duration in chart seconds for both audio backends.</summary>
         internal float AudioLength => _duration;
 
+        /// <summary>
+        /// Gets the length shown by the time display and the chart graph. The source divides by the user's speed
+        /// even when a course overrides it.
+        /// </summary>
+        private float DisplayLength => _duration * Mods.PlaybackSpeed / MajEnv.SystemSettings.Mod.PlaybackSpeed;
+
         /// <summary>Gets whether the source controller has requested an exit or a practice restart.</summary>
         internal bool IsLeaving => _finishing;
 
@@ -457,7 +463,7 @@ namespace MajdataPlay.GodotPlayer
             }
             chart = GameplayChart.ApplyModifiers(chart, Mods, file.Offset + _audioOffset, _displayOffset);
             var graph = GetNode<TextureRect>("CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Graph");
-            ChartDisplay.Bind(graph, chart, _audioOffset, _duration);
+            ChartDisplay.Bind(graph, chart, _audioOffset, DisplayLength);
             var clock = file.Commands.FirstOrDefault(x => x.Prefix == "clock_count");
             var count = int.TryParse(clock.Value, out var clocks) ? clocks : 4;
             await LoadNotesAsync(chart, _round.IsPracticeMode ? 0 : count, token);
@@ -694,8 +700,8 @@ namespace MajdataPlay.GodotPlayer
             var previous = Seconds;
             AdvanceClock(delta);
             UpdateBackground(Seconds - previous);
-            _time.OnPreUpdate(Seconds, _duration);
-            _playback.Update(Seconds, _duration);
+            _time.OnPreUpdate(Seconds, DisplayLength);
+            _playback.Update(Seconds, DisplayLength);
             if (_lastSecond != (int)Seconds)
             {
                 _lastSecond = (int)Seconds;

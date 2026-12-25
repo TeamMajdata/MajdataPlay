@@ -212,7 +212,7 @@ def command(name, case, engine, renderer="mobile"):
         driver.extend(["--audio-driver", audio])
     if case.graphics and os.environ.get("MAJDATA_TEST_RENDERING_DRIVER"):
         driver.extend(["--rendering-driver", os.environ["MAJDATA_TEST_RENDERING_DRIVER"]])
-    verbose = ["--verbose"] if case.marker == LABEL or name in {"break-detail", "slow-queue", "hold-effects", "mines"} else []
+    verbose = ["--verbose"] if case.marker == LABEL or name in {"break-detail", "slow-queue", "hold-effects", "mines", "game-over"} else []
     # The source also accepts its modes without Godot's separator.
     launch = ["--test-mode"] if name == "test-argument" else []
     return [engine, *driver, *verbose, *launch, "--max-fps", str(case.fps), "--path", str(PROJECT),
@@ -298,6 +298,12 @@ def validate(name, case, log):
         fireworks = re.findall(r"(?m)^\[Firework\] (\S+) (\S+)", log)
         if len(fireworks) != 1 or float(fireworks[0][0]) <= 0 or float(fireworks[0][1]) <= 0:
             raise ValueError(f"Unexpected fireworks {fireworks}")
+    if name == "game-over":
+        # The note which ends the course is also displayed.
+        judged = len(re.findall(r"(?m)^\[Judgment\] ", log))
+        displayed = log.count("[JudgeSprite] ")
+        if judged == 0 or displayed != judged:
+            raise ValueError(f"Expected a display for all {judged} judgments, received {displayed}")
     if name == "slow-queue":
         # Only the complete second play counts. The first is canceled by the ordinary player test.
         play = log.rsplit("[Game] 39 notes,", 1)[-1]

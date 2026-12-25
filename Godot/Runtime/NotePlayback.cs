@@ -229,7 +229,7 @@ namespace MajdataPlay.GodotPlayer
             {
                 return;
             }
-            if (view.Grade.HasValue && !Counter.IsGameOver)
+            if (view.Grade.HasValue)
             {
                 _field.Effects?.Show(view);
             }
