@@ -146,7 +146,9 @@ namespace MajdataPlay
             }
             callbacks.PermissionGranted += OnGranted;
             callbacks.PermissionDenied += OnDenied;
+#if UNITY_6000_0_OR_NEWER // Older editors only compile this file and cannot observe a dismissal
             callbacks.PermissionRequestDismissed += OnDenied;
+#endif
             // Unity also forwards permanent refusals to PermissionDenied when its obsolete event is not subscribed.
             try
             {
@@ -158,7 +160,9 @@ namespace MajdataPlay
             {
                 callbacks.PermissionGranted -= OnGranted;
                 callbacks.PermissionDenied -= OnDenied;
+#if UNITY_6000_0_OR_NEWER
                 callbacks.PermissionRequestDismissed -= OnDenied;
+#endif
             }
         }
 

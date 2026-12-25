@@ -20,7 +20,11 @@ namespace MajdataPlay.Rendering
     /// 分工对应参考项目里的 CustomRenderPipelineAsset。
     /// </summary>
     [CreateAssetMenu(menuName = "Rendering/Maj Render Pipeline", fileName = "MajRenderPipeline")]
+#if UNITY_6000_0_OR_NEWER
     public sealed class MajRenderPipelineAsset : RenderPipelineAsset<MajRenderPipeline>
+#else
+    public sealed class MajRenderPipelineAsset : RenderPipelineAsset
+#endif
     {
         [SerializeField, Tooltip("启用 CPU 动态合批。是否更快需要实测，首版默认关闭。")]
         private bool _useDynamicBatching = false;

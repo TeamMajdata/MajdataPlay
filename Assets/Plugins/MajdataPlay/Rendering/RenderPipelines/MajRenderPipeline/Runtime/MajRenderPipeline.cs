@@ -63,6 +63,16 @@ namespace MajdataPlay.Rendering
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
         }
 
+#if !UNITY_6000_0_OR_NEWER
+        /// <summary>Implements the array entry point that is abstract before Unity 6; the engine calls the list overload.</summary>
+        /// <param name="context">The context that receives the rendering commands.</param>
+        /// <param name="cameras">The cameras to render.</param>
+        protected override void Render(ScriptableRenderContext context, Camera[] cameras)
+        {
+            Render(context, new List<Camera>(cameras));
+        }
+
+#endif
         protected override void Render(ScriptableRenderContext context, List<Camera> cameras)
         {
             // 每个引擎帧只重置一次；同帧追加的 SceneView/Preview context 不抹掉主屏结果。

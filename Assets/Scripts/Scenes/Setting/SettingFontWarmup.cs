@@ -108,10 +108,11 @@ namespace MajdataPlay.Scenes.Setting
                 }
                 if (missing.Count > 0)
                 {
-                    font.TryAddCharacters(
-                        missing.ToArray(),
-                        out _,
-                        includeFontFeatures: font.getFontFeatures && TMP_Settings.getFontFeaturesAtRuntime);
+                    var includeFontFeatures = TMP_Settings.getFontFeaturesAtRuntime;
+#if UNITY_6000_0_OR_NEWER // TextMesh Pro 3.0 has no setting per font
+                    includeFontFeatures &= font.getFontFeatures;
+#endif
+                    font.TryAddCharacters(missing.ToArray(), out _, includeFontFeatures);
                     // Check what was actually added, including a partially filled atlas.
                     remaining.RemoveWhere(font.characterLookupTable.ContainsKey);
                 }

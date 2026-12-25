@@ -260,10 +260,11 @@ namespace MajdataPlay.Rendering
             bool isScaled = sceneWidth != outputWidth || sceneHeight != outputHeight;
             int requestedSamples = _camera.allowMSAA
                 ? (msaaMode == MajMSAAMode.UseQualitySettings
-                    ? QualitySettings.antiAliasing : (int)msaaMode)
+                    ? GetQualitySamples() : (int)msaaMode)
                 : 1;
             requestedSamples = Mathf.Clamp(Mathf.NextPowerOfTwo(Mathf.Max(1, requestedSamples)), 1, 8);
             bool extensionIntermediate = _extensionActive && _cameraExtension!.RequiresIntermediateTarget;
+            optimizeAttachments &= MajCameraAttachments.SupportsNativePass;
             // 复杂模型会在内部切 RT/读颜色；仅其相机转普通 Store 路径，MSAA 样本数不降低。
             // 原生屏幕附件必须与实际显示缓冲同尺寸；相机尺寸若被引擎裁切，保留普通兼容路径。
             // 偏移仍可在 local RT 内用原生 Pass 绘制，最后以完整屏幕 viewport 复制。
@@ -441,7 +442,7 @@ namespace MajdataPlay.Rendering
             // Unity 在不支持多采样系统缓冲的平台上，会拒绝 MSAA attachment 的 back-buffer 目标。
             // D3D11/Windows（包括 Editor）即使能 Resolve 到普通 RT，也不代表能 Resolve 到 CameraTarget；
             // BeginRenderPass 被拒绝后几何仍可能画进旧目标，造成多轮廓残留并反复报告 EndRenderPass 错误。
-            if (!SystemInfo.supportsMultisampledBackBuffer) return false;
+            if (!MajScreenSamples.IsConfigurable) return false;
 
             // 没有“任意 MSAA RT 能 Resolve 到交换链”的统一能力标志。
             // 仅在支持多采样系统缓冲的 Vulkan / iOS Metal LDR Gamma 路径尝试，其它情况保留拷贝。
@@ -460,17 +461,31 @@ namespace MajdataPlay.Rendering
             return hdr == null || !hdr.active;
         }
 
+        /// <summary>Gets the MSAA sample count of the current quality level.</summary>
+        /// <returns>The sample count, without the single-sample screen request of this renderer.</returns>
+        private int GetQualitySamples()
+        {
+#if !UNITY_6000_0_OR_NEWER
+            // Before Unity 6 the screen request replaces the quality setting itself.
+            if (_screenSamplesOverridden)
+            {
+                return _previousScreenSamples;
+            }
+#endif
+            return QualitySettings.antiAliasing;
+        }
+
         private bool PrepareSingleSampleScreen()
         {
-            if (!SystemInfo.supportsMultisampledBackBuffer) return true;
+            if (!MajScreenSamples.IsConfigurable) return true;
             // 0 表示跟随 QualitySettings，不代表 1x；自建附件已做 MSAA 时也必须显式请求 1。
-            if (Screen.msaaSamples != 1)
+            if (MajScreenSamples.Requested != 1)
             {
-                _previousScreenSamples = Screen.msaaSamples;
+                _previousScreenSamples = MajScreenSamples.Requested;
                 _screenSamplesOverridden = true;
                 _screenSamplesChangeFrame = Time.frameCount;
                 // MSAA 在场景附件内完成；最终屏幕只接收单采样颜色，避免再次保存/解析 MSAA。
-                Screen.SetMSAASamples(1);
+                MajScreenSamples.Request(1);
                 return false;
             }
             return _screenSamplesChangeFrame != Time.frameCount;
@@ -480,7 +495,7 @@ namespace MajdataPlay.Rendering
         {
             if (!_screenSamplesOverridden) return;
             // 原请求为 0 时恢复“跟随画质”，不能改成强制 1x。
-            Screen.SetMSAASamples(_previousScreenSamples);
+            MajScreenSamples.Request(_previousScreenSamples);
             _screenSamplesOverridden = false;
             _screenSamplesChangeFrame = -1;
         }
@@ -502,7 +517,7 @@ namespace MajdataPlay.Rendering
                 // 与 Unity 的普通相机绘制相同，传入非 GPU 投影矩阵，由引擎适配当前附件/API。
                 _buffer.SetViewProjectionMatrices(_camera.worldToCameraMatrix, _camera.projectionMatrix);
                 RecordGeometry(useDynamicBatching, useGPUInstancing);
-                _buffer.EndRenderPass();
+                MajCameraAttachments.EndNativePass(_buffer);
                 passOpen = false;
 
                 if (_attachments.UsesIntermediateColor)
@@ -514,7 +529,7 @@ namespace MajdataPlay.Rendering
                         _outputPixelRect, GetBackgroundColor());
                     passOpen = true;
                     RecordFinalCopy();
-                    _buffer.EndRenderPass();
+                    MajCameraAttachments.EndNativePass(_buffer);
                     passOpen = false;
                 }
                 // 引擎随后绘制全分辨率 Overlay，不能让它继承低分辨率的 scaled globals。
@@ -523,7 +538,7 @@ namespace MajdataPlay.Rendering
             }
             finally
             {
-                if (passOpen) _buffer.EndRenderPass();
+                if (passOpen) MajCameraAttachments.EndNativePass(_buffer);
                 // 引擎的 Overlay 在单采样屏幕绘制，不能继承场景 MSAA 的覆盖率状态。
                 _buffer.SetGlobalFloat(AlphaToMaskAvailableId, 0f);
                 ExecuteBuffer();
@@ -549,7 +564,7 @@ namespace MajdataPlay.Rendering
                 _buffer.SetViewProjectionMatrices(_camera.worldToCameraMatrix, _camera.projectionMatrix);
                 SetShaderGlobals(outputWidth, outputHeight, sceneWidth, sceneHeight);
                 RecordGeometry(useDynamicBatching, useGPUInstancing);
-                _buffer.EndRenderPass();
+                MajCameraAttachments.EndNativePass(_buffer);
                 _backdropNativePassOpen = false;
                 // The last segment already resolved into ordinary scene color. Recording and presentation stay outside it.
                 RecordCaptureActions();
@@ -567,7 +582,7 @@ namespace MajdataPlay.Rendering
                 {
                     if (_backdropNativePassOpen)
                     {
-                        _buffer.EndRenderPass();
+                        MajCameraAttachments.EndNativePass(_buffer);
                         _backdropNativePassOpen = false;
                     }
                     _buffer.SetGlobalFloat(AlphaToMaskAvailableId, 0f);
@@ -847,7 +862,7 @@ namespace MajdataPlay.Rendering
             var nativeSegment = _usingBackdropNativePass;
             if (nativeSegment)
             {
-                _buffer.EndRenderPass();
+                MajCameraAttachments.EndNativePass(_buffer);
                 _backdropNativePassOpen = false;
             }
             else

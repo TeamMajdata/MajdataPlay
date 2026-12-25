@@ -395,7 +395,8 @@ namespace MajdataPlay
             AssetsDirectory = FileSystem.Directory.Open(Path.Combine(Application.persistentDataPath, "ExtStreamingAssets"));
             CacheDirectory = FileSystem.Directory.Create(Application.temporaryCachePath);
 #elif UNITY_OPENHARMONY
-            // The player ability requests access to the shared download directory before the engine starts.
+            // The player ability asks for access to the shared download directory only after its page has loaded, so a
+            // grant takes effect at the next start. Phones never offer the permission and use the persistent directory.
             const string sharedRootPath = "/storage/Users/currentUser/Download/com.bbben.MajdataPlay";
             var rootPath = sharedRootPath;
             PersistentDirectory = FileSystem.Directory.Open(Application.persistentDataPath);

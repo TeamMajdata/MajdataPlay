@@ -163,7 +163,7 @@ namespace MajdataPlay.Scenes.Setting
             _unselectedTextColor = _titleDisplayer.color;
             _unselectedFontSize = _titleDisplayer.fontSize;
             _titleDisplayer.enableAutoSizing = false;
-            _titleDisplayer.textWrappingMode = TextWrappingModes.NoWrap;
+            _titleDisplayer.SetWordWrapping(false);
             _titleDisplayer.overflowMode = TextOverflowModes.Overflow;
             if (_iconTransform != null)
             {

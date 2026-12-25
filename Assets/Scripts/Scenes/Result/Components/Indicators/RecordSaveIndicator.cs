@@ -38,7 +38,7 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
             if (_timerFormat == null)
             {
                 _timerFormat = "MAJTEXT_SAVING_RECORDING".i18n() + " {0}s";
-                _textDisplayer.textWrappingMode = TextWrappingModes.NoWrap;
+                _textDisplayer.SetWordWrapping(false);
                 _savingIconDisplayer.color = _successIconDisplayer.color;
                 _savingIconDisplayer.gameObject.SetActive(true);
                 _successIconDisplayer.gameObject.SetActive(false);
@@ -59,7 +59,7 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
         {
             _iconAnimHandle.TryCancel();
             _timerFormat = null;
-            _textDisplayer.textWrappingMode = TextWrappingModes.Normal;
+            _textDisplayer.SetWordWrapping(true);
             _savingIconDisplayer.gameObject.SetActive(!saved);
             _successIconDisplayer.gameObject.SetActive(saved);
             gameObject.SetActive(true);

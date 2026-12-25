@@ -7,7 +7,9 @@ using UnityEngine.SceneManagement;
 
 namespace MajdataPlay.Editor
 {
+#if UNITY_6000_0_OR_NEWER
     [BuildCallbackVersion(1)]
+#endif
     class CubismPickingBuildProcessor : IProcessSceneWithReport
     {
         public int callbackOrder => 0;

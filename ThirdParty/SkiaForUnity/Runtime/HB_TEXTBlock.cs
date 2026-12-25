@@ -7,6 +7,9 @@ using UnityEngine.Events;
 using UnityEngine.UI;
 using Topten.RichTextKit;
 using TextAlignment = Topten.RichTextKit.TextAlignment;
+#if !UNITY_6000_3_OR_NEWER
+using EntityId = System.Int32; // Older engines identify objects by their instance ID
+#endif
 
 namespace SkiaSharp.Unity.HB {
 	public enum HBColorFormat {
@@ -628,7 +631,7 @@ namespace SkiaSharp.Unity.HB {
 				var fontBytes = GetFontBytes();
 				if (fontBytes == null) return;
 				if (skTypeface == null) {
-					EntityId key = font.GetEntityId();
+					EntityId key = GetFontKey();
 					if (!_typefaceCache.ContainsKey(key)) {
 						SKData copy = SKData.CreateCopy(fontBytes);
 						_typefaceCache[key] = SKTypeface.FromData(copy);
@@ -641,7 +644,7 @@ namespace SkiaSharp.Unity.HB {
 					_typefaceCacheRegistered = true;
 				}
 				// Reuse FontMapper if typeface hasn't changed
-				EntityId typefaceKey = font.GetEntityId();
+				EntityId typefaceKey = GetFontKey();
 				if (_cachedFontMapper == null || _cachedFontMapperKey != typefaceKey) {
 					_cachedFontMapper = new FontMapper(skTypeface);
 					_cachedFontMapperKey = typefaceKey;
@@ -1547,9 +1550,19 @@ namespace SkiaSharp.Unity.HB {
 		public virtual float flexibleHeight { get; }
 		public virtual int layoutPriority { get; }
 
+		/// <summary>Gets the identity of the assigned font, which keys the shared typeface cache.</summary>
+		/// <returns>The entity ID, or the instance ID on engines that have no entity IDs.</returns>
+		private EntityId GetFontKey() {
+#if UNITY_6000_3_OR_NEWER
+			return font.GetEntityId();
+#else
+			return font.GetInstanceID();
+#endif
+		}
+
 		public virtual void RefreshFontFamily() {
 			if (font != null) {
-				EntityId key = font.GetEntityId();
+				EntityId key = GetFontKey();
 				if (!_typefaceCache.ContainsKey(key)) {
 					var fontBytes = GetFontBytes();
 					if (fontBytes == null) return;

@@ -3,6 +3,9 @@ using MajdataPlay.Diagnostics;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Serialization;
+#if !UNITY_6000_0_OR_NEWER
+using GraphicsFormatUsage = UnityEngine.Experimental.Rendering.FormatUsage; // The older name, without flag values
+#endif
 #nullable enable
 
 namespace MajdataPlay.Rendering
@@ -133,7 +136,8 @@ namespace MajdataPlay.Rendering
             var nativeLinear = SystemInfo.IsFormatSupported(GraphicsFormat.R8G8B8A8_UNorm, GraphicsFormatUsage.Linear);
             s_contourLinearSupported = SupportsFiltering(s_contourSampleSupported, nativeLinear, SystemInfo.graphicsShaderLevel);
             s_profileSupported = SystemInfo.SupportsTextureFormat(TextureFormat.RGHalf) &&
-                SystemInfo.IsFormatSupported(GraphicsFormat.R16G16_SFloat, GraphicsFormatUsage.Sample | GraphicsFormatUsage.Linear);
+                SystemInfo.IsFormatSupported(GraphicsFormat.R16G16_SFloat, GraphicsFormatUsage.Sample) &&
+                SystemInfo.IsFormatSupported(GraphicsFormat.R16G16_SFloat, GraphicsFormatUsage.Linear);
             s_maximumTextureSize = SystemInfo.maxTextureSize;
             s_capabilitiesInitialized = true;
             MajDebug.LogInfo(nameof(UiGlassOpticsAtlas),

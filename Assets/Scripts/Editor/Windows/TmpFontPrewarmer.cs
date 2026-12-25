@@ -151,8 +151,19 @@ namespace MajdataPlay.Editor.Windows
         /// <returns>True for the Dynamic and Dynamic OS population modes.</returns>
         public static bool IsDynamic(TMP_FontAsset fontAsset)
         {
-            return fontAsset.atlasPopulationMode == AtlasPopulationMode.Dynamic ||
-                   fontAsset.atlasPopulationMode == AtlasPopulationMode.DynamicOS;
+            return fontAsset.atlasPopulationMode != AtlasPopulationMode.Static;
+        }
+
+        /// <summary>Gets whether a font asset was generated with font features such as kerning.</summary>
+        /// <param name="fontAsset">The font asset.</param>
+        /// <returns>The setting of the asset, or its generation setting in TextMesh Pro 3.0, which has no separate one.</returns>
+        private static bool HasFontFeatures(TMP_FontAsset fontAsset)
+        {
+#if UNITY_6000_0_OR_NEWER
+            return fontAsset.getFontFeatures;
+#else
+            return fontAsset.creationSettings.includeFontFeatures;
+#endif
         }
 
         /// <summary>Finds the font file a font asset rasterizes from, which static assets only keep as a GUID.</summary>
@@ -302,7 +313,7 @@ namespace MajdataPlay.Editor.Windows
                 try
                 {
                     // A static asset keeps its own font feature setting so a rebuilt atlas keeps the kerning it had.
-                    var includeFontFeatures = isStatic ? asset.getFontFeatures : options.IncludeFontFeatures;
+                    var includeFontFeatures = isStatic ? HasFontFeatures(asset) : options.IncludeFontFeatures;
                     remaining = AddInBatches(asset, pending, includeFontFeatures, options, assetIndex, targets.Count, result, onProgress, ref addedCount);
                     if (isStatic && !result.IsCanceled && options.GrowStaticAtlases && remaining.Count > 0 && !asset.isMultiAtlasTexturesEnabled)
                     {
@@ -505,7 +516,7 @@ namespace MajdataPlay.Editor.Windows
                 try
                 {
                     // Same feature choice as Prewarm, so a rebuilt static atlas keeps the kerning it had.
-                    var includeFontFeatures = isStatic ? asset.getFontFeatures : options.IncludeFontFeatures;
+                    var includeFontFeatures = isStatic ? HasFontFeatures(asset) : options.IncludeFontFeatures;
                     asset.ClearFontAssetData(true);
                     if (kept.Count > 0)
                     {

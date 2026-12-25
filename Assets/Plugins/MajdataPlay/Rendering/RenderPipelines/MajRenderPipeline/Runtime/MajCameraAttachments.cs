@@ -30,8 +30,10 @@ namespace MajdataPlay.Rendering
             new NativeArray<AttachmentDescriptor>(2, Allocator.Persistent);
         private NativeArray<AttachmentDescriptor> _copyAttachments =
             new NativeArray<AttachmentDescriptor>(1, Allocator.Persistent);
+#if UNITY_6000_0_OR_NEWER
         private NativeArray<SubPassDescriptor> _subPasses =
             new NativeArray<SubPassDescriptor>(1, Allocator.Persistent);
+#endif
 
         private RenderTexture? _depthStencil;
         private RenderTexture? _msaaColor;
@@ -50,6 +52,22 @@ namespace MajdataPlay.Rendering
         private bool _resolveToScreen;
         private FilterMode _copyFilter;
 
+        /// <summary>
+        /// Gets whether a command buffer can record native render passes, which needs Unity 6. The 2022.3-based Tuanjie
+        /// editor has no such API, so its cameras always take the compatible Store path.
+        /// </summary>
+        internal static bool SupportsNativePass
+        {
+            get
+            {
+#if UNITY_6000_0_OR_NEWER
+                return true;
+#else
+                return false;
+#endif
+            }
+        }
+
         internal int Samples { get; private set; }
         internal bool UsesIntermediateColor { get; private set; }
         internal bool ResolvesToScreen { get; private set; }
@@ -60,6 +78,7 @@ namespace MajdataPlay.Rendering
 
         internal MajCameraAttachments()
         {
+#if UNITY_6000_0_OR_NEWER
             var outputs = new AttachmentIndexArray(1);
             outputs[0] = 0;
             _subPasses[0] = new SubPassDescriptor
@@ -68,6 +87,38 @@ namespace MajdataPlay.Rendering
                 inputs = new AttachmentIndexArray(0),
                 flags = SubPassFlags.None
             };
+#endif
+        }
+
+        /// <summary>Begins a single-subpass native render pass.</summary>
+        /// <param name="buffer">The command stream that records the pass.</param>
+        /// <param name="width">The attachment width in pixels.</param>
+        /// <param name="height">The attachment height in pixels.</param>
+        /// <param name="samples">The attachment sample count.</param>
+        /// <param name="attachments">The color attachment, optionally followed by depth/stencil.</param>
+        /// <param name="depthIndex">The index of the depth/stencil attachment, or -1 if there is none.</param>
+        /// <param name="name">The NUL-terminated UTF-8 debug name.</param>
+        /// <exception cref="NotSupportedException"><see cref="SupportsNativePass"/> is false.</exception>
+        private void BeginNativePass(CommandBuffer buffer, int width, int height, int samples,
+            NativeArray<AttachmentDescriptor> attachments, int depthIndex, byte[] name)
+        {
+#if UNITY_6000_0_OR_NEWER
+            buffer.BeginRenderPass(width, height, samples, attachments, depthIndex, _subPasses, name);
+#else
+            throw new NotSupportedException("Native render passes in a command buffer need Unity 6");
+#endif
+        }
+
+        /// <summary>Ends the native render pass begun by this class.</summary>
+        /// <param name="buffer">The command stream that recorded the beginning of the pass.</param>
+        /// <exception cref="NotSupportedException"><see cref="SupportsNativePass"/> is false.</exception>
+        internal static void EndNativePass(CommandBuffer buffer)
+        {
+#if UNITY_6000_0_OR_NEWER
+            buffer.EndRenderPass();
+#else
+            throw new NotSupportedException("Native render passes in a command buffer need Unity 6");
+#endif
         }
 
         /// <summary>Prepares reusable scene targets and permits one retry for a recording after a transient allocation failure.</summary>
@@ -168,7 +219,12 @@ namespace MajdataPlay.Rendering
             depthDescriptor.bindMS = samples > 1;
             // 非原生路径要在后续 Gizmos 中继续读深度，不能使用 memoryless。
             // Retry with backed storage, preserving the requested dimensions and MSAA.
+#if UNITY_6000_0_OR_NEWER
             var useMemoryless = discardDepth && _allocationFailures == 0 && SystemInfo.supportsMemorylessTextures;
+#else
+            // Only native passes discard attachments, see SupportsNativePass.
+            var useMemoryless = false;
+#endif
             depthDescriptor.memoryless = useMemoryless
                 ? RenderTextureMemoryless.Depth : RenderTextureMemoryless.None;
             _depthStencil = CreateTexture(depthDescriptor, "MRP Scene DepthStencil");
@@ -251,7 +307,7 @@ namespace MajdataPlay.Rendering
             depth.storeAction = RenderBufferStoreAction.DontCare;
             _sceneAttachments[0] = color;
             _sceneAttachments[1] = depth;
-            buffer.BeginRenderPass(_width, _height, Samples, _sceneAttachments, 1, _subPasses, ScenePassName);
+            BeginNativePass(buffer, _width, _height, Samples, _sceneAttachments, 1, ScenePassName);
             buffer.SetViewport(new Rect(0f, 0f, _width, _height));
         }
 
@@ -286,7 +342,7 @@ namespace MajdataPlay.Rendering
             depth.storeAction = RenderBufferStoreAction.Store;
             _sceneAttachments[0] = color;
             _sceneAttachments[1] = depth;
-            buffer.BeginRenderPass(_width, _height, Samples, _sceneAttachments, 1, _subPasses, BackdropPassName);
+            BeginNativePass(buffer, _width, _height, Samples, _sceneAttachments, 1, BackdropPassName);
             buffer.SetViewport(new Rect(0f, 0f, _width, _height));
         }
 
@@ -314,7 +370,7 @@ namespace MajdataPlay.Rendering
             color.storeAction = RenderBufferStoreAction.Store;
             _copyAttachments[0] = color;
             // 场景可为 540x960，最终输出仍为 1080x1920；不能复用场景附件尺寸。
-            buffer.BeginRenderPass(outputWidth, outputHeight, 1, _copyAttachments, -1, _subPasses, FinalCopyPassName);
+            BeginNativePass(buffer, outputWidth, outputHeight, 1, _copyAttachments, -1, FinalCopyPassName);
             // 最终目标始终使用完整、零原点的物理屏幕 viewport。
             // 原逻辑 pixelRect 由 FinalCopy shader 的 clip-space 变换应用，避免 RT/display 偏移约定不同。
             buffer.SetViewport(new Rect(0f, 0f, outputWidth, outputHeight));
@@ -424,7 +480,9 @@ namespace MajdataPlay.Rendering
             ReleaseTextures();
             if (_sceneAttachments.IsCreated) _sceneAttachments.Dispose();
             if (_copyAttachments.IsCreated) _copyAttachments.Dispose();
+#if UNITY_6000_0_OR_NEWER
             if (_subPasses.IsCreated) _subPasses.Dispose();
+#endif
         }
     }
 }
