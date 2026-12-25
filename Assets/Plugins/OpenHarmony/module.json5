@@ -28,9 +28,9 @@
           "abilities": [
             "TuanjiePlayerAbility"
           ],
-          "when": "always"
+          "when": "inuse"
         },
-        "reason": "$string:module_desc"
+        "reason": "$string:default_reason"
       }
     ],
     "abilities": [
@@ -43,7 +43,7 @@
         "label": "$string:EntryAbility_label",
         "startWindowIcon": "$media:start_icon",
         "startWindowBackground": "$color:start_window_background",
-        "orientation": "landscape",
+        "orientation": "auto_rotation_portrait",
         "exported": true,
         "skills": [
           {
@@ -62,11 +62,11 @@
           },
           {
             "name": "ohos.ability.window.width",
-            "value": "1280",
+            "value": "1080",
           },
           {
             "name": "ohos.ability.window.height",
-            "value": "720",
+            "value": "1920",
           }
         ],
       }

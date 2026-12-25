@@ -1,0 +1,84 @@
+# OpenHarmony builds with the Tuanjie editor
+
+The project belongs to Unity **6000.3.17f1**, which cannot build for OpenHarmony. Tuanjie **1.11.4**
+(`2022.3.62t21`) can, but it reads the older Unity 2022.3 formats. These scripts therefore build in a disposable
+copy of the project and leave the repository unchanged. Never open the repository itself in Tuanjie, and never
+commit files from the copy.
+
+| File | Purpose |
+| --- | --- |
+| `prepare_project.sh` | Creates or updates the copy, then runs the converter |
+| `convert_project.py` | Converts the copy: packages, settings, importers, serialized assets |
+| `manifest.json` | Packages of the copy |
+| `build_sqlite.sh` | Builds the SQLite library that `com.gilzoide.sqlite-net` does not ship for OpenHarmony |
+| `SQLite/` | Importer settings that `build_sqlite.sh` installs beside the library |
+
+The scripts need macOS or Linux with bash, Git, rsync and Python 3.8 or later.
+
+## Requirements
+
+- Tuanjie `2022.3.62t21` with the OpenHarmony module, and an activated license.
+- DevEco Studio 26.0.0. The module template compiles against SDK 26.0.0 and runs on API 13 or later.
+- Node.js 24.14.1 or later; the engine stops the build with an older one. The build uses the copy inside DevEco
+  Studio unless another one is given.
+- A JDK with `bin/java` and `bin/javac`. The JDK inside Tuanjie is x86_64, so an Apple silicon Mac without Rosetta
+  needs the one inside DevEco Studio (the default) or another arm64 JDK 17 or later.
+- All submodules: `git submodule update --init --recursive`.
+
+## Build
+
+```bash
+# Once, after installing DevEco Studio. The library lands in Assets/Plugins/OpenHarmony/SQLite.
+bash Tools/Tuanjie/build_sqlite.sh
+
+# After every change of the repository. The path may contain only letters, digits, '.', '_' and '-'.
+bash Tools/Tuanjie/prepare_project.sh "$HOME/MajdataPlay-Tuanjie"
+
+"$TUANJIE/Tuanjie.app/Contents/MacOS/Tuanjie" -batchmode -quit -nographics \
+  -projectPath "$HOME/MajdataPlay-Tuanjie" -buildTarget OpenHarmony \
+  -executeMethod MajdataPlay.Editor.OpenHarmonyBuild.Build \
+  -outputPath "$HOME/MajdataPlay-Tuanjie/Builds/MajdataPlay.hap" -graphicsApi gles3 -development -logFile -
+```
+
+`-buildTarget OpenHarmony` is required: the build class exists only while OpenHarmony is the active target.
+
+| Argument | Environment | Meaning |
+| --- | --- | --- |
+| `-outputPath PATH` | `OHOS_OUTPUT_PATH` | `.hap` file, or a directory with `-exportProject` |
+| `-exportProject` | | Exports a DevEco Studio project instead of a package |
+| `-development` | | Development player; the default is a release player |
+| `-graphicsApi LIST` | `OHOS_GRAPHICS_API` | `gles3`, `vulkan` or both in order; the default is `vulkan,gles3` |
+| `-devEcoPath PATH` | `DEVECO_HOME` | `DevEco-Studio.app`; searched in the `Applications` directories |
+| `-sdkPath PATH` | `OHOS_SDK` | Directory that contains `native` and `toolchains` |
+| `-jdkPath PATH` | `OHOS_JDK` | JDK root |
+| `-nodePath PATH` | `OHOS_NODE` | Directory that contains `bin/node` |
+| `-compatibleSdkVersion V` | `OHOS_COMPATIBLE_SDK_VERSION` | Oldest supported system; the default is `5.0.1(13)` |
+| `-buildVersion V` | `OHOS_BUILD_VERSION` | Version name |
+| `-versionCode N` | `OHOS_VERSION_CODE` | Version code; the default is the Android one |
+
+Exit codes: 0 success, 100 exception, 101 failed, 102 cancelled, 103 unknown result, 110 invalid argument.
+
+### Signing
+
+Without `OHOS_KEYSTORE` the engine signs with its public development certificate, which HarmonyOS devices may refuse.
+To sign the package, set `OHOS_KEYSTORE`, `OHOS_KEYSTORE_PASSWORD`, `OHOS_KEY_ALIAS`, `OHOS_KEY_PASSWORD`,
+`OHOS_PROFILE` (`.p7b`) and `OHOS_CERTIFICATE` (`.cer`). They are environment variables only, because the editor logs
+its command line. Otherwise export the project and let DevEco Studio sign it automatically.
+
+The bundle name `com.bbben.MajdataPlay` is set by `convert_project.py`. It must stay equal to the directory name
+in `MajEnv`, because the system gives each application the directory `Download/<bundle name>`.
+
+## What the converter changes
+
+- Removes tests, Android graphics states and the TextMesh Pro shader graphs, which need Unity 6 or missing packages.
+- Adds `OpenHarmony` to the two SkiaSharp assembly definitions. The repository cannot contain the name, because
+  Unity 6 rejects unknown platforms.
+- Lowers the versions of the player, graphics, quality and tag settings, and adds the OpenHarmony entries.
+- Enables Unity audio, the only OpenHarmony sound backend. The other platforms disable it.
+- Rewrites the importer settings of native plugins (`PluginImporter` 3 to 2) and SVG files.
+- Lowers the object versions that Tuanjie would mistake for its own newer formats, such as Mesh and Texture2D.
+- Adds the TextMesh Pro 3.0 fields `m_enableWordWrapping` and `m_enableKerning` next to the renamed ones.
+- Adds an alias for `GraphicsFormatUsage`, which the Editor assemblies of the FFmpeg plugin use.
+
+An unexpected format stops the converter. After a Unity upgrade, check the new format before changing a version there.
+The copy contains every asset of the repository, including the ones that must not leave this machine.
