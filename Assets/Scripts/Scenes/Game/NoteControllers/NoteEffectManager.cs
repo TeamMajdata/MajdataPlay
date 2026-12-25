@@ -157,12 +157,18 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             _fireworkDisplayer = Majdata<FireworkDisplayer>.Instance!;
             _effectPool = Majdata<NoteEffectPool>.Instance!;
         }
+#endif
+        /// <summary>Starts the firework of a completed Touch or TouchHold.</summary>
+        /// <param name="position">World position of the note.</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void PlayFireworkEffect(in Vector3 position)
         {
+#if GODOT
+            Judgments?.PlayFirework(position);
+#else
             _fireworkDisplayer.Play(position);
-        }
 #endif
+        }
         /// <summary>Applies tap, hold and star judgments to the cabinet and input feedback.</summary>
         /// <param name="position">One-based ring position.</param>
         /// <param name="judgeResult">Grade and timing of the head or final judgment.</param>

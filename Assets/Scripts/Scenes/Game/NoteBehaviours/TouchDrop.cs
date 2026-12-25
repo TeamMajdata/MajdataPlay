@@ -86,11 +86,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         NotePoolManager _notePoolManager;
 
         //readonly float _touchPanelOffset = MajEnv.UserSetting?.Judge.TouchPanelOffset ?? 0;
+#endif
 
         const int _fanSpriteSortOrder = 3;
         const int _justBorderSortOrder = 1;
         const int _pointBorderSortOrder = 2;
 
+#if !GODOT
         protected override void Awake()
         {
             base.Awake();
@@ -199,7 +201,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             SetActiveWithoutRenderer(true);
 #endif
 
-#if !GODOT
             for (var i = 0; i < 4; i++)
             {
                 NoteHelper.Sorting.Apply(_fanRenderers[i], NoteHelper.Sorting.NoteLayer.Touch, SortOrder - (_fanSpriteSortOrder + i));
@@ -207,7 +208,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             NoteHelper.Sorting.Apply(_pointRenderer, NoteHelper.Sorting.NoteLayer.Touch, SortOrder - _pointBorderSortOrder);
             NoteHelper.Sorting.Apply(_justBorderRenderer, NoteHelper.Sorting.NoteLayer.Touch, SortOrder - _justBorderSortOrder);
 
-#endif
             State = NoteStatus.Inited;
         }
         private void End()
@@ -232,12 +232,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             // disable SpriteRenderer
             SetActive(false);
 
+#endif
             if (_isFirework && !result.IsMissOrTooFast)
             {
+#if GODOT
+                EffectManager.PlayFireworkEffect(Transform.localPosition);
+#else
                 EffectManager.PlayFireworkEffect(Transform.position);
+#endif
             }
 
-#endif
             PlayJudgeSFX(result);
             NoteManager.NextTouch(QueueInfo);
 #if GODOT

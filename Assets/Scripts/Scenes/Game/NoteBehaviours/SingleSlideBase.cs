@@ -497,9 +497,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             foreach (var renderer in barRenderers)
             {
                 renderer.color = new Color(1f, 1f, 1f, 0f);
-#if !GODOT
                 NoteHelper.Sorting.Apply(renderer, NoteHelper.Sorting.NoteLayer.Slides, SortOrder--);
-#endif
 
                 renderer.sprite = barSprite;
             }
@@ -508,8 +506,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             var starRenderer = Presentation.Star;
 #else
             var starRenderer = star.GetComponent<SpriteRenderer>();
-            NoteHelper.Sorting.Apply(starRenderer, NoteHelper.Sorting.NoteLayer.SlideStars);
 #endif
+            NoteHelper.Sorting.Apply(starRenderer, NoteHelper.Sorting.NoteLayer.SlideStars);
             starRenderer.sprite = starSprite;
             if (breakMaterial is not null)
             {

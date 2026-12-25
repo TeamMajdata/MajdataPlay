@@ -33,6 +33,7 @@
     <Compile Include="$(GameTests)/GamePlay/Counting/ObjectCounterScoringTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/GamePlay/Counting/ObjectCounterDebugInfoTests.cs" LinkBase="Game" />
     <Compile Include="CoroutineCommand.cs" />
+    <Compile Include="DepthQueueTests.cs" />
     <Compile Include="UnityTestAttribute.cs" />
     <Compile Include="TestTasks.cs" />
     <Compile Include="$(GameTests)/Misc/Base/SongStorageTests.cs" LinkBase="Game" />

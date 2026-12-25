@@ -38,6 +38,7 @@ namespace MajdataPlay.GodotPlayer
         internal TouchFeedback(Node2D root)
         {
             _root = root;
+            root.ZIndex = FieldDepth.Feedback;
             _rate = root.GetMeta("feedback_rate").AsSingle();
             _units = root.GetMeta("feedback_units").AsSingle();
             _scales = root.GetMeta("feedback_scales").AsVector2Array();

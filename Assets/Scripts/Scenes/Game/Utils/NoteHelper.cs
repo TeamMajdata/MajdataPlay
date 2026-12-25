@@ -18,7 +18,6 @@ namespace MajdataPlay.Scenes.Game.Utils
 {
     internal static class NoteHelper
     {
-#if !GODOT
         /// <summary>
         /// Converts the gameplay sprite stack to parent-relative Z coordinates.
         /// Smaller Z coordinates are drawn closer to the gameplay camera.
@@ -77,6 +76,19 @@ namespace MajdataPlay.Scenes.Game.Utils
                 return (-(int)layer * LayerSpacing) - (orderIndex * OrderStep);
             }
 
+#if GODOT
+            /// <summary>
+            /// Stores a sprite's depth for the converted canvas, which draws the farthest sprites first.
+            /// </summary>
+            /// <param name="renderer">The sprite to configure.</param>
+            /// <param name="layer">The sprite's gameplay group.</param>
+            /// <param name="sortOrder">The priority within the gameplay group.</param>
+            /// <param name="parentZIndex">Unused, as canvas sprites do not inherit a depth.</param>
+            internal static void Apply(GodotPlayer.NoteSprite renderer, NoteLayer layer, int sortOrder = 0, float parentZIndex = 0f)
+            {
+                renderer.Depth = GetZIndex(layer, sortOrder);
+            }
+#else
             /// <summary>
             /// Assigns a sprite to Default with zero order and positions its pivot by local depth.
             /// </summary>
@@ -125,9 +137,9 @@ namespace MajdataPlay.Scenes.Game.Utils
                 position.z = z;
                 transform.localPosition = position;
             }
+#endif
         }
 
-#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static SensorArea GetSensor(char areaPos, int startPos)
         {

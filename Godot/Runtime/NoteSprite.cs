@@ -27,6 +27,9 @@ namespace MajdataPlay.GodotPlayer
             _ => color
         };
 
+        /// <summary>Gets or sets the original depth inside the Notes object, smaller when nearer.</summary>
+        internal float Depth { get; set; }
+
         /// <summary>Gets or sets the original transform rotation used to orient a native guide star.</summary>
         internal float RotationDegrees { get; set; }
 

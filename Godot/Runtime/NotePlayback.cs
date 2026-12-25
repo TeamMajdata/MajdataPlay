@@ -58,9 +58,6 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Gets the current monotonic audio time in seconds.</summary>
         internal float Seconds { get; private set; }
 
-        /// <summary>Gets or sets the clock of the judgment animations when it differs from the chart clock.</summary>
-        internal float? EffectSeconds { get; set; }
-
         /// <summary>Gets the game and course modifiers selected for the active round.</summary>
         internal GameModInfo Mods { get; private set; }
 
@@ -227,7 +224,7 @@ namespace MajdataPlay.GodotPlayer
             }
             if (view.Grade.HasValue && !Counter.IsGameOver)
             {
-                _field.Effects?.Show(view, EffectSeconds ?? Seconds);
+                _field.Effects?.Show(view);
             }
             if (behaviour is not SlideBase)
             {
@@ -319,15 +316,15 @@ namespace MajdataPlay.GodotPlayer
                     _guides.RemoveAt(i);
                 }
             }
-            _field.Display(Seconds, EffectSeconds);
+            _field.Display();
             return count != Counter.JudgeStats.TotalJudgedCount;
         }
 
-        /// <summary>Updates only the judgment effects while the chart clock is stopped.</summary>
+        /// <summary>Keeps the judgment effects running after the round has stopped its clock and judgments.</summary>
         internal void UpdateEffects()
         {
             _effects.OnLateUpdate();
-            _field.Display(Seconds, EffectSeconds);
+            _field.Display();
         }
 
         /// <summary>Lists the slides created by the loader, including those which are not active yet.</summary>

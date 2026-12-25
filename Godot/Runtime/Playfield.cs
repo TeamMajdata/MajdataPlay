@@ -23,6 +23,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Converted radial firework layer with the original effect shader.</summary>
         private Node2D _firework = null!;
 
+        /// <summary>The firework's color balls, which use the default sprite material.</summary>
+        private Node2D _balls = null!;
+
         /// <summary>Canvas rotations exported in TouchDrop fan slot order.</summary>
         private float[] _touchAngles = Array.Empty<float>();
 
@@ -50,14 +53,35 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Guide views activated by the shared each-line pool.</summary>
         private IReadOnlyList<EachLineDrop> _guides = Array.Empty<EachLineDrop>();
 
-        /// <summary>Current music time, in seconds.</summary>
-        private float _seconds;
-
-        /// <summary>Current position of the judgment animations, in seconds.</summary>
-        private float _effectSeconds;
-
-        /// <summary>Original pool nodes in draw dispatch order.</summary>
+        /// <summary>Every canvas layer redrawn with the chart window.</summary>
         private Node2D[] _layers = Array.Empty<Node2D>();
+
+        /// <summary>Slide paths from the farthest to the nearest.</summary>
+        private readonly DepthQueue<PlayableNote> _slideQueue = new();
+
+        /// <summary>Taps, slide heads and holds sharing the original sort order counter.</summary>
+        private readonly DepthQueue<PlayableNote> _ringQueue = new();
+
+        /// <summary>Touch hold progress rings ordered by their own renderer depth.</summary>
+        private readonly DepthQueue<PlayableNote> _borderQueue = new();
+
+        /// <summary>Touch and touch hold heads.</summary>
+        private readonly DepthQueue<PlayableNote> _touchQueue = new();
+
+        /// <summary>Slide bars behind every star.</summary>
+        private Node2D _tracks = null!;
+
+        /// <summary>Stars moving along the slide paths.</summary>
+        private Node2D _stars = null!;
+
+        /// <summary>Slide judgment results, below the tap lines and notes.</summary>
+        private Node2D _slideResults = null!;
+
+        /// <summary>Hold particles, judgment text and hit animations.</summary>
+        private Node2D _judgments = null!;
+
+        /// <summary>Outlines for stacked touches in front of all effects.</summary>
+        private Node2D _stacked = null!;
 
         /// <summary>Source tap-line layer.</summary>
         private Node2D _lines = null!;
@@ -65,11 +89,8 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Source simultaneous-note line layer.</summary>
         private Node2D _each = null!;
 
-        /// <summary>Source tap and head sprite layer.</summary>
+        /// <summary>Source tap, slide head and hold sprite layer.</summary>
         private Node2D _taps = null!;
-
-        /// <summary>Source sliced hold layer.</summary>
-        private Node2D _holds = null!;
 
         /// <summary>Source touch hold progress layer.</summary>
         private Node2D _borders = null!;
@@ -85,26 +106,53 @@ namespace MajdataPlay.GodotPlayer
             var path = scene is GameScene or SlideTestScene ? "Effects/NoteEffects/FireworkEffect/Firework" : "FireworkEffect/Firework";
             _firework = scene.GetNode<Node2D>(path);
             _firework.Draw += DrawFirework;
+            _firework.ZIndex = FieldDepth.Firework;
+            _balls = AddLayer(_firework, "ColorBalls", 0, DrawColorBalls);
+            _tracks = AddLayer(this, "SlideTracks", FieldDepth.Slides, DrawTracks);
+            _stars = AddLayer(this, "SlideStars", FieldDepth.Slides, DrawStars);
+            _slideResults = AddLayer(this, "SlideResults", FieldDepth.Slides, DrawSlideResults);
+            _judgments = AddLayer(this, "Judgments", FieldDepth.Judgment, DrawJudgments);
+            _stacked = AddLayer(this, "TouchBorders", FieldDepth.TouchBorder, DrawStackedTouches);
             _lines = GetNode<Node2D>("TapLines");
             _each = GetNode<Node2D>("EachLines");
             _taps = GetNode<Node2D>("TapPool");
-            _holds = GetNode<Node2D>("HoldPool");
             _borders = GetNode<Node2D>("TouchHoldPool");
             _touches = GetNode<Node2D>("TouchPool");
-            _layers = new[] { _lines, _each, _taps, _holds, _borders, _touches };
+            // Each lines share the tap line group but have a higher sort order.
+            MoveChild(_lines, _each.GetIndex());
+            _layers = new[]
+            {
+                _firework, _balls, this, _tracks, _stars, _slideResults, _lines, _each, _taps, _borders, _touches,
+                _judgments, _stacked
+            };
             _lines.Draw += DrawGuides;
             _each.Draw += DrawEachLines;
-            _taps.Draw += DrawTaps;
-            _holds.Draw += DrawHolds;
+            _taps.Draw += DrawRing;
             _borders.Draw += DrawBorders;
             _touches.Draw += DrawTouches;
             // Touch points and slide tracks use the same source material without the ring mask.
             Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://Runtime/NoteMask.gdshader") };
             _touches.UseParentMaterial = true;
+            _tracks.UseParentMaterial = true;
+            _stars.UseParentMaterial = true;
             _borders.Material = new ShaderMaterial
             {
                 Shader = GD.Load<Shader>("res://Runtime/TouchHoldMask.gdshader")
             };
+        }
+
+        /// <summary>Creates a canvas layer for sprites whose Unity parent only exists in the 3D hierarchy.</summary>
+        /// <param name="parent">Node supplying the canvas transform.</param>
+        /// <param name="name">Name shown in the scene tree.</param>
+        /// <param name="depth">Layer relative to the parent.</param>
+        /// <param name="draw">Callback issuing the draw commands.</param>
+        /// <returns>The new layer.</returns>
+        private static Node2D AddLayer(Node2D parent, string name, int depth, Action draw)
+        {
+            var layer = new Node2D { Name = name, ZIndex = depth };
+            layer.Draw += draw;
+            parent.AddChild(layer);
+            return layer;
         }
 
         /// <summary>Binds the loaded skin and converted playfield geometry to a prepared song.</summary>
@@ -173,21 +221,51 @@ namespace MajdataPlay.GodotPlayer
             _lines.Material = material;
             _each.Material = material;
             _taps.Material = material ?? Material;
-            _holds.Material = material ?? Material;
         }
 
-        /// <summary>Sets the active window for the next Godot draw pass.</summary>
-        /// <param name="seconds">The sampled chart clock.</param>
-        /// <param name="effectSeconds">The clock of the judgment animations, or null when they follow the chart.</param>
-        internal void Display(float seconds, float? effectSeconds = null)
+        /// <summary>Sets the active window for the next Godot draw pass and advances the running effects.</summary>
+        internal void Display()
         {
-            _seconds = seconds;
-            _effectSeconds = effectSeconds ?? seconds;
-            _firework.QueueRedraw();
-            QueueRedraw();
+            Effects?.Advance(MajTimeline.DeltaTime);
+            SortNotes();
             foreach (var layer in _layers)
             {
                 layer.QueueRedraw();
+            }
+        }
+
+        /// <summary>Arranges the visible notes by their original depth.</summary>
+        private void SortNotes()
+        {
+            _slideQueue.Clear();
+            _ringQueue.Clear();
+            _borderQueue.Clear();
+            _touchQueue.Clear();
+            for (var i = _notes.Count - 1; i >= 0; i--)
+            {
+                var note = _notes[i];
+                if (note.Slide is SlidePlayback slide)
+                {
+                    if (!note.Finished && slide.Bars.Count != 0)
+                    {
+                        _slideQueue.Add(note, slide.Bars[0].Depth);
+                    }
+                }
+                else if (note.Fans.Length != 0)
+                {
+                    if (note.Body.enabled)
+                    {
+                        _touchQueue.Add(note, note.Body.Depth);
+                    }
+                    if (note.Source.Type == SimaiNoteType.TouchHold && note.End.enabled)
+                    {
+                        _borderQueue.Add(note, note.End.Depth);
+                    }
+                }
+                else if (!note.Finished && note.Body.enabled)
+                {
+                    _ringQueue.Add(note, note.Body.Depth);
+                }
             }
         }
 
@@ -203,10 +281,10 @@ namespace MajdataPlay.GodotPlayer
             }
             Effects = null;
             _guides = Array.Empty<EachLineDrop>();
-            Display(0);
+            Display();
         }
 
-        /// <summary>Draws the playfield outline and slide tracks below the note pool layers.</summary>
+        /// <summary>Draws the playfield outline behind the firework and all notes.</summary>
         public override void _Draw()
         {
             if (Effects == null)
@@ -215,15 +293,6 @@ namespace MajdataPlay.GodotPlayer
             }
             Stamp(this, _skin.Outline, Vector2.Zero, tint: Outline.RingColor);
             Outline.Draw(this);
-            var classic = MajEnv.UserSettings.Judge.SlideSortOrder == JudgeModeOption.Classic;
-            for (var i = 0; i < _notes.Count; i++)
-            {
-                var note = _notes[classic ? i : _notes.Count - 1 - i];
-                if (!note.Finished && note.Slide is SlidePlayback slide)
-                {
-                    DrawSlide(slide);
-                }
-            }
         }
 
         /// <summary>Projects the Unity playfield plane onto the centered canvas.</summary>
@@ -287,60 +356,55 @@ namespace MajdataPlay.GodotPlayer
             }
         }
 
-        /// <summary>Draws tap, star and EX variants at the original animation scale.</summary>
-        private void DrawTaps()
+        /// <summary>Draws taps, slide heads and holds interleaved by their shared sort order.</summary>
+        private void DrawRing()
         {
-            for (var i = _notes.Count - 1; i >= 0; i--)
+            for (var i = 0; i < _ringQueue.Count; i++)
             {
-                var note = _notes[i];
-                if (note.Finished || note.Source.Type != SimaiNoteType.Tap)
+                var note = _ringQueue[i];
+                if (note.Source.Type == SimaiNoteType.Hold)
                 {
-                    continue;
+                    DrawHold(note);
                 }
-                var body = note.Body;
-                if (!body.enabled)
+                else
                 {
-                    continue;
-                }
-                var point = Project(body.localPosition);
-                var angle = Angle(note.Lane) - Mathf.DegToRad(note.Spin);
-                Stamp(_taps, body.sprite, point, angle, body.localScale.X, body.CanvasColor);
-                if (note.Overlay.enabled)
-                {
-                    Stamp(_taps, note.Overlay.sprite, point, angle, body.localScale.X, note.Overlay.color);
+                    DrawTap(note);
                 }
             }
         }
 
-        /// <summary>Draws stretched hold bodies with the endpoints and EX overlays from HoldDrop.</summary>
-        private void DrawHolds()
+        /// <summary>Draws a tap or star below its EX overlay at the original animation scale.</summary>
+        /// <param name="note">Visible tap or slide head.</param>
+        private void DrawTap(PlayableNote note)
         {
-            for (var i = _notes.Count - 1; i >= 0; i--)
+            var body = note.Body;
+            var point = Project(body.localPosition);
+            var angle = Angle(note.Lane) - Mathf.DegToRad(note.Spin);
+            Stamp(_taps, body.sprite, point, angle, body.localScale.X, body.CanvasColor);
+            if (note.Overlay.enabled)
             {
-                var note = _notes[i];
-                if (note.Finished || note.Source.Type != SimaiNoteType.Hold)
-                {
-                    continue;
-                }
-                var body = note.Body;
-                if (!body.enabled)
-                {
-                    continue;
-                }
-                var point = Project(body.localPosition);
-                var scale = body.localScale.X;
-                var angle = Angle(note.Lane);
-                _holds.DrawSetTransform(point, angle, Vector2.One * scale);
-                DrawSliced(body.sprite, body.size * SpritePixelsPerUnit, body.CanvasColor);
-                if (note.Overlay.enabled)
-                {
-                    DrawSliced(note.Overlay.sprite, note.Overlay.size * SpritePixelsPerUnit, note.Overlay.color);
-                }
-                if (note.End.enabled)
-                {
-                    var offset = Project(note.End.localPosition).Rotated(angle) * scale;
-                    Stamp(_holds, note.End.sprite, point + offset, angle, scale);
-                }
+                Stamp(_taps, note.Overlay.sprite, point, angle, body.localScale.X, note.Overlay.color);
+            }
+        }
+
+        /// <summary>Draws the endpoint, stretched body and EX overlay in HoldDrop's sort order.</summary>
+        /// <param name="note">Visible hold.</param>
+        private void DrawHold(PlayableNote note)
+        {
+            var body = note.Body;
+            var point = Project(body.localPosition);
+            var scale = body.localScale.X;
+            var angle = Angle(note.Lane);
+            if (note.End.enabled)
+            {
+                var offset = Project(note.End.localPosition).Rotated(angle) * scale;
+                Stamp(_taps, note.End.sprite, point + offset, angle, scale);
+            }
+            _taps.DrawSetTransform(point, angle, Vector2.One * scale);
+            DrawSliced(body.sprite, body.size * SpritePixelsPerUnit, body.CanvasColor);
+            if (note.Overlay.enabled)
+            {
+                DrawSliced(note.Overlay.sprite, note.Overlay.size * SpritePixelsPerUnit, note.Overlay.color);
             }
         }
 
@@ -359,24 +423,20 @@ namespace MajdataPlay.GodotPlayer
             var top = Math.Min(border.W, Math.Min(size.Y, original.Y) / 2);
             var bottom = Math.Min(border.Y, Math.Min(size.Y, original.Y) / 2);
             var origin = -size / 2;
-            _holds.DrawTextureRectRegion(sprite, new Rect2(origin, new Vector2(size.X, top)),
+            _taps.DrawTextureRectRegion(sprite, new Rect2(origin, new Vector2(size.X, top)),
                 new Rect2(0, 0, original.X, top), tint);
-            _holds.DrawTextureRectRegion(sprite, new Rect2(origin.X, origin.Y + top, size.X, size.Y - top - bottom),
+            _taps.DrawTextureRectRegion(sprite, new Rect2(origin.X, origin.Y + top, size.X, size.Y - top - bottom),
                 new Rect2(0, top, original.X, original.Y - top - bottom), tint);
-            _holds.DrawTextureRectRegion(sprite, new Rect2(origin.X, size.Y / 2 - bottom, size.X, bottom),
+            _taps.DrawTextureRectRegion(sprite, new Rect2(origin.X, size.Y / 2 - bottom, size.X, bottom),
                 new Rect2(0, original.Y - bottom, original.X, bottom), tint);
         }
 
         /// <summary>Drives the converted radial shader from the original hold duration.</summary>
         private void DrawBorders()
         {
-            for (var i = _notes.Count - 1; i >= 0; i--)
+            for (var i = 0; i < _borderQueue.Count; i++)
             {
-                var note = _notes[i];
-                if (note.Source.Type != SimaiNoteType.TouchHold || !note.End.enabled)
-                {
-                    continue;
-                }
+                var note = _borderQueue[i];
                 var tint = new Color(1, 1, 1, note.Progress);
                 Stamp(_borders, note.End.sprite, Project(note.Body.localPosition), 0, note.Body.localScale.X, tint);
             }
@@ -385,39 +445,54 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Draws the separate material on the original firework node.</summary>
         private void DrawFirework()
         {
-            Effects?.DrawFirework(_firework, _effectSeconds, SpritePixelsPerUnit);
+            Effects?.DrawFirework(_firework, SpritePixelsPerUnit, true);
         }
 
-        /// <summary>Draws all touch heads and composites the judgment effects above the active playfield.</summary>
+        /// <summary>Draws the color balls of the firework in front of its radial sprite.</summary>
+        private void DrawColorBalls()
+        {
+            Effects?.DrawFirework(_balls, SpritePixelsPerUnit, false);
+        }
+
+        /// <summary>Draws all touch heads.</summary>
         private void DrawTouches()
         {
-            if (Effects == null)
+            for (var i = 0; i < _touchQueue.Count; i++)
+            {
+                DrawTouch(_touchQueue[i]);
+            }
+        }
+
+        /// <summary>Draws the slide results between the stars and the tap lines.</summary>
+        private void DrawSlideResults()
+        {
+            Effects?.DrawSlideResults(_slideResults, SpritePixelsPerUnit);
+        }
+
+        /// <summary>Draws the judgment effects in front of the notes.</summary>
+        private void DrawJudgments()
+        {
+            Effects?.Draw(_judgments, SpritePixelsPerUnit);
+        }
+
+        /// <summary>Draws the outlines for the second and third touch waiting at a sensor.</summary>
+        private void DrawStackedTouches()
+        {
+            if (_touchHandler == null)
             {
                 return;
             }
-            for (var i = _notes.Count - 1; i >= 0; i--)
+            foreach (var border in _touchHandler.Borders)
             {
-                var note = _notes[i];
-                if (note.Fans.Length != 0 && note.Body.enabled)
+                if (border.Two.enabled)
                 {
-                    DrawTouch(note);
+                    Stamp(_stacked, border.Two.sprite, Project(border.Position), 0, border.Scale);
+                }
+                if (border.Three.enabled)
+                {
+                    Stamp(_stacked, border.Three.sprite, Project(border.Position), 0, border.Scale);
                 }
             }
-            if (_touchHandler != null)
-            {
-                foreach (var border in _touchHandler.Borders)
-                {
-                    if (border.Two.enabled)
-                    {
-                        Stamp(_touches, border.Two.sprite, Project(border.Position), 0, border.Scale);
-                    }
-                    if (border.Three.enabled)
-                    {
-                        Stamp(_touches, border.Three.sprite, Project(border.Position), 0, border.Scale);
-                    }
-                }
-            }
-            Effects.Draw(_touches, _effectSeconds, SpritePixelsPerUnit);
         }
 
         /// <summary>Applies the source fan positions, sprite colors and serialized prefab rotations.</summary>
@@ -444,40 +519,83 @@ namespace MajdataPlay.GodotPlayer
             }
         }
 
-        /// <summary>Draws the translated arrow poses and interpolates the source guide star.</summary>
-        /// <param name="slide">The slide's remaining geometry and judge queue.</param>
-        private void DrawSlide(SlidePlayback slide)
+        /// <summary>Draws every slide track behind the stars.</summary>
+        private void DrawTracks()
         {
-            if (!_mods.SlideNoTrack)
-            {
-                DrawArrows(slide);
-            }
-            if (_mods.SlideNoHead || !slide.Star.enabled || slide.StarAlpha <= 0)
+            if (_mods.SlideNoTrack)
             {
                 return;
             }
-            var progress = slide.Progress;
-            var tint = slide.Star.CanvasColor;
-            tint.A = slide.StarAlpha;
-            var scale = slide.StarScale;
-            var star = slide.Star.sprite;
+            for (var i = 0; i < _slideQueue.Count; i++)
+            {
+                DrawArrows(_slideQueue[i].Slide!);
+            }
+        }
+
+        /// <summary>Draws the stars, keeping the outer Classic Wi-Fi stars behind all others.</summary>
+        private void DrawStars()
+        {
+            if (_mods.SlideNoHead)
+            {
+                return;
+            }
+            for (var i = 0; i < _slideQueue.Count; i++)
+            {
+                var slide = _slideQueue[i].Slide!;
+                if (slide.Behaviour is WifiDrop { IsClassic: true })
+                {
+                    DrawWifiStar(slide, 0);
+                    DrawWifiStar(slide, 2);
+                }
+            }
+            for (var i = 0; i < _slideQueue.Count; i++)
+            {
+                DrawFrontStars(_slideQueue[i].Slide!);
+            }
+        }
+
+        /// <summary>Draws the stars with the default sort order of one path.</summary>
+        /// <param name="slide">The slide's current star state.</param>
+        private void DrawFrontStars(SlidePlayback slide)
+        {
             if (slide.Behaviour is WifiDrop wifi)
             {
-                for (var indexInLayer = 0; indexInLayer < 3; indexInLayer++)
+                if (!wifi.IsClassic)
                 {
-                    var branch = indexInLayer;
-                    if (wifi.IsClassic && branch > 0)
-                    {
-                        // The middle star is sorted above the two outer stars in Classic mode.
-                        branch = 3 - branch;
-                    }
-                    var degrees = 22.5f * (8 + branch + 2 * (wifi.StartPos - 1));
-                    var point = Project(wifi.GetPosition(branch, progress));
-                    Stamp(this, star, point, Mathf.DegToRad(degrees), scale, tint);
+                    DrawWifiStar(slide, 0);
+                    DrawWifiStar(slide, 2);
                 }
+                DrawWifiStar(slide, 1);
                 return;
             }
-            Stamp(this, star, Project(slide.Star.localPosition), slide.Star.CanvasAngle, scale, tint);
+            var star = slide.Star;
+            StampStar(slide, Project(star.localPosition), star.CanvasAngle);
+        }
+
+        /// <summary>Interpolates one of the three source Wi-Fi stars.</summary>
+        /// <param name="slide">The Wi-Fi slide.</param>
+        /// <param name="branch">Index of the original star child.</param>
+        private void DrawWifiStar(SlidePlayback slide, int branch)
+        {
+            var wifi = (WifiDrop)slide.Behaviour;
+            var degrees = 22.5f * (8 + branch + 2 * (wifi.StartPos - 1));
+            var point = Project(wifi.GetPosition(branch, slide.Progress));
+            StampStar(slide, point, Mathf.DegToRad(degrees));
+        }
+
+        /// <summary>Draws a visible guide star with its fade and material.</summary>
+        /// <param name="slide">Path owning the star renderer state.</param>
+        /// <param name="point">Projected star center.</param>
+        /// <param name="angle">Canvas rotation in radians.</param>
+        private void StampStar(SlidePlayback slide, Vector2 point, float angle)
+        {
+            if (!slide.Star.enabled || slide.StarAlpha <= 0)
+            {
+                return;
+            }
+            var tint = slide.Star.CanvasColor;
+            tint.A = slide.StarAlpha;
+            Stamp(_stars, slide.Star.sprite, point, angle, slide.StarScale, tint);
         }
 
         /// <summary>Draws original bar sprites using the resolved prefab or slide code transforms.</summary>
@@ -493,8 +611,8 @@ namespace MajdataPlay.GodotPlayer
                     continue;
                 }
                 var scale = new Vector2(bar.localScale.X, bar.localScale.Y);
-                DrawSetTransform(Project(bar.localPosition), bar.CanvasAngle, scale);
-                DrawTexture(bar.sprite, -bar.sprite.GetSize() / 2, bar.CanvasColor);
+                _tracks.DrawSetTransform(Project(bar.localPosition), bar.CanvasAngle, scale);
+                _tracks.DrawTexture(bar.sprite, -bar.sprite.GetSize() / 2, bar.CanvasColor);
             }
         }
     }

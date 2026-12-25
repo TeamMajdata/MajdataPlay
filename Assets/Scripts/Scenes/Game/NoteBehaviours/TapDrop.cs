@@ -78,15 +78,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         Vector3 _innerPos = NoteHelper.GetTapPosition(1, 1.225f);
         Vector3 _outerPos = NoteHelper.GetTapPosition(1, 4.8f);
 
+        const int TAP_SPRITE_SORT_ORDER = 1;
+        const int TAP_EX_SORT_ORDER = 0;
+
 #if GODOT
         /// <summary>Controls the initial scaling interval of the current chart.</summary>
         private readonly float _noteAppearRate = MajEnv.UserSettings.Game.NoteAppearRate;
 #else
         float _noteAppearRate = 0.265f;
         //readonly float _touchPanelOffset = MajEnv.UserSetting?.Judge.TouchPanelOffset ?? 0;
-
-        const int TAP_SPRITE_SORT_ORDER = 1;
-        const int TAP_EX_SORT_ORDER = 0;
 
         protected override void Awake()
         {
@@ -155,11 +155,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             Transform.localScale = new Vector3(0f, 0f, 1f);
 
             _tapLineObject.transform.rotation = Quaternion.Euler(0, 0, -22.5f + (-45f * (StartPos - 1)));
+#endif
             NoteHelper.Sorting.Apply(_thisRenderer, NoteHelper.Sorting.NoteLayer.Tap, SortOrder - TAP_SPRITE_SORT_ORDER);
-            NoteHelper.Sorting.Apply(_exRenderer, NoteHelper.Sorting.NoteLayer.Tap, SortOrder - TAP_EX_SORT_ORDER, parentZIndex: Transform.localPosition.z);
+#if GODOT
+            const float bodyDepth = 0f;
+#else
+            var bodyDepth = Transform.localPosition.z;
+#endif
+            NoteHelper.Sorting.Apply(_exRenderer, NoteHelper.Sorting.NoteLayer.Tap, SortOrder - TAP_EX_SORT_ORDER, parentZIndex: bodyDepth);
             NoteHelper.Sorting.Apply(_tapLineRenderer, NoteHelper.Sorting.NoteLayer.TapLines);
 
-#endif
             LoadSkin();
 #if !GODOT
             SetActiveWithoutRenderer(true);

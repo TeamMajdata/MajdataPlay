@@ -124,9 +124,6 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>The note controllers of the generated chart.</summary>
         private NotePlayback? _playback;
 
-        /// <summary>Real time of the judgment animations, which ignore the pause and speed of the test clock.</summary>
-        private float _effectSeconds;
-
         /// <summary>Binds the converted game canvas and starts the original manager.</summary>
         public override void _Ready()
         {
@@ -217,11 +214,6 @@ namespace MajdataPlay.GodotPlayer
         /// <param name="delta">Elapsed engine time in seconds.</param>
         public override void _Process(double delta)
         {
-            _effectSeconds += MajTimeline.DeltaTime;
-            if (_playback != null)
-            {
-                _playback.EffectSeconds = _effectSeconds;
-            }
             _manager.Update();
             _manager.LateUpdate();
 #if TOOLS

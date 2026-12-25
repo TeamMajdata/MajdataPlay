@@ -191,7 +191,7 @@ namespace MajdataPlay.GodotPlayer
         {
             Grade = result.Grade;
             Diff = result.Diff;
-            PlayerSession.Instance.NoteEffects?.Judgments?.Show(this, _owner.Seconds);
+            PlayerSession.Instance.NoteEffects?.Judgments?.Show(this);
         }
 
         /// <summary>Retires a view after the original note has submitted its score.</summary>

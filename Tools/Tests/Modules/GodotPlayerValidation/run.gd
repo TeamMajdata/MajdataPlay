@@ -163,12 +163,21 @@ func live_counts() -> Vector2i:
         hits += int(panel.get_node(kind + "/Count").text)
     return Vector2i(hits, int(panel.get_node("Miss/Count").text))
 
+func skip_track(target: String) -> void:
+    # The shortcut ignores the first second of the scene and contacts reserved by a note.
+    var game := current_scene.get_instance_id()
+    while current_scene and current_scene.get_instance_id() == game:
+        await chord([2, 3, 6, 7], 0.61)
+        var retry_at := Time.get_ticks_msec() + 4000
+        while current_scene and current_scene.get_instance_id() == game and Time.get_ticks_msec() < retry_at:
+            await process_frame
+    await scene_named(target)
+
 func cancel_round(player: AudioStreamPlayer) -> bool:
     # Godot retires stopped playback on a subsequent mixer cycle.
     var track_id := player.stream.get_instance_id()
     var playback_id := player.get_stream_playback().get_instance_id()
-    await key_stroke(KEY_ESCAPE)
-    await scene_named("List")
+    await skip_track("List")
     var release_deadline := Time.get_ticks_msec() + 2000
     while is_instance_id_valid(track_id) or is_instance_id_valid(playback_id):
         if Time.get_ticks_msec() >= release_deadline:
@@ -1116,6 +1125,34 @@ func check_ring_flash(classic: bool) -> void:
     print("GODOT_RING_FLASH_PASSED classic=", classic)
     finish()
 
+func check_draw_order() -> bool:
+    # Back to front, following the NoteLayer enum and the world depths of the Unity Game scene.
+    var layers := [
+        "Effects/NoteEffects/FireworkEffect/Firework", "Effects/NoteEffects/FireworkEffect/Firework/ColorBalls",
+        "Notes/SlideTracks", "Notes/SlideStars", "Notes/SlideResults", "Notes/TapLines", "Notes/EachLines",
+        "Notes/TapPool", "Notes/TouchHoldPool", "Notes/TouchPool", "Notes/Judgments",
+        "Effects/NoteEffects/TouchFeedbackEffects", "Notes/TouchBorders"
+    ]
+    var previous: CanvasItem = current_scene.get_node("Notes")
+    for path in layers:
+        var layer: CanvasItem = current_scene.get_node(path)
+        var back := layer_depth(previous)
+        var front := layer_depth(layer)
+        if front < back or (front == back and not layer.is_greater_than(previous)):
+            fail("%s at %d is not drawn in front of %s at %d" % [path, front, previous.name, back])
+            return false
+        previous = layer
+    return true
+
+func layer_depth(item: CanvasItem) -> int:
+    var depth := item.z_index
+    var parent := item.get_parent() as CanvasItem
+    while parent and item.z_as_relative:
+        item = parent
+        depth += item.z_index
+        parent = item.get_parent() as CanvasItem
+    return depth
+
 func check_masks() -> void:
     if DisplayServer.get_name() == "headless":
         fail("A rendering device is required for the mask check")
@@ -1143,6 +1180,8 @@ func check_masks() -> void:
     var player: AudioStreamPlayer = current_scene.get_node("NoteAudioManager")
     while not player.playing:
         await process_frame
+    if not check_draw_order():
+        return
     var field: Node2D = current_scene.get_node("Notes")
     var source := current_scene.get_node("NoteMask")
     var taps: Node2D = field.get_node("TapPool")
@@ -1479,6 +1518,55 @@ func check_failure(retry: bool) -> void:
     else:
         await scene_named("List")
     print("GODOT_ENFORCED_VALIDATION_PASSED ", "retry" if retry else "skip")
+    finish()
+
+func add_chart(folder: String, chart: String, files: Dictionary, commands := "") -> bool:
+    # Test charts contain only commands and notes. Their media are the installed originals.
+    var target := storage.get_current_dir().path_join("MaiCharts/Test").path_join(folder)
+    if DirAccess.make_dir_recursive_absolute(target) != OK:
+        return false
+    var file := FileAccess.open(target.path_join("maidata.txt"), FileAccess.WRITE)
+    file.store_string("&title=%s\n&artist=Test\n&first=0\n%s&des_1=Test\n&lv_1=1\n&inote_1=%s\n" % [folder, commands, chart])
+    file.close()
+    for name in files:
+        if DirAccess.copy_absolute(files[name], target.path_join(name)) != OK:
+            return false
+    return true
+
+func select_test_chart(name: String) -> bool:
+    for i in range(12):
+        if selected_collection() == "Test":
+            break
+        await key_stroke(KEY_PAGEDOWN)
+    var title: Label = current_scene.get_node(MAIN + "CoverList/CenterCoverDisplayer/ChartMetadataDisplayer/Title")
+    for i in range(12):
+        if title.text == name:
+            return true
+        await key_stroke(KEY_RIGHT)
+    fail("The test chart was not listed " + name)
+    return false
+
+func add_test_charts() -> bool:
+    var song := original_song()
+    var track := {"track.opus": song.path_join("track.opus")}
+    if OS.get_cmdline_user_args().has("--mines"):
+        return add_chart("Mines", "(120){2},,1f,C1m,1-5m[2:1],,B1f,,,,,,,,,,,,,,,,,,,,,,,,2,E", track)
+    return true
+
+func check_mines() -> void:
+    # The verifier compares the logged displays and fireworks of this automatic round.
+    await select_auto(1)
+    if not await select_test_chart("Mines"):
+        return
+    await key_stroke(KEY_C)
+    await scene_named("Game")
+    var player: AudioStreamPlayer = current_scene.get_node("NoteAudioManager")
+    while not player.playing:
+        await process_frame
+    while float(current_scene.Seconds) < 8:
+        await process_frame
+    await skip_track("List")
+    print("GODOT_MINE_VALIDATION_PASSED")
     finish()
 
 func original_song() -> String:
@@ -2270,8 +2358,7 @@ func check_practice() -> void:
     if live_counts() != Vector2i.ZERO:
         fail("Practice counters carried over to the next round")
         return
-    await key_stroke(KEY_ESCAPE)
-    await scene_named("Practice")
+    await skip_track("Practice")
     while not current_scene.get_node(MAIN + "Image/ChartAnalyzer").texture:
         await process_frame
     await process_frame
@@ -3177,6 +3264,9 @@ func run() -> void:
             if DirAccess.copy_absolute(source.path_join(item), local.path_join(item)) != OK:
                 fail("Missing EX-AID source file " + item)
                 return
+    if not add_test_charts():
+        fail("Cannot prepare the test charts")
+        return
     root.get_node("PlayerSession").UseCabinetDevices = OS.get_cmdline_user_args().has("--cabinet")
     if OS.get_cmdline_user_args().has("--cabinet"):
         var file := FileAccess.open(storage.get_current_dir().path_join("system-settings.json"), FileAccess.WRITE)
@@ -3447,6 +3537,9 @@ func run() -> void:
     await key_stroke(KEY_LEFT)
     if OS.get_cmdline_user_args().has("--import-chart"):
         await check_import()
+        return
+    if OS.get_cmdline_user_args().has("--mines"):
+        await check_mines()
         return
     if OS.get_cmdline_user_args().has("--reverse-swipe"):
         await check_reverse_swipe()

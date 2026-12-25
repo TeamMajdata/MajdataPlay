@@ -70,6 +70,7 @@ CASES = {
     "runtime-hidden": Case(RUNTIME + " hidden", "--hide-runtime"),
     "practice": Case("GODOT_PRACTICE_VALIDATION_PASSED", "--practice"),
     "controls": Case("GODOT_CONTROL_VALIDATION_PASSED", "--controls"),
+    "mines": Case("GODOT_MINE_VALIDATION_PASSED", "--mines"),
     "fail-skip": Case("GODOT_ENFORCED_VALIDATION_PASSED skip", "--fail-skip"),
     "fail-retry": Case("GODOT_ENFORCED_VALIDATION_PASSED retry", "--fail-retry"),
     "course": Case("GODOT_COURSE_VALIDATION_PASSED force_exit=false", "--course", timeout=190),
@@ -201,7 +202,7 @@ def command(name, case, engine, renderer="mobile"):
         driver.extend(["--audio-driver", audio])
     if case.graphics and os.environ.get("MAJDATA_TEST_RENDERING_DRIVER"):
         driver.extend(["--rendering-driver", os.environ["MAJDATA_TEST_RENDERING_DRIVER"]])
-    verbose = ["--verbose"] if case.marker == LABEL or name in {"break-detail", "slow-queue", "hold-effects"} else []
+    verbose = ["--verbose"] if case.marker == LABEL or name in {"break-detail", "slow-queue", "hold-effects", "mines"} else []
     # The source also accepts its modes without Godot's separator.
     launch = ["--test-mode"] if name == "test-argument" else []
     return [engine, *driver, *verbose, *launch, "--max-fps", str(case.fps), "--path", str(PROJECT),
@@ -265,6 +266,15 @@ def validate(name, case, log):
         scored = len(re.findall(r"(?m)^\[Judgment\] .* Hold ", play))
         if (heads_and_tails, scored) != (8, 4):
             raise ValueError(f"Expected eight hold labels and four judgments, received {heads_and_tails} and {scored}")
+    if name == "mines":
+        # The slide displayer has no mine rule. The touch displayer hides an avoided mine.
+        labels = re.findall(r"(?m)^\[JudgeSprite\] (\w+) \S+ (\S+)", log)
+        if sorted((kind, label != "-") for kind, label in labels) != [("Slide", True), ("Tap", True), ("Tap", True), ("Touch", False), ("Touch", True)]:
+            raise ValueError(f"Unexpected displays for avoided mines {labels}")
+        # Only a completed touch starts the firework, even though the first tap carries the same mark.
+        fireworks = re.findall(r"(?m)^\[Firework\] (\S+) (\S+)", log)
+        if len(fireworks) != 1 or float(fireworks[0][0]) <= 0 or float(fireworks[0][1]) <= 0:
+            raise ValueError(f"Unexpected fireworks {fireworks}")
     if name == "slow-queue":
         # Only the complete second play counts. The first is canceled by the ordinary player test.
         play = log.rsplit("[Game] 39 notes,", 1)[-1]

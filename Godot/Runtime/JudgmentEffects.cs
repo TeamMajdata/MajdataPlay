@@ -35,6 +35,9 @@ namespace MajdataPlay.GodotPlayer
         private int _visibleHolds;
 #endif
 
+        /// <summary>Scaled effect time, independent of the chart clock like the source animators.</summary>
+        private float _time;
+
         /// <summary>One active effect per original pool slot.</summary>
         private readonly List<(float Time, int Slot, Transform2D Pose, HitClip Clip)> _active = new();
 
@@ -60,8 +63,17 @@ namespace MajdataPlay.GodotPlayer
         private readonly float _touchOffset;
 
         /// <summary>Judgments still on screen, independent of the note loading window.</summary>
-        private readonly List<(float Time, int Slot, int Order, Vector2 Center, float Angle,
-            Texture2D? Sprite, Texture2D? Timing, Vector2 TimingPoint, float Rate, Vector4[] Frames, SlideOK? Slide)> _visible = new();
+        private readonly List<(float Time, int Slot, Vector2 Center, float Angle, Texture2D? Sprite, Texture2D? Timing,
+            Vector2 TimingPoint, float Rate, Vector4[] Frames)> _visible = new();
+
+        /// <summary>Slide results from the farthest to the nearest, advanced by their own updater.</summary>
+        private readonly List<(SlideOK Display, float Rate, Vector4[] Frames)> _slides = new();
+
+        /// <summary>First slot of the touch hold displayers, after the eight buttons.</summary>
+        private const int FirstTouchHoldSlot = 8;
+
+        /// <summary>First slot of the touch displayers, whose stars are in front of the hit animations.</summary>
+        private const int FirstTouchSlot = FirstTouchHoldSlot + 33;
 
         /// <summary>Binds original animation samples to the current skin's judgment controllers.</summary>
         /// <param name="field">The converted Unity Notes transform.</param>
@@ -97,17 +109,30 @@ namespace MajdataPlay.GodotPlayer
             }
         }
 
+        /// <summary>Advances the animations started by the source displayers.</summary>
+        /// <param name="delta">Elapsed scaled frame time in seconds.</param>
+        internal void Advance(float delta)
+        {
+            _time += delta;
+        }
+
+        /// <summary>Restarts the single source firework at a completed touch.</summary>
+        /// <param name="position">World position of the note.</param>
+        internal void PlayFirework(in Vector3 position)
+        {
+            _firework = (_time, new Transform2D(0, new Vector2(position.X, -position.Y)), _hits["fire"]);
+            if (OS.IsStdOutVerbose())
+            {
+                GD.Print(FormattableString.Invariant($"[Firework] {position.X:F2} {position.Y:F2}"));
+            }
+        }
+
         /// <summary>Starts the original display for a note that has already been scored.</summary>
         /// <param name="note">The completed chart object.</param>
-        /// <param name="time">Its completion time from the mixer.</param>
-        internal void Show(PlayableNote note, float time)
+        internal void Show(PlayableNote note)
         {
             var result = note.Result();
             var grade = result.Grade;
-            if (note.Source.IsMine && !grade.IsMissOrTooFast())
-            {
-                return;
-            }
             var criticalBreak = note.Source.IsBreak && grade == JudgeGrade.Perfect;
             if (note.Slide is SlidePlayback slide)
             {
@@ -121,14 +146,12 @@ namespace MajdataPlay.GodotPlayer
                     animation = "slide_classic";
                 }
                 var clip = _clips[animation];
-                var place = 0;
-                while (place < _visible.Count && _visible[place].Order > display.Order)
+                var place = _slides.Count;
+                while (place > 0 && _slides[place - 1].Display.Order > display.Order)
                 {
-                    place++;
+                    place--;
                 }
-                var point = display.Position;
-                _visible.Insert(place, (time, -1, display.Order, point, display.Angle, display.Texture,
-                    null, point, clip.Rate, clip.Frames, display));
+                _slides.Insert(place, (display, clip.Rate, clip.Frames));
                 Report(note, display.Texture, null);
                 return;
             }
@@ -155,7 +178,7 @@ namespace MajdataPlay.GodotPlayer
             else if (note.Source.Type == SimaiNoteType.TouchHold)
             {
                 center -= direction * (2 - MajEnv.UserSettings.Judge.InnerJudgeDistance);
-                slot += 8;
+                slot += FirstTouchHoldSlot;
                 _touchHold.Play(result);
                 hit = _touchHold.Clip;
                 label = _touchHold.Label;
@@ -164,7 +187,7 @@ namespace MajdataPlay.GodotPlayer
             else
             {
                 center += direction * (_touchOffset * (2 - MajEnv.UserSettings.Judge.InnerJudgeDistance));
-                slot += 8 + 33;
+                slot += FirstTouchSlot;
                 spacing = 0.56f;
                 _touch.Play(result);
                 hit = _touch.Clip;
@@ -179,15 +202,11 @@ namespace MajdataPlay.GodotPlayer
                     transform = transform.ScaledLocal(Vector2.One * 1.4f);
                 }
                 ResetHit(slot);
-                _active.Add((time, slot, transform, _hits[hit]));
+                _active.Add((_time, slot, transform, _hits[hit]));
                 if (OS.IsStdOutVerbose())
                 {
                     GD.Print($"[HitClip] {note.SensorPos} {hit}");
                 }
-            }
-            if (note.Source.IsHanabi && !result.IsMissOrTooFast)
-            {
-                _firework = (time, new Transform2D(0, anchor), _hits["fire"]);
             }
             // The Unity effect pool reuses one text displayer per lane and sensor family.
             for (var i = 0; i < _visible.Count; i++)
@@ -205,8 +224,8 @@ namespace MajdataPlay.GodotPlayer
             }
             var timingPoint = label == null ? center : center - direction * spacing;
             var text = _clips[criticalBreak ? "judge_break" : "judge"];
-            _visible.Add((time, slot, int.MinValue, center, Vector2.Up.AngleTo(direction),
-                label, timing, timingPoint, text.Rate, text.Frames, null));
+            _visible.Add((_time, slot, center, Vector2.Up.AngleTo(direction),
+                label, timing, timingPoint, text.Rate, text.Frames));
         }
 
         /// <summary>Reports the source skin selections when frame diagnostics are explicitly enabled.</summary>
@@ -221,24 +240,49 @@ namespace MajdataPlay.GodotPlayer
             }
         }
 
-        /// <summary>Draws the radial part of a firework with the translated Hanabi shader.</summary>
-        /// <param name="layer">Converted Firework SpriteRenderer.</param>
-        /// <param name="time">Current gameplay clock position.</param>
+        /// <summary>Draws one material layer of the active firework.</summary>
+        /// <param name="layer">Converted Firework node or its color ball layer.</param>
         /// <param name="pixelsPerUnit">Mapping from world units to the note pool.</param>
-        internal void DrawFirework(CanvasItem layer, float time, float pixelsPerUnit)
+        /// <param name="radial">Whether to draw the Hanabi sprite instead of the color balls.</param>
+        internal void DrawFirework(CanvasItem layer, float pixelsPerUnit, bool radial)
         {
             if (_firework is { } item)
             {
                 var pose = item.Pose.Scaled(Vector2.One * pixelsPerUnit);
-                item.Clip.Draw(layer, time - item.Time, pose, true);
+                if (!item.Clip.Draw(layer, _time - item.Time, pose, radial))
+                {
+                    _firework = null;
+                }
             }
         }
 
+        /// <summary>Samples the slide result clips below the tap lines and notes.</summary>
+        /// <param name="layer">Canvas layer of the source SlideOK group.</param>
+        /// <param name="pixelsPerUnit">Pixel density of the default skin sprites.</param>
+        internal void DrawSlideResults(CanvasItem layer, float pixelsPerUnit)
+        {
+            _slides.RemoveAll(s_ended);
+            foreach (var (display, rate, frames) in _slides)
+            {
+                var index = Math.Max(0, (int)(display.Elapsed * rate));
+                if (index >= frames.Length || display.Texture is not { } texture)
+                {
+                    continue;
+                }
+                var sample = frames[index];
+                layer.DrawSetTransform(display.Position * pixelsPerUnit, display.Angle, Vector2.One * sample.X);
+                layer.DrawTexture(texture, -texture.GetSize() / 2, new Color(sample.W, sample.W, sample.W, sample.Y));
+            }
+        }
+
+        /// <summary>Selects results whose source displayer has finished.</summary>
+        private static readonly Predicate<(SlideOK Display, float Rate, Vector4[] Frames)> s_ended =
+            static item => item.Display.State == NoteStatus.End;
+
         /// <summary>Samples the original clips during the Godot canvas draw callback.</summary>
         /// <param name="field">The canvas item issuing the draw commands.</param>
-        /// <param name="time">Current music clock in seconds.</param>
         /// <param name="pixelsPerUnit">Pixel density of the default skin sprites.</param>
-        internal void Draw(CanvasItem field, float time, float pixelsPerUnit)
+        internal void Draw(CanvasItem field, float pixelsPerUnit)
         {
             var units = Vector2.One * pixelsPerUnit;
             var elapsed = (float)(MajTimeline.UnscaledTime.TotalSeconds % _hold.Duration);
@@ -267,30 +311,11 @@ namespace MajdataPlay.GodotPlayer
                 }
             }
 #endif
-            if (_firework is { } fire)
-            {
-                var pose = fire.Pose.Scaled(units);
-                if (!fire.Clip.Draw(field, time - fire.Time, pose, false))
-                {
-                    _firework = null;
-                }
-            }
-            for (var i = _active.Count - 1; i >= 0; i--)
-            {
-                var hit = _active[i];
-                var pose = hit.Pose.Scaled(units);
-                if (!hit.Clip.Draw(field, time - hit.Time, pose, false))
-                {
-                    _active.RemoveAt(i);
-                }
-            }
             for (var i = _visible.Count - 1; i >= 0; i--)
             {
                 var effect = _visible[i];
-                // Resuming an editor preview can rewind by the outstanding audio buffer.
-                var effectTime = effect.Slide?.Elapsed ?? (time - effect.Time);
-                var index = Math.Max(0, (int)(effectTime * effect.Rate));
-                if (effect.Slide?.State == NoteStatus.End || index >= effect.Frames.Length)
+                var index = Math.Max(0, (int)((_time - effect.Time) * effect.Rate));
+                if (index >= effect.Frames.Length)
                 {
                     _visible.RemoveAt(i);
                     continue;
@@ -301,7 +326,7 @@ namespace MajdataPlay.GodotPlayer
                 if (effect.Sprite != null)
                 {
                     field.DrawTexture(effect.Sprite, -effect.Sprite.GetSize() / 2, tint);
-                    if (sample.Z > 0 && _shine != null && effect.Slot >= 0)
+                    if (sample.Z > 0 && _shine != null)
                     {
                         field.DrawTexture(_shine, -_shine.GetSize() / 2, new Color(1, 1, 1, sample.Z));
                     }
@@ -311,6 +336,29 @@ namespace MajdataPlay.GodotPlayer
                     var timing = effect.Timing;
                     field.DrawSetTransform(effect.TimingPoint * pixelsPerUnit, effect.Angle, Vector2.One * sample.X);
                     field.DrawTexture(timing, -timing.GetSize() / 2, tint);
+                }
+            }
+            DrawHits(field, units, false);
+            DrawHits(field, units, true);
+        }
+
+        /// <summary>Samples the hit animations of the ring or touch displayers.</summary>
+        /// <param name="field">The canvas item issuing the draw commands.</param>
+        /// <param name="units">Mapping from world units to the note pool.</param>
+        /// <param name="touch">Whether to draw the touch stars instead of the ring and touch hold hits.</param>
+        private void DrawHits(CanvasItem field, Vector2 units, bool touch)
+        {
+            for (var i = _active.Count - 1; i >= 0; i--)
+            {
+                var hit = _active[i];
+                if (hit.Slot >= FirstTouchSlot != touch)
+                {
+                    continue;
+                }
+                var pose = hit.Pose.Scaled(units);
+                if (!hit.Clip.Draw(field, _time - hit.Time, pose, false))
+                {
+                    _active.RemoveAt(i);
                 }
             }
         }

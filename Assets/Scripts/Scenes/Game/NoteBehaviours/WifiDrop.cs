@@ -695,9 +695,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             foreach (var (i, renderer) in barRenderers.WithIndex())
             {
                 renderer.color = new Color(1f, 1f, 1f, 0f);
-#if !GODOT
                 NoteHelper.Sorting.Apply(renderer, NoteHelper.Sorting.NoteLayer.Slides, SortOrder--);
-#endif
 
                 renderer.sprite = barSprites[i];
             }

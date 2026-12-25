@@ -105,6 +105,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         Range<float> _bodyCheckRange;
         //readonly float _touchPanelOffset = MajEnv.UserSetting?.Judge.TouchPanelOffset ?? 0;
 
+        const int _fanSpriteSortOrder = 2;
+        const int _borderSortOrder = 6;
+        const int _pointBorderSortOrder = 1;
+
 #if GODOT
         /// <summary>Determines the border sprite from the source body state.</summary>
         internal bool Released => _lastHoldState == HOLD_STATE_RELEASED;
@@ -112,10 +116,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         /// <summary>Uses the stable slot allocated by the active Godot note pool.</summary>
         private int InstanceID => View.InstanceId;
 #else
-        const int _fanSpriteSortOrder = 2;
-        const int _borderSortOrder = 6;
-        const int _pointBorderSortOrder = 1;
-
         private static readonly int s_ProgressPropertyId = Shader.PropertyToID("_Progress");
 
         protected override void Awake()
@@ -243,12 +243,14 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 #endif
             SetFansPosition(TouchFanStartDistance);
 
-#if !GODOT
             for (var i = 0; i < 4; i++)
             {
                 NoteHelper.Sorting.Apply(_fanRenderers[i], NoteHelper.Sorting.NoteLayer.Touch, SortOrder - (_fanSpriteSortOrder + i));
             }
             NoteHelper.Sorting.Apply(_pointRenderer, NoteHelper.Sorting.NoteLayer.Touch, SortOrder - _pointBorderSortOrder);
+#if GODOT
+            NoteHelper.Sorting.Apply(_borderRenderer, NoteHelper.Sorting.NoteLayer.TouchHoldBorder, SortOrder - _borderSortOrder);
+#else
             _borderRenderer.SortingLayerName = "Default";
             _borderRenderer.SortingOrder = 0;
             NoteHelper.Sorting.SetLocalZPosition(_borderObject.transform, NoteHelper.Sorting.GetZIndex(NoteHelper.Sorting.NoteLayer.TouchHoldBorder, SortOrder - _borderSortOrder));
@@ -295,13 +297,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 NoteManager.NextTouch(QueueInfo);
             }
-#if !GODOT
             if (isFirework && !result.IsMissOrTooFast)
             {
+#if GODOT
+                EffectManager.PlayFireworkEffect(Transform.localPosition);
+#else
                 EffectManager.PlayFireworkEffect(transform.position);
+#endif
             }
 
-#endif
             PlayJudgeSFX(new NoteJudgeResult()
             {
                 Grade = JudgeResult,
