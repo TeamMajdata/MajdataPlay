@@ -281,6 +281,29 @@ func check_sensors(style: String) -> void:
     if not area.self_modulate.is_equal_approx(active):
         fail("The first contact did not light up A1 " + str(area.self_modulate))
         return
+    var feedback := current_scene.get_node("Effects/NoteEffects/TouchFeedbackEffects")
+    var outer: Sprite2D = feedback.get_node("A1")
+    var center: Sprite2D = feedback.get_node("C")
+    # The clip lasts a third of a second. Follow all of it before reading the picture back,
+    # which can take longer than that on a busy machine.
+    var shown := {}
+    var peaks := {}
+    var limit := Time.get_ticks_msec() + 2000
+    while Time.get_ticks_msec() < limit:
+        for sprite in [outer, center]:
+            if sprite.visible:
+                shown[sprite] = true
+                peaks[sprite] = maxf(peaks.get(sprite, 0.0), minf(sprite.self_modulate.a, sprite.scale.x))
+        if not shown.is_empty() and not outer.visible and not center.visible:
+            break
+        await process_frame
+    if feedback.get_child_count() != 33 or shown.has(outer) != (style != "Brightness") or shown.has(center) != (style != "Classic"):
+        fail("Wrong touch feedback range " + str([style, shown.has(outer), shown.has(center)]))
+        return
+    for sprite in shown:
+        if peaks[sprite] <= 0 or sprite.texture != feedback.get_meta("feedback_texture"):
+            fail("The original feedback clip or sprite was not applied")
+            return
     if DisplayServer.get_name() != "headless":
         # macOS suppresses the frame signal for an obscured window.
         RenderingServer.force_draw(false)
@@ -290,17 +313,6 @@ func check_sensors(style: String) -> void:
         if tint.b < 0.65 or tint.g < 0.6 or tint.r > 0.45:
             fail("Incorrect rendered contact color " + str([coord, tint]))
             return
-    var feedback := current_scene.get_node("Effects/NoteEffects/TouchFeedbackEffects")
-    var outer: Sprite2D = feedback.get_node("A1")
-    var center: Sprite2D = feedback.get_node("C")
-    await create_timer(0.075).timeout
-    if feedback.get_child_count() != 33 or outer.visible != (style != "Brightness") or center.visible != (style != "Classic"):
-        fail("Wrong touch feedback range " + str([style, outer.visible, center.visible]))
-        return
-    var visible := outer if outer.visible else center
-    if visible.self_modulate.a <= 0 or visible.scale.x <= 0 or visible.texture != feedback.get_meta("feedback_texture"):
-        fail("The original feedback clip or sprite was not applied")
-        return
     contact(point, false)
     contact(manager.global_position, false, 1)
     await process_frame
@@ -308,7 +320,6 @@ func check_sensors(style: String) -> void:
     if markers.visible or not area.self_modulate.is_equal_approx(idle):
         fail("Contact radius or sensor state survived release")
         return
-    await create_timer(0.4).timeout
     if outer.visible or center.visible:
         fail("The touch feedback clip did not retire")
         return
