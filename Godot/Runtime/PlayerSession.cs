@@ -1200,7 +1200,7 @@ namespace MajdataPlay.GodotPlayer
         private bool _suspendedRendering;
 #endif
 
-        /// <summary>Handles window close and discards held keys on focus loss.</summary>
+        /// <summary>Handles window close and releases held keys on focus loss.</summary>
         /// <param name="what">The lifecycle notification from Godot.</param>
         public override void _Notification(int what)
         {
@@ -1210,8 +1210,7 @@ namespace MajdataPlay.GodotPlayer
             }
             else if (what == NotificationApplicationFocusOut)
             {
-                UiInputRouter.CancelActive();
-                Controls.Reset();
+                Controls.ReleaseAll();
             }
             if (_initialized && !_quitting)
             {

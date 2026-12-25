@@ -190,6 +190,20 @@ namespace MajdataPlay.IO
             }
         }
 
+        /// <summary>Releases every key and pointer of the host, as the Unity input system does without the focus.</summary>
+        /// <remarks>The controllers see ordinary releases. The ring and touch hardware of a cabinet is not affected.</remarks>
+        internal void ReleaseAll()
+        {
+            KeyboardHelper.ReleaseAll();
+#if GODOT_PC
+            if (GameDeviceManager.ButtonRing is KeyboardButtonRingDevice keyboard)
+            {
+                keyboard.Sample();
+            }
+#endif
+            ClearPointers();
+        }
+
         /// <summary>Ends host contacts and retires the previous scene's frame generation.</summary>
         internal void Reset()
         {
@@ -200,11 +214,17 @@ namespace MajdataPlay.IO
                 keyboard.Reset();
             }
 #endif
+            ClearPointers();
+            InputManager.ResetUIInputForSceneChange();
+        }
+
+        /// <summary>Forgets every held contact.</summary>
+        private void ClearPointers()
+        {
             _guiContacts.Clear();
             _mouse = null;
             _positions.Clear();
             _began.Clear();
-            InputManager.ResetUIInputForSceneChange();
         }
     }
 }
