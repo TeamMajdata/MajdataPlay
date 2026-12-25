@@ -30,6 +30,7 @@ var effects: Array[AudioStreamPlayer] = []
 var played := {}
 var native_audio := false
 var sensor_contacts := {}
+var focus_losses := 0
 
 func _initialize() -> void:
     # Keep verification silent even on a desktop with CoreAudio output.
@@ -60,6 +61,10 @@ func _process(_delta: float) -> bool:
         var scene := str(current_scene.name) if current_scene else "no scene"
         fail("Timed out waiting for the next scene or audio frame in " + scene)
     return false
+
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+        focus_losses += 1
 
 func finish(code := 0) -> void:
     deadline = NEVER
@@ -132,12 +137,22 @@ func key_stroke(code: Key) -> void:
     if code in [KEY_LEFT, KEY_RIGHT] and current_scene and current_scene.name == "List":
         selection = current_scene.get_node(MAIN + "CoverList/Progress").text
         song = current_scene.get_node(SONG_TITLE).text
+    var scene := current_scene
+    var losses := focus_losses
     send_key(code, true)
     await process_frame
     await process_frame
     send_key(code, false)
     await process_frame
     await process_frame
+    var navigates := scene and scene.name in ["Title", "List", "Result"] \
+            and code not in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_PAGEUP, KEY_PAGEDOWN]
+    if navigates and focus_losses != losses and is_instance_valid(scene) and current_scene == scene:
+        # These actions fire on the release. The player lets go of every key when the desktop moves the focus,
+        # so the stroke was lost. A navigation which has already begun ignores the second one.
+        print("Focus was lost during a key stroke. Pressing ", OS.get_keycode_string(code), " again")
+        await key_stroke(code)
+        return
 
     if code in [KEY_RIGHT, KEY_LEFT] and current_scene and current_scene.name == "Setting":
         await create_timer(0.21).timeout
