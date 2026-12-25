@@ -49,10 +49,10 @@ LABEL_KEYS = {"theme_override_fonts/font", "theme_override_styles/normal", "scri
 LABEL_PREFIXES = ("theme_override_constants/", "theme_override_colors/")
 MATERIAL_KEYS = {"metadata/ui_shader", "metadata/ui_alpha", "metadata/ui_parameters"}
 FITTER_KEYS = {"metadata/content_fit", "metadata/content_padding"}
-# quality_image() follows these lines in convert_scenes.convert().
 # TMP_InputField.InputType.Password.
 PASSWORD = "2"
 INPUT_KEYS = {"self_modulate", "secret_character", "caret_blink", "caret_blink_interval"}
+# quality_image() follows these lines in convert_scenes.convert().
 BEFORE_MATERIAL = {"metadata/" + key for key in ("thumbUpGoldColor", "thumbUpGreenColor", "thumbUpNormalColor", "apColor",
                                                 "fcColor", "draw_queue", "liquid_queue")}
 
