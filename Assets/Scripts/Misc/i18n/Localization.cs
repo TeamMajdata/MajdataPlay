@@ -148,6 +148,28 @@ namespace MajdataPlay.i18n
             Current = result;
             return true;
         }
+        /// <summary>
+        /// Selects the saved language, or the system language while none has been saved.
+        /// </summary>
+        /// <param name="savedLanguage">The saved language, such as "zh-CN - Majdata", or an empty string on the first start.</param>
+        /// <param name="systemLocale">The locale of the system language, such as "zh-CN".</param>
+        /// <returns>
+        /// The language to save: the selected one, or <paramref name="savedLanguage"/> when nothing could be selected.
+        /// </returns>
+        internal static string Restore(string savedLanguage, string systemLocale)
+        {
+            if (Available.IsEmpty())
+            {
+                return savedLanguage;
+            }
+            if (string.IsNullOrEmpty(savedLanguage))
+            {
+                return SetLangByCode(systemLocale) ? Current.ToString() : savedLanguage;
+            }
+            var language = Available.Find(x => x.ToString() == savedLanguage) ?? Available.First();
+            Current = language;
+            return language.ToString();
+        }
         public static Language? Parse(string json)
         {
             if (Serializer.Json.TryDeserialize<Language>(json, out var lang, out var exception, JsonReaderSettings) && lang is not null)

@@ -276,17 +276,8 @@ namespace MajdataPlay.GodotPlayer
             MajEnv.GlobalCT = _shutdown.Token;
             MajEnv.InitializeHost(Assets, _mobileResources);
             Localization.Init();
-            var language = OS.GetLocaleLanguage() switch
-            {
-                "zh" => OS.GetLocale().Contains("TW") ? "zh-TW" : "zh-CN",
-                "ja" => "ja-JP",
-                _ => "en-US"
-            };
-            if (!Localization.SetLang(MajEnv.UserSettings.Display.Language))
-            {
-                Localization.SetLangByCode(language);
-                MajEnv.UserSettings.Display.Language = Localization.Current.ToString();
-            }
+            var display = MajEnv.UserSettings.Display;
+            display.Language = Localization.Restore(display.Language, SystemLocale.GetLanguage(OS.GetLocale()).ToLocale());
             var audio = root.GetNode("AudioManager");
             audio.Reparent(this, false);
             Majdata<AudioManager>.Instance = new AudioManager(audio);

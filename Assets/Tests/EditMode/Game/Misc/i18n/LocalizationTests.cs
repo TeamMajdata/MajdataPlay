@@ -321,7 +321,43 @@ namespace MajdataPlay.Tests.Game.Misc.i18n
             Assert.That("MISSING".Tryi18n(out _), Is.False);
         }
 
-#if !GODOT
+        /// <summary>Checks that the first start selects the system language and leaves the setting empty when it is unavailable.</summary>
+        [Test]
+        public void Restore_WithoutSavedLanguage_SelectsSystemLanguage()
+        {
+            PrivateMember.SetStaticProperty(typeof(Localization), nameof(Localization.Available), new[]
+            {
+                CreateLanguage("en-US", "Tests"),
+                CreateLanguage("zh-TW", "Tests")
+            });
+
+            Assert.That(Localization.Restore(string.Empty, "zh-TW"), Is.EqualTo("zh-TW - Tests"));
+            Assert.That(Localization.Current.Code, Is.EqualTo("zh-TW"));
+
+            Localization.Current = Language.Default;
+            Assert.That(Localization.Restore(string.Empty, "de-DE"), Is.Empty);
+            Assert.That(Localization.Current.Code, Is.Empty);
+        }
+
+        /// <summary>Checks that a saved language wins over the system language and the first language replaces a missing one.</summary>
+        [Test]
+        public void Restore_WithSavedLanguage_IgnoresSystemLanguage()
+        {
+            PrivateMember.SetStaticProperty(typeof(Localization), nameof(Localization.Available), new[]
+            {
+                CreateLanguage("en-US", "Tests"),
+                CreateLanguage("ja-JP", "Tests")
+            });
+
+            Assert.That(Localization.Restore("ja-JP - Tests", "en-US"), Is.EqualTo("ja-JP - Tests"));
+            Assert.That(Localization.Current.Code, Is.EqualTo("ja-JP"));
+            Assert.That(Localization.Restore("ja-JP - Removed", "ja-JP"), Is.EqualTo("en-US - Tests"));
+            Assert.That(Localization.Current.Code, Is.EqualTo("en-US"));
+
+            PrivateMember.SetStaticProperty(typeof(Localization), nameof(Localization.Available), Array.Empty<Language>());
+            Assert.That(Localization.Restore("ja-JP - Tests", "en-US"), Is.EqualTo("ja-JP - Tests"));
+        }
+
         /// <summary>Checks the locale and language code of every system language.</summary>
         [Test]
         public void SystemLanguageExtensions_MapEveryLanguage()
@@ -344,6 +380,5 @@ namespace MajdataPlay.Tests.Game.Misc.i18n
             Assert.That(SystemLanguage.Unknown.ToLanguageCode(), Is.EqualTo("en"));
             Assert.That(((SystemLanguage)999).ToLocale(), Is.EqualTo("en-US"));
         }
-#endif
     }
 }

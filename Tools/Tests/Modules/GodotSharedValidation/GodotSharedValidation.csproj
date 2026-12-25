@@ -225,6 +225,7 @@
     <Compile Include="$(GameTests)/Utils/SimaiMirrorTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/Utils/StorageDirectoryTransferTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/Utils/ThrowHelperTests.cs" LinkBase="Game" />
+    <Compile Include="SystemLocaleTests.cs" />
   </ItemGroup>
   <Target Name="CheckPlayer" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(Player)/MajdataPlay.dll')" Text="Build Godot/MajdataPlay.csproj in Debug before running the shared tests." />

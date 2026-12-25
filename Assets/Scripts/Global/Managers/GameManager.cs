@@ -209,28 +209,8 @@ namespace MajdataPlay
             }
 #endif
 
-            var availableLangs = Localization.Available;
-            if (!availableLangs.IsEmpty())
-            {
-                if (string.IsNullOrEmpty(UserSettings.Display.Language))
-                {
-                    if (Localization.SetLangByCode(Application.systemLanguage.ToLocale()))
-                    {
-                        UserSettings.Display.Language = Localization.Current.ToString();
-                    }
-                }
-                else
-                {
-                    var lang = availableLangs.Find(x => x.ToString() == UserSettings.Display.Language);
-                    if (lang is null)
-                    {
-                        lang = availableLangs.First();
-                        UserSettings.Display.Language = lang.ToString();
-                    }
-
-                    Localization.Current = lang;
-                }
-            }
+            UserSettings.Display.Language = Localization.Restore(UserSettings.Display.Language,
+                Application.systemLanguage.ToLocale());
 
             ApplyDisplaySettings();
 #if UNITY_EDITOR || !(UNITY_ANDROID || UNITY_IOS)

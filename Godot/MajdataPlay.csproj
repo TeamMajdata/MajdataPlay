@@ -354,6 +354,7 @@
     <Compile Include="$(Misc)/Rendering/UiOutlineTheme.cs" LinkBase="Shared/Rendering" />
     <Compile Include="$(Misc)/Rendering/UiOutlineMode.cs" LinkBase="Shared/Rendering" />
     <Compile Include="$(Misc)/i18n/*.cs" Exclude="$(Misc)/i18n/LocalizeTMP.cs" LinkBase="Shared/Localization" />
+    <Compile Include="$(Misc)/i18n/Extensions/SystemLanguageExtensions.cs" LinkBase="Shared/Localization" />
     <Compile Include="$(Plugins)/Net/Curl/**/*.cs" LinkBase="Shared/Net/Curl" Condition="'$(UseSystemHttp)' != 'true'" />
     <Compile Include="$(Plugins)/Net/Handlers/CurlHttpMessageHandler.cs" LinkBase="Shared/Net" Condition="'$(UseSystemHttp)' != 'true'" />
     <Compile Include="$(Plugins)/Net/ApiEndpoint.cs" LinkBase="Shared/Net" />
