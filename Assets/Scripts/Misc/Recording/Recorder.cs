@@ -87,7 +87,7 @@ namespace MajdataPlay.Recording
                         encodingSetting.ContainerFormat, encodingSetting.AudioGain);
                     var options = capturer.Options;
 #if GODOT
-                    var viewport = PlayerSession.Instance.GetWindow().Size;
+                    var viewport = GameManager.GetOutputSize(PlayerSession.Instance.GetWindow());
                     options.Height = GetCaptureDimension(viewport.Y, encodingSetting.ResolutionScale);
                     options.Width = GetCaptureDimension(viewport.X, encodingSetting.ResolutionScale);
 #else

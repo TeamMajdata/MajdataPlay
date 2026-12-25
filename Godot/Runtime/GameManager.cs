@@ -11,6 +11,9 @@ namespace MajdataPlay
     /// <summary>Applies the shared rendering settings to the active Godot viewport.</summary>
     internal static class GameManager
     {
+        /// <summary>The configured resolution of a Windows fullscreen player, or null to use the size of the display.</summary>
+        private static Vector2I? s_fullscreenResolution;
+
         /// <summary>Notifies source services that persist alongside the session settings.</summary>
         public static event EventHandler<EventArgs?>? OnSave;
 
@@ -169,25 +172,64 @@ namespace MajdataPlay
                     _ => Window.ModeEnum.Fullscreen
                 };
             }
-            if (window.Mode != Window.ModeEnum.Windowed)
+            if (args.Contains("--resolution") || ParseResolution(options.Resolution) is not { } resolution)
             {
                 return;
             }
-            if (args.Contains("--resolution") || string.IsNullOrEmpty(options.Resolution))
+            if (window.Mode == Window.ModeEnum.Windowed)
             {
-                return;
+                window.Size = resolution;
             }
-            var parts = options.Resolution.ToLowerInvariant().Split('x');
-            if (parts.Length != 2 || !int.TryParse(parts[0], out var width) || !int.TryParse(parts[1], out var height))
+            else if (OperatingSystem.IsWindows())
             {
-                return;
-            }
-            if (width > 0 && height > 0)
-            {
-                window.Size = new Vector2I(width, height);
+                // The source leaves a macOS fullscreen player at the size of the display.
+                s_fullscreenResolution = resolution;
             }
         }
 #endif
+
+        /// <summary>Reads the resolution setting.</summary>
+        /// <param name="value">A width and height such as "1080x1920", or "Auto".</param>
+        /// <returns>The resolution, or null when the setting does not name one.</returns>
+        internal static Vector2I? ParseResolution(string? value)
+        {
+            var parts = (value ?? string.Empty).ToLowerInvariant().Split('x');
+            if (parts.Length != 2 || !int.TryParse(parts[0], out var width) || !int.TryParse(parts[1], out var height))
+            {
+                return null;
+            }
+            var isValid = width > 0 && height > 0;
+            return isValid ? new Vector2I(width, height) : null;
+        }
+
+        /// <summary>Gets the size that Unity reports for the screen, before the render scale.</summary>
+        /// <param name="window">The root presentation window.</param>
+        /// <returns>The applied fullscreen resolution, or the window size.</returns>
+        internal static Vector2I GetOutputSize(Window window)
+        {
+            var isFullscreen = window.Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen;
+            return SelectOutputSize(window.Size, isFullscreen ? s_fullscreenResolution : null);
+        }
+
+        /// <summary>Accepts a fullscreen resolution only when it covers the display without changing the layout.</summary>
+        /// <param name="display">The size of the fullscreen window.</param>
+        /// <param name="resolution">The configured resolution, or null.</param>
+        /// <returns>The resolution when its shape matches the display within one pixel, and otherwise the display size.</returns>
+        /// <remarks>
+        /// Unity adds black bars around a resolution of another shape. Godot would have to replace the expanded canvas to do
+        /// the same, so such a resolution keeps the full display.
+        /// </remarks>
+        internal static Vector2I SelectOutputSize(Vector2I display, Vector2I? resolution)
+        {
+            if (resolution is not { } size || display.X <= 0 || display.Y <= 0)
+            {
+                return display;
+            }
+            var expectedWidth = (double)size.Y * display.X / display.Y;
+            var expectedHeight = (double)size.X * display.Y / display.X;
+            var isSameShape = Math.Abs(size.X - expectedWidth) <= 1 || Math.Abs(size.Y - expectedHeight) <= 1;
+            return isSameShape ? size : display;
+        }
 
         /// <summary>Applies the original effective preset to the Godot renderer.</summary>
         internal static void ApplyRenderingSettings()
@@ -238,11 +280,12 @@ namespace MajdataPlay
                 MajRenderDiagnostics.Invalidate();
                 return;
             }
+            var output = GetOutputSize(window);
             var settings = MajEnv.SystemSettings.Rendering.GetEffectiveParameters();
             var scale = MajRenderScale.Effective(settings.RenderScale / 100f);
-            scale = MajRenderScale.LimitToTextureSize(scale, size.X, size.Y);
-            var target = new Vector2I(MajRenderScale.ScaledDimension(size.X, scale),
-                MajRenderScale.ScaledDimension(size.Y, scale));
+            scale = MajRenderScale.LimitToTextureSize(scale, output.X, output.Y);
+            var target = new Vector2I(MajRenderScale.ScaledDimension(output.X, scale),
+                MajRenderScale.ScaledDimension(output.Y, scale));
             var scaled = !view && target != size;
             if (scaled)
             {
@@ -257,7 +300,7 @@ namespace MajdataPlay
                 window.ContentScaleAspect = view ? Window.ContentScaleAspectEnum.Keep : Window.ContentScaleAspectEnum.Expand;
                 target = size;
             }
-            var bias = MajRenderScale.MipBias(target.X, size.X);
+            var bias = MajRenderScale.MipBias(target.X, output.X);
             window.TextureMipmapBias = settings.MipmapBias + bias.X;
             var status = settings.ResolveToScreen
                 ? MajRenderOutputStatus.IntermediateNativeUnavailable
@@ -266,7 +309,7 @@ namespace MajdataPlay
             Diagnostics.MajDebug.LogDebug(nameof(GameManager),
                 $"Display buffer {size.X}x{size.Y}, scene {target.X}x{target.Y}, system scaling {MajAndroidDisplayResolution.Status}.");
 #endif
-            MajRenderDiagnostics.PublishDimensions(size.X, size.Y, target.X, target.Y);
+            MajRenderDiagnostics.PublishDimensions(output.X, output.Y, target.X, target.Y);
             MajRenderDiagnostics.Publish(scaled ? MajRenderOutputStatus.IntermediateScaled : status);
         }
     }
