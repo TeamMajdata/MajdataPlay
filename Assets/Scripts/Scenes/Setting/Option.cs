@@ -242,21 +242,13 @@ namespace MajdataPlay.Scenes.Setting
             var name = _data.LocalizedName;
             if (_displayedName != name)
             {
-#if GODOT
-                _nameTextDisplayer.Fit(name);
-#else
                 _nameTextDisplayer.text = name;
-#endif
                 _displayedName = name;
             }
             var value = _data.LocalizedValueText;
             if (_displayedValue != value)
             {
-#if GODOT
-                _valueTextDisplayer.Fit(value);
-#else
                 _valueTextDisplayer.text = value;
-#endif
                 _displayedValue = value;
             }
         }

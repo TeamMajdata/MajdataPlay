@@ -60,6 +60,10 @@ namespace MajdataPlay.GodotPlayer
             foreach (var node in canvas.FindChildren("*", nameof(Control), true, false))
             {
                 BindImage((Control)node);
+                if (node is Label text)
+                {
+                    SceneText.AllowOverflow(text);
+                }
                 if (node is Label label && label.HasMeta("marquee"))
                 {
                     Marquees.Add(new TMPMarqueeText(label));

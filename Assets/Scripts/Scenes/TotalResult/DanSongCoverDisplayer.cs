@@ -100,15 +100,13 @@ namespace MajdataPlay.Scenes.TotalResult
 #if GODOT
             _levelColorDisplayer.color = _colors[(int)level];
             _levelRingColorDisplayer.color = _colors[(int)level];
-            _titleDisplayer.Fit(songDetail.Title);
-            _artistDisplayer.Fit(songDetail.Artist);
 #else
             _levelColorDisplayer.color = RuntimeDatabase.DifficultyColors[(int)level];
             _levelRingColorDisplayer.color = RuntimeDatabase.DifficultyColors[(int)level];
 
+#endif
             _titleDisplayer.text = songDetail.Title;
             _artistDisplayer.text = songDetail.Artist;
-#endif
             var levelText = songDetail.Levels[(int)level];
             if(string.IsNullOrEmpty(levelText))
             {

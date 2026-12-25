@@ -21,7 +21,6 @@ namespace MajdataPlay.GodotPlayer
                 if (item is Label label)
                 {
                     label.Theme = theme;
-                    new SceneText(label).Fit(label.Text);
                 }
             }
             _listener = new IOListener(objects);

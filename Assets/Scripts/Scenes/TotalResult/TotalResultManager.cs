@@ -172,12 +172,9 @@ namespace MajdataPlay.Scenes.TotalResult
                 _hpDisplayer.SetActive(false);
             }
             _totalAchievementDisplayer.text = isClassic ? $"{totalAchievementValue:F2}%" : $"{totalAchievementValue:F4}%";
-#if GODOT
-            _titleDisplayer.Fit(name);
-            GD.Print($"[TotalResult] {results.Length} stages, total {totalAchievementValue:F4}%, HP {_gameInfo.CurrentHP}/{_gameInfo.MaxHP}");
-#else
             _titleDisplayer.text = name;
-
+#if GODOT
+            GD.Print($"[TotalResult] {results.Length} stages, total {totalAchievementValue:F4}%, HP {_gameInfo.CurrentHP}/{_gameInfo.MaxHP}");
 #endif
             for (var i = 0; i < results.Length; i++)
             {

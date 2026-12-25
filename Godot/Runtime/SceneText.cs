@@ -1,7 +1,6 @@
 #nullable enable
 using Cysharp.Text;
 using Godot;
-using System;
 
 namespace MajdataPlay.GodotPlayer
 {
@@ -14,15 +13,12 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Draws the TextMeshPro markup, created with the first formatted text.</summary>
         private FormattedText? _formatted;
 
-        /// <summary>The original maximum font size for this rectangle.</summary>
-        private readonly int _fontSize;
-
         /// <summary>Adapts the original label without moving or replacing it.</summary>
         /// <param name="label">An exported label.</param>
         internal SceneText(Label label)
         {
             _label = label;
-            _fontSize = label.GetThemeFontSize("font_size");
+            AllowOverflow(label);
         }
 
         /// <summary>Gets the associated control for activation from source components.</summary>
@@ -85,21 +81,29 @@ namespace MajdataPlay.GodotPlayer
             _formatted.SetText(value);
         }
 
-        /// <summary>Fits a translated single line in the same width as its source text rectangle.</summary>
-        /// <param name="value">The localized text to display.</param>
-        internal void Fit(string value)
+        /// <summary>Shows the part of an unwrapped text which exceeds its rectangle, as TextMeshPro does.</summary>
+        /// <remarks>
+        /// The converter clips every unwrapped label. Without the clip, Godot grows the control to its text, so it must
+        /// grow away from the edge or center on which the text is aligned.
+        /// </remarks>
+        /// <param name="label">A converted label.</param>
+        internal static void AllowOverflow(Label label)
         {
-            if (_label is FittedLabel || _label.HasMeta("marquee"))
+            var clips = label.ClipText && label.AutowrapMode == TextServer.AutowrapMode.Off;
+            var isTrimmed = label.HasMeta("marquee") || label.TextOverrunBehavior != TextServer.OverrunBehavior.NoTrimming;
+            // Only the placeholders of the input fields use the Truncate mode. A RectMask2D clips its label itself.
+            var isMasked = label.Name == "Placeholder" || label.GetParent() is Control { ClipContents: true };
+            if (!clips || isTrimmed || isMasked || label is FittedLabel)
             {
-                _label.Text = value;
                 return;
             }
-            var width = _label.Size.X;
-            var font = _label.GetThemeFont("font");
-            var length = font.GetStringSize(value, fontSize: _fontSize).X;
-            var size = length > width ? Math.Max(1, (int)(_fontSize * width / length)) : _fontSize;
-            _label.AddThemeFontSizeOverride("font_size", size);
-            _label.Text = value;
+            label.GrowHorizontal = label.HorizontalAlignment switch
+            {
+                HorizontalAlignment.Center => Control.GrowDirection.Both,
+                HorizontalAlignment.Right => Control.GrowDirection.Begin,
+                _ => Control.GrowDirection.End
+            };
+            label.ClipText = false;
         }
     }
 }
