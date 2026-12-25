@@ -11,10 +11,12 @@ commit files from the copy.
 | `convert_project.py` | Converts the copy: packages, settings, importers, serialized assets |
 | `manifest.json` | Packages of the copy |
 | `build_sqlite.sh` | Builds the SQLite library that `com.gilzoide.sqlite-net` does not ship for OpenHarmony |
-| `SQLite/` | Importer settings that `build_sqlite.sh` installs beside the library; the converter uses them for FFmpeg too |
+| `SQLite/` | Importer settings that `build_sqlite.sh` installs beside the library; the converter uses them for FFmpeg and MajAudio too |
 
 The Python scripts run on Windows, macOS and Linux and need Git and Python 3.8 or later. `build_sqlite.sh` needs bash on
-macOS or Linux, but its result is committed, so a normal build does not run it.
+macOS or Linux, but its result is committed, so a normal build does not run it. The same applies to `libMajAudio.so`, the
+audio engine in `Assets/Plugins/OpenHarmony/MajAudio`, which `Tools/Native/MajAudio/build.py --ohos` builds. The converter
+stops when that library is missing or is not built for arm64.
 
 ## Requirements
 
@@ -100,11 +102,11 @@ Phones do not offer that permission, so there the files stay in the private dire
 ## What the converter changes
 
 - Removes tests, Android graphics states and the TextMesh Pro shader graphs, which need Unity 6 or missing packages.
-- Adds `OpenHarmony` to the assembly definitions of SkiaSharp and FFmpeg, and enables the FFmpeg libraries of
-  `Native/OpenHarmony/arm64-v8a` for it. The repository cannot contain the name, because Unity 6 rejects unknown
-  platforms.
+- Adds `OpenHarmony` to the assembly definitions of SkiaSharp and FFmpeg, and enables `libMajAudio.so` and the FFmpeg
+  libraries of `Native/OpenHarmony/arm64-v8a` for it. The repository cannot contain the name, because Unity 6 rejects
+  unknown platforms.
 - Lowers the versions of the player, graphics, quality and tag settings, and adds the OpenHarmony entries.
-- Enables Unity audio, the only OpenHarmony sound backend. The other platforms disable it.
+- Enables Unity audio, which plays the sound when the MajAudio engine cannot start. The other platforms disable it.
 - Mixes Unity audio at 48 kHz, the only rate that the low-latency output of HarmonyOS accepts.
 - Rewrites the importer settings of native plugins (`PluginImporter` 3 to 2) and SVG files.
 - Lowers the object versions that Tuanjie would mistake for its own newer formats, such as Mesh and Texture2D.

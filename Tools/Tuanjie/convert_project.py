@@ -69,6 +69,12 @@ FFMPEG_LIBRARIES = [
         "libavcodec.so", "libavdevice.so", "libavfilter.so", "libavformat.so", "libavutil.so", "libswresample.so",
         "libswscale.so", "libFFmpegUnityBridge.so")
 ]
+AUDIO_LIBRARY = "Assets/Plugins/OpenHarmony/MajAudio/arm64-v8a/libMajAudio.so"
+# Every library that a package must contain -> the command that provides it.
+PLAYER_LIBRARIES = {
+    **dict.fromkeys(FFMPEG_LIBRARIES, "git submodule update --init --recursive"),
+    AUDIO_LIBRARY: "python3 Tools/Native/MajAudio/build.py --ohos",
+}
 # Every native library of the player uses the importer settings of the SQLite library, but keeps its GUID and preload flag.
 LIBRARY_IMPORTER = TOOLS / "SQLite" / "libgilzoide-sqlite-net.so.meta"
 
@@ -239,14 +245,14 @@ def remove_assets(root):
 
 
 def check_libraries(root):
-    """Stops before a package is built that could not load the FFmpeg libraries."""
-    for name in FFMPEG_LIBRARIES:
+    """Stops before a package is built that could not load its libraries."""
+    for name, command in PLAYER_LIBRARIES.items():
         path = root / name
         if not path.is_file():
-            fail(f"{name} is missing; run: git submodule update --init --recursive")
+            fail(f"{name} is missing; run: {command}")
         with path.open("rb") as file:
             header = file.read(20)
-        if header.startswith(b"version https://git"):
+        if name in FFMPEG_LIBRARIES and header.startswith(b"version https://git"):
             fail(f"{name} is a Git LFS pointer; run: git -C {FFMPEG} lfs pull")
         # ELF, 64-bit, little-endian, machine type AArch64.
         if header[:6] != b"\x7fELF\x02\x01" or header[18:] != b"\xb7\x00":
@@ -254,9 +260,9 @@ def check_libraries(root):
 
 
 def enable_libraries(root):
-    """Gives the FFmpeg libraries, which the repository disables for every platform, their OpenHarmony importer."""
+    """Gives the libraries that the repository disables for every platform their OpenHarmony importer."""
     template = LIBRARY_IMPORTER.read_text(encoding="utf-8")
-    for name in FFMPEG_LIBRARIES:
+    for name in PLAYER_LIBRARIES:
         path = root / (name + ".meta")
         if not path.is_file():
             fail(f"{name}.meta is missing")
@@ -346,7 +352,7 @@ def convert_settings(root):
         "GraphicsSettings.asset": [("\n  serializedVersion: 16\n", "\n  serializedVersion: 13\n")],
         "QualitySettings.asset": [("\n  - serializedVersion: 5\n", "\n  - serializedVersion: 3\n")],
         "TagManager.asset": [("\n  serializedVersion: 3\n", "\n  serializedVersion: 2\n")],
-        # Unity audio is the only OpenHarmony backend; the other platforms play through BASS and turn it off.
+        # OpenHarmony falls back to Unity audio when MajAudio cannot start; the other platforms play through BASS and turn it off.
         # The low-latency output of HarmonyOS accepts only 48 kHz; any other rate falls back to the slower mixer.
         "AudioManager.asset": [
             ("\n  m_DisableAudio: 1\n", "\n  m_DisableAudio: 0\n"),
