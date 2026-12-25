@@ -23,8 +23,11 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>The original decoded WAV, shared across repeated plays.</summary>
         private readonly AudioStream _stream;
 
-        /// <summary>Seek position retained if the preview has reached the end of its stream.</summary>
+        /// <summary>Position from which the next playback starts.</summary>
         private float _pendingSeek;
+
+        /// <summary>Whether playback was started and has neither been stopped nor observed at its natural end.</summary>
+        private bool _isStarted;
 
         /// <summary>Loads the original sounds by name and chart data through the shared decoder.</summary>
         /// <param name="owner">The Godot node holding the audio channel.</param>
@@ -158,9 +161,14 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Gets or sets the playback position in seconds.</summary>
         public override double CurrentSec
         {
-            get => _player.Playing || _player.StreamPaused ? _player.GetPlaybackPosition() : _pendingSeek;
+            get
+            {
+                RewindAfterEnd();
+                return _player.Playing || _player.StreamPaused ? _player.GetPlaybackPosition() : _pendingSeek;
+            }
             set
             {
+                RewindAfterEnd();
                 _pendingSeek = Math.Clamp((float)value, 0, (float)_stream.GetLength());
                 if (_player.Playing)
                 {
@@ -199,9 +207,21 @@ namespace MajdataPlay.GodotPlayer
             }
         }
 
+        /// <summary>Returns a channel to its beginning once the sound has ended, as a Unity AudioSource does.</summary>
+        private void RewindAfterEnd()
+        {
+            if (_isStarted && !_player.Playing && !_player.StreamPaused)
+            {
+                _isStarted = false;
+                _pendingSeek = 0;
+            }
+        }
+
         /// <summary>Resumes or starts this channel.</summary>
         public override void Play()
         {
+            RewindAfterEnd();
+            _isStarted = true;
             if (_player.StreamPaused)
             {
                 _player.StreamPaused = false;
@@ -222,6 +242,7 @@ namespace MajdataPlay.GodotPlayer
         public override void Stop()
         {
             _pendingSeek = 0;
+            _isStarted = false;
             _player.Stop();
             _player.StreamPaused = false;
         }
@@ -229,6 +250,8 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Restarts the same channel, as in UnityAudioSample.PlayOneShot.</summary>
         public override void PlayOneShot()
         {
+            _pendingSeek = 0;
+            _isStarted = true;
             _player.Play();
         }
 

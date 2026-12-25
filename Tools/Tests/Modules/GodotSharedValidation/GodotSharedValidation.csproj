@@ -238,6 +238,7 @@
     <Compile Include="HostDisplayTests.cs" />
     <Compile Include="EngineLoggerTests.cs" />
     <Compile Include="SceneResourcesTests.cs" />
+    <Compile Include="AudioSampleTests.cs" />
     <Compile Include="DelayedFinalizer.cs" />
     <Compile Include="ErrorCounter.cs" />
   </ItemGroup>
