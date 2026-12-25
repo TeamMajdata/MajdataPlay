@@ -26,10 +26,19 @@ namespace MajdataPlay
             OnAppPause?.Invoke(null, paused);
         }
 
-        /// <summary>Ends capture and dispatches the original application quit event.</summary>
+        /// <summary>Dispatches the original application quit event once, containing failures of its handlers.</summary>
         internal static void PublishQuit()
         {
-            OnAppQuit?.Invoke(null, null);
+            try
+            {
+                OnAppQuit?.Invoke(null, null);
+            }
+            catch (Exception error)
+            {
+                Diagnostics.MajDebug.LogException(nameof(GameManager), error);
+            }
+            OnAppQuit = null;
+            OnSave = null;
         }
 
         /// <summary>Publishes the original game save event at a successful host save boundary.</summary>

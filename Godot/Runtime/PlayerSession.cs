@@ -1068,7 +1068,12 @@ namespace MajdataPlay.GodotPlayer
             _quitting = true;
             _changing = true;
             _exitCode = exitCode;
-            if (!_initialized || !BeginRecordingSave())
+            var isSaving = false;
+            if (_initialized)
+            {
+                RunStep(nameof(Recorder), () => isSaving = BeginRecordingSave());
+            }
+            if (!isSaving)
             {
                 UnloadForQuit();
             }
@@ -1088,26 +1093,36 @@ namespace MajdataPlay.GodotPlayer
             CompleteQuit();
         }
 
-        /// <summary>Stops application services after outstanding captures have left the encoder.</summary>
+        /// <summary>Saves the profile and stops every initialized application service, whatever fails on the way.</summary>
+        private void StopServices()
+        {
+            if (!_initialized)
+            {
+                return;
+            }
+            Save();
+            RunStep(nameof(UserSettingSync), UserSettingSync.FlushOnQuit);
+            GameManager.PublishQuit();
+            RunStep(nameof(Recorder), Recorder.Shutdown);
+            RunStep(nameof(Cache), Cache.AudioSample.Clear);
+            RunStep(nameof(AudioManager), MajInstances.AudioManager.Dispose);
+        }
+
+        /// <summary>Releases the editor transport when it was opened.</summary>
+        private void DisposeViewHost()
+        {
+            _viewHost?.Dispose();
+            _viewHost = null;
+        }
+
+        /// <summary>Stops application services after outstanding captures have left the encoder, then always quits the engine.</summary>
         private void CompleteQuit()
         {
             var tree = GetTree();
-            if (_initialized)
-            {
-                Save();
-                UserSettingSync.FlushOnQuit();
-                GameManager.PublishQuit();
-                Recorder.Shutdown();
-            }
-            _viewHost?.Dispose();
-            _viewHost = null;
-            _shutdown.Cancel();
+            StopServices();
+            RunStep(nameof(ViewHost), DisposeViewHost);
+            RunStep(nameof(PlayerSession), _shutdown.Cancel);
             _background?.Stop();
-            if (_initialized)
-            {
-                Cache.AudioSample.Clear();
-                MajInstances.AudioManager.Dispose();
-            }
             // Godot retires stopped playback objects on an audio mix following the stop request.
             var drain = Math.Max(0.1, AudioServer.GetOutputLatency() + 2 * AudioServer.GetTimeToNextMix());
             tree.CreateTimer(drain).Timeout += () => tree.Quit(_exitCode);
@@ -1131,9 +1146,9 @@ namespace MajdataPlay.GodotPlayer
                 UiInputRouter.CancelActive();
                 Controls.Reset();
             }
-            if (what == NotificationApplicationPaused || what == NotificationApplicationResumed)
+            if (_initialized && !_quitting)
             {
-                GameManager.PublishPause(what == NotificationApplicationPaused);
+                ForwardLifecycle(what);
             }
 #if GODOT_ANDROID
             if (what == NotificationApplicationPaused && RenderingServer.RenderLoopEnabled)
@@ -1149,6 +1164,33 @@ namespace MajdataPlay.GodotPlayer
                 _suspendedRendering = false;
             }
 #endif
+        }
+
+        /// <summary>Applies GameManager's focus and pause handling, which saves the profile before a mobile system may end the process.</summary>
+        /// <param name="what">The lifecycle notification from Godot.</param>
+        private void ForwardLifecycle(int what)
+        {
+            var isPaused = what == NotificationApplicationPaused;
+#if GODOT_ANDROID
+            if (what == NotificationApplicationFocusIn)
+            {
+                // PowerKeeper may reload its per-game refresh policy while the player is in the background.
+                GameManager.SetFrameRate(MajEnv.SystemSettings.Rendering.FPSLimit);
+            }
+            if (isPaused && Recorder.IsRecording)
+            {
+                RunStep(nameof(Recorder), Recorder.StopRecord);
+            }
+#endif
+            if (isPaused || what == NotificationApplicationResumed)
+            {
+                RunStep(nameof(GameManager), () => GameManager.PublishPause(isPaused));
+            }
+            var isSuspending = isPaused || what == NotificationApplicationFocusOut;
+            if (_mobileResources && isSuspending)
+            {
+                Save();
+            }
         }
 
         /// <summary>Commits the current selection and the original settings documents.</summary>
@@ -1175,8 +1217,7 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Releases chart caches when the player closes.</summary>
         public override void _ExitTree()
         {
-            _viewHost?.Dispose();
-            _viewHost = null;
+            DisposeViewHost();
             Majdata<GameInfo>.Free();
             PanelOptics.Release();
             _updater.Dispose();
@@ -1196,12 +1237,7 @@ namespace MajdataPlay.GodotPlayer
             {
                 if (!_quitting)
                 {
-                    Save();
-                    UserSettingSync.FlushOnQuit();
-                    GameManager.PublishQuit();
-                    Recorder.Shutdown();
-                    Cache.AudioSample.Clear();
-                    MajInstances.AudioManager.Dispose();
+                    StopServices();
                 }
                 Majdata<AudioManager>.Free();
                 var skins = MajInstances.SkinManager;

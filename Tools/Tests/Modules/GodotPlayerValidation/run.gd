@@ -224,6 +224,21 @@ func check_sensors(style: String) -> void:
         print("GODOT_SENSOR_VALIDATION_PASSED ", style, ", ", geometry.size(), " positions, two contacts")
         finish()
 
+func check_mobile_suspend() -> bool:
+    # A suspended mobile process may end without a quit notification.
+    var file := storage.get_current_dir().path_join("settings.json")
+    for event in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+        if FileAccess.file_exists(file) and DirAccess.remove_absolute(file) != OK:
+            fail("Could not clear the saved settings of the isolated profile")
+            return false
+        root.propagate_notification(event)
+        if not FileAccess.file_exists(file):
+            fail("The mobile player did not save when it lost the foreground " + str(event))
+            return false
+    root.propagate_notification(NOTIFICATION_APPLICATION_RESUMED)
+    root.propagate_notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+    return true
+
 func check_frame_pacing() -> void:
     if Engine.max_fps != 0:
         fail("Desktop VSync must replace the frame limit as in Unity " + str(Engine.max_fps))
@@ -3081,6 +3096,8 @@ func run() -> void:
         var target := storage.get_current_dir().path_join("MaiCharts/Import/MAJTITLE/track.opus")
         if not FileAccess.file_exists(target) or FileAccess.get_sha256(target) != FileAccess.get_sha256(original_song().path_join("track.opus")):
             fail("The archive queued during Init did not survive the transition to the title screen")
+            return
+        if not check_mobile_suspend():
             return
         if title.text != "MAJTITLE" or not title.is_visible_in_tree():
             fail("The startup import was unavailable at the first song selection")
