@@ -121,6 +121,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Time section shared with the game canvas.</summary>
         private TimeDisplayer _time = null!;
 
+        /// <summary>Gets the original controller of the converted cover and movie graphics.</summary>
+        internal BGManager Background { get; private set; } = null!;
+
         /// <summary>The note controllers of the generated chart.</summary>
         private NotePlayback? _playback;
 
@@ -131,6 +134,7 @@ namespace MajdataPlay.GodotPlayer
             Lifetime = _lifetime.Token;
             _field = GetNode<Playfield>("Notes");
             _field.Hide();
+            Background = new BGManager(GetNode<Control>("CanvasTemplate/Main_Display/Background"));
             _player = GetNode<AudioStreamPlayer>("NoteAudioManager");
             _time = new TimeDisplayer(GetNode<Control>("CanvasTemplate/Sub_Display/Dynamic/Time"));
             var board = GetNode<Control>("CanvasTemplate/Sub_Display/Static");
@@ -142,14 +146,6 @@ namespace MajdataPlay.GodotPlayer
 #if TOOLS
             EngineDebugger.RegisterMessageCapture("slide_test", Callable.From<string, Godot.Collections.Array, bool>(OnDebuggerMessage));
 #endif
-        }
-
-        /// <summary>Clears the picture and video as BGManager does before a chart has a background.</summary>
-        internal void ClearBackground()
-        {
-            var background = GetNode<Control>("CanvasTemplate/Main_Display/Background");
-            background.GetNode<Control>("VideoRenderer").Hide();
-            background.GetNode<TextureRect>("Cover").Texture = null;
         }
 
         /// <summary>Replaces the note controllers, which keep the state of the one chart they load.</summary>
@@ -231,6 +227,7 @@ namespace MajdataPlay.GodotPlayer
             _lifetime.Dispose();
             _playback?.Dispose();
             _time.Dispose();
+            Background.Dispose();
         }
 
 #if TOOLS

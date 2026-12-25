@@ -322,7 +322,9 @@ namespace MajdataPlay.TestScenes.SlideTest
         internal void Start()
         {
             ReadSettings();
-            _scene!.ClearBackground();
+            var bgManager = _scene!.Background;
+            bgManager.DisableVideo();
+            bgManager.SetBackgroundPic(null);
             SetLoadingIndicatorActive(false);
             if (_isGeneratingOnStart)
             {

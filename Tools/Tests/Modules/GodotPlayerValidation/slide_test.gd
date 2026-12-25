@@ -38,6 +38,9 @@ func run(player: SceneTree) -> bool:
         return fail("The Unity clock settings were not converted")
     if not await until("Playing"):
         return false
+    var cover: TextureRect = scene.get_node("CanvasTemplate/Main_Display/Background/Cover")
+    if not cover.texture or not cover.visible or scene.get_node("CanvasTemplate/Main_Display/Background/VideoRenderer").visible:
+        return fail("The default cover of BGManager is missing")
     if scene.Seconds < -2 or scene.Seconds > -1.5 or scene.Fumen != "(120){4}1K3[4:1],E":
         return fail("The scene did not generate its table on start " + str([scene.Seconds, scene.Fumen]))
     if not is_equal_approx(scene.Length, 2.0):
