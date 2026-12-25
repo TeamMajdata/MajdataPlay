@@ -851,12 +851,12 @@ def convert(source, destination, scene_name, project, prefab=False):
             visit(node["children"], child_parent if parent else ".", live)
 
     visit(roots, "" if prefab else ".", True)
-    header = scene_header(scene_name, lines, resources, masks, fonts, regions)
+    header = scene_header(scene_name, lines, resources, masks, fonts, margins, regions)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text("\n".join(header + [""] + lines) + "\n", encoding="utf-8")
 
 
-def scene_header(scene_name, lines, resources, masks, fonts, regions):
+def scene_header(scene_name, lines, resources, masks, fonts, margins, regions):
     """Declare the files and generated resources in the order of their first use."""
     header = ["[gd_scene format=3]", ""]
     if scene_name in FLOW or scene_name in TOOL_SCENES:

@@ -117,6 +117,7 @@ class Writer:
         self.regions = {}
         self.masks = {}
         self.fonts = {}
+        self.margins = {}
 
     def texture(self, path):
         identifier = self.resources.setdefault(path, str(len(self.resources) + 1))
@@ -136,7 +137,11 @@ class Writer:
             embolden = float(scene.field(identifier, "variation_embolden") or 0)
             shear = scene.field(identifier, "variation_transform")
             shear = -float(shear.split(",")[2]) if shear else 0
-            return self.fonts.setdefault((sources, embolden, shear), "font_set_" + str(len(self.fonts) + 1))
+            spacing = int(scene.field(identifier, "spacing_glyph") or 0)
+            return self.fonts.setdefault((sources, embolden, shear, spacing), "font_set_" + str(len(self.fonts) + 1))
+        if identifier.startswith("margin_"):
+            key = tuple(float(scene.field(identifier, "content_margin_" + edge)) for edge in ("left", "top", "right", "bottom"))
+            return self.margins.setdefault(key, "margin_" + str(len(self.margins) + 1))
         return identifier
 
     def node(self, scene, lines):
@@ -150,7 +155,7 @@ class Writer:
         self.lines.extend(re.sub(r'(Ext|Sub)Resource\("([^"]+)"\)', replace, line) for line in lines)
 
     def text(self, name):
-        header = scene_header(name, self.lines, self.resources, self.masks, self.fonts, self.regions)
+        header = scene_header(name, self.lines, self.resources, self.masks, self.fonts, self.margins, self.regions)
         return "\n".join(header + [""] + self.lines) + "\n"
 
 

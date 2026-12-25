@@ -74,7 +74,7 @@ python3 -B Tools/Godot/refresh_scenes.py
 python3 -B Tools/Godot/refresh_scenes.py --check
 ```
 
-`--check` leaves the files untouched and fails when a scene differs. `--exclude SCENE` skips a scene. The `scenes` validation runs this check without `SlideTest`.
+`--check` leaves the files untouched and fails when a scene differs. `--exclude SCENE` skips a scene. The `scenes` validation runs this check and `convert_test_scenes.py --check`. After a refresh changes `Game.tscn`, run `convert_test_scenes.py` and then `refresh_scenes.py` again, because SlideTest takes the note components from the converted Game scene.
 
 Use `--check` on its own after exporting the intermediate Unity data to compare a fresh temporary conversion with the working tree. This leaves the player files untouched. It checks every scene, prefab, translated shader, copied asset and decompressed optics texture. It also uses FFprobe and FFmpeg to verify the silent title video's dimensions, frame rate and duration in frames, then compares each downsampled frame against the source. Put both tools on `PATH`.
 
