@@ -4,6 +4,9 @@ using MajdataPlay.Diagnostics;
 using MajdataPlay.Editor;
 using MajdataPlay.Extensions;
 using MajdataPlay.IO;
+#if UNITY_OPENHARMONY || UNITY_EDITOR
+using MajdataPlay.IO.OpenHarmony;
+#endif
 using MajdataPlay.Net;
 using MajdataPlay.Numerics;
 using MajdataPlay.Recording;
@@ -210,6 +213,8 @@ namespace MajdataPlay.Scenes.Game
         private float _preRollSeconds;
         /// <summary>The timeline time when the non-pre-roll stream started playing.</summary>
         private double? _musicPlaybackStartedAt;
+        /// <summary>The position that the music reports until its start is heard, or null when the backend does not tell it exactly.</summary>
+        private double? _musicStartPosition;
 
         private BGManager _bgManager;
         private NoteLoader _noteLoader;
@@ -235,6 +240,8 @@ namespace MajdataPlay.Scenes.Game
         private const float PRE_ROLL_MARGIN_SEC = 0.5f;
 
         private readonly AudioLockedGameClock _gameClock = new();
+        /// <summary>Moves the music back to the chart after the audio output was interrupted.</summary>
+        private readonly MusicRealigner _musicRealigner = new();
 #if UNITY_ANDROID || UNITY_EDITOR
         /// <summary>Tracks Android BassSimple startup and recovery for this play only.</summary>
         private AudioSyncTrace? _syncTrace;
@@ -1099,10 +1106,13 @@ namespace MajdataPlay.Scenes.Game
             {
                 // Both streams start together at the beginning of the same pre-roll, so the answer track stays
                 // sample-aligned with the music and the clock locks while the lead-in plays.
-                _audioSample.CurrentSec = -_preRollSeconds;
-                _audioSample.Play();
-                _noteAudioManager.SeekAnswerTrack(-_preRollSeconds, 1f);
-                _noteAudioManager.PlayAnswerTrack();
+                using (AudioManager.BeginGroup())
+                {
+                    _audioSample.CurrentSec = -_preRollSeconds;
+                    _audioSample.Play();
+                    _noteAudioManager.SeekAnswerTrack(-_preRollSeconds, 1f);
+                    _noteAudioManager.PlayAnswerTrack();
+                }
             }
             if (!IsPracticeMode)
             {
@@ -1158,12 +1168,19 @@ namespace MajdataPlay.Scenes.Game
             _bgManager.SetBrightness(1 - _userSettings.Game.BackgroundDim);
             if (!_hasPreRollMusic)
             {
-                _audioSample.Volume = 0;
-                _audioSample.CurrentSec = startSec;
-                _musicPlaybackStartedAt = _timer.ElapsedSeconds;
-                _audioSample.Play();
-                _noteAudioManager.SeekAnswerTrack(startSec, PlaybackSpeed);
-                _noteAudioManager.PlayAnswerTrack();
+                using (AudioManager.BeginGroup())
+                {
+                    _audioSample.Volume = 0;
+                    _audioSample.CurrentSec = startSec;
+#if UNITY_OPENHARMONY || UNITY_EDITOR
+                    // The engine rounds to a frame, which may lie behind the requested position without any progress.
+                    _musicStartPosition = _audioSample is OHAudioSample ? _audioSample.CurrentSec : null;
+#endif
+                    _musicPlaybackStartedAt = _timer.ElapsedSeconds;
+                    _audioSample.Play();
+                    _noteAudioManager.SeekAnswerTrack(startSec, PlaybackSpeed);
+                    _noteAudioManager.PlayAnswerTrack();
+                }
             }
             // The pre-roll path started the answer track together with the music at the beginning of the lead-in.
 
@@ -1599,15 +1616,19 @@ namespace MajdataPlay.Scenes.Game
                                     : Math.Max(0, heardOutputSeconds - sampleDelay);
                             }
 
-#if !UNITY_OPENHARMONY || UNITY_EDITOR
-                            if (!_hasPreRollMusic && _audioSample is (BassAudioSample or BassSimpleAudioSample))
+                            if (AudioManager.ActiveBackend == SoundBackendOption.OHAudio)
+                            {
+                                var isStartPending = heardSourceSeconds <= _musicStartPosition;
+                                hasHeardPosition = hasHeardPosition && !isStartPending;
+                                hasHeardPosition = RealignMusic(elapsedSeconds, hasHeardPosition ? heardOutputSeconds : null, latency);
+                            }
+
+                            if (!_hasPreRollMusic && HasPlaybackStartClock(_audioSample))
                             {
                                 _thisFrameSec = (float)_gameClock.TickFromPlaybackStart(elapsedSeconds, fallbackTime,
                                     _audioTrackStartAt, _musicPlaybackStartedAt, hasHeardPosition ? heardOutputSeconds : null);
                             }
-                            else
-#endif
-                            if (hasHeardPosition)
+                            else if (hasHeardPosition)
                             {
                                 if (!_gameClock.IsInitialized)
                                 {
@@ -1670,6 +1691,43 @@ namespace MajdataPlay.Scenes.Game
                         break;
                 }
             }
+        }
+        /// <summary>Moves the music and the answer track to the chart's position when an interruption of the output left them behind.</summary>
+        /// <param name="elapsedSeconds">The current time of the timeline in seconds.</param>
+        /// <param name="heardSeconds">The position being heard in output seconds, or null when it is unknown.</param>
+        /// <param name="latencySeconds">The output latency in seconds.</param>
+        /// <returns>True when the clock may follow the heard position in this frame.</returns>
+        private bool RealignMusic(double elapsedSeconds, double? heardSeconds, double latencySeconds)
+        {
+            var isUsable = _musicRealigner.TryUseReference(_gameClock, elapsedSeconds, heardSeconds, latencySeconds, out var seekSeconds);
+            if (seekSeconds is double outputSeconds)
+            {
+                var sourceSeconds = outputSeconds * PlaybackSpeed;
+                using (AudioManager.BeginGroup())
+                {
+                    _audioSample!.CurrentSec = sourceSeconds;
+                    _noteAudioManager.SeekAnswerTrack(sourceSeconds, PlaybackSpeed);
+                }
+                MajDebug.LogInfo("Audio", $"The output was interrupted, moved the music from {heardSeconds:F3} s to {outputSeconds:F3} s");
+            }
+            return isUsable;
+        }
+        /// <summary>Gets whether a sample's heard position is reliable enough to lock the clock from the moment playback starts.</summary>
+        /// <param name="sample">The music sample.</param>
+        /// <returns>True for the backends that report their own output latency.</returns>
+        private static bool HasPlaybackStartClock(AudioSampleWrap sample)
+        {
+#if UNITY_OPENHARMONY || UNITY_EDITOR
+            if (sample is OHAudioSample)
+            {
+                return true;
+            }
+#endif
+#if !UNITY_OPENHARMONY || UNITY_EDITOR
+            return sample is BassAudioSample or BassSimpleAudioSample;
+#else
+            return false;
+#endif
         }
         /// <summary>Updates the smoothed audio/video synchronization text at a fixed, readable rate.</summary>
         /// <param name="audioDifference">The heard audio position minus the game time, in seconds.</param>
@@ -1803,9 +1861,12 @@ namespace MajdataPlay.Scenes.Game
                 await UniTask.Yield();
                 remainingSeconds -= Time.deltaTime;
             }
-            _audioSample.Volume = 0;
-            _audioSample.Pause();
-            _noteAudioManager.PauseAnswerTrack();
+            using (AudioManager.BeginGroup())
+            {
+                _audioSample.Volume = 0;
+                _audioSample.Pause();
+                _noteAudioManager.PauseAnswerTrack();
+            }
 
             await UniTask.Delay(200);
             if (_gameInfo.NextRound())
