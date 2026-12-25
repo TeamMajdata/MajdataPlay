@@ -90,10 +90,10 @@ namespace MajdataPlay.Tests.Game.IO
             try
             {
                 var before = InputClock.Now;
-                input.KeyEvent(key, MajScenes.Game);
+                input.KeyEvent(key);
                 Assert.That(device.IsButtonCurrentlyOn(0), Is.True);
                 key.Pressed = false;
-                input.KeyEvent(key, MajScenes.Game);
+                input.KeyEvent(key);
                 var after = InputClock.Now;
                 Assert.That(device.IsButtonCurrentlyOn(0), Is.False);
 
@@ -121,6 +121,35 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(PrivateMember.GetField<System.Threading.Thread?>(GameDeviceManager.ButtonRing!, "_daemon"), Is.Not.Null);
 #endif
         }
+
+#if GODOT
+        /// <summary>Checks that keys only reach a ring other than the keyboard through the function button helper.</summary>
+        [Test]
+        public void KeyEvent_WithoutKeyboardRing_SuppliesOnlyFunctionButtons()
+        {
+            PrivateMember.SetStaticProperty(typeof(IODetector), nameof(IODetector.DeviceManufacturer), DeviceManufacturerOption.General);
+            GameDeviceManager.Init();
+            var input = new GodotInput();
+            try
+            {
+                foreach (var code in new[] { Godot.Key.W, Godot.Key.Right, Godot.Key.Enter, Godot.Key.F3, Godot.Key.Kp9 })
+                {
+                    using var key = new Godot.InputEventKey { PhysicalKeycode = code, Pressed = true };
+                    input.KeyEvent(key);
+                }
+                var states = new bool[12];
+                KeyboardHelper.ReadFunctionButtons(states);
+
+                Assert.That(GameDeviceManager.ButtonRing, Is.Null);
+                Assert.That(System.Array.FindAll(states, state => state), Has.Length.EqualTo(1));
+                Assert.That(states[(int)ButtonZone.Test], Is.True);
+            }
+            finally
+            {
+                input.Reset();
+            }
+        }
+#endif
 
 #if UNITY_STANDALONE_WIN
         /// <summary>Checks that the NPro composite device serves every enabled capability from one instance.</summary>
