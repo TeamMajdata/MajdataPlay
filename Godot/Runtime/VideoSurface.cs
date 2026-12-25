@@ -48,17 +48,20 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Texture updated in place while the video dimensions are unchanged.</summary>
         private ImageTexture? _texture;
 
-        /// <summary>Offset of the first visible frame in the media.</summary>
-        private float _seek;
-
-        /// <summary>Delay before displaying the movie.</summary>
-        private float _wait;
+        /// <summary>End of the last presented frame in seconds.</summary>
+        private double _lastFrameEnd;
 
         /// <summary>Last presentation request for detecting transport discontinuities.</summary>
         private double _lastPosition = -1;
 
-        /// <summary>Whether presentation has stopped after a decoder error.</summary>
-        private bool _failed;
+        /// <summary>Gets the decoder error which stopped the presentation, or null while the stream is usable.</summary>
+        internal string? Failure { get; private set; }
+
+        /// <summary>Gets whether the open file supports a different start position.</summary>
+        internal bool CanSeek => _decoder.Info?.CanSeek ?? false;
+
+        /// <summary>Gets the media length in seconds, or zero when unknown.</summary>
+        internal double Duration => _decoder.Info?.Duration ?? 0;
 
         /// <summary>Resolves the platform-specific library names compiled by FFmpeg.AutoGen.</summary>
         /// <param name="native">The native plugin root in the Unity checkout.</param>
@@ -114,10 +117,10 @@ namespace MajdataPlay.GodotPlayer
             _decoder = Open(path, _mayRetry);
         }
 
-        /// <summary>Opens a converted LoadVideoFromSA sprite with no fallback jacket.</summary>
-        /// <param name="surface">Unity effect renderer with a serialized movie path.</param>
-        /// <param name="path">Resolved StreamingAssets movie.</param>
-        private VideoSurface(TextureRect surface, string path)
+        /// <summary>Opens a movie on a renderer whose owner manages the fallback jacket.</summary>
+        /// <param name="surface">Converted RawImage or effect renderer.</param>
+        /// <param name="path">Resolved local movie.</param>
+        internal VideoSurface(TextureRect surface, string path)
         {
             _surface = surface;
             _surface.Hide();
@@ -164,6 +167,7 @@ namespace MajdataPlay.GodotPlayer
                 if (file != null)
                 {
                     var video = new VideoSurface(surface, file.Location);
+                    surface.ZIndex = FieldDepth.Movie;
                     video.PositionEffect();
                     return video;
                 }
@@ -221,21 +225,6 @@ namespace MajdataPlay.GodotPlayer
             }
         }
 
-        /// <summary>Applies the original mv_seek and mv_wait commands.</summary>
-        /// <param name="seek">Source seek in seconds.</param>
-        /// <param name="wait">Start delay in seconds.</param>
-        internal void SetTiming(string? seek, string? wait)
-        {
-            if (float.TryParse(seek, out var offset) && offset >= 0 && float.IsFinite(offset))
-            {
-                _seek = offset;
-            }
-            if (float.TryParse(wait, out var delay) && delay >= 0 && float.IsFinite(delay))
-            {
-                _wait = delay;
-            }
-        }
-
         /// <summary>Stops the worker clock while the preview transport is paused.</summary>
         internal void Pause()
         {
@@ -256,15 +245,61 @@ namespace MajdataPlay.GodotPlayer
             _lastPosition = position;
         }
 
-        /// <summary>Selects the newest due frame using the music clock and releases it immediately after uploading.</summary>
-        /// <param name="seconds">Current source audio position in seconds.</param>
-        internal void Display(double seconds)
+        /// <summary>Uploads the first decoded frame without starting the worker clock.</summary>
+        /// <returns>Whether the frame has been presented.</returns>
+        /// <exception cref="Exception">The decoder could not read the file.</exception>
+        /// <exception cref="InvalidOperationException">The file contains no pictures.</exception>
+        internal bool PresentFirst()
         {
-            if (_failed || seconds < _wait)
+            var canRetry = _mayRetry && _decoder.Info?.HardwareDecoding == true;
+            if (_decoder.Error is Exception error)
+            {
+                if (!canRetry)
+                {
+                    throw error;
+                }
+                RetrySoftware(0, error.GetType().Name);
+                return false;
+            }
+            using var frame = _decoder.TakeFrame();
+            if (frame != null)
+            {
+                _waitingSince = null;
+                Present(frame);
+                return true;
+            }
+            if (_decoder.EndOfStream)
+            {
+                throw new InvalidOperationException("The input contains no decodable video frames.");
+            }
+            if (canRetry)
+            {
+                var now = MajTimeline.UnscaledTime.TotalSeconds;
+                _waitingSince ??= now;
+                if (now - _waitingSince.Value >= _timeout)
+                {
+                    RetrySoftware(0, "No frame arrived before the configured decoder timeout.");
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Checks whether the last frame has been displayed for its complete duration.</summary>
+        /// <param name="position">Current media time in seconds.</param>
+        /// <returns>Whether playback has reached the end of the file.</returns>
+        internal bool IsEnded(double position)
+        {
+            return _decoder.EndOfStream && position >= _lastFrameEnd;
+        }
+
+        /// <summary>Selects the newest due frame using the music clock and releases it immediately after uploading.</summary>
+        /// <param name="position">Current media position in seconds.</param>
+        internal void Display(double position)
+        {
+            if (Failure != null)
             {
                 return;
             }
-            var position = seconds - _wait + _seek;
             if (_decoder.Error is Exception error)
             {
                 if (_mayRetry && _decoder.Info?.HardwareDecoding == true)
@@ -272,7 +307,7 @@ namespace MajdataPlay.GodotPlayer
                     RetrySoftware(position, error.GetType().Name);
                     return;
                 }
-                _failed = true;
+                Failure = error.Message;
                 _surface.Hide();
                 _cover?.Show();
                 GD.PushWarning($"[Video] Cannot present the background movie. {error.Message}");
@@ -308,25 +343,8 @@ namespace MajdataPlay.GodotPlayer
             Present(frame);
         }
 
-        /// <summary>Uploads the first decoded frame without starting the playback clock.</summary>
-        /// <returns>Whether a frame was available.</returns>
-        internal bool DisplayFirstFrame()
-        {
-            using var frame = _decoder.TakeFrame();
-            if (frame == null)
-            {
-                if (_mayRetry && _decoder.Error is { } error && _decoder.Info?.HardwareDecoding == true)
-                {
-                    RetrySoftware(0, error.GetType().Name);
-                }
-                return false;
-            }
-            Present(frame);
-            return true;
-        }
-
-        /// <summary>Uploads one decoded frame to the converted surface.</summary>
-        /// <param name="frame">The frame owned by the caller.</param>
+        /// <summary>Copies the decoded pixels into the texture and fits the surface to the picture.</summary>
+        /// <param name="frame">Frame still owned by the caller.</param>
         private unsafe void Present(DecodedVideoFrame frame)
         {
             var pixels = new ReadOnlySpan<byte>(frame.Data.ToPointer(), frame.DataSize);
@@ -349,6 +367,7 @@ namespace MajdataPlay.GodotPlayer
                 _texture.Update(_image);
             }
             PresentationTime = frame.PresentationTime;
+            _lastFrameEnd = frame.PresentationTime + Math.Max(0.001, frame.Duration);
         }
 
         /// <summary>Stops the decoder before releasing the rendering resources.</summary>

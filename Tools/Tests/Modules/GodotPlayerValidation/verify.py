@@ -70,6 +70,8 @@ CASES = {
     "runtime-hidden": Case(RUNTIME + " hidden", "--hide-runtime"),
     "practice": Case("GODOT_PRACTICE_VALIDATION_PASSED", "--practice"),
     "controls": Case("GODOT_CONTROL_VALIDATION_PASSED", "--controls"),
+    "load-errors": Case("GODOT_LOAD_ERROR_VALIDATION_PASSED", "--load-errors"),
+    "background": Case("GODOT_BACKGROUND_VALIDATION_PASSED", "--background", timeout=90),
     "mines": Case("GODOT_MINE_VALIDATION_PASSED", "--mines"),
     "fail-skip": Case("GODOT_ENFORCED_VALIDATION_PASSED skip", "--fail-skip"),
     "fail-retry": Case("GODOT_ENFORCED_VALIDATION_PASSED retry", "--fail-retry"),
@@ -241,6 +243,14 @@ def validate(name, case, log):
         if log.count(error) != 1:
             raise ValueError("the unknown slide table was not logged once")
         log = log.replace(error, error.replace("[E]", "[expected]"))
+    if name == "load-errors":
+        # An unreadable track and an invalid chart must reach the log and stay on screen.
+        for tag, count in (("TrackDecoder", 1), ("GameScene", 2)):
+            if log.count(f"][E][{tag}]") != count:
+                raise ValueError(f"expected {count} logged loading errors from {tag}")
+            log = log.replace(f"][E][{tag}]", f"][expected][{tag}]")
+        # The list and its preview also report the two broken files.
+        log = re.sub(r"\]\[E\](FileFormat$|\[MajSimai\]Failed to parse chart 1 .* of \"Syntax\")", r"][expected]\1", log, flags=re.MULTILINE)
     if ERROR.search(log):
         raise ValueError("engine or application error")
     if not re.search("^" + re.escape(case.marker) + r"(?:\s|$)", log, re.MULTILINE):

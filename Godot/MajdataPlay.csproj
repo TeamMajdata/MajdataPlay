@@ -391,6 +391,7 @@
     <Compile Include="$(Game)/Misc/Base/GameMode.cs" LinkBase="Shared/Game" />
     <Compile Include="$(Game)/Misc/Base/GameModInfo.cs" LinkBase="Shared/Game" />
     <Compile Include="$(Game)/Misc/Base/Exceptions/EmptyChartException.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/BGManager.cs" LinkBase="Shared/Game" />
     <Compile Include="$(Game)/Misc/Base/GameInfo.cs" LinkBase="Shared/Game" />
     <Compile Include="$(Misc)/Base/MajDatabase*.cs" LinkBase="Shared/Storage" />
     <Compile Include="$(Misc)/Base/ScoreManager.cs" LinkBase="Shared/Storage" />

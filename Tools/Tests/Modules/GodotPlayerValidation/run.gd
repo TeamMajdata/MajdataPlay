@@ -948,14 +948,26 @@ func check_game_diagnostics() -> bool:
             return false
     return true
 
+func loading_label() -> Label:
+    return root.get_node("PlayerSession/GlobalCanvas/Main_Display/Text (TMP)")
+
+func is_localized(text: String, key: String, suffix := "") -> bool:
+    # The interface follows the language of the host system.
+    for code in ["zh-CN", "zh-TW", "en-US", "ja-JP"]:
+        var file := ProjectSettings.globalize_path("res://../Assets/Resources/Langs/" + code + ".json")
+        var language: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(file))
+        if text.begins_with(language.Translations[key] + suffix):
+            return true
+    return false
+
 func start_manual() -> bool:
-    var status: Label = current_scene.get_node("CanvasTemplate/Sub_Cover/ErrText")
-    while not status.text.ends_with("..."):
+    var status := loading_label()
+    while not status.text.ends_with("...") or not is_localized(status.text, "MAJTEXT_GAME_PRESS_4TH_BUTTON_TO_CONTINUE"):
         await process_frame
     var player: AudioStreamPlayer = current_scene.get_node("NoteAudioManager")
     await key_stroke(KEY_D)
     await create_timer(0.15).timeout
-    if not status.visible or player.stream:
+    if not status.is_visible_in_tree() or player.stream:
         fail("The manual start prompt accepted a non-A4 button")
         return false
     await key_stroke(KEY_C)
@@ -1079,6 +1091,9 @@ func check_ring_flash(classic: bool) -> void:
         return
     await key_stroke(KEY_C)
     await scene_named("Game")
+    if Input.mouse_mode != Input.MOUSE_MODE_HIDDEN:
+        fail("The pointer stayed visible during gameplay")
+        return
     var controller := current_scene.get_node("Outline")
     var alpha: PackedFloat32Array = controller.get_meta("ring_alpha")
     var rate: float = controller.get_meta("ring_rate")
@@ -1121,6 +1136,10 @@ func check_ring_flash(classic: bool) -> void:
     print("[Validation] Outline classic=", classic, " lit=", lit, " returned=", returned, " sampled=", samples)
     if samples == 0 or (classic and returned < samples * 0.02) or (not classic and lit > samples * 0.01):
         fail("The classic-only outline did not follow the original animation")
+        return
+    await skip_track("List")
+    if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+        fail("The pointer was not restored after gameplay")
         return
     print("GODOT_RING_FLASH_PASSED classic=", classic)
     finish()
@@ -1454,8 +1473,20 @@ func check_controls() -> void:
         fail("The retry chord ignored its minimum duration")
         return
     await chord([3, 4, 5, 6], 0.61)
-    while current_scene and current_scene.get_instance_id() == attempt:
+    var overlay: Control = root.get_node("PlayerSession/GlobalCanvas")
+    while not overlay.visible:
         await process_frame
+    var closing := float(current_scene.Seconds)
+    var closed := closing
+    while current_scene and current_scene.get_instance_id() == attempt:
+        if not current_scene.get_node("NoteAudioManager").playing:
+            fail("The retry stopped the music before reloading")
+            return
+        closed = current_scene.Seconds
+        await process_frame
+    if closed - closing < 0.1:
+        fail("The retry froze the chart before the canvas had closed")
+        return
     await scene_named("Game")
     if not await start_manual():
         return
@@ -1548,9 +1579,20 @@ func select_test_chart(name: String) -> bool:
 
 func add_test_charts() -> bool:
     var song := original_song()
+    var movie := song.get_base_dir().path_join("EX-AID/bg.mp4")
     var track := {"track.opus": song.path_join("track.opus")}
+    var media := track.merged({"bg.mp4": movie, "bg.jpg": song.path_join("bg.jpg")})
+    if OS.get_cmdline_user_args().has("--load-errors"):
+        return add_chart("Empty", "E", track) and add_chart("Syntax", "(120){4}1,(x)2,E", track) \
+            and add_chart("Track", "(120){4}1,E", {"track.mp3": song.path_join("maidata.txt")})
     if OS.get_cmdline_user_args().has("--mines"):
         return add_chart("Mines", "(120){2},,1f,C1m,1-5m[2:1],,B1f,,,,,,,,,,,,,,,,,,,,,,,,2,E", track)
+    if OS.get_cmdline_user_args().has("--background"):
+        var options := FileAccess.open(storage.get_current_dir().path_join("settings.json"), FileAccess.WRITE)
+        options.store_string(JSON.stringify({"Game": {"EnforceGameFailure": "TrackSkip_FC"}}))
+        options.close()
+        return add_chart("Delayed", "(120){1},,,,,,,,1,E", media, "&mv_seek=2\n&mv_wait=14\n") \
+            and add_chart("Ended", "(120){1},,1,E", media, "&mv_seek=100000\n&mv_wait=-1\n")
     return true
 
 func check_mines() -> void:
@@ -1567,6 +1609,101 @@ func check_mines() -> void:
         await process_frame
     await skip_track("List")
     print("GODOT_MINE_VALIDATION_PASSED")
+    finish()
+
+func check_load_errors() -> void:
+    var label := loading_label()
+    var expected := {
+        "Empty": ["MAJTEXT_ERR_EMPTY_CHART", ""],
+        "Syntax": ["MAJTEXT_ERR_INVALID_SYNTAX", "\n(at L"],
+        "Track": ["MAJTEXT_ERR_LOAD_CHART_FAILED", "\nFailed to decode audio track"]
+    }
+    for name in expected:
+        if not await select_test_chart(name):
+            return
+        await key_stroke(KEY_C)
+        await scene_named("Game")
+        while label.self_modulate != Color.RED:
+            await process_frame
+        print("[Validation] ", name, " displayed ", label.text.c_escape())
+        var message := label.text
+        if not label.is_visible_in_tree() or not is_localized(message, expected[name][0], expected[name][1]):
+            fail("The source message is missing for " + name)
+            return
+        var shown := Time.get_ticks_msec()
+        if name == "Empty":
+            await scene_named("List")
+            if Time.get_ticks_msec() - shown < 1400:
+                fail("The empty chart message did not stay for its original delay")
+                return
+            continue
+        await create_timer(2.5).timeout
+        if current_scene.name != "Game" or label.text != message:
+            fail("The error screen was closed without a command")
+            return
+        await skip_track("List")
+    print("GODOT_LOAD_ERROR_VALIDATION_PASSED")
+    finish()
+
+func check_background() -> void:
+    if not await select_test_chart("Delayed"):
+        return
+    await key_stroke(KEY_C)
+    await scene_named("Game")
+    var opened := Time.get_ticks_msec()
+    var movie: TextureRect = current_scene.get_node(MAIN + "Background/VideoRenderer")
+    var cover: TextureRect = current_scene.get_node(MAIN + "Background/Cover")
+    var player: AudioStreamPlayer = current_scene.get_node("NoteAudioManager")
+    var faded := false
+    while not player.playing:
+        var level := movie.self_modulate.r
+        if level != cover.self_modulate.r or (level != 0 and float(current_scene.Seconds) >= 0):
+            fail("The background was visible before the lead-in")
+            return
+        faded = faded or level > 0
+        await process_frame
+    await process_frame
+    var brightness := movie.self_modulate.r
+    if not faded or not is_equal_approx(brightness, 0.2) or cover.visible or not movie.visible or current_scene.VideoPosition != 0:
+        fail("The first movie frame or the source fade is missing %s %s" % [faded, brightness])
+        return
+    while float(current_scene.VideoPosition) == 0:
+        await process_frame
+    var waited := (Time.get_ticks_msec() - opened) / 1000.0
+    var origin := float(current_scene.Seconds)
+    if absf(waited - 14) > 0.4 or absf(float(current_scene.VideoPosition) - 2) > 0.2:
+        fail("The movie commands were not applied from the scene start %s %s" % [waited, current_scene.VideoPosition])
+        return
+    var effect: TextureRect = current_scene.get_node("Effects/GameOverEffect")
+    while not effect.visible:
+        await process_frame
+    var frame := float(current_scene.VideoPosition)
+    if absf(frame - 2 - (float(current_scene.Seconds) - origin)) > 0.25:
+        fail("The movie did not follow the chart clock")
+        return
+    if layer_depth(effect) <= layer_depth(current_scene.get_node("Notes/TouchPool")) or \
+        layer_depth(effect) >= layer_depth(current_scene.get_node("Notes/Judgments")):
+        fail("The game over movie is not between the notes and the judgment effects")
+        return
+    await create_timer(1.5).timeout
+    if current_scene.VideoPosition < frame + 1:
+        fail("The background movie froze after the round had ended")
+        return
+    await scene_named("List")
+    if not await select_test_chart("Ended"):
+        return
+    await key_stroke(KEY_C)
+    await scene_named("Game")
+    movie = current_scene.get_node(MAIN + "Background/VideoRenderer")
+    player = current_scene.get_node("NoteAudioManager")
+    while not player.playing:
+        await process_frame
+    await create_timer(1).timeout
+    if not movie.visible or movie.self_modulate.r != 0:
+        fail("The finished movie did not darken the background")
+        return
+    await skip_track("List")
+    print("GODOT_BACKGROUND_VALIDATION_PASSED ", waited)
     finish()
 
 func original_song() -> String:
@@ -3538,8 +3675,14 @@ func run() -> void:
     if OS.get_cmdline_user_args().has("--import-chart"):
         await check_import()
         return
+    if OS.get_cmdline_user_args().has("--load-errors"):
+        await check_load_errors()
+        return
     if OS.get_cmdline_user_args().has("--mines"):
         await check_mines()
+        return
+    if OS.get_cmdline_user_args().has("--background"):
+        await check_background()
         return
     if OS.get_cmdline_user_args().has("--reverse-swipe"):
         await check_reverse_swipe()

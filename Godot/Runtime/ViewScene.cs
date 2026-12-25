@@ -8,7 +8,6 @@ using MajdataPlay.Scenes.View;
 using MajdataPlay.Scenes.View.Types;
 using MajSimai;
 using System;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -198,16 +197,8 @@ namespace MajdataPlay.GodotPlayer
             var started = Time.GetTicksMsec();
             try
             {
-                while (!movie.DisplayFirstFrame())
+                while (!movie.PresentFirst())
                 {
-                    if (movie.Error is { } failure)
-                    {
-                        throw failure;
-                    }
-                    if (movie.EndOfStream)
-                    {
-                        throw new InvalidDataException("The input contains no decodable video frames.");
-                    }
                     if (Time.GetTicksMsec() - started >= PreloadTimeoutMilliseconds)
                     {
                         throw new TimeoutException();
