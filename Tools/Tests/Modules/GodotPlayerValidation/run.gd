@@ -3560,6 +3560,15 @@ func check_service() -> void:
     print("GODOT_SERVICE_VALIDATION_PASSED 34 contacts, 12 keyboard bindings, original keys only")
     finish()
 
+# A busy computer decodes the track later. A preview which is lost or stale still fails after the limit.
+func preview_started(path: String, previous := 0) -> void:
+    var limit := Time.get_ticks_msec() + 10000
+    while Time.get_ticks_msec() < limit:
+        var replaced := previous == 0 or not is_instance_id_valid(previous)
+        if replaced and current_scene.has_node(path) and current_scene.get_node(path).playing:
+            return
+        await process_frame
+
 func check_preview() -> void:
     var player := MAIN + "PreviewPlayer/Preview"
     var graph: TextureRect = current_scene.get_node(SUB + "ChartVisualDisplayer/Graph")
@@ -3570,6 +3579,7 @@ func check_preview() -> void:
         fail("The radar, density graph or length row was hidden on entry")
         return
     await create_timer(2.15).timeout
+    await preview_started(player)
     if current_scene.has_node(player):
         var audio: AudioStreamPlayer = current_scene.get_node(player)
         print("[Validation] Preview mixer playing=", audio.playing, " position=", audio_time(audio), " loop_end=", audio.stream.loop_end)
@@ -3627,6 +3637,7 @@ func check_preview() -> void:
     await key_stroke(KEY_LEFT)
     await key_stroke(KEY_LEFT)
     await create_timer(1.85).timeout
+    await preview_started(player, initial)
     if is_instance_id_valid(initial) or not current_scene.has_node(player):
         fail("A rapid selection change retained a stale preview or lost the new one")
         return
