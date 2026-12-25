@@ -245,6 +245,22 @@ def style_lines(style, size):
         yield f"theme_override_constants/shadow_outline_size = {round(style['shadow_outline'] * size * OUTLINE_PER_PIXEL)}"
 
 
+def input_lines(field, color):
+    """Emit the colors and the blinking of a TMP input field, whose caret and selected text use the color of the text."""
+    text = vector("Color", color)
+    # A field which only waits for the server keeps its color in the source.
+    for key in ("font_color", "font_uneditable_color", "font_selected_color"):
+        yield f"theme_override_colors/{key} = {text}"
+    yield "theme_override_colors/caret_color = " + (vector("Color", field["caretColor"]) if "caretColor" in field else text)
+    yield "theme_override_colors/selection_color = " + vector("Color", field["selectionColor"])
+    if "mask" in field:
+        yield "secret_character = " + quoted(field["mask"])
+    if field["blinkRate"] > 0:
+        # The source gives the blinks per second and shows the caret for the first half of each.
+        yield "caret_blink = true"
+        yield f"caret_blink_interval = {0.5 / field['blinkRate']:.9g}"
+
+
 def label_lines(node, fonts, margins):
     """Emit every text property of a Label after its layout and visibility."""
     size = font_size(node)

@@ -1667,7 +1667,13 @@ theme_override_fonts/font = SubResource("font_set_5")
 flat = true
 select_all_on_focus = false
 theme_override_font_sizes/font_size = 25
-self_modulate = Color(0.882352948, 0.807843149, 0.6392157, 1)
+theme_override_colors/font_color = Color(0.88235295, 0.80784315, 0.6392157, 1)
+theme_override_colors/font_uneditable_color = Color(0.88235295, 0.80784315, 0.6392157, 1)
+theme_override_colors/font_selected_color = Color(0.88235295, 0.80784315, 0.6392157, 1)
+theme_override_colors/caret_color = Color(0.88235295, 0.80784315, 0.6392157, 1)
+theme_override_colors/selection_color = Color(0.88235295, 0.80784315, 0.6392157, 0.32156864)
+caret_blink = true
+caret_blink_interval = 0.588235294
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
 
 [node name="Status" type="Label" parent="CanvasTemplate/Main_Display/SongFeedback"]

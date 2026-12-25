@@ -10,6 +10,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>The original text rectangle, converted to a native LineEdit.</summary>
         private readonly LineEdit _field;
 
+        /// <summary>The source hint, which is visible while the field is empty.</summary>
+        private readonly Label _placeholder;
+
         /// <summary>Notifies the controller of programmatic changes without relaying the text.</summary>
         private readonly Action _changed;
 
@@ -22,9 +25,9 @@ namespace MajdataPlay.GodotPlayer
         {
             _changed = changed;
             _field = panel.GetNode<LineEdit>("Text Area/Text (Legacy)");
-            var placeholder = panel.GetNode<Label>("Placeholder");
-            _field.PlaceholderText = placeholder.Text;
-            placeholder.Hide();
+            _placeholder = panel.GetNode<Label>("Placeholder");
+            // The field redraws after every change of its text and of an unfinished IME input.
+            _field.Draw += UpdatePlaceholder;
             _field.TextChanged += _ => changed();
             SceneControls.Bind(panel.GetNode<Control>(clearPath), () =>
             {
@@ -36,6 +39,12 @@ namespace MajdataPlay.GodotPlayer
                 Focus();
                 changed();
             }, onPress: clearOnPress);
+        }
+
+        /// <summary>Shows the hint under the same condition as TMP_InputField.</summary>
+        private void UpdatePlaceholder()
+        {
+            _placeholder.Visible = _field.Text.Length == 0 && !_field.HasImeText();
         }
 
         /// <summary>Gets or sets the text held by the native input field.</summary>

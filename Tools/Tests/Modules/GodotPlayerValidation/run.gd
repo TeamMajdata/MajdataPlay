@@ -3897,6 +3897,19 @@ func check_spinners(expected: int) -> bool:
         return false
     return true
 
+# TMP draws the caret and the selected text in the color of the text, also while the field is read only.
+func check_field_colors(field: LineEdit) -> bool:
+    var tint := Color(0.9921569, 0.9058824, 0.8078432)
+    for name in ["font_color", "font_uneditable_color", "font_selected_color", "caret_color"]:
+        if not (field.get_theme_color(name) * field.self_modulate).is_equal_approx(tint):
+            fail("The field does not use the text color of the source for " + name)
+            return false
+    var selection := field.get_theme_color("selection_color") * field.self_modulate
+    if not selection.is_equal_approx(Color(0.9647059, 0.88235295, 0.7882353, 0.33333334)):
+        fail("The field does not use the selection color of the source")
+        return false
+    return true
+
 func check_online() -> void:
     var panel: Control = current_scene.get_node(MAIN + "Components")
     var qr: TextureRect = panel.get_node("QRContainer/QRCode")
@@ -3912,8 +3925,17 @@ func check_online() -> void:
     if not password.secret or not username.editable or panel.get_node("Title").text != "Login to Loopback":
         fail("The configured endpoint or login fields were not bound")
         return
+    var hint: Label = panel.get_node("Username input/Placeholder")
+    if not hint.is_visible_in_tree() or hint.self_modulate.a > 0.5 or not username.placeholder_text.is_empty():
+        fail("The empty field did not show the placeholder of the source")
+        return
+    if not check_field_colors(username) or not check_field_colors(password):
+        return
     username.grab_focus()
     await type_keyword(username, "player")
+    if hint.visible:
+        fail("The placeholder remained behind the typed text")
+        return
     if username.text != "player" or not panel.get_node("Username input/Clear_button").visible:
         fail("Username input was consumed by cabinet controls")
         return

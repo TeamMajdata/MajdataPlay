@@ -1004,6 +1004,27 @@ namespace MajdataPlay.Editor
             FileSystem.File.Create(file, overwrite: true).WriteAllText(kernel.ToString(Formatting.None));
         }
 
+        /// <summary>Captures the appearance of the caret and the selection of an input field.</summary>
+        /// <param name="field">The field which edits the exported text.</param>
+        /// <returns>The colors, the blinks per second and the character which hides a password.</returns>
+        private static JObject ExportInputField(TMP_InputField field)
+        {
+            var data = new JObject
+            {
+                ["selectionColor"] = VectorValues(field.selectionColor),
+                ["blinkRate"] = field.caretBlinkRate
+            };
+            if (field.customCaretColor)
+            {
+                data["caretColor"] = VectorValues(field.caretColor);
+            }
+            if (field.inputType == TMP_InputField.InputType.Password)
+            {
+                data["mask"] = field.asteriskChar.ToString();
+            }
+            return data;
+        }
+
         /// <summary>Converts a Unity source-coordinate or optical parameter to four components.</summary>
         /// <param name="value">Resolved material property.</param>
         /// <returns>Components ordered as in the original HLSL.</returns>
@@ -1331,6 +1352,11 @@ namespace MajdataPlay.Editor
                 data["maxSize"] = label.fontSizeMax;
                 ExportTextLayout(label, data);
                 ExportTextEffects(obj, data);
+                var field = obj.GetComponentInParent<TMP_InputField>(true);
+                if (field != null && field.textComponent == label)
+                {
+                    data["input"] = ExportInputField(field);
+                }
             }
             else if (obj.TryGetComponent<Text>(out var legacy))
             {

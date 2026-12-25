@@ -30,8 +30,8 @@ import sys
 
 import convert_clips
 import convert_scenes
-from convert_text import (font_resources, horizontal, label_lines, line_shift, margin_resources, register_font, vector,
-                          vertical)
+from convert_text import (font_resources, horizontal, input_lines, label_lines, line_shift, margin_resources, register_font,
+                          vector, vertical)
 from unity_scene import asset, documents, file_id, hierarchy
 
 
@@ -50,6 +50,9 @@ LABEL_PREFIXES = ("theme_override_constants/", "theme_override_colors/")
 MATERIAL_KEYS = {"metadata/ui_shader", "metadata/ui_alpha", "metadata/ui_parameters"}
 FITTER_KEYS = {"metadata/content_fit", "metadata/content_padding"}
 # quality_image() follows these lines in convert_scenes.convert().
+# TMP_InputField.InputType.Password.
+PASSWORD = "2"
+INPUT_KEYS = {"self_modulate", "secret_character", "caret_blink", "caret_blink_interval"}
 BEFORE_MATERIAL = {"metadata/" + key for key in ("thumbUpGoldColor", "thumbUpGreenColor", "thumbUpNormalColor", "apColor",
                                                 "fcColor", "draw_queue", "liquid_queue")}
 
@@ -258,6 +261,16 @@ def legacy_fields(data):
     }
 
 
+def input_fields(data):
+    """Read the exporter's fields of an input field."""
+    result = {"selectionColor": color(data["m_SelectionColor"]), "blinkRate": number(data["m_CaretBlinkRate"])}
+    if data["m_CustomCaretColor"] == "1":
+        result["caretColor"] = color(data["m_CaretColor"])
+    if data["m_InputType"] == PASSWORD:
+        result["mask"] = chr(int(data["m_AsteriskChar"]))
+    return result
+
+
 def text_fields(source):
     """Collect the text fields of a node from either text component, or None without one."""
     kind, data = next(((kind, data) for kind, data in source.components
@@ -312,6 +325,7 @@ class Refresher:
         self.prefab = source.endswith(".prefab")
         self.pairs = []
         self.scales = {}
+        self.fields = {}
 
     def match(self, sources, parent, ancestors):
         """Pair the hierarchies by the converter's names and reject any structural difference."""
@@ -328,6 +342,8 @@ class Refresher:
             if path not in self.nodes:
                 raise ValueError(f"{self.name} has no converted node {path}")
             self.pairs.append((source, self.nodes[path]))
+            if self.nodes[path].kind == "LineEdit":
+                self.fields[path] = ancestors[-2].component("TMP_InputField")
             self.match(source.children, path, ancestors + [source])
 
     def test_scales(self):
@@ -353,6 +369,9 @@ class Refresher:
         if node.kind != "Label":
             if reference:
                 node.replace({slot}, [register_font(fields, node.kind, fonts)])
+            if node.kind == "LineEdit":
+                lines = list(input_lines(input_fields(self.fields[node.path]), fields["color"]))
+                node.replace(INPUT_KEYS, lines, LABEL_PREFIXES[1:], before="metadata/unity_components")
             if node.kind == "RichTextLabel":
                 node.replace({"horizontal_alignment", "vertical_alignment"},
                              [f'horizontal_alignment = {horizontal(fields["alignment"])}',

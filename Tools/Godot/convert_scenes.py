@@ -25,7 +25,7 @@ from functools import lru_cache
 
 from convert_ui import ATLAS, OUTLINED, convert_quality_shaders
 from convert_backdrop import convert_backdrop
-from convert_text import (FONT_FILES, font_resources, font_size, horizontal, label_lines, line_shift,
+from convert_text import (FONT_FILES, font_resources, font_size, horizontal, input_lines, label_lines, line_shift,
                           margin_resources, quoted, register_font, vector, vertical)
 
 
@@ -829,6 +829,7 @@ def convert(source, destination, scene_name, project, prefab=False):
                 if scene_name == "Login" and "/Password input/" in parent:
                     lines.extend(["secret = true", "context_menu_enabled = false", "virtual_keyboard_type = 6"])
                 lines.append(f"theme_override_font_sizes/font_size = {font_size(node)}")
+                lines.extend(input_lines(node["input"], node["color"]))
             if kind == "RichTextLabel":
                 # Both source badges use the same TMP color spans. Only the keyword changes at runtime.
                 spans = re.findall(r"<#([0-9A-Fa-f]{6})>([^<]*)", node["text"])
@@ -873,7 +874,8 @@ def convert(source, destination, scene_name, project, prefab=False):
                 if key not in masks:
                     masks[key] = "mask_" + str(len(masks) + 1)
                 lines.append(f'material = SubResource("{masks[key]}")')
-            if "color" in node:
+            # The modulation of an input field would also tint its selection.
+            if "color" in node and kind != "LineEdit":
                 color = list(node["color"])
                 if kind == "RichTextLabel":
                     # TMP markup supplies both foreground colors, including the symbol.

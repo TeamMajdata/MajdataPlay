@@ -17,6 +17,7 @@ RESERVED = "xxlb"
 MASK = 0x7FFFFFFFFFFFFFFF
 # Script GUIDs of the uGUI 2.0 package, which is identical for every Unity 6000.3 installation.
 PACKAGE_SCRIPTS = {
+    "2da0c512f12947e489f739169773d7ca": "TMP_InputField",
     "fe87c0e1cc204ed48ad3b37840f39efc": "Image",
     "1344c3c82d62a2a41a3576d8abb8e3ea": "RawImage",
     "5f7201a12d95ffc409449d95f23cf332": "Text",

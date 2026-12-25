@@ -528,7 +528,13 @@ theme_override_fonts/font = SubResource("font_set_1")
 flat = true
 select_all_on_focus = false
 theme_override_font_sizes/font_size = 24
-self_modulate = Color(0.9921569, 0.9058824, 0.8078432, 1)
+theme_override_colors/font_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
+theme_override_colors/font_uneditable_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
+theme_override_colors/font_selected_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
+theme_override_colors/caret_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
+theme_override_colors/selection_color = Color(0.9647059, 0.88235295, 0.7882353, 0.33333334)
+caret_blink = true
+caret_blink_interval = 0.588235294
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
 
 [node name="PasswordTitle" type="Label" parent="CanvasTemplate/Main_Display/Components"]
@@ -678,7 +684,14 @@ secret = true
 context_menu_enabled = false
 virtual_keyboard_type = 6
 theme_override_font_sizes/font_size = 24
-self_modulate = Color(0.9921569, 0.9058824, 0.8078432, 1)
+theme_override_colors/font_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
+theme_override_colors/font_uneditable_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
+theme_override_colors/font_selected_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
+theme_override_colors/caret_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
+theme_override_colors/selection_color = Color(0.9647059, 0.88235295, 0.7882353, 0.33333334)
+secret_character = "*"
+caret_blink = true
+caret_blink_interval = 0.588235294
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
 
 [node name="Sep" type="TextureRect" parent="CanvasTemplate/Main_Display/Components"]
