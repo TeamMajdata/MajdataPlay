@@ -10,7 +10,8 @@ Every other line of a .tscn file is preserved. The refreshed properties are
   - text size, limits, alignment, wrapping, overflow, spacing, margins and line metrics,
   - TMP material dilation, outline and underlay, and the uGUI Outline and Shadow components of a text,
   - solid RawImage rectangles, and rounded or circular materials on plain Image components,
-  - ContentSizeFitter axes and layout padding.
+  - ContentSizeFitter axes and layout padding,
+  - the mipmap setting in the .import files of the note and effect textures.
 
 Font files, rectangles and text other than a trailing TMP line feed stay as exported. --exclude leaves a scene owned by
 another change untouched.
@@ -429,10 +430,19 @@ def main():
         different.append(target.relative_to(REPO).as_posix())
         if not args.check:
             target.write_text(result, encoding="utf-8")
+    for path in sorted(convert_scenes.FIELD_TEXTURES):
+        target = PROJECT / (path + ".import")
+        committed = target.read_text(encoding="utf-8")
+        result = convert_scenes.import_settings(path, committed)
+        if result != committed:
+            different.append(target.relative_to(REPO).as_posix())
+            if not args.check:
+                target.write_text(result, encoding="utf-8")
     if args.check and different:
         print("Not refreshed: " + ", ".join(different))
         return 1
-    print(f"{'Verified' if args.check else 'Refreshed'} {len(listed)} files, {len(different)} changed")
+    count = len(listed) + len(convert_scenes.FIELD_TEXTURES)
+    print(f"{'Verified' if args.check else 'Refreshed'} {count} files, {len(different)} changed")
     return 0
 
 

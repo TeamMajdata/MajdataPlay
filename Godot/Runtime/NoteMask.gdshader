@@ -3,7 +3,7 @@
 shader_type canvas_item;
 uniform bool use_mask = false;
 varying flat float shine_mode;
-uniform sampler2D mask_texture : filter_linear, repeat_disable;
+uniform sampler2D mask_texture : filter_linear_mipmap, repeat_disable;
 uniform float alpha_cutoff;
 uniform int alpha_source;
 uniform vec2 mask_origin;

@@ -81,6 +81,12 @@ IMAGE_PATHS = {
 
 FEEDBACK_TEXTURE = "Assets/Sprites/Circle.png"
 RING_FLASH = "Assets/Sprites/Game/outline_effect.bak.png"
+HIT_SPRITES = {f"Assets/Sprites/Game/EffectSprites/{name}.png" for name in (
+    "Hex", "Hex_Green", "Hex_Pink", "Star", "Star_Green", "Star_Pink", "TouchEff", "TouchEffparts_01", "TouchEffparts_02")}
+HIT_SPRITES |= {f"Assets/Sprites/Game/{name}.png" for name in ("ColorBall", "Firework_new", "CircleMiss")}
+# Textures drawn by the note and effect layers, which sample mipmaps like the Unity sprites.
+FIELD_TEXTURES = HIT_SPRITES | {FEEDBACK_TEXTURE, RING_FLASH, "Assets/Sprites/Game/NoteMaskA.png",
+                                "Assets/Sprites/Game/NoteMaskB.png"}
 TEXTURE_PATHS = IMAGE_PATHS | {OUTLINED, FEEDBACK_TEXTURE, RING_FLASH, *RECORD_ICONS.values()}
 
 
@@ -924,7 +930,7 @@ def convert_note_material(project):
 shader_type canvas_item;
 uniform bool use_mask = false;
 varying flat float shine_mode;
-uniform sampler2D mask_texture : filter_linear, repeat_disable;
+uniform sampler2D mask_texture : filter_linear_mipmap, repeat_disable;
 uniform float alpha_cutoff;
 uniform int alpha_source;
 uniform vec2 mask_origin;
@@ -987,6 +993,16 @@ def convert_radial_mask(project):
     (project / "Runtime/TouchHoldMask.gdshader").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def import_settings(path, text):
+    """Generate mipmaps in a Godot .import file exactly when Unity's importer does."""
+    meta = (REPO / (path + ".meta")).read_text(encoding="utf-8-sig")
+    enabled = re.search(r"^    enableMipMap: ([01])$", meta, re.MULTILINE)[1] == "1"
+    result, count = re.subn(r"^mipmaps/generate=\w+$", f"mipmaps/generate={str(enabled).lower()}", text, flags=re.MULTILINE)
+    if count != 1:
+        raise ValueError(f"Unexpected import settings for {path}")
+    return result
+
+
 def convert_hits(source, project):
     """Convert the resolved sprite frames once for both Game and View."""
     clips = json.loads(source.read_text(encoding="utf-8-sig"))
@@ -995,17 +1011,12 @@ def convert_hits(source, project):
     lines = ['[resource]', 'metadata/clips = PackedStringArray(' + ', '.join(map(quoted, clips)) + ')']
     header = ['[gd_resource type="Resource" format=3]', ""]
     images = {}
-    allowed = {f"Assets/Sprites/Game/EffectSprites/{name}.png" for name in (
-        "Hex", "Hex_Green", "Hex_Pink", "Star", "Star_Green", "Star_Pink",
-        "TouchEff", "TouchEffparts_01", "TouchEffparts_02")}
-    allowed.update({"Assets/Sprites/Game/ColorBall.png", "Assets/Sprites/Game/Firework_new.png",
-                    "Assets/Sprites/Game/CircleMiss.png"})
     for key, clip in clips.items():
         refs = []
         materials = []
         for sprite in clip["sprites"]:
             path = sprite["image"]
-            if path not in allowed:
+            if path not in HIT_SPRITES:
                 raise ValueError(f"Unapproved effect {path}")
             # Sprite.texture may reference a packed atlas. Every source sprite
             # here occupies its full independent PNG, in the lower left corner.

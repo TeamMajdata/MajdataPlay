@@ -354,6 +354,9 @@ func check_sensors(style: String) -> void:
     if feedback.get_child_count() != 33 or shown.has(outer) != (style != "Brightness") or shown.has(center) != (style != "Classic"):
         fail("Wrong touch feedback range " + str([style, shown.has(outer), shown.has(center)]))
         return
+    if feedback.texture_filter != CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS:
+        fail("The touch feedback ignores its mipmaps")
+        return
     for sprite in shown:
         if peaks[sprite] <= 0 or sprite.texture != feedback.get_meta("feedback_texture"):
             fail("The original feedback clip or sprite was not applied")
@@ -3546,6 +3549,83 @@ func check_skin() -> void:
     print("GODOT_SKIN_VALIDATION_PASSED retained background, atlas swap and missing sprites")
     finish()
 
+func write_sampling_skin(limited: bool) -> bool:
+    var folder := storage.get_current_dir().path_join("Skins/partial")
+    for name in ["TapSkins", "HoldSkins"]:
+        if DirAccess.make_dir_recursive_absolute(folder.path_join(name)) != OK:
+            return false
+    var tap := Image.create_empty(122, 122, false, Image.FORMAT_RGBA8)
+    tap.fill(Color.MAGENTA)
+    if limited:
+        # Two images which only fit an 8192 pixel atlas when every sprite is reduced.
+        var large := Image.create_empty(8192, 6000, false, Image.FORMAT_L8)
+        for name in ["hold_each.png", "hold_break.png"]:
+            if large.save_png(folder.path_join("HoldSkins").path_join(name)) != OK:
+                return false
+    else:
+        for y in range(122):
+            for x in range(122):
+                tap.set_pixel(x, y, Color.MAGENTA if (x + y) % 2 == 0 else Color.BLACK)
+    if tap.save_png(folder.path_join("TapSkins/tap.png")) != OK:
+        return false
+    var options := FileAccess.open(storage.get_current_dir().path_join("settings.json"), FileAccess.WRITE)
+    options.store_string(JSON.stringify({"Display": {"Skin": "partial"}}))
+    options.close()
+    return true
+
+func check_skin_sampling(limited: bool) -> void:
+    if DisplayServer.get_name() == "headless":
+        fail("A rendering device is required for the skin check")
+        return
+    await key_stroke(KEY_C)
+    await scene_named("Game")
+    var player: AudioStreamPlayer = current_scene.get_node("NoteAudioManager")
+    while not player.playing:
+        await process_frame
+    await at_beat(player, 8, -0.03)
+    var picture := region_image()
+    # The 10.8 unit display and the 100 pixels per unit of the source sprites.
+    var side := 1.22 * picture.get_width() / 10.8
+    var brightness := 0.8 if limited else 0.3
+    var count := 0
+    var center := Vector2.ZERO
+    for y in range(picture.get_height()):
+        for x in range(picture.get_width()):
+            var color := picture.get_pixel(x, y)
+            if color.r > brightness and color.b > brightness and color.g < 0.15:
+                count += 1
+                center += Vector2(x, y)
+    if count < side:
+        fail("The test tap was not drawn")
+        return
+    center /= count
+    var folder := OS.get_environment("MAJDATA_TEST_CAPTURE")
+    if not folder.is_empty():
+        # Only keep the note, because the cover of the chart is not free to redistribute.
+        var area := Rect2i(Vector2i(center - Vector2.ONE * side), Vector2i.ONE * int(2 * side))
+        picture.get_region(area).save_png(folder.path_join("skin-limit.png" if limited else "skin-mipmaps.png"))
+    if limited:
+        print("[Validation] Tap side ", sqrt(count), " expected ", side)
+        if absf(sqrt(count) - side) > side * 0.05:
+            fail("The reduced atlas changed the size of the notes")
+            return
+    else:
+        var values: Array[float] = []
+        var radius := int(side / 4)
+        for y in range(-radius, radius):
+            for x in range(-radius, radius):
+                values.append(picture.get_pixelv(Vector2i(center) + Vector2i(x, y)).r)
+        var mean: float = values.reduce(func(sum, value): return sum + value, 0.0) / values.size()
+        var spread := sqrt(values.reduce(func(sum, value): return sum + (value - mean) ** 2, 0.0) / values.size())
+        print("[Validation] Tap width ", side, " average ", mean, " spread ", spread)
+        if absf(mean - 0.5) > 0.08 or spread > 0.05:
+            fail("A minified note is not sampled from its mipmaps")
+            return
+    if not await cancel_round(player):
+        return
+    print("GODOT_SKIN_SAMPLING_PASSED limit=", limited)
+    finish()
+
 func check_option_pool() -> void:
     await key_stroke(KEY_A)
     await scene_named("Setting")
@@ -3969,6 +4049,11 @@ func run() -> void:
         if DirAccess.copy_absolute(ProjectSettings.globalize_path(tap), folder.path_join("tap.png")) != OK:
             fail("Cannot copy the original tap texture into the isolated profile")
             return
+    var skin_limit := OS.get_cmdline_user_args().has("--skin-limit")
+    var skin_mipmaps := OS.get_cmdline_user_args().has("--skin-mipmaps")
+    if (skin_limit or skin_mipmaps) and not write_sampling_skin(skin_limit):
+        fail("Cannot create the isolated test skin")
+        return
     if OS.get_cmdline_user_args().has("--break-detail"):
         # Use the chart's written first offset so the single scheduled break has a known time.
         var options := FileAccess.open(storage.get_current_dir().path_join("settings.json"), FileAccess.WRITE)
@@ -4234,6 +4319,9 @@ func run() -> void:
         return
     if OS.get_cmdline_user_args().has("--skin"):
         await check_skin()
+        return
+    if skin_limit or skin_mipmaps:
+        await check_skin_sampling(skin_limit)
         return
     if filter_grade or critical:
         await check_judge_options()

@@ -39,6 +39,7 @@ namespace MajdataPlay.GodotPlayer
         {
             _root = root;
             root.ZIndex = FieldDepth.Feedback;
+            root.TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps;
             _rate = root.GetMeta("feedback_rate").AsSingle();
             _units = root.GetMeta("feedback_units").AsSingle();
             _scales = root.GetMeta("feedback_scales").AsVector2Array();

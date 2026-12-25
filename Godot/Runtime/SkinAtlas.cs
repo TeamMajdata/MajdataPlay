@@ -41,7 +41,7 @@ namespace MajdataPlay.GodotPlayer
 
         /// <summary>Loads a background that is deliberately kept out of the atlas.</summary>
         /// <param name="name">Relative path provided by the skin manifest.</param>
-        /// <returns>The texture, or null when the file is missing or cannot be decoded.</returns>
+        /// <returns>The texture with its mipmaps, or null when the file is missing or cannot be decoded.</returns>
         internal Texture2D? Independent(string name)
         {
             var file = _source.FindFileAt(name);
@@ -57,6 +57,7 @@ namespace MajdataPlay.GodotPlayer
                 return null;
             }
             using var image = pixels.ToImage();
+            image.GenerateMipmaps();
             return ImageTexture.CreateFromImage(image);
         }
 
@@ -115,6 +116,7 @@ namespace MajdataPlay.GodotPlayer
                 image.BlitRect(sprite, new Rect2I(0, 0, slot.Width, slot.Height), new Vector2I(slot.X, slot.Y));
                 loaded[i] = true;
             }
+            image.GenerateMipmaps();
             var texture = ImageTexture.CreateFromImage(image);
             for (var i = 0; i < layout.Count; i++)
             {

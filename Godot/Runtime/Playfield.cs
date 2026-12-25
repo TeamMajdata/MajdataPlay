@@ -120,6 +120,9 @@ namespace MajdataPlay.GodotPlayer
             _touches = GetNode<Node2D>("TouchPool");
             // Each lines share the tap line group but have a higher sort order.
             MoveChild(_lines, _each.GetIndex());
+            // Unity samples the full mipmap chain of the skin atlas and the effect sprites. The layers inherit this filter.
+            TextureFilter = TextureFilterEnum.LinearWithMipmaps;
+            _firework.TextureFilter = TextureFilterEnum.LinearWithMipmaps;
             _layers = new[]
             {
                 _firework, _balls, this, _tracks, _stars, _slideResults, _lines, _each, _taps, _borders, _touches,

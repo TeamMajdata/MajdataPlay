@@ -80,6 +80,7 @@ namespace MajdataPlay.GodotPlayer
         {
             _canvas = root.GetNode<Control>("GlobalCanvas");
             _main = _canvas.GetNode<TextureRect>("Main_Display/Image/Image");
+            _main.TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps;
             _overlay = _canvas.GetNode<TextureRect>("Sub_Display/OverlayBG");
             _message = _canvas.GetNode<Label>("Main_Display/Text (TMP)");
             _spinner = _canvas.GetNode<TextureRect>("Main_Display/Image/LoadingPrefab");
@@ -136,6 +137,7 @@ namespace MajdataPlay.GodotPlayer
         /// <param name="empty">Color of the rectangle without artwork.</param>
         internal static void ShowSubDisplay(TextureRect image, Texture2D? sprite, Color empty)
         {
+            image.TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps;
             image.Texture = sprite ?? s_solid;
             image.SelfModulate = sprite == null ? empty : Colors.White;
         }

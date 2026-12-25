@@ -6,7 +6,7 @@ using System;
 
 namespace MajdataPlay.Tests.GodotValidation
 {
-    /// <summary>Covers the skin lookup and decoding shared with the Unity atlas builder.</summary>
+    /// <summary>Covers the skin lookup, decoding and mipmaps shared with the Unity atlas builder.</summary>
     [TestFixture]
     public sealed class SkinAtlasTests
     {
@@ -71,6 +71,42 @@ namespace MajdataPlay.Tests.GodotValidation
                 Assert.That(color.R, Is.GreaterThan(0.95f));
                 Assert.That(color.G, Is.LessThan(0.05f));
             }
+        }
+
+        /// <summary>The atlas and the independent images carry averaged levels for minified notes.</summary>
+        [Test]
+        public void Load_GeneratesMipmaps()
+        {
+            using var source = Image.CreateEmpty(16, 16, false, Image.Format.Rgba8);
+            for (var y = 0; y < 16; y++)
+            {
+                for (var x = 0; x < 16; x++)
+                {
+                    source.SetPixel(x, y, (x + y) % 2 == 0 ? Colors.White : Colors.Black);
+                }
+            }
+            Write("TapSkins/tap.png", source.SavePngToBuffer());
+            Write("SubBackgourd.png", source.SavePngToBuffer());
+
+            var skin = new CustomSkin("mips", _directory.Location, true);
+
+            var region = (AtlasTexture)skin.Tap!;
+            AssertAveraged(region.Atlas, (Vector2I)region.Region.Position);
+            AssertAveraged(skin.SubDisplay!, Vector2I.Zero);
+        }
+
+        /// <summary>Checks the center of the sprite in the second level of a texture.</summary>
+        /// <param name="texture">Texture with a black and white checkerboard.</param>
+        /// <param name="origin">Position of the checkerboard in the first level.</param>
+        private static void AssertAveraged(Texture2D texture, Vector2I origin)
+        {
+            using var image = texture.GetImage();
+            Assert.That(image.HasMipmaps(), Is.True);
+            var width = image.GetWidth() / 2;
+            var offset = (int)image.GetMipmapOffset(1);
+            var center = origin / 2 + new Vector2I(4, 4);
+            var value = image.GetData()[offset + (center.Y * width + center.X) * 4];
+            Assert.That(value, Is.EqualTo(127).Within(3));
         }
 
         /// <summary>Creates an opaque image of a single color.</summary>
