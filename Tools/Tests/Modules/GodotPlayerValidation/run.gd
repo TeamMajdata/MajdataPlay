@@ -585,14 +585,15 @@ func check_layout(percent: int) -> void:
         print("GODOT_LAYOUT_VALIDATION_PASSED Unity covers, resize, 90 degrees, A6")
         finish()
 
-func verify_recording() -> bool:
+func verify_recording(takes := 1) -> bool:
     if DisplayServer.has_additional_outputs():
         fail("The capture output survived the completed take")
         return false
     var output := storage.get_current_dir().path_join("RecordOutputs")
     var files := DirAccess.get_files_at(output)
-    if files.size() != 1 or not files[0].begins_with("MAJTITLE_") or not files[0].ends_with(".mp4"):
-        fail("Expected one finalized MP4 and no video-only fallback")
+    var complete := Array(files).all(func(file): return file.begins_with("MAJTITLE_") and file.ends_with(".mp4"))
+    if files.size() != takes or not complete:
+        fail("Expected a finalized MP4 for every take and no video-only fallback " + str(files))
         return false
     var path := output.path_join(files[0])
     var recording := FileAccess.open(path, FileAccess.READ)
@@ -617,6 +618,16 @@ func watch_messages() -> Array[String]:
         if not label.text.is_empty() and (messages.is_empty() or messages[-1] != label.text):
             messages.append(label.text))
     return messages
+
+func check_exit_messages(messages: Array[String]) -> bool:
+    print("[Validation] Messages of the closing round ", messages)
+    if not messages.any(func(text): return is_localized(text, "MAJTEXT_WAITING_FOR_RECORDER", "...")):
+        fail("The round closed without waiting for the recorder " + str(messages))
+        return false
+    if messages.any(func(text): return is_localized(text, "MAJTEXT_SAVING_RECORDING")):
+        fail("The recording was still being saved during the scene switch " + str(messages))
+        return false
+    return true
 
 func check_recording() -> void:
     if DisplayServer.has_additional_outputs():
@@ -650,7 +661,26 @@ func check_recording() -> void:
     if live_counts().x < 1:
         fail("Judgment failed while recording")
         return
+    # OBS confirms a stop by an event, so only the built-in recorder keeps the source waiting for its file.
+    var messages := watch_messages()
+    var takes := 1
+    if not obs and not OS.get_cmdline_user_args().has("--minimize"):
+        var attempt := current_scene.get_instance_id()
+        await chord([3, 4, 5, 6], 0.61)
+        while current_scene and current_scene.get_instance_id() == attempt:
+            await process_frame
+        await scene_named("Game")
+        if not check_exit_messages(messages):
+            return
+        takes += 1
+        track = current_scene.get_node("NoteAudioManager")
+        while not track.playing:
+            await process_frame
+        await at_beat(track, 8)
+    messages.clear()
     if not await cancel_round(track):
+        return
+    if not obs and not check_exit_messages(messages):
         return
     if obs:
         var source := storage.get_current_dir().path_join("isolated-obs-take.mp4")
@@ -662,7 +692,7 @@ func check_recording() -> void:
         if files.size() != 1 or not files[0].begins_with("MAJTITLE_") or not files[0].ends_with(".mp4"):
             fail("The original OBS output transfer failed")
             return
-    elif not verify_recording():
+    elif not verify_recording(takes):
         return
     finish(0)
 

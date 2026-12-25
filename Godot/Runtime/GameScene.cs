@@ -524,9 +524,8 @@ namespace MajdataPlay.GodotPlayer
                         throw;
                     }
                     var key = output ? "MAJTEXT_RECORDING_SAVE_FAILED" : "MAJTEXT_ERR_HARDWARE_RECORDING";
-                    var message = key.i18n();
-                    PlayerSession.Instance.SetLoadingText(message, Colors.Red);
-                    MajDebug.LogWarning(nameof(Recorder), $"{message} ({error.GetType().Name})");
+                    MajDebug.LogError(nameof(Recorder), $"Cannot start Android hardware recording: {error.Message}");
+                    PlayerSession.Instance.SetLoadingText(key.i18n(), Colors.Red);
                     await Task.Delay(1500, token);
                 }
 #else
@@ -535,6 +534,7 @@ namespace MajdataPlay.GodotPlayer
                 token.ThrowIfCancellationRequested();
             }
             ShowLoading("Loading...");
+            GC.Collect();
             await Task.Delay(1000, token);
             if (MajEnv.UserSettings.Game.ManualStartGame)
             {
@@ -1011,9 +1011,40 @@ namespace MajdataPlay.GodotPlayer
             token.ThrowIfCancellationRequested();
             _finishing = true;
             _loading.Cancel();
+            await FinishRecordingAsync(token);
             await Task.Delay(400, token);
-            _playback.Sounds?.Clear();
+            ClearResources();
             PlayerSession.Instance.Switch(MajScenes.Game, false);
+        }
+
+        /// <summary>Stops the recorder and keeps the canvas closed until its output has been saved.</summary>
+        /// <param name="token">The scene lifetime token.</param>
+        /// <returns>Completion of the recording, including a failed one.</returns>
+        /// <exception cref="OperationCanceledException">The application is closing.</exception>
+        private static async Task FinishRecordingAsync(CancellationToken token)
+        {
+            var session = PlayerSession.Instance;
+            var saving = Recorder.StopRecordAsync();
+            while (!saving.IsCompleted)
+            {
+                session.SetLoadingText(session.Text("MAJTEXT_WAITING_FOR_RECORDER") + "...");
+                await session.NextFrameAsync(token);
+            }
+            session.SetLoadingText(string.Empty);
+            if (saving.Exception != null)
+            {
+                GD.PushWarning(session.Text("MAJTEXT_RECORDING_SAVE_FAILED"));
+            }
+        }
+
+        /// <summary>Releases what the source controller drops before it opens the next scene.</summary>
+        private void ClearResources()
+        {
+            _playback.Sounds?.Clear();
+            _loading.Cancel();
+            InputManager.ClearAllSubscriber();
+            PlayerSession.Instance.SetLoadingText(string.Empty);
+            GC.Collect();
         }
 
         /// <summary>Shows the failed round before reloading it without waiting for the closing motion.</summary>
@@ -1024,6 +1055,7 @@ namespace MajdataPlay.GodotPlayer
             await Task.Delay(5000, token);
             _ = PlayerSession.Instance.FadeInAsync();
             await Task.Delay(400, token);
+            ClearResources();
             PlayerSession.Instance.Switch(MajScenes.Game, false);
         }
 
@@ -1072,7 +1104,20 @@ namespace MajdataPlay.GodotPlayer
             await session.FadeInAsync();
             await Task.Delay(after, token);
             token.ThrowIfCancellationRequested();
-            session.Switch(target, target is MajScenes.Result or MajScenes.TotalResult);
+            ClearResources();
+            if (target is MajScenes.Result or MajScenes.TotalResult)
+            {
+                // The result screen stops the recorder, so the take includes the score.
+                for (var frame = 0; frame < 5; frame++)
+                {
+                    await session.NextFrameAsync(token);
+                }
+                session.Switch(target);
+                return;
+            }
+            await session.NextFrameAsync(token);
+            await FinishRecordingAsync(token);
+            session.Switch(target, false);
         }
 
         /// <summary>Checks the original statistics just before the game controller snapshots this stage.</summary>
@@ -1114,6 +1159,7 @@ namespace MajdataPlay.GodotPlayer
             }
             var transition = CreateTween();
             transition.TweenInterval(delayMilliseconds / 1000.0);
+            transition.TweenCallback(Callable.From(ClearResources));
             if (_music == null)
             {
                 transition.TweenProperty(_player, "volume_linear", 0f, 1);
