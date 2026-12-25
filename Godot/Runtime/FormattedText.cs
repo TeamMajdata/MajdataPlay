@@ -18,6 +18,15 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Runs of the current text.</summary>
         private readonly List<TextRun> _runs = new();
 
+        /// <summary>Ascent and descent of the source font in units of the font size.</summary>
+        private float _ascent, _descent;
+
+        /// <summary>Space between the descent of one line and the ascent of the next in units of the font size.</summary>
+        private float _gap;
+
+        /// <summary>Offset which the converter added to the label for the anchor Godot lacks, in units of the font size.</summary>
+        private float _inset;
+
         /// <summary>Attaches the text to its label.</summary>
         /// <param name="label">The converted label, which remains the source of the font and the layout.</param>
         /// <returns>The attached text.</returns>
@@ -32,7 +41,46 @@ namespace MajdataPlay.GodotPlayer
             };
             label.AddChild(text, false, InternalMode.Back);
             text.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            text.ReadMetrics();
+            // An auto-sized label changes its font size and offsets while drawing itself.
+            label.ThemeChanged += text.QueueRedraw;
             return text;
+        }
+
+        /// <summary>Resolves the line metrics of the label.</summary>
+        private void ReadMetrics()
+        {
+            const int SAMPLE = 100;
+            var font = _label.GetThemeFont("font");
+            _ascent = font.GetAscent(SAMPLE) / SAMPLE;
+            _descent = font.GetDescent(SAMPLE) / SAMPLE;
+            _gap = _label.GetThemeConstant("line_spacing") / (float)_label.GetThemeFontSize("font_size");
+            if (!_label.HasMeta("text_em"))
+            {
+                return;
+            }
+            // The converter exports the face metrics, because a Godot font counts the tallest of its fallbacks.
+            var values = _label.GetMeta("text_em").AsGodotDictionary();
+            var height = values["height"].AsSingle();
+            var face = (font as FontVariation)?.BaseFont ?? font;
+            var balance = (face.GetAscent(SAMPLE) - face.GetDescent(SAMPLE)) / SAMPLE;
+            _ascent = (height + balance) / 2f;
+            _descent = (height - balance) / 2f;
+            _gap = values["pitch"].AsSingle() - height;
+            _inset = values["inset"].AsSingle();
+        }
+
+        /// <summary>Resolves the source text rectangle, which the size of the label exceeds while its content is larger.</summary>
+        /// <returns>The rectangle in the coordinates of this control.</returns>
+        private Rect2 GetTextArea()
+        {
+            var parent = _label.GetParentAreaSize();
+            var begin = new Vector2(_label.AnchorLeft, _label.AnchorTop) * parent + new Vector2(_label.OffsetLeft, _label.OffsetTop);
+            var end = new Vector2(_label.AnchorRight, _label.AnchorBottom) * parent + new Vector2(_label.OffsetRight, _label.OffsetBottom);
+            var margins = _label.GetThemeStylebox("normal");
+            var shift = Mathf.RoundToInt(_inset * _label.GetThemeFontSize("font_size"));
+            var origin = begin - _label.Position - new Vector2(0f, shift) + margins.GetOffset();
+            return new Rect2(origin, end - begin - margins.GetMinimumSize());
         }
 
         /// <summary>Shows a formatted text, or leaves an ordinary one to the label.</summary>
@@ -54,29 +102,29 @@ namespace MajdataPlay.GodotPlayer
                 return;
             }
             var font = _label.GetThemeFont("font");
-            var size = ResolveSize(font);
-            var spacing = _label.GetThemeConstant("line_spacing");
-            var top = Size.Y - Measure(font, size).Y;
-            top = _label.VerticalAlignment switch
+            var area = GetTextArea();
+            var size = ResolveSize(font, area.Size);
+            var space = area.Size.Y - Measure(font, size, area.Size.X).Y;
+            var top = area.Position.Y + _label.VerticalAlignment switch
             {
                 VerticalAlignment.Top => 0f,
-                VerticalAlignment.Center => top / 2f,
-                _ => top
+                VerticalAlignment.Center => space / 2f + _inset * size,
+                _ => space
             };
             var first = 0;
             while (first < _runs.Count)
             {
                 var end = GetLineEnd(first);
-                var extent = MeasureLine(font, size, first, end);
-                var left = _label.HorizontalAlignment switch
+                var extent = MeasureLine(font, size, area.Size.X, first, end);
+                var left = area.Position.X + _label.HorizontalAlignment switch
                 {
-                    HorizontalAlignment.Center => (Size.X - extent.X) / 2f,
-                    HorizontalAlignment.Right => Size.X - extent.X,
+                    HorizontalAlignment.Center => (area.Size.X - extent.X) / 2f,
+                    HorizontalAlignment.Right => area.Size.X - extent.X,
                     _ => 0f
                 };
-                DrawLine(font, size, first, end, new Vector2(left, top + GetAscent(font, size, first, end)));
-                var next = end < _runs.Count ? _runs[end].Line - _runs[first].Line : 0;
-                top += (extent.Y + spacing) * next;
+                var baseline = top + _ascent * GetLineSize(size, first, end);
+                DrawLine(font, size, area.Size.X, first, end, new Vector2(left, baseline));
+                top += GetLineStep(size, extent.Y, first, end);
                 first = end;
             }
         }
@@ -84,18 +132,19 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Draws the runs of one line.</summary>
         /// <param name="font">Font with the source fallbacks.</param>
         /// <param name="size">Resolved size of the label.</param>
+        /// <param name="width">Width of the text rectangle.</param>
         /// <param name="first">First run of the line.</param>
         /// <param name="end">First run after the line.</param>
         /// <param name="origin">Left end of the baseline.</param>
-        private void DrawLine(Font font, int size, int first, int end, Vector2 origin)
+        private void DrawLine(Font font, int size, float width, int first, int end, Vector2 origin)
         {
             var advance = 0f;
             for (var i = first; i < end; i++)
             {
                 var run = _runs[i];
-                advance = run.Position is { } position ? position * Size.X : advance;
+                advance = run.Position is { } position ? position * width : advance;
                 var glyphs = GetGlyphSize(run, size);
-                var lift = run.Raised ? font.GetAscent(GetRunSize(run, size)) * SuperscriptScale : 0f;
+                var lift = run.Raised ? _ascent * GetRunSize(run, size) * SuperscriptScale : 0f;
                 var color = _label.SelfModulate;
                 if (run.Tint is { } tint)
                 {
@@ -104,7 +153,7 @@ namespace MajdataPlay.GodotPlayer
                 var start = origin + new Vector2(advance, -lift);
                 if (run.Cell <= 0f)
                 {
-                    DrawString(font, start, run.Text, fontSize: glyphs, modulate: color);
+                    DrawGlyphs(font, start, run.Text, glyphs, color);
                 }
                 else
                 {
@@ -113,17 +162,49 @@ namespace MajdataPlay.GodotPlayer
                     {
                         var character = run.Text[index].ToString();
                         var margin = (cell - font.GetStringSize(character, fontSize: glyphs).X) / 2f;
-                        DrawString(font, start + new Vector2(cell * index + margin, 0f), character, fontSize: glyphs, modulate: color);
+                        DrawGlyphs(font, start + new Vector2(cell * index + margin, 0f), character, glyphs, color);
                     }
                 }
                 advance += GetAdvance(font, size, run);
             }
         }
 
+        /// <summary>Draws characters with the shadow and outline of the label, which follow the glyph size.</summary>
+        /// <param name="font">Font with the source fallbacks.</param>
+        /// <param name="start">Left end of the baseline.</param>
+        /// <param name="text">Characters without markup.</param>
+        /// <param name="size">Glyph size in pixels.</param>
+        /// <param name="color">Fill color, whose opacity also applies to the effects.</param>
+        private void DrawGlyphs(Font font, Vector2 start, string text, int size, Color color)
+        {
+            var scale = size / (float)_label.GetThemeFontSize("font_size");
+            var shadow = _label.GetThemeColor("font_shadow_color");
+            if (shadow.A > 0f)
+            {
+                var offset = new Vector2(_label.GetThemeConstant("shadow_offset_x"), _label.GetThemeConstant("shadow_offset_y")) * scale;
+                var growth = Mathf.RoundToInt(_label.GetThemeConstant("shadow_outline_size") * scale);
+                shadow.A *= color.A;
+                if (growth > 0)
+                {
+                    DrawStringOutline(font, start + offset, text, fontSize: size, size: growth, modulate: shadow);
+                }
+                DrawString(font, start + offset, text, fontSize: size, modulate: shadow);
+            }
+            var outline = Mathf.RoundToInt(_label.GetThemeConstant("outline_size") * scale);
+            if (outline > 0)
+            {
+                var ring = _label.GetThemeColor("font_outline_color");
+                ring.A *= color.A;
+                DrawStringOutline(font, start, text, fontSize: size, size: outline, modulate: ring);
+            }
+            DrawString(font, start, text, fontSize: size, modulate: color);
+        }
+
         /// <summary>Resolves the auto size of the source text with its markup applied.</summary>
         /// <param name="font">Font with the source fallbacks.</param>
+        /// <param name="area">Size of the text rectangle.</param>
         /// <returns>The size in whole pixels.</returns>
-        private int ResolveSize(Font font)
+        private int ResolveSize(Font font, Vector2 area)
         {
             if (!_label.HasMeta("size_range"))
             {
@@ -135,8 +216,8 @@ namespace MajdataPlay.GodotPlayer
             while (low < high)
             {
                 var size = low + (high - low + 1) / 2;
-                var extent = Measure(font, size);
-                if (extent.X <= Size.X && extent.Y <= Size.Y)
+                var extent = Measure(font, size, area.X);
+                if (extent.X <= area.X && extent.Y <= area.Y)
                 {
                     low = size;
                 }
@@ -151,18 +232,17 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Measures all lines at one label size.</summary>
         /// <param name="font">Font with the source fallbacks.</param>
         /// <param name="size">Label size in pixels.</param>
+        /// <param name="width">Width of the text rectangle.</param>
         /// <returns>The widest line and the total height.</returns>
-        private Vector2 Measure(Font font, int size)
+        private Vector2 Measure(Font font, int size, float width)
         {
-            var spacing = _label.GetThemeConstant("line_spacing");
             var bounds = Vector2.Zero;
             var first = 0;
             while (first < _runs.Count)
             {
                 var end = GetLineEnd(first);
-                var extent = MeasureLine(font, size, first, end);
-                var next = end < _runs.Count ? _runs[end].Line - _runs[first].Line : 0;
-                var height = next > 0 ? (extent.Y + spacing) * next : extent.Y;
+                var extent = MeasureLine(font, size, width, first, end);
+                var height = end < _runs.Count ? GetLineStep(size, extent.Y, first, end) : extent.Y;
                 bounds = new Vector2(Math.Max(bounds.X, extent.X), bounds.Y + height);
                 first = end;
             }
@@ -172,37 +252,51 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Measures the runs of one line.</summary>
         /// <param name="font">Font with the source fallbacks.</param>
         /// <param name="size">Label size in pixels.</param>
+        /// <param name="width">Width of the text rectangle.</param>
         /// <param name="first">First run of the line.</param>
         /// <param name="end">First run after the line.</param>
         /// <returns>The total advance and the height of the tallest run.</returns>
-        private Vector2 MeasureLine(Font font, int size, int first, int end)
+        private Vector2 MeasureLine(Font font, int size, float width, int first, int end)
         {
             var advance = 0f;
-            var descent = 0f;
             for (var i = first; i < end; i++)
             {
                 var run = _runs[i];
-                advance = run.Position is { } position ? position * Size.X : advance;
+                advance = run.Position is { } position ? position * width : advance;
                 advance += GetAdvance(font, size, run);
-                descent = Math.Max(descent, font.GetDescent(GetRunSize(run, size)));
             }
-            return new Vector2(advance, GetAscent(font, size, first, end) + descent);
+            return new Vector2(advance, (_ascent + _descent) * GetLineSize(size, first, end));
         }
 
-        /// <summary>Gets the distance from the top of a line to its baseline.</summary>
-        /// <param name="font">Font with the source fallbacks.</param>
+        /// <summary>Gets the font size of the tallest run of a line.</summary>
         /// <param name="size">Label size in pixels.</param>
         /// <param name="first">First run of the line.</param>
         /// <param name="end">First run after the line.</param>
-        /// <returns>The ascent of the tallest run.</returns>
-        private float GetAscent(Font font, int size, int first, int end)
+        /// <returns>The size in whole pixels.</returns>
+        private int GetLineSize(int size, int first, int end)
         {
-            var ascent = 0f;
+            var tallest = 0;
             for (var i = first; i < end; i++)
             {
-                ascent = Math.Max(ascent, font.GetAscent(GetRunSize(_runs[i], size)));
+                tallest = Math.Max(tallest, GetRunSize(_runs[i], size));
             }
-            return ascent;
+            return tallest;
+        }
+
+        /// <summary>Gets the distance from the top of a line to the top of the next one with text.</summary>
+        /// <param name="size">Label size in pixels.</param>
+        /// <param name="height">Height of the line.</param>
+        /// <param name="first">First run of the line.</param>
+        /// <param name="end">First run after the line.</param>
+        /// <returns>The distance, or zero after the last line.</returns>
+        private float GetLineStep(int size, float height, int first, int end)
+        {
+            if (end == _runs.Count)
+            {
+                return 0f;
+            }
+            var lines = _runs[end].Line - _runs[first].Line;
+            return (height + _gap * size) * lines;
         }
 
         /// <summary>Finds the end of the line starting at a run.</summary>
