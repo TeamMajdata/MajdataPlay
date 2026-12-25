@@ -48,6 +48,7 @@ KERN_FEATURE = b"6e72656b"
 # Assets that need Unity 6 or a package the copy does not install.
 REMOVED_ASSETS = [
     "Assets/Tests",
+    "Assets/Plugins/MajdataPlay/FFmpeg/Tests",
     "Assets/Resources/GraphicsStates",
     "Assets/TextMesh Pro/Shaders/*.shadergraph",
 ]
