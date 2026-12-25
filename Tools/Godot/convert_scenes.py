@@ -421,8 +421,27 @@ def play_settings(scene_name, original):
         combo = re.search(r"^  ComboColor: \{([^}]+)\}", original, re.MULTILINE)[1]
         values = [float(component.split(":")[1]) for component in combo.split(",")]
         yield "metadata/comboColor = " + vector("Color", values)
+    if scene_name == "Game":
+        yield from info_header_clips()
     if scene_name == "SlideTest":
         yield from slide_test_settings(original)
+
+
+def info_header_clips():
+    """Read the horizontal scale keys which GamePlayManager plays on the title of the center display."""
+    folder = REPO / "Assets/Animation/BGInfoHeader"
+    controller = (folder / "BGInfoHeader.controller").read_text(encoding="utf-8-sig")
+    transitions = re.findall(r"m_TransitionDuration: (\S+)", controller)
+    if set(transitions) != {"0"} or set(re.findall(r"m_Speed: (\S+)", controller)) != {"1"}:
+        raise ValueError("The info header controller has changed")
+    for key, name in (("infoHeaderFadeIn", "FadeInAnim"), ("infoHeaderFadeOut", "FadeOutAnim")):
+        clip = (folder / f"{name}.anim").read_text(encoding="utf-8-sig")
+        curve = clip.split("  m_ScaleCurves:", 1)[1].split("  m_FloatCurves:", 1)[0]
+        keys = re.findall(r"time: (\S+)\s+value: \{x: (\S+), y: 1, z: 1\}", curve)
+        flat = re.findall(r"(?:in|out)Slope: \{x: 0, y: 0, z: 0\}", curve)
+        if len(keys) < 2 or len(flat) != 2 * len(keys) or curve.count("time: ") != len(keys):
+            raise ValueError(f"Unexpected keys in {name}")
+        yield f"metadata/{key} = " + vector("PackedVector2Array", [float(value) for pair in keys for value in pair])
 
 
 def slide_test_settings(original):

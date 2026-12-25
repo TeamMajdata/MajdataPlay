@@ -1842,7 +1842,8 @@ func add_test_charts() -> bool:
         return add_chart("Mines", "(120){2},,1f,C1m,1-5m[2:1],,B1f,,,,,,,,,,,,,,,,,,,,,,,,2,E", track)
     if OS.get_cmdline_user_args().has("--background"):
         var options := FileAccess.open(storage.get_current_dir().path_join("settings.json"), FileAccess.WRITE)
-        options.store_string(JSON.stringify({"Game": {"EnforceGameFailure": "TrackSkip_FC"}}))
+        options.store_string(JSON.stringify({"Game": {"EnforceGameFailure": "TrackSkip_FC"},
+            "Display": {"BGInfo": "Achievement_101"}}))
         options.close()
         return add_chart("Delayed", "(120){1},,,,,,,,1,E", media, "&mv_seek=2\n&mv_wait=14\n") \
             and add_chart("Ended", "(120){1},,1,E", media, "&mv_seek=100000\n&mv_wait=-1\n")
@@ -1960,6 +1961,9 @@ func check_loading_progress() -> bool:
     await skip_track("List")
     return true
 
+func info_header() -> Label:
+    return current_scene.get_node(MAIN + "CenterInfoDisplayer/Header")
+
 func check_background() -> void:
     if not await select_test_chart("Delayed"):
         return
@@ -1976,14 +1980,27 @@ func check_background() -> void:
             fail("The background was visible before the lead-in")
             return
         faded = faded or level > 0
+        if info_header().scale.x > 0.001:
+            fail("The title of the center display was visible before the music")
+            return
         await process_frame
     await process_frame
     var brightness := movie.self_modulate.r
     if not faded or not is_equal_approx(brightness, 0.2) or cover.visible or not movie.visible or current_scene.VideoPosition != 0:
         fail("The first movie frame or the source fade is missing %s %s" % [faded, brightness])
         return
+    var shown := -1.0
+    var hidden := -1.0
     while float(current_scene.VideoPosition) == 0:
+        if shown < 0 and info_header().scale.x == 1:
+            shown = float(current_scene.Seconds)
+        elif shown >= 0 and hidden < 0 and info_header().scale.x < 0.001:
+            hidden = float(current_scene.Seconds)
         await process_frame
+    print("[Validation] Score title shown at ", shown, " and hidden at ", hidden)
+    if absf(shown - 0.3) > 0.2 or absf(hidden - 3.3) > 0.3:
+        fail("The score title did not fade in with the music and out after three seconds")
+        return
     var waited := (Time.get_ticks_msec() - opened) / 1000.0
     var origin := float(current_scene.Seconds)
     if absf(waited - 14) > 0.4 or absf(float(current_scene.VideoPosition) - 2) > 0.2:
@@ -2714,12 +2731,20 @@ func check_course(force_exit: bool) -> void:
         await process_frame
         if not check_timebar(section, current_scene.Seconds, track.stream.get_length() * 2.0):
             return
+        if info_header().text != "LIFE":
+            fail("The life display has no title")
+            return
+        while info_header().scale.x != 1:
+            await process_frame
         if force_exit:
             break
         if stage == 0:
             await at_beat(track, 8, 0.0, 2.0)
             await key_stroke(KEY_C)
             await at_beat(track, 187, 0.0, 2.0)
+            if info_header().scale.x != 1:
+                fail("The title of the life display was hidden")
+                return
             var counts := live_counts()
             if counts != Vector2i(1, 38) or int(life.text) >= initial_hp:
                 fail("The first stage did not apply course life damage " + str(counts))
@@ -2820,6 +2845,16 @@ func check_practice() -> void:
     var rate_ok: bool = abs(track.stream.get_length() * 1.01 - 87.824) < 0.2 and track.pitch_scale == 1
     if abs(track.get_playback_position() * 1.01 - 2.04) > 0.4 or not rate_ok:
         fail("Practice preroll or rate was not applied")
+        return
+    var opened := float(current_scene.Seconds)
+    while info_header().scale.x != 1:
+        await process_frame
+    while info_header().scale.x > 0.001:
+        await process_frame
+    var visible_for := float(current_scene.Seconds) - opened
+    print("[Validation] Practice score title hidden after ", visible_for)
+    if visible_for > 1.5:
+        fail("The score title stayed visible in practice")
         return
     await at_beat(track, 16, 0.0, 1.01)
     await key_stroke(KEY_D)
@@ -3908,6 +3943,10 @@ func run() -> void:
         var options := FileAccess.open(storage.get_current_dir().path_join("settings.json"), FileAccess.WRITE)
         options.store_string(JSON.stringify(user))
         options.close()
+    if OS.get_cmdline_user_args().has("--practice"):
+        var options := FileAccess.open(storage.get_current_dir().path_join("settings.json"), FileAccess.WRITE)
+        options.store_string(JSON.stringify({"Display": {"BGInfo": "Achievement_101"}}))
+        options.close()
     if controls or retry or skip:
         var game_options := {"ManualStartGame": true, "FastPractice": true}
         if retry or skip:
@@ -4264,6 +4303,10 @@ func play_easy() -> void:
         if OS.get_cmdline_user_args().has("--clock"):
             print("[Validation] Audio ", audio_time(player), " game ", current_scene.Seconds, " diff ", current_scene.Seconds - audio_time(player))
         await key_stroke(KEYS[lanes[i] - 1])
+    var title: Label = current_scene.get_node(MAIN + "CenterInfoDisplayer/Header")
+    if title.text != "Combo" or not title.is_visible_in_tree() or title.scale.x != 1:
+        fail("The combo title is missing " + str([title.text, title.scale]))
+        return
     if live_counts() != Vector2i(7, 1):
         fail("The live judgment panel did not reflect the first eight inputs " + str(live_counts()))
         return

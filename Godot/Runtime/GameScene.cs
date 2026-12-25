@@ -100,6 +100,12 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Owns the original cover, movie and brightness of the main display.</summary>
         private BGManager _background = null!;
 
+        /// <summary>Title of the center display, which appears with the music.</summary>
+        private InfoHeaderAnimator _infoHeader = null!;
+
+        /// <summary>Seconds until the title of a score display fades out, or null when it stays.</summary>
+        private double? _headerFadeOut;
+
 #if DEBUG && GODOT_PC
         /// <summary>Gets the current colors of the eight button lights.</summary>
         public Color[] ButtonLights
@@ -272,6 +278,7 @@ namespace MajdataPlay.GodotPlayer
             var color = GetMeta("difficulty_colors").AsColorArray()[level];
             GetNode<Control>(Info + "/EmbeddedSongCoverDisplayer/LevelCircle").SelfModulate = color;
             GetNode<Control>(Info + "/EmbeddedSongCoverDisplayer/BG/LevelColor").SelfModulate = color;
+            _infoHeader = new InfoHeaderAnimator(GetNode<Control>("CanvasTemplate/Main_Display/CenterInfoDisplayer/Header"), this);
             Counter.BindDisplay(this, history, Mods.AutoPlay != AutoplayModeOption.Disable);
             _load = PrepareAsync(song, level, _loading.Token);
         }
@@ -700,6 +707,7 @@ namespace MajdataPlay.GodotPlayer
             var previous = Seconds;
             AdvanceClock(delta);
             UpdateBackground(Seconds - previous);
+            UpdateInfoHeader(delta);
             _time.OnPreUpdate(Seconds, DisplayLength);
             _playback.Update(Seconds, DisplayLength);
             if (_lastSecond != (int)Seconds)
@@ -734,6 +742,7 @@ namespace MajdataPlay.GodotPlayer
             if (_playing)
             {
                 UpdateBackground(delta);
+                UpdateInfoHeader(delta);
                 _playback.UpdateEffects();
             }
             ObserveTransition();
@@ -881,6 +890,7 @@ namespace MajdataPlay.GodotPlayer
                 _backgroundReady = true;
                 _videoPending = true;
                 _background.SetBrightness(brightness);
+                ShowInfoHeader();
             }
             if (_videoPending && _timer.ElapsedSecondsAsFloat >= _videoWait)
             {
@@ -893,6 +903,33 @@ namespace MajdataPlay.GodotPlayer
             {
                 _background.SetBrightness(0);
             }
+        }
+
+        /// <summary>Opens the title of the center display with the music and schedules the end of a score title.</summary>
+        private void ShowInfoHeader()
+        {
+            MajDebug.LogInfo($"Chart playback speed: {Mods.PlaybackSpeed}x");
+            _infoHeader.FadeIn();
+            if (!_round.IsDanMode && GameplayChart.HidesInfoHeader(MajEnv.UserSettings.Display.BGInfo))
+            {
+                _headerFadeOut = _round.IsPracticeMode ? 0 : 3;
+            }
+        }
+
+        /// <summary>Advances the title of the center display and its delayed end.</summary>
+        /// <param name="delta">Elapsed seconds since the last rendered frame.</param>
+        private void UpdateInfoHeader(double delta)
+        {
+            if (_headerFadeOut.HasValue && !_loading.IsCancellationRequested)
+            {
+                _headerFadeOut -= delta;
+                if (_headerFadeOut <= 0)
+                {
+                    _headerFadeOut = null;
+                    _infoHeader.FadeOut();
+                }
+            }
+            _infoHeader.Update(delta);
         }
 
         /// <summary>Starts the result transition requested by the original end-of-track logic.</summary>
