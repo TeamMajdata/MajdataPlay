@@ -353,13 +353,13 @@ namespace MajdataPlay.GodotPlayer
             }
             if (!IsPrepared)
             {
-                if (movie.Error is { } failure)
+                IsPrepared = movie.DisplayFirstFrame();
+                if (!IsPrepared && movie.Error is { } failure)
                 {
                     Close();
                     Fail(failure);
                     return;
                 }
-                IsPrepared = movie.DisplayFirstFrame();
                 if (IsPrepared && _playWhenReady)
                 {
                     _playWhenReady = false;

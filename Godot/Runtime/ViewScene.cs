@@ -1,5 +1,6 @@
 #nullable enable
 using Godot;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Scenes.Game;
@@ -7,15 +8,18 @@ using MajdataPlay.Scenes.View;
 using MajdataPlay.Scenes.View.Types;
 using MajSimai;
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using FileSystem = MajdataPlay.IO.Storage.FileSystem;
 
 namespace MajdataPlay.GodotPlayer
 {
     /// <summary>Runs the original local chart editor protocol on the converted landscape View scene.</summary>
     public sealed partial class ViewScene : Node
     {
+        /// <summary>The time BGManager allows for preparing the first video frame.</summary>
+        private const ulong PreloadTimeoutMilliseconds = 15000;
+
         /// <summary>Time formatter shared with the Game HUD.</summary>
         private TimeDisplayer _time = null!;
 
@@ -129,10 +133,7 @@ namespace MajdataPlay.GodotPlayer
                 return;
             }
             _manager = new ViewManager(this);
-            if (Host.Cover != null || !string.IsNullOrEmpty(Host.Movie))
-            {
-                ShowBackground();
-            }
+            _ = _manager.Start();
         }
 
         /// <summary>Transfers an editor channel to the session only after its load has completed.</summary>
@@ -163,11 +164,9 @@ namespace MajdataPlay.GodotPlayer
 
         /// <summary>Applies BGManager's picture layout, fitting the width of the cover and keeping its aspect.</summary>
         /// <param name="picture">The editor cover, or null for the empty background after Stop.</param>
-        private void SetBackgroundPicture(Texture2D? picture)
+        internal void SetBackgroundPic(Texture2D? picture)
         {
-            _movie?.Dispose();
-            _movie = null;
-            _background.GetNode<TextureRect>("VideoRenderer").Hide();
+            DisableVideo();
             var cover = _background.GetNode<TextureRect>("Cover");
             cover.Texture = picture;
             cover.Scale = Vector2.One;
@@ -175,16 +174,63 @@ namespace MajdataPlay.GodotPlayer
             {
                 cover.Scale = new Vector2(1, (float)picture.GetHeight() / picture.GetWidth());
             }
-            cover.Show();
         }
 
-        /// <summary>Shows the loaded cover and movie at the points where the source ViewManager binds them.</summary>
-        private void ShowBackground()
+        /// <summary>Closes the movie and shows the cover, as BGManager does. A pending preload ends without an effect.</summary>
+        internal void DisableVideo()
         {
-            SetBackgroundPicture(Host.Cover);
-            if (!string.IsNullOrEmpty(Host.Movie) && FileSystem.File.Open(Host.Movie).Exists)
+            _movie?.Dispose();
+            _movie = null;
+            _background.GetNode<TextureRect>("VideoRenderer").Hide();
+            _background.GetNode<TextureRect>("Cover").Show();
+        }
+
+        /// <summary>Shows the cover until the first frame of the movie is ready, and keeps it when the movie fails.</summary>
+        /// <param name="path">The local movie path.</param>
+        /// <param name="fallback">The editor cover, or null for the empty background.</param>
+        /// <returns>The preparation of the first frame, which does not start the playback clock.</returns>
+        /// <exception cref="OperationCanceledException">The scene closed during preparation.</exception>
+        internal async Task SetMovieAsync(string path, Texture2D? fallback)
+        {
+            SetBackgroundPic(fallback);
+            var movie = new VideoSurface(_background, path);
+            _movie = movie;
+            var started = Time.GetTicksMsec();
+            try
             {
-                _movie = new VideoSurface(_background, Host.Movie);
+                while (!movie.DisplayFirstFrame())
+                {
+                    if (movie.Error is { } failure)
+                    {
+                        throw failure;
+                    }
+                    if (movie.EndOfStream)
+                    {
+                        throw new InvalidDataException("The input contains no decodable video frames.");
+                    }
+                    if (Time.GetTicksMsec() - started >= PreloadTimeoutMilliseconds)
+                    {
+                        throw new TimeoutException();
+                    }
+                    await PlayerSession.Instance.NextFrameAsync(Lifetime);
+                    if (movie != _movie)
+                    {
+                        // A newer load or a picture change owns the background now.
+                        return;
+                    }
+                }
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                if (error is TimeoutException)
+                {
+                    MajDebug.LogError("MAJTEXT_ERR_VIDEO_PLAYER_PREPARE_TIMEOUT".i18n());
+                }
+                else
+                {
+                    MajDebug.LogException(error);
+                }
+                SetBackgroundPic(fallback);
             }
         }
 
@@ -207,13 +253,6 @@ namespace MajdataPlay.GodotPlayer
             _playback = new NotePlayback(_field, _player, mods, null);
             await _playback.LoadAsync(chart, 0, Lifetime);
             Lifetime.ThrowIfCancellationRequested();
-            ShowBackground();
-        }
-
-        /// <summary>Returns to the converted default background after a Stop request.</summary>
-        internal void StopVideo()
-        {
-            SetBackgroundPicture(null);
         }
 
         /// <summary>Pauses the optional movie with the source transport.</summary>

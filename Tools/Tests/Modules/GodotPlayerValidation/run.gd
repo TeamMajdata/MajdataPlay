@@ -2326,6 +2326,29 @@ func editor_request(peer: WebSocketPeer, command: String, response: String, payl
     fail("Timed out waiting for " + command)
     return {}
 
+func open_view_settings() -> bool:
+    var settings: Control = current_scene.get_node("Main_Display/SettingButton")
+    var hit := settings.get_global_rect().get_center()
+    print("[Validation] Settings button at ", hit, " viewport ", root.get_visible_rect(), " visible ", settings.is_visible_in_tree())
+    # Keep GUI capture intact across the down and up events of a single synchronous click.
+    root.gui_disable_input = false
+    for pressed in [true, false]:
+        var click := InputEventMouseButton.new()
+        click.position = hit
+        click.global_position = hit
+        click.button_index = MOUSE_BUTTON_LEFT
+        click.pressed = pressed
+        root.push_input(click, true)
+    root.gui_disable_input = true
+    var ready_by := Time.get_ticks_msec() + 6000
+    while (not current_scene or current_scene.name != "Setting") and Time.get_ticks_msec() < ready_by:
+        await process_frame
+    if not current_scene or current_scene.name != "Setting":
+        fail("The editor settings button did not open the source settings")
+        return false
+    await scene_named("Setting")
+    return true
+
 func check_view() -> void:
     await scene_named("View")
     var peer := WebSocketPeer.new()
@@ -2423,26 +2446,8 @@ func check_view() -> void:
         fail("Editor stop did not clear timing and retain the loaded media")
         return
     var stream_id := player.stream.get_instance_id() if player else 0
-    var settings: Control = current_scene.get_node("Main_Display/SettingButton")
-    var hit := settings.get_global_rect().get_center()
-    print("[Validation] Settings button at ", hit, " viewport ", root.get_visible_rect(), " visible ", settings.is_visible_in_tree())
-    # Keep GUI capture intact across the down and up events of a single synchronous click.
-    root.gui_disable_input = false
-    for pressed in [true, false]:
-        var click := InputEventMouseButton.new()
-        click.position = hit
-        click.global_position = hit
-        click.button_index = MOUSE_BUTTON_LEFT
-        click.pressed = pressed
-        root.push_input(click, true)
-    root.gui_disable_input = true
-    var ready_by := Time.get_ticks_msec() + 6000
-    while (not current_scene or current_scene.name != "Setting") and Time.get_ticks_msec() < ready_by:
-        await process_frame
-    if not current_scene or current_scene.name != "Setting":
-        fail("The editor settings button did not open the source settings")
+    if not await open_view_settings():
         return
-    await scene_named("Setting")
     peer.poll()
     while peer.get_available_packet_count():
         peer.get_packet()
@@ -2507,10 +2512,15 @@ func check_view() -> void:
             fail("Editor did not replace the old track with EX-AID")
             return
         var surface: TextureRect = current_scene.get_node("Background/BackgroundCanvas/VideoRenderer")
+        var movie_cover: TextureRect = current_scene.get_node("Background/BackgroundCanvas/Cover")
         for start_at in [28.0, 5.0]:
             await editor_request(peer, "Play", "PlayStarted", {
                 "StartAt": start_at, "SimaiFumen": expert, "Offset": offset, "Speed": 1.0
             })
+            # The source prepares the first frame before it answers Play.
+            if not surface.visible or not surface.texture or movie_cover.visible or current_scene.VideoPosition < 0:
+                fail("The first movie frame was not ready when playback started")
+                return
             await create_timer(1.1).timeout
             var frame: float = current_scene.VideoPosition
             print("[Validation] Editor EX-AID seek ", start_at, " music ", current_scene.MusicPosition, " video ", frame)
@@ -2532,6 +2542,32 @@ func check_view() -> void:
             if surface.visible or surface.texture:
                 fail("The editor retained a stale movie frame after Stop")
                 return
+        # Returning to View prepares the movie again without starting its clock.
+        if not await open_view_settings():
+            return
+        await key_stroke(KEY_ESCAPE)
+        await scene_named("View")
+        surface = current_scene.get_node("Background/BackgroundCanvas/VideoRenderer")
+        movie_cover = current_scene.get_node("Background/BackgroundCanvas/Cover")
+        while not surface.visible:
+            await process_frame
+        await create_timer(0.3).timeout
+        status = await editor_request(peer, "State", "Ok")
+        if status.get("State") != "Loaded" or movie_cover.visible or current_scene.VideoPosition > 0.1:
+            fail("The movie was not prepared with the View scene " + str([status, current_scene.VideoPosition]))
+            return
+        # A file without a video stream keeps the cover and does not stop the preview.
+        await editor_request(peer, "Load", "LoadOk", {
+            "TrackPath": movie_dir.path_join("track.opus"), "ImagePath": movie_dir.path_join("bg.png"),
+            "VideoPath": movie_dir.path_join("track.opus")
+        })
+        status = await editor_request(peer, "Play", "PlayStarted", {
+            "StartAt": 5.0, "SimaiFumen": expert, "Offset": offset, "Speed": 1.0
+        })
+        if status.get("State") != "Playing" or not movie_cover.visible or not movie_cover.texture or surface.visible:
+            fail("The cover did not replace an unreadable movie")
+            return
+        await editor_request(peer, "Stop", "PlayStopped")
         print("GODOT_VIEW_VIDEO_PASSED")
     peer.close()
     peer.poll()

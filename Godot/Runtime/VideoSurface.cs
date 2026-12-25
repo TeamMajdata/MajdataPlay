@@ -315,6 +315,10 @@ namespace MajdataPlay.GodotPlayer
             using var frame = _decoder.TakeFrame();
             if (frame == null)
             {
+                if (_mayRetry && _decoder.Error is { } error && _decoder.Info?.HardwareDecoding == true)
+                {
+                    RetrySoftware(0, error.GetType().Name);
+                }
                 return false;
             }
             Present(frame);

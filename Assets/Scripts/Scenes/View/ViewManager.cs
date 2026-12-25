@@ -40,6 +40,15 @@ namespace MajdataPlay.Scenes.View
         /// <summary>Gets the editor channel retained across visits to Settings.</summary>
         private AudioSampleWrap? _audioSample => _scene.Host.Track;
 
+        /// <summary>Gets the editor cover retained across visits to Settings.</summary>
+        private Godot.Texture2D? _bgCover => _scene.Host.Cover;
+
+        /// <summary>Gets the editor movie path retained across visits to Settings.</summary>
+        private string? _videoPath => _scene.Host.Movie;
+
+        /// <summary>Gets the background of the converted scene.</summary>
+        private ViewScene _bgManager => _scene;
+
         /// <summary>Gets the note and answer channels of the current preview.</summary>
         private NoteAudioManager _noteAudioManager => _scene.Sounds;
 
@@ -170,6 +179,13 @@ namespace MajdataPlay.Scenes.View
             //PlayerSettings.resizableWindow = true;
             //Screen.SetResolution(1920, 1080, false);
         }
+#endif
+#if GODOT
+        /// <summary>Restores the background when the scene opens with media loaded.</summary>
+        /// <returns>The preparation of the first video frame.</returns>
+        internal async Task Start()
+        {
+#else
         async void Start()
         {
             _bgManager = Majdata<BGManager>.Instance!;
@@ -181,6 +197,7 @@ namespace MajdataPlay.Scenes.View
             _timeDisplayer = Majdata<TimeDisplayer>.Instance!;
             _chartAnalyzer = Majdata<ChartVisualDisplayer>.Instance!;
 
+#endif
             if (!string.IsNullOrEmpty(_videoPath))
             {
                 var previousState = _state;
@@ -203,7 +220,6 @@ namespace MajdataPlay.Scenes.View
                 _bgManager.SetBackgroundPic(_bgCover);
             }
         }
-#endif
 #if GODOT
         /// <summary>Advances the editor timeline on the host scene's render frame.</summary>
         internal void Update()
@@ -360,11 +376,7 @@ namespace MajdataPlay.Scenes.View
                 await YieldFrameAsync();
                 _audioSample!.Pause();
                 _noteAudioManager.PauseAnswerTrack();
-#if GODOT
-                _scene.PauseVideo();
-#else
                 _bgManager.PauseVideo();
-#endif
                 _thisFrameSec = (float)_audioSample.CurrentSec;
                 _state = ViewStatus.Paused;
                 return true;
@@ -405,12 +417,11 @@ namespace MajdataPlay.Scenes.View
                 _thisFrameSec = 0;
 #if GODOT
                 _scene.ClearPlayback();
-                _scene.StopVideo();
 #else
                 ClearAll();
                 _bgManager.StopVideo();
-                _bgManager.SetBackgroundPic(null);
 #endif
+                _bgManager.SetBackgroundPic(null);
                 _state = ViewStatus.Loaded;
                 return true;
             }
@@ -593,7 +604,8 @@ namespace MajdataPlay.Scenes.View
                 await _noteLoader.LoadNotesIntoPoolAsync(_chart);
                 await _noteManager.InitAsync();
                 await UniTask.SwitchToMainThread();
-                if (_videoPath.IsNullOrEmpty())
+#endif
+                if (string.IsNullOrEmpty(_videoPath))
                 {
                     _bgManager.DisableVideo();
                     _bgManager.SetBackgroundPic(_bgCover);
@@ -602,7 +614,6 @@ namespace MajdataPlay.Scenes.View
                 {
                     await _bgManager.SetMovieAsync(_videoPath, _bgCover);
                 }
-#endif
                 _audioSample!.CurrentSec = startAt;
 #if !GODOT
                 await UniTask.SwitchToThreadPool();

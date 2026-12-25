@@ -197,6 +197,12 @@ def validate(name, case, log):
             if log.count(error) != 1:
                 raise ValueError(f"expected one report of {error}")
             log = log.replace(error, "[expected]")
+    if "--editor-video" in case.flags:
+        # The unreadable movie is reported by the decoder, its session and the preview.
+        missing = r"\]\[E\](?:\[FFmpeg\]\[(?:Decoder|Session)\][^:\n]+: |System\.InvalidOperationException: )Find video stream: "
+        if len(re.findall(missing, log)) != 3:
+            raise ValueError("the unreadable movie was not logged once")
+        log = re.sub(missing, "][expected]", log)
     if name == "tools":
         error = "ERROR: [FFmpegTest] Native GPU video playback is unavailable."
         if log.count(error) != 1:
