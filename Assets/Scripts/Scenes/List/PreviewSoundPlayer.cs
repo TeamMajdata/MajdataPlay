@@ -83,7 +83,7 @@ namespace MajdataPlay.Scenes.List
         {
             var selectSound = MajInstances.AudioManager.GetSFX("bgm_select.mp3");
             AudioSampleWrap? previewSample = null;
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
             var requested = MajDebug.MinLogLevel == LogLevel.Debug ? InputClock.Now : 0;
             var stage = "delay";
 #endif
@@ -95,11 +95,11 @@ namespace MajdataPlay.Scenes.List
 #endif
                 await Task.Delay(loadDelayMS, cancellationToken: token);
 
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
                 stage = "chart";
 #endif
                 var simaiChart = await info.GetMaidataAsync(token: token);
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
                 stage = "load";
 #endif
 #if GODOT
@@ -222,7 +222,7 @@ namespace MajdataPlay.Scenes.List
                     return;
                 }
                 previewSample.Play();
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
                 stage = "playing";
 #endif
                 _isPreviewPlaying = true;
@@ -307,7 +307,7 @@ namespace MajdataPlay.Scenes.List
                     previewSample.IsLoop = false;
 #endif
                 }
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
                 if (requested != 0)
                 {
                     MajDebug.LogDebug("Audio", $"[SyncTrace] preview song={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(info):X8} " +
