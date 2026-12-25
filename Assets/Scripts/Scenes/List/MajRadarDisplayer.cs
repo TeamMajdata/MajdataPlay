@@ -278,7 +278,6 @@ namespace MajdataPlay
         private void SetRadar(IList<float> scores, float estimate)
         {
             _motion.TryCancel();
-            _panel.Show();
             _motion = _panel.CreateTween().SetParallel();
             var maximum = 0;
             for (var i = 0; i < _fills.Length; i++)

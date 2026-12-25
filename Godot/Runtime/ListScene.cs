@@ -29,28 +29,21 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Colors exported from the Unity runtime database in chart order.</summary>
         internal Color[] DifficultyColors { get; private set; } = Array.Empty<Color>();
 
+        /// <summary>Gets the original sorted collections and their tabs.</summary>
+        internal CollectionListManager Collections { get; private set; } = null!;
+
         /// <summary>The original foreground and thumbnail binding controller.</summary>
         internal CoverListManager Carousel { get; private set; } = null!;
 
-        /// <summary>Initializes local collection mode and removes unbound preview content.</summary>
+        /// <summary>Connects the original list managers in the order of their serialized references.</summary>
         public override void _Ready()
         {
             var session = PlayerSession.Instance;
             session.Enter(this);
-            _ = session.RevealAsync(this, 2);
+            Collections = new CollectionListManager();
             DifficultyColors = GetMeta("difficulty_colors").AsColorArray();
             var canvas = GetNode<Control>("CanvasTemplate");
             Profile = new UserInfoDisplayer(canvas.GetNode<Control>("Sub_Display/UserInfo"));
-            foreach (var path in new[]
-            {
-                "CanvasTemplate/Sub_Display/MajRadar",
-                "CanvasTemplate/Sub_Display/ChartVisualDisplayer",
-                Covers + "/CenterCoverDisplayer/ChartMetadataDisplayer/InfoB",
-                Covers + "/WhenCollectionIsEmpty"
-            })
-            {
-                GetNode<Control>(path).Hide();
-            }
             var keyword = session.Order.Keyword;
             SetIndicator("List filtered", !string.IsNullOrEmpty(keyword), keyword);
             SetIndicator("Mod", MajEnv.SystemSettings.Mod.IsAnyModActive());
@@ -58,16 +51,9 @@ namespace MajdataPlay.GodotPlayer
             hint.Text = session.Text("MAJTEXT_LIST_INPUT_HINT");
             hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             CenterCover = new CenterCoverDisplayer(this, Favorite);
-            Carousel = new CoverListManager(this, GetNode<Control>(Covers), session.Catalog);
+            Carousel = new CoverListManager(this, GetNode<Control>(Covers), Collections);
+            Collections.Bind(canvas.GetNode<Control>("Main_Display/CollectionList"), CenterCover, Carousel);
             _manager = new ListManager(this);
-        }
-
-        /// <summary>Restores the converted song and folder slots after the controller resolves its selection.</summary>
-        /// <param name="catalog">The source sorted collection manager.</param>
-        internal void BindCollections(CollectionListManager catalog)
-        {
-            catalog.Bind(GetNode<Control>("CanvasTemplate/Main_Display/CollectionList"), this);
-            Refresh();
         }
 
         /// <summary>Applies the source filter and modifier indicators without parsing user input as markup.</summary>
@@ -99,23 +85,13 @@ namespace MajdataPlay.GodotPlayer
             _manager?.Update();
             Profile.Update();
             CenterCover.LateUpdate();
-            PlayerSession.Instance.Catalog.UpdateTitles((float)delta);
+            Collections.UpdateTitles((float)delta);
             var wasFavorite = Favorite.IsFavorite;
             Favorite.LateUpdate();
             if (Favorite.IsFavorite != wasFavorite)
             {
                 CenterCover.RefreshFavorite();
-                Refresh();
             }
-        }
-
-        /// <summary>Synchronizes the original cover window after a collection or level change.</summary>
-        internal void Refresh()
-        {
-            var session = PlayerSession.Instance;
-            CenterCover.SetDifficulty((int)session.Level);
-            Carousel.SetDifficulty((int)session.Level);
-            Carousel.Restore(session.Songs);
         }
 
         /// <summary>Shares a request between the foreground cover and thumbnail for the same chart.</summary>
@@ -174,7 +150,7 @@ namespace MajdataPlay.GodotPlayer
         public override void _ExitTree()
         {
             _manager?.Dispose();
-            PlayerSession.Instance.Catalog?.Unbind();
+            Collections.Dispose();
             Carousel?.Dispose();
             CenterCover?.Dispose();
         }

@@ -37,15 +37,6 @@ namespace MajdataPlay.Scenes.List
         /// <summary>The original center cover root.</summary>
         private readonly Control _root;
 
-        /// <summary>Sub-display graph container.</summary>
-        private readonly Control _graph;
-
-        /// <summary>Source radar container.</summary>
-        private readonly Control _radarPanel;
-
-        /// <summary>Metadata block that becomes visible for a settled song.</summary>
-        private readonly Control _timing;
-
         /// <summary>Local best score panel.</summary>
         private readonly MaiScoreDisplayer _scoreDisplayer;
 
@@ -161,13 +152,9 @@ namespace MajdataPlay.Scenes.List
             _bgSongCoverDisplayer = new SceneImage(_bgSongCoverTransform);
             _backgroundOrigin = _bgSongCoverTransform.Position;
             _scoreDisplayer = new MaiScoreDisplayer(_root.GetNode<Control>("MaiScoreDisplayer"));
-            var metadata = _root.GetNode<Control>("ChartMetadataDisplayer");
-            _timing = metadata.GetNode<Control>("InfoB");
-            _metadataDisplayer = new ChartMetadataDisplayer(metadata);
-            _graph = canvas.GetNode<Control>("Sub_Display/ChartVisualDisplayer");
-            _chartAnalyzer = new ChartVisualDisplayer(_graph.GetNode<TextureRect>("Graph"));
-            _radarPanel = canvas.GetNode<Control>("Sub_Display/MajRadar");
-            _majRadar = new MajRadarDisplayer(_radarPanel);
+            _metadataDisplayer = new ChartMetadataDisplayer(_root.GetNode<Control>("ChartMetadataDisplayer"));
+            _chartAnalyzer = new ChartVisualDisplayer(canvas.GetNode<TextureRect>("Sub_Display/ChartVisualDisplayer/Graph"));
+            _majRadar = new MajRadarDisplayer(canvas.GetNode<Control>("Sub_Display/MajRadar"));
             _onlineInfoDisplayer = new OnlineInfoDisplayer(_root.GetNode<Control>("OnlineInfoDisplayer"));
             _onlineScoreRankDisplayer = new OnlineScoreRankDisplayer(canvas.GetNode<Control>("Sub_Display/OnlineScoreRankDisplayer"));
             _previewPlayer = new PreviewSoundPlayer(canvas.GetNode("Main_Display/PreviewPlayer"));
@@ -177,11 +164,10 @@ namespace MajdataPlay.Scenes.List
         /// <summary>Applies completed original controller tasks once per active selection frame.</summary>
         internal void LateUpdate()
         {
-            if (_cts.IsCancellationRequested)
+            if (_root.Visible)
             {
-                return;
+                _metadataDisplayer.LateUpdate();
             }
-            _metadataDisplayer.LateUpdate();
             _chartAnalyzer.LateUpdate();
             _majRadar.LateUpdate();
             _onlineScoreRankDisplayer.LateUpdate();
@@ -218,25 +204,22 @@ namespace MajdataPlay.Scenes.List
             _majRadar.Dispose();
 #endif
         }
-#if !GODOT
+        /// <summary>Cancels the selection when the cover root is hidden.</summary>
         private void OnDisable()
         {
             _cts.Cancel();
             _ctsOnLevelChanged.Cancel();
             _bgSongCoverAnim.TryCancel();
+#if GODOT
+            _favoriteAdder.Hide();
+            _previewPlayer.Stop();
+#endif
         }
 
-#endif
         /// <summary>Updates the selected chart's information and cabinet lights without replacing cover graphics.</summary>
         /// <param name="i">The selected chart difficulty index.</param>
         public void SetDifficulty(int i)
         {
-#if GODOT
-            if (_currentSongDetail != null && _diff == i)
-            {
-                return;
-            }
-#endif
             _ctsOnLevelChanged.Cancel();
             _ctsOnLevelChanged.Dispose();
             _ctsOnLevelChanged = new();
@@ -325,11 +308,6 @@ namespace MajdataPlay.Scenes.List
                 _ctsOnLevelChanged.Cancel();
                 _bgSongCoverAnim.TryCancel();
             }
-#if GODOT
-            _graph.Visible = visible;
-            _timing.Visible = visible;
-            _radarPanel.Visible = visible;
-#endif
             _favoriteRoot?.SetActive(visible);
         }
         public void SetActive(bool state)
@@ -338,7 +316,7 @@ namespace MajdataPlay.Scenes.List
             _root.SetActive(state);
             if (!state)
             {
-                SetSelectionDetailsVisible(false);
+                OnDisable();
                 _bgSongCoverDisplayer.sprite = null;
             }
 #else

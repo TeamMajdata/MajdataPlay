@@ -23,7 +23,7 @@ namespace MajdataPlay.Scenes.List
 {
 #if GODOT
     /// <summary>Hosts the original collection views, rank sorting and pooled tab displayers.</summary>
-    internal sealed class CollectionListManager
+    internal sealed class CollectionListManager : IDisposable
 #else
     public class CollectionListManager : MonoBehaviour
 #endif
@@ -37,8 +37,11 @@ namespace MajdataPlay.Scenes.List
         public SongCollection SelectedCollection => _currentCollection;
 
 #if GODOT
-        /// <summary>Converted binding that follows the source collection and level selections.</summary>
-        private ListScene? _scene;
+        /// <summary>Settled-song panels following the selected level.</summary>
+        private CenterCoverDisplayer _centerCoverDisplayer = null!;
+
+        /// <summary>Song carousel following the selected collection.</summary>
+        private CoverListManager _coverListManager = null!;
 
         /// <summary>Position of the original interpolated collection cursor.</summary>
         private float _listCursorPos;
@@ -106,12 +109,20 @@ namespace MajdataPlay.Scenes.List
         readonly ListConfig _listConfig = MajEnv.RuntimeConfig?.List ?? new();
 
 #if GODOT
-        /// <summary>Binds each serialized collection tab to the original moving window.</summary>
-        /// <param name="root">CollectionList from the converted List canvas.</param>
-        /// <param name="scene">The owner of the live song carousel.</param>
-        internal void Bind(Control root, ListScene scene)
+        /// <summary>Starts with the reusable empty selection, as Awake does in the source component.</summary>
+        internal CollectionListManager()
         {
-            _scene = scene;
+            _currentCollection = _emptyCollection;
+        }
+
+        /// <summary>Resolves the serialized references of the source component.</summary>
+        /// <param name="root">CollectionList from the converted List canvas.</param>
+        /// <param name="centerCover">The settled-song panels.</param>
+        /// <param name="covers">The song carousel, which itself refers to this manager.</param>
+        internal void Bind(Control root, CenterCoverDisplayer centerCover, CoverListManager covers)
+        {
+            _centerCoverDisplayer = centerCover;
+            _coverListManager = covers;
             var container = root.GetNode<Control>("Collections");
             _navigationArrows = new SceneGroup(root.GetNode<Control>("Navigation"));
             _collectionDisplayers = new CollectionDisplayer[container.GetChildCount()];
@@ -123,18 +134,12 @@ namespace MajdataPlay.Scenes.List
                 _collectionDisplayers[i] = tab;
                 tab.SetActive(false);
             }
-            NormalizeListCursor();
         }
 
-        /// <summary>Releases scene controls while preserving the selected collection for the next scene.</summary>
-        internal void Unbind()
+        /// <summary>Stops the collection scroll when the list closes.</summary>
+        public void Dispose()
         {
-            _scene = null;
             _scrollMotion.TryCancel();
-            _scrollMotion = null;
-            _navigationArrows = null;
-            _collectionDisplayers = Array.Empty<CollectionDisplayer>();
-            _collectionDisplayerIndices = Array.Empty<int>();
         }
 
         /// <summary>Advances only the selected category's overflowing title.</summary>
@@ -198,7 +203,6 @@ namespace MajdataPlay.Scenes.List
 #endif
         internal void Init()
         {
-#if !GODOT
             _scrollMotion.TryCancel();
             // A refreshed snapshot can reuse the same indices for different collections.
             Array.Fill(_collectionDisplayerIndices, -1);
@@ -206,7 +210,6 @@ namespace MajdataPlay.Scenes.List
             {
                 displayer.SetActive(false);
             }
-#endif
             InitCollectionStorage();
             RestoreContextFromConfiguration();
         }
@@ -216,11 +219,7 @@ namespace MajdataPlay.Scenes.List
             {
                 return;
             }
-#if GODOT
-            var song = _currentCollection.IsEmpty ? null : _currentCollection.Current;
-#else
             var song = _coverListManager.SelectedSong;
-#endif
             if (song is null)
             {
                 return;
@@ -249,11 +248,9 @@ namespace MajdataPlay.Scenes.List
             {
                 _listDesiredPos = 0;
                 _currentCollection = _emptyCollection;
-#if !GODOT
                 _scrollMotion.TryCancel();
                 _coverListManager.SetCollection(_currentCollection, false);
                 NormalizeListCursor();
-#endif
                 return;
             }
             var oldDesiredPos = _listDesiredPos;
@@ -267,9 +264,7 @@ namespace MajdataPlay.Scenes.List
                 return;
             }
 
-#if !GODOT
             _coverListManager.SetCollection(_currentCollection, false);
-#endif
             if (disableAnimation || crossesBoundary)
             {
                 _scrollMotion.TryCancel();
@@ -287,13 +282,9 @@ namespace MajdataPlay.Scenes.List
             _listConfig.SelectedDiff = chartLevel;
             UpdateSelectedSongCollection();
 
-#if GODOT
-            _scene?.Refresh();
-#else
             _centerCoverDisplayer.SetDifficulty(_selectedDifficulty);
             _coverListManager.SetDifficulty(_selectedDifficulty);
             _coverListManager.SetCollection(_currentCollection, true);
-#endif
         }
 
         
@@ -309,13 +300,6 @@ namespace MajdataPlay.Scenes.List
         {
             var targetPosition = _listDesiredPos + delta;
             SlideListTo(targetPosition, false, false);
-#if GODOT
-            if (!_currentCollection.IsEmpty)
-            {
-                _currentCollection.Index = delta > 0 ? 0 : _currentCollection.Count - 1;
-            }
-            _scene?.Refresh();
-#else
             if (delta > 0)
             {
                 _coverListManager.SlideListToHead();
@@ -324,7 +308,6 @@ namespace MajdataPlay.Scenes.List
             {
                 _coverListManager.SlideListToTail();
             }
-#endif
         }
 
         void DisplayerMoveTo(float targetPos, float duration)
@@ -671,24 +654,13 @@ namespace MajdataPlay.Scenes.List
                 }
                 if (string.IsNullOrEmpty(selectedSongId))
                 {
-#if GODOT
-                    if (!_currentCollection.IsEmpty)
-                    {
-                        _currentCollection.Index = 0;
-                    }
-#else
                     _coverListManager.SlideListToHead();
-#endif
                 }
                 else
                 {
                     // A missing song still moves the cursor to the first song, as an unmatched cursor always has.
                     var selectedSong = SongStorage.FindSongById(_collections[index], selectedSongId);
-#if GODOT
-                    _currentCollection.SetCursor(selectedSong?.Hash ?? string.Empty);
-#else
                     _coverListManager.SetCursor(selectedSong?.Hash ?? string.Empty, true, true);
-#endif
                 }
             }
             finally

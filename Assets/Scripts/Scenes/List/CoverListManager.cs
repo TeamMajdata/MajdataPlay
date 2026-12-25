@@ -162,22 +162,7 @@ namespace MajdataPlay.Scenes.List
             {
                 _idleSongThumbnailDisplayer.Enqueue(new ThumbnailDisplayer(scene, child, "Cover"));
             }
-        }
-
-        /// <summary>Restores the current song after sorting or replacing a collection, including a changed favorite list.</summary>
-        /// <param name="collection">Original sorted collection and its saved cursor.</param>
-        internal void Restore(SongCollection collection)
-        {
-            var index = collection.Index;
-            if (ReferenceEquals(collection, _currentCollection) && collection.Count != _songCount)
-            {
-                _currentCollection = SongCollection.Empty("Empty");
-            }
-            SetCollection(collection, false);
-            if (!collection.IsEmpty)
-            {
-                SlideListTo(index, true, true, DISPLAYER_ANIM_DURATION_MS);
-            }
+            _centerCoverDisplayer.SetSelectionDetailsVisible(false);
         }
 
         /// <summary>Releases pooled slots and cancels motion and recommendation tracking at scene exit.</summary>

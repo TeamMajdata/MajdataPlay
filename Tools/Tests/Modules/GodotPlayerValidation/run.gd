@@ -926,6 +926,9 @@ func check_search() -> void:
     if current_scene.get_node(count_path).text != "Ciallo～(∠・ω< )⌒★":
         fail("No empty selection indicator")
         return
+    if current_scene.get_node(MAIN + "CoverList/CenterCoverDisplayer").visible or not current_scene.get_node(MAIN + "CoverList/WhenCollectionIsEmpty").visible:
+        fail("The empty collection kept the panels of the previous song")
+        return
     field = await open_search()
     await type_keyword(field, "")
     await key_stroke(KEY_DOWN)
@@ -2337,6 +2340,11 @@ func check_collections() -> void:
     var title_path := MAIN + "CoverList/CenterCoverDisplayer/ChartMetadataDisplayer/Title"
     var song: String = current_scene.get_node(title_path).text
     var heart: TextureRect = current_scene.get_node(heart_path)
+    # A fresh profile starts with the first chart folder, as the original storage orders it.
+    if selected_collection() != "Original":
+        fail("The first source collection was not selected " + selected_collection())
+        return
+    await key_stroke(KEY_PAGEDOWN)
     if selected_collection() != "All" or heart.texture != heart.get_meta("add_icon"):
         fail("The original All collection and add icon were not bound")
         return
@@ -2365,8 +2373,14 @@ func check_collections() -> void:
         fail("The original favorite export was not persisted")
         return
     await hold(KEY_F, 0.65)
-    if not current_scene.get_node(MAIN + "CoverList/WhenCollectionIsEmpty").visible:
-        fail("Removing the only favorite did not restore the empty panel")
+    heart = current_scene.get_node(heart_path)
+    if heart.texture != heart.get_meta("add_icon") or current_scene.get_node(MAIN + "CoverList/WhenCollectionIsEmpty").visible or current_scene.get_node(title_path).text != song:
+        fail("Toggling the favorite rebound the visible list")
+        return
+    await key_stroke(KEY_PAGEUP)
+    await key_stroke(KEY_PAGEDOWN)
+    if selected_collection() != "MyFavorites" or not current_scene.get_node(MAIN + "CoverList/WhenCollectionIsEmpty").visible:
+        fail("The emptied favorites did not show the empty panel " + selected_collection())
         return
     await key_stroke(KEY_LEFT)
     if selected_collection() != "All":
@@ -3045,6 +3059,10 @@ func check_preview() -> void:
     var graph: TextureRect = current_scene.get_node(SUB + "ChartVisualDisplayer/Graph")
     var panel: Control = current_scene.get_node(SUB + "MajRadar")
     var metadata: Control = current_scene.get_node(MAIN + "CoverList/CenterCoverDisplayer/ChartMetadataDisplayer/InfoB")
+    var details: Array[Control] = [panel, graph.get_parent(), metadata]
+    if not details.all(func(item): return item.is_visible_in_tree()):
+        fail("The radar, density graph or length row was hidden on entry")
+        return
     await create_timer(2.15).timeout
     if current_scene.has_node(player):
         var audio: AudioStreamPlayer = current_scene.get_node(player)
@@ -3091,7 +3109,14 @@ func check_preview() -> void:
         fail("A difficulty change restarted the settled selection")
         return
     await key_stroke(KEY_UP)
-    await key_stroke(KEY_RIGHT)
+    send_key(KEY_RIGHT, true)
+    for frame in range(12):
+        await process_frame
+        if not details.all(func(item): return item.is_visible_in_tree()):
+            fail("The radar, density graph or length row vanished during the song animation")
+            return
+    send_key(KEY_RIGHT, false)
+    await create_timer(0.3).timeout
     await key_stroke(KEY_LEFT)
     await key_stroke(KEY_LEFT)
     await key_stroke(KEY_LEFT)
@@ -3457,6 +3482,8 @@ func check_online() -> void:
     if current_scene.get_node(SUB + "UserInfo/UserName").text != "Guest":
         fail("The previous player survived logout")
         return
+    # The covers requested at the reveal are still decoding. Closing now would abandon their textures.
+    await create_timer(0.5).timeout
     print("ONLINE_VALIDATION_PASSED")
     finish(0)
 
@@ -3890,7 +3917,7 @@ func run() -> void:
         return
     print("[Validation] Cancelled song released without recording a score")
     await play_easy()
-    if current_scene and current_scene.name == "List":
+    if current_scene and current_scene.name == "List" and await check_rank_order():
         finish(0)
 
 # The new score makes ByRank order the levels differently. The cursor must follow the song, not its index.

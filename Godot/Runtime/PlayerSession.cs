@@ -107,15 +107,6 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Gets or sets the account or library refresh spanning the converted Empty scene.</summary>
         internal Task LibraryTransition { get; set; } = Task.CompletedTask;
 
-        /// <summary>Gets the active source collection controller after the library is ready.</summary>
-        internal CollectionListManager Catalog { get; private set; } = null!;
-
-        /// <summary>Gets the collection for the current difficulty and song ordering.</summary>
-        internal SongCollection Songs => Catalog?.SelectedCollection ?? SongStorage.WorkingCollection;
-
-        /// <summary>Gets the current local or cached library entry.</summary>
-        internal ISongDetail Song => Songs.Current;
-
         /// <summary>Gets or sets the selected chart slot.</summary>
         internal ChartLevel Level
         {
@@ -665,24 +656,6 @@ namespace MajdataPlay.GodotPlayer
         }
 #endif
 
-        /// <summary>Opens the curtain for a scene that was entered without the automatic reveal.</summary>
-        /// <param name="scene">The scene that completed <see cref="Enter"/>.</param>
-        /// <param name="frames">The frames the source controller renders before its reveal.</param>
-        /// <returns>The opening motion, or a completed task when the scene has been left meanwhile.</returns>
-        /// <remarks>Called while the scene starts, it opens the curtain even if the rest of the startup fails.</remarks>
-        /// <exception cref="OperationCanceledException">The application is closing.</exception>
-        internal async Task RevealAsync(Node scene, int frames)
-        {
-            for (var i = 0; i < frames; i++)
-            {
-                await NextFrameAsync(_shutdown.Token);
-            }
-            if (_entered == scene && !_changing && !_quitting)
-            {
-                await FadeOutAsync();
-            }
-        }
-
         /// <summary>Forwards a native file drop to the shared archive and directory importer.</summary>
         /// <param name="paths">Absolute file and directory names delivered by the Godot window.</param>
         private void OnFilesDropped(string[] paths)
@@ -756,10 +729,6 @@ namespace MajdataPlay.GodotPlayer
             if (_quitting)
             {
                 return;
-            }
-            if (_scene == MajScenes.Empty && next == MajScenes.List)
-            {
-                RestoreCatalog();
             }
             var previous = GetTree().CurrentScene;
             var leavesGame = _scene == MajScenes.Game && next == MajScenes.Practice;
@@ -857,22 +826,6 @@ namespace MajdataPlay.GodotPlayer
             ListManager.AllBackgroundTasks.RemoveAll(static pending => pending.IsCompleted);
             ListManager.AllBackgroundTasks.Add(operation.Register(taskName));
             ObserveSelection(operation, token);
-        }
-
-        /// <summary>Restores the original selection after title initialization or a manual library refresh.</summary>
-        internal void RestoreCatalog()
-        {
-            var selection = MajEnv.RuntimeConfig.List;
-            if (selection.SelectedDirGuid == Guid.Empty)
-            {
-                var all = Array.Find(SongStorage.Collections, item => item.IsVirtual && item.Name == "All");
-                if (all != null)
-                {
-                    selection.SelectedDirGuid = all.Id;
-                }
-            }
-            Catalog = new CollectionListManager();
-            Catalog.Init();
         }
 
         /// <summary>Reads a translation from the original MajdataPlay language resources.</summary>
@@ -1339,14 +1292,6 @@ namespace MajdataPlay.GodotPlayer
         {
             try
             {
-                if (Catalog != null)
-                {
-                    MajEnv.RuntimeConfig.List.SelectedDirGuid = Songs.Id;
-                    if (!Songs.IsEmpty)
-                    {
-                        MajEnv.RuntimeConfig.List.SelectedSongId = Song.Id;
-                    }
-                }
                 MajEnv.SaveHostSettings();
             }
             catch (Exception error)

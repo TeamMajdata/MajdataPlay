@@ -262,9 +262,6 @@ namespace MajdataPlay.Scenes.Title
                         }
                         else
                         {
-#if GODOT
-                            PlayerSession.Instance.RestoreCatalog();
-#endif
                             _echoText.text = "MAJTEXT_PRESS_ANY_KEY".i18n();
                             _acceptInput = true;
 #if !GODOT

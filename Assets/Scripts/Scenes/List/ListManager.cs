@@ -2,6 +2,7 @@ using Cysharp.Threading.Tasks;
 #if GODOT
 using Godot;
 using MajdataPlay.GodotPlayer;
+using Color = MajdataPlay.GodotPlayer.LedColor;
 #else
 using LitMotion;
 using SceneTiming = Cysharp.Threading.Tasks.UniTask;
@@ -38,7 +39,7 @@ namespace MajdataPlay.Scenes.List
         {
             _scene = scene;
             _coverListManager = scene.Carousel;
-            _collectionListManager = PlayerSession.Instance.Catalog;
+            _collectionListManager = scene.Collections;
             _userProfileDisplayer = scene.Profile;
             _favoriteAdder = scene.Favorite;
             Awake();
@@ -83,7 +84,7 @@ namespace MajdataPlay.Scenes.List
         /// <summary>The source song carousel using the converted sprite slots.</summary>
         private readonly CoverListManager _coverListManager;
 
-        /// <summary>Session-owned collection controller.</summary>
+        /// <summary>The source collection controller of this scene.</summary>
         private readonly CollectionListManager _collectionListManager;
 
         /// <summary>Converted account view from the sub-display.</summary>
@@ -189,16 +190,11 @@ namespace MajdataPlay.Scenes.List
         }
         private void Start()
         {
-#if GODOT
-            _collectionListManager.Init();
-            _scene.BindCollections(_collectionListManager);
-            _buttonGestures.SuppressSelectionUntilRelease();
-            _isInited = true;
-#else
+#if !GODOT
             _coverListManager = Majdata<CoverListManager>.Instance!;
             _collectionListManager = Majdata<CollectionListManager>.Instance!;
-            InitializeCoverListAsync().Forget();
 #endif
+            InitializeCoverListAsync().Forget();
             var selectsfx = MajInstances.AudioManager.GetSFX("bgm_select.mp3");
             if (!selectsfx.IsPlaying)
             {
@@ -220,30 +216,34 @@ namespace MajdataPlay.Scenes.List
             _userProfileDisplayer.DisplayUserInfo(apiEndpoint);
         }
 
-#if !GODOT
+        /// <summary>Loads the sorted collections under the loading canvas and reveals the settled selection.</summary>
+        /// <returns>A player-loop initialization operation.</returns>
         private async UniTaskVoid InitializeCoverListAsync()
         {
             try
             {
-                await UniTask.Yield();
+                await SceneTiming.Yield();
                 _collectionListManager.Init();
                 //_coverListDisplayer.SwitchToDirList();
                 //_coverListDisplayer.SwitchToSongList();
-                await UniTask.Yield();
+                await SceneTiming.Yield();
             }
             finally
             {
                 MajInstances.SceneSwitcher.FadeOut();
                 _buttonGestures.SuppressSelectionUntilRelease();
                 _isInited = true;
+#if !GODOT || GODOT_PC
                 CabinetLed.SetButtonLight(Color.green, 3);
                 CabinetLed.SetButtonLight(Color.red, 4);
                 CabinetLed.SetButtonLight(Color.blue, 2);
                 CabinetLed.SetButtonLight(Color.blue, 5);
                 CabinetLed.SetButtonLight(Color.yellow, 6);
                 CabinetLed.SetButtonLight(Color.yellow, 1);
+#endif
             }
         }
+#if !GODOT
         private void OnEnable()
         {
             UiInputRouter.Register(this);

@@ -27,8 +27,7 @@ namespace MajdataPlay.GodotPlayer
             var menuList = GetNode<Control>(Panel + "MenuList");
             var menu = GD.Load<PackedScene>("res://Prefabs/Setting/Menu.tscn").Instantiate<Control>();
             menuList.GetNode("Menus").AddChild(menu);
-            var song = session.Songs.IsEmpty ? null : session.Song;
-            _manager = new SettingManager(song, menu.GetNode<Control>("Options"), description);
+            _manager = new SettingManager(SongStorage.FindSelectedSong(), menu.GetNode<Control>("Options"), description);
             _manager.BindTitles(menuList.GetNode<Control>("TitleDisplayers"));
             UiInputRouter.Register(_manager, this);
         }
