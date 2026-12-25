@@ -20,6 +20,9 @@ namespace MajdataPlay.IO.OpenHarmony
         /// <summary>The length in seconds up to which a sound effect is decoded completely before it plays.</summary>
         private const double MaximumMemorySeconds = 10;
 
+        /// <summary>The distance to the end in seconds, well below one frame of the output, at which the end counts as heard.</summary>
+        private const double EndToleranceSeconds = 1e-5;
+
         /// <summary>The voice of this sample in the engine.</summary>
         private readonly OHAudioChannel _channel;
 
@@ -285,12 +288,21 @@ namespace MajdataPlay.IO.OpenHarmony
         }
 
         /// <inheritdoc/>
-        /// <remarks>The position already accounts for the output latency, also while the sample is paused.</remarks>
+        /// <remarks>
+        /// The position already accounts for the output latency, also while the sample is paused. It is unknown once the end has
+        /// been heard, because a position that stands still there would slow down a clock that follows it.
+        /// </remarks>
         /// <exception cref="ObjectDisposedException">The sample has been disposed.</exception>
         public override bool TryGetHeardPosition(out double seconds)
         {
             ThrowIfDisposed();
-            return _channel.TryGetHeardPosition(out seconds);
+            if (!_channel.TryGetHeardPosition(out seconds))
+            {
+                return false;
+            }
+            var isLengthKnown = Length > TimeSpan.Zero;
+            var isAtEnd = isLengthKnown && seconds >= Length.TotalSeconds - EndToleranceSeconds;
+            return !isAtEnd || _channel.IsPlaying;
         }
 
         /// <summary>Continues from the current position, or from the beginning when the end was reached.</summary>

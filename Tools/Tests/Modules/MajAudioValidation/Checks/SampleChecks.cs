@@ -163,6 +163,27 @@ namespace MajAudioValidation.Checks
             Expect.Near(0.1 + Samples.Seconds(2880), Heard(music), 1e-9, "Long after the pause");
         }
 
+        /// <summary>No position is reported once the end has been heard, but until then, and again after a restart.</summary>
+        internal static void HeardEnd()
+        {
+            const int Latency = 960;
+            const int Remaining = 480;
+            using var output = new OfflineOutput(Latency);
+            using var music = Samples.CreateMusic(output, Frames);
+            output.Render(480);
+            music.CurrentSec = Samples.Seconds(Frames - Remaining);
+            music.Play();
+            output.Render(960);
+            Expect.True(!music.IsPlaying, "The end has been mixed");
+            Expect.True(music.TryGetHeardPosition(out _), "The end has not been heard yet");
+            output.Render(4800);
+            Expect.True(!music.TryGetHeardPosition(out _), "The end has been heard");
+            music.CurrentSec = 0;
+            music.Play();
+            output.Render(4800);
+            Expect.Near(Samples.Seconds(4800 - Latency), Heard(music), 1e-9, "After the restart");
+        }
+
         /// <summary>The position reported until a start is heard equals the one read after the seek, although neither equals the request.</summary>
         internal static void StartPosition()
         {

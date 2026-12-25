@@ -30,6 +30,7 @@ namespace MajAudioValidation
             ("speed", SampleChecks.Speed),
             ("master volume and matrix", SampleChecks.MasterVolumeAndMatrix),
             ("heard position", SampleChecks.HeardPosition),
+            ("heard position at the end", SampleChecks.HeardEnd),
             ("start position", SampleChecks.StartPosition),
             ("suspended output", SampleChecks.Suspended),
             ("full command queue", SampleChecks.FullQueue),
