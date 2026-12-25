@@ -31,7 +31,7 @@ typedef enum MajAudioResult {
     MAJ_AUDIO_OK = 0,
     MAJ_AUDIO_ERROR_ARGUMENT = -1,
     MAJ_AUDIO_ERROR_MEMORY = -2,
-    // The audio device could not be opened or started.
+    // The audio device could not be opened.
     MAJ_AUDIO_ERROR_DEVICE = -3,
     // The FFmpeg libraries are missing or have another major version than this library was built for.
     MAJ_AUDIO_ERROR_CODEC_LIBRARY = -4,

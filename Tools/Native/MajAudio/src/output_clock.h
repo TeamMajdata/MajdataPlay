@@ -25,8 +25,9 @@ public:
     explicit ClockFilter(int32_t sample_rate);
     // Forgets the reports of a closed stream.
     void Reset();
-    // Adds a report of the frame that was heard at the time. A report that repeats the previous time adds nothing.
-    void Add(double frame, int64_t time_ns);
+    // Adds a report of the frame that was heard at the time. A report that repeats the previous time adds nothing. Returns by
+    // how many frames the clock moved because several reports agreed on another line, or zero.
+    double Add(double frame, int64_t time_ns);
     // Returns whether enough reports were consistent.
     bool ready() const;
     // Gets the clock from now on. The lines of successive calls join, and none of them ever runs backwards.
@@ -36,7 +37,7 @@ private:
     static constexpr int kConfirmations = 5;
 
     double PredictAt(int64_t time_ns) const;
-    void AddOutlier(double residual, int64_t time_ns);
+    double AddOutlier(double residual, int64_t time_ns);
 
     const double nominal_rate_;
     // The deviation of the device's clock from its nominal rate, in frames per nanosecond.

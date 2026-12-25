@@ -46,11 +46,19 @@ Before it installs the library, `--ohos` stops unless
   samples are used where the normal path is all there is.
 - The system may refuse the low-latency path late. The output checks the latency mode after the creation, and the fast
   status after the start and after a change of the route. It opens the stream once more when the path was refused.
-- Errors, callbacks that stay away for a second, and a restarted device position lead to a new stream. Failed attempts are
-  repeated after 250 ms, then ever more rarely, up to every 8 seconds.
+- A stream that can be created but not started is no reason to give up: the output goes on with the normal path. When no
+  stream starts, for example during a call, the engine is created all the same. It reports that it is not running, knows no
+  heard position, and tries again. Only a device for which no stream can be created makes the creation fail.
+- Errors, callbacks that stay away for a second, and a device position that does not fit the audio any more lead to a new
+  stream. Failed attempts are repeated after 250 ms, then ever more rarely, up to every 8 seconds.
 - A forced pause closes the clock until the system ends the interruption. A suspended game holds no stream.
-- `output_clock` fits a line through the timestamps of the device. The position that it reports never runs backwards, and
-  never beyond the audio that was rendered.
+- `output_clock` fits a line through the timestamps of the device. The position that it reports never runs backwards during
+  normal playback, and never beyond the audio that was rendered.
+- The heard position is unknown while the device stands still: callbacks are 150 ms overdue, and all rendered audio was
+  heard. The second condition spares Bluetooth devices, which take much audio at once and then pause. It also becomes
+  unknown for at least 100 ms when it jumps by more than 150 ms, so the game notices and moves the music to its own time.
+- The system gets a number instead of a pointer for its callbacks, because nobody knows whether it still calls back after
+  the release of a stream. A number is never used again, so a late callback finds nothing and writes silence.
 - After every start one line in the log shows what the device gave: `Audio stream: S16LE, 48000 Hz, latency mode fast, fast
   status fast, 240 frames per callback, latency ...`. It also goes to the system log with the tag `MajAudio`.
 

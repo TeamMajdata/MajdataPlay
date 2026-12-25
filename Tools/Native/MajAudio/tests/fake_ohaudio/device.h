@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -28,6 +29,12 @@ struct StreamRecord {
     int64_t created_ns;
 };
 
+// One callback of the current stream: the device's count of its first frame, and what that frame contains.
+struct WriteRecord {
+    int64_t frame;
+    std::array<uint8_t, 8> data;
+};
+
 // What a test decides, and what it can observe.
 struct Device {
     std::atomic<int> api_level { 26 };
@@ -38,10 +45,16 @@ struct Device {
     std::atomic<bool> mode_is_honest { true };
     std::atomic<int> failing_creations { 0 };
     std::atomic<int> failing_starts { 0 };
+    // Whether streams on the low-latency path can also be started.
+    std::atomic<bool> fast_path_starts { true };
     std::atomic<int> creation_ms { 0 };
     // Zero selects the usual sizes: 240 frames on the low-latency path, 960 or the requested size on the normal one.
     std::atomic<int> callback_frames { 0 };
+    // How many callbacks follow each other at once, before the device pauses until it needs the next ones.
+    std::atomic<int> callbacks_per_burst { 1 };
     std::atomic<int> latency_ms { 15 };
+    // Whether the position goes on while the device has nothing to play. Otherwise it stands still.
+    std::atomic<bool> counts_silence { false };
     // Whether Stop waits for a running callback. Otherwise callbacks go on during the release and one more follows it.
     std::atomic<bool> joins_callbacks { true };
 
@@ -50,6 +63,8 @@ struct Device {
     std::vector<int64_t> attempts_ns;
     // The bytes of the first callback of the latest stream.
     std::vector<uint8_t> first_data;
+    // All callbacks of the latest stream.
+    std::vector<WriteRecord> writes;
     OH_AudioRenderer* current = nullptr;
     std::atomic<int> living_renderers { 0 };
     std::atomic<int> starts { 0 };
@@ -92,24 +107,31 @@ struct OH_AudioRendererStruct {
     std::atomic<int64_t> started_ns { 0 };
     // The time when the device last began to count at zero.
     std::atomic<int64_t> count_from_ns { 0 };
+    std::atomic<int64_t> written_frames { 0 };
+    // When the device paused with audio in its buffers, or zero.
+    std::atomic<int64_t> paused_ns { 0 };
     std::atomic<uint32_t> underflows { 0 };
     const bool joins_callbacks = fake::device.joins_callbacks;
     std::atomic<bool> released { false };
     std::thread thread;
 
-    int64_t HeardAt(int64_t now) const {
-        const int64_t elapsed = now - count_from_ns;
+    // The position at the time if the device never runs out of audio.
+    int64_t CountAt(int64_t now) const {
+        const int64_t elapsed = (paused_ns != 0 ? paused_ns.load() : now) - count_from_ns;
         return elapsed <= 0 ? 0 : elapsed * fake::kRate / 1'000'000'000;
     }
+
+    int64_t HeardAt(int64_t now) const { return std::min<int64_t>(CountAt(now), written_frames); }
 
     void Run() {
         const int64_t period = static_cast<int64_t>(frames) * 1'000'000'000 / fake::kRate;
         const int32_t sample_size = settings.format == AUDIOSTREAM_SAMPLE_F32LE ? 4 : 2;
         std::vector<uint8_t> data(static_cast<size_t>(frames * 2 * sample_size));
         bool first = true;
+        const int64_t burst = fake::device.callbacks_per_burst;
         for (int64_t index = 0; running; ++index) {
-            // The first two callbacks fill the buffers at once.
-            const int64_t due = started_ns + std::max<int64_t>(0, index - 1) * period;
+            // The first two bursts fill the buffers at once.
+            const int64_t due = started_ns + std::max<int64_t>(0, index / burst - 1) * burst * period;
             const int64_t wait = due - maj_audio::MonotonicNow();
             if (wait > 0) {
                 std::this_thread::sleep_for(std::chrono::nanoseconds(wait));
@@ -118,18 +140,23 @@ struct OH_AudioRendererStruct {
                 continue;
             }
             settings.write(this, settings.user_data, data.data(), static_cast<int32_t>(data.size()));
+            const std::lock_guard<std::mutex> lock(fake::device.mutex);
             if (first) {
                 first = false;
-                const std::lock_guard<std::mutex> lock(fake::device.mutex);
                 fake::device.first_data = data;
+                fake::device.writes.clear();
             }
+            fake::WriteRecord record { written_frames, {} };
+            std::copy_n(data.begin(), 2 * sample_size, record.data.begin());
+            fake::device.writes.push_back(record);
+            written_frames += frames;
         }
         if (!joins_callbacks) {
             RunLate(data);
         }
     }
 
-    // Calls back once after the release and then deletes the renderer, which nobody else uses any more.
+    // Makes every kind of callback once after the release and then deletes the renderer, which nobody else uses any more.
     void RunLate(std::vector<uint8_t>& data) {
         while (!released) {
             std::this_thread::yield();
@@ -137,6 +164,17 @@ struct OH_AudioRendererStruct {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
         std::fill(data.begin(), data.end(), uint8_t { 0x55 });
         settings.write(this, settings.user_data, data.data(), static_cast<int32_t>(data.size()));
+        if (settings.interrupt != nullptr) {
+            settings.interrupt(this, settings.user_data, AUDIOSTREAM_INTERRUPT_FORCE, AUDIOSTREAM_INTERRUPT_HINT_PAUSE);
+            settings.interrupt(this, settings.user_data, AUDIOSTREAM_INTERRUPT_SHARE, AUDIOSTREAM_INTERRUPT_HINT_RESUME);
+        }
+        if (settings.error != nullptr) {
+            settings.error(this, settings.user_data, AUDIOSTREAM_ERROR_SYSTEM);
+        }
+        if (settings.fast_status != nullptr) {
+            settings.fast_status(this, settings.user_data, AUDIOSTREAM_FASTSTATUS_NORMAL);
+        }
+        settings.device_change(this, settings.user_data, REASON_NEW_DEVICE_AVAILABLE);
         ++fake::device.late_callbacks;
         if (std::any_of(data.begin(), data.end(), [](uint8_t value) { return value != 0; })) {
             ++fake::device.loud_late_callbacks;
@@ -198,8 +236,36 @@ inline void ResetPosition() {
     WithRenderer([](OH_AudioRenderer& renderer) { renderer.count_from_ns = maj_audio::MonotonicNow(); });
 }
 
+// Stops the callbacks. The device plays what it has.
 inline void Stall() {
     WithRenderer([](OH_AudioRenderer& renderer) { renderer.stalled = true; });
+}
+
+// Lets the callbacks go on. A device that ran out of audio needs its latency again before the next frame is heard.
+inline void EndStall() {
+    WithRenderer([](OH_AudioRenderer& renderer) {
+        const int64_t now = maj_audio::MonotonicNow();
+        if (!device.counts_silence && renderer.CountAt(now) > renderer.written_frames) {
+            renderer.count_from_ns = now + device.latency_ms * kMillisecond - renderer.written_frames * 1'000'000'000 / kRate;
+        }
+        renderer.stalled = false;
+    });
+}
+
+// Stops the callbacks and keeps what is in the buffers.
+inline void Pause() {
+    WithRenderer([](OH_AudioRenderer& renderer) {
+        renderer.stalled = true;
+        renderer.paused_ns = maj_audio::MonotonicNow();
+    });
+}
+
+inline void EndPause() {
+    WithRenderer([](OH_AudioRenderer& renderer) {
+        renderer.count_from_ns += maj_audio::MonotonicNow() - renderer.paused_ns;
+        renderer.paused_ns = 0;
+        renderer.stalled = false;
+    });
 }
 
 inline void* FindSymbol(const char* name) {
@@ -358,6 +424,9 @@ OH_AudioStream_Result OH_AudioRenderer_Start(OH_AudioRenderer* renderer) {
         --fake::device.failing_starts;
         return AUDIOSTREAM_ERROR_ILLEGAL_STATE;
     }
+    if (renderer->fast && !fake::device.fast_path_starts) {
+        return AUDIOSTREAM_ERROR_ILLEGAL_STATE;
+    }
     renderer->started_ns = maj_audio::MonotonicNow();
     renderer->count_from_ns = renderer->started_ns + fake::device.latency_ms * fake::kMillisecond;
     renderer->running = true;
@@ -405,13 +474,20 @@ OH_AudioStream_Result OH_AudioRenderer_GetUnderflowCount(OH_AudioRenderer* rende
     return AUDIOSTREAM_SUCCESS;
 }
 
-// The device plays bursts of 96 frames and stamps them with the time when they began.
+// The device plays bursts of 96 frames and stamps them with the time when they began. While it plays nothing, the time goes on.
 OH_AudioStream_Result OH_AudioRenderer_GetAudioTimestampInfo(OH_AudioRenderer* renderer, int64_t* position, int64_t* time) {
     if (!renderer->running) {
         return AUDIOSTREAM_ERROR_ILLEGAL_STATE;
     }
-    const int64_t bursts = renderer->HeardAt(maj_audio::MonotonicNow()) / 96;
-    *position = bursts * 96;
+    const std::lock_guard<std::mutex> lock(fake::device.mutex);
+    const int64_t now = maj_audio::MonotonicNow();
+    const bool is_empty = !fake::device.counts_silence && renderer->CountAt(now) > renderer->written_frames;
+    if (is_empty || renderer->paused_ns != 0) {
+        *position = renderer->HeardAt(now);
+        *time = now;
+        return AUDIOSTREAM_SUCCESS;
+    }
+    *position = renderer->CountAt(now) / 96 * 96;
     *time = renderer->count_from_ns + *position * 1'000'000'000 / fake::kRate;
     return AUDIOSTREAM_SUCCESS;
 }

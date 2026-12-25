@@ -44,16 +44,16 @@ double ClockFilter::PredictAt(int64_t time_ns) const {
     return frame_ + (nominal_rate_ + drift_) * static_cast<double>(time_ns - time_ns_);
 }
 
-void ClockFilter::Add(double frame, int64_t time_ns) {
+double ClockFilter::Add(double frame, int64_t time_ns) {
     if (accepted_ > 0 && time_ns <= last_report_ns_) {
-        return;
+        return 0;
     }
     last_report_ns_ = time_ns;
     if (accepted_ == 0) {
         frame_ = frame;
         time_ns_ = time_ns;
         accepted_ = 1;
-        return;
+        return 0;
     }
     const double elapsed = static_cast<double>(time_ns - time_ns_);
     const double predicted = PredictAt(time_ns);
@@ -63,8 +63,7 @@ void ClockFilter::Add(double frame, int64_t time_ns) {
     // The bound lets one wild report widen the gate only a little, while lasting noise opens it.
     spread_ += kSpreadGain * (std::min(std::abs(residual), 2 * gate) - spread_);
     if (std::abs(residual) > gate) {
-        AddOutlier(residual, time_ns);
-        return;
+        return AddOutlier(residual, time_ns);
     }
     outlier_count_ = 0;
     ++accepted_;
@@ -77,31 +76,34 @@ void ClockFilter::Add(double frame, int64_t time_ns) {
     }
     frame_ = predicted + gain * residual;
     time_ns_ = time_ns;
+    return 0;
 }
 
-void ClockFilter::AddOutlier(double residual, int64_t time_ns) {
+double ClockFilter::AddOutlier(double residual, int64_t time_ns) {
     if (outlier_count_ == kConfirmations) {
         std::rotate(outliers_.begin(), outliers_.begin() + 1, outliers_.end());
         --outlier_count_;
     }
     outliers_[outlier_count_++] = residual;
     if (outlier_count_ < kConfirmations) {
-        return;
+        return 0;
     }
     const auto [lowest, highest] = std::minmax_element(outliers_.begin(), outliers_.end());
     const double minimum_gate = kMinimumGateSeconds * kNanosecondsPerSecond * nominal_rate_;
     if (*highest - *lowest > std::max(minimum_gate, kGateSpreads * spread_)) {
-        return;
+        return 0;
     }
     // The reports agree with each other but not with the line: the device lost or skipped audio.
     double sum = 0;
     for (const double outlier : outliers_) {
         sum += outlier;
     }
-    frame_ = PredictAt(time_ns) + sum / kConfirmations;
+    const double jump = sum / kConfirmations;
+    frame_ = PredictAt(time_ns) + jump;
     time_ns_ = time_ns;
     accepted_ = kConfirmations;
     outlier_count_ = 0;
+    return jump;
 }
 
 bool ClockFilter::ready() const {

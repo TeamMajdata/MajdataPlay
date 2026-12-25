@@ -1,5 +1,4 @@
-// Runs the OpenHarmony output against a simulated OHAudio library. Every scenario has a process of its own, because the
-// simulated device is global and runs in real time.
+// Runs the OpenHarmony output against a simulated OHAudio library.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -11,8 +10,6 @@
 #include <vector>
 
 #include <dlfcn.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include "device_test.h"
 #include "fake_ohaudio/device.h"
@@ -42,6 +39,12 @@ bool Logged(const char* text) {
     const std::lock_guard<std::mutex> lock(log_mutex);
     return std::any_of(log_lines.begin(), log_lines.end(),
                        [&](const std::string& line) { return line.find(text) != std::string::npos; });
+}
+
+void PrintLog() {
+    for (const std::string& line : log_lines) {
+        std::printf("  %s\n", line.c_str());
+    }
 }
 
 } // namespace
@@ -78,13 +81,15 @@ public:
             ++jumps;
         }
         const bool new_stream = device.starts != stream_number_;
-        if (new_stream) {
-            stream_number_ = device.starts.load();
+        if (new_stream || gap_frames != 0) {
             const std::lock_guard<std::mutex> lock(mutex_);
-            stream_first_frame_ = first_frame;
             gaps_.push_back({ gap_frames, static_cast<double>(now - end_ns_) * fake::kRate / 1e9 });
-        } else if (gap_frames != 0) {
-            ++misplaced_gaps;
+            if (new_stream) {
+                stream_number_ = device.starts.load();
+                stream_first_frame_ = first_frame;
+            } else if (now - end_ns_ < 140 * fake::kMillisecond) {
+                ++misplaced_gaps;
+            }
         }
         for (int32_t index = 0; index < frames * 2; ++index) {
             const size_t sample = static_cast<size_t>(first_frame * 2 + index);
@@ -143,7 +148,7 @@ struct Player {
         EXPECT(source.callbacks == callbacks, "callbacks after Stop");
         EXPECT(source.overlaps == 0, "%d overlapping callbacks", source.overlaps.load());
         EXPECT(source.jumps == 0, "%d discontinuities of first_frame", source.jumps.load());
-        EXPECT(source.misplaced_gaps == 0, "%d gaps within a stream", source.misplaced_gaps.load());
+        EXPECT(source.misplaced_gaps == 0, "%d gaps without a stall", source.misplaced_gaps.load());
         EXPECT(source.gaps().empty() || source.gaps().front().frames == 0, "a gap before the first stream");
         EXPECT(device.living_renderers == 0, "%d renderers were not released", device.living_renderers.load());
         OutputClock clock;
@@ -309,10 +314,25 @@ void TestStartFailures() {
         EXPECT(player.output->Start(&player.source) == MAJ_AUDIO_ERROR_DEVICE, "creation failed");
     }
     device.failing_creations = 0;
-    device.failing_starts = 1;
+    device.fast_path_starts = false;
     {
         Player player;
-        EXPECT(player.output->Start(&player.source) == MAJ_AUDIO_ERROR_DEVICE, "start failed");
+        EXPECT(player.output->Start(&player.source) == MAJ_AUDIO_OK, "the normal path starts");
+        EXPECT(WaitFor(500, [&] { return HasClock(player); }), "no clock on the normal path");
+        EXPECT(!player.output->GetStatus().low_latency && player.output->GetStatus().reopen_count == 0, "wrong status");
+    }
+    device.fast_path_starts = true;
+    device.failing_starts = 1000;
+    {
+        Player player;
+        EXPECT(player.output->Start(&player.source) == MAJ_AUDIO_OK, "a refused start is tried again");
+        Sleep(600);
+        const OutputStatus status = player.output->GetStatus();
+        EXPECT(!status.running && !status.low_latency && status.callback_frames == 0 && !HasClock(player), "running without a stream");
+        EXPECT(status.sample_rate == 48000, "%d Hz", status.sample_rate);
+        device.failing_starts = 0;
+        EXPECT(ReopensTo(player, 0, 1500), "not started later");
+        EXPECT(player.output->GetStatus().low_latency, "no low latency after the later start");
     }
 }
 
@@ -337,13 +357,91 @@ void TestStalledCallbacks() {
     EXPECT(player.output->Start(&player.source) == MAJ_AUDIO_OK, "Start");
     Sleep(500);
     fake::Stall();
-    Sleep(700);
-    EXPECT(player.output->GetStatus().reopen_count == 0, "opened again too early");
+    Sleep(100);
+    // The device may have paused only shortly, so the position stops at the last rendered frame.
     OutputClock clock {};
     EXPECT(player.output->GetClock(&clock) && clock.frame <= static_cast<double>(player.source.next_frame),
            "frame %.0f is heard, but only %lld were rendered", clock.frame, static_cast<long long>(player.source.next_frame));
+    Sleep(100);
+    EXPECT(!WaitFor(600, [&] { return HasClock(player); }), "a position during a long stall");
+    EXPECT(player.output->GetStatus().reopen_count == 0, "opened again too early");
     EXPECT(ReopensTo(player, 1, 1000), "not opened again");
     CheckLastGap(player, 950, 1200);
+}
+
+void StallFor(int milliseconds) {
+    fake::Stall();
+    Sleep(milliseconds);
+    fake::EndStall();
+}
+
+// Whether the position can be used again after a stall depends on how the device counts.
+void TestStallsWithinAStream() {
+    Player player;
+    EXPECT(player.output->Start(&player.source) == MAJ_AUDIO_OK, "Start");
+    Sleep(500);
+    StallFor(400);
+    EXPECT(!HasClock(player), "the clock survived a long stall");
+    EXPECT(ReopensTo(player, 0, 400), "no clock after a stall");
+    CheckLastGap(player, 380, 450);
+    EXPECT(player.source.gaps().size() == 2, "%zu gaps", player.source.gaps().size());
+    device.counts_silence = true;
+    StallFor(400);
+    EXPECT(ReopensTo(player, 1, 600), "kept a stream whose position counted silence");
+    CheckClock(player, 500);
+}
+
+// Bluetooth devices take much audio at once and then nothing for a long time, which is no stall.
+void CheckNormalDevice(int32_t callback_frames, int callbacks_per_burst, int latency_ms) {
+    device.has_fast_path = false;
+    device.callback_frames = callback_frames;
+    device.callbacks_per_burst = callbacks_per_burst;
+    device.latency_ms = latency_ms;
+    Player player;
+    EXPECT(player.output->Start(&player.source) == MAJ_AUDIO_OK, "Start");
+    EXPECT(WaitFor(latency_ms + 500, [&] { return HasClock(player); }), "no clock");
+    CheckClock(player, 3000);
+    EXPECT(player.source.gaps().size() == 1 && player.output->GetStatus().reopen_count == 0, "taken for a stall");
+}
+
+// A device that pauses with audio in its buffers cannot be told from one that plays them, until it goes on.
+void TestPauseOfTheDevice() {
+    device.has_fast_path = false;
+    device.latency_ms = 500;
+    Player player;
+    EXPECT(player.output->Start(&player.source) == MAJ_AUDIO_OK, "Start");
+    Sleep(1000);
+    fake::Pause();
+    Sleep(300);
+    EXPECT(HasClock(player), "a pause that nobody can hear yet");
+    fake::EndPause();
+    EXPECT(WaitFor(500, [&] { return !HasClock(player); }), "the game cannot notice the pause");
+    const int64_t begin = MonotonicNow();
+    EXPECT(ReopensTo(player, 0, 500), "no clock after the pause");
+    const double unknown_ms = static_cast<double>(MonotonicNow() - begin) / 1e6;
+    EXPECT(unknown_ms > 90, "the position was unknown for only %.0f ms", unknown_ms);
+    CheckClock(player, 500);
+}
+
+void TestLongCallbacks() {
+    CheckNormalDevice(9600, 1, 250);
+}
+
+void TestBurstsOfCallbacks() {
+    CheckNormalDevice(960, 12, 300);
+}
+
+// The latency hides the pause from the ears, but the position must not get lost either.
+void TestStallShorterThanLatency() {
+    device.has_fast_path = false;
+    device.latency_ms = 400;
+    device.counts_silence = true;
+    Player player;
+    EXPECT(player.output->Start(&player.source) == MAJ_AUDIO_OK, "Start");
+    Sleep(1000);
+    StallFor(250);
+    CheckClock(player, 500);
+    EXPECT(player.output->GetStatus().reopen_count == 0, "opened again without a reason");
 }
 
 // The device disappears for a while: the attempts get rarer but never end.
@@ -352,16 +450,17 @@ void TestRepeatedFailures() {
     EXPECT(player.output->Start(&player.source) == MAJ_AUDIO_OK, "Start");
     Sleep(400);
     device.attempts_ns.clear();
-    device.failing_creations = 4 * 3; // Three formats are tried each time.
+    constexpr size_t kRequests = 4; // So many kinds of streams are tried each time.
+    device.failing_creations = 4 * kRequests;
     fake::Fail(AUDIOSTREAM_ERROR_SYSTEM);
     EXPECT(WaitFor(6000, [&] { return device.failing_creations == 0; }), "gave up after %zu creations", device.attempts_ns.size());
     EXPECT(ReopensTo(player, 1, 3500), "not opened again");
     const std::lock_guard<std::mutex> lock(device.mutex);
     const std::vector<int64_t>& attempts = device.attempts_ns;
-    EXPECT(attempts.size() == 13, "%zu creations", attempts.size());
+    EXPECT(attempts.size() == 4 * kRequests + 1, "%zu creations", attempts.size());
     const double expected_ms[] = { 250, 500, 1000, 2000 };
-    for (size_t round = 1; round < 5 && round * 3 < attempts.size(); ++round) {
-        const double delay_ms = static_cast<double>(attempts[round * 3] - attempts[round * 3 - 1]) / 1e6;
+    for (size_t round = 1; round < 5 && round * kRequests < attempts.size(); ++round) {
+        const double delay_ms = static_cast<double>(attempts[round * kRequests] - attempts[round * kRequests - 1]) / 1e6;
         EXPECT(std::abs(delay_ms - expected_ms[round - 1]) < 60, "attempt %zu came after %.0f ms", round, delay_ms);
     }
 }
@@ -386,6 +485,31 @@ void TestInterruption() {
     EXPECT(!player.output->GetStatus().running, "running right after a stop");
     EXPECT(ReopensTo(player, 0, 1000), "not running after a stop");
     CheckLastGap(player, 950, 1200);
+}
+
+// The monitor sees both events at once.
+void TestShortInterruption() {
+    Player player;
+    EXPECT(player.output->Start(&player.source) == MAJ_AUDIO_OK, "Start");
+    int streams = 1;
+    for (const OH_AudioInterrupt_Hint hint : { AUDIOSTREAM_INTERRUPT_HINT_PAUSE, AUDIOSTREAM_INTERRUPT_HINT_STOP }) {
+        Sleep(600);
+        fake::Interrupt(AUDIOSTREAM_INTERRUPT_FORCE, hint);
+        fake::Interrupt(AUDIOSTREAM_INTERRUPT_SHARE, AUDIOSTREAM_INTERRUPT_HINT_RESUME);
+        ++streams;
+        EXPECT(WaitFor(200, [&] { return device.starts == streams; }), "the end of interruption %d was missed", hint);
+        EXPECT(ReopensTo(player, 0, 300), "no clock after interruption %d", hint);
+        CheckLastGap(player, 0, 100);
+    }
+    Sleep(600);
+    // The end of an interruption that never came changes nothing, and a second pause counts.
+    fake::Interrupt(AUDIOSTREAM_INTERRUPT_SHARE, AUDIOSTREAM_INTERRUPT_HINT_RESUME);
+    Sleep(200);
+    EXPECT(device.starts == streams && HasClock(player), "opened again without an interruption");
+    fake::Interrupt(AUDIOSTREAM_INTERRUPT_SHARE, AUDIOSTREAM_INTERRUPT_HINT_RESUME);
+    fake::Interrupt(AUDIOSTREAM_INTERRUPT_FORCE, AUDIOSTREAM_INTERRUPT_HINT_PAUSE);
+    Sleep(300);
+    EXPECT(device.starts == streams && !player.output->GetStatus().running, "playing while interrupted");
 }
 
 void TestDeviceChanges() {
@@ -468,6 +592,37 @@ void TestCallbacksOutliveRelease() {
     EXPECT(device.loud_late_callbacks == 0, "%d late callbacks were not silent", device.loud_late_callbacks.load());
 }
 
+// Two streams close within the time that the last callback of the first one needs, and then the output goes as well.
+void TestCallbacksOutliveOutput() {
+    device.joins_callbacks = false;
+    {
+        Player player;
+        EXPECT(player.output->Start(&player.source) == MAJ_AUDIO_OK, "Start");
+        Sleep(100);
+        fake::Fail(AUDIOSTREAM_ERROR_SYSTEM);
+        EXPECT(ReopensTo(player, 1, 500), "not opened again");
+        player.output->SetSuspended(true);
+        player.output->SetSuspended(false);
+        // Without the pause that the destructor of the player makes for its checks.
+        player.output.reset();
+        player.output = CreateDeviceOutput({});
+    }
+    EXPECT(WaitFor(1000, [] { return device.late_callbacks == device.starts; }), "%d late callbacks", device.late_callbacks.load());
+    EXPECT(device.loud_late_callbacks == 0, "%d late callbacks were not silent", device.loud_late_callbacks.load());
+}
+
+// Closed streams leave nothing behind, however many there were.
+void TestStreamNumbers() {
+    std::vector<void*> numbers;
+    for (int round = 0; round < 100; ++round) {
+        const StreamRegistration registration(nullptr);
+        numbers.push_back(registration.user_data());
+        EXPECT(registration.user_data() != nullptr, "no place for stream %d", round);
+    }
+    std::sort(numbers.begin(), numbers.end());
+    EXPECT(std::adjacent_find(numbers.begin(), numbers.end()) == numbers.end(), "a number was used twice");
+}
+
 void TestConversion() {
     device.callback_frames = 5000;
     Player player;
@@ -504,7 +659,7 @@ void TestStress() {
     std::minstd_rand random(11);
     const int64_t end = MonotonicNow() + 6000 * fake::kMillisecond;
     while (MonotonicNow() < end) {
-        switch (random() % 8) {
+        switch (random() % 11) {
         case 0:
             player.output->SetSuspended(true);
             break;
@@ -523,6 +678,15 @@ void TestStress() {
         case 5:
             fake::ResetPosition();
             break;
+        case 6:
+            fake::Stall();
+            break;
+        case 7:
+            fake::EndStall();
+            break;
+        case 8:
+            device.failing_starts = static_cast<int>(random() % 6);
+            break;
         default:
             player.output->SetSuspended(false);
             break;
@@ -533,11 +697,6 @@ void TestStress() {
     reader.join();
 }
 
-struct Scenario {
-    const char* name;
-    void (*run)();
-};
-
 constexpr Scenario kScenarios[] = {
     { "fast path", TestFastPath },
     { "old system", TestOldSystem },
@@ -547,13 +706,21 @@ constexpr Scenario kScenarios[] = {
     { "start failures", TestStartFailures },
     { "error callback", TestErrorCallback },
     { "stalled callbacks", TestStalledCallbacks },
+    { "stalls within a stream", TestStallsWithinAStream },
+    { "pause of the device", TestPauseOfTheDevice },
+    { "long callbacks", TestLongCallbacks },
+    { "bursts of callbacks", TestBurstsOfCallbacks },
+    { "stall shorter than the latency", TestStallShorterThanLatency },
     { "repeated failures", TestRepeatedFailures },
     { "interruption", TestInterruption },
+    { "short interruption", TestShortInterruption },
     { "device changes", TestDeviceChanges },
     { "lost fast status", TestLostFastStatus },
     { "position reset", TestPositionReset },
     { "suspension", TestSuspension },
     { "callbacks outlive the release", TestCallbacksOutliveRelease },
+    { "callbacks outlive the output", TestCallbacksOutliveOutput },
+    { "stream numbers", TestStreamNumbers },
     { "conversion", TestConversion },
     { "stress", TestStress },
 };
@@ -562,30 +729,5 @@ constexpr Scenario kScenarios[] = {
 } // namespace maj_audio
 
 int main() {
-    using namespace maj_audio;
-    std::vector<pid_t> children;
-    for (const Scenario& scenario : kScenarios) {
-        const pid_t child = fork();
-        if (child == 0) {
-            scenario.run();
-            if (failure_count > 0) {
-                std::printf("scenario \"%s\" failed; its log:\n", scenario.name);
-                for (const std::string& line : log_lines) {
-                    std::printf("  %s\n", line.c_str());
-                }
-            }
-            std::exit(failure_count == 0 ? 0 : 1);
-        }
-        children.push_back(child);
-    }
-    int failed = 0;
-    for (size_t index = 0; index < children.size(); ++index) {
-        int status = 0;
-        waitpid(children[index], &status, 0);
-        if (status != 0) {
-            ++failed;
-            std::printf("scenario \"%s\" ended with status %d\n", kScenarios[index].name, status);
-        }
-    }
-    return failed == 0 ? 0 : 1;
+    return RunScenarios(maj_audio::kScenarios, maj_audio::PrintLog);
 }

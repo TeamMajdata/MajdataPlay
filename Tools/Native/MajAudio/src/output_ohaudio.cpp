@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdarg>
 #include <cstdio>
@@ -38,7 +39,13 @@ constexpr int32_t kConversionFrames = 1024;
 
 constexpr int64_t kMillisecond = 1'000'000;
 constexpr int64_t kSecond = 1'000 * kMillisecond;
+// Without callbacks for this long the stream is replaced.
 constexpr int64_t kStallNs = kSecond;
+// After an interruption or a jump of this length the heard position is unknown until it was measured again. Shorter ones are
+// left to the clock, which the game can follow.
+constexpr int64_t kInterruptionNs = 150 * kMillisecond;
+// The game recognizes an interruption by the missing position, for which it looks once per frame.
+constexpr int64_t kShortestUnknownNs = 100 * kMillisecond;
 // Shorter intervals after a start make the clock available early. The random part keeps the samples from beating with the
 // bursts of the device.
 constexpr int64_t kStartPhaseNs = 500 * kMillisecond;
@@ -57,7 +64,7 @@ constexpr int64_t kInterruptionTimeoutNs = 10 * kSecond;
 constexpr int64_t kRouteSettlingNs = kSecond;
 constexpr int64_t kRouteCheckNs = 2 * kSecond;
 constexpr int64_t kFastCheckDelayNs = 200 * kMillisecond;
-constexpr int kBackwardReportsBeforeReopen = 5;
+constexpr int kUselessReportsBeforeReopen = 5;
 
 constexpr unsigned int kLogDomain = 0x4D41;
 
@@ -110,9 +117,93 @@ struct StreamRequest {
     bool must_be_fast;
 };
 
-enum class Interruption { kNone, kPaused, kStopped, kResumed };
+enum class Interruption { kNone, kPaused, kStopped, kResumed, kPausedAndResumed };
+
+enum class Opening { kStarted, kNotStarted, kNotCreated };
 
 class OhAudioOutput;
+struct Stream;
+
+// Where the callbacks find their streams. The system gets a number instead of a pointer, because nobody knows whether it still
+// calls back after the release: such a callback finds nothing, even when the output and the engine are gone. The table is
+// static, and a number is never used again, so closed streams need no memory at all.
+struct StreamSlot {
+    std::atomic<bool> taken { false };
+    // Zero while no stream is registered.
+    std::atomic<uintptr_t> number { 0 };
+    // The callbacks that are looking at this slot.
+    std::atomic<int> users { 0 };
+    uintptr_t registrations = 0;
+    Stream* stream = nullptr;
+};
+
+// Each output has one stream at a time, and the game has one output.
+constexpr uintptr_t kStreamSlots = 16;
+StreamSlot stream_slots[kStreamSlots];
+
+// Makes a stream known to its callbacks for the lifetime of this object.
+class StreamRegistration {
+public:
+    explicit StreamRegistration(Stream* stream) {
+        for (uintptr_t index = 0; index < kStreamSlots; ++index) {
+            StreamSlot& slot = stream_slots[index];
+            if (!slot.taken.exchange(true)) {
+                slot.stream = stream;
+                number_ = ++slot.registrations * kStreamSlots + index;
+                slot.number = number_;
+                return;
+            }
+        }
+    }
+
+    ~StreamRegistration() { Revoke(); }
+    StreamRegistration(const StreamRegistration&) = delete;
+    StreamRegistration& operator=(const StreamRegistration&) = delete;
+
+    // Null when the table is full.
+    void* user_data() const { return reinterpret_cast<void*>(number_); }
+
+    // When this returns, no callback uses the stream any more, and none ever will.
+    void Revoke() {
+        if (number_ == 0) {
+            return;
+        }
+        StreamSlot& slot = stream_slots[number_ % kStreamSlots];
+        number_ = 0;
+        slot.number = 0;
+        while (slot.users.load() != 0) {
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        slot.stream = nullptr;
+        slot.taken = false;
+    }
+
+private:
+    uintptr_t number_ = 0;
+};
+
+// Gives a callback its stream and keeps that from closing meanwhile.
+class StreamUse {
+public:
+    explicit StreamUse(void* user_data)
+        : number_(reinterpret_cast<uintptr_t>(user_data)), slot_(stream_slots[number_ % kStreamSlots]) {
+        // Revoke clears the number and then waits for the count, so it misses no callback that still saw the number.
+        slot_.users.fetch_add(1);
+        stream_ = number_ != 0 && slot_.number.load() == number_ ? slot_.stream : nullptr;
+    }
+
+    ~StreamUse() { slot_.users.fetch_sub(1); }
+    StreamUse(const StreamUse&) = delete;
+    StreamUse& operator=(const StreamUse&) = delete;
+
+    // Null after the stream was closed.
+    Stream* get() const { return stream_; }
+
+private:
+    const uintptr_t number_;
+    StreamSlot& slot_;
+    Stream* stream_;
+};
 
 // One renderer and what its callbacks report.
 struct Stream {
@@ -127,9 +218,10 @@ struct Stream {
     int64_t base_frame = 0;
     int64_t started_ns = 0;
 
-    // Written by the system's threads. The callbacks render only while the stream is open.
+    // Callbacks before the start render nothing.
     std::atomic<bool> open { false };
-    std::atomic<int> running_callbacks { 0 };
+
+    // Written by the system's threads.
     std::atomic<int64_t> last_callback_ns { 0 };
     std::atomic<Interruption> interruption { Interruption::kNone };
     std::atomic<int> error { AUDIOSTREAM_SUCCESS };
@@ -141,11 +233,19 @@ struct Stream {
     bool interrupted = false;
     bool fast_checked = false;
     bool described = false;
+    // When the measurement of the clock began, and the position at that time, or -1 before the first report.
+    int64_t clock_begin_ns = 0;
+    int64_t first_position = -1;
     bool position_moved = false;
     int64_t highest_position = 0;
-    int backward_reports = 0;
+    // Whether the device stood still, which some devices count as if they had played.
+    bool stood_still = false;
+    int useless_reports = 0;
     int64_t route_check_end_ns = 0;
     uint32_t underflows = 0;
+
+    // The last member, so the callbacks lose the stream before anything else of it is gone.
+    StreamRegistration registration { this };
 };
 
 void ConvertToInt16(const float* source, int16_t* destination, int32_t samples) {
@@ -169,8 +269,13 @@ public:
 
     MajAudioResult Start(OutputSource* source) override {
         source_ = source;
-        if (!OpenStream()) {
+        const Opening opening = OpenStream();
+        if (opening == Opening::kNotCreated) {
             return MAJ_AUDIO_ERROR_DEVICE;
+        }
+        if (opening == Opening::kNotStarted) {
+            // The device works but is not available, for example during a call. The monitor goes on trying.
+            ScheduleAttempt(MonotonicNow(), kFirstRetryNs);
         }
         monitor_ = std::thread([this] { Monitor(); });
         return MAJ_AUDIO_OK;
@@ -197,14 +302,19 @@ public:
     }
 
     bool GetClock(OutputClock* clock) const override {
+        const uint32_t stalls = stalls_.load();
         ClockLine line;
-        if (!clock_.Read(&line)) {
+        if (stalls != handled_stalls_.load() || !clock_.Read(&line)) {
             return false;
         }
         clock->time_ns = MonotonicNow();
-        // While the device stalls, the line runs on, but nothing can be heard before it was rendered.
+        if (IsStalled(line, clock->time_ns)) {
+            return false;
+        }
+        // Before that is certain, the line runs on, but nothing can be heard before it was rendered.
         clock->frame = std::min(line.FrameAt(clock->time_ns), static_cast<double>(next_frame_.load(std::memory_order_relaxed)));
-        return true;
+        // A callback may just have ended a stall, which makes the line that was read above useless.
+        return stalls_.load() == stalls;
     }
 
     OutputStatus GetStatus() const override {
@@ -215,40 +325,56 @@ private:
     // ------------------------------------------------------------------------------------------- Callbacks of the system
 
     static OH_AudioData_Callback_Result OnWriteData(OH_AudioRenderer*, void* user_data, void* data, int32_t size) {
-        Stream& stream = *static_cast<Stream*>(user_data);
-        // CloseStream clears the flag and then waits for the count, so it misses no callback that saw the flag set.
-        stream.running_callbacks.fetch_add(1);
-        if (stream.open.load()) {
-            stream.output->Render(stream, data, size);
+        const StreamUse stream(user_data);
+        if (stream.get() != nullptr && stream.get()->open) {
+            stream.get()->output->Render(*stream.get(), data, size);
         } else {
             std::memset(data, 0, static_cast<size_t>(size));
         }
-        stream.running_callbacks.fetch_sub(1);
         return AUDIO_DATA_CALLBACK_RESULT_VALID;
     }
 
     static void OnInterrupt(OH_AudioRenderer*, void* user_data, OH_AudioInterrupt_ForceType type, OH_AudioInterrupt_Hint hint) {
-        Stream& stream = *static_cast<Stream*>(user_data);
+        const StreamUse use(user_data);
+        if (use.get() == nullptr) {
+            return;
+        }
+        std::atomic<Interruption>& interruption = use.get()->interruption;
         // Without force the system only suggests to pause, and a game keeps playing. The end is always a suggestion.
         if (hint == AUDIOSTREAM_INTERRUPT_HINT_RESUME) {
-            stream.interruption = Interruption::kResumed;
+            // The monitor may not have seen the pause yet, and must still learn that the stream stands still.
+            Interruption previous = interruption;
+            Interruption next;
+            do {
+                const bool is_new = previous == Interruption::kNone || previous == Interruption::kResumed;
+                next = is_new ? Interruption::kResumed : Interruption::kPausedAndResumed;
+            } while (!interruption.compare_exchange_weak(previous, next));
         } else if (type == AUDIOSTREAM_INTERRUPT_FORCE && hint == AUDIOSTREAM_INTERRUPT_HINT_PAUSE) {
-            stream.interruption = Interruption::kPaused;
+            interruption = Interruption::kPaused;
         } else if (type == AUDIOSTREAM_INTERRUPT_FORCE && hint == AUDIOSTREAM_INTERRUPT_HINT_STOP) {
-            stream.interruption = Interruption::kStopped;
+            interruption = Interruption::kStopped;
         }
     }
 
     static void OnError(OH_AudioRenderer*, void* user_data, OH_AudioStream_Result error) {
-        static_cast<Stream*>(user_data)->error = error;
+        const StreamUse stream(user_data);
+        if (stream.get() != nullptr) {
+            stream.get()->error = error;
+        }
     }
 
     static void OnDeviceChange(OH_AudioRenderer*, void* user_data, OH_AudioStream_DeviceChangeReason) {
-        static_cast<Stream*>(user_data)->route_changed = true;
+        const StreamUse stream(user_data);
+        if (stream.get() != nullptr) {
+            stream.get()->route_changed = true;
+        }
     }
 
     static void OnFastStatusChange(OH_AudioRenderer*, void* user_data, OH_AudioStream_FastStatus) {
-        static_cast<Stream*>(user_data)->fast_status_changed = true;
+        const StreamUse stream(user_data);
+        if (stream.get() != nullptr) {
+            stream.get()->fast_status_changed = true;
+        }
     }
 
     void Render(Stream& stream, void* data, int32_t size) {
@@ -257,13 +383,18 @@ private:
         const int32_t frame_size = kChannels * static_cast<int32_t>(converts ? sizeof(int16_t) : sizeof(float));
         const int32_t frames = size / frame_size;
         int64_t first_frame = next_frame_.load(std::memory_order_relaxed);
+        const int64_t playback_end = playback_end_ns_.load(std::memory_order_relaxed);
         int64_t gap_frames = 0;
         if (!stream.rendered) {
             stream.rendered = true;
-            const int64_t playback_end = playback_end_ns_.load(std::memory_order_relaxed);
             if (playback_end != 0 && now > playback_end) {
                 gap_frames = FramesIn(now - playback_end);
             }
+        } else if (ClockLine line; clock_.Read(&line) && IsStalled(line, now)) {
+            // Counted here, because the monitor could miss a short stall. No reader trusts the clock until it has noticed.
+            gap_frames = FramesIn(now - playback_end);
+            stall_ns_.store(now - playback_end, std::memory_order_relaxed);
+            stalls_.fetch_add(1);
         }
         if (converts) {
             auto* destination = static_cast<int16_t*>(data);
@@ -278,8 +409,16 @@ private:
             source_->Render(static_cast<float*>(data), frames, first_frame, gap_frames);
         }
         next_frame_.store(first_frame + frames, std::memory_order_relaxed);
-        playback_end_ns_.store(now + frames * kSecond / sample_rate_, std::memory_order_relaxed);
+        // Whoever sees this value also sees that a stall was counted.
+        playback_end_ns_.store(now + frames * kSecond / sample_rate_, std::memory_order_release);
         stream.last_callback_ns.store(now, std::memory_order_relaxed);
+    }
+
+    // Returns whether the device stands still: the next callback is long overdue, and all rendered audio was heard. The second
+    // condition spares devices that ask for much audio at once and then pause, as Bluetooth ones do.
+    bool IsStalled(const ClockLine& line, int64_t now) const {
+        return now - playback_end_ns_.load(std::memory_order_acquire) > kInterruptionNs
+               && line.FrameAt(now) > static_cast<double>(next_frame_.load(std::memory_order_relaxed));
     }
 
     int64_t FramesIn(int64_t nanoseconds) const {
@@ -304,11 +443,14 @@ private:
             }
         }
         requests.push_back({ AUDIOSTREAM_SAMPLE_F32LE, AUDIOSTREAM_LATENCY_MODE_FAST, normal_frames, false });
-        requests.push_back({ AUDIOSTREAM_SAMPLE_S16LE, AUDIOSTREAM_LATENCY_MODE_FAST, normal_frames, false });
+        // The low-latency path may exist and still fail to start, so the last requests avoid it.
+        requests.push_back({ AUDIOSTREAM_SAMPLE_F32LE, AUDIOSTREAM_LATENCY_MODE_NORMAL, normal_frames, false });
+        requests.push_back({ AUDIOSTREAM_SAMPLE_S16LE, AUDIOSTREAM_LATENCY_MODE_NORMAL, normal_frames, false });
         return requests;
     }
 
-    bool OpenStream() {
+    Opening OpenStream() {
+        Opening result = Opening::kNotCreated;
         for (const StreamRequest& request : Requests()) {
             std::unique_ptr<Stream> stream = CreateStream(request);
             if (stream == nullptr) {
@@ -319,10 +461,13 @@ private:
                 OH_AudioRenderer_Release(stream->renderer);
                 continue;
             }
-            return StartStream(std::move(stream));
+            if (StartStream(std::move(stream))) {
+                return Opening::kStarted;
+            }
+            result = Opening::kNotStarted;
         }
-        Report(MAJ_AUDIO_LOG_ERROR, "No audio stream could be created");
-        return false;
+        Report(MAJ_AUDIO_LOG_ERROR, "No audio stream could be %s", result == Opening::kNotStarted ? "started" : "created");
+        return result;
     }
 
     std::unique_ptr<Stream> CreateStream(const StreamRequest& request) {
@@ -331,6 +476,7 @@ private:
             return nullptr;
         }
         auto stream = std::make_unique<Stream>(this);
+        void* const user_data = stream->registration.user_data();
         stream->format = request.format;
         stream->must_be_fast = request.must_be_fast;
         const bool configured = OH_AudioStreamBuilder_SetSamplingRate(builder, sample_rate_) == AUDIOSTREAM_SUCCESS
@@ -339,7 +485,7 @@ private:
                                 && OH_AudioStreamBuilder_SetEncodingType(builder, AUDIOSTREAM_ENCODING_TYPE_RAW) == AUDIOSTREAM_SUCCESS
                                 && OH_AudioStreamBuilder_SetRendererInfo(builder, AUDIOSTREAM_USAGE_GAME) == AUDIOSTREAM_SUCCESS
                                 && OH_AudioStreamBuilder_SetLatencyMode(builder, request.latency_mode) == AUDIOSTREAM_SUCCESS
-                                && SetCallbacks(builder, stream.get());
+                                && user_data != nullptr && SetCallbacks(builder, user_data);
         if (configured && request.callback_frames > 0) {
             // Only a wish: the stream works with any size, and the log shows the one it got.
             OH_AudioStreamBuilder_SetFrameSizeInCallback(builder, request.callback_frames);
@@ -354,11 +500,11 @@ private:
         return stream;
     }
 
-    bool SetCallbacks(OH_AudioStreamBuilder* builder, Stream* stream) {
+    bool SetCallbacks(OH_AudioStreamBuilder* builder, void* user_data) {
         bool succeeded;
         if (newer_.set_interrupt_callback != nullptr && newer_.set_error_callback != nullptr) {
-            succeeded = newer_.set_interrupt_callback(builder, OnInterrupt, stream) == AUDIOSTREAM_SUCCESS
-                        && newer_.set_error_callback(builder, OnError, stream) == AUDIOSTREAM_SUCCESS;
+            succeeded = newer_.set_interrupt_callback(builder, OnInterrupt, user_data) == AUDIOSTREAM_SUCCESS
+                        && newer_.set_error_callback(builder, OnError, user_data) == AUDIOSTREAM_SUCCESS;
         } else {
             // Of this call and SetRendererWriteDataCallback the later one decides who writes, so this one comes first.
             OH_AudioRenderer_Callbacks callbacks {};
@@ -371,22 +517,22 @@ private:
                 OnError(renderer, user_data, error);
                 return 0;
             };
-            succeeded = OH_AudioStreamBuilder_SetRendererCallback(builder, callbacks, stream) == AUDIOSTREAM_SUCCESS;
+            succeeded = OH_AudioStreamBuilder_SetRendererCallback(builder, callbacks, user_data) == AUDIOSTREAM_SUCCESS;
         }
         if (newer_.set_fast_status_callback != nullptr) {
-            newer_.set_fast_status_callback(builder, OnFastStatusChange, stream);
+            newer_.set_fast_status_callback(builder, OnFastStatusChange, user_data);
         }
-        OH_AudioStreamBuilder_SetRendererOutputDeviceChangeCallback(builder, OnDeviceChange, stream);
-        return succeeded && OH_AudioStreamBuilder_SetRendererWriteDataCallback(builder, OnWriteData, stream) == AUDIOSTREAM_SUCCESS;
+        OH_AudioStreamBuilder_SetRendererOutputDeviceChangeCallback(builder, OnDeviceChange, user_data);
+        return succeeded && OH_AudioStreamBuilder_SetRendererWriteDataCallback(builder, OnWriteData, user_data) == AUDIOSTREAM_SUCCESS;
     }
 
     bool StartStream(std::unique_ptr<Stream> stream) {
         int32_t frames = 0;
         OH_AudioRenderer_GetFrameSizeInCallback(stream->renderer, &frames);
-        callback_frames_ = frames;
-        low_latency_ = HasFastMode(*stream);
+        const bool fast = HasFastMode(*stream);
         stream->base_frame = next_frame_.load(std::memory_order_relaxed);
         stream->started_ns = MonotonicNow();
+        stream->clock_begin_ns = stream->started_ns;
         stream->open = true;
         stream_ = std::move(stream);
         const OH_AudioStream_Result result = OH_AudioRenderer_Start(stream_->renderer);
@@ -395,6 +541,8 @@ private:
             CloseStream();
             return false;
         }
+        callback_frames_ = frames;
+        low_latency_ = fast;
         running_ = true;
         return true;
     }
@@ -403,15 +551,11 @@ private:
         running_ = false;
         clock_.Clear();
         filter_.Reset();
-        stream_->open = false;
-        while (stream_->running_callbacks.load() != 0) {
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
-        }
+        stream_->registration.Revoke();
         CountUnderflows();
         OH_AudioRenderer_Stop(stream_->renderer);
         OH_AudioRenderer_Release(stream_->renderer);
-        // A callback that the system delivers late still finds its stream.
-        closed_stream_ = std::move(stream_);
+        stream_.reset();
     }
 
     // Returns the mode that the created stream has, which is the first sign of a refused low-latency path.
@@ -473,7 +617,7 @@ private:
             if (now < next_attempt_ns_) {
                 return next_attempt_ns_ - now;
             }
-            if (!OpenStream()) {
+            if (OpenStream() != Opening::kStarted) {
                 ScheduleAttempt(now, 0);
                 return kIntervalNs;
             }
@@ -490,7 +634,7 @@ private:
         }
         CountUnderflows();
         SampleClock();
-        if (now - stream_->started_ns < kStartPhaseNs) {
+        if (now - stream_->clock_begin_ns < kStartPhaseNs) {
             return kStartIntervalNs;
         }
         return kIntervalNs + static_cast<int64_t>(random_() % kIntervalSpreadNs);
@@ -508,9 +652,9 @@ private:
             Lose(now, "the system reported error " + std::to_string(stream.error));
         } else if (now - last_sign_of_life > kStallNs) {
             Lose(now, "the system stopped asking for audio");
-        } else if (stream.backward_reports >= kBackwardReportsBeforeReopen) {
-            // Which frame the new count starts at is unknown, and only a new stream has a known beginning.
-            Lose(now, "the device restarted its position");
+        } else if (stream.useless_reports >= kUselessReportsBeforeReopen) {
+            // Which frame the device counts from now is unknown, and only a new stream has a known beginning.
+            Lose(now, "the position of the device does not fit the audio any more");
         } else if (low_latency_wanted_) {
             CheckFastPath(now);
         }
@@ -531,6 +675,10 @@ private:
             CloseStream();
             ScheduleAttempt(now, kStoppedRetryNs);
             return;
+        case Interruption::kPausedAndResumed:
+            stream.interrupted = true;
+            next_attempt_ns_ = now;
+            break;
         case Interruption::kResumed:
             if (stream.interrupted) {
                 next_attempt_ns_ = now;
@@ -599,6 +747,19 @@ private:
 
     void SampleClock() {
         Stream& stream = *stream_;
+        const uint32_t stalls = stalls_.load();
+        if (stalls != handled_stalls_) {
+            Report(MAJ_AUDIO_LOG_WARNING, "Audio stream stood still for %.0f ms",
+                   static_cast<double>(stall_ns_.load(std::memory_order_relaxed)) / kMillisecond);
+            MeasureClockAgain();
+            stream.stood_still = true;
+            handled_stalls_ = stalls;
+        }
+        ClockLine line;
+        if (clock_.Read(&line) && IsStalled(line, MonotonicNow())) {
+            // The reports of a device that stands still would move the line to where it stands.
+            return;
+        }
         int64_t position = 0;
         int64_t time = 0;
         const OH_AudioStream_Result result =
@@ -609,10 +770,11 @@ private:
             AddClockReport(stream, position, time);
         }
         const int64_t now = MonotonicNow();
-        if (filter_.ready()) {
+        const bool known = filter_.ready() && now - stream.clock_begin_ns > kShortestUnknownNs;
+        if (known) {
             clock_.Publish(filter_.Follow(now));
         }
-        if (!stream.described && (filter_.ready() || now - stream.started_ns > kSecond)) {
+        if (!stream.described && (known || now - stream.started_ns > kSecond)) {
             stream.described = true;
             Describe(stream, now);
         }
@@ -620,20 +782,36 @@ private:
 
     void AddClockReport(Stream& stream, int64_t position, int64_t time) {
         // The position stands still until the device really plays.
-        if (stream.highest_position == 0) {
-            stream.highest_position = position;
+        if (stream.first_position < 0) {
+            stream.first_position = position;
         }
-        stream.position_moved = stream.position_moved || position != stream.highest_position;
+        stream.position_moved = stream.position_moved || position != stream.first_position;
         if (!stream.position_moved) {
             return;
         }
-        if (position < stream.highest_position - sample_rate_ / 10) {
-            ++stream.backward_reports;
+        const bool restarted = position < stream.highest_position - sample_rate_ / 10;
+        const bool counted_silence = stream.stood_still && stream.base_frame + position > next_frame_.load(std::memory_order_relaxed);
+        if (restarted || counted_silence) {
+            ++stream.useless_reports;
             return;
         }
-        stream.backward_reports = 0;
+        stream.useless_reports = 0;
         stream.highest_position = std::max(stream.highest_position, position);
-        filter_.Add(static_cast<double>(stream.base_frame + position), time);
+        const double jump = filter_.Add(static_cast<double>(stream.base_frame + position), time);
+        if (std::abs(jump) > static_cast<double>(FramesIn(kInterruptionNs))) {
+            // The device paused with audio in its buffers, or another route has another latency.
+            Report(MAJ_AUDIO_LOG_WARNING, "Audio stream jumped by %.0f ms", jump * 1000 / sample_rate_);
+            MeasureClockAgain();
+        }
+    }
+
+    // Makes the position unknown until the device has reported a new one several times.
+    void MeasureClockAgain() {
+        clock_.Clear();
+        filter_.Reset();
+        stream_->clock_begin_ns = MonotonicNow();
+        stream_->first_position = -1;
+        stream_->position_moved = false;
     }
 
     // Logs what the device really gave, which is the only evidence of the path that a phone chose.
@@ -674,10 +852,13 @@ private:
     std::atomic<int64_t> next_frame_ { 0 };
     // When the last rendered frame would end if the callbacks were exactly on time.
     std::atomic<int64_t> playback_end_ns_ { 0 };
+    // The stalls that callbacks ended, the length of the last one, and how many of them the monitor has handled.
+    std::atomic<uint32_t> stalls_ { 0 };
+    std::atomic<int64_t> stall_ns_ { 0 };
+    std::atomic<uint32_t> handled_stalls_ { 0 };
 
     // Used by the monitor thread, and by Start before that thread exists.
     std::unique_ptr<Stream> stream_;
-    std::unique_ptr<Stream> closed_stream_;
     ClockFilter filter_;
     std::minstd_rand random_;
     int64_t next_attempt_ns_ = 0;

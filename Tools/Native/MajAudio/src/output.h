@@ -14,7 +14,7 @@ public:
     virtual ~OutputSource() = default;
     // Called on the audio thread. Never blocks, allocates, logs or calls the system. First_frame counts all frames of the
     // engine's lifetime and stays continuous when the device stream is created again. Gap_frames is the playback time that
-    // was lost since the previous call because no device stream was running, or zero.
+    // was lost since the previous call because no device stream was running or because it stood still, or zero.
     virtual void Render(float* destination, int32_t frames, int64_t first_frame, int64_t gap_frames) = 0;
 };
 
