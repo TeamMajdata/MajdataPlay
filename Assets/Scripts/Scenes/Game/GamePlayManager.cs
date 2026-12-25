@@ -9,6 +9,7 @@ using System;
 using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Settings;
+using Color = MajdataPlay.GodotPlayer.LedColor;
 #else
 using Cysharp.Text;
 using Cysharp.Threading.Tasks;
@@ -579,31 +580,6 @@ namespace MajdataPlay.Scenes.Game
                     throw;
                 }
             }
-        }
-        private void LedRingLoadingUpdate(float percent, float lastPercent)
-        {
-            var progress = (int)(8 * percent);
-            var lastProgress = (int)(8 * lastPercent);
-            if (progress == lastProgress)
-            {
-                return;
-            }
-            CabinetLed.SetAllLight(Color.black);
-            if (progress == 0)
-            {
-                CabinetLed.SetSineFunc(0, Color.green, 1000);
-                return;
-            }
-            else if (progress == 8)
-            {
-                CabinetLed.SetAllLight(Color.green);
-                return;
-            }
-            for (var i = 0; i < progress; i++)
-            {
-                CabinetLed.SetButtonLight(Color.green, i);
-            }
-            CabinetLed.SetSineFunc(progress, Color.green, 1000);
         }
 
 
@@ -1636,6 +1612,55 @@ namespace MajdataPlay.Scenes.Game
             return result;
         }
 
+#if !GODOT || GODOT_PC
+        /// <summary>Shows the loading progress in eight steps on the button ring.</summary>
+        /// <param name="percent">The completed fraction.</param>
+        /// <param name="lastPercent">The previously displayed fraction.</param>
+        internal void LedRingLoadingUpdate(float percent, float lastPercent)
+        {
+            var progress = (int)(8 * percent);
+            var lastProgress = (int)(8 * lastPercent);
+            if (progress == lastProgress)
+            {
+                return;
+            }
+            CabinetLed.SetAllLight(Color.black);
+            if (progress == 0)
+            {
+                CabinetLed.SetSineFunc(0, Color.green, 1000);
+                return;
+            }
+            else if (progress == 8)
+            {
+                CabinetLed.SetAllLight(Color.green);
+                return;
+            }
+            for (var i = 0; i < progress; i++)
+            {
+                CabinetLed.SetButtonLight(Color.green, i);
+            }
+            CabinetLed.SetSineFunc(progress, Color.green, 1000);
+        }
+
+        /// <summary>Pulses the button ring in the color of the combo award.</summary>
+        /// <param name="state">The award of the finished round.</param>
+        internal static void SetComboLights(ComboState state)
+        {
+            switch (state)
+            {
+                case ComboState.APPlus:
+                    CabinetLed.SetAllLightSineFunc(Color.yellow, 2000);
+                    break;
+                case ComboState.AP:
+                    CabinetLed.SetAllLightSineFunc(Color.red, 2000);
+                    break;
+                case ComboState.FCPlus:
+                case ComboState.FC:
+                    CabinetLed.SetAllLightSineFunc(Color.green, 2000);
+                    break;
+            }
+        }
+#endif
 #if !GODOT
         #region GameEnding
 
@@ -1647,27 +1672,24 @@ namespace MajdataPlay.Scenes.Game
                     _allPerfectAnimation.SetActive(true);
                     MajInstances.AudioManager.PlaySFX("all_perfect_plus.wav");
                     MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
-                    CabinetLed.SetAllLightSineFunc(Color.yellow, 2000);
                     break;
                 case ComboState.AP:
                     _allPerfectAnimation.SetActive(true);
                     MajInstances.AudioManager.PlaySFX("all_perfect.wav");
                     MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
-                    CabinetLed.SetAllLightSineFunc(Color.red, 2000);
                     break;
                 case ComboState.FCPlus:
                     _fullComboAnimation.SetActive(true);
                     MajInstances.AudioManager.PlaySFX("full_combo_plus.wav");
                     MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
-                    CabinetLed.SetAllLightSineFunc(Color.green, 2000);
                     break;
                 case ComboState.FC:
                     _fullComboAnimation.SetActive(true);
                     MajInstances.AudioManager.PlaySFX("full_combo.wav");
                     MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
-                    CabinetLed.SetAllLightSineFunc(Color.green, 2000);
                     break;
             }
+            SetComboLights(result.ComboState);
         }
         private void PlayGameOverEffect()
         {

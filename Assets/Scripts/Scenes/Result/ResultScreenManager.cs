@@ -422,9 +422,10 @@ namespace MajdataPlay.Scenes.Result
             var result = _gameInfo.GetLastResult();
             var isClassic = MajEnv.UserSettings.Judge.Mode == JudgeModeOption.Classic;
 
-#if !GODOT
+#if GODOT_PC
+            CabinetLed.SetAllLight(LedColor.white);
+#elif !GODOT
             CabinetLed.SetAllLight(Color.white);
-
 #endif
             var totalJudgeRecord = JudgeDetail.UnpackJudgeRecord(result.JudgeRecord.TotalJudgeInfo);
             var song = result.SongDetail;
@@ -745,7 +746,7 @@ namespace MajdataPlay.Scenes.Result
             await Task.Delay(3000, token);
             _isInited = true;
 #if GODOT_PC
-            PlayerSession.Instance.Lights.InitializeResult();
+            CabinetLed.SetButtonLight(LedColor.yellow, 4);
 #endif
 #else
             await UniTask.Delay(3000, cancellationToken: token);
@@ -797,7 +798,7 @@ namespace MajdataPlay.Scenes.Result
             _isAllTaskFinished = true;
             _confirmBtnAnim.SetActive(CanAdvance);
 #if GODOT_PC
-            PlayerSession.Instance.Lights.ConfirmResult();
+            CabinetLed.SetButtonLight(LedColor.green, 3);
 #elif !GODOT
             CabinetLed.SetButtonLight(Color.green, 3);
 #endif

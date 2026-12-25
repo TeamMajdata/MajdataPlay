@@ -2,6 +2,7 @@
 using Mathf = System.Math;
 using TextMeshProUGUI = MajdataPlay.GodotPlayer.SceneText;
 using TextMeshPro = MajdataPlay.GodotPlayer.SceneText;
+using Color = MajdataPlay.GodotPlayer.LedColor;
 using Cysharp.Text;
 #else
 using Cysharp.Text;
@@ -194,12 +195,12 @@ namespace MajdataPlay.Scenes.Practice
             _audioTrack.Play();
             _audioTrack.CurrentSec = _startTime;
             _audioTrack.Volume = MajEnv.UserSettings.Volume.BGM;
-#if !GODOT
+#if !GODOT || GODOT_PC
             CabinetLed.SetAllLight(Color.white);
             CabinetLed.SetButtonLight(Color.green, 3);
             CabinetLed.SetButtonLight(Color.red, 4);
-            MajInstances.SceneSwitcher.FadeOut();
 #endif
+            MajInstances.SceneSwitcher.FadeOut();
             _playbackSpeedInput.SuppressUntilRelease();
             _isInited = true;
         }

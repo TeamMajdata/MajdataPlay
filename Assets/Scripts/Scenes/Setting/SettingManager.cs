@@ -1,4 +1,5 @@
 #if GODOT
+using Cysharp.Threading.Tasks;
 using Godot;
 using MajdataPlay.GodotPlayer;
 using MajdataPlay.IO;
@@ -7,6 +8,8 @@ using MajdataPlay.Settings.Runtime;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Threading;
+using Color = MajdataPlay.GodotPlayer.LedColor;
 #else
 using Cysharp.Threading.Tasks;
 using LitMotion;
@@ -23,6 +26,7 @@ using System.Threading;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
+using SceneTiming = Cysharp.Threading.Tasks.UniTask;
 #endif
 #nullable enable
 
@@ -146,6 +150,12 @@ namespace MajdataPlay.Scenes.Setting
         /// <summary>Indicates that every settings enumerator is initialized.</summary>
         private bool _isInited;
 
+        /// <summary>Ends with the scene, as destroyCancellationToken does for the source component.</summary>
+        private readonly CancellationTokenSource _lifetime = new();
+
+        /// <summary>Cancels pending menu initialization when the scene closes.</summary>
+        private CancellationTokenSource? _initializationCancellationSource;
+
         /// <summary>Remembers the unit used by the stored timing offsets.</summary>
         private OffsetUnitOption _lastOffsetUnit;
 
@@ -206,8 +216,7 @@ namespace MajdataPlay.Scenes.Setting
             }
             RestoreSelectedMenu();
             Current.ToOption(_settingConfig.SelectedOption);
-            _optionInput.SuppressUntilRelease();
-            _isInited = true;
+            InitializeCurrentMenu().Forget();
         }
 
         /// <inheritdoc/>
@@ -219,6 +228,8 @@ namespace MajdataPlay.Scenes.Setting
         /// <summary>Releases the original option enumerators when the scene closes.</summary>
         public void Dispose()
         {
+            _lifetime.Cancel();
+            _lifetime.Dispose();
             CancelInput();
             _menuTitleDisplayerAnim.TryCancel();
             foreach (var menu in _menus)
@@ -532,16 +543,18 @@ namespace MajdataPlay.Scenes.Setting
             _menus[Index].SwitchOption(direction);
         }
 
-#if !GODOT
         /// <summary>Opens the prepared menu after three active frames, without affecting a disabled or destroyed scene.</summary>
         /// <returns>The scene-bound menu initialization operation.</returns>
         private async UniTask InitializeCurrentMenu()
         {
+#if GODOT
+            var destroyCancellationToken = _lifetime.Token;
+#endif
             var initializationCancellation = CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
             _initializationCancellationSource = initializationCancellation;
             try
             {
-                await UniTask.DelayFrame(3, cancellationToken: initializationCancellation.Token);
+                await SceneTiming.DelayFrame(3, cancellationToken: initializationCancellation.Token);
                 MajInstances.SceneSwitcher.FadeOut();
                 SetSettingLights();
                 _optionInput.SuppressUntilRelease();
@@ -557,8 +570,10 @@ namespace MajdataPlay.Scenes.Setting
             }
         }
 
+        /// <summary>Lights the buttons which navigate the settings.</summary>
         private void SetSettingLights()
         {
+#if !GODOT || GODOT_PC
             CabinetLed.SetAllLight(Color.white);
             CabinetLed.SetButtonLight(Color.green, 3);
             CabinetLed.SetButtonLight(Color.red, 4);
@@ -566,9 +581,9 @@ namespace MajdataPlay.Scenes.Setting
             CabinetLed.SetButtonLight(Color.blue, 5);
             CabinetLed.SetButtonLight(Color.blue, 0);
             CabinetLed.SetButtonLight(Color.blue, 7);
+#endif
         }
 
-#endif
         private void RestoreSelectedMenu()
         {
             var index = Array.FindIndex(_menus, x => x.Name == _settingConfig.SelectedMenu);

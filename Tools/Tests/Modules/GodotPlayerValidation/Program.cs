@@ -245,8 +245,8 @@ namespace MajdataPlay.Tests.GodotPlayerValidation
         {
             var header = new byte[PipePacket.PACKET_HEADER_LENGTH];
             var colors = new int[8];
-            // The Easy selection wraps to Utage on button eight and advances to Basic on button one.
-            var easy = new[] { 0x78d332, 0xffeb04, 0x0000ff, 0x00ff00, 0xff0000, 0x0000ff, 0xffeb04, 0xffa045 };
+            // Revealing the list resets the two level buttons to white until the next level change.
+            var easy = new[] { 0xffffff, 0xffeb04, 0x0000ff, 0x00ff00, 0xff0000, 0x0000ff, 0xffeb04, 0xffffff };
             var title = false;
             while (true)
             {

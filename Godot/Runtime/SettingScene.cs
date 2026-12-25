@@ -22,7 +22,6 @@ namespace MajdataPlay.GodotPlayer
         {
             var session = PlayerSession.Instance;
             session.Enter(this);
-            _ = session.RevealAsync(this, 3);
             var description = GetNode<Label>(Panel + "Description");
             description.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             var menuList = GetNode<Control>(Panel + "MenuList");

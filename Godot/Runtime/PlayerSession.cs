@@ -88,9 +88,6 @@ namespace MajdataPlay.GodotPlayer
         internal string Assets { get; private set; } = string.Empty;
 
 #if GODOT_PC
-        /// <summary>Gets the source light programs attached to the active cabinet.</summary>
-        internal CabinetLights Lights { get; private set; } = null!;
-
         /// <summary>Original diagnostic LED ring attached to the persistent global canvas.</summary>
         private DummyLedRenderer _dummyLedRenderer = null!;
 #endif
@@ -183,6 +180,9 @@ namespace MajdataPlay.GodotPlayer
 
         /// <summary>Gets whether the original loading canvas is still covering the incoming scene.</summary>
         internal bool IsTransitionVisible => _transition.Visible;
+
+        /// <summary>Gets whether the radial transition still covers the button ring.</summary>
+        internal bool IsOuterRingCovered => _motion.IsOuterRingCovered;
 
         /// <summary>Animation tracks bound to the original global loading canvas.</summary>
         private SceneTransition _motion = null!;
@@ -313,7 +313,6 @@ namespace MajdataPlay.GodotPlayer
             }
             CabinetLed.Init();
             _dummyLedRenderer = new DummyLedRenderer(root.GetNode("GlobalCanvas/Main_Display/DummyLed"));
-            Lights = new CabinetLights(root.GetNode("IOManager"));
 #endif
             _sensorRoot = root.GetNode<Node2D>("IOManager");
             InputManager.Init(_sensorRoot);
@@ -504,8 +503,6 @@ namespace MajdataPlay.GodotPlayer
             }
 #if GODOT_PC
             CabinetLed.SetCabinetLight(1f);
-            CabinetLed.SetAllLight(LedColor.white);
-            Lights.Enter(_scene, root);
 #endif
             Controls.Reset();
             if (root is IUiInputRoot handler)
@@ -624,18 +621,49 @@ namespace MajdataPlay.GodotPlayer
 
         /// <summary>Shows SceneSwitcher's loading overlay and waits for the original closing motion.</summary>
         /// <returns>The lifetime of the current close operation.</returns>
-        internal Task FadeInAsync()
+        internal async Task FadeInAsync()
         {
             SetLoadingText(string.Empty);
-            return _motion.PlayAsync(true);
+            await _motion.PlayAsync(true);
+#if GODOT_PC
+            if (_motion.IsClosing)
+            {
+                CabinetLed.SetAllLight(_motion.LoadingLight);
+                CabinetLed.SetCabinetLight(0.5f);
+            }
+#endif
         }
 
-        /// <summary>Reveals the current scene.</summary>
-        /// <returns>The lifetime of the current opening motion.</returns>
-        internal Task FadeOutAsync()
+        /// <summary>Reveals the current scene and resets the cabinet lights without waiting for the motion.</summary>
+        internal void FadeOut()
         {
-            return _motion.PlayAsync(false);
+            _ = _motion.PlayAsync(false);
+#if GODOT_PC
+            ResetLights();
+#endif
         }
+
+        /// <summary>Reveals the current scene and resets the cabinet lights once the motion has settled.</summary>
+        /// <returns>The lifetime of the current opening motion.</returns>
+        internal async Task FadeOutAsync()
+        {
+            await _motion.PlayAsync(false);
+#if GODOT_PC
+            if (!_motion.IsClosing)
+            {
+                ResetLights();
+            }
+#endif
+        }
+
+#if GODOT_PC
+        /// <summary>Applies the SceneSwitcher lights of a revealed scene.</summary>
+        private static void ResetLights()
+        {
+            CabinetLed.SetAllLight(LedColor.white);
+            CabinetLed.SetCabinetLight(1.0f);
+        }
+#endif
 
         /// <summary>Opens the curtain for a scene that was entered without the automatic reveal.</summary>
         /// <param name="scene">The scene that completed <see cref="Enter"/>.</param>
@@ -753,6 +781,7 @@ namespace MajdataPlay.GodotPlayer
                     throw new InvalidOperationException($"{next} did not start.");
                 }
             }
+            // Without an automatic reveal, the manager of the next scene calls FadeOut once its content is ready.
             if (_quitting || _scene != next || !autoFadeOut)
             {
                 return;
@@ -760,7 +789,7 @@ namespace MajdataPlay.GodotPlayer
             await SceneTiming.Delay(_motion.RevealDelay);
             if (!_changing && !_quitting && _scene == next)
             {
-                _ = FadeOutAsync();
+                FadeOut();
             }
         }
 

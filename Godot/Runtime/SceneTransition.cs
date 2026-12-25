@@ -1,6 +1,5 @@
 #nullable enable
 using Godot;
-using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game.Notes.Skins;
 using System.Threading.Tasks;
 
@@ -39,10 +38,17 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Length of the loading message opacity track.</summary>
         private readonly float _messageDuration;
 
-#if GODOT_PC
-        /// <summary>Button-ring color while loading.</summary>
-        private readonly Color _light;
-#endif
+        /// <summary>Clamped width of the triangle fade in units of the mask progress.</summary>
+        private readonly float _triangleFadeSpan;
+
+        /// <summary>Gets the button-ring color of a covered scene.</summary>
+        internal Color LoadingLight { get; }
+
+        /// <summary>Gets whether the last requested motion covers the scene.</summary>
+        internal bool IsClosing => _closing;
+
+        /// <summary>Gets whether the radial transition still covers the outermost row of triangles.</summary>
+        internal bool IsOuterRingCovered => _progress > _triangleFadeSpan;
 
         /// <summary>Original scene-load grace period in milliseconds.</summary>
         internal int RevealDelay { get; }
@@ -71,7 +77,8 @@ namespace MajdataPlay.GodotPlayer
             _material = (ShaderMaterial)_main.Material;
             _main.GetParent<Control>().Size = Vector2.One * root.GetMeta("coveredMaskSize").AsSingle();
             _material.SetShaderParameter("_MajSceneTriangleColumns", Mathf.Clamp(root.GetMeta("triangleColumns").AsSingle(), 6f, 24f));
-            _material.SetShaderParameter("_MajSceneTriangleFadeSpan", Mathf.Clamp(root.GetMeta("triangleFadeSpan").AsSingle(), 0.2f, 0.4f));
+            _triangleFadeSpan = Mathf.Clamp(root.GetMeta("triangleFadeSpan").AsSingle(), 0.2f, 0.4f);
+            _material.SetShaderParameter("_MajSceneTriangleFadeSpan", _triangleFadeSpan);
             _material.SetShaderParameter("_MajSceneTriangleGridRotation", root.GetMeta("triangleGridRotation").AsSingle());
             _material.SetShaderParameter("_MajSceneTriangleSpinDegrees", root.GetMeta("triangleSpinDegrees").AsSingle());
             _duration = new Vector2(root.GetMeta("openDuration").AsSingle(), root.GetMeta("closeDuration").AsSingle());
@@ -79,9 +86,7 @@ namespace MajdataPlay.GodotPlayer
             _overlayDelay = root.GetMeta("OVERLAY_IMAGE_DELAY_SEC").AsSingle();
             _messageDuration = root.GetMeta("LOADING_TEXT_FADE_DURATION_SEC").AsSingle();
             RevealDelay = root.GetMeta("AUTO_FADE_OUT_DELAY_MS").AsInt32();
-#if GODOT_PC
-            _light = root.GetMeta("loadingLightColor").AsColor();
-#endif
+            LoadingLight = root.GetMeta("loadingLightColor").AsColor();
             var rotation = _spinner.CreateTween().SetLoops();
             rotation.TweenProperty(_spinner, "rotation_degrees", 360f, 360f / root.GetMeta("spinnerSpeed").AsSingle()).From(0f);
             _main.Hide();
@@ -158,13 +163,6 @@ namespace MajdataPlay.GodotPlayer
             _main.Scale = Vector2.One * (_closing ? 1f : _scales.Y);
             _main.Visible = _closing && _main.Texture != null;
             _canvas.Visible = _closing;
-#if GODOT_PC
-            if (_closing)
-            {
-                CabinetLed.SetAllLight(_light);
-                CabinetLed.SetCabinetLight(0.5f);
-            }
-#endif
             _motion = null;
             _completion?.TrySetResult();
             _completion = null;

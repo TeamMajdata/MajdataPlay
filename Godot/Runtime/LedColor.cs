@@ -21,23 +21,11 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Gets the alpha component for source color comparisons.</summary>
         public float a => Value.A;
 
-        /// <summary>Gets the source red test value.</summary>
-        public static LedColor red => new(Colors.Red);
-
-        /// <summary>Gets the full-intensity green channel used in the device fixtures.</summary>
-        public static LedColor green => new(Colors.Lime);
-
-        /// <summary>Gets the source blue test value.</summary>
-        public static LedColor blue => new(Colors.Blue);
-
         /// <summary>Gets the source cyan test value.</summary>
         public static LedColor cyan => new(Colors.Cyan);
 
         /// <summary>Gets the source magenta test value.</summary>
         public static LedColor magenta => new(Colors.Magenta);
-
-        /// <summary>Gets the source yellow LED test constant.</summary>
-        public static LedColor yellow => new(1f, 0.92156863f, 0.015686275f);
 
         /// <summary>Gets the source mid-gray LED test constant.</summary>
         public static LedColor gray => new(0.5f, 0.5f, 0.5f);
@@ -60,6 +48,18 @@ namespace MajdataPlay.GodotPlayer
 
         /// <summary>Gets a dark LED.</summary>
         public static LedColor black => new(Colors.Black);
+
+        /// <summary>Gets Unity's red constant.</summary>
+        public static LedColor red => new(Colors.Red);
+
+        /// <summary>Gets Unity's green constant, a full-intensity green channel.</summary>
+        public static LedColor green => new(Colors.Lime);
+
+        /// <summary>Gets Unity's blue constant.</summary>
+        public static LedColor blue => new(Colors.Blue);
+
+        /// <summary>Gets Unity's yellow constant.</summary>
+        public static LedColor yellow => new(new Color(1f, 0.92156863f, 0.015686275f));
 
         /// <summary>Converts a source scene color to the protocol representation.</summary>
         /// <param name="value">A Godot color.</param>

@@ -3,6 +3,7 @@ using Godot;
 using MajdataPlay.GodotPlayer;
 using MajdataPlay.IO;
 using System;
+using Color = MajdataPlay.GodotPlayer.LedColor;
 using TMP_InputField = MajdataPlay.GodotPlayer.SceneField;
 #else
 using MajdataPlay.Editor;
@@ -128,7 +129,7 @@ namespace MajdataPlay.Scenes.SortFind
             {
                 _slots[i] = (SortType)i;
             }
-#if !GODOT
+#if !GODOT || GODOT_PC
             CabinetLed.SetAllLight(Color.black);
             CabinetLed.SetButtonLight(Color.green, 3);
             CabinetLed.SetButtonLight(Color.red, 4);
@@ -298,11 +299,7 @@ namespace MajdataPlay.Scenes.SortFind
                 orderBy.Keyword = _searchBar.text;
                 orderBy.SortBy = _sortType;
             }
-#if GODOT
-            PlayerSession.Instance.Switch(MajScenes.List, false);
-#else
             MajInstances.SceneSwitcher.SwitchScene("List", false);
-#endif
         }
     }
 }

@@ -3,6 +3,7 @@ using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 #if GODOT
 using MajdataPlay.GodotPlayer;
+using Color = MajdataPlay.GodotPlayer.LedColor;
 #else
 using MajdataPlay.Threading;
 #endif
@@ -69,12 +70,14 @@ namespace MajdataPlay.Scenes.List
             _currentPreviewSong = info;
             _isPreviewPlaying = false;
             var previewVersion = ++_previewVersion;
+#if !GODOT || GODOT_PC
+            CabinetLed.SetButtonLight(Color.green, 3);
+            CabinetLed.SetCabinetLight(1.0f);
+#endif
 #if GODOT
             ReleasePreview();
             return PlayPreviewAsync(info, loadDelayMS, token, previewVersion);
 #else
-            CabinetLed.SetButtonLight(Color.green, 3);
-            CabinetLed.SetCabinetLight(1.0f);
             ListManager.AllBackgroundTasks.Add(PlayPreviewAsync(info, loadDelayMS, token, previewVersion)
                                                .Register($"[{nameof(PreviewSoundPlayer)}]Load song preview"));
 #endif

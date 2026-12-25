@@ -200,6 +200,9 @@ namespace MajdataPlay.Scenes.Title
         /// <exception cref="OperationCanceledException">The title scene has closed.</exception>
         internal async Task InitAsync(CancellationToken cancellationToken)
         {
+#if GODOT_PC
+            CabinetLed.SetAllLight(LedColor.white);
+#endif
             await SceneTiming.Yield(cancellationToken);
 #else
         /// <summary>Initializes title services and song collections within the component's lifetime.</summary>

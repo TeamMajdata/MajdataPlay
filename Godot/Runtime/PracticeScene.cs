@@ -100,7 +100,6 @@ namespace MajdataPlay.GodotPlayer
                     return;
                 }
                 _loading = null;
-                _ = PlayerSession.Instance.FadeOutAsync();
             }
             if (_controller != null)
             {

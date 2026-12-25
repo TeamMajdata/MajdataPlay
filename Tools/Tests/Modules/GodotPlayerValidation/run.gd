@@ -77,6 +77,18 @@ func scene_named(expected: String) -> void:
     while not current_scene or current_scene.name != expected:
         await process_frame
     await process_frame
+    if expected in ["List", "Setting"]:
+        # These managers accept input from the frame in which they start their own reveal.
+        while revealing_scene() != expected:
+            await process_frame
+
+# Gives the current scene once the loading canvas has started to open.
+func revealing_scene() -> String:
+    var splash: TextureRect = root.get_node("PlayerSession/GlobalCanvas/Main_Display/Image/Image")
+    var material: ShaderMaterial = splash.material
+    if not current_scene or float(material.get_shader_parameter("_MajSceneTriangleClosing")) != 0.0:
+        return ""
+    return current_scene.name
 
 func dispatch(event: InputEvent) -> void:
     root.gui_disable_input = false
@@ -175,7 +187,7 @@ func enter_offline_list(touch: bool) -> bool:
             fail("Offline play stopped at the login scene")
             return false
         await process_frame
-    await process_frame
+    await scene_named("List")
     return true
 
 func contact(position: Vector2, pressed: bool, index := 0) -> void:
@@ -3865,6 +3877,32 @@ func run() -> void:
     await play_easy()
     if current_scene and current_scene.name == "List":
         finish(0)
+
+# The new score makes ByRank order the levels differently. The cursor must follow the song, not its index.
+func check_rank_order() -> bool:
+    var title_path := MAIN + "CoverList/CenterCoverDisplayer/ChartMetadataDisplayer/Title"
+    var progress_path := MAIN + "CoverList/Progress"
+    var song: String = current_scene.get_node(title_path).text
+    await open_search()
+    await key_stroke(KEY_DOWN)
+    await key_stroke(KEY_ENTER)
+    await scene_named("List")
+    var level := selected_level()
+    var position: String = current_scene.get_node(progress_path).text
+    if current_scene.get_node(title_path).text != song:
+        fail("Sorting by rank lost the selected song")
+        return false
+    await key_stroke(KEY_UP)
+    await create_timer(0.3).timeout
+    var moved: String = current_scene.get_node(progress_path).text
+    if selected_level() == level or moved == position:
+        fail("The rank order did not follow the level " + str([level, position, selected_level(), moved]))
+        return false
+    if current_scene.get_node(title_path).text != song:
+        fail("Changing the level by rank replaced %s with %s" % [song, current_scene.get_node(title_path).text])
+        return false
+    print("[Validation] Rank order moved ", song, " from ", position, " to ", moved)
+    return true
 
 func play_easy() -> void:
     await key_stroke(KEY_C)

@@ -287,7 +287,7 @@ namespace MajdataPlay.GodotPlayer
                 return;
             }
 #if GODOT_PC
-            PlayerSession.Instance.Lights.Loading(percent, _downloadFraction);
+            _manager.LedRingLoadingUpdate(percent, _downloadFraction);
 #endif
             _downloadFraction = percent;
             ShowLoading($"{_downloadLabel}\n{percent * 100:F2}%");
@@ -456,7 +456,7 @@ namespace MajdataPlay.GodotPlayer
             catch (Exception error) when (error is not OperationCanceledException)
             {
 #if GODOT_PC
-                PlayerSession.Instance.Lights.Prepared(false);
+                CabinetLed.SetAllLight(LedColor.red);
 #endif
                 throw;
             }
@@ -561,7 +561,7 @@ namespace MajdataPlay.GodotPlayer
                 StartNativeMusic(now, -_leadIn);
             }
 #if GODOT_PC
-            PlayerSession.Instance.Lights.Prepared(true);
+            CabinetLed.SetAllLight(LedColor.white);
 #endif
             _status.Text = string.Empty;
             Counter.OnLateUpdate();
@@ -1056,7 +1056,7 @@ namespace MajdataPlay.GodotPlayer
                 return;
             }
 #if GODOT_PC
-            PlayerSession.Instance.Lights.Combo(result.ComboState);
+            GamePlayManager.SetComboLights(result.ComboState);
 #endif
             switch (result.ComboState)
             {

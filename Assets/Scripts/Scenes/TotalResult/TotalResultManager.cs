@@ -2,6 +2,7 @@
 using Godot;
 using MajdataPlay.GodotPlayer;
 using System.Threading;
+using Color = MajdataPlay.GodotPlayer.LedColor;
 #else
 using MajdataPlay.Utils;
 using System.Collections;
@@ -51,9 +52,6 @@ namespace MajdataPlay.Scenes.TotalResult
 
         /// <summary>Stops pending stage cover requests on departure.</summary>
         private readonly CancellationTokenSource _lifetime = new();
-
-        /// <summary>Original total-results input delay, owned by the scene.</summary>
-        private readonly Tween _delay;
 #else
         [SerializeField]
         [FormerlySerializedAs("hpDisplayer")]
@@ -110,7 +108,9 @@ namespace MajdataPlay.Scenes.TotalResult
                 _songCoverDisplayers[i] = new DanSongCoverDisplayer(row, colors);
                 row.Hide();
             }
-            _delay = scene.CreateTween();
+#if GODOT_PC
+            CabinetLed.SetAllLight(Color.white);
+#endif
             UiInputRouter.Register(this, scene);
             var confirm = main.GetNode<Control>("Buttons/Button4");
             SceneControls.Observe(confirm, _exitInput);
@@ -121,7 +121,6 @@ namespace MajdataPlay.Scenes.TotalResult
         /// <summary>Releases pending image requests and the input route before leaving the scene.</summary>
         public void Dispose()
         {
-            _delay.TryCancel();
             _lifetime.Cancel();
             _lifetime.Dispose();
             UiInputRouter.Unregister(this);
@@ -208,12 +207,7 @@ namespace MajdataPlay.Scenes.TotalResult
                 displayer.gameObject.SetActive(true);
             }
 
-#if GODOT
-            _delay.TweenInterval(InputDelayMilliseconds / 1000d);
-            _delay.TweenCallback(Callable.From(EnableConfirmation));
-#else
             DelayBind().Forget();
-#endif
             MajInstances.AudioManager.StopSFX("bgm_result.mp3");
             MajInstances.AudioManager.PlaySFX("bgm_dan.mp3", true);
 #if !GODOT
@@ -232,22 +226,21 @@ namespace MajdataPlay.Scenes.TotalResult
         /// <summary>Time before the player can dismiss total results.</summary>
         private const int InputDelayMilliseconds = 1000;
 
-#if GODOT
-        /// <summary>Enables the original exit action and cabinet cue after the delay.</summary>
-        private void EnableConfirmation()
+        /// <summary>Enables the exit action and its light after the delay.</summary>
+        /// <returns>The pending delay.</returns>
+        async UniTaskVoid DelayBind()
         {
-#if GODOT_PC
-            PlayerSession.Instance.Lights.ConfirmCourse();
+#if GODOT
+            await SceneTiming.Delay(InputDelayMilliseconds, _lifetime.Token);
+#else
+            await UniTask.Delay(InputDelayMilliseconds);
+#endif
+#if !GODOT || GODOT_PC
+            CabinetLed.SetButtonLight(Color.green, 3);
 #endif
             _isInited = true;
         }
-#else
-        async UniTaskVoid DelayBind()
-        {
-            await UniTask.Delay(InputDelayMilliseconds);
-            CabinetLed.SetButtonLight(Color.green, 3);
-            _isInited = true;
-        }
+#if !GODOT
         private void OnEnable()
         {
             UiInputRouter.Register(this);
@@ -289,11 +282,7 @@ namespace MajdataPlay.Scenes.TotalResult
             }
             MajInstances.AudioManager.StopSFX("bgm_dan.mp3");
             _isExited = true;
-#if GODOT
-            PlayerSession.Instance.Switch(MajScenes.List, false);
-#else
             MajInstances.SceneSwitcher.SwitchScene("List", false);
-#endif
         }
 
 #if !GODOT
