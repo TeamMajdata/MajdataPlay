@@ -1750,9 +1750,13 @@ func check_controls() -> void:
     if not await start_manual():
         return
     var attempt := current_scene.get_instance_id()
+    # The mask of the loading canvas stays, but its message only shows during a transition.
+    var message: Label = root.get_node("PlayerSession/GlobalCanvas/Main_Display/Text (TMP)")
+    while message.visible:
+        await process_frame
     await key_stroke(KEY_ESCAPE)
     await create_timer(0.3).timeout
-    if current_scene.get_instance_id() != attempt or root.get_node("PlayerSession/GlobalCanvas").visible:
+    if current_scene.get_instance_id() != attempt or message.visible:
         fail("Escape closed the round without a source shortcut")
         return
     await chord([3, 4, 5, 6], 0.25)
@@ -1760,8 +1764,7 @@ func check_controls() -> void:
         fail("The retry chord ignored its minimum duration")
         return
     await chord([3, 4, 5, 6], 0.61)
-    var overlay: Control = root.get_node("PlayerSession/GlobalCanvas")
-    while not overlay.visible:
+    while not message.visible:
         await process_frame
     var closing := float(current_scene.Seconds)
     var closed := closing
