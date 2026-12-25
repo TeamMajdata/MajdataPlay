@@ -71,7 +71,15 @@ namespace MajdataPlay
         {
             if (!OS.HasFeature("headless") && DisplayServer.GetName() != "headless")
             {
-                Engine.MaxFps = Math.Max(0, fps);
+                var limit = Math.Max(0, fps);
+#if GODOT_PC
+                // Unity ignores targetFrameRate on desktop players while vSyncCount is set.
+                if (MajEnv.SystemSettings.Rendering.VSync)
+                {
+                    limit = 0;
+                }
+#endif
+                Engine.MaxFps = limit;
 #if GODOT_ANDROID
                 try
                 {
@@ -86,7 +94,7 @@ namespace MajdataPlay
         }
 
 #if GODOT_PC
-        /// <summary>Applies the desktop player settings at launch, leaving editor previews and View under host control.</summary>
+        /// <summary>Applies the Windows and macOS player settings at launch, leaving editor previews and View under host control.</summary>
         /// <param name="window">The root display of a desktop player.</param>
         internal static void ApplyScreenConfig(Window window)
         {
@@ -94,11 +102,17 @@ namespace MajdataPlay
             {
                 return;
             }
-            if (OS.GetCmdlineUserArgs().Contains("--view-mode"))
+            var options = MajEnv.SystemSettings.Rendering;
+            // The source pins the window on Windows in every mode, including fullscreen and View.
+            if (OperatingSystem.IsWindows() && options.Topmost)
+            {
+                window.AlwaysOnTop = true;
+            }
+            var isConfigurable = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+            if (!isConfigurable || MajEnv.Mode == RunningMode.View)
             {
                 return;
             }
-            var options = MajEnv.SystemSettings.Rendering;
             var args = OS.GetCmdlineArgs();
             var specified = args.Any(arg => arg is "--windowed" or "--fullscreen" or "--maximized" or "--embedded");
             if (!specified)
@@ -114,10 +128,6 @@ namespace MajdataPlay
             if (window.Mode != Window.ModeEnum.Windowed)
             {
                 return;
-            }
-            if (OperatingSystem.IsWindows())
-            {
-                window.AlwaysOnTop = options.Topmost;
             }
             if (args.Contains("--resolution") || string.IsNullOrEmpty(options.Resolution))
             {

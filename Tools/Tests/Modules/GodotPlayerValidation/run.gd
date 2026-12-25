@@ -225,6 +225,9 @@ func check_sensors(style: String) -> void:
         finish()
 
 func check_frame_pacing() -> void:
+    if Engine.max_fps != 0:
+        fail("Desktop VSync must replace the frame limit as in Unity " + str(Engine.max_fps))
+        return
     var driver := RenderingServer.get_current_rendering_driver_name()
     var vsync := DisplayServer.window_get_vsync_mode()
     if vsync != DisplayServer.VSYNC_ENABLED:
