@@ -120,7 +120,7 @@ namespace MajdataPlay.GodotPlayer
                 {
                     throw failure;
                 }
-                _readback = ViewportReadback.TryCreate(_viewport, session, Width, Height, BufferedFrameLimit);
+                _readback = ViewportReadback.TryCreate(_viewport, session, Width, Height, _bufferedFrameLimit);
                 MajDebug.LogInfo(nameof(PlayerCapture), $"Asynchronous GPU readback: {_readback != null}.");
                 // Godot can skip all draw callbacks when the last window is occluded.
                 // The encoder is a separate consumer and continues until StopRecordingAsync.
