@@ -35,9 +35,10 @@ project/assembly_name="MajdataPlay"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/majdata_android/plugin.cfg")
+enabled=PackedStringArray("res://addons/majdata_android/plugin.cfg", "res://addons/slide_test/plugin.cfg")
 
 [rendering]
+
 
 renderer/rendering_method="mobile"
 textures/vram_compression/import_etc2_astc=true
