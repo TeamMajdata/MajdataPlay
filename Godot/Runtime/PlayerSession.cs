@@ -324,6 +324,9 @@ namespace MajdataPlay.GodotPlayer
         /// <exception cref="OperationCanceledException">The application closed during startup.</exception>
         private async Task LoadAssetsAsync(Node root, SkinManager skins, CancellationToken token)
         {
+            await NextFrameAsync(token);
+            await FadeInAsync();
+            token.ThrowIfCancellationRequested();
             if (_mobileResources || !OS.HasFeature("editor"))
             {
                 var label = root.GetNode<Label>("GlobalCanvas/Main_Display/Text (TMP)");

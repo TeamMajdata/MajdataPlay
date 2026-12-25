@@ -101,10 +101,9 @@ namespace MajdataPlay.GodotPlayer
                 graphic.ZAsRelative = false;
                 graphic.ZIndex = (int)RenderingServer.CanvasItemZMax;
             }
-            _main.Hide();
-            _closing = true;
-            _material.SetShaderParameter("_MajSceneTriangleClosing", 1f);
-            SetProgress(1f);
+            // The game boots fully open. GameManager plays the first close before it starts loading.
+            _material.SetShaderParameter("_MajSceneTriangleClosing", 0f);
+            Finish();
         }
 
         /// <summary>Uses only the active skin's own images. The reserved default splash is excluded.</summary>

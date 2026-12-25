@@ -815,6 +815,25 @@ func check_edges() -> void:
     print("GODOT_EDGE_VALIDATION_PASSED masks, order, wide and tall windows")
     finish()
 
+# SceneSwitcher boots fully open, and GameManager closes the curtain before it starts loading.
+func check_boot() -> bool:
+    while not current_scene or current_scene.name != "Init":
+        await process_frame
+    var canvas: Control = current_scene.get_node("GlobalCanvas")
+    var shader: ShaderMaterial = canvas.get_node("Main_Display/Image/Image").material
+    var message: Label = canvas.get_node("Main_Display/Text (TMP)")
+    var overlay: TextureRect = canvas.get_node("Sub_Display/OverlayBG")
+    var covered := func(): return float(shader.get_shader_parameter("_MajSceneTransitionProgress"))
+    if not is_zero_approx(covered.call()) or message.visible or not is_zero_approx(overlay.modulate.a):
+        fail("The player booted behind a closed curtain")
+        return false
+    while current_scene and current_scene.name == "Init" and covered.call() < 1.0:
+        await process_frame
+    if not current_scene or current_scene.name != "Init" or not message.visible or overlay.modulate.a < 1.0:
+        fail("Init was left before its curtain had closed")
+        return false
+    return true
+
 func check_transition() -> void:
     var overlay: Control = root.get_node("PlayerSession/GlobalCanvas")
     var sprite: TextureRect = overlay.get_node("Main_Display/Image/Image")
@@ -3814,6 +3833,8 @@ func run() -> void:
     var main_scene: String = ProjectSettings.get_setting("application/run/main_scene")
     if change_scene_to_file(main_scene) != OK:
         fail("Cannot open the configured main scene")
+        return
+    if OS.get_cmdline_user_args().has("--transition") and not await check_boot():
         return
     await scene_named("Init")
     # Only the mobile pack reports the progress of its resource check here.
