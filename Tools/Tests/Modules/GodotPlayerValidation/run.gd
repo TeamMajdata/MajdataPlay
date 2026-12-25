@@ -1710,10 +1710,18 @@ func check_fonts() -> void:
     var face := sample.get_theme_font("font")
     while face.get_string_size(long_title, HORIZONTAL_ALIGNMENT_LEFT, -1, ceili(limits.x)).x < rect.size.x * 2:
         long_title += label.text
+    var draws := [0]
+    var count_draw := func() -> void: draws[0] += 1
+    sample.draw.connect(count_draw)
     sample.text = long_title
     await process_frame
     await process_frame
     var smallest := sample.get_theme_font_size("font_size")
+    # Text is drawn before it is measured, so a new size needs a second pass.
+    if draws[0] < 2:
+        fail("The fitted text kept the glyphs of its previous size")
+        return
+    sample.draw.disconnect(count_draw)
     sample.text = original.left(1)
     await process_frame
     await process_frame
@@ -1722,8 +1730,63 @@ func check_fonts() -> void:
     if smallest != ceili(limits.x) or largest != floori(limits.y) or sample.get_rect() != rect:
         fail("Adaptive text changed the Unity rectangle or ignored its limits " + str([limits, smallest, largest, rect, sample.get_rect()]))
         return
-    print("GODOT_FONTS_PASSED ", names, " sizes ", smallest, " to ", largest)
+    var centered := 0
+    for item in current_scene.find_children("*", "Label", true, false):
+        if item.vertical_alignment != VERTICAL_ALIGNMENT_CENTER or not item.is_visible_in_tree() or item.get_parent() is Container:
+            continue
+        # The offsets hold the converted rectangle even while Godot's fallback line box is taller.
+        var authored: float = ((item.anchor_top + item.anchor_bottom) * item.get_parent_area_size().y + item.offset_top + item.offset_bottom) / 2
+        if absf(item.position.y + item.size.y / 2 - authored) > 0.51:
+            fail("A fallback line box moved a centered text " + str([item.get_path(), item.get_rect(), authored]))
+            return
+        centered += 1
+    for path in ["CoverList/Inicators/List filtered", "CoverList/CenterCoverDisplayer/OnlineInfoDisplayer/CommentBox"]:
+        if not await check_content_fit(current_scene.get_node(MAIN + path)):
+            return
+    print("GODOT_FONTS_PASSED ", names, " sizes ", smallest, " to ", largest, ", ", centered, " centered")
     finish()
+
+# ContentSizeFitter resizes the panel around its pivot whenever the text changes.
+func check_content_fit(panel: Control) -> bool:
+    var content := panel.get_child(0)
+    var slot := "normal_font" if content is RichTextLabel else "font"
+    var hidden: Array[CanvasItem] = []
+    var ancestor: Node = panel
+    while ancestor is CanvasItem:
+        if not ancestor.visible:
+            hidden.append(ancestor)
+            ancestor.show()
+        ancestor = ancestor.get_parent()
+    var original: String = content.text
+    var padding: Vector4 = panel.get_meta("content_padding")
+    var widths: Array[float] = []
+    var pivots: Array[float] = []
+    var draws := [0]
+    var count_draw := func() -> void: draws[0] += 1
+    content.draw.connect(count_draw)
+    for value in ["Majdata", "Majdata Majdata Majdata"]:
+        draws[0] = 0
+        content.text = value
+        await process_frame
+        await process_frame
+        var font: Font = content.get_theme_font(slot)
+        var text_width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, content.get_theme_font_size(slot + "_size")).x
+        widths.append(panel.size.x)
+        pivots.append(panel.position.x + panel.size.x * panel.pivot_offset_ratio.x)
+        if absf(panel.size.x - text_width - padding.x - padding.z) > 1.01 or content.get_line_count() != 1:
+            fail("A ContentSizeFitter did not follow its text " + str([panel.get_path(), panel.size, text_width, content.get_line_count()]))
+            return false
+        if draws[0] < 2:
+            fail("The fitted text kept the clip of its previous size " + str(panel.get_path()))
+            return false
+    content.draw.disconnect(count_draw)
+    content.text = original
+    for item in hidden:
+        item.hide()
+    if widths[1] <= widths[0] or absf(pivots[1] - pivots[0]) > 0.01:
+        fail("A ContentSizeFitter moved its pivot " + str([panel.get_path(), widths, pivots]))
+        return false
+    return true
 
 func check_marquee() -> void:
     var label: Label = current_scene.get_node(MAIN + "CoverList/CenterCoverDisplayer/ChartMetadataDisplayer/Title")

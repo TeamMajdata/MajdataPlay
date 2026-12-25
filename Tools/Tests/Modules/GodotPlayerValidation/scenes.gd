@@ -59,6 +59,45 @@ func inspect_fonts(instance: Node, file: String) -> void:
                 reject("Invalid TMP size limits in " + file)
             fit += 1
 
+# Properties which refresh_scenes.py takes from the Unity YAML. One authored example of each is resolved here.
+func inspect_unity_style(instance: Node, file: String) -> void:
+    for label in instance.find_children("*", "Label", true, false):
+        var growth: int = label.grow_vertical
+        var expected_growth: int = {VERTICAL_ALIGNMENT_TOP: Control.GROW_DIRECTION_END,
+                                    VERTICAL_ALIGNMENT_CENTER: Control.GROW_DIRECTION_BOTH,
+                                    VERTICAL_ALIGNMENT_BOTTOM: Control.GROW_DIRECTION_BEGIN}[label.vertical_alignment]
+        if growth != expected_growth:
+            reject("A fallback line box moves the text of " + file + " " + str(instance.get_path_to(label)))
+    var main := "CanvasTemplate/Main_Display/"
+    match file.get_file():
+        "Practice.tscn":
+            var limits := instance.find_children("*", "Label", true, false).filter(
+                func(item: Node) -> bool: return item.has_meta("size_range") and is_equal_approx(item.get_meta("size_range").y, 38.4))
+            if limits.is_empty():
+                reject("The world-space playback speed lost its 0.1 scale")
+        "Game.tscn":
+            var details := instance.get_node("CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Borders")
+            if details.get_child_count() != 4 or details.get_children().any(func(item: Node) -> bool: return not item is ColorRect):
+                reject("The RawImage separators are not solid rectangles")
+        "List.tscn":
+            var row := instance.get_node("CanvasTemplate/Sub_Display/OnlineScoreRankDisplayer/Rankers/Ranker #1")
+            if row.get_meta("ui_shader", "") != "Maj/UI/Rounded Rect" or row.get_meta("ui_alpha", true):
+                reject("The rounded material of a plain Image was dropped")
+            var pill := instance.get_node(main + "CoverList/Inicators/List filtered")
+            if pill.get_meta("content_fit", Vector2i.ZERO) != Vector2i(2, 0):
+                reject("The filter indicator lost its ContentSizeFitter")
+            if not instance.find_children("*", "Label", true, false).any(
+                    func(item: Label) -> bool: return item.text_overrun_behavior == TextServer.OVERRUN_TRIM_ELLIPSIS):
+                reject("The ellipsis overflow mode was dropped")
+        "Result.tscn":
+            var labels := instance.find_children("*", "Label", true, false)
+            if not labels.any(func(item: Label) -> bool: return item.get_theme_font("font").get_spacing(TextServer.SPACING_GLYPH) != 0):
+                reject("The TMP character spacing was dropped")
+            if not labels.any(func(item: Label) -> bool: return item.has_theme_constant_override("outline_size")):
+                reject("The TMP material outline was dropped")
+            if not labels.any(func(item: Label) -> bool: return item.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART):
+                reject("The TMP wrapping mode was dropped")
+
 func scan(folder: String) -> void:
     for name in DirAccess.get_files_at(folder):
         if not name.ends_with(".tscn"):
@@ -77,6 +116,7 @@ func scan(folder: String) -> void:
             continue
         if file in expected:
             inspect_fonts(instance, file)
+            inspect_unity_style(instance, file)
             var script := instance.get_script() as Script
             if not script or not script.can_instantiate():
                 reject("Missing controller for " + file)

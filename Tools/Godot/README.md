@@ -59,7 +59,22 @@ The Unity exporter samples the 34 Init colliders with the original `ScreenTouchM
 
 The same exporter samples the original `Hold_Effect` particle system after prewarming, using its serialized seed and the project's 60 Hz timebase. The Godot player draws its billboards using the original `CircleMiss.png` and the grade colors selected by `HoldEffectDisplayer`.
 
-The font conversion follows the serialized TextMeshPro and legacy text references back to the Unity font files, retains the fallback order and copies the available font licenses. Converted labels retain the source weight, slant and size limits. When the text or bounds change, `FittedLabel` measures the new text within those limits. Keep the fonts in the Godot project so exports can use the imported resources.
+The font conversion follows the serialized TextMeshPro and legacy text references back to the Unity font files, retains the fallback order and copies the available font licenses. Converted labels retain the source weight, slant, size limits, wrapping, ellipsis, spacing, margins and vertical alignment. When the text or bounds change, `FittedLabel` measures the new text within those limits. Keep the fonts in the Godot project so exports can use the imported resources.
+
+[convert_text.py](convert_text.py) documents the formulas for TextMeshPro line metrics, world text sizes and SDF outlines and underlays. A Godot label reserves the line height of its tallest fallback font. The converter therefore writes the source metrics to `metadata/text_em`, and the vertical offsets of a label include `round(inset * font size)`. A controller which replaces the label with another control must subtract that inset.
+
+The converter prints a warning for each image which is absent from the sprite allowlist. Review the warnings before extending the list.
+
+### Refresh without a Unity editor
+
+[refresh_scenes.py](refresh_scenes.py) updates the text, material and ContentSizeFitter properties of the committed scenes. It reads them from the Unity scenes, prefabs, materials and font assets in this repository and calls the same rules as the converter. Use it after changing one of those properties or a rule in `convert_text.py`. Changes to the hierarchy, rectangles or images still need a full export. The script uses the Python standard library.
+
+```sh
+python3 -B Tools/Godot/refresh_scenes.py
+python3 -B Tools/Godot/refresh_scenes.py --check
+```
+
+`--check` leaves the files untouched and fails when a scene differs. `--exclude SCENE` skips a scene. The `scenes` validation runs this check without `SlideTest`.
 
 Use `--check` on its own after exporting the intermediate Unity data to compare a fresh temporary conversion with the working tree. This leaves the player files untouched. It checks every scene, prefab, translated shader, copied asset and decompressed optics texture. It also uses FFprobe and FFmpeg to verify the silent title video's dimensions, frame rate and duration in frames, then compares each downsampled frame against the source. Put both tools on `PATH`.
 

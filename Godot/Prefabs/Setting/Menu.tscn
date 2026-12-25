@@ -3,6 +3,9 @@
 
 
 [node name="Menu" type="ColorRect"]
+metadata/ui_shader = "Maj/UI/Rounded Rect"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "corners": Vector4(40, 40, 40, 40) }
 anchor_left = 0.5
 offset_left = -75
 anchor_top = 0.5

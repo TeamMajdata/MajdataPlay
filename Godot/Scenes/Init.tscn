@@ -17,10 +17,17 @@
 [sub_resource type="FontVariation" id="font_set_1"]
 base_font = ExtResource("font_2")
 fallbacks = Array[Font]([ExtResource("font_3"), ExtResource("font_4"), ExtResource("font_6")])
+variation_embolden = -0.0384
 
 [sub_resource type="FontVariation" id="font_set_2"]
 base_font = ExtResource("font_1")
 fallbacks = Array[Font]([ExtResource("font_3"), ExtResource("font_5"), ExtResource("font_2"), ExtResource("font_6")])
+
+[sub_resource type="StyleBoxEmpty" id="margin_1"]
+content_margin_left = 0
+content_margin_top = 0
+content_margin_right = 20
+content_margin_bottom = 0
 
 [sub_resource type="ShaderMaterial" id="transition"]
 shader = ExtResource("transition")
@@ -331,19 +338,24 @@ metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRen
 anchor_left = 1
 offset_left = -680
 anchor_top = 0
-offset_top = 0.199951172
+offset_top = -1.80004883
 anchor_right = 1
 offset_right = 0
 anchor_bottom = 0
-offset_bottom = 55.19995
+offset_bottom = 53.19995
 rotation = 0
 scale = Vector2(1, 1)
 pivot_offset_ratio = Vector2(0.5, 0.5)
 mouse_filter = 2
 theme_override_fonts/font = SubResource("font_set_1")
-clip_text = true
+theme_override_styles/normal = SubResource("margin_1")
+metadata/text_em = { "box": 1.699, "height": 1.395508, "pitch": 1.485351, "inset": -0.151746, "outline": 0.0716 }
+autowrap_mode = 3
 text = "FPS <mspace=0.62em> 144.00</mspace>   1% <mspace=0.62em>  --.--</mspace>   Ver. 2.0.0"
 theme_override_font_sizes/font_size = 16
+theme_override_constants/line_spacing = -3
+theme_override_colors/font_outline_color = Color(0.06847818, 0.043735042, 0.038204376, 0.756835523)
+theme_override_constants/outline_size = 5
 horizontal_alignment = 2
 vertical_alignment = 0
 self_modulate = Color(0.360784322, 0.309803933, 0.286274523, 1)
@@ -421,11 +433,11 @@ metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator"
 anchor_left = 0.5
 offset_left = -405.4
 anchor_top = 0.5
-offset_top = 249.1
+offset_top = 236.1
 anchor_right = 0.5
 offset_right = 405.4
 anchor_bottom = 0.5
-offset_bottom = 354.9
+offset_bottom = 341.9
 rotation = 0
 scale = Vector2(1, 1)
 pivot_offset_ratio = Vector2(0.5, 0.5)
@@ -433,9 +445,11 @@ mouse_filter = 2
 theme_override_fonts/font = SubResource("font_set_2")
 script = ExtResource("text_fit")
 metadata/size_range = Vector2(18, 36)
-clip_text = true
+metadata/text_em = { "box": 1.699, "height": 1.0, "pitch": 1.2, "inset": -0.3495 }
+autowrap_mode = 3
 text = "加载谱面"
 theme_override_font_sizes/font_size = 36
+theme_override_constants/line_spacing = -18
 horizontal_alignment = 1
 vertical_alignment = 0
 self_modulate = Color(1, 1, 1, 1)
@@ -642,7 +656,7 @@ pivot_offset_ratio = Vector2(0.5, 0.5)
 mouse_filter = 2
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas"]
 
-[node name="UpCanvas" type="Control" parent="GlobalCanvas/EdgeCanvas"]
+[node name="UpCanvas" type="ColorRect" parent="GlobalCanvas/EdgeCanvas"]
 anchor_left = 0.5
 offset_left = -5000000
 anchor_top = 0.5
@@ -658,7 +672,7 @@ mouse_filter = 2
 self_modulate = Color(0, 0, 0, 1)
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
 
-[node name="DownCanvas" type="Control" parent="GlobalCanvas/EdgeCanvas"]
+[node name="DownCanvas" type="ColorRect" parent="GlobalCanvas/EdgeCanvas"]
 anchor_left = 0.5
 offset_left = -5000000
 anchor_top = 0.5
@@ -676,7 +690,7 @@ process_mode = 4
 self_modulate = Color(0, 0, 0, 1)
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
 
-[node name="LeftCanvas" type="Control" parent="GlobalCanvas/EdgeCanvas"]
+[node name="LeftCanvas" type="ColorRect" parent="GlobalCanvas/EdgeCanvas"]
 anchor_left = 0.5
 offset_left = -10000540
 anchor_top = 0.5
@@ -692,7 +706,7 @@ mouse_filter = 2
 self_modulate = Color(0, 0, 0, 1)
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
 
-[node name="RightCanvas" type="Control" parent="GlobalCanvas/EdgeCanvas"]
+[node name="RightCanvas" type="ColorRect" parent="GlobalCanvas/EdgeCanvas"]
 anchor_left = 0.5
 offset_left = 540
 anchor_top = 0.5

@@ -753,19 +753,16 @@ namespace MajdataPlay.Editor
             return result;
         }
 
-        /// <summary>Resolves a matching outline through the source runtime's own geometry and atlas checks.</summary>
-        /// <param name="image">The authored quality-aware image.</param>
-        /// <returns>Shader name, alpha policy, corner radii and approved outline reference.</returns>
-        private static JObject ExportQualityImage(global::MajdataPlay.Rendering.QualityUiImage image)
+        /// <summary>Captures the numeric parameters of a UI material which has a converted canvas shader.</summary>
+        /// <param name="material">The material assigned to the source graphic.</param>
+        /// <param name="alpha">Whether UiOutlineTheme manages this graphic's alpha policy. It never does for a plain Image.</param>
+        /// <returns>Shader name, alpha policy, declared parameters and corner radii.</returns>
+        private static JObject ExportUiMaterial(Material material, bool alpha)
         {
-            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
-            var theme = typeof(global::MajdataPlay.Rendering.QualityUiImage).Assembly.GetType("MajdataPlay.Rendering.UiOutlineTheme", true)!;
-            var alpha = theme.GetMethod("UsesAlphaCompositing", flags)!;
-            var material = image.material;
             var result = new JObject
             {
                 ["shader"] = material.shader.name,
-                ["alpha"] = (bool)alpha.Invoke(null, new object[] { material })!
+                ["alpha"] = alpha
             };
             foreach (var key in new[]
             {
@@ -794,6 +791,125 @@ namespace MajdataPlay.Editor
                     result[key] = new JArray(tint.r, tint.g, tint.b, tint.a);
                 }
             }
+            if (material.HasProperty("_RadiusTL"))
+            {
+                var corners = new JArray();
+                foreach (var key in new[] { "_RadiusTL", "_RadiusTR", "_RadiusBL", "_RadiusBR" })
+                {
+                    corners.Add(material.GetFloat(key));
+                }
+                result["corners"] = corners;
+            }
+            return result;
+        }
+
+        /// <summary>Captures the settings which decide how a TextMeshPro component breaks, spaces and draws its lines.</summary>
+        /// <param name="label">The source text on the resolved instance.</param>
+        /// <param name="data">Destination node, whose fields are documented in Tools/Godot/convert_text.py.</param>
+        private static void ExportTextLayout(TMP_Text label, JObject data)
+        {
+            data["worldText"] = label is TextMeshPro && !label.isOrthographic;
+            data["wrap"] = label.textWrappingMode is TextWrappingModes.Normal or TextWrappingModes.PreserveWhitespace;
+            data["overflow"] = label.overflowMode.ToString();
+            data["characterSpacing"] = label.characterSpacing;
+            data["lineSpacing"] = label.lineSpacing;
+            data["margin"] = VectorValues(label.margin);
+            if (label.font == null)
+            {
+                return;
+            }
+            var face = label.font.faceInfo;
+            // Newtonsoft keeps doubles, so the ratios match the ones computed from the serialized numbers.
+            var size = (double)face.pointSize;
+            data["face"] = new JArray(face.ascentLine / size, -face.descentLine / size, face.capLine / size, face.lineHeight / size);
+            var material = label.fontSharedMaterial;
+            if (material == null || material.shader.name != "TextMeshPro/Distance Field")
+            {
+                return;
+            }
+            var style = new JObject
+            {
+                ["pointSize"] = face.pointSize
+            };
+            foreach (var key in new[] { "_FaceDilate", "_OutlineWidth", "_GradientScale", "_ScaleRatioA", "_ScaleRatioC" })
+            {
+                style[key] = material.GetFloat(key);
+            }
+            style["_OutlineColor"] = VectorValues(material.GetColor("_OutlineColor"));
+            if (material.IsKeywordEnabled("UNDERLAY_ON"))
+            {
+                var underlay = new JObject
+                {
+                    ["_UnderlayColor"] = VectorValues(material.GetColor("_UnderlayColor"))
+                };
+                foreach (var key in new[] { "_UnderlayOffsetX", "_UnderlayOffsetY", "_UnderlayDilate" })
+                {
+                    underlay[key] = material.GetFloat(key);
+                }
+                style["underlay"] = underlay;
+            }
+            data["textMaterial"] = style;
+        }
+
+        /// <summary>Lists the enabled uGUI Outline and Shadow components of a text in their drawing order.</summary>
+        /// <param name="obj">Object carrying the text component.</param>
+        /// <param name="data">Destination node.</param>
+        private static void ExportTextEffects(GameObject obj, JObject data)
+        {
+            var effects = new JArray();
+            foreach (var effect in obj.GetComponents<Shadow>())
+            {
+                if (!effect.enabled)
+                {
+                    continue;
+                }
+                effects.Add(new JObject
+                {
+                    ["type"] = effect.GetType().Name,
+                    ["color"] = VectorValues(effect.effectColor),
+                    ["useAlpha"] = effect.useGraphicAlpha,
+                    ["distance"] = new JArray(effect.effectDistance.x, effect.effectDistance.y)
+                });
+            }
+            if (effects.Count != 0)
+            {
+                data["textEffects"] = effects;
+            }
+        }
+
+        /// <summary>Captures a fitter which resizes a panel around its only text child at runtime.</summary>
+        /// <param name="fitter">The enabled source component.</param>
+        /// <param name="data">Destination panel node.</param>
+        private static void ExportFitter(ContentSizeFitter fitter, JObject data)
+        {
+            var hasGroup = fitter.TryGetComponent<HorizontalOrVerticalLayoutGroup>(out var group);
+            if (!hasGroup || fitter.transform.childCount != 1)
+            {
+                return;
+            }
+            var child = fitter.transform.GetChild(0);
+            if (!child.TryGetComponent<TextMeshProUGUI>(out _) && !child.TryGetComponent<Text>(out _))
+            {
+                return;
+            }
+            var padding = group.padding;
+            data["fit"] = new JObject
+            {
+                ["axes"] = new JArray((int)fitter.horizontalFit, (int)fitter.verticalFit),
+                ["padding"] = new JArray(padding.left, padding.top, padding.right, padding.bottom)
+            };
+        }
+
+        /// <summary>Resolves a matching outline through the source runtime's own geometry and atlas checks.</summary>
+        /// <param name="image">The authored quality-aware image.</param>
+        /// <returns>Shader name, alpha policy, corner radii and approved outline reference.</returns>
+        private static JObject ExportQualityImage(global::MajdataPlay.Rendering.QualityUiImage image)
+        {
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+            var theme = typeof(global::MajdataPlay.Rendering.QualityUiImage).Assembly.GetType("MajdataPlay.Rendering.UiOutlineTheme", true)!;
+            var alpha = theme.GetMethod("UsesAlphaCompositing", flags)!;
+            var material = image.material;
+            var result = ExportUiMaterial(material, (bool)alpha.Invoke(null, new object[] { material })!);
             using var settings = new SerializedObject(image);
             if (settings.FindProperty("_liquidGlassMaterial").objectReferenceValue is Material liquidMaterial)
             {
@@ -806,15 +922,6 @@ namespace MajdataPlay.Editor
             if (settings.FindProperty("_captureBeforeBackdrop").boolValue)
             {
                 result["capture"] = true;
-            }
-            if (material.HasProperty("_RadiusTL"))
-            {
-                var corners = new JArray();
-                foreach (var key in new[] { "_RadiusTL", "_RadiusTR", "_RadiusBL", "_RadiusBR" })
-                {
-                    corners.Add(material.GetFloat(key));
-                }
-                result["corners"] = corners;
             }
             var sprite = image.sprite;
             if (sprite != null && sprite.texture.name == "newui@3x")
@@ -1111,6 +1218,15 @@ namespace MajdataPlay.Editor
             {
                 data["quality"] = ExportQualityImage(quality);
             }
+            else if (!labelOnly && obj.TryGetComponent<Image>(out var plain) && plain.material.shader.name
+                is "Maj/UI/Rounded Rect" or "Maj/UI/CircleMaskWithOutlineShadow")
+            {
+                data["quality"] = ExportUiMaterial(plain.material, alpha: false);
+            }
+            if (obj.TryGetComponent<ContentSizeFitter>(out var fitter) && fitter.enabled)
+            {
+                ExportFitter(fitter, data);
+            }
             if (obj.TryGetComponent<global::MajdataPlay.Rendering.UiBackdropPanel>(out var panel) && panel.enabled)
             {
                 data["backdrop"] = ExportBackdrop(panel);
@@ -1198,6 +1314,8 @@ namespace MajdataPlay.Editor
                 data["autoSize"] = label.enableAutoSizing;
                 data["minSize"] = label.fontSizeMin;
                 data["maxSize"] = label.fontSizeMax;
+                ExportTextLayout(label, data);
+                ExportTextEffects(obj, data);
             }
             else if (obj.TryGetComponent<Text>(out var legacy))
             {
@@ -1206,6 +1324,9 @@ namespace MajdataPlay.Editor
                 data["autoSize"] = legacy.resizeTextForBestFit;
                 data["minSize"] = legacy.resizeTextMinSize;
                 data["maxSize"] = legacy.resizeTextMaxSize;
+                data["wrap"] = legacy.horizontalOverflow == HorizontalWrapMode.Wrap;
+                data["overflow"] = legacy.verticalOverflow == VerticalWrapMode.Truncate ? "Truncate" : "Overflow";
+                ExportTextEffects(obj, data);
                 if (legacy.font != null)
                 {
                     var source = AssetDatabase.GetAssetPath(legacy.font);
@@ -1270,6 +1391,11 @@ namespace MajdataPlay.Editor
                         data["image"] = path;
                         data["preserveAspect"] = fields.FindProperty("m_PreserveAspect")?.boolValue ?? true;
                     }
+                }
+                else if (graphic is RawImage raw && raw.texture == null)
+                {
+                    // An empty RawImage draws its color, like an Image without a sprite.
+                    data["image"] = "";
                 }
                 else if (graphic is Image image)
                 {

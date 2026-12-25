@@ -18,12 +18,15 @@ import shutil
 import struct
 import textwrap
 import subprocess
+import sys
 import tempfile
 import zlib
 from functools import lru_cache
 
 from convert_ui import ATLAS, OUTLINED, convert_quality_shaders
 from convert_backdrop import convert_backdrop
+from convert_text import (FONT_FILES, font_resources, font_size, horizontal, label_lines, line_shift,
+                          margin_resources, quoted, register_font, vector, vertical)
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -38,15 +41,6 @@ TOOL_SCENES = {"SampleScene": "unused/SampleScene.unity", "FFmpegTest": "Tests/F
 VIDEO_PLAYER = "MajdataPlay.FFmpeg.FFmpegVideoPlayer"
 BUILTIN_SPRITE = "Resources/unity_builtin_extra"
 LUCIDE = Path("Assets/Sprites/UI/Icon/Lucide icons")
-FONT_FILES = {
-    "Assets/Fonts/General/AlimamaFangYuanTiVF-Thin-2.ttf",
-    "Assets/Fonts/General/GenJyuuGothicX-Medium.ttf",
-    "Assets/Fonts/General/Jua-Regular.ttf",
-    "Assets/Fonts/General/NotoSansSymbols2/NotoSansSymbols2-Regular.ttf",
-    "Assets/Fonts/General/SourceHanSans-Medium.ttc",
-    "Assets/Fonts/General/rounded-x-mplus-1c-bold.ttf",
-    "Assets/TextMesh Pro/Fonts/LiberationSans.ttf",
-}
 FONT_LICENSES = ("Assets/Fonts/General/NotoSansSymbols2/OFL.txt",
                  "Assets/TextMesh Pro/Fonts/LiberationSans - OFL.txt")
 RECORD_ICONS = {
@@ -97,14 +91,6 @@ def png_size(path):
     return struct.unpack(">II", header[16:24])
 
 
-def quoted(value):
-    return json.dumps(value, ensure_ascii=False)
-
-
-def vector(name, values):
-    return f"{name}({', '.join(format(x, '.9g') for x in values)})"
-
-
 def unique_name(original, used):
     cleaned = re.sub(r'[.:@/%"\x00-\x1f\\]', '_', original).strip() or "Node"
     name = cleaned
@@ -116,12 +102,14 @@ def unique_name(original, used):
     return name
 
 
-def layout(node):
+def layout(node, shift=0):
+    """Emit anchors and offsets. A label's shift moves its rectangle by the inset from convert_text.py."""
     if node["rootCanvas"]:
         return ["anchor_right = 1.0", "anchor_bottom = 1.0"]
     lines = []
-    for edge, anchor, offset in zip(("left", "top", "right", "bottom"), node["anchors"], node["offsets"]):
-        lines.extend([f"anchor_{edge} = {anchor:.9g}", f"offset_{edge} = {offset:.9g}"])
+    shifts = (0, shift, 0, shift)
+    for edge, anchor, offset, inset in zip(("left", "top", "right", "bottom"), node["anchors"], node["offsets"], shifts):
+        lines.extend([f"anchor_{edge} = {anchor:.9g}", f"offset_{edge} = {offset + inset:.9g}"])
     lines.extend([f"rotation = {node['angle']:.9g}", "scale = " + vector("Vector2", node["scale"][:2]),
                   "pivot_offset_ratio = " + vector("Vector2", node["pivot"])])
     return lines
@@ -180,12 +168,17 @@ def sensor_runs(node):
     return vector("PackedInt32Array", runs)
 
 
+def display_scale(size):
+    """Return the pixels per unit of an orthographic camera with the given full height."""
+    config = (PROJECT / "project.godot").read_text(encoding="utf-8")
+    return int(re.search(r"window/size/viewport_height=(\d+)", config)[1]) / size
+
+
 def prepare_test_display(roots):
     """Project the Test scene meshes and world-space TextMeshPro bounds using its orthographic camera."""
     camera = next(item for item in roots if "camera" in item)
-    config = (PROJECT / "project.godot").read_text(encoding="utf-8")
-    height = int(re.search(r"window/size/viewport_height=(\d+)", config)[1])
-    pixels = height / camera["camera"]["size"]
+    pixels = display_scale(camera["camera"]["size"])
+    height = pixels * camera["camera"]["size"]
     objects = next(item for item in roots if item["name"] == "Objects")
     objects["test_position"] = [-camera["position"][0] * pixels, height / 2 + camera["position"][1] * pixels]
     for group in objects["children"]:
@@ -200,8 +193,7 @@ def prepare_test_display(roots):
             elif "TMPro.TextMeshPro" in item["components"]:
                 item["anchors"] = [0, 0, 0, 0]
                 item["offsets"] = [value * pixels for value in item["offsets"]]
-                # TextMeshPro uses a 0.1 unit scale for 3D text (TMP_Text.m_isOrthographic is false).
-                item["fontSize"] *= pixels * 0.1
+                item["fontSize"] *= pixels
 
 
 @lru_cache(maxsize=1)
@@ -400,34 +392,17 @@ def copy_source_fonts(project):
             shutil.copyfile(source, target)
 
 
-def register_font(node, kind, fonts):
-    """Resolve a single TMP font variation, preserving the serialized fallback order."""
-    sources = tuple(node["fontSources"])
-    if not sources or any(path not in FONT_FILES for path in sources):
-        raise ValueError("Unexpected font in the Unity text conversion")
-    key = (sources, node.get("embolden", 0), node.get("shear", 0))
-    identifier = fonts.setdefault(key, "font_set_" + str(len(fonts) + 1))
-    slot = "normal_font" if kind == "RichTextLabel" else "font"
-    return f'theme_override_fonts/{slot} = SubResource("{identifier}")'
+def fitter_lines(node):
+    """Keep the axes of a ContentSizeFitter and the padding of its layout group for text set at runtime."""
+    if "fit" in node:
+        fit = node["fit"]
+        yield "metadata/content_fit = " + vector("Vector2i", fit["axes"])
+        yield "metadata/content_padding = " + vector("Vector4", fit["padding"])
 
 
-def font_resources(fonts):
-    """Emit the shared font files and variation definitions for a converted scene or prefab."""
-    names = sorted({name for paths, _, _ in fonts for name in paths})
-    ids = {name: "font_" + str(i + 1) for i, name in enumerate(names)}
-    for name in names:
-        yield f'[ext_resource type="FontFile" path={quoted("res://" + name)} id="{ids[name]}"]'
-    for (paths, embolden, shear), identifier in fonts.items():
-        yield ""
-        yield f'[sub_resource type="FontVariation" id="{identifier}"]'
-        yield f'base_font = ExtResource("{ids[paths[0]]}")'
-        if len(paths) > 1:
-            refs = ", ".join(f'ExtResource("{ids[path]}")' for path in paths[1:])
-            yield f'fallbacks = Array[Font]([{refs}])'
-        if embolden:
-            yield f"variation_embolden = {embolden:.9g}"
-        if shear:
-            yield f"variation_transform = Transform2D(1, 0, {-shear:.9g}, 1, 0, 0)"
+def warn_skipped(scene_name, path, image):
+    """Report a source picture which is not on the approved list and is therefore absent from the port."""
+    print(f"Warning: {scene_name} {path} is converted without its image {image}", file=sys.stderr)
 
 
 def play_settings(scene_name, original):
@@ -525,6 +500,7 @@ def convert(source, destination, scene_name, project, prefab=False):
     regions = {}
     masks = {}
     fonts = {}
+    margins = {}
     if scene_name in FLOW or scene_name in TOOL_SCENES:
         lines.append('script = ExtResource("scene")')
 
@@ -665,6 +641,8 @@ def convert(source, destination, scene_name, project, prefab=False):
                     kind = "TextureRect"
             elif "camera" in node and node["camera"]["enabled"] and live:
                 kind = "Camera3D"
+            if kind == "Control" and node.get("image"):
+                warn_skipped(scene_name, f"{parent}/{name}", node["image"])
             ownership = f" parent={quoted(parent)}" if parent else ""
             lines.extend(["", f'[node name={quoted(name)} type="{kind}"{ownership}]'])
             for key in ("_thumbUpGoldColor", "_thumbUpGreenColor", "_thumbUpNormalColor", "_apColor", "_fcColor"):
@@ -725,7 +703,8 @@ def convert(source, destination, scene_name, project, prefab=False):
                               "mouse_filter = 2", "anchor_top = 1.0", "anchor_right = 1.0",
                               "anchor_bottom = 1.0", 'offset_top = -1080.0'])
             elif "anchors" in node:
-                lines.extend(layout(node))
+                lines.extend(fitter_lines(node))
+                lines.extend(layout(node, line_shift(node) if kind == "Label" else 0))
                 lines.append("mouse_filter = 0" if kind == "LineEdit" else "mouse_filter = 2")
             elif kind == "Control":
                 lines.extend(["anchor_right = 1.0", "anchor_bottom = 1.0", "mouse_filter = 2"])
@@ -806,18 +785,15 @@ def convert(source, destination, scene_name, project, prefab=False):
             if not node["active"]:
                 lines.extend(["visible = false", "process_mode = 4"])
             if kind in {"Label", "RichTextLabel", "LineEdit"}:
-                if "fontSources" in node:
-                    lines.append(register_font(node, kind, fonts))
-                elif scene_name in FLOW or prefab:
+                if "fontSources" not in node and (scene_name in FLOW or prefab):
                     raise ValueError(f"Missing source font for {scene_name}/{name}. Refresh the Unity export.")
-                if kind == "Label" and node.get("autoSize"):
-                    lines.append('script = ExtResource("text_fit")')
-                    lines.append("metadata/size_range = " + vector("Vector2", [node["minSize"], node["maxSize"]]))
+                if "fontSources" in node and kind != "Label":
+                    lines.append(register_font(node, kind, fonts))
             if kind == "LineEdit":
                 lines.extend(["flat = true", "select_all_on_focus = false"])
                 if scene_name == "Login" and "/Password input/" in parent:
                     lines.extend(["secret = true", "context_menu_enabled = false", "virtual_keyboard_type = 6"])
-                lines.append(f"theme_override_font_sizes/font_size = {max(1, round(node['fontSize']))}")
+                lines.append(f"theme_override_font_sizes/font_size = {font_size(node)}")
             if kind == "RichTextLabel":
                 # Both source badges use the same TMP color spans. Only the keyword changes at runtime.
                 spans = re.findall(r"<#([0-9A-Fa-f]{6})>([^<]*)", node["text"])
@@ -827,18 +803,12 @@ def convert(source, destination, scene_name, project, prefab=False):
                 for key, color in (("prefix_color", first[0]), ("content_color", second[0])):
                     rgb = [int(color[i:i + 2], 16) / 255 for i in (0, 2, 4)]
                     lines.append(f"metadata/{key} = " + vector("Color", rgb + [1.0]))
-                lines.append(f"theme_override_font_sizes/normal_font_size = {max(1, round(node['fontSize']))}")
+                lines.append(f"theme_override_font_sizes/normal_font_size = {font_size(node)}")
                 lines.extend(["scroll_active = false", "autowrap_mode = 0"])
-                align = node["alignment"]
-                lines.extend([f"horizontal_alignment = {1 if align & 2 else 2 if align & 4 else 0}",
-                              f"vertical_alignment = {1 if align & 512 else 2 if align & 1024 else 0}"])
+                lines.extend([f'horizontal_alignment = {horizontal(node["alignment"])}',
+                              f'vertical_alignment = {vertical(node["alignment"])}'])
             elif kind == "Label":
-                lines.append("clip_text = true")
-                lines.append("text = " + quoted(node["text"] or ""))
-                lines.append(f"theme_override_font_sizes/font_size = {max(1, round(node['fontSize']))}")
-                align = node["alignment"]
-                lines.extend([f"horizontal_alignment = {1 if align & 2 else 2 if align & 4 else 0}",
-                              f"vertical_alignment = {1 if align & 512 else 2 if align & 1024 else 0}"])
+                lines.extend(label_lines(node, fonts, margins))
             elif kind in {"TextureRect", "NinePatchRect"}:
                 if node.get("image") in IMAGE_PATHS:
                     reference = node
@@ -905,6 +875,7 @@ def scene_header(scene_name, lines, resources, masks, fonts, regions):
     if 'script = ExtResource("text_fit")' in lines:
         header.append('[ext_resource type="Script" path="res://Runtime/FittedLabel.cs" id="text_fit"]')
     header.extend(font_resources(fonts))
+    header.extend(margin_resources(margins))
     if scene_name in PLAY_SCENES:
         header.extend(["", '[sub_resource type="ShaderMaterial" id="firework"]', 'shader = ExtResource("firework")'])
     if scene_name == "Init":

@@ -250,6 +250,9 @@ def validate(name, case, log):
         converted = {file.relative_to(PROJECT / "Scenes") for file in (PROJECT / "Scenes").rglob("*.tscn")}
         if sources != converted:
             raise ValueError(f"scene mismatch {sources ^ converted}")
+        # SlideTest is converted together with its development controller.
+        subprocess.run([sys.executable, "-B", ROOT / "Tools/Godot/refresh_scenes.py", "--check", "--exclude", "SlideTest"],
+                       check=True, stderr=subprocess.DEVNULL)
     if case.marker == LABEL:
         labels = re.findall(r"^\[JudgeSprite\] Tap \S+ (\S+) (\S+)", log, re.MULTILINE)
         if len(labels) != 3 or "[HitClip] A4 tapEffect" not in log:
