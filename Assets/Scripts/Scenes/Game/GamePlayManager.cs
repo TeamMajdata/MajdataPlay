@@ -1620,7 +1620,13 @@ namespace MajdataPlay.Scenes.Game
                             {
                                 var isStartPending = heardSourceSeconds <= _musicStartPosition;
                                 hasHeardPosition = hasHeardPosition && !isStartPending;
-                                hasHeardPosition = RealignMusic(elapsedSeconds, hasHeardPosition ? heardOutputSeconds : null, latency);
+                                var reference = new MusicReference
+                                {
+                                    HeardSeconds = hasHeardPosition ? heardOutputSeconds : null,
+                                    AnswerLeadSeconds = hasHeardPosition ? GetAnswerLeadSeconds(heardSourceSeconds / playbackSpeed) : null,
+                                    LatencySeconds = latency > 0 ? latency : null,
+                                };
+                                hasHeardPosition = RealignMusic(elapsedSeconds, reference);
                             }
 
                             if (!_hasPreRollMusic && HasPlaybackStartClock(_audioSample))
@@ -1692,14 +1698,13 @@ namespace MajdataPlay.Scenes.Game
                 }
             }
         }
-        /// <summary>Moves the music and the answer track to the chart's position when an interruption of the output left them behind.</summary>
+        /// <summary>Moves the music and the answer track to the chart's position when the output or the music stood still.</summary>
         /// <param name="elapsedSeconds">The current time of the timeline in seconds.</param>
-        /// <param name="heardSeconds">The position being heard in output seconds, or null when it is unknown.</param>
-        /// <param name="latencySeconds">The output latency in seconds.</param>
+        /// <param name="reference">What the output knows about the music in this frame.</param>
         /// <returns>True when the clock may follow the heard position in this frame.</returns>
-        private bool RealignMusic(double elapsedSeconds, double? heardSeconds, double latencySeconds)
+        private bool RealignMusic(double elapsedSeconds, in MusicReference reference)
         {
-            var isUsable = _musicRealigner.TryUseReference(_gameClock, elapsedSeconds, heardSeconds, latencySeconds, out var seekSeconds);
+            var isUsable = _musicRealigner.TryUseReference(_gameClock, elapsedSeconds, reference, out var seekSeconds);
             if (seekSeconds is double outputSeconds)
             {
                 var sourceSeconds = outputSeconds * PlaybackSpeed;
@@ -1708,9 +1713,22 @@ namespace MajdataPlay.Scenes.Game
                     _audioSample!.CurrentSec = sourceSeconds;
                     _noteAudioManager.SeekAnswerTrack(sourceSeconds, PlaybackSpeed);
                 }
-                MajDebug.LogInfo("Audio", $"The output was interrupted, moved the music from {heardSeconds:F3} s to {outputSeconds:F3} s");
+                MajDebug.LogInfo("Audio", $"The output or the music stood still, moved the music from {reference.HeardSeconds:F3} s to "
+                    + $"{outputSeconds:F3} s, answers were ahead by {(reference.AnswerLeadSeconds ?? 0) * 1000:F1} ms");
             }
             return isUsable;
+        }
+        /// <summary>Gets how far the answer track is ahead of the music, both as they are heard.</summary>
+        /// <param name="musicSeconds">The position of the music that is being heard, in output seconds.</param>
+        /// <returns>The lead in output seconds, or null when no answer track is heard.</returns>
+        private double? GetAnswerLeadSeconds(double musicSeconds)
+        {
+            var answerTrack = _noteAudioManager.AnswerTrack;
+            if (answerTrack is null || !answerTrack.IsPlaying || !answerTrack.TryGetHeardPosition(out var answerSeconds))
+            {
+                return null;
+            }
+            return answerSeconds - musicSeconds;
         }
         /// <summary>Gets whether a sample's heard position is reliable enough to lock the clock from the moment playback starts.</summary>
         /// <param name="sample">The music sample.</param>

@@ -29,6 +29,12 @@ namespace MajdataPlay.Tests.Game.Misc.Timer
         /// <summary>The position that the music was moved to last.</summary>
         private double _seekSeconds;
 
+        /// <summary>The latency that the simulated output reports, or null while it does not know it.</summary>
+        private double? _latency;
+
+        /// <summary>The simulated lead of the answer track, or null without one.</summary>
+        private double? _answerLead;
+
         /// <summary>Starts every test with a clock that is locked to the music.</summary>
         [SetUp]
         public void SetUp()
@@ -38,6 +44,8 @@ namespace MajdataPlay.Tests.Game.Misc.Timer
             _clock.Reset(0, 0, 0);
             _wall = 0;
             _seekCount = 0;
+            _latency = LatencySeconds;
+            _answerLead = 0;
         }
 
         /// <summary>Checks that nothing changes before the clock has started.</summary>
@@ -46,9 +54,9 @@ namespace MajdataPlay.Tests.Game.Misc.Timer
         {
             var clock = new AudioLockedGameClock();
 
-            Assert.That(_realigner.TryUseReference(clock, 1, 5, LatencySeconds, out var seekSeconds), Is.True);
+            Assert.That(_realigner.TryUseReference(clock, 1, new MusicReference { HeardSeconds = 5 }, out var seekSeconds), Is.True);
             Assert.That(seekSeconds, Is.Null);
-            Assert.That(_realigner.TryUseReference(clock, 1, null, LatencySeconds, out seekSeconds), Is.False);
+            Assert.That(_realigner.TryUseReference(clock, 1, default, out seekSeconds), Is.False);
             Assert.That(seekSeconds, Is.Null);
             Assert.That(clock.IsInitialized, Is.False);
         }
@@ -113,6 +121,121 @@ namespace MajdataPlay.Tests.Game.Misc.Timer
             }
         }
 
+        /// <summary>Checks that the music waits for the latency instead of being moved to a position that is late by all of it.</summary>
+        [Test]
+        public void TryUseReference_WhileTheLatencyIsUnknown_WaitsWithTheMove()
+        {
+            Run(5, wall => wall);
+            Run(3, _ => null);
+            _latency = null;
+            Run(FrameSeconds * 3, _ => 5);
+            Assert.That(_seekCount, Is.Zero);
+
+            _latency = 0.25;
+            Run(FrameSeconds, _ => 5);
+            Assert.That(_seekCount, Is.EqualTo(1));
+            Assert.That(_seekSeconds, Is.EqualTo(_clock.GameTime + 0.25).Within(1e-6));
+        }
+
+        /// <summary>Checks that the music is moved again when the output is lost before the first move was heard.</summary>
+        [Test]
+        public void TryUseReference_WhenTheOutputIsLostDuringTheMove_MovesTheMusicAgain()
+        {
+            Run(5, wall => wall);
+            Run(3, _ => null);
+            Run(FrameSeconds, _ => 5);
+            Assert.That(_seekCount, Is.EqualTo(1));
+            Run(1.5, _ => null);
+            var firstSeek = _seekSeconds;
+            Run(FrameSeconds, _ => firstSeek + FrameSeconds);
+            Assert.That(_seekCount, Is.EqualTo(2));
+            var heardFrom = _wall + LatencySeconds;
+            Run(4, wall => _seekSeconds + Math.Max(0, wall - heardFrom));
+
+            Assert.That(_seekCount, Is.EqualTo(2));
+            Assert.That(_clock.GameTime, Is.EqualTo(_seekSeconds + _wall - heardFrom).Within(0.003));
+        }
+
+        /// <summary>Checks that music which cannot be brought to the chart is not moved forever.</summary>
+        [Test]
+        public void TryUseReference_WhenMovesDoNotHelp_GivesUp()
+        {
+            Run(5, wall => wall);
+            Run(3, _ => null);
+            var movedAt = 0.0;
+            var seeks = 0;
+            // Every move takes effect one second too late.
+            Run(20, wall =>
+            {
+                if (_seekCount != seeks)
+                {
+                    seeks = _seekCount;
+                    movedAt = wall;
+                }
+                return seeks == 0 ? 5 : _seekSeconds + Math.Max(0, wall - movedAt - 1);
+            });
+
+            Assert.That(_seekCount, Is.EqualTo(MusicRealigner.MaximumSeekCount));
+        }
+
+        /// <summary>Checks that music which is ahead of the chart is moved once, although its old position lies behind the request.</summary>
+        [Test]
+        public void TryUseReference_WhenTheMusicIsAhead_WaitsForTheMove()
+        {
+            Run(5, wall => wall);
+            Run(1, _ => null);
+            Run(0.2, wall => wall + 2);
+            Assert.That(_seekCount, Is.EqualTo(1));
+            var heardFrom = _wall;
+            Run(4, wall => _seekSeconds + wall - heardFrom);
+
+            Assert.That(_seekCount, Is.EqualTo(1));
+            Assert.That(_clock.GameTime, Is.EqualTo(_seekSeconds + _wall - heardFrom).Within(0.003));
+        }
+
+        /// <summary>Checks that music which fell behind the answers is moved, although the clock could follow it.</summary>
+        [Test]
+        public void TryUseReference_WhenTheMusicFellBehindTheAnswers_MovesBoth()
+        {
+            Run(5, wall => wall);
+            _answerLead = 0.1;
+            Run(MusicRealigner.MinimumApartSeconds + FrameSeconds * 2, wall => wall - 0.1);
+            Assert.That(_seekCount, Is.EqualTo(1));
+            _answerLead = 0;
+            var heardFrom = _wall + LatencySeconds;
+            Run(4, wall => _seekSeconds + Math.Max(0, wall - heardFrom));
+
+            Assert.That(_seekCount, Is.EqualTo(1));
+            Assert.That(_clock.GameTime, Is.EqualTo(_seekSeconds + _wall - heardFrom).Within(0.003));
+        }
+
+        /// <summary>Checks that a difference that lasts for a moment or cannot be heard moves nothing.</summary>
+        /// <param name="lead">The lead of the answers in seconds.</param>
+        /// <param name="seconds">The time for which it lasts.</param>
+        [TestCase(0.1, 0.1)]
+        [TestCase(-0.1, 0.1)]
+        [TestCase(0.01, 5)]
+        public void TryUseReference_WhenTheAnswersAreHardlyApart_NeverMovesTheMusic(double lead, double seconds)
+        {
+            Run(5, wall => wall);
+            _answerLead = lead;
+            Run(seconds, wall => wall);
+            _answerLead = 0;
+            Run(2, wall => wall);
+
+            Assert.That(_seekCount, Is.Zero);
+        }
+
+        /// <summary>Checks that a missing answer track never moves the music.</summary>
+        [Test]
+        public void TryUseReference_WithoutAnAnswerTrack_FollowsTheMusic()
+        {
+            _answerLead = null;
+            Run(5, wall => wall - 0.1);
+
+            Assert.That(_seekCount, Is.Zero);
+        }
+
         /// <summary>Runs frames like the gameplay loop and checks that the chart never steps.</summary>
         /// <param name="seconds">The time to run for.</param>
         /// <param name="heardAt">Gets the heard position for a wall clock time.</param>
@@ -124,7 +247,13 @@ namespace MajdataPlay.Tests.Game.Misc.Timer
                 _wall += FrameSeconds;
                 var heard = heardAt(_wall);
                 var previous = _clock.GameTime;
-                var isUsable = _realigner.TryUseReference(_clock, _wall, heard, LatencySeconds, out var seekSeconds);
+                var reference = new MusicReference
+                {
+                    HeardSeconds = heard,
+                    AnswerLeadSeconds = heard.HasValue ? _answerLead : null,
+                    LatencySeconds = _latency,
+                };
+                var isUsable = _realigner.TryUseReference(_clock, _wall, reference, out var seekSeconds);
                 if (seekSeconds is double requested)
                 {
                     _seekCount++;
