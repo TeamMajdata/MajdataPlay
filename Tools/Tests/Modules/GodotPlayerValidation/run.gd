@@ -2701,6 +2701,13 @@ func check_option_pool() -> void:
     print("GODOT_OPTION_POOL_PASSED 4 slots, position, held-input suppression, arrow animation")
     finish()
 
+func calibration_playing() -> bool:
+    var length := AudioStreamOggVorbis.load_from_file("res://../Assets/StreamingAssets/SFX/calibrate.ogg").get_length()
+    for player in root.get_node("PlayerSession/AudioManager").find_children("*", "AudioStreamPlayer", true, false):
+        if player.playing and abs(player.stream.get_length() - length) < 0.05:
+            return true
+    return false
+
 func check_settings() -> void:
     await key_stroke(KEY_A)
     await scene_named("Setting")
@@ -2733,22 +2740,46 @@ func check_settings() -> void:
         fail("Settings were not saved on scene exit")
         return
     var label: Label = current_scene.get_node(MAIN + "AvgOffset")
-    var sample: AudioStreamPlayer = current_scene.get_node(MAIN + "calibrate")
+    await create_timer(0.3).timeout
+    # The original event covers the A4 sensor as well as the ring button, with one tap per source.
+    var display: Control = current_scene.get_node(MAIN.trim_suffix("/"))
+    var point := display.get_global_rect().get_center()
+    point += Vector2.UP.rotated(3.5 * PI / 4) * 400 * display.get_global_transform().get_scale().x
     var start := Time.get_ticks_msec()
-    await key_stroke(KEY_ENTER)
-    if not sample.playing or not label.text.is_empty():
-        fail("Calibration did not start")
+    contact(point, true)
+    await process_frame
+    await process_frame
+    if not calibration_playing() or not label.text.is_empty():
+        fail("The A4 sensor did not start the calibration")
         return
-    await key_stroke(KEY_ENTER)
+    send_key(KEY_ENTER, true)
+    await process_frame
+    await process_frame
     if current_scene.get_node(MAIN + "Offset1").text != "--":
         fail("The initial debounce was ignored")
         return
+    # Both sources are still held. Only the next press may record a beat.
+    while Time.get_ticks_msec() < start + 700:
+        await process_frame
+    if current_scene.get_node(MAIN + "Offset1").text != "--":
+        fail("A held calibration source repeated its tap")
+        return
+    contact(point, false)
+    send_key(KEY_ENTER, false)
+    await process_frame
     var sum := 0
     for i in range(4):
         var beat := start + 1000 + i * 2000
         while Time.get_ticks_msec() < beat:
             await process_frame
-        await key_stroke(KEY_ENTER)
+        if i % 2:
+            contact(point, true)
+            await process_frame
+            await process_frame
+            contact(point, false)
+            await process_frame
+        else:
+            await key_stroke(KEY_ENTER)
         var reading: String = current_scene.get_node(MAIN + "Offset" + str(i + 1)).text
         if not reading.is_valid_int() or abs(int(reading)) > 120:
             fail("Unexpected calibration offset " + reading)

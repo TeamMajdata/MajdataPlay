@@ -1,16 +1,12 @@
-#if GODOT
-using MajdataPlay.GodotPlayer;
-using MajdataPlay.IO;
-using MajdataPlay.Timer;
-using System;
-using TextMeshProUGUI = MajdataPlay.GodotPlayer.SceneText;
-#else
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 using MajdataPlay.Timer;
 using MajdataPlay.Utils;
 using System;
+#if GODOT
+using TextMeshProUGUI = MajdataPlay.GodotPlayer.SceneText;
+#else
 using TMPro;
 using UnityEngine;
 #endif
@@ -37,9 +33,6 @@ namespace MajdataPlay.Scenes.Calibrator
         readonly static double[] _beatTimesMs = { 1000d, 3000d, 5000d, 7000d };
 
 #if GODOT
-        /// <summary>Godot publishes a button-down event through the same frame as the exit gesture.</summary>
-        private readonly UiActionBinding _tap = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, ButtonZone.A4);
-
         /// <summary>The source average display.</summary>
         private readonly TextMeshProUGUI _avgOffset;
 
@@ -67,7 +60,7 @@ namespace MajdataPlay.Scenes.Calibrator
         /// <summary>Gets the four source result labels.</summary>
         private Span<TextMeshProUGUI> OffsetLabels => _labels;
 
-        /// <summary>Binds the authored labels and decodes the existing calibration sample.</summary>
+        /// <summary>Binds the authored labels, the calibration area and the existing calibration sample.</summary>
         /// <param name="display">The main display of the converted calibration scene.</param>
         internal CalibratorManager(Godot.Control display)
         {
@@ -77,18 +70,10 @@ namespace MajdataPlay.Scenes.Calibrator
             {
                 _labels[i] = new TextMeshProUGUI(display.GetNode<Godot.Label>($"Offset{i + 1}"));
             }
-            ResetResults();
-            if (AudioManager.UsesGodotMixer)
-            {
-                _calibrationAudio = new GodotAudioSample(display, CALIBRATION_AUDIO_FILE_NAME);
-            }
-            else if (MajEnv.AssetsDirectory.FindFileAt("SFX/" + CALIBRATION_AUDIO_FILE_NAME) is { } audioFile)
-            {
-                _calibrationAudio = MajInstances.AudioManager.LoadMusic(audioFile.Location, normalize: false);
-            }
-            _calibrationAudio.SetVolume(1f);
-            _isAudioReady = !_calibrationAudio.IsEmpty;
             Majdata<CalibratorManager>.Instance = this;
+            ResetResults();
+            LoadCalibrationAudioAsync().Forget();
+            InputManager.BindArea(OnCalibrationAreaDown, ButtonZone.A4);
         }
 #else
         Span<TextMeshProUGUI> OffsetLabels => new[] { _offset1, _offset2, _offset3, _offset4 };
@@ -120,11 +105,6 @@ namespace MajdataPlay.Scenes.Calibrator
             _exitInput.Cancel();
         }
 
-#if GODOT
-        /// <summary>Processes the source A4 down event after the cabinet frame has been published.</summary>
-        private void OnCalibrationAreaDown()
-        {
-#else
         async UniTaskVoid LoadCalibrationAudioAsync()
         {
             try
@@ -136,6 +116,10 @@ namespace MajdataPlay.Scenes.Calibrator
                     return;
                 }
                 _calibrationAudio = await MajInstances.AudioManager.LoadMusicAsync(audioFile.Location, normalize: false);
+#if GODOT
+                // The BASS backends finish loading on a worker thread, which cannot access the labels.
+                await UniTask.SwitchToSynchronizationContext(MajdataPlay.GodotPlayer.PlayerSession.MainThread);
+#endif
                 if (_calibrationAudio.IsEmpty)
                 {
                     MajDebug.LogError($"[Audio Calibration] Failed to load: {audioFile.Location}");
@@ -162,7 +146,6 @@ namespace MajdataPlay.Scenes.Calibrator
                 return;
             }
 
-#endif
             if (!_isCalibrating)
             {
                 StartCalibration();
@@ -258,12 +241,6 @@ namespace MajdataPlay.Scenes.Calibrator
             {
                 return;
             }
-#if GODOT
-            if (context.TryConsume(_tap, UiTrigger.Pressed))
-            {
-                OnCalibrationAreaDown();
-            }
-#endif
             if (context.TryConsume(_exitInput, UiTrigger.ClickCompleted))
             {
                 _isExited = true;
@@ -281,6 +258,9 @@ namespace MajdataPlay.Scenes.Calibrator
         void OnDestroy()
 #endif
         {
+#if GODOT
+            InputManager.UnbindArea(OnCalibrationAreaDown, ButtonZone.A4);
+#endif
             if (ReferenceEquals(Majdata<CalibratorManager>.Instance, this))
             {
                 Majdata<CalibratorManager>.Free();
