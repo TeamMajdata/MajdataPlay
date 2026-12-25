@@ -71,25 +71,28 @@ namespace MajdataPlay
 
         /// <summary>Creates a level score request without including local-only statistics.</summary>
         /// <param name="chartId">The identifier of the played chart.</param>
+        /// <param name="records">The play's IO events in occurrence order, or null to omit the recording.</param>
         /// <returns>The SDK score body. The level hash travels in the route.</returns>
-        public Sdk.ScoreRequest ToOnlineScore(Guid chartId)
+        public Sdk.ScoreRequest ToOnlineScore(Guid chartId, Sdk.GameIORecord[]? records = null)
         {
             return new Sdk.ScoreRequest
             {
                 ChartId = chartId,
                 Acc = new Sdk.Accuracy { Dx = Acc.DX, Classic = Acc.Classic },
                 DxScore = DXScore,
-                ComboState = (Sdk.ComboState)ComboState
+                ComboState = (Sdk.ComboState)ComboState,
+                Records = records
             };
         }
 
         /// <summary>Creates the score body used by servers without level-hash routing.</summary>
         /// <param name="hash">The whole-chart hash.</param>
         /// <param name="level">The difficulty played.</param>
+        /// <param name="records">The play's IO events in occurrence order, or null to omit the recording.</param>
         /// <returns>The legacy SDK score body.</returns>
         /// <exception cref="ArgumentException">The chart hash is missing.</exception>
         /// <exception cref="ArgumentOutOfRangeException">The difficulty is invalid.</exception>
-        public Sdk.LegacyScoreRequest ToLegacyScore(string hash, ChartLevel level)
+        public Sdk.LegacyScoreRequest ToLegacyScore(string hash, ChartLevel level, Sdk.GameIORecord[]? records = null)
         {
             if (string.IsNullOrWhiteSpace(hash))
             {
@@ -105,7 +108,8 @@ namespace MajdataPlay
                 ChartLevel = (int)level,
                 Acc = new Sdk.Accuracy { Dx = Acc.DX, Classic = Acc.Classic },
                 DxScore = DXScore,
-                ComboState = (Sdk.ComboState)ComboState
+                ComboState = (Sdk.ComboState)ComboState,
+                Records = records
             };
         }
     }

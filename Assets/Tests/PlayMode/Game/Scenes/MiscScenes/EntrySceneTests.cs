@@ -513,7 +513,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         {
             using var directory = new TemporaryDirectory();
             var local = CreateSender();
-            local.Init(new FakeSongDetail("majtest-interaction-local"), new MaiScore(), ChartLevel.Basic);
+            local.Init(new FakeSongDetail("majtest-interaction-local"), new MaiScore(), ChartLevel.Basic, null);
             var localPost = local.SendScoreAsync();
             Assert.That(localPost.IsCompleted, Is.True);
             Assert.That(localPost.IsFaulted, Is.False);
@@ -521,7 +521,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             Assert.That(PrivateMember.GetField<bool>(local, "_isInited"), Is.False);
 
             var guest = CreateSender();
-            guest.Init(OnlineSong(directory, NetAuthMethodOption.None), new MaiScore(), ChartLevel.Basic);
+            guest.Init(OnlineSong(directory, NetAuthMethodOption.None), new MaiScore(), ChartLevel.Basic, null);
             var guestPost = guest.SendScoreAsync();
             Assert.That(guestPost.IsCompleted, Is.True);
             Assert.That(guestPost.IsFaulted, Is.False);
@@ -537,11 +537,13 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             var sender = CreateSender();
             var song = OnlineSong(directory, NetAuthMethodOption.Plain);
             var score = new MaiScore();
-            sender.Init(song, score, ChartLevel.Expert);
+            ReadOnlyMemory<InputRecord>? records = new[] { new InputRecord(16, true, 100) };
+            sender.Init(song, score, ChartLevel.Expert, records);
             Assert.That(PrivateMember.GetField<bool>(sender, "_isInited"), Is.True);
             Assert.That(PrivateMember.GetField<bool>(sender, "_isLocalOrGuest"), Is.False);
             Assert.That(PrivateMember.GetField<OnlineSongDetail>(sender, "_onlineDetail"), Is.SameAs(song));
             Assert.That(PrivateMember.GetField<MaiScore>(sender, "_score"), Is.SameAs(score));
+            Assert.That(PrivateMember.GetField<ReadOnlyMemory<InputRecord>?>(sender, "_inputRecords"), Is.EqualTo(records));
 
             PrivateMember.SetField(sender, "_isScorePosted", true);
             var post = sender.SendScoreAsync();

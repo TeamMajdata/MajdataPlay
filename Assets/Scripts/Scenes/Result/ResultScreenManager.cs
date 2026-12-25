@@ -265,7 +265,7 @@ namespace MajdataPlay.Scenes.Result
             var diffColor = RuntimeDatabase.DifficultyColors[(int)_gameInfo.CurrentLevel];
             _levelCircleDisplayer.color = diffColor;
             _levelBGDisplayer.color = diffColor;
-            _onlineInteractionSender.Init(song, score, result.Level);
+            _onlineInteractionSender.Init(song, score, result.Level, result.InputRecords);
             _views.PushOverlay(_onlineInteractionSender);
             favoriteAdder.SetSong(song);
             _feedbackPanel.InitAsync(song, !_gameInfo.IsDanMode).Forget();
