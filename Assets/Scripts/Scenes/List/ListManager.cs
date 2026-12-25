@@ -1,26 +1,28 @@
 using Cysharp.Threading.Tasks;
+using LitMotion;
 using MajdataPlay.Buffers;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
-using MajdataPlay.Recording;
+using MajdataPlay.Net;
 using MajdataPlay.Scenes.Game;
-using MajdataPlay.Scenes.Setting;
-using MajdataPlay.Settings;
 using MajdataPlay.Settings.Runtime;
-using MajdataPlay.Utils;
+using MajdataPlay.Settings.Sync;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-using MajdataPlay.Net;
 using UnityEngine;
+using UnityEngine.Serialization;
 #nullable enable
 namespace MajdataPlay.Scenes.List
 {
-    public class ListManager : MonoBehaviour, ISceneManager
+    public class ListManager : MonoBehaviour, ISceneManager, IUiInputRoot
     {
-        const int MAX_ALLOWED_INACTIVE_TIME_MIN = 5;
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.List;
+
+        private const int MAX_ALLOWED_INACTIVE_TIME_MIN = 5;
         public CancellationToken CancellationToken
         {
             get
@@ -30,82 +32,109 @@ namespace MajdataPlay.Scenes.List
         }
         public static List<Task> AllBackgroundTasks { get; } = new(8192);
 
-        int _delta = 0;
-        float _pressTime = 0;
-        bool _isPressed = false;
-
         // Update control
-        bool _isInited = false;
-        bool _isExited = false;
+        private bool _isInited = false;
+        private bool _isExited = false;
 
-        bool _isOnlineEnabled = false;
+        private bool _isOnlineEnabled = false;
 
-        bool _isPlayedExplosion = false;
+        private float _recommendRefreshTimer = 0f;
+        private float _inactiveTimeSec = 0f;
 
-        float _autoSlideTimer = 0f;
-        float _enterPracticeTimer = 0f;
-        float _inactiveTimeSec = 0f;
-
-        CoverListDisplayer _coverListDisplayer;
         [SerializeField]
-        UserInfoDisplayer _userInfoDisplayer;
+        [FormerlySerializedAs("coverListManager")]
+        private CoverListManager _coverListManager;
 
-        const float AUTO_SLIDE_INTERVAL_SEC = 0.15f;
-        const float AUTO_SLIDE_TRIGGER_TIME_SEC = 0.4f;
+        [SerializeField]
+        [FormerlySerializedAs("collectionListManager")]
+        private CollectionListManager _collectionListManager;
 
-        readonly ListConfig _listConfig = MajEnv.RuntimeConfig?.List ?? new();
-        readonly SwitchStatistic[] _buttonPressTimes = new SwitchStatistic[12];
-        readonly CancellationTokenSource _cts = new();
+        [SerializeField]
+        [FormerlySerializedAs("userProfileDisplayer")]
+        private UserInfoDisplayer _userProfileDisplayer;
 
+        [SerializeField]
+        [FormerlySerializedAs("favoriteAdder")]
+        private FavoriteAdder _favoriteAdder;
 
-        void Awake()
+        /// <summary>Difficulty announcements in chart level order.</summary>
+        private static readonly string[] s_difficultyVoices =
+        {
+            "easy.wav", "basic.wav", "advanced.wav", "expert.wav", "master.wav", "remaster.wav", "original.wav"
+        };
+
+        /// <summary>Voice variants for the lower mascot touch area.</summary>
+        private static readonly string[] s_touchVoices =
+        {
+            "no_touch.wav", "no_touch_2.wav", "no_touch_3.wav", "no_touch_4.wav",
+            "no_touch_5.wav", "no_touch_6.wav", "no_touch_7.wav"
+        };
+
+        // How often the List checks for recommendation feeds to fetch again (SongStorage refetches those older
+        // than 10 minutes), so the server's 30-minute impression window does not lapse while the player browses
+        private const float RECOMMEND_REFRESH_CHECK_SEC = 60f;
+        private const int QUICK_SLIDE_POSITION_INCREASE = 9;
+        private const float QUICK_SLIDE_DURATION_SEC = 0.5f;
+
+        private int _quickSlideRemaining = 0;
+        private int _quickSlideDirection = 0;
+        private MotionHandle _quickSlideAnim;
+
+        private readonly ListConfig _listConfig = MajEnv.RuntimeConfig.List;
+        private readonly CancellationTokenSource _cts = new();
+        /// <summary>Ordered quick-slide candidates for this scene lifetime.</summary>
+        private readonly QuickSlideRecognizer _quickSlide = new();
+
+        /// <summary>Resolves holds, directional repeats and release priority.</summary>
+        private ListButtonGestures _buttonGestures;
+
+        /// <summary>Tracks how long the center sensor has been held for random selection.</summary>
+        private UiHoldState _centerHold;
+
+        /// <summary>All physical bindings owned by the selection screen.</summary>
+        private readonly ListInputActions _actions = new();
+
+        /// <summary>The interpolated quick-slide progress, written only by the motion binding.</summary>
+        private float _quickSlideProgress;
+
+        /// <summary>The signed integer target of the active quick-slide motion.</summary>
+        private float _quickSlideMotionTarget;
+
+        /// <summary>The integer direction applied by the active quick-slide motion.</summary>
+        private int _quickSlideMotionDirection;
+
+        /// <summary>The number of steps already applied by the active quick-slide motion.</summary>
+        private int _quickSlideAppliedSteps;
+
+        /// <summary>Whether a quick-slide motion is currently being consumed.</summary>
+        private bool _quickSlideMotionActive;
+
+        private void Awake()
         {
             Majdata<ListManager>.Instance = this;
             InputManager.TouchButtonRingEdge = 4.8f;
-            if (AllBackgroundTasks.Count > 4096)
+            try
             {
-                var indexs = Pool<int>.RentArray(AllBackgroundTasks.Count);
-                try
-                {
-                    var i2 = -1;
-                    var count = 0;
-                    Parallel.For(0, AllBackgroundTasks.Count, i =>
-                    {
-                        var task = AllBackgroundTasks[i];
-                        if (task is null || task.IsCompleted)
-                        {
-                            indexs[Interlocked.Increment(ref i2)] = i;
-                            Interlocked.Increment(ref count);
-                        }
-                    });
-                    for (var i = 0; i < count; i++)
-                    {
-                        AllBackgroundTasks.RemoveAt(indexs[i]);
-                    }
-                }
-                finally
-                {
-                    Pool<int>.ReturnArray(indexs);
-                }
+                // One linear pass. Removing by indices collected out of order shifted every later index and
+                // removed the wrong tasks once the list exceeded the old parallel threshold.
+                AllBackgroundTasks.RemoveAll(task => task is null || task.IsCompleted);
             }
-            else
+            catch (Exception ex)
             {
-                for (var i = 0; i < AllBackgroundTasks.Count; i++)
-                {
-                    var task = AllBackgroundTasks[i];
-                    if (task is null || task.IsCompleted)
-                    {
-                        AllBackgroundTasks.RemoveAt(i);
-                        i--;
-                    }
-                }
+                MajDebug.LogError("[ListManager] [Awake] " + ex.Message);
             }
-            _isOnlineEnabled = MajEnv.Settings.Online.Enable;
-            InputManager.BindAnyArea(OnAnyInput);
+            _isOnlineEnabled = MajEnv.SystemSettings.Network.Online.Enable;
+
+
+            _favoriteAdder.PressToAddTime = 0.5f;
+            _favoriteAdder.PressToRemoveTime = 0.5f;
+
+            SongStorage.RestoreSelection();
         }
-        void Start()
+        private void Start()
         {
-            _coverListDisplayer = Majdata<CoverListDisplayer>.Instance!;
+            _coverListManager = Majdata<CoverListManager>.Instance!;
+            _collectionListManager = Majdata<CollectionListManager>.Instance!;
             InitializeCoverListAsync().Forget();
             var selectsfx = MajInstances.AudioManager.GetSFX("bgm_select.mp3");
             if (!selectsfx.IsPlaying)
@@ -117,380 +146,312 @@ namespace MajdataPlay.Scenes.List
             DisplayUserInfo();
         }
 
-        void DisplayUserInfo()
+        private void DisplayUserInfo()
         {
             //TODO: display multiple endpoints
-            var apiendpoint = MajEnv.Settings.Online.ApiEndpoints.FirstOrDefault();
-            if (apiendpoint is not null)
-            {
-                _userInfoDisplayer.DisplayUserInfo(apiendpoint);
-            }
-            else
-            {
-                _userInfoDisplayer.gameObject.SetActive(false);
-            }
+            var apiEndpoint = MajEnv.ApiEndpoints.FirstOrDefault(MajEnv.Online.IsLoggedIn)
+                           ?? MajEnv.ApiEndpoints.FirstOrDefault();
+
+            _userProfileDisplayer.DisplayUserInfo(apiEndpoint);
         }
 
-        async UniTaskVoid InitializeCoverListAsync()
+        private async UniTaskVoid InitializeCoverListAsync()
         {
             try
             {
                 await UniTask.Yield();
-                _coverListDisplayer.SwitchToDirList();
-                _coverListDisplayer.SwitchToSongList();
+                _collectionListManager.Init();
+                //_coverListDisplayer.SwitchToDirList();
+                //_coverListDisplayer.SwitchToSongList();
                 await UniTask.Yield();
             }
             finally
             {
                 MajInstances.SceneSwitcher.FadeOut();
-                _coverListDisplayer.SlideToDifficulty((int)_listConfig.SelectedDiff);
+                _buttonGestures.SuppressSelectionUntilRelease();
                 _isInited = true;
-                LedRing.SetSineFunc(3, Color.green, 1000);
-                LedRing.SetButtonLight(Color.red, 4);
-                LedRing.SetButtonLight(Color.blue, 2);
-                LedRing.SetButtonLight(Color.blue, 5);
-                LedRing.SetButtonLight(Color.yellow, 6);
-                LedRing.SetButtonLight(Color.yellow, 1);
+                CabinetLed.SetButtonLight(Color.green, 3);
+                CabinetLed.SetButtonLight(Color.red, 4);
+                CabinetLed.SetButtonLight(Color.blue, 2);
+                CabinetLed.SetButtonLight(Color.blue, 5);
+                CabinetLed.SetButtonLight(Color.yellow, 6);
+                CabinetLed.SetButtonLight(Color.yellow, 1);
             }
         }
-        void OnDestroy()
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            _actions.CancelAll();
+            _quickSlide.Reset();
+            CancelHolds();
+            _quickSlideAnim.TryCancel();
+            _quickSlideMotionActive = false;
+            _quickSlideRemaining = 0;
+            _quickSlideDirection = 0;
+            _quickSlideProgress = 0f;
+        }
+
+        /// <summary>Disarms independent interactions as soon as a swipe takes ownership.</summary>
+        private void CancelHolds()
+        {
+            _buttonGestures = default;
+            _centerHold.Cancel();
+            if (_favoriteAdder != null)
+            {
+                _favoriteAdder.CancelHold();
+            }
+        }
+
+        private void OnDestroy()
         {
             _isExited = true;
             _cts.Cancel();
+
             InputManager.TouchButtonRingEdge = 5.4f;
-            InputManager.UnbindAnyArea(OnAnyInput);
-            Majdata<ListManager>.Free();
+            if (ReferenceEquals(Majdata<ListManager>.Instance, this))
+            {
+                Majdata<ListManager>.Free();
+            }
+            MajEnv.Online.CancelForegroundRequests();
             MajEnv.SharedHttpClient.CancelPendingRequests();
         }
-        void Update()
+        private void Update()
         {
             if (_isExited || !_isInited)
             {
                 return;
             }
-            ButtonStatisticsUpdate();
-            SensorCheck();
-            ButtonCheck();
-            _inactiveTimeSec += MajTimeline.UnscaledDeltaTime;
-            if (_isOnlineEnabled && TimeSpan.FromSeconds(_inactiveTimeSec) > TimeSpan.FromMinutes(MAX_ALLOWED_INACTIVE_TIME_MIN))
+            var deltaTime = MajTimeline.UnscaledDeltaTime;
+            if (float.IsFinite(deltaTime) && deltaTime > 0f)
             {
-                EnterLogin();
-                return;
+                _recommendRefreshTimer += deltaTime;
             }
-        }
-        void OnAnyInput(object? sender, InputEventArgs args)
-        {
-            _inactiveTimeSec = 0;
-        }
-        void SensorCheck()
-        {
-            if (_isExited || !_isInited)
+            if (_recommendRefreshTimer >= RECOMMEND_REFRESH_CHECK_SEC)
             {
-                return;
+                _recommendRefreshTimer = 0f;
+                _ = SongStorage.RefreshStaleRecommendAsync();
             }
-
-            if (InputManager.IsSensorClickedInThisFrame_OR(SensorArea.A7, SensorArea.E8))
+            ApplyQuickSlideMotion();
+            if (_quickSlideRemaining == 0)
             {
-                _coverListDisplayer.SlideList(1);
-            }
-            else if (InputManager.IsSensorClickedInThisFrame_OR(SensorArea.B8, SensorArea.A8))
-            {
-                _coverListDisplayer.SlideList(2);
-            }
-            else if (InputManager.IsSensorClickedInThisFrame_OR(SensorArea.E1, SensorArea.D1, SensorArea.A1))
-            {
-                _coverListDisplayer.SlideList(3);
-            }
-            else if (InputManager.IsSensorClickedInThisFrame_OR(SensorArea.A6, SensorArea.E6))
-            {
-                _coverListDisplayer.SlideList(-1);
-            }
-            else if (InputManager.IsSensorClickedInThisFrame_OR(SensorArea.A5, SensorArea.B5))
-            {
-                _coverListDisplayer.SlideList(-2);
-            }
-            else if (InputManager.IsSensorClickedInThisFrame_OR(SensorArea.E5, SensorArea.D5, SensorArea.A4))
-            {
-                _coverListDisplayer.SlideList(-3);
-            }
-            else if (InputManager.IsSensorClickedInThisFrame(SensorArea.C))
-            {
-                _coverListDisplayer.RandomSelect();
-            }
-
-            if (InputManager.IsSensorClickedInThisFrame_OR(SensorArea.B7, SensorArea.B6, SensorArea.E7))
-            {
-                var list = new string[]
-                            {
-                                "no_touch.wav",
-                                "no_touch_2.wav",
-                                "no_touch_3.wav",
-                                "no_touch_4.wav",
-                                "no_touch_5.wav",
-                                "no_touch_6.wav",
-                                "no_touch_7.wav"
-                            };
-                MajInstances.AudioManager.PlaySFX(list[UnityEngine.Random.Range(0, list.Length)]);
-                XxlbAnimation.instance.PlayTouchAnimation();
-            }
-            if (InputManager.IsSensorClickedInThisFrame(SensorArea.B2))
-            {
-                _coverListDisplayer.FavoriteAdder.FavoratePressed();
-            }
-        }
-        void ButtonStatisticsUpdate()
-        {
-            if (_isExited || !_isInited)
-            {
-                return;
-            }
-            ReadOnlySpan<ButtonZone> zones = stackalloc ButtonZone[]
-            {
-                ButtonZone.A1,
-                ButtonZone.A2,
-                ButtonZone.A3,
-                ButtonZone.A4,
-                ButtonZone.A5,
-                ButtonZone.A6,
-                ButtonZone.A7,
-                ButtonZone.A8,
-                ButtonZone.Test,
-                ButtonZone.P1,
-                ButtonZone.Service,
-                ButtonZone.P2,
-            };
-            for (var i = 0; i < zones.Length; i++)
-            {
-                ref readonly var zone = ref zones[i];
-                ref var btnStatistic = ref _buttonPressTimes[i];
-                var isPressed = InputManager.CheckButtonStatusInThisFrame(zone, SwitchStatus.On);
-
-                btnStatistic.IsPressed = isPressed;
-                btnStatistic.IsReleased = InputManager.CheckButtonStatusInPreviousFrame(zone, SwitchStatus.On) &&
-                                          InputManager.CheckButtonStatusInThisFrame(zone, SwitchStatus.Off);
-                btnStatistic.IsClicked = InputManager.IsButtonClickedInThisFrame(zone);
-                if(btnStatistic.IsClicked)
+                if (float.IsFinite(deltaTime) && deltaTime > 0f)
                 {
-                    btnStatistic.IsClickEventUsed = false;
+                    _inactiveTimeSec += deltaTime;
                 }
-                if (isPressed)
+                if (_isOnlineEnabled && TimeSpan.FromSeconds(_inactiveTimeSec) > TimeSpan.FromMinutes(MAX_ALLOWED_INACTIVE_TIME_MIN))
                 {
-                    btnStatistic.PressTime += MajTimeline.DeltaTime;
-                }
-                else
-                {
-                    btnStatistic.PressTime = 0;
-                }
-            }
-        }
-        void ButtonCheck()
-        {
-            if (_isExited || !_isInited)
-            {
-                return;
-            }
-
-            ref var a1Statistic = ref _buttonPressTimes[(int)ButtonZone.A1];
-            ref var a2Statistic = ref _buttonPressTimes[(int)ButtonZone.A2];
-            ref var a3Statistic = ref _buttonPressTimes[(int)ButtonZone.A3];
-            ref var a4Statistic = ref _buttonPressTimes[(int)ButtonZone.A4];
-            ref var a5Statistic = ref _buttonPressTimes[(int)ButtonZone.A5];
-            ref var a6Statistic = ref _buttonPressTimes[(int)ButtonZone.A6];
-            ref var a7Statistic = ref _buttonPressTimes[(int)ButtonZone.A7];
-            ref var a8Statistic = ref _buttonPressTimes[(int)ButtonZone.A8];
-            ref var p1Statistic = ref _buttonPressTimes[(int)ButtonZone.P1];
-
-            if (a3Statistic.IsPressed)
-            {
-                _delta = 1;
-                if (a3Statistic.IsClicked)
-                {
-                    _coverListDisplayer.SlideList(1);
-                }
-                else
-                {
-                    if(a3Statistic.PressTime > AUTO_SLIDE_TRIGGER_TIME_SEC)
-                    {
-                        if(_autoSlideTimer > AUTO_SLIDE_INTERVAL_SEC)
-                        {
-                            _coverListDisplayer.DisableAnimation = true;
-                            _coverListDisplayer.SlideList(_delta);
-                            _autoSlideTimer = 0;
-                        }
-                        else
-                        {
-                            _autoSlideTimer += MajTimeline.DeltaTime;
-                        }
-                    }
-                }
-                return;
-            }
-            else if (a6Statistic.IsPressed)
-            {
-                _delta = -1;
-                if (a6Statistic.IsClicked)
-                {
-                    _coverListDisplayer.SlideList(-1);
-                }
-                else
-                {
-                    if (a6Statistic.PressTime > AUTO_SLIDE_TRIGGER_TIME_SEC)
-                    {
-                        if (_autoSlideTimer > AUTO_SLIDE_INTERVAL_SEC)
-                        {
-                            _coverListDisplayer.DisableAnimation = true;
-                            _coverListDisplayer.SlideList(_delta);
-                            _autoSlideTimer = 0;
-                        }
-                        else
-                        {
-                            _autoSlideTimer += MajTimeline.DeltaTime;
-                        }
-                    }
-                }
-                return;
-            }
-            else
-            {
-                _autoSlideTimer = 0;
-                _coverListDisplayer.DisableAnimation = false;
-            }
-
-            if (a4Statistic.IsClicked)
-            {
-                if(_coverListDisplayer.IsDirList)
-                {
-                    if (_coverListDisplayer.SelectedCollection.Type == ChartStorageType.Dan)
-                    {
-                        EnterDan();
-                    }
-                    else
-                    {
-                        LedRing.SetButtonLight(Color.red, 4);
-                        _coverListDisplayer.SwitchToSongList();
-                        _coverListDisplayer.SlideListToTop();
-                        if (SongStorage.WorkingCollection.IsOnline)
-                        {
-                            MajInstances.AudioManager.PlaySFX("online_page.wav");
-                        }
-                    }
-                    a4Statistic.IsClickEventUsed = true;
-                }
-            }
-            else if (a4Statistic.IsPressed)
-            {
-                if (_coverListDisplayer.IsChartList)
-                {
-                    if(!_isPlayedExplosion)
-                    {
-                        if(_enterPracticeTimer > 1f)
-                        {
-                            MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
-                            _isPlayedExplosion = true;
-                        }
-                    }
-                    if (_enterPracticeTimer > 1.6f)
-                    {
-                        EnterPractice();
-                    }
-                    _enterPracticeTimer += MajTimeline.DeltaTime;
+                    EnterLogin();
                     return;
                 }
             }
-            else if (a4Statistic.IsReleased)
+        }
+
+        /// <summary>Applies the steps crossed by the motion's interpolated value without performing business in the motion callback.</summary>
+        private void ApplyQuickSlideMotion()
+        {
+            if (!_quickSlideMotionActive)
             {
-                if (_coverListDisplayer.IsChartList && !a4Statistic.IsClickEventUsed)
+                return;
+            }
+            var progress = _quickSlideProgress;
+            var completedSteps = Mathf.FloorToInt(Mathf.Abs(progress) + 0.0001f);
+            var targetSteps = Mathf.RoundToInt(Mathf.Abs(_quickSlideMotionTarget));
+            while (_quickSlideAppliedSteps < completedSteps && _quickSlideRemaining > 0)
+            {
+                _quickSlideAppliedSteps++;
+                _quickSlideRemaining--;
+                _coverListManager.SlideList(_quickSlideMotionDirection, loadDelayMS: 1000);
+            }
+            if (completedSteps >= targetSteps)
+            {
+                _quickSlideMotionActive = false;
+                _quickSlideRemaining = 0;
+                _quickSlideDirection = 0;
+            }
+        }
+
+        /// <summary>Starts a motion that only interpolates the slide progress value.</summary>
+        private void StartQuickSlideMotion()
+        {
+            _quickSlideAnim.TryCancel();
+            _quickSlideProgress = 0f;
+            _quickSlideAppliedSteps = 0;
+            _quickSlideMotionTarget = _quickSlideRemaining * _quickSlideDirection;
+            _quickSlideMotionDirection = _quickSlideDirection;
+            _quickSlideMotionActive = true;
+            _quickSlideAnim = LMotion.Create(0f, _quickSlideMotionTarget, QUICK_SLIDE_DURATION_SEC)
+                                     .WithEase(Ease.Linear)
+                                     .Bind(x => _quickSlideProgress = x);
+        }
+
+        /// <summary>Processes the published input frame for quick slides, sensors and buttons.</summary>
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            var frame = context.Frame;
+            if (!frame.IsValid)
+            {
+                return;
+            }
+            if (frame.HasActivity)
+            {
+                _inactiveTimeSec = 0f;
+            }
+            if (_isExited || !_isInited)
+            {
+                return;
+            }
+            var rawSensors = context.Read(_actions.Swipe);
+            var direction = _quickSlide.Update(rawSensors.PressedMask, MajTimeline.UnscaledTime);
+            if (direction != 0)
+            {
+                CancelHolds();
+                _actions.CancelAll(frame);
+                var pending = _quickSlideRemaining * _quickSlideDirection + direction * QUICK_SLIDE_POSITION_INCREASE;
+                _quickSlideDirection = Math.Sign(pending);
+                _quickSlideRemaining = Math.Abs(pending);
+                if (pending == 0)
                 {
-                    if (_enterPracticeTimer > 1f)
+                    _quickSlideAnim.TryCancel();
+                    _quickSlideMotionActive = false;
+                }
+                else
+                {
+                    StartQuickSlideMotion();
+                }
+                return;
+            }
+            if (_quickSlideRemaining != 0)
+            {
+                if (frame.PressedSources != 0)
+                {
+                    _actions.CancelAll(frame);
+                }
+                return;
+            }
+
+            HandleTouches(ref context);
+            var command = _buttonGestures.Update(ref context, _actions, MajTimeline.DeltaTime,
+                _coverListManager.SelectedSong is not null, _isOnlineEnabled);
+            ApplyButtonCommand(command);
+        }
+
+        /// <summary>Routes ordinary touch actions after excluding contacts captured by a swipe.</summary>
+        /// <param name="context">The active input dispatch.</param>
+        private void HandleTouches(ref UiInputContext context)
+        {
+            if (_quickSlide.IsReserved(SensorArea.B2))
+            {
+                context.Block(_actions.Favorite);
+                _favoriteAdder.CancelHold();
+            }
+            if (_quickSlide.IsReserved(SensorArea.C))
+            {
+                context.Block(_actions.Random);
+                _centerHold.Cancel();
+            }
+
+            if (context.TryConsume(_actions.PreviousCollection, UiTrigger.Pressed))
+            {
+                _collectionListManager.PreviousCollection();
+                return;
+            }
+            if (context.TryConsume(_actions.NextCollection, UiTrigger.Pressed))
+            {
+                _collectionListManager.NextCollection();
+                return;
+            }
+            if (context.TryConsume(_actions.TouchMascot, UiTrigger.Pressed))
+            {
+                MajInstances.AudioManager.PlaySFX(s_touchVoices[UnityEngine.Random.Range(0, s_touchVoices.Length)]);
+                XxlbAnimation.instance.PlayTouchAnimation();
+            }
+            if (context.TryConsume(_actions.Favorite, UiTrigger.Pressed))
+            {
+                _favoriteAdder.SetState(true);
+            }
+            else if (!context.Read(_actions.Favorite).IsPressed)
+            {
+                _favoriteAdder.SetState(false);
+            }
+
+            if (context.TryConsume(_actions.Random, UiTrigger.Pressed))
+            {
+                _centerHold.Begin();
+            }
+            else if (!context.Read(_actions.Random).IsPressed)
+            {
+                _centerHold.Cancel();
+            }
+            else if (_centerHold.IsAtLeast(1f))
+            {
+                _centerHold.Cancel();
+                _coverListManager.RandomSelect();
+            }
+            else if (_centerHold.IsHeld)
+            {
+                _centerHold.Advance(true, MajTimeline.DeltaTime);
+            }
+        }
+
+        /// <summary>Applies the winning command after all button gestures have been evaluated.</summary>
+        /// <param name="command">The command selected for this frame.</param>
+        private void ApplyButtonCommand(ListButtonCommand command)
+        {
+            switch (command)
+            {
+                case ListButtonCommand.Start:
+                    if (_collectionListManager.SelectedCollection.Type == ChartStorageType.Dan)
                     {
-                        EnterPractice();
+                        EnterDan();
                     }
-                    else
+                    else if (_coverListManager.SelectedSong is not null)
                     {
                         EnterGame();
                     }
-                }
-                return;
-            }
-            else if (a5Statistic.IsClicked)
-            {
-                if (_coverListDisplayer.IsChartList)
-                {
-                    _coverListDisplayer.SwitchToDirList();
-                    LedRing.SetButtonLight(Color.white, 4);
-                    SongStorage.WorkingCollection.Index = 0;
-                }
-                else if (_isOnlineEnabled && _coverListDisplayer.IsDirList)
-                {
-                    EnterLogin();
-                }
-                return;
-            }
-            else
-            {
-                _enterPracticeTimer = 0;
-            }
-
-            if (p1Statistic.IsClicked || p1Statistic.IsPressed || p1Statistic.IsReleased)
-            {
-                if(p1Statistic.PressTime >= 3f)
-                {
-                    RefreshList();
-                }
-                else if(p1Statistic.IsReleased)
-                {
+                    break;
+                case ListButtonCommand.PracticeCue:
+                    MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
+                    break;
+                case ListButtonCommand.Practice:
+                    EnterPractice();
+                    break;
+                case ListButtonCommand.Search:
                     EnterSortAndFind();
-                }
-                return;
-            }
-            else if (a2Statistic.IsClicked)
-            {
-                //const int MOD_PAGE_INDEX = 5;
-                //MajInstances.GameManager.LastSettingPage = MOD_PAGE_INDEX;
-                MajEnv.RuntimeConfig.Setting.SelectedMenu = nameof(GameSetting.Mod);
-                MajEnv.RuntimeConfig.Setting.SelectedOption = string.Empty;
-                if (_coverListDisplayer.Mode == CoverListMode.Directory)
-                {
-                    MajEnv.RuntimeConfig.Setting.IgnoreChartSettingPage = true;
-                }
-                else
-                {
-                    MajEnv.RuntimeConfig.Setting.IgnoreChartSettingPage = false;
-                }
-                MajInstances.SceneSwitcher.SwitchScene("Setting");
-                _isExited = true;
-                return;
-            }
-            else if (a7Statistic.IsClicked)
-            {
-                //MajInstances.GameManager.LastSettingPage = 0;
-                if (_coverListDisplayer.Mode == CoverListMode.Directory)
-                {
-                    MajEnv.RuntimeConfig.Setting.IgnoreChartSettingPage = true;
-                }
-                else
-                {
-                    MajEnv.RuntimeConfig.Setting.IgnoreChartSettingPage = false;
-                }
-                MajInstances.SceneSwitcher.SwitchScene("Setting");
-                _isExited = true;
-                return;
-            }
-
-            if (a8Statistic.IsClicked)
-            {
-                _coverListDisplayer.SlideDifficulty(-1);
-                var list = new string[] { "easy.wav", "basic.wav", "advanced.wav", "expert.wav", "master.wav", "remaster.wav", "original.wav" };
-                MajInstances.AudioManager.PlaySFX(list[(int)_listConfig.SelectedDiff]);
-            }
-            else if (a1Statistic.IsClicked)
-            {
-                _coverListDisplayer.SlideDifficulty(1);
-                var list = new string[] { "easy.wav", "basic.wav", "advanced.wav", "expert.wav", "master.wav", "remaster.wav", "original.wav" };
-                MajInstances.AudioManager.PlaySFX(list[(int)_listConfig.SelectedDiff]);
+                    break;
+                case ListButtonCommand.Refresh:
+                    RefreshList();
+                    break;
+                case ListButtonCommand.Logout:
+                    EnterLogin();
+                    break;
+                case ListButtonCommand.Settings:
+                    _isExited = true;
+                    MajInstances.SceneSwitcher.SwitchScene("Setting", false);
+                    break;
+                case ListButtonCommand.NextSong:
+                case ListButtonCommand.PreviousSong:
+                    _coverListManager.SlideList(command == ListButtonCommand.NextSong ? 1 : -1);
+                    break;
+                case ListButtonCommand.NextDifficulty:
+                case ListButtonCommand.PreviousDifficulty:
+                    _collectionListManager.SlideDifficulty(command == ListButtonCommand.NextDifficulty ? 1 : -1);
+                    MajInstances.AudioManager.PlaySFX(s_difficultyVoices[(int)_listConfig.SelectedDiff]);
+                    break;
             }
         }
-        void EnterGame()
+
+        private void EnterGame()
         {
             _cts.Cancel();
             MajInstances.AudioManager.StopSFX("bgm_select.mp3");
@@ -502,15 +463,17 @@ namespace MajdataPlay.Scenes.List
             };
             var charts = new ISongDetail[]
             {
-                _coverListDisplayer.SelectedSong
+                _coverListManager.SelectedSong
             };
+            // A stale feed is served again first; posted before that, the impression would find no record to mark
+            var recommendRefresh = SongStorage.RefreshStaleRecommendAsync();
+            RecommendImpressions.Commit(_collectionListManager.SelectedCollection, _coverListManager.SelectedSong, recommendRefresh);
             var info = new GameInfo(GameMode.Normal, charts, levels);
             Majdata<GameInfo>.Instance = info;
-            _pressTime = 0;
             _isExited = true;
             MajInstances.SceneSwitcher.SwitchScene("Game", false);
         }
-        void EnterPractice()
+        private void EnterPractice()
         {
             _cts.Cancel();
             var levels = new ChartLevel[]
@@ -519,35 +482,37 @@ namespace MajdataPlay.Scenes.List
             };
             var charts = new ISongDetail[]
             {
-                _coverListDisplayer.SelectedSong
+                _coverListManager.SelectedSong
             };
+            // A stale feed is served again first; posted before that, the impression would find no record to mark
+            var recommendRefresh = SongStorage.RefreshStaleRecommendAsync();
+            RecommendImpressions.Commit(_collectionListManager.SelectedCollection, _coverListManager.SelectedSong, recommendRefresh);
             var oldinfo = Majdata<GameInfo>.Instance;
             var info = new GameInfo(GameMode.Practice, charts, levels, 114514);
-            if (oldinfo is not null && oldinfo.TimeRange is not null)
+            if (oldinfo is not null && ReferenceEquals(oldinfo.Current, info.Current))
             {
                 info.TimeRange = oldinfo.TimeRange;
             }
 
             Majdata<GameInfo>.Instance = info;
-            _pressTime = 0;
             _isExited = true;
             MajInstances.SceneSwitcher.SwitchScene("Practice", false);
         }
-        void EnterSortAndFind()
+        private void EnterSortAndFind()
         {
             _cts.Cancel();
             MajInstances.SceneSwitcher.SwitchScene("SortFind");
             _isExited = true;
         }
-        void RefreshList()
+        private void RefreshList()
         {
             _cts.Cancel();
             MajInstances.AudioManager.StopSFX("bgm_select.mp3");
-            _pressTime = 0;
             _isExited = true;
             RefreshListBackgroundAsync();
         }
-        static async void RefreshListBackgroundAsync()
+        /// <summary>Refreshes local collections, online collections, and online favorites before returning to the list scene.</summary>
+        private static async void RefreshListBackgroundAsync()
         {
             var sceneSwitcher = MajInstances.SceneSwitcher;
             await sceneSwitcher.FadeInAsync();
@@ -556,7 +521,7 @@ namespace MajdataPlay.Scenes.List
             sceneSwitcher.SetLoadingText("MAJTEXT_WAITING_FOR_BACKGROUND_TASKS_SUSPEND".i18n());
             await UniTask.Delay(100);
             var bTasks = WaitForBackgroundTaskSuspendAsync();
-            while(!bTasks.IsCompleted)
+            while (!bTasks.IsCompleted)
             {
                 await UniTask.Yield();
             }
@@ -565,12 +530,18 @@ namespace MajdataPlay.Scenes.List
             {
                 MajInstances.SceneSwitcher.SetLoadingText(e);
             };
-            var task = SongStorage.RefreshAsync(progress);
-            while(!task.IsCompleted)
+            var localRefreshTask = SongStorage.RefreshLocal(progress);
+            while (!localRefreshTask.IsCompleted)
             {
                 await UniTask.Yield();
             }
-            if (!task.IsCompletedSuccessfully)
+            var onlineRefreshTask = SongStorage.RefreshOnline(progress);
+            while (!onlineRefreshTask.IsCompleted)
+            {
+                await UniTask.Yield();
+            }
+            var isListRefreshSuccessful = localRefreshTask.IsCompletedSuccessfully && onlineRefreshTask.IsCompletedSuccessfully;
+            if (!isListRefreshSuccessful)
             {
                 sceneSwitcher.SetLoadingText("MAJTEXT_ERR_SCAN_CHARTS_FAILED".i18n(), Color.red);
             }
@@ -578,14 +549,36 @@ namespace MajdataPlay.Scenes.List
             {
                 sceneSwitcher.SetLoadingText(string.Empty);
             }
+
+            // Before the favorites, which may leave an error on the loading screen
+            var recommendTask = SongStorage.RefreshRecommendAsync(progress);
+            while (!recommendTask.IsCompleted)
+            {
+                await UniTask.Yield();
+            }
+
+            var onlineFavoritesTask = SongStorage.RefreshUserOnlineFavAsync(progress);
+            while (!onlineFavoritesTask.IsCompleted)
+            {
+                await UniTask.Yield();
+            }
+            if (!onlineFavoritesTask.IsCompletedSuccessfully || !onlineFavoritesTask.Result)
+            {
+                sceneSwitcher.SetLoadingText("MAJTEXT_ERR_SCAN_ONLINE_FAV_COLLECTION_FAILED".i18n(), Color.red);
+            }
+            else if (isListRefreshSuccessful)
+            {
+                sceneSwitcher.SetLoadingText(string.Empty);
+            }
+
             await UniTask.Delay(3000);
-            sceneSwitcher.SwitchScene("List");
+            sceneSwitcher.SwitchScene("List", false);
         }
-        void EnterDan()
+        private void EnterDan()
         {
             _cts.Cancel();
-            var danInfo = _coverListDisplayer.SelectedCollection.DanInfo;
-            var collection = _coverListDisplayer.SelectedCollection;
+            var danInfo = _collectionListManager.SelectedCollection.DanInfo;
+            var collection = _collectionListManager.SelectedCollection;
             if (danInfo is null)
             {
                 return;
@@ -603,47 +596,57 @@ namespace MajdataPlay.Scenes.List
             }
             var info = new GameInfo(GameMode.Dan, collection.ToArray(), levels)
             {
-                MaxHP = _coverListDisplayer.SelectedCollection.DanInfo.StartHP,
-                CurrentHP = _coverListDisplayer.SelectedCollection.DanInfo.StartHP,
-                HPRecover = _coverListDisplayer.SelectedCollection.DanInfo.RestoreHP,
+                MaxHP = danInfo.StartHP,
+                CurrentHP = danInfo.StartHP,
+                HPRecover = danInfo.RestoreHP,
                 DanInfo = danInfo
             };
             Majdata<GameInfo>.Instance = info;
-            _coverListDisplayer.SelectedCollection.Index = 0;
+            _ = SongStorage.RefreshStaleRecommendAsync();
+            _collectionListManager.SelectedCollection.Index = 0;
             _isExited = true;
             MajInstances.SceneSwitcher.SwitchScene("Game", false);
         }
-        void EnterLogin()
+        private void EnterLogin()
         {
             _cts.Cancel();
-            _pressTime = 0;
             _isExited = true;
             MajInstances.AudioManager.StopSFX("bgm_select.mp3");
             ScoreManager.UnloadOnlineScores();
-            EnterLoginBackgroundAsync();
+            EnterLoginBackgroundAsync().Forget();
         }
-        async void EnterLoginBackgroundAsync()
+
+        /// <summary>Drains player settings before scene teardown cancels foreground HTTP requests and logout retires the session.</summary>
+        /// <returns>A task completing when the login scene is requested.</returns>
+        private static async UniTaskVoid EnterLoginBackgroundAsync()
         {
+            var token = MajEnv.GlobalCT;
             var sceneSwitcher = MajInstances.SceneSwitcher;
             await sceneSwitcher.FadeInAsync();
+            await UserSettingSync.DetachAsync(token);
+            await UniTask.SwitchToMainThread(token);
             sceneSwitcher.SwitchScene("Empty", false);
-            await UniTask.Delay(400);
+            await UniTask.Delay(400, cancellationToken: token);
             sceneSwitcher.SetLoadingText("MAJTEXT_WAITING_FOR_BACKGROUND_TASKS_SUSPEND".i18n());
-            await UniTask.Delay(100);
-            var bTasks = WaitForBackgroundTaskSuspendAsync();
-            while (!bTasks.IsCompleted)
+            await UniTask.Delay(100, cancellationToken: token);
+            try
             {
-                await UniTask.Yield();
+                await WaitForBackgroundTaskSuspendAsync();
             }
-            await UniTask.Delay(100);
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                // The old scene cancels its outstanding reads as it is destroyed.
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                MajDebug.LogWarning("Network", $"[List] Background work ended before logout. Error={error.GetType().Name}");
+            }
+            await UniTask.Delay(100, cancellationToken: token);
             sceneSwitcher.SetLoadingText("MAJTEXT_LOGGING_OUT".i18n() + "...");
-            var task = Online.LogoutAllAsync();
-            while (!task.IsCompleted)
-            {
-                await UniTask.Yield();
-            }
+            await MajEnv.Online.LogoutAllAsync(token);
+            await UniTask.SwitchToMainThread(token);
             sceneSwitcher.SetLoadingText(string.Empty);
-            await UniTask.Delay(1000);
+            await UniTask.Delay(1000, cancellationToken: token);
             sceneSwitcher.SwitchScene("Login");
         }
         public static Task WaitForBackgroundTaskSuspendAsync()
@@ -653,8 +656,8 @@ namespace MajdataPlay.Scenes.List
                 return Task.CompletedTask;
             }
             var isAnyRunning = false;
-            using var tasks = new RentedList<Task>();
-            foreach(var task in AllBackgroundTasks)
+            using var tasks = new PooledList<Task>();
+            foreach (var task in AllBackgroundTasks)
             {
                 if (!task.IsCompleted)
                 {

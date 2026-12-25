@@ -7,23 +7,42 @@ using MajdataPlay.Collections;
 using System.Linq;
 using System;
 using SkiaSharp;
-using System.Collections.Generic;
 using MajdataPlay.Drawing;
 using Random = UnityEngine.Random;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.List;
 using MajdataPlay.Numerics;
-using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Settings;
 using System.Threading.Tasks;
 using MajdataPlay.Recording;
 using MajdataPlay.Net;
+using MajdataPlay.Scenes.Result.Components;
+using MajdataPlay.Scenes.Result.Components.Indicators;
+using UnityEngine.Serialization;
+using System.Threading;
+using LitMotion;
+using LitMotion.Extensions;
+using MajdataPlay.Diagnostics;
+using MajdataPlay.Behaviours.UI;
+
+
+#if UNITY_EDITOR
+using System.Globalization;
+using MajdataPlay.i18n;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Scenes.Result
 {
-    public partial class ResultScreenManager : MonoBehaviour
+    public partial class ResultScreenManager : MajBehaviour, IUiInputRoot
     {
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Result;
+
+        /// <summary>Input actions owned by this view.</summary>
+        private readonly ResultInputActions _actions = new();
+
+        public bool IsDebug;
         public TextMeshProUGUI title;
         public TextMeshProUGUI artist;
         public TextMeshProUGUI designer;
@@ -31,28 +50,32 @@ namespace MajdataPlay.Scenes.Result
 
         public TextMeshProUGUI accDX;
         public TextMeshProUGUI accHistory;
-        public TextMeshProUGUI dxScore;
         public TextMeshProUGUI rank;
 
+        public TextMeshProUGUI criticalCount;
         public TextMeshProUGUI perfectCount;
         public TextMeshProUGUI greatCount;
         public TextMeshProUGUI goodCount;
         public TextMeshProUGUI missCount;
+        public TextMeshProUGUI criticalLabel;
+        public TextMeshProUGUI perfectLabel;
+        public TextMeshProUGUI greatLabel;
+        public TextMeshProUGUI goodLabel;
+        public TextMeshProUGUI missLabel;
 
         public TextMeshProUGUI fastCount;
         public TextMeshProUGUI lateCount;
         public TextMeshProUGUI avgJudgeTime;
 
         public TextMeshProUGUI omg;
-
-        public TextMeshProUGUI subMonitor;
-
+        public ResultsSubDisplayManager subMonitorManager;
+        public Color critColor;
         public Color perfectColor;
         public Color greatColor;
         public Color goodColor;
 
 
-        public GameObject clearLogo;
+        public TextMeshProUGUI clearText;
         public GameObject xxlb;
 
         public UserInfoDisplayer userInfoDisplayer;
@@ -63,35 +86,189 @@ namespace MajdataPlay.Scenes.Result
 
         public FavoriteAdder favoriteAdder;
 
-        GameInfo _gameInfo = Majdata<GameInfo>.Instance!;
+        [SerializeField]
+        [FormerlySerializedAs("levelCircleDisplayer")]
+        private Image _levelCircleDisplayer;
 
-        Task _scoreSaveTask = Task.CompletedTask;
-        bool _isAllTaskFinished = false;
-        bool _isInited = false;
-        bool _isExited = false;
+        [SerializeField]
+        [FormerlySerializedAs("levelBGDisplayer")]
+        private Image _levelBGDisplayer;
 
-        const string PERFECT_COUNT_TEXT_TEMPLATE = "<line-height=60%>{0}\n<size=24>(-{1})</size>";
+        [SerializeField]
+        [FormerlySerializedAs("dxScoreDisplayer")]
+        private DXScoreDisplayer _dxScoreDisplayer;
 
-        void Awake()
+        [SerializeField]
+        [FormerlySerializedAs("onlineInteractionSender")]
+        private OnlineInteractionSender _onlineInteractionSender;
+
+        /// <summary>Recording status in the result screen's rotating indicator line.</summary>
+        [SerializeField]
+        [FormerlySerializedAs("RecordSaveIndicator")]
+        private RecordSaveIndicator _recordSaveIndicator = null!;
+
+        [SerializeField]
+        private SongFeedbackPanel _feedbackPanel;
+
+        /// <summary>Animates the shared continue and submit button on the result screen.</summary>
+        [SerializeField]
+        [FormerlySerializedAs("ConfirmButtonAnimation")]
+        private ButtonAnimation _confirmBtnAnim = null!;
+
+        /// <summary>Whether the result screen can currently accept a confirmation.</summary>
+        private bool CanAdvance => _isInited && _isAllTaskFinished && !_isExited && !_isAdvancePending;
+
+        private bool _isAdvancePending;
+        /// <summary>Arbitrates native UI and cabinet navigation in either update order.</summary>
+        private UiNavigationGate _navigation;
+
+        /// <summary>Routes score submission and the exclusive feedback view.</summary>
+        private readonly UiInputStack _views = new();
+
+        /// <summary>Ownership of the feedback panel while opening, editing or submitting.</summary>
+        private UiInputScope? _feedbackScope;
+
+        private GameInfo _gameInfo = Majdata<GameInfo>.Instance!;
+
+        private Task _scoreSaveTask = Task.CompletedTask;
+        private bool _isAllTaskFinished = false;
+        private bool _isInited = false;
+        private bool _isExited = false;
+#if UNITY_EDITOR
+        private bool _hasAchievementRollTarget = false;
+        private bool _achievementRollIsClassic = false;
+        private double _achievementRollTarget = 0d;
+#endif
+        private MotionHandle _achievementRollAnim;
+        private readonly CompositeMotionHandle _judgeTextFadeAnims = new(5);
+        private readonly CompositeMotionHandle _clearMarkAnims = new(2);
+        private bool _isClearMarkScaleCached;
+        private Vector3 _clearMarkOriginalScale;
+
+        private const string PERFECT_COUNT_TEXT_TEMPLATE = "<line-height=60%>{0}\n<size=24>(-{1})</size>";
+        public const float ACHIEVEMENT_ROLL_DURATION_SEC = 1.5f;
+        public const float CLEAR_MARK_APPEAR_DURATION_SEC = 0.4f;
+#if UNITY_EDITOR
+        public const float RESULT_ANIMATION_DURATION_SEC = ACHIEVEMENT_ROLL_DURATION_SEC + CLEAR_MARK_APPEAR_DURATION_SEC;
+#endif
+        private const int JUDGE_TEXT_ROW_COUNT = 5;
+        private const float JUDGE_TEXT_FADE_DURATION_SEC = ACHIEVEMENT_ROLL_DURATION_SEC / JUDGE_TEXT_ROW_COUNT;
+        private const float CLEAR_MARK_START_SCALE_MULTIPLIER = 5f;
+
+        private void OnEnable()
         {
-            InputManager.TouchButtonRingEdge = 4.8f;
+            UiInputRouter.Register(this);
         }
-        void Start()
+
+        private void OnDisable()
         {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            _actions.CancelAll();
+            _views.CancelInput();
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            if (_isExited || _isAdvancePending || !context.Frame.IsValid)
+            {
+                return;
+            }
+
+            // Only A4 and A5 are shared across the result and feedback views.
+            if (_isInited)
+            {
+                var back = context.TryConsume(_actions.BackOrFavorite, UiTrigger.Pressed);
+                var advance = CanAdvance && context.TryConsume(_actions.Advance, UiTrigger.ClickCompleted);
+                if (back)
+                {
+                    BackOrFavorite();
+                    return;
+                }
+                if (advance)
+                {
+                    Advance();
+                    return;
+                }
+            }
+            if (_views.Dispatch(ref context) && _isInited &&
+                context.TryConsume(_actions.OpenFeedback, UiTrigger.ClickCompleted))
+            {
+                OpenFeedback();
+            }
+        }
+
+        protected override void Awake()
+        {
+            base.Awake();
+            Majdata<ResultScreenManager>.Instance = this;
+            InputManager.TouchButtonRingEdge = 4.8f;
+#if UNITY_EDITOR
+            // Direct scene previews bypass the startup scene's localization setup.
+            if (string.IsNullOrEmpty(Localization.Current.Code))
+            {
+                Localization.Init();
+                if (!Localization.SetLang(MajEnv.UserSettings.Display.Language)
+                 && !Localization.SetLangByCode(Application.systemLanguage.ToLocale()))
+                {
+                    Localization.SetLangByCode("en-US");
+                }
+            }
+#endif
+            _confirmBtnAnim.Observe(_actions.Advance);
+            _confirmBtnAnim.SetActive(false);
+        }
+        private void Start()
+        {
+            if (IsDebug)
+            {
+                var rect1 = _noteJudgeDiffGraph.GetComponent<RectTransform>().rect;
+                var width = (int)rect1.width;
+                var height = (int)rect1.height;
+
+
+                // 生成随机样本用于测试
+                const int sampleCount = 1000; // 可调整样本数量
+                var arr = new float[sampleCount];
+                var rng = new System.Random();
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    // 在 -150 .. 150 范围内生成随机浮点数
+                    arr[i] = (float)((rng.NextDouble() * 300.0) - 150.0);
+                }
+                var testSpan = new ReadOnlySpan<float>(arr);
+
+
+                _noteJudgeDiffGraph.texture = DrawNoteJudgeDiffGraph(testSpan, height, width);
+                return;
+            }
+
+
             rank.text = "";
             var listConfig = MajEnv.RuntimeConfig.List;
             var result = _gameInfo.GetLastResult();
-            var isClassic = MajEnv.Settings.Judge.Mode == JudgeModeOption.Classic;
+            var isClassic = MajEnv.UserSettings.Judge.Mode == JudgeModeOption.Classic;
 
-            LedRing.SetAllLight(Color.white);
+            CabinetLed.SetAllLight(Color.white);
 
             var totalJudgeRecord = JudgeDetail.UnpackJudgeRecord(result.JudgeRecord.TotalJudgeInfo);
             var song = result.SongDetail;
             var historyResult = ScoreManager.GetScore(song, listConfig.SelectedDiff);
-            var score = MaiScore.CreateFromResult(result, result.Level);
-            var intractSender = GetComponent<OnlineInteractionSender>();
-            intractSender.Init(song, score);
+            var score = song is OnlineSongDetail
+                ? MaiScore.CreateFromResult(result, result.Level)
+                : null;
+            var diffColor = RuntimeDatabase.DifficultyColors[(int)_gameInfo.CurrentLevel];
+            _levelCircleDisplayer.color = diffColor;
+            _levelBGDisplayer.color = diffColor;
+            _onlineInteractionSender.Init(song, score, result.Level);
+            _views.PushOverlay(_onlineInteractionSender);
             favoriteAdder.SetSong(song);
+            _feedbackPanel.InitAsync(song, !_gameInfo.IsDanMode).Forget();
             userInfoDisplayer.DisplayFromSong(song);
 
 
@@ -109,36 +286,29 @@ namespace MajdataPlay.Scenes.Result
             title.text = song.Title;
             artist.text = song.Artist;
             designer.text = song.Designers[(int)_gameInfo.CurrentLevel] ?? "Undefined";
-            level.text = _gameInfo.CurrentLevel.ToString() + " " + song.Levels[(int)_gameInfo.CurrentLevel];
+            level.text = song.Levels[(int)_gameInfo.CurrentLevel];
 
-            accDX.text = isClassic ? $"{Math.Floor(result.Acc.Classic * 100) / 100:F2}%" : $"{Math.Floor(result.Acc.DX * 10000) / 10000:F4}%";
             var nowAcc = isClassic ? result.Acc.Classic : result.Acc.DX;
             var historyAcc = isClassic ? historyResult.Acc.Classic : historyResult.Acc.DX;
             accHistory.text = $"{nowAcc - historyAcc:+0.0000;-0.0000;0}%";
-            var dxScoreRank = new DXScoreRank(result.DXScore, result.TotalDXScore);
-            if (dxScoreRank.Rank > 0)
-            {
-                dxScore.text = $"✧ {dxScoreRank.Rank} {result.DXScore}/{result.TotalDXScore}";
-            }
-            else
-            {
-                dxScore.text = $"{result.DXScore}/{result.TotalDXScore}";
-            }
 
-            perfectCount.text = string.Format(PERFECT_COUNT_TEXT_TEMPLATE, 
-                                              totalJudgeRecord.CriticalPerfect + totalJudgeRecord.Perfect, 
-                                              totalJudgeRecord.Perfect);
+            _dxScoreDisplayer.SetScore(result, ACHIEVEMENT_ROLL_DURATION_SEC);
+
+            criticalCount.text = $"{totalJudgeRecord.CriticalPerfect}";
+            perfectCount.text = $"{totalJudgeRecord.Perfect}";
             greatCount.text = $"{totalJudgeRecord.Great}";
             goodCount.text = $"{totalJudgeRecord.Good}";
             missCount.text = $"{totalJudgeRecord.Miss}";
+            PlayResultAnimation(nowAcc, isClassic);
 
             fastCount.text = $"{result.Fast}";
             lateCount.text = $"{result.Late}";
 
-            subMonitor.text = BuildSubDisplayText(result.JudgeRecord);
+            subMonitorManager.SetJudgeDetail(result.JudgeRecord);
 
-            _noteJudgeDiffGraph.texture = DrawNoteJudgeDiffGraph(result.NoteJudgeDiffs);
-            if(MajEnv.Settings.Debug.OffsetUnit == OffsetUnitOption.Second)
+            var rect = _noteJudgeDiffGraph.GetComponent<RectTransform>().rect;
+            _noteJudgeDiffGraph.texture = DrawNoteJudgeDiffGraph(result.NoteJudgeDiffs.Span, (int)rect.height, (int)rect.width);
+            if (MajEnv.UserSettings.Judge.OffsetUnit == OffsetUnitOption.Second)
             {
                 if (result.NoteJudgeDiffs.IsEmpty)
                 {
@@ -161,39 +331,52 @@ namespace MajdataPlay.Scenes.Result
                 }
             }
 
-            
+
             LoadCover(song).Forget();
 
             var breakJudgeInfo = JudgeDetail.UnpackJudgeRecord(result.JudgeRecord[ScoreNoteType.Break]);
 
-            if (!totalJudgeRecord.IsFullCombo)
-            {
-                clearLogo.SetActive(false);
-            }
-            else if (totalJudgeRecord.IsAllPerfect)
+
+            if (totalJudgeRecord.IsAllPerfect)
             {
                 if (breakJudgeInfo.IsTheoretical)
                 {
-                    clearLogo.GetComponentInChildren<TextMeshProUGUI>().text = "AP+";
+                    clearText.text = "AP+";
                 }
                 else
                 {
-                    clearLogo.GetComponentInChildren<TextMeshProUGUI>().text = "AP";
+                    clearText.text = "AP";
                 }
             }
-            else if (totalJudgeRecord.IsFullComboPlus)
+            else if (totalJudgeRecord.IsFullCombo)
             {
-                clearLogo.GetComponentInChildren<TextMeshProUGUI>().text = "FC+";
+                if (totalJudgeRecord.IsFullComboPlus)
+                {
+                    clearText.text = "FC+";
+                }
+                else
+                {
+                    clearText.text = "FC";
+                }
             }
+            else
+            {
+                clearText.text = "";
+            }
+            PlayClearMarkAnimation();
 
             MajInstances.AudioManager.PlaySFX("bgm_result.mp3", true);
-            PlayVoice(result.Acc.DX, song,totalJudgeRecord.IsAllPerfect, totalJudgeRecord.IsFullCombo).Forget();
-            if (!MajInstances.GameManager.Settings.Mod.IsAnyModActive())
+            PlayVoice(result.Acc.DX,
+                song,
+                totalJudgeRecord.IsAllPerfect,
+                totalJudgeRecord.IsFullCombo,
+                gameObject.GetCancellationTokenOnDestroy()).Forget();
+            if (!MajInstances.GameManager.SystemSettings.Mod.IsAnyModActive())
             {
                 var localScoreSaveTask = ScoreManager.SaveScore(result, result.Level);
-                if (song is OnlineSongDetail onlineSong && onlineSong.ServerInfo.RuntimeConfig.AuthMethod != NetAuthMethodOption.None)
+                if (song is OnlineSongDetail onlineSong && MajEnv.Online.HasSignInMethod(onlineSong.ServerInfo))
                 {
-                    var task = intractSender.SendScoreAsync();
+                    var task = _onlineInteractionSender.SendScoreAsync();
                     _scoreSaveTask = Task.WhenAll(localScoreSaveTask, task);
                 }
                 else
@@ -201,17 +384,228 @@ namespace MajdataPlay.Scenes.Result
                     _scoreSaveTask = localScoreSaveTask;
                 }
             }
+            WaitForTaskAsync(destroyCancellationToken).Forget();
+        }
+        private void PlayResultAnimation(double targetAchievement, bool isClassic)
+        {
+            PlayAchievementRollAnimation(targetAchievement, isClassic);
+            PlayJudgeTextFadeInAnimation();
+        }
+        public void PlayAchievementRollAnimation(double targetAchievement, bool isClassic)
+        {
+            _achievementRollAnim.TryCancel();
+#if UNITY_EDITOR
+            _hasAchievementRollTarget = true;
+            _achievementRollTarget = targetAchievement;
+            _achievementRollIsClassic = isClassic;
+#endif
+            accDX.text = FormatAchievement(0d, isClassic);
+            _achievementRollAnim = LMotion.Create(0d, targetAchievement, ACHIEVEMENT_ROLL_DURATION_SEC)
+                                          .WithEase(Ease.OutQuart)
+                                          .Bind(value => accDX.text = FormatAchievement(value, isClassic));
+        }
+#if UNITY_EDITOR
+        public bool PreviewAchievementRollAnimation()
+        {
+            if (_hasAchievementRollTarget)
+            {
+                PlayResultAnimation(_achievementRollTarget, _achievementRollIsClassic);
+                _dxScoreDisplayer.PlayAnimationPreview(ACHIEVEMENT_ROLL_DURATION_SEC);
+                PlayClearMarkAnimation();
+                return true;
+            }
 
+            var scoreText = accDX.text.Trim().TrimEnd('%');
+            if (!double.TryParse(scoreText, NumberStyles.Float, CultureInfo.CurrentCulture, out var previewAchievement))
+            {
+                return false;
+            }
+
+            var decimalSeparator = CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator;
+            var separatorIndex = scoreText.LastIndexOf(decimalSeparator, StringComparison.Ordinal);
+            var decimalPlaces = separatorIndex < 0 ? 0 : scoreText.Length - separatorIndex - decimalSeparator.Length;
+            PlayResultAnimation(previewAchievement, decimalPlaces <= 2);
+            _dxScoreDisplayer.PlayAnimationPreview(ACHIEVEMENT_ROLL_DURATION_SEC);
+            PlayClearMarkAnimation();
+            return true;
+        }
+#endif
+        private void PlayJudgeTextFadeInAnimation()
+        {
+            _judgeTextFadeAnims.Cancel();
+            var judgeRows = new[]
+            {
+                (Label: criticalLabel, Count: criticalCount),
+                (Label: perfectLabel, Count: perfectCount),
+                (Label: greatLabel, Count: greatCount),
+                (Label: goodLabel, Count: goodCount),
+                (Label: missLabel, Count: missCount)
+            };
+
+            for (var i = 0; i < judgeRows.Length; i++)
+            {
+                var (label, count) = judgeRows[i];
+                var delay = i * JUDGE_TEXT_FADE_DURATION_SEC;
+                SetTextAlpha(label, 0f);
+                SetTextAlpha(count, 0f);
+                LMotion.Create(0f, 1f, JUDGE_TEXT_FADE_DURATION_SEC)
+                       .WithDelay(delay)
+                       .WithEase(Ease.OutQuad)
+                       .Bind(alpha =>
+                       {
+                           SetTextAlpha(label, alpha);
+                           SetTextAlpha(count, alpha);
+                       })
+                       .AddTo(_judgeTextFadeAnims);
+            }
+        }
+        private void PlayClearMarkAnimation()
+        {
+            _clearMarkAnims.Cancel();
+            var clearMarkTransform = clearText.transform;
+            if (!_isClearMarkScaleCached)
+            {
+                _isClearMarkScaleCached = true;
+                _clearMarkOriginalScale = clearMarkTransform.localScale;
+            }
+
+            var startScale = _clearMarkOriginalScale * CLEAR_MARK_START_SCALE_MULTIPLIER;
+            clearMarkTransform.localScale = startScale;
+            SetTextAlpha(clearText, 0f);
+            if (string.IsNullOrEmpty(clearText.text))
+            {
+                return;
+            }
+
+            LMotion.Create(startScale, _clearMarkOriginalScale, CLEAR_MARK_APPEAR_DURATION_SEC)
+                   .WithDelay(ACHIEVEMENT_ROLL_DURATION_SEC)
+                   .WithEase(Ease.OutBack)
+                   .BindToLocalScale(clearMarkTransform)
+                   .AddTo(_clearMarkAnims);
+            LMotion.Create(0f, 1f, CLEAR_MARK_APPEAR_DURATION_SEC)
+                   .WithDelay(ACHIEVEMENT_ROLL_DURATION_SEC)
+                   .WithEase(Ease.OutQuad)
+                   .BindToColorA(clearText)
+                   .AddTo(_clearMarkAnims);
+        }
+#if UNITY_EDITOR
+        public void StopResultAnimationPreview()
+        {
+            _achievementRollAnim.TryCancel();
+            _judgeTextFadeAnims.Cancel();
+            _clearMarkAnims.Cancel();
+            _dxScoreDisplayer.StopAnimationPreview();
+            if (_hasAchievementRollTarget)
+            {
+                accDX.text = FormatAchievement(_achievementRollTarget, _achievementRollIsClassic);
+            }
+
+            SetTextAlpha(criticalCount, 1f);
+            SetTextAlpha(perfectCount, 1f);
+            SetTextAlpha(greatCount, 1f);
+            SetTextAlpha(goodCount, 1f);
+            SetTextAlpha(missCount, 1f);
+            SetTextAlpha(criticalLabel, 1f);
+            SetTextAlpha(perfectLabel, 1f);
+            SetTextAlpha(greatLabel, 1f);
+            SetTextAlpha(goodLabel, 1f);
+            SetTextAlpha(missLabel, 1f);
+            if (_isClearMarkScaleCached)
+            {
+                clearText.transform.localScale = _clearMarkOriginalScale;
+            }
+            SetTextAlpha(clearText, string.IsNullOrEmpty(clearText.text) ? 0f : 1f);
+        }
+#endif
+        private static void SetTextAlpha(TextMeshProUGUI text, float alpha)
+        {
+            var color = text.color;
+            color.a = alpha;
+            text.color = color;
+        }
+        private static string FormatAchievement(double achievement, bool isClassic)
+        {
+            var precision = isClassic ? 100d : 10000d;
+            var digits = isClassic ? 2 : 4;
+            var truncatedAchievement = Math.Floor(achievement * precision) / precision;
+            return $"{truncatedAchievement.ToString($"F{digits}")}%";
+        }
+        /// <summary>Reveals confirmation once the result delay, score save and recording have finished.</summary>
+        /// <param name="token">Cancels the wait when the result screen is destroyed.</param>
+        /// <returns>The wait for confirmation to become available.</returns>
+        /// <exception cref="OperationCanceledException">The screen was destroyed during the wait.</exception>
+        private async UniTask WaitForTaskAsync(CancellationToken token)
+        {
+            await UniTask.Delay(3000, cancellationToken: token);
+            _isInited = true;
+            CabinetLed.SetButtonLight(Color.yellow, 4);
+            var scoreSave = _scoreSaveTask;
+            if (Recorder.IsEnabled)
+            {
+                await UniTask.Delay(3000, cancellationToken: token);
+            }
+            // A synchronous stop can mean either a completed save or no recording at all.
+            var isBuiltIn = MajEnv.SystemSettings.Common.RecordMode == RecordModeOption.FFmpeg;
+            var hadRecording = isBuiltIn && (Recorder.IsRecording || Recorder.IsSaving);
+            var recordingSave = Recorder.StopRecordAsync();
+            if (isBuiltIn)
+            {
+                var hasSaveStatus = hadRecording || !recordingSave.IsCompletedSuccessfully || Recorder.LastSaveFailed;
+                if (hasSaveStatus)
+                {
+                    await ShowRecordingSaveAsync(recordingSave, token);
+                }
+            }
+            await UniTask.WaitUntil(() => scoreSave.IsCompleted && recordingSave.IsCompleted, cancellationToken: token);
+            if (recordingSave.IsFaulted && !isBuiltIn)
+            {
+                MajDebug.LogException(recordingSave.Exception.GetBaseException());
+            }
+            else if (Recorder.IsEnabled && recordingSave.IsCompletedSuccessfully && !Recorder.LastSaveFailed)
+            {
+                MajDebug.LogInfo(nameof(ResultScreenManager), "Recording and score tasks finished, enabling confirmation");
+            }
+            _isAllTaskFinished = true;
+            _confirmBtnAnim.SetActive(CanAdvance);
+            CabinetLed.SetButtonLight(Color.green, 3);
         }
 
-        async UniTask LoadCover(ISongDetail song)
+        /// <summary>Updates the recording indicator until the save completes and preserves the failure notice.</summary>
+        /// <param name="save">The recording task, which continues even if the screen is destroyed.</param>
+        /// <param name="token">Cancels only the result screen's progress display.</param>
+        /// <returns>Completion of the save and any failure notice.</returns>
+        /// <exception cref="OperationCanceledException">The result screen was destroyed.</exception>
+        private async UniTask ShowRecordingSaveAsync(Task save, CancellationToken token)
+        {
+            var start = Time.unscaledTime;
+            var displayed = -1;
+            while (!save.IsCompleted)
+            {
+                var elapsed = (int)(Time.unscaledTime - start);
+                if (elapsed != displayed)
+                {
+                    _recordSaveIndicator.SetSaving(elapsed);
+                    displayed = elapsed;
+                }
+                await UniTask.Yield(PlayerLoopTiming.Update, token);
+            }
+
+            var saved = save.IsCompletedSuccessfully && !Recorder.LastSaveFailed;
+            _recordSaveIndicator.SetResult(saved);
+            if (!saved)
+            {
+                await UniTask.Delay(2500, ignoreTimeScale: true, cancellationToken: token);
+            }
+        }
+
+        private async UniTask LoadCover(ISongDetail song)
         {
             var cover = await song.GetCoverAsync(true);
             await UniTask.SwitchToMainThread();
             coverImg.sprite = cover;
         }
 
-        async UniTask PlayVoice(double dxacc, ISongDetail song, bool isAP, bool isFC)
+        private async UniTask PlayVoice(double dxacc, ISongDetail song, bool isAP, bool isFC, CancellationToken token = default)
         {
             try
             {
@@ -219,7 +613,10 @@ namespace MajdataPlay.Scenes.Result
                 if (dxacc >= 97)
                 {
                     lastSample = MajInstances.AudioManager.PlaySFX("clear.wav")!;
-                    while (lastSample.IsPlaying) await UniTask.Yield();
+                    while (lastSample.IsPlaying)
+                    {
+                        await UniTask.Yield(token, true);
+                    }
                 }
                 if (dxacc >= 100.5f)
                 {
@@ -254,7 +651,7 @@ namespace MajdataPlay.Scenes.Result
 
                 while (lastSample != null && lastSample.IsPlaying)
                 {
-                    await UniTask.Yield();
+                    await UniTask.Yield(token, true);
                 }
 
                 if (isAP)
@@ -262,11 +659,12 @@ namespace MajdataPlay.Scenes.Result
                     var list = new string[] { "ap_comment.wav", "ap_comment_2.wav" };
                     lastSample = MajInstances.AudioManager.PlaySFX(list[Random.Range(0, list.Length)]);
                 }
-                else if(isFC)
+                else if (isFC)
                 {
                     var list = new string[] { "fc_comment.wav", "fc_comment_2.wav" };
                     lastSample = MajInstances.AudioManager.PlaySFX(list[Random.Range(0, list.Length)]);
-                }else if (dxacc >= 97f)
+                }
+                else if (dxacc >= 97f)
                 {
                     var list = new string[] { "clear_comment.wav", "clear_comment_2.wav", "clear_comment_3.wav", "clear_comment_4.wav" };
                     lastSample = MajInstances.AudioManager.PlaySFX(list[Random.Range(0, list.Length)]);
@@ -279,7 +677,7 @@ namespace MajdataPlay.Scenes.Result
 
                 while (lastSample != null && lastSample.IsPlaying)
                 {
-                    await UniTask.Yield();
+                    await UniTask.Yield(token, true);
                 }
 
                 if (song is OnlineSongDetail)
@@ -288,255 +686,337 @@ namespace MajdataPlay.Scenes.Result
                 }
             }
             catch (Exception e)
-            { 
-                MajDebug.LogException(e); 
-            }
-            _isInited = true;
-            LedRing.SetButtonLight(Color.yellow, 4);
-            var t1 = _scoreSaveTask;
-            var t2 = RecordHelper.StopRecordAsync();
-            while(!t1.IsCompleted || !t2.IsCompleted)
             {
-                await UniTask.Yield();
+                MajDebug.LogException(e);
             }
-            _isAllTaskFinished = true;
-            LedRing.SetButtonLight(Color.green, 3);
         }
 
-
-        string BuildSubDisplayText(JudgeDetail judgeRecord)
+        public void BackOrFavorite()
         {
-            var tapJudgeInfo = JudgeDetail.UnpackJudgeRecord(judgeRecord[ScoreNoteType.Tap]);
-            var holdJudgeInfo = JudgeDetail.UnpackJudgeRecord(judgeRecord[ScoreNoteType.Hold]);
-            var slideJudgeInfo = JudgeDetail.UnpackJudgeRecord(judgeRecord[ScoreNoteType.Slide]);
-            var touchJudgeInfo = JudgeDetail.UnpackJudgeRecord(judgeRecord[ScoreNoteType.Touch]);
-            var breakJudgeInfo = JudgeDetail.UnpackJudgeRecord(judgeRecord[ScoreNoteType.Break]);
-            var breakJudgeRecord = judgeRecord[ScoreNoteType.Break];
-            var break2550Count = breakJudgeRecord[JudgeGrade.FastPerfect2nd] + breakJudgeRecord[JudgeGrade.LatePerfect2nd];
-            var break2500Count = breakJudgeRecord[JudgeGrade.FastPerfect3rd] + breakJudgeRecord[JudgeGrade.LatePerfect3rd];
-            var breakPerfectCountText = string.Empty;
-            if((break2550Count + break2500Count) == 0)
+            var ready = _isInited && !_isExited && !_isAdvancePending;
+            if (!ready || !UiInputRouter.IsCurrentRoot(this) || !_navigation.TryClaim())
             {
-                breakPerfectCountText = "0";
+                return;
+            }
+
+            if (_feedbackPanel.IsOpen)
+            {
+                ExitResults();
             }
             else
             {
-                breakPerfectCountText = $"{break2550Count}+{break2500Count}";
-            }
-            string[] nmsl = new string[]
-            {
-                $"<color=#FFFFFF><indent=0%>NOTES<indent=16.6%><color=#FFF90E>Critical<indent=33.3%><color=#FFB30D>Perfect<indent=50%><color=#FFA2F1>Great<indent=66.6%><color=#00DF0E>Good<indent=83.3%><color=#C7C7C7>Miss",
-                $"<color=#FFFFFF><indent=0%>Tap<indent=16.6%><color=#FFF90E>{tapJudgeInfo.CriticalPerfect}<indent=33.3%><color=#FFB30D>{tapJudgeInfo.Perfect}<indent=50%><color=#FFA2F1>{tapJudgeInfo.Great}<indent=66.6%><color=#00DF0E>{tapJudgeInfo.Good}<indent=83.3%><color=#C7C7C7>{tapJudgeInfo.Miss}",
-                $"<color=#FFFFFF><indent=0%>Hold<indent=16.6%><color=#FFF90E>{holdJudgeInfo.CriticalPerfect}<indent=33.3%><color=#FFB30D>{holdJudgeInfo.Perfect}<indent=50%><color=#FFA2F1>{holdJudgeInfo.Great}<indent=66.6%><color=#00DF0E>{holdJudgeInfo.Good}<indent=83.3%><color=#C7C7C7>{holdJudgeInfo.Miss}",
-                $"<color=#FFFFFF><indent=0%>Slide<indent=16.6%><color=#FFF90E>{slideJudgeInfo.CriticalPerfect}<indent=33.3%><color=#FFB30D>{slideJudgeInfo.Perfect}<indent=50%><color=#FFA2F1>{slideJudgeInfo.Great}<indent=66.6%><color=#00DF0E>{slideJudgeInfo.Good}<indent=83.3%><color=#C7C7C7>{slideJudgeInfo.Miss}",
-                $"<color=#FFFFFF><indent=0%>Touch<indent=16.6%><color=#FFF90E>{touchJudgeInfo.CriticalPerfect}<indent=33.3%><color=#FFB30D>{touchJudgeInfo.Perfect}<indent=50%><color=#FFA2F1>{touchJudgeInfo.Great}<indent=66.6%><color=#00DF0E>{touchJudgeInfo.Good}<indent=83.3%><color=#C7C7C7>{touchJudgeInfo.Miss}",
-                $"<color=#FFFFFF><indent=0%>Break<indent=16.6%><color=#FFF90E>{breakJudgeInfo.CriticalPerfect}<indent=33.3%><color=#FFB30D>{breakPerfectCountText}<indent=50%><color=#FFA2F1>{breakJudgeInfo.Great}<indent=66.6%><color=#00DF0E>{breakJudgeInfo.Good}<indent=83.3%><color=#C7C7C7>{breakJudgeInfo.Miss}",
-            };
-            return string.Join("\n", nmsl);
-        }
-
-
-        void Update()
-        {
-            if(!_isInited || _isExited)
-            {
-                return;
-            }
-            if(InputManager.IsButtonClickedInThisFrame(ButtonZone.A5))
-            {
                 favoriteAdder.FavoratePressed();
             }
-            if(!_isAllTaskFinished)
+        }
+
+        public void Advance()
+        {
+            if (!CanAdvance
+             || !UiInputRouter.IsCurrentRoot(this) || !_navigation.TryClaim())
             {
                 return;
             }
-            if(InputManager.IsButtonClickedInThisFrame(ButtonZone.A4))
-            {
-                var canNextRound = _gameInfo.NextRound();
-                if (_gameInfo.IsDanMode)
-                {
-                    if (!canNextRound)
-                    {
-                        _isExited = true;
-                        MajInstances.SceneSwitcher.SwitchScene("TotalResult");
-                        return;
-                    }
-                    else
-                    {
-                        MajInstances.AudioManager.StopSFX("bgm_result.mp3");
 
-                        //TODO: Add Animation to show that
-                        //SongStorage.WorkingCollection.Index++;
-                        //MajInstances.GameManager.DanHP += SongStorage.WorkingCollection.DanInfo.RestoreHP;
-                        _isExited = true;
-                        MajInstances.SceneSwitcher.SwitchScene("Game", false);
-                        return;
-                    }
-                }
-                _isExited = true;
-                MajInstances.AudioManager.StopSFX("bgm_result.mp3");
-                MajInstances.SceneSwitcher.SwitchScene("List", false);
+            if (_feedbackPanel.IsAvailable && _feedbackPanel.IsFirstPlay && !_feedbackPanel.IsOpen)
+            {
+                OpenFeedbackAsync().Forget();
+                return;
+            }
+            if (_feedbackPanel.IsOpen)
+            {
+                SubmitFeedbackAsync().Forget();
+                return;
+            }
+            ExitResults();
+        }
+
+        public void OpenFeedback()
+        {
+            var canOpen = CanAdvance && _feedbackPanel.IsAvailable && !_feedbackPanel.IsFirstPlay && !_feedbackPanel.IsOpen;
+            if (!canOpen || !UiInputRouter.IsCurrentRoot(this) || !_navigation.TryClaim())
+            {
+                return;
+            }
+
+            OpenFeedbackAsync().Forget();
+        }
+
+        /// <summary>Hides confirmation while the feedback view changes or submits, then restores it for retries.</summary>
+        /// <param name="pending">Whether a feedback operation owns navigation.</param>
+        private void SetAdvancePending(bool pending)
+        {
+            _isAdvancePending = pending;
+            if (pending)
+            {
+                _actions.CancelAll();
+            }
+            if (this != null && !_isExited)
+            {
+                _confirmBtnAnim.SetActive(CanAdvance);
             }
         }
-        void OnDestroy()
+
+        private async UniTask OpenFeedbackAsync()
         {
+            SetAdvancePending(true);
+            _feedbackScope = _views.PushModal(_feedbackPanel);
+            try
+            {
+                await _feedbackPanel.OpenAsync();
+            }
+            catch (OperationCanceledException) when (this == null) { }
+            finally
+            {
+                if (this != null && !_feedbackPanel.IsOpen)
+                {
+                    _feedbackScope?.Dispose();
+                    _feedbackScope = null;
+                }
+                SetAdvancePending(false);
+            }
+        }
+
+        private async UniTask SubmitFeedbackAsync()
+        {
+            SetAdvancePending(true);
+            try
+            {
+                if (await _feedbackPanel.SubmitAsync() && this != null)
+                {
+                    ExitResults();
+                }
+            }
+            finally
+            {
+                SetAdvancePending(false);
+            }
+        }
+
+        private void ExitResults()
+        {
+            if (!_isAllTaskFinished || _isExited)
+            {
+                return;
+            }
+
+            var canNextRound = _gameInfo.NextRound();
+            _isExited = true;
+            _confirmBtnAnim.SetActive(false);
+            if (_gameInfo.IsDanMode && !canNextRound)
+            {
+                MajInstances.SceneSwitcher.SwitchScene("TotalResult");
+                return;
+            }
+            MajInstances.AudioManager.StopSFX("bgm_result.mp3");
+            MajInstances.SceneSwitcher.SwitchScene(_gameInfo.IsDanMode ? "Game" : "List", false);
+        }
+        private void OnDestroy()
+        {
+            if (ReferenceEquals(Majdata<ResultScreenManager>.Instance, this))
+            {
+                Majdata<ResultScreenManager>.Free();
+            }
+            _feedbackScope?.Dispose();
+            _feedbackScope = null;
+            if (_confirmBtnAnim != null)
+            {
+                _confirmBtnAnim.Observe(null);
+            }
+            _achievementRollAnim.TryCancel();
+            _judgeTextFadeAnims.Cancel();
+            _clearMarkAnims.Cancel();
             InputManager.TouchButtonRingEdge = 5.4f;
             DestroyImmediate(_noteJudgeDiffGraph.texture, true);
         }
-        Texture DrawNoteJudgeDiffGraph(ReadOnlyMemory<float> noteJudgeDiffs)
+        private Texture DrawNoteJudgeDiffGraph(ReadOnlySpan<float> dataset,
+                               int height,
+                               int width)
         {
-            ReadOnlySpan<float> dataset = noteJudgeDiffs.Span;
-            const float SAMPLE_DIFF_STEP = 1.6667f / 2;
-            const int CHART_PADDING_LEFT = 20;
-            const int CHART_PADDING_RIGHT = 20;
-            const int CHART_PADDING_TOP = 0;
-            const int CHART_PADDING_BOTTOM = 30;
+            const float DIFF_MIN = -150f;
+            const float DIFF_MAX = 150f;
+            const float DIFF_RANGE = DIFF_MAX - DIFF_MIN;
 
-            var width = 690;
-            var height = 139;
+            const int CHART_PADDING_LEFT = 0;
+            const int CHART_PADDING_RIGHT = 0;
+            const int CHART_PADDING_TOP = 0;
+            const int CHART_PADDING_BOTTOM = 0;
+
+            const int BAR_COUNT = 72;
+
             var chartWidth = width - CHART_PADDING_LEFT - CHART_PADDING_RIGHT;
             var chartHeight = height - CHART_PADDING_TOP - CHART_PADDING_BOTTOM;
-            
+
             var imageInfo = new SKImageInfo(width, height);
-            Span<Point> points = stackalloc Point[180];
+            Span<Point> points = stackalloc Point[BAR_COUNT];
             var maxSampleCount = 0;
-            var textFont = new SKFont(SKTypeface.Default);
             using var surface = SKSurface.Create(imageInfo);
+            using var critPaint = new SKPaint();
             using var perfectPaint = new SKPaint();
             using var greatPaint = new SKPaint();
             using var goodPaint = new SKPaint();
-            using var linePaint = new SKPaint();
-            using var textPaint = new SKPaint();
-            using var perfectPath = new SKPath();
-            using var greatPath = new SKPath();
-            using var goodPath = new SKPath();
+            using var emptyPaint = new SKPaint();
+            //using var linePaint = new SKPaint();
+            //using var midLinePaint = new SKPaint();
             var canvas = surface.Canvas;
-            
+
             canvas.Clear(SKColor.Empty);
+
+            critPaint.Color = critColor.ToSkColor();
+            critPaint.IsAntialias = true;
+            critPaint.Style = SKPaintStyle.Fill;
+
             perfectPaint.Color = perfectColor.ToSkColor();
             perfectPaint.IsAntialias = true;
             perfectPaint.Style = SKPaintStyle.Fill;
+
             greatPaint.Color = greatColor.ToSkColor();
             greatPaint.IsAntialias = true;
             greatPaint.Style = SKPaintStyle.Fill;
+
             goodPaint.Color = goodColor.ToSkColor();
             goodPaint.IsAntialias = true;
             goodPaint.Style = SKPaintStyle.Fill;
-            linePaint.Color = SKColors.White;
-            linePaint.IsAntialias = true;
-            linePaint.Style = SKPaintStyle.Fill;
-            linePaint.StrokeWidth = 1f;
-            textPaint.Color = SKColors.White;
-            textPaint.IsAntialias = true;
-            textPaint.Style = SKPaintStyle.Fill;
-            textPaint.StrokeWidth = 4f;
-            textFont.Size = 20;
 
-            for (float sampleDiff = -150f,i = 0; sampleDiff <= 150f; sampleDiff += SAMPLE_DIFF_STEP * 2,i++)
+            emptyPaint.Color = SKColors.Transparent;
+            emptyPaint.IsAntialias = true;
+            emptyPaint.Style = SKPaintStyle.Fill;
+
+            //linePaint.Color = SKColors.White.WithAlpha(180);
+            //linePaint.IsAntialias = true;
+            //linePaint.Style = SKPaintStyle.Stroke;
+            //linePaint.StrokeWidth = 1f;
+
+            //midLinePaint.Color = SKColors.Red.WithAlpha(180);
+            //midLinePaint.IsAntialias = true;
+            //midLinePaint.Style = SKPaintStyle.Stroke;
+            //midLinePaint.StrokeWidth = 2f;
+
+            // 计算每个 bin 的区间
+            var binWidthDiff = DIFF_RANGE / (float)BAR_COUNT; // 每个 bin 覆盖的 diff 范围
+            for (int i = 0; i < BAR_COUNT; i++)
             {
-                var range = new Range<float>(sampleDiff - SAMPLE_DIFF_STEP, sampleDiff + SAMPLE_DIFF_STEP, ContainsType.Closed);
+                var binCenter = DIFF_MIN + ((i + 0.5f) * binWidthDiff);
+                var binStart = DIFF_MIN + (i * binWidthDiff);
+                var binEnd = binStart + binWidthDiff;
+                var range = new Range<float>(binStart, binEnd, ContainsType.Closed);
                 var samples = dataset.FindAll(x => range.InRange(x));
                 var sampleCount = samples.Length;
-                var x = (sampleDiff + 150f) / 300f;
-                var y = sampleCount;
 
-                if (y > maxSampleCount)
+                if (sampleCount > maxSampleCount)
                 {
-                    maxSampleCount = y;
+                    maxSampleCount = sampleCount;
                 }
 
-                points[(int)i] = new Point()
+                points[i] = new Point()
                 {
-                    X = x,
-                    Y = y,
-                    Diff = sampleDiff,
+                    X = binCenter, // 存储中心 diff 以便后续判断颜色
+                    Y = sampleCount,
+                    Diff = binCenter,
                     IsEmpty = samples.IsEmpty
                 };
             }
-            perfectPath.MoveTo(CHART_PADDING_LEFT, chartHeight);
-            greatPath.MoveTo(CHART_PADDING_LEFT, chartHeight);
-            goodPath.MoveTo(CHART_PADDING_LEFT, chartHeight);
-            for (var i = 0; i < points.Length; i++)
+
+            // 柱状图参数：间距与圆角
+            var barSpacing = 2f; // 每个柱子之间的 padding（像素），可调整
+            var totalSpacing = barSpacing * (BAR_COUNT - 1);
+            var barWidth = Math.Max(1f, (chartWidth - totalSpacing) / BAR_COUNT);
+            var cornerRadius = MathF.Min(barWidth, chartHeight) * 0.5f;
+
+            // 绘制每个柱子
+            for (int i = 0; i < BAR_COUNT; i++)
             {
                 var origin = points[i];
-                var point = new Point()
+                if (maxSampleCount == 0)
                 {
-                    X = origin.X,
-                    Y = origin.Y / maxSampleCount,
-                    Diff = origin.Diff,
-                    IsEmpty = origin.IsEmpty
-                };
-                var x = chartWidth * point.X + CHART_PADDING_LEFT;
-                var y = chartHeight * (1 - point.Y) - CHART_PADDING_TOP;
-                var isPerfect = Math.Abs(point.Diff) <= 50f;
-                var isGreat = Math.Abs(point.Diff) <= 100f;
-                var isGood = Math.Abs(point.Diff) <= 150f;
+                    // 没有样本，直接跳出（或可绘制占位）
+                    continue;
+                }
 
-                if(point.IsEmpty)
-                {
-                    perfectPath.LineTo(x, chartHeight + CHART_PADDING_TOP);
-                    greatPath.LineTo(x, chartHeight + CHART_PADDING_TOP);
-                    goodPath.LineTo(x, chartHeight + CHART_PADDING_TOP);
-                }
-                else if (isPerfect)
-                {
-                    perfectPath.LineTo(x, y);
-                    greatPath.LineTo(x, chartHeight + CHART_PADDING_TOP);
-                    goodPath.LineTo(x, chartHeight + CHART_PADDING_TOP);
-                }
-                else if (isGreat)
-                {
-                    perfectPath.LineTo(x, chartHeight + CHART_PADDING_TOP);
-                    greatPath.LineTo(x, y);
-                    goodPath.LineTo(x, chartHeight + CHART_PADDING_TOP);
-                }
-                else if (isGood)
-                {
-                    perfectPath.LineTo(x, chartHeight + CHART_PADDING_TOP);
-                    greatPath.LineTo(x, chartHeight + CHART_PADDING_TOP);
-                    goodPath.LineTo(x, y);
-                }
-            }
-            perfectPath.LineTo(chartWidth + CHART_PADDING_LEFT, chartHeight + CHART_PADDING_TOP);
-            greatPath.LineTo(chartWidth + CHART_PADDING_LEFT, chartHeight + CHART_PADDING_TOP);
-            goodPath.LineTo(chartWidth + CHART_PADDING_LEFT, chartHeight + CHART_PADDING_TOP);
-            perfectPath.Close();
-            greatPath.Close();
-            goodPath.Close();
+                // 归一化高度
+                var normalizedHeight = origin.Y / (float)maxSampleCount; // 0..1
+                var drawHeight = normalizedHeight * chartHeight;
 
-            canvas.DrawPath(perfectPath, perfectPaint);
-            canvas.DrawPath(greatPath, greatPaint);
-            canvas.DrawPath(goodPath, goodPaint);
-            canvas.DrawLine(CHART_PADDING_LEFT, 
-                            CHART_PADDING_TOP + chartHeight + 0.5f, 
-                            CHART_PADDING_LEFT + chartWidth, 
-                            CHART_PADDING_TOP + chartHeight + 0.5f, linePaint);
-            
-            for (var i = -9; i < 10; i++)
-            {
-                var index = i + 9f;
-                var x =  (chartWidth  * (index / 18)) + CHART_PADDING_LEFT;
-                var start = new SKPoint()
+                // 计算 x 位置：从左 padding 开始，按宽度+间距排列
+                var x = CHART_PADDING_LEFT + (i * (barWidth + barSpacing));
+                var yTop = CHART_PADDING_TOP + (chartHeight - drawHeight);
+                var rect = new SKRect(x, yTop, x + barWidth, CHART_PADDING_TOP + chartHeight);
+
+                // 选择颜色（根据柱子中心 diff）
+                var absDiff = Math.Abs(origin.Diff);
+                SKPaint paintToUse;
+                if (absDiff <= MajEnv.FRAME_LENGTH_MSEC)
                 {
-                    X = x,
-                    Y = CHART_PADDING_TOP
-                };
-                var end = new SKPoint()
+                    paintToUse = critPaint;
+                }
+                else if (absDiff <= MajEnv.FRAME_LENGTH_MSEC * 3)
                 {
-                    X = x,
-                    Y = CHART_PADDING_TOP + chartHeight
-                };
-                var textPoint = new SKPoint()
+                    paintToUse = perfectPaint;
+                }
+                else if (absDiff <= MajEnv.FRAME_LENGTH_MSEC * 6)
                 {
-                    X = x + 6f,
-                    Y = CHART_PADDING_TOP + chartHeight + 18f
+                    paintToUse = greatPaint;
+                }
+                else
+                {
+                    paintToUse = goodPaint;
+                }
+
+                // 如果你想跳过空桶：保持 continue；否则可绘制浅色占位
+                if (origin.IsEmpty)
+                {
+                    // 跳过绘制空桶（若想显示占位，改为绘制 emptyPaint）
+                    continue;
+                }
+
+                // 绘制圆角矩形柱子
+                canvas.DrawRoundRect(rect, cornerRadius, cornerRadius, paintToUse);
+
+                // 可选细边框增强分隔感
+                using var borderPaint = new SKPaint
+                {
+                    Color = SKColors.White.WithAlpha(0),
+                    Style = SKPaintStyle.Stroke,
+                    StrokeWidth = 0.5f,
+                    IsAntialias = true
                 };
-                canvas.DrawLine(start, end, linePaint);
-                canvas.DrawText($"{i}f", textPoint,SKTextAlign.Right,textFont, textPaint);
+                canvas.DrawRoundRect(rect, cornerRadius, cornerRadius, borderPaint);
             }
-            return GraphHelper.GraphSnapshot(surface);
+
+            // 绘制底线
+            //canvas.DrawLine(CHART_PADDING_LEFT,
+            //                CHART_PADDING_TOP + chartHeight + 0.5f,
+            //                CHART_PADDING_LEFT + chartWidth,
+            //                CHART_PADDING_TOP + chartHeight + 0.5f, linePaint);
+
+            // 绘制竖向网格线（可保留）
+            //for (var i = -9; i < 10; i++)
+            //{
+            //    var index = i + 9f;
+            //    var gridX = (chartWidth * (index / 18f)) + CHART_PADDING_LEFT;
+            //    var start = new SKPoint()
+            //    {
+            //        X = gridX,
+            //        Y = CHART_PADDING_TOP
+            //    };
+            //    var end = new SKPoint()
+            //    {
+            //        X = gridX,
+            //        Y = CHART_PADDING_TOP + chartHeight
+            //    };
+            //    canvas.DrawLine(start, end, linePaint);
+            //}
+
+            // 绘制中线（Diff = 0）
+            // 计算中线 x 坐标：Diff=0 对应的相对位置为 (0 - DIFF_MIN) / DIFF_RANGE
+            //var centerRatio = (0f - DIFF_MIN) / DIFF_RANGE; // 0..1
+            //var centerX = CHART_PADDING_LEFT + centerRatio * chartWidth;
+            //// 中线从顶部到底部
+            //canvas.DrawLine(centerX, CHART_PADDING_TOP, centerX, CHART_PADDING_TOP + chartHeight, midLinePaint);
+
+            return surface.ToTexture2D(imageInfo);
         }
-        readonly struct Point
+
+        private readonly struct Point
         {
             public float X { get; init; }
             public float Y { get; init; }

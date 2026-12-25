@@ -17,6 +17,7 @@ namespace MajdataPlay.Scenes.Game
         public ChartLevel CurrentLevel { get; private set; } = ChartLevel.Easy;
         public ChartSetting ChartSettings { get; private set; }
         public bool IsDanMode => Mode == GameMode.Dan;
+        public bool IsDanLifeEnabled => IsDanMode && DanInfo?.StartHP >= 0;
         public bool IsPracticeMode => Mode == GameMode.Practice;
 
         public ISongDetail[] Charts => _chartQueue;
@@ -51,6 +52,9 @@ namespace MajdataPlay.Scenes.Game
 
         int _practiceCount = 1;
         int _index = 0;
+        // Results has one slot per played round, while _index is the position in the chart queue, which also
+        // counts skipped (null) charts.
+        int _resultIndex = 0;
         ISongDetail[] _chartQueue;
         ChartLevel[] _levels;
         public GameInfo(GameMode mode, ISongDetail[] chartQueue, ChartLevel[] levels, int practiceCount)
@@ -106,7 +110,7 @@ namespace MajdataPlay.Scenes.Game
         }
         public void OnNoteJudged(in JudgeGrade grade,int multiple = 1)
         {
-            if (!IsDanMode || DanInfo is null)
+            if (!IsDanLifeEnabled || DanInfo is null)
             {
                 return;
             }
@@ -116,13 +120,13 @@ namespace MajdataPlay.Scenes.Game
         }
         public void RecordResult(in GameResult result)
         {
-            Results[_index] = result;
+            Results[_resultIndex] = result;
         }
         public GameResult GetLastResult()
         {
             if (Results.Length == 0)
                 return default;
-            var index = _index.Clamp(0, Results.Length - 1);
+            var index = _resultIndex.Clamp(0, Results.Length - 1);
             return Results[index];
         }
         public bool NextRound()
@@ -136,8 +140,11 @@ namespace MajdataPlay.Scenes.Game
             switch (Mode)
             {
                 case GameMode.Dan:
-                    CurrentHP += HPRecover;
-                    CurrentHP = CurrentHP.Clamp(0, MaxHP);
+                    if (IsDanLifeEnabled)
+                    {
+                        CurrentHP += HPRecover;
+                        CurrentHP = CurrentHP.Clamp(0, MaxHP);
+                    }
                     break;
             }
             return true;
@@ -152,6 +159,7 @@ namespace MajdataPlay.Scenes.Game
                         return false;
                     }
                     _index++;
+                    _resultIndex++;
                     return true;
                 default:
                     if (_index >= _chartQueue.Length)
@@ -171,6 +179,7 @@ namespace MajdataPlay.Scenes.Game
                         {
                             Current = _chartQueue[_index];
                             CurrentLevel = _levels[_index];
+                            _resultIndex++;
                             return true;
                         }
                     }

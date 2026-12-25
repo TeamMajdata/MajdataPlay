@@ -1,21 +1,16 @@
-﻿using MajdataPlay.Utils;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 #nullable enable
 namespace MajdataPlay
 {
-    public abstract class MajComponent : MonoBehaviour, IMajComponent
+    public abstract class MajComponent : MajBehaviour, IMajComponent
     {
         /// <summary>
         /// This property is used to control the life cycle of components derived from MajComponent
         /// <para>it will not modify the activeSelf property of GameObject</para>
         /// </summary>
-        public bool Active { get; protected set; } = false;
+        [field: SerializeField]
+        public bool Active { get; set; } = true;
         public int InstanceID
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -62,17 +57,20 @@ namespace MajdataPlay
             }
         }
 
-        int _instanceID = -1;
-        string _tag = string.Empty;
-        GameObject _gameObject;
-        Transform _transform;
 
-        protected virtual void Awake()
+        private int _instanceID = -1;
+        private string _tag = string.Empty;
+        private GameObject _gameObject;
+        private Transform _transform;
+
+        protected override void Awake()
         {
+            base.Awake();
             _gameObject = gameObject;
             _transform = transform;
             _tag = _gameObject.tag;
             _instanceID = GetInstanceID();
+            Active = _gameObject.activeSelf;
         }
         /// <summary>
         /// Sets whether the camera renders this GameObject
@@ -81,14 +79,6 @@ namespace MajdataPlay
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public virtual void SetActive(bool state)
         {
-            if(state)
-            {
-                _gameObject.layer = MajEnv.DEFAULT_LAYER;
-            }
-            else
-            {
-                _gameObject.layer = MajEnv.HIDDEN_LAYER;
-            }
             Active = state;
         }
     }

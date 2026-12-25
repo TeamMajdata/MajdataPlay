@@ -1,4 +1,7 @@
 using MajdataPlay.Buffers;
+using MajdataPlay.Diagnostics;
+using MajdataPlay.Editor;
+using MajdataPlay.Game.Notes;
 using MajdataPlay.IO;
 using MajdataPlay.Numerics;
 using MajdataPlay.Scenes.Game.Buffers;
@@ -15,59 +18,26 @@ using UnityEngine.Profiling;
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
-    internal sealed class HoldDrop : NoteLongDrop, IDistanceProvider, INoteQueueMember<TapQueueInfo>, IPoolableNote<HoldPoolingInfo, TapQueueInfo>, IRendererContainer, IMajComponent
+    internal sealed class HoldDrop : NoteLongDrop, IDistanceProvider, INoteQueueMember<TapQueueInfo>, IPoolableNote<HoldPoolingInfo, TapQueueInfo>, IMajComponent
     {
-        public RendererStatus RendererState
-        {
-            get => _rendererState;
-            set
-            {
-                if (State < NoteStatus.Inited)
-                {
-                    return;
-                }
-
-                switch (value)
-                {
-                    case RendererStatus.Off:
-                        _thisRenderer.enabled = false;
-                        _exRenderer.enabled = false;
-                        _tapLineRenderer.enabled = false;
-                        _endRenderer.enabled = false;
-                        //_thisRenderer.forceRenderingOff = true;
-                        //_exRenderer.forceRenderingOff = true;
-                        //_tapLineRenderer.forceRenderingOff = true;
-                        //_endRenderer.forceRenderingOff = true;
-                        break;
-                    case RendererStatus.On:
-                        _thisRenderer.enabled = true;
-                        _exRenderer.enabled = IsEX;
-                        _tapLineRenderer.enabled = true;
-                        _endRenderer.enabled = true;
-                        //_thisRenderer.forceRenderingOff = false;
-                        //_exRenderer.forceRenderingOff = !IsEX;
-                        //_tapLineRenderer.forceRenderingOff = false;
-                        //_endRenderer.forceRenderingOff = false;
-                        break;
-                }
-            }
-        }
         public TapQueueInfo QueueInfo { get; set; } = TapQueueInfo.Default;
         public float Distance { get; private set; } = -100;
 
         [SerializeField]
         GameObject _tapLinePrefab;
 
+        EachLineBinding? _eachLineBinding;
+
         Sprite _holdSprite;
         Sprite _holdOnSprite;
         Sprite _holdOffSprite;
 
         GameObject _exObject;
-        GameObject _endObject;
+        GameObject _endPointObject;
         GameObject _tapLineObject;
 
         Transform _exTransform;
-        Transform _endTransform;
+        Transform _endPointTransform;
         Transform _tapLineTransform;
 
         SpriteRenderer _exRenderer;
@@ -80,16 +50,17 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         Vector3 _innerPos = NoteHelper.GetTapPosition(1, 1.225f);
         Vector3 _outerPos = NoteHelper.GetTapPosition(1, 4.8f);
 
-        // -2 => Head miss or not judged yet
-        // -1 => Head judged
-        // 0  => Released
-        // 1  => Pressed
-        int _lastHoldState = HOLD_STATE_HEAD_MISS_OR_NOT_JUDGED;
-        float _releaseTime = 0;
+        int _lastHoldState = HOLD_STATE_NONE;
+        int _lastHeadState = HOLD_HEAD_STATE_NOT_JUDGED;
+
+        [ReadOnlyField]
+        [SerializeField]
+        float _waitReleaseTimeSec = 0;
+
         ButtonZone? _buttonPos;
         Range<float> _bodyCheckRange;
 
-        readonly float _noteAppearRate = MajInstances.Settings?.Debug.NoteAppearRate ?? 0.265f;
+        readonly float _noteAppearRate = MajEnv.UserSettings?.Game.NoteAppearRate ?? 0.265f;
         //readonly float _touchPanelOffset = MajEnv.UserSetting?.Judge.TouchPanelOffset ?? 0;
 
         const int _spriteSortOrder = 1;
@@ -99,8 +70,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected override void Awake()
         {
             base.Awake();
-            _poolManager = FindObjectOfType<NotePoolManager>();
-            var notes = _noteManager.gameObject.transform;
+            _poolManager = FindFirstObjectByType<NotePoolManager>();
+            var notes = NoteManager.gameObject.transform;
 
             _tapLineObject = Instantiate(_tapLinePrefab, notes.GetChild(7));
             _tapLineObject.SetActive(true);
@@ -113,114 +84,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             _thisRenderer = GetComponent<SpriteRenderer>();
 
-            _endObject = Transform.GetChild(1).gameObject;
-            _endTransform = _endObject.transform;
-            _endRenderer = _endObject.GetComponent<SpriteRenderer>();
+            _endPointObject = Transform.GetChild(1).gameObject;
+            _endPointTransform = _endPointObject.transform;
+            _endRenderer = _endPointObject.GetComponent<SpriteRenderer>();
 
-            Transform.localScale = new Vector3(0, 0);
+            Transform.localScale = new Vector3(0f, 0f, 1f);
 
-            base.SetActive(false);
-            _tapLineObject.layer = MajEnv.HIDDEN_LAYER;
-            _exObject.layer = MajEnv.HIDDEN_LAYER;
-            _endObject.layer = MajEnv.HIDDEN_LAYER;
-
-            _thisRenderer.enabled = false;
-            _exRenderer.enabled = false;
-            _tapLineRenderer.enabled = false;
-            _endRenderer.enabled = false;
-
-            Active = false;
-        }
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        protected override void Autoplay()
-        {
-            switch (AutoplayMode)
-            {
-                case AutoplayModeOption.Enable:
-                    if (!IsAutoplay)
-                    {
-                        return;
-                    }
-                    else if(_isJudged)
-                    {
-                        if (GetRemainingTime() == 0)
-                        {
-                            End();
-                        }
-                        return;
-                    }
-                    if (GetTimeSpanToJudgeTiming() >= -0.016667f)
-                    {
-                        var autoplayGrade = AutoplayGrade;
-                        if (((int)autoplayGrade).InRange(0, 14))
-                        {
-                            _judgeResult = autoplayGrade;
-                        }
-                        else
-                        {
-                            _judgeResult = (JudgeGrade)_randomizer.Next(0, 15);
-                        }
-                        ConvertJudgeGrade(ref _judgeResult);
-                        _isJudged = true;
-                        _judgeDiff = _judgeResult switch
-                        {
-                            < JudgeGrade.Perfect => 1,
-                            > JudgeGrade.Perfect => -1,
-                            _ => 0
-                        };
-                        PlaySFX();
-                        _lastHoldState = HOLD_STATE_HEAD_JUDGED_AND_NOT_FEEDBACK;
-                    }
-                    break;
-                case AutoplayModeOption.DJAuto_TouchPanel_First:
-                case AutoplayModeOption.DJAuto_ButtonRing_First:
-                    DJAutoplay();
-                    break;
-            }
-        }
-        void DJAutoplay()
-        {
-            var isBtnFirst = AutoplayMode == AutoplayModeOption.DJAuto_ButtonRing_First;
-            if (!IsAutoplay || IsEnded)
-            {
-                return;
-            }
-            else if (_isJudged)
-            {
-                var remainingTime = GetRemainingTime();
-                if(remainingTime <= 2 * FRAME_LENGTH_SEC)
-                {
-                    return;
-                }
-                if (isBtnFirst)
-                {
-                    _noteManager.SimulateButtonPress(_buttonPos);
-                }
-                else
-                {
-                    _noteManager.SimulateSensorPress(_sensorPos);
-                }
-                return;
-            }
-            else if (!_noteManager.IsCurrentNoteJudgeable(QueueInfo))
-            {
-                return;
-            }
-            else if (GetTimeSpanToArriveTiming() < (-FRAME_LENGTH_SEC * 2 + FRAME_LENGTH_SEC / 2))
-            {
-                return;
-            }
-
-            if (isBtnFirst)
-            {
-                _ = _noteManager.SimulateButtonClick(_buttonPos) ||
-                    (USERSETTING_DJAUTO_POLICY == DJAutoPolicyOption.Permissive && _noteManager.SimulateSensorClick(_sensorPos));
-            }
-            else
-            {
-                _ = _noteManager.SimulateSensorClick(_sensorPos) ||
-                    (USERSETTING_DJAUTO_POLICY == DJAutoPolicyOption.Permissive &&  _noteManager.SimulateButtonClick(_buttonPos));
-            }
+            SetActiveWithRenderer(false);
         }
         public void Init(HoldPoolingInfo poolingInfo)
         {
@@ -228,31 +98,45 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 return;
             }
+            _eachLineBinding = poolingInfo.EachLineBinding;
+            if (_eachLineBinding is not null)
+            {
+                _eachLineBinding.Bind(this);
+            }
             StartPos = poolingInfo.StartPos;
             Timing = poolingInfo.Timing;
-            _judgeTiming = Timing;
+            JudgeTiming = Timing;
             SortOrder = poolingInfo.NoteSortOrder;
             Speed = poolingInfo.Speed;
             IsEach = poolingInfo.IsEach;
             IsBreak = poolingInfo.IsBreak;
             IsEX = poolingInfo.IsEX;
+            IsMine = poolingInfo.IsMine;
             QueueInfo = poolingInfo.QueueInfo;
-            _isJudged = false;
+            IsJudged = false;
             Distance = -100;
             Length = poolingInfo.LastFor;
             _innerPos = NoteHelper.GetTapPosition(StartPos, 1.225f);
             _outerPos = NoteHelper.GetTapPosition(StartPos, 4.8f);
-            _sensorPos = (SensorArea)(StartPos - 1);
-            _buttonPos = _sensorPos.ToButtonZone();
-            _playerReleaseTimeSec = 0;
-            _judgeResult = JudgeGrade.Miss;
-            _judgableRange = new(JudgeTiming - 0.15f, JudgeTiming + 0.15f, ContainsType.Closed);
-            _lastHoldState = HOLD_STATE_HEAD_MISS_OR_NOT_JUDGED;
-            _releaseTime = 0;
+            SensorPos = (SensorArea)(StartPos - 1);
+            _buttonPos = SensorPos.ToButtonZone();
+            PlayerReleaseTimeSec = 0;
+            JudgeResult = JudgeGrade.Miss;
+            if (IsMine)
+            {
+                JudgableRange = new(JudgeTimingWithOffset - (TAP_JUDGE_SEG_3RD_PERFECT_MSEC / 1000), JudgeTimingWithOffset + (TAP_JUDGE_SEG_3RD_PERFECT_MSEC / 1000), ContainsType.Closed);
+            }
+            else
+            {
+                JudgableRange = new(JudgeTimingWithOffset - (TAP_JUDGE_GOOD_AREA_MSEC / 1000), JudgeTimingWithOffset + (TAP_JUDGE_GOOD_AREA_MSEC / 1000), ContainsType.Closed);
+            }
+            _lastHoldState = HOLD_STATE_NONE;
+            _lastHeadState = HOLD_HEAD_STATE_NOT_JUDGED;
+            _waitReleaseTimeSec = 0;
 
             if(IsClassic)
             {
-                _bodyCheckRange = new Range<float>(JudgeTiming - TAP_JUDGE_GOOD_AREA_MSEC / 1000, float.MaxValue, ContainsType.Closed);
+                _bodyCheckRange = new Range<float>(JudgeTimingWithOffset - TAP_JUDGE_GOOD_AREA_MSEC / 1000, float.MaxValue, ContainsType.Closed);
             }
             else if (Length <= HOLD_HEAD_IGNORE_LENGTH_SEC + HOLD_TAIL_IGNORE_LENGTH_SEC)
             {
@@ -260,27 +144,26 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
             else
             {
-                _bodyCheckRange = new Range<float>(JudgeTiming + HOLD_HEAD_IGNORE_LENGTH_SEC, JudgeTiming + Length - HOLD_TAIL_IGNORE_LENGTH_SEC, ContainsType.Closed);
+                _bodyCheckRange = new Range<float>(JudgeTimingWithOffset + HOLD_HEAD_IGNORE_LENGTH_SEC, JudgeTimingWithOffset + Length - HOLD_TAIL_IGNORE_LENGTH_SEC, ContainsType.Closed);
             }
 
             Transform.rotation = Quaternion.Euler(0, 0, -22.5f + -45f * (StartPos - 1));
-            Transform.localScale = new Vector3(0, 0);
+            Transform.localScale = new Vector3(0f, 0f, 1f);
 
             _tapLineTransform.rotation = Quaternion.Euler(0, 0, -22.5f + -45f * (StartPos - 1));
             _thisRenderer.size = new Vector2(1.22f, 1.4f);
             _exRenderer.size = new Vector2(1.22f, 1.4f);
-            _thisRenderer.sortingOrder = SortOrder - _spriteSortOrder;
-            _exRenderer.sortingOrder = SortOrder - _exSortOrder;
-            _endRenderer.sortingOrder = SortOrder - _endSortOrder;
+            NoteHelper.Sorting.Apply(_thisRenderer, NoteHelper.Sorting.NoteLayer.Tap, SortOrder - _spriteSortOrder);
+            NoteHelper.Sorting.Apply(_exRenderer, NoteHelper.Sorting.NoteLayer.Tap, SortOrder - _exSortOrder, parentZIndex: Transform.localPosition.z);
+            NoteHelper.Sorting.Apply(_endRenderer, NoteHelper.Sorting.NoteLayer.Tap, SortOrder - _endSortOrder, parentZIndex: Transform.localPosition.z);
+            NoteHelper.Sorting.Apply(_tapLineRenderer, NoteHelper.Sorting.NoteLayer.TapLines);
 
             LoadSkin();
-            SetActive(true);
-            SetTapLineActive(false);
-            SetEndActive(false);
+            SetActiveWithoutRenderer(true);
 
             State = NoteStatus.Inited;
         }
-        void End(float endJudgeOffset = 0)
+        private void End(float endJudgeOffset = 0)
         {
             if (IsEnded)
             {
@@ -289,76 +172,92 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             State = NoteStatus.End;
 
-            if (IsClassic)
+            if (_eachLineBinding is not null)
             {
-                _judgeResult = HoldClassicEndJudge(_judgeResult, endJudgeOffset);
+                _eachLineBinding.Unbind(this);
+                _eachLineBinding = null;
             }
-            else
+            if (!IsMine)
             {
-                _judgeResult = HoldEndJudge(_judgeResult, HOLD_HEAD_IGNORE_LENGTH_SEC + HOLD_TAIL_IGNORE_LENGTH_SEC);
+                if (IsClassic)
+                {
+                    JudgeResult = HoldClassicEndJudge(JudgeResult, endJudgeOffset);
+                }
+                else
+                {
+                    if (_lastHoldState == HOLD_STATE_RELEASED ||
+                        (_lastHoldState == HOLD_STATE_NONE && JudgeResult == JudgeGrade.Miss))
+                    {
+                        PlayerReleaseTimeSec += MajTimeline.DeltaTime;
+                    }
+                    JudgeResult = HoldEndJudge(JudgeResult, HOLD_HEAD_IGNORE_LENGTH_SEC + HOLD_TAIL_IGNORE_LENGTH_SEC);
+                }
             }
-            ConvertJudgeGrade(ref _judgeResult);
+            ConvertJudgeGrade(ref JudgeResult);
 
             var result = new NoteJudgeResult()
             {
-                Grade = _judgeResult,
+                Grade = JudgeResult,
                 IsBreak = IsBreak,
+                IsMine = IsMine,
                 IsEX = IsEX,
-                Diff = _judgeDiff
+                Diff = JudgeDiff
             };
             PlayJudgeSFX(new NoteJudgeResult()
             {
-                Grade = _judgeResult,
+                Grade = JudgeResult,
+                IsMine = IsMine,
                 IsBreak = false,
                 IsEX = false,
-                Diff = _judgeDiff
+                Diff = JudgeDiff
             });
-            _lastHoldState = HOLD_STATE_HEAD_MISS_OR_NOT_JUDGED;
-            _thisRenderer.sharedMaterial = DefaultMaterial;
             SetActive(false);
-            RendererState = RendererStatus.Off;
-            _effectManager.ResetHoldEffect(StartPos);
-            _effectManager.PlayEffect(StartPos, result);
-            _objectCounter.ReportResult(this, result);
+            EffectManager.ResetHoldEffect(StartPos);
+            EffectManager.PlayTapJudgeResult(StartPos, result);
+            ObjectCounter.ReportResult(this, result);
             _poolManager.Collect(this);
         }
         protected override void Judge(float currentSec)
         {
             base.Judge(currentSec);
-            if (!_isJudged)
+            if (!IsJudged)
             {
                 return;
             }
-            _lastHoldState = HOLD_STATE_HEAD_JUDGED_AND_NOT_FEEDBACK;
+            _lastHeadState = HOLD_HEAD_STATE_JUDGED_AND_NOT_FEEDBACK;
         }
         protected override void PlaySFX()
         {
             PlayJudgeSFX(new NoteJudgeResult()
             {
-                Grade = _judgeResult,
+                Grade = JudgeResult,
                 IsBreak = IsBreak,
                 IsEX = IsEX,
-                Diff = _judgeDiff
+                IsMine = IsMine,
+                Diff = JudgeDiff
             });
         }
         protected override void PlayJudgeSFX(in NoteJudgeResult judgeResult)
         {
-            _audioEffMana.PlayTapSound(judgeResult);
+            AudioEffMana.PlayTapSound(judgeResult);
         }
         [OnPreUpdate]
-        void OnPreUpdate()
+        internal void OnPreUpdate()
         {
             using (UnityProfiler.Create("HoldDrop.OnPreUpdate"))
             {
                 TooLateCheck();
-                Check();
+                HeadCheck();
+                ReportHoldInput(_buttonPos);
+                MineHeadCheck();
+                MineBodyCheck();
                 BodyCheck();
                 ForceEndCheck();
                 Autoplay();
             }
         }
         [OnUpdate]
-        void OnUpdate()
+        internal void OnUpdate()
         {
             using (UnityProfiler.Create("HoldDrop.OnUpdate"))
             {
@@ -376,34 +275,30 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     case NoteStatus.Inited:
                         if (destScale >= 0f)
                         {
-                            //transform.rotation = Quaternion.Euler(0, 0, -22.5f + -45f * (StartPos - 1));
-                            //_tapLineTransform.rotation = transform.rotation;
-                            //_thisRenderer.size = new Vector2(1.22f, 1.4f);
                             _exRenderer.size = new Vector2(1.22f, 1.42f);
                             _thisRenderer.size = new Vector2(1.22f, 1.42f);
                             _tapLineTransform.localScale = new Vector3(0.2552f, 0.2552f, 1f);
-                            Transform.position = _innerPos;
-                            RendererState = RendererStatus.On;
+                            NoteHelper.Sorting.SetPosition(Transform, _innerPos);
+                            SetExRendererActive(true);
+                            SetNoteRendererActive(true);
 
                             State = NoteStatus.Scaling;
                             goto case NoteStatus.Scaling;
                         }
-                        //else
-                        //{
-                        //    Transform.localScale = new Vector3(0, 0);
-                        //}
                         return;
                     case NoteStatus.Scaling:
                         if (destScale > 0.3f)
+                        {
                             SetTapLineActive(true);
+                        }
                         if (distance < 1.225f)
                         {
                             Distance = distance;
-                            Transform.localScale = new Vector3(destScale, destScale) * USERSETTING_HOLD_SCALE;
+                            Transform.localScale = new Vector3(destScale * USERSETTING_HOLD_SCALE, destScale * USERSETTING_HOLD_SCALE, 1f);
                         }
                         else
                         {
-                            Transform.localScale = new Vector3(1f, 1f) * USERSETTING_HOLD_SCALE;
+                            Transform.localScale = new Vector3(USERSETTING_HOLD_SCALE, USERSETTING_HOLD_SCALE, 1f);
                             State = NoteStatus.Running;
                             goto case NoteStatus.Running;
                         }
@@ -427,13 +322,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                         {
                             distance = 4.8f;
 
-                            SetEndActive(true);
-                            //_endRenderer.enabled = true;
+                            SetEndPointActive(true);
                         }
                         else if (holdDistance >= 1.225f && distance < 4.8f) // 头未到达 尾出现
                         {
-                            SetEndActive(true);
-                            //_endRenderer.enabled = true;
+                            SetEndPointActive(true);
                         }
                         Distance = distance;
                         var dis = (distance - holdDistance) / 2 + holdDistance;
@@ -442,11 +335,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
                         lineScale = lineScale >= 1f ? 1f : lineScale;
 
-                        Transform.position = _outerPos * (dis / 4.8f); //0.325
+                        NoteHelper.Sorting.SetPosition(Transform, _outerPos * (dis / 4.8f)); //0.325
                         _tapLineTransform.localScale = new Vector3(lineScale, lineScale, 1f);
                         _thisRenderer.size = new Vector2(1.22f, size);
                         _exRenderer.size = new Vector2(1.22f, size);
-                        _endTransform.localPosition = new Vector3(0f, 0.6825f - size / 2);
+                        _endPointTransform.localPosition = new Vector3(0f, 0.6825f - size / 2, _endPointTransform.localPosition.z);
 
                         break;
                     case NoteStatus.Arrived:
@@ -456,21 +349,18 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                         var scale = Mathf.Abs(ratio);
                         _tapLineTransform.localScale = new Vector3(1f, 1f, 1f);
                         Distance = endDistance;
-                        Transform.position = _outerPos * ratio;
+                        NoteHelper.Sorting.SetPosition(Transform, _outerPos * ratio);
                         _tapLineTransform.localScale = new Vector3(scale, scale, 1f);
                         break;
                     default:
                         return;
                 }
-
-                //if (IsEX)
-                //    _exRenderer.size = _thisRenderer.size;
             }
         }
-        void TooLateCheck()
+        private void TooLateCheck()
         {
             // Too late check
-            if (IsEnded || _isJudged || AutoplayMode == AutoplayModeOption.Enable)
+            if (IsEnded || IsJudged || AutoplayMode == AutoplayModeOption.Enable)
             {
                 return;
             }
@@ -480,82 +370,140 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             if (isTooLate)
             {
-                _judgeResult = JudgeGrade.Miss;
-                _isJudged = true;
-                _judgeDiff = 150;
-                _lastHoldState = HOLD_STATE_HEAD_MISS_OR_NOT_JUDGED;
-                _noteManager.NextNote(QueueInfo);
-                _releaseTime = 114514;
+                JudgeResult = JudgeGrade.Miss;
+                IsJudged = true;
+                JudgeDiff = 150;
+                _lastHeadState = HOLD_HEAD_STATE_JUDGED;
+                NoteManager.NextNote(QueueInfo);
                 if (USERSETTING_DISPLAY_HOLD_HEAD_JUDGE_RESULT)
                 {
-                    _effectManager.PlayEffect(StartPos, new NoteJudgeResult()
+                    EffectManager.PlayTapJudgeResult(StartPos, new NoteJudgeResult()
                     {
-                        Grade = _judgeResult,
+                        Grade = JudgeResult,
                         IsBreak = IsBreak,
                         IsEX = IsEX,
-                        Diff = _judgeDiff
+                        Diff = JudgeDiff
                     });
                 }
             }
         }
-        void Check()
+        private void MineHeadCheck()
         {
-            if (IsEnded || !IsInited || _isJudged)
+            if (!IsMine || IsEnded || !IsInited || IsJudged)
             {
                 return;
             }
-            else if (!_judgableRange.InRange(ThisFrameSec) || !_noteManager.IsCurrentNoteJudgeable(QueueInfo))
+            if (GetTimeSpanToJudgeTiming() > TAP_JUDGE_SEG_3RD_PERFECT_MSEC / 1000)
+            {
+                IsJudged = true;
+                JudgeResult = JudgeGrade.Perfect;
+                NoteManager.NextNote(QueueInfo);
+                EffectManager.ResetEffect(StartPos);
+                PlayHoldEffect();
+                _lastHoldState = HOLD_STATE_PRESSED;
+            }
+        }
+        private void HeadCheck()
+        {
+            if (IsEnded || !IsInited || IsJudged)
+            {
+                return;
+            }
+            else if (!JudgableRange.InRange(ThisFrameSec) || !NoteManager.IsCurrentNoteJudgeable(QueueInfo))
             {
                 return;
             }
 
-            if (_noteManager.IsButtonClickedInThisFrame(_buttonPos) && _noteManager.TryUseButtonClickEvent(_buttonPos))
+            if (NoteManager.TryUseButtonClickEvent(_buttonPos, ThisFrameSec, out var buttonTime, JudgableRange))
             {
-                Judge(ThisFrameSec);
+                Judge(buttonTime);
             }
-            else if (_noteManager.IsSensorClickedInThisFrame(_sensorPos) && _noteManager.TryUseSensorClickEvent(_sensorPos))
+            else if (NoteManager.TryUseSensorClickEvent(SensorPos, ThisFrameSec, out var sensorTime,
+                                                       USERSETTING_TOUCHPANEL_OFFSET_SEC, JudgableRange))
             {
-                Judge(ThisFrameSec - USERSETTING_TOUCHPANEL_OFFSET_SEC);
+                Judge(sensorTime);
             }
             else
             {
                 return;
             }
 
-            if (_isJudged)
+            if (IsJudged)
             {
+                var isMineForceEnd = false;
+                if (IsMine)
+                {
+                    if (JudgeResult >= JudgeGrade.Perfect)
+                    {
+                        JudgeResult = JudgeGrade.TooFast;
+                        isMineForceEnd = true;
+                    }
+                    else
+                    {
+                        JudgeResult = JudgeGrade.Miss;
+                        isMineForceEnd = true;
+                    }
+                }
                 PlaySFX();
                 if (USERSETTING_DISPLAY_HOLD_HEAD_JUDGE_RESULT)
                 {
-                    _effectManager.PlayEffect(StartPos, new NoteJudgeResult()
+                    EffectManager.PlayTapJudgeResult(StartPos, new NoteJudgeResult()
                     {
-                        Grade = _judgeResult,
+                        Grade = JudgeResult,
                         IsBreak = IsBreak,
                         IsEX = IsEX,
-                        Diff = _judgeDiff
+                        Diff = JudgeDiff
                     });
                 }
-                _effectManager.ResetEffect(StartPos);
-                _noteManager.NextNote(QueueInfo);
+                EffectManager.ResetEffect(StartPos);
+                NoteManager.NextNote(QueueInfo);
+                if (isMineForceEnd)
+                {
+                    End();
+                }
             }
         }
-        void BodyCheck()
+        private void MineBodyCheck()
         {
-            if (!IsInited || IsEnded)
+            if (!IsMine)
+            {
+                return;
+            }
+            else if (!IsInited || IsEnded || !IsJudged)
+            {
+                return;
+            }
+            var isButtonPressed = NoteManager.CheckButtonStatusInThisFrame(_buttonPos, SwitchStatus.On);
+            var isSensorPressed = NoteManager.CheckSensorStatusInThisFrame(SensorPos, SwitchStatus.On);
+            var isPressed = isButtonPressed || isSensorPressed;
+
+            if(isPressed)
+            {
+                JudgeResult = JudgeGrade.Miss;
+                End();
+            }
+        }
+        private void BodyCheck()
+        {
+            if (IsMine)
+            {
+                return;
+            }
+            else if (!IsInited || IsEnded)
             {
                 return;
             }
 
-            if (_lastHoldState is HOLD_STATE_HEAD_JUDGED or HOLD_STATE_PRESSED)
+            if (_lastHeadState is HOLD_HEAD_STATE_JUDGED or HOLD_HEAD_STATE_JUDGED_AND_NOT_FEEDBACK || _lastHoldState is HOLD_STATE_PRESSED)
             {
-                _effectManager.ResetEffect(StartPos);
+                EffectManager.ResetEffect(StartPos);
             }
 
-            if (_lastHoldState == HOLD_STATE_HEAD_JUDGED_AND_NOT_FEEDBACK && GetRemainingTime() < Length)
+            if (_lastHeadState == HOLD_HEAD_STATE_JUDGED_AND_NOT_FEEDBACK && GetRemainingTime() < Length)
             {
-                _effectManager.PlayHoldEffect(StartPos, _judgeResult);
-                _effectManager.ResetEffect(StartPos);
-                _lastHoldState = HOLD_STATE_HEAD_JUDGED;
+                EffectManager.PlayHoldEffect(StartPos, JudgeResult);
+                EffectManager.ResetEffect(StartPos);
+                _lastHeadState = HOLD_HEAD_STATE_JUDGED;
                 if(IsClassic)
                 {
                     _thisRenderer.sprite = _holdOnSprite;
@@ -566,13 +514,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 return;
             }
-            var isButtonPressed = _noteManager.CheckButtonStatusInThisFrame(_buttonPos, SwitchStatus.On);
-            var isSensorPressed = _noteManager.CheckSensorStatusInThisFrame(_sensorPos, SwitchStatus.On);
+            var isButtonPressed = NoteManager.CheckButtonStatusInThisFrame(_buttonPos, SwitchStatus.On);
+            var isSensorPressed = NoteManager.CheckSensorStatusInThisFrame(SensorPos, SwitchStatus.On);
             var isPressed = isButtonPressed || isSensorPressed;
 
             if(IsClassic)
             {
-                if (!_isJudged || IsAutoplay)
+                if (!IsJudged || AutoplayMode == AutoplayModeOption.Enable)
                 {
                     return;
                 }
@@ -580,12 +528,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 {
                     if(GetRemainingTime() == 0)
                     {
-                        _effectManager.ResetHoldEffect(StartPos);
+                        EffectManager.ResetHoldEffect(StartPos);
                     }
                 }
                 else
                 {
-                    var isButtonReleased = _noteManager.CheckSensorStatusInPreviousFrame(_sensorPos, SwitchStatus.On) &&
+                    var isButtonReleased = NoteManager.CheckSensorStatusInPreviousFrame(SensorPos, SwitchStatus.On) &&
                                            !isButtonPressed;
                     var offset = isButtonReleased ? 0 : USERSETTING_TOUCHPANEL_OFFSET_SEC;
                     End(offset);
@@ -596,25 +544,33 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 if (isPressed || AutoplayMode == AutoplayModeOption.Enable)
                 {
                     PlayHoldEffect();
-                    _releaseTime = 0;
+                    _waitReleaseTimeSec = 0;
                     _lastHoldState = HOLD_STATE_PRESSED;
                 }
                 else
                 {
-                    if (_releaseTime <= DELUXE_HOLD_RELEASE_IGNORE_TIME_SEC)
+                    var isNeverBeenReleased = _lastHoldState != HOLD_STATE_RELEASED;
+                    var isForgiving = _waitReleaseTimeSec <= DELUXE_HOLD_RELEASE_IGNORE_TIME_SEC;
+                    var isHeadJudged = _lastHeadState != HOLD_HEAD_STATE_NOT_JUDGED;
+                    if (isHeadJudged && isNeverBeenReleased && isForgiving)
                     {
-                        _releaseTime += MajTimeline.DeltaTime;
+                        _waitReleaseTimeSec += MajTimeline.DeltaTime;
                         return;
                     }
-                    _playerReleaseTimeSec += MajTimeline.DeltaTime;
+                    else if(_waitReleaseTimeSec != 0)
+                    {
+                        PlayerReleaseTimeSec += _waitReleaseTimeSec;
+                        _waitReleaseTimeSec = 0;
+                    }
+                    PlayerReleaseTimeSec += MajTimeline.DeltaTime;
                     StopHoldEffect();
                     _lastHoldState = HOLD_STATE_RELEASED;
                 }
             }
         }
-        void ForceEndCheck()
+        private void ForceEndCheck()
         {
-            if (!_isJudged || IsEnded)
+            if (!IsJudged || IsEnded)
             {
                 return;
             }
@@ -629,7 +585,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 {
                     End();
                 }
-                else if (endTiming >= CLASSIC_HOLD_ALLOW_OVER_LENGTH_SEC || _judgeResult.IsMissOrTooFast())
+                else if (endTiming > CLASSIC_HOLD_ALLOW_OVER_LENGTH_SEC || JudgeResult.IsMissOrTooFast())
                 {
                     End();
                 }
@@ -639,20 +595,20 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 End();
             }
         }
-        void PlayHoldEffect()
+        private void PlayHoldEffect()
         {
             if (_lastHoldState != HOLD_STATE_PRESSED)
             {
-                _effectManager.PlayHoldEffect(StartPos, _judgeResult);
+                EffectManager.PlayHoldEffect(StartPos, JudgeResult);
                 _thisRenderer.sprite = _holdOnSprite;
                 _thisRenderer.sharedMaterial = HoldShineMaterial;
             }
         }
-        void StopHoldEffect()
+        private void StopHoldEffect()
         {
             if (_lastHoldState != HOLD_STATE_RELEASED)
             {
-                _effectManager.ResetHoldEffect(StartPos);
+                EffectManager.ResetHoldEffect(StartPos);
                 _thisRenderer.sprite = _holdOffSprite;
                 _thisRenderer.sharedMaterial = DefaultMaterial;
             }
@@ -663,21 +619,36 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 return;
             }
-            base.SetActive(state);
-            switch (state)
-            {
-                case true:
-                    _exObject.layer = MajEnv.DEFAULT_LAYER;
-                    break;
-                case false:
-                    _exObject.layer = MajEnv.HIDDEN_LAYER;
-                    break;
-            }
-            SetTapLineActive(state);
-            SetEndActive(state);
-            Active = state;
+            SetActiveWithRenderer(state);
         }
-        void SetTapLineActive(bool state)
+        private void SetActiveWithoutRenderer(bool state)
+        {
+            base.SetActive(state);
+        }
+        private void SetActiveWithRenderer(bool state)
+        {
+            base.SetActive(state);
+            SetNoteRendererActive(state);
+            SetExRendererActive(state);
+            SetTapLineActive(state);
+            SetEndPointActive(state);
+        }
+        private void SetNoteRendererActive(bool state)
+        {
+            _thisRenderer.enabled = state;
+        }
+        private void SetExRendererActive(bool state)
+        {
+            if (state)
+            {
+                _exRenderer.enabled = IsEX;
+            }
+            else
+            {
+                _exRenderer.enabled = false;
+            }
+        }
+        private void SetTapLineActive(bool state)
         {
             switch (state)
             {
@@ -689,59 +660,163 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     break;
             }
         }
-        void SetEndActive(bool state)
+        private void SetEndPointActive(bool state)
         {
-            switch (state)
-            {
-                case true:
-                    _endObject.layer = MajEnv.DEFAULT_LAYER;
-                    break;
-                case false:
-                    _endObject.layer = MajEnv.HIDDEN_LAYER;
-                    break;
-            }
+            _endRenderer.enabled = state;
         }
         protected override void LoadSkin()
         {
             var skin = MajInstances.SkinManager.GetHoldSkin();
-            //var _thisRenderer = GetComponent<SpriteRenderer>();
-            //var _exRenderer = transform.GetChild(0).GetComponent<SpriteRenderer>();
-            //var _tapLineRenderer = tapLine.GetComponent<SpriteRenderer>();
 
-            _holdSprite = skin.Normal;
-            _holdOnSprite = skin.Normal_On;
-            _holdOffSprite = skin.Off;
-
-            _exRenderer.sprite = skin.Ex;
-            _exRenderer.color = skin.ExEffects[0];
-            _endRenderer.sprite = skin.Ends[0];
-            _thisRenderer.sharedMaterial = DefaultMaterial;
-            _tapLineRenderer.sprite = skin.GuideLines[0];
-
-            if (IsEach)
+            if (IsMine)
             {
-                _holdSprite = skin.Each;
-                _holdOnSprite = skin.Each_On;
-                _endRenderer.sprite = skin.Ends[1];
-                _tapLineRenderer.sprite = skin.GuideLines[1];
-                _exRenderer.color = skin.ExEffects[1];
-            }
+                _holdSprite = skin.Mine;
+                _holdOnSprite = skin.Mine_On;
+                _holdOffSprite = skin.Off;
 
-            if (IsBreak)
+                _exRenderer.sprite = skin.Ex;
+                _exRenderer.color = skin.ExEffects[0];
+                _endRenderer.sprite = skin.Ends[0];
+                _thisRenderer.sharedMaterial = DefaultMaterial;
+                _tapLineRenderer.sprite = skin.GuideLines[0];
+
+                if (IsBreak)
+                {
+                    _holdSprite = skin.BreakMine;
+                    _holdOnSprite = skin.BreakMine_On;
+                    _endRenderer.sprite = skin.Ends[2];
+                    _thisRenderer.sharedMaterial = BreakMaterial;
+                    _tapLineRenderer.sprite = skin.GuideLines[2];
+                    _exRenderer.color = skin.ExEffects[2];
+                }
+            }
+            else
             {
-                _holdSprite = skin.Break;
-                _holdOnSprite = skin.Break_On;
-                _endRenderer.sprite = skin.Ends[2];
-                _thisRenderer.sharedMaterial = BreakMaterial;
-                _tapLineRenderer.sprite = skin.GuideLines[2];
-                _exRenderer.color = skin.ExEffects[2];
-            }
+                _holdSprite = skin.Normal;
+                _holdOnSprite = skin.Normal_On;
+                _holdOffSprite = skin.Off;
 
-            RendererState = RendererStatus.Off;
-            //_endRenderer.enabled = false;
+                _exRenderer.sprite = skin.Ex;
+                _exRenderer.color = skin.ExEffects[0];
+                _endRenderer.sprite = skin.Ends[0];
+                _thisRenderer.sharedMaterial = DefaultMaterial;
+                _tapLineRenderer.sprite = skin.GuideLines[0];
+
+                if (IsEach)
+                {
+                    _holdSprite = skin.Each;
+                    _holdOnSprite = skin.Each_On;
+                    _endRenderer.sprite = skin.Ends[1];
+                    _tapLineRenderer.sprite = skin.GuideLines[1];
+                    _exRenderer.color = skin.ExEffects[1];
+                }
+
+                if (IsBreak)
+                {
+                    _holdSprite = skin.Break;
+                    _holdOnSprite = skin.Break_On;
+                    _endRenderer.sprite = skin.Ends[2];
+                    _thisRenderer.sharedMaterial = BreakMaterial;
+                    _tapLineRenderer.sprite = skin.GuideLines[2];
+                    _exRenderer.color = skin.ExEffects[2];
+                }
+            }
             _thisRenderer.sprite = _holdSprite;
         }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        protected override void Autoplay()
+        {
+            if (IsMine)
+            {
+                return;
+            }
+            switch (AutoplayMode)
+            {
+                case AutoplayModeOption.Enable:
+                    if (!IsAutoplay)
+                    {
+                        return;
+                    }
+                    else if (IsJudged)
+                    {
+                        if (GetRemainingTime() == 0)
+                        {
+                            End();
+                        }
+                        return;
+                    }
+                    if (GetTimeSpanToJudgeTiming() >= -0.016667f)
+                    {
+                        var autoplayGrade = AutoplayGrade;
+                        if (((int)autoplayGrade).InRange(0, 14))
+                        {
+                            JudgeResult = autoplayGrade;
+                        }
+                        else
+                        {
+                            JudgeResult = (JudgeGrade)Randomizer.Next(0, 15);
+                        }
+                        ConvertJudgeGrade(ref JudgeResult);
+                        IsJudged = true;
+                        JudgeDiff = JudgeResult switch
+                        {
+                            < JudgeGrade.Perfect => 1,
+                            > JudgeGrade.Perfect => -1,
+                            _ => 0
+                        };
+                        PlaySFX();
+                        _lastHeadState = HOLD_HEAD_STATE_JUDGED_AND_NOT_FEEDBACK;
+                    }
+                    break;
+                case AutoplayModeOption.DJAuto_TouchPanel_First:
+                case AutoplayModeOption.DJAuto_ButtonRing_First:
+                    DJAutoplay();
+                    break;
+            }
+        }
+        private void DJAutoplay()
+        {
+            var isBtnFirst = AutoplayMode == AutoplayModeOption.DJAuto_ButtonRing_First;
+            if (!IsAutoplay || IsEnded)
+            {
+                return;
+            }
+            else if (IsJudged)
+            {
+                var remainingTime = GetRemainingTime();
+                if (remainingTime <= 2 * FRAME_LENGTH_SEC)
+                {
+                    return;
+                }
+                if (isBtnFirst)
+                {
+                    NoteManager.SimulateButtonPress(_buttonPos);
+                }
+                else
+                {
+                    NoteManager.SimulateSensorPress(SensorPos);
+                }
+                return;
+            }
+            else if (!NoteManager.IsCurrentNoteJudgeable(QueueInfo))
+            {
+                return;
+            }
+            else if (GetTimeSpanToArriveTiming() < (-FRAME_LENGTH_SEC * 2 + FRAME_LENGTH_SEC / 2))
+            {
+                return;
+            }
 
-        RendererStatus _rendererState = RendererStatus.Off;
+            if (isBtnFirst)
+            {
+                _ = NoteManager.SimulateButtonClick(_buttonPos) ||
+                    (USERSETTING_DJAUTO_POLICY == DJAutoPolicyOption.Permissive && NoteManager.SimulateSensorClick(SensorPos));
+            }
+            else
+            {
+                _ = NoteManager.SimulateSensorClick(SensorPos) ||
+                    (USERSETTING_DJAUTO_POLICY == DJAutoPolicyOption.Permissive && NoteManager.SimulateButtonClick(_buttonPos));
+            }
+        }
     }
 }

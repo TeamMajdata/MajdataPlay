@@ -1,36 +1,30 @@
-#if UNITY_STANDALONE
-using HidSharp;
-using HidSharp.Platform.Windows;
-using LibUsbDotNet;
-using LibUsbDotNet.Main;
-#endif
-using MajdataPlay.Collections;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.Numerics;
-using MajdataPlay.Settings;
-using MajdataPlay.UnsafeKit;
 using MajdataPlay.Utils;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Drawing;
-using System.IO.Pipes;
-using System.IO.Ports;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Security.Policy;
 using System.Threading;
 using UnityEngine;
-using UnityEngine.InputSystem.EnhancedTouch;
-using UnityEngine.Profiling;
-//using Microsoft.Win32;
-//using System.Windows.Forms;
-//using Application = UnityEngine.Application;
-//using System.Security.Policy;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 #nullable enable
 namespace MajdataPlay.IO
 {
     internal static unsafe partial class InputManager
     {
+        /// <summary>Gets whether the focused text field consumes keyboard game-button input.</summary>
+        public static bool SuppressKeyboardGameButtons
+        {
+            get
+            {
+                var selected = EventSystem.current?.currentSelectedGameObject;
+                return selected != null && selected.TryGetComponent<TMPro.TMP_InputField>(out var input)
+                    && input.isActiveAndEnabled && input.isFocused;
+            }
+        }
+
         public static bool IsTouchPanelConnected
         {
             get
@@ -53,18 +47,6 @@ namespace MajdataPlay.IO
 #endif
             }
         }
-        public static float TouchButtonRingEdge
-        {
-            get => _lastTouchButtonRingEdge;
-            set => _lastTouchButtonRingEdge = value;
-        }
-        public static float FingerRadius
-        {
-            get
-            {
-                return MajEnv.Settings.Debug.TouchSimulationRadius;
-            }
-        }
         public static ReadOnlySpan<SwitchStatus> ButtonStatusInThisFrame
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -85,18 +67,50 @@ namespace MajdataPlay.IO
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get => _sensorStatusInPreviousFrame;
         }
-#if UNITY_ANDROID || UNITY_IOS
-        public static ReadOnlySpan<int> ButtonClickedCountInThisFrame
+        /// <summary>Gets the gameplay clicks published by the last completed input update.</summary>
+        internal static InputClickFrame.View ClicksInThisFrame
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => _btnClickedCountInThisFrame;
+            get => _publishedClicks;
         }
-        public static ReadOnlySpan<int> SensorClickedCountInThisFrame
+        /// <summary>Gets the UI input frame published by the last completed input update.</summary>
+        internal static UiInputFrame CurrentUiFrame
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => _sensorClickedCountInThisFrame;
+            get => _publishedUiFrame;
         }
-#endif
+        /// <summary>Gets the generation that identifies the current input reset epoch.</summary>
+        internal static uint UiInputGeneration
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => _uiInputGeneration;
+        }
+        public static ref readonly InputControlState GetButtonState(ButtonZone zone)
+        {
+            ThrowIfButtonIndexOutOfRange(zone);
+            return ref _buttonControlStates[(int)zone];
+        }
+        public static ref readonly InputControlState GetSensorState(SensorArea area)
+        {
+            ThrowIfSensorIndexOutOfRange(area);
+            return ref _sensorControlStates[(int)area];
+        }
+        public static bool IsButtonPressedInThisFrame(ButtonZone zone)
+        {
+            return GetButtonState(zone).PressedThisFrame;
+        }
+        public static bool IsSensorPressedInThisFrame(SensorArea area)
+        {
+            return GetSensorState(area).PressedThisFrame;
+        }
+        public static bool IsButtonClickCompletedInThisFrame(ButtonZone zone)
+        {
+            return GetButtonState(zone).ClickCompletedThisFrame;
+        }
+        public static bool IsSensorClickCompletedInThisFrame(SensorArea area)
+        {
+            return GetSensorState(area).ClickCompletedThisFrame;
+        }
         public static ReadOnlySpan<bool> TouchPanelRawData
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -105,70 +119,32 @@ namespace MajdataPlay.IO
                 return _sensorStates.Span;
             }
         }
-        public static ReadOnlySpan<Vector4> UnitCircle
-        {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get
-            {
-                return _unitCircle.Span;
-            }
-        }
-        public static ReadOnlySpan<ulong> TouchPanelPositionSamples
-        {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get
-            {
-                return new ReadOnlySpan<ulong>(_posData, 1280 * 1280);
-            }
-        }
-        /// <summary>
-        /// Left, Top, Right, Bottom edge
-        /// </summary>
-        public static Vector4 SubScreenEdge { get; set; } = new Vector4();
 
         public static event EventHandler<InputEventArgs>? OnAnyAreaTrigger;
 
-        readonly static TimeSpan _btnDebounceThresholdMs = TimeSpan.Zero;
-        readonly static TimeSpan _sensorDebounceThresholdMs = TimeSpan.Zero;
-        readonly static TimeSpan _btnPollingRateMs = TimeSpan.Zero;
-        readonly static TimeSpan _sensorPollingRateMs = TimeSpan.Zero;
+        static TimeSpan _btnDebounceThresholdMs = TimeSpan.Zero;
+        static TimeSpan _sensorDebounceThresholdMs = TimeSpan.Zero;
 
-        readonly static ConcurrentQueue<InputDeviceReport> _touchPanelInputBuffer = new();
-        readonly static ConcurrentQueue<InputDeviceReport> _buttonRingInputBuffer = new();
+        /// <summary>The storage for gameplay click records, reused on the main thread.</summary>
+        private static readonly InputClickFrame s_clickFrame = new();
 
-        readonly static ReadOnlyMemory<KeyCode> _bindingKeys = new KeyCode[12]
-        {
-            KeyCode.B1,
-            KeyCode.B2,
-            KeyCode.B3,
-            KeyCode.B4,
-            KeyCode.B5,
-            KeyCode.B6,
-            KeyCode.B7,
-            KeyCode.B8,
-            KeyCode.Test,
-            KeyCode.SelectP1,
-            KeyCode.Service,
-            KeyCode.SelectP2
-        };
-        readonly static ReadOnlyMemory<Button> _buttons = new Button[12]
-        {
-            new Button(KeyCode.B1,ButtonZone.A1),
-            new Button(KeyCode.B2,ButtonZone.A2),
-            new Button(KeyCode.B3,ButtonZone.A3),
-            new Button(KeyCode.B4,ButtonZone.A4),
-            new Button(KeyCode.B5,ButtonZone.A5),
-            new Button(KeyCode.B6,ButtonZone.A6),
-            new Button(KeyCode.B7,ButtonZone.A7),
-            new Button(KeyCode.B8,ButtonZone.A8),
-            new Button(KeyCode.Test,ButtonZone.Test),
-            new Button(KeyCode.SelectP1,ButtonZone.P1),
-            new Button(KeyCode.Service,ButtonZone.Service),
-            new Button(KeyCode.SelectP2,ButtonZone.P2),
-        };
+        /// <summary>The read-only view of the most recently completed input update.</summary>
+        private static InputClickFrame.View _publishedClicks;
+
+        /// <summary>Reused storage for one read-only snapshot of all UI controls.</summary>
+        private static readonly UiInputFrame.Buffer s_uiBuffer = new();
+
+        /// <summary>The UI input frame published by the most recent completed input update.</summary>
+        private static UiInputFrame _publishedUiFrame;
+
+        /// <summary>The generation bumped whenever a scene reset invalidates all sampled UI input.</summary>
+        private static uint _uiInputGeneration = 1;
+
+        readonly static ReadOnlyMemory<Button> _buttons = CreateButtons();
         readonly static TimeSpan[] _btnLastTriggerTimes = new TimeSpan[12];
         readonly static SwitchStatus[] _btnStatusInPreviousFrame = new SwitchStatus[12];
         readonly static SwitchStatus[] _btnStatusInThisFrame = new SwitchStatus[12];
+        readonly static InputControlState[] _buttonControlStates = new InputControlState[12];
 
         readonly static ReadOnlyMemory<Sensor> _sensors = new Sensor[33]
         {
@@ -310,46 +286,32 @@ namespace MajdataPlay.IO
         readonly static Memory<bool> _sensorStates = new bool[35];
         readonly static SwitchStatus[] _sensorStatusInPreviousFrame = new SwitchStatus[33];
         readonly static SwitchStatus[] _sensorStatusInThisFrame = new SwitchStatus[33];
-#if UNITY_ANDROID || UNITY_IOS
-        readonly static int[] _btnClickedCountInThisFrame = new int[8];
-        readonly static int[] _sensorClickedCountInThisFrame = new int[33];
-#endif
-
-        static bool _useDummy = false;
-        readonly static bool _isBtnDebounceEnabled = false;
-        readonly static bool _isSensorDebounceEnabled = false;
-        readonly static bool _isSensorRendererEnabled = false;
+        readonly static InputControlState[] _sensorControlStates = new InputControlState[33];
+        static bool _isInited = false;
+        static bool _isBtnDebounceEnabled = false;
+        static bool _isSensorDebounceEnabled = false;
+        static bool _isSensorRendererEnabled = false;
 
         static IReadOnlyDictionary<int, int> _instanceID2SensorIndexMappingTable = new Dictionary<int, int>();
 
-#if UNITY_STANDALONE
-        readonly static IOThreadSynchronization _ioThreadSync = new IOThreadSynchronization();     
-
-        static SerialPortConnInfo _touchPanelSerialConnInfo = default;
-        static SerialPortConnInfo _ledDeviceSerialConnInfo = default;
-        static HidConnInfo _ledDeviceHidConnInfo = default;
-        static HidConnInfo _buttonRingHidConnInfo = default;
-        static UsbConnInfo _touchPanelUsbConnInfo = default;
-#endif
-
-        static int _playerIndex = 1;
-        static DeviceManufacturerOption _deviceManufacturer = DeviceManufacturerOption.General;
-        static ButtonRingDeviceOption _buttonRingDevice = ButtonRingDeviceOption.Keyboard;
-        static InputManager()
+        internal static void Init(IReadOnlyDictionary<int, int> instanceID2SensorIndexMappingTable)
         {
-            _isSensorRendererEnabled = MajEnv.Settings.Debug.DisplaySensor;
+            if(_isInited)
+            {
+                return;
+            }
+            MajDebug.LogInfo("[InputManager]Start initialization");
+            _isInited = true;
+            MajDebug.LogDebug("[InputManager]Reading config from game settings");
+            _isSensorRendererEnabled = MajEnv.UserSettings.Display.DisplaySensor;
 #if UNITY_STANDALONE
-            _btnDebounceThresholdMs = TimeSpan.FromMilliseconds(MajInstances.Settings.IO.InputDevice.ButtonRing.DebounceThresholdMs);
-            _btnPollingRateMs = TimeSpan.FromMilliseconds(MajInstances.Settings.IO.InputDevice.ButtonRing.PollingRateMs);
-            _sensorDebounceThresholdMs = TimeSpan.FromMilliseconds(MajInstances.Settings.IO.InputDevice.TouchPanel.DebounceThresholdMs);
-            _sensorPollingRateMs = TimeSpan.FromMilliseconds(MajInstances.Settings.IO.InputDevice.TouchPanel.PollingRateMs);
-            _isBtnDebounceEnabled = MajInstances.Settings.IO.InputDevice.ButtonRing.Debounce;
-            _isSensorDebounceEnabled = MajInstances.Settings.IO.InputDevice.TouchPanel.Debounce;
+            _btnDebounceThresholdMs = TimeSpan.FromMilliseconds(MajEnv.SystemSettings.IO.InputDevice.ButtonRing.DebounceThresholdMs);
+            _sensorDebounceThresholdMs = TimeSpan.FromMilliseconds(MajEnv.SystemSettings.IO.InputDevice.TouchPanel.DebounceThresholdMs);
+            _isBtnDebounceEnabled = MajEnv.SystemSettings.IO.InputDevice.ButtonRing.Debounce;
+            _isSensorDebounceEnabled = MajEnv.SystemSettings.IO.InputDevice.TouchPanel.Debounce;
 #else
             _btnDebounceThresholdMs = TimeSpan.Zero;
-            _btnPollingRateMs = TimeSpan.Zero;
             _sensorDebounceThresholdMs = TimeSpan.Zero;
-            _sensorPollingRateMs = TimeSpan.Zero;
             _isBtnDebounceEnabled = false;
             _isSensorDebounceEnabled = false;
 #endif
@@ -361,620 +323,176 @@ namespace MajdataPlay.IO
                 }
                 _sensorLastTriggerTimes[i] = TimeSpan.Zero;
             }
-            _posData = UnsafeHelper.Alloc<ulong>(1280 * 1280);
-            var samples = new Vector4[TOUCH_ANGLE_SMAPLE_COUNT];
-            var step = 2f * Mathf.PI / TOUCH_ANGLE_SMAPLE_COUNT;
-
-            for (int i = 0; i < TOUCH_ANGLE_SMAPLE_COUNT; i++)
-            {
-                var angle = step * i;
-                samples[i] = new Vector3(Mathf.Sin(angle), Mathf.Cos(angle));
-            }
-
-            _unitCircle = samples;
-            //for (var i = 0; i < 8; i++)
-            //{
-            //    _touchRecords.Add((SensorArea)i, new(10));
-            //}
-            GameManager.OnAppQuit += OnApplicationQuit;
-        }
-        internal static void Init(IReadOnlyDictionary<int, int> instanceID2SensorIndexMappingTable)
-        {
-            Input.multiTouchEnabled = true;
-            EnhancedTouchSupport.Enable();
             _instanceID2SensorIndexMappingTable = instanceID2SensorIndexMappingTable;
-            _lastScreenHeight = Screen.height;
-            _lastScreenWidth = Screen.width;
-
-            for (var x = -540; x <= 540; x++)
-            {
-                for (var y = -540; y <= 540; y++)
-                {
-                    var point = new Vector3(x / 100f, y / 100f, -10);
-                    var ray = new Ray(point, Vector3.forward);
-                    var ishit = Physics.Raycast(ray, out var hitInfom);
-                    ref var posData = ref _posData[(x + 540) * 1280 + (y + 540)];
-                    if (ishit)
-                    {
-                        var id = hitInfom.colliderInstanceID;
-                        if (_instanceID2SensorIndexMappingTable.TryGetValue(id, out var index))
-                        {
-                            posData |= 1UL << (index + 12);
-                        }
-                    }
-                }
-            }
-#if UNITY_STANDALONE
-            IODeviceDetect();
-#endif
+            ScreenTouchMapper.Init(instanceID2SensorIndexMappingTable);
+            GameManager.OnAppQuit += OnApplicationQuit;
+            GameDeviceManager.Init();
 #if UNITY_STANDALONE || UNITY_ANDROID || UNITY_IOS
             ButtonRing.Init();
 #endif
 #if UNITY_STANDALONE
             TouchPanel.Init();
-            LedDevice.Init();
 #endif
+            MajDebug.LogInfo("[InputManager]Initialization completed");
         }
-        //static ScreenInfo GenerateScreenInfo(int width, int height)
-        //{
-        //    var mainCamera = Majdata<IMainCameraProvider>.Instance!.MainCamera;
-
-        //    var positionMappingTable = new ulong[width][];
-        //    var screenToWorldPoints = new Point[width][];
-        //    for (var x = 0; x < width; x++)
-        //    {
-        //        positionMappingTable[x] = new ulong[height];
-        //        screenToWorldPoints[x] = new Point[height];
-        //        for (var y = 0; y < height; y++)
-        //        {
-        //            ref var value = ref positionMappingTable[x][y];
-        //            ref var worldPoint = ref screenToWorldPoints[x][y];
-
-        //            var pos = new Vector3(x, y);
-        //            Vector3 cubeRay = mainCamera.ScreenToWorldPoint(pos);
-        //            var rayToCenter = cubeRay - new Vector3(0, 0, -10);
-        //            worldPoint = new()
-        //            {
-        //                X = rayToCenter.x,
-        //                Y = rayToCenter.y,
-        //                Z = rayToCenter.z
-        //            };
-        //            var radToCenter = (rayToCenter).magnitude;
-
-        //            if (radToCenter > 9.28)
-        //            {
-        //                value |= 1UL << (9 + 34);
-        //                continue;
-        //            }
-        //            else if (radToCenter > 5.4f)
-        //            {
-        //                // out of the screen area to the button area
-        //                var degree = -Mathf.Atan2(rayToCenter.y, rayToCenter.x) * Mathf.Rad2Deg + 180;
-        //                var btnPos = (int)(degree / 45f);
-        //                switch (btnPos)
-        //                {
-        //                    case 0:
-        //                        value |= 1UL << (6 + 34);
-        //                        continue;
-        //                    case 1:
-        //                        value |= 1UL << (7 + 34);
-        //                        continue;
-        //                    default:
-        //                        value |= 1UL << (btnPos - 2 + 34);
-        //                        continue;
-        //                }
-        //            }
-        //            for (int i = 0; i < 9; i++)
-        //            {
-        //                var rad = FingerRadius;
-        //                var circular = new Vector3(rad * Mathf.Sin(45f * i), rad * Mathf.Cos(45f * i));
-        //                if (i == 8) circular = Vector3.zero;
-        //                var ray = new Ray(cubeRay + circular, Vector3.forward);
-        //                var ishit = Physics.Raycast(ray, out var hitInfom);
-        //                if (ishit)
-        //                {
-        //                    var id = hitInfom.colliderInstanceID;
-        //                    if (_instanceID2SensorIndexMappingTable.TryGetValue(id, out var index))
-        //                    {
-        //                        value |= 1UL << index;
-        //                    }
-        //                }
-        //            }
-        //        }
-        //    }
-
-        //    return new ScreenInfo()
-        //    {
-        //        Width = width,
-        //        Height = height,
-        //        ScreenToWorldPoints = screenToWorldPoints,
-        //        TouchPanelMappingTable = positionMappingTable,
-        //        FingerRadius = FingerRadius
-        //    };
-        //}
-#if UNITY_STANDALONE
-        static void IODeviceDetect()
-        {
-            const int YUAN_HID_1P_PID = 22352;
-            const int YUAN_HID_1P_VID = 11836;
-            const int YUAN_HID_2P_PID = 22352;
-            const int YUAN_HID_2P_VID = 11852;
-            const int DAO_HID_PID = 4644;
-            const int DAO_HID_VID = 3727;
-            const int NOV_USB_PID = 0x3003;
-            const int NOV_USB_VID = 0x3356;
-            const int GENERAL_HID_1P_PID = 33;
-            const int GENERAL_HID_1P_VID = 3235;
-            const int GENERAL_HID_2P_PID = 33;
-            const int GENERAL_HID_2P_VID = 3235;
-
-            var hidDevices = HidManager.Devices;
-#if UNITY_STANDALONE_WIN
-            var usbDevices = UsbDevice.AllDevices;
-#else
-            var usbDevices = Array.Empty<UsbRegistry>();
-#endif
-#if ENABLE_IL2CPP
-            var serialPorts = "NotSupported";
-#else
-            var serialPorts = SerialPort.GetPortNames();
-#endif
-
-            var ioSettings = MajEnv.Settings.IO;
-            var playerIndex = ioSettings.InputDevice.Player;
-            var buttonRingSettings = ioSettings.InputDevice.ButtonRing;
-            var touchPanelSettings = ioSettings.InputDevice.TouchPanel;
-            var ledDeviceSettings = ioSettings.OutputDevice.Led;
-            var userManufacturer = ioSettings.Manufacturer;
-            var userButtonRingType = buttonRingSettings.Type;
-
-            var manufacturer = DeviceManufacturerOption.General;
-            var buttonRingType = userButtonRingType ?? ButtonRingDeviceOption.Keyboard;
-
-            MajDebug.LogInfo($"All available USB devices:\n{string.Join('\n', usbDevices.Select(x => $"{x.FullName} (VID {x.Vid}, PID {x.Pid})"))}");
-            MajDebug.LogInfo($"All available HID devices:\n{string.Join('\n', hidDevices)}");
-            MajDebug.LogInfo($"All available serial ports:\n{string.Join('\n', serialPorts)}");
-
-            try
-            {
-                if (userButtonRingType is not null && buttonRingType == ButtonRingDeviceOption.Keyboard)
-                {
-                    manufacturer = DeviceManufacturerOption.General;
-
-                    _deviceManufacturer = manufacturer;
-                    _buttonRingDevice = buttonRingType;
-                    _touchPanelSerialConnInfo = new()
-                    {
-#if UNITY_STANDALONE_WIN
-                        PortName = "COM" + (touchPanelSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 3 : 4)),
-#else
-                        PortName = touchPanelSettings.SerialPortOptions.Port ?? WinSerialPortToLinuxPortName((playerIndex == 1 ? 3 : 4)),
-#endif
-                        BaudRate = touchPanelSettings.SerialPortOptions.BaudRate ?? 9600,
-                    }; 
-                    _ledDeviceSerialConnInfo = new()
-                    {
-#if UNITY_STANDALONE_WIN
-                        PortName = "COM" + (ledDeviceSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 3 : 4)),
-#else
-                        PortName = ledDeviceSettings.SerialPortOptions.Port ?? WinSerialPortToLinuxPortName((playerIndex == 1 ? 21 : 22)),
-#endif
-                        BaudRate = ledDeviceSettings.SerialPortOptions.BaudRate ?? 115200,
-                    };
-                    return;
-                }
-                else if (userManufacturer is not null)
-                {
-                    MajDebug.LogInfo("User has set the IO manufacturer and button ring type, use the user-set values");
-                    manufacturer = (DeviceManufacturerOption)userManufacturer;
-                    switch (manufacturer)
-                    {
-                        case DeviceManufacturerOption.General:
-                            buttonRingType = ButtonRingDeviceOption.HID;
-                            _touchPanelSerialConnInfo = new()
-                            {
-#if UNITY_STANDALONE_WIN
-                                PortName = "COM" + (touchPanelSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 3 : 4)),
-#else
-                                PortName = touchPanelSettings.SerialPortOptions.Port ?? WinSerialPortToLinuxPortName((playerIndex == 1 ? 3 : 4)),
-#endif
-                                BaudRate = touchPanelSettings.SerialPortOptions.BaudRate ?? 9600,
-                            };
-                            _buttonRingHidConnInfo = new()
-                            {
-                                DeviceName = buttonRingSettings.HidOptions.DeviceName ?? string.Empty,
-                                ProductId = buttonRingSettings.HidOptions.ProductId ?? (playerIndex == 1 ? GENERAL_HID_1P_PID : GENERAL_HID_2P_PID),
-                                VendorId = buttonRingSettings.HidOptions.VendorId ?? (playerIndex == 1 ? GENERAL_HID_1P_VID : GENERAL_HID_2P_VID),
-                                Exclusice = buttonRingSettings.HidOptions.Exclusice,
-                                OpenPriority = buttonRingSettings.HidOptions.OpenPriority
-                            };
-                            _ledDeviceSerialConnInfo = new()
-                            {
-#if UNITY_STANDALONE_WIN
-                                PortName = "COM" + (ledDeviceSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 3 : 4)),
-#else
-                                PortName = ledDeviceSettings.SerialPortOptions.Port ?? WinSerialPortToLinuxPortName((playerIndex == 1 ? 21 : 22)),
-#endif
-                                BaudRate = ledDeviceSettings.SerialPortOptions.BaudRate ?? 115200,
-                            };
-                            break;
-                        case DeviceManufacturerOption.Yuan:
-                            buttonRingType = ButtonRingDeviceOption.HID;
-                            _touchPanelSerialConnInfo = new()
-                            {
-#if UNITY_STANDALONE_WIN
-                                PortName = "COM" + (touchPanelSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 3 : 4)),
-#else
-                                PortName = touchPanelSettings.SerialPortOptions.Port ?? WinSerialPortToLinuxPortName((playerIndex == 1 ? 3 : 4)),
-#endif
-                                BaudRate = touchPanelSettings.SerialPortOptions.BaudRate ?? 9600,
-                            };
-                            _buttonRingHidConnInfo = new()
-                            {
-                                DeviceName = buttonRingSettings.HidOptions.DeviceName ?? string.Empty,
-                                ProductId = buttonRingSettings.HidOptions.ProductId ?? (playerIndex == 1 ? YUAN_HID_1P_PID : YUAN_HID_2P_PID),
-                                VendorId = buttonRingSettings.HidOptions.VendorId ?? (playerIndex == 1 ? YUAN_HID_1P_VID : YUAN_HID_2P_VID),
-                                Exclusice = buttonRingSettings.HidOptions.Exclusice,
-                                OpenPriority = buttonRingSettings.HidOptions.OpenPriority
-                            };
-                            _ledDeviceSerialConnInfo = new()
-                            {
-#if UNITY_STANDALONE_WIN
-                                PortName = "COM" + (ledDeviceSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 3 : 4)),
-#else
-                                PortName = ledDeviceSettings.SerialPortOptions.Port ?? WinSerialPortToLinuxPortName((playerIndex == 1 ? 21 : 22)),
-#endif
-                                BaudRate = ledDeviceSettings.SerialPortOptions.BaudRate ?? 115200,
-                            };
-                            break;
-                        case DeviceManufacturerOption.Dao:
-                            buttonRingType = ButtonRingDeviceOption.HID;
-                            _buttonRingHidConnInfo = new()
-                            {
-                                DeviceName = buttonRingSettings.HidOptions.DeviceName ?? string.Empty,
-                                ProductId = buttonRingSettings.HidOptions.ProductId ?? DAO_HID_PID,
-                                VendorId = buttonRingSettings.HidOptions.VendorId ?? DAO_HID_VID,
-                                Exclusice = buttonRingSettings.HidOptions.Exclusice,
-                                OpenPriority = buttonRingSettings.HidOptions.OpenPriority
-                            };
-                            _ledDeviceHidConnInfo = new()
-                            {
-                                DeviceName = ledDeviceSettings.HidOptions.DeviceName ?? string.Empty,
-                                ProductId = ledDeviceSettings.HidOptions.ProductId ?? DAO_HID_PID,
-                                VendorId = ledDeviceSettings.HidOptions.VendorId ?? DAO_HID_VID,
-                                Exclusice = ledDeviceSettings.HidOptions.Exclusice,
-                                OpenPriority = ledDeviceSettings.HidOptions.OpenPriority
-                            };
-                            break;
-                        case DeviceManufacturerOption.Nov:
-                            buttonRingType = ButtonRingDeviceOption.Keyboard;
-                            _touchPanelUsbConnInfo = new()
-                            {
-                                DeviceName = touchPanelSettings.UsbOptions.DeviceName ?? string.Empty,
-                                ProductId = touchPanelSettings.UsbOptions.ProductId ?? NOV_USB_PID,
-                                VendorId = touchPanelSettings.UsbOptions.VendorId ?? NOV_USB_VID,
-                                Configuration = 1,
-                                Interface = 1,
-                                PacketSize = 64
-                            };
-                            _ledDeviceSerialConnInfo = new()
-                            {
-#if UNITY_STANDALONE_WIN
-                                PortName = "COM" + (ledDeviceSettings.SerialPortOptions.Port ?? (playerIndex == 1 ? 3 : 4)),
-#else
-                                PortName = ledDeviceSettings.SerialPortOptions.Port ?? WinSerialPortToLinuxPortName((playerIndex == 1 ? 21 : 22)),
-#endif
-                                BaudRate = ledDeviceSettings.SerialPortOptions.BaudRate ?? 115200,
-                            };
-                            break;
-                        case DeviceManufacturerOption.Pipe:
-                            buttonRingType = ButtonRingDeviceOption.Pipe;
-                            break;
-                    }
-                }
-                else
-                {
-                    var yuanDefaultHidPID = YUAN_HID_1P_PID;
-                    var yuanDefaultHidVID = YUAN_HID_1P_VID;
-                    var daoDefaultHidPID = DAO_HID_PID;
-                    var daoDefaultHidVID = DAO_HID_VID;
-                    var novDefaultUsbPID = NOV_USB_PID;
-                    var novDefaultUsbVID = NOV_USB_VID;
-                    var generalDefaultHidPID = GENERAL_HID_1P_PID;
-                    var generalDefaultHidVID = GENERAL_HID_1P_VID;
-
-                    var touchPanelDefaultSerialPort = 3;
-                    var ledDeviceDefaultSerialPort = 21;
-
-                    if(playerIndex != 1)
-                    {
-                        yuanDefaultHidPID = YUAN_HID_2P_PID;
-                        yuanDefaultHidVID = YUAN_HID_2P_VID;
-                        generalDefaultHidPID = GENERAL_HID_2P_PID;
-                        generalDefaultHidVID = GENERAL_HID_2P_VID;
-                        touchPanelDefaultSerialPort = 4;
-                        ledDeviceDefaultSerialPort = 22;
-                    }
-
-
-                    MajDebug.LogInfo("User has not set the IO manufacturer and button ring type, will be detected automatically");
-                    var filteredHidDevices = hidDevices.Where(x =>
-                    {
-                        var isYuan = x.ProductID == yuanDefaultHidPID && x.VendorID == yuanDefaultHidVID;
-                        var isDao = x.ProductID == daoDefaultHidPID && x.VendorID == daoDefaultHidVID;
-                        var isGeneral = x.ProductID == generalDefaultHidPID && x.VendorID == generalDefaultHidVID;
-                        var isNov = x.ProductID == novDefaultUsbPID && x.VendorID == novDefaultUsbVID;
-                        var result = isYuan || isDao || isGeneral;
-
-                        return result;
-                    });
-                    var filteredUsbDevices = usbDevices.Where(x =>
-                    {
-                        var isNov = x.Pid == novDefaultUsbPID && x.Vid == novDefaultUsbVID;
-                        var result = isNov;
-
-                        return result;
-                    });
-                    if (filteredHidDevices.Count() != 0 || filteredUsbDevices.Count() != 0)
-                    {
-                        if (hidDevices.Any(x => x.ProductID == yuanDefaultHidPID && x.VendorID == yuanDefaultHidVID))
-                        {
-                            MajDebug.LogInfo("Manufacturer detect result: Yuan");
-                            manufacturer = DeviceManufacturerOption.Yuan;
-                            buttonRingType = ButtonRingDeviceOption.HID;
-                            _buttonRingHidConnInfo = new()
-                            {
-                                DeviceName = string.Empty,
-                                ProductId = yuanDefaultHidPID,
-                                VendorId = yuanDefaultHidVID,
-                                Exclusice = false,
-                                OpenPriority = HidOpenPriority.VeryHigh
-                            };
-                            _touchPanelSerialConnInfo = new()
-                            {
-#if UNITY_STANDALONE_WIN
-                                PortName = "COM" + touchPanelDefaultSerialPort,
-#else
-                                PortName = WinSerialPortToLinuxPortName(touchPanelDefaultSerialPort),
-#endif
-                                BaudRate = 9600,
-                            };
-                            _ledDeviceSerialConnInfo = new()
-                            {
-#if UNITY_STANDALONE_WIN
-                                PortName = "COM" + ledDeviceDefaultSerialPort,
-#else
-                                PortName = WinSerialPortToLinuxPortName(ledDeviceDefaultSerialPort),
-#endif
-                                BaudRate = 115200,
-                            };
-                        }
-                        else if (hidDevices.Any(x => x.ProductID == daoDefaultHidPID && x.VendorID == daoDefaultHidVID))
-                        {
-                            MajDebug.LogInfo("Manufacturer detect result: Dao");
-                            manufacturer = DeviceManufacturerOption.Dao;
-                            buttonRingType = ButtonRingDeviceOption.HID;
-                            _buttonRingHidConnInfo = new()
-                            {
-                                DeviceName = string.Empty,
-                                ProductId = daoDefaultHidPID,
-                                VendorId = daoDefaultHidVID,
-                                Exclusice = false,
-                                OpenPriority = HidOpenPriority.VeryHigh
-                            };
-                            _ledDeviceHidConnInfo = new()
-                            {
-                                DeviceName = string.Empty,
-                                ProductId = daoDefaultHidPID,
-                                VendorId = daoDefaultHidVID,
-                                Exclusice = false,
-                                OpenPriority = HidOpenPriority.VeryHigh
-                            };
-                        }
-                        else if (usbDevices.Any(x => x.Pid == novDefaultUsbPID && x.Vid == novDefaultUsbVID))
-                        {
-                            MajDebug.LogInfo("Manufacturer detect result: Nov");
-                            manufacturer = DeviceManufacturerOption.Nov;
-                            buttonRingType = ButtonRingDeviceOption.Keyboard;
-                            _touchPanelUsbConnInfo = new()
-                            {
-                                DeviceName = string.Empty,
-                                ProductId = novDefaultUsbPID,
-                                VendorId = novDefaultUsbVID,
-                                Configuration = 1,
-                                Interface = 1,
-                                PacketSize = 64
-                            };
-                            _ledDeviceSerialConnInfo = new()
-                            {
-#if UNITY_STANDALONE_WIN
-                                PortName = "COM" + ledDeviceDefaultSerialPort,
-#else
-                                PortName = WinSerialPortToLinuxPortName(ledDeviceDefaultSerialPort),
-#endif
-                                BaudRate = 115200,
-                            };
-                        }
-                        else if (hidDevices.Any(x => x.ProductID == generalDefaultHidPID && x.VendorID == generalDefaultHidVID))
-                        {
-                            MajDebug.LogInfo("Manufacturer detect result: General");
-                            manufacturer = DeviceManufacturerOption.General;
-                            buttonRingType = ButtonRingDeviceOption.HID;
-                            _touchPanelSerialConnInfo = new()
-                            {
-#if UNITY_STANDALONE_WIN
-                                PortName = "COM" + touchPanelDefaultSerialPort,
-#else
-                                PortName = WinSerialPortToLinuxPortName(touchPanelDefaultSerialPort),
-#endif
-                                BaudRate = 9600,
-                            };
-                            _buttonRingHidConnInfo = new()
-                            {
-                                DeviceName = string.Empty,
-                                ProductId = generalDefaultHidPID,
-                                VendorId = generalDefaultHidVID,
-                                Exclusice = false,
-                                OpenPriority = HidOpenPriority.VeryHigh
-                            };
-                            _ledDeviceSerialConnInfo = new()
-                            {
-#if UNITY_STANDALONE_WIN
-                                PortName = "COM" + ledDeviceDefaultSerialPort,
-#else
-                                PortName = WinSerialPortToLinuxPortName(ledDeviceDefaultSerialPort),
-#endif
-                                BaudRate = 115200,
-                            };
-                        }
-                        else
-                        {
-                            throw new ArgumentException("?");
-                        }
-                    }
-                    else
-                    {
-                        MajDebug.LogWarning("No HID or USB device detected, fallback to keyboard");
-                        manufacturer = DeviceManufacturerOption.General;
-                        buttonRingType = ButtonRingDeviceOption.Keyboard;
-                        _touchPanelSerialConnInfo = new()
-                        {
-#if UNITY_STANDALONE_WIN
-                            PortName = "COM" + touchPanelDefaultSerialPort,
-#else
-                            PortName = WinSerialPortToLinuxPortName(touchPanelDefaultSerialPort),
-#endif
-                            BaudRate = 9600,
-                        };
-                        _ledDeviceSerialConnInfo = new()
-                        {
-#if UNITY_STANDALONE_WIN
-                            PortName = "COM" + ledDeviceDefaultSerialPort,
-#else
-                            PortName = WinSerialPortToLinuxPortName(ledDeviceDefaultSerialPort),
-#endif
-                            BaudRate = 115200,
-                        };
-                    }
-                }
-            }
-            catch(Exception e)
-            {
-                MajDebug.LogException(e);
-            }
-            finally
-            {
-                MajDebug.LogInfo($"Player: {(playerIndex == 1 ? "1P" : "2P")}");
-                MajDebug.LogInfo($"IO manufacturer: {manufacturer}");
-                MajDebug.LogInfo($"Button ring device type: {buttonRingType}");
-                _deviceManufacturer = manufacturer;
-                _buttonRingDevice = buttonRingType;
-                _playerIndex = playerIndex;
-            }
-        }
-#endif
         internal static void OnFixedUpdate()
         {
             //_updateIOListener();
         }
+        /// <summary>Samples all input devices, updates held states, and publishes this frame's gameplay clicks.</summary>
         internal static void OnPreUpdate()
         {
-            Profiler.BeginSample("InputManager.OnPreUpdate");
-            var buttons = _buttons.Span;
-            var sensors = _sensors.Span;
-            
-            try
+            using (UnityProfiler.Create("InputManager.OnPreUpdate"))
             {
-#if UNITY_ANDROID || UNITY_IOS
-                Array.Fill(_btnClickedCountInThisFrame, 0);
-                Array.Fill(_sensorClickedCountInThisFrame, 0);
-#endif
-#if UNITY_STANDALONE || UNITY_ANDROID || UNITY_IOS
-                ButtonRing.OnPreUpdate();
-#endif
-#if UNITY_STANDALONE
-                TouchPanel.OnPreUpdate();
-                
-#endif
-                var debugOptions = MajEnv.Settings.Debug;
-                var displayOptions = MajEnv.Settings.Display;
-                var height = Screen.height;
-                var width = Screen.width;
-                var fingerRad = FingerRadius;
-                var touchRadiusAdjust = debugOptions.TouchRadiusAdjust;
-                var aExtraRad = debugOptions.TouchAAreaExtraRadius;
-                var bExtraRad = debugOptions.TouchBAreaExtraRadius;
-                var cExtraRad = debugOptions.TouchCAreaExtraRadius;
-                var dExtraRad = debugOptions.TouchDAreaExtraRadius;
-                var eExtraRad = debugOptions.TouchEAreaExtraRadius;
-                var mainScreenTransform = displayOptions.MainScreenTransform;
-                var mainScreenOffset = displayOptions.MainScreenOffset;
+                UiInputFrameClock.OnSamplingStarted();
+                TouchRadiusFrame.Begin(MajEnv.UserSettings.Display.TouchRadiusDisplay);
+                s_uiBuffer.Invalidate();
+                _publishedUiFrame = default;
+                var inputGeneration = _uiInputGeneration;
+                s_clickFrame.Clear();
+                var frame = s_clickFrame.AsReadOnly();
+                var buttons = _buttons.Span;
+                var sensors = _sensors.Span;
+                Span<SwitchStatus> buttonStates = stackalloc SwitchStatus[12];
+                Span<SwitchStatus> sensorStates = stackalloc SwitchStatus[34];
+                Span<long> buttonPressTicks = stackalloc long[12];
+                Span<long> sensorPressTicks = stackalloc long[34];
+                var devicesSampled = false;
 
-                var isModified = height != _lastScreenHeight ||
-                                 width != _lastScreenWidth ||
-                                 fingerRad != _lastFingerRadius ||
-                                 aExtraRad != _lastAAreaExtraRadius ||
-                                 bExtraRad != _lastBAreaExtraRadius ||
-                                 cExtraRad != _lastCAreaExtraRadius ||
-                                 dExtraRad != _lastDAreaExtraRadius ||
-                                 eExtraRad != _lastEAreaExtraRadius ||
-                                 touchRadiusAdjust != _lastTouchRadiusAdjust ||
-                                 mainScreenOffset != _lastMainScreenOffset;
-                if (isModified)
+                try
                 {
-                    _lastScreenWidth = width;
-                    _lastScreenHeight = height;
-                    _lastFingerRadius = fingerRad;
-                    _lastAAreaExtraRadius = aExtraRad;
-                    _lastBAreaExtraRadius = bExtraRad;
-                    _lastCAreaExtraRadius = cExtraRad;
-                    _lastDAreaExtraRadius = dExtraRad;
-                    _lastEAreaExtraRadius = eExtraRad;
-                    _lastTouchRadiusAdjust = touchRadiusAdjust;
-                    _lastMainScreenTransform = mainScreenTransform;
-                    if(_lastMainScreenTransform)
-                    {
-                        _lastMainScreenOffset = mainScreenOffset;
-                    }
-                    else
-                    {
-                        _lastMainScreenOffset = 1f;
-                    }                    
-                }
-                _version++;
-                UpdateMousePosition();
-                UpdateButtonState();
-                UpdateSensorState();
-            }
-            catch (Exception e)
-            {
-                MajDebug.LogException(e);
-            }
-            
-            for (var i = 0; i < 12; i++)
-            {
-                var btn = buttons[i];
-                _btnStatusInPreviousFrame[i] = _btnStatusInThisFrame[i];
-                _btnStatusInThisFrame[i] = btn.State;
-#if UNITY_ANDROID || UNITY_IOS
-                if(i < 8)
-                {
-                    var isClicked = _btnStatusInPreviousFrame[i] == SwitchStatus.Off &&
-                                    (ButtonRing.IsOn(i) || ButtonRing.IsHadOn(i));
-                    if(isClicked)
-                    {
-                        _btnClickedCountInThisFrame[i]++;
-                    }
-                }
+                    InputSystem.Update();
+                    // Pair the clocks before touchscreen devices sample their time-stamped input.
+                    InputClock.Calibrate(Time.realtimeSinceStartupAsDouble);
+                    ScreenTouchMapper.OnPreUpdate();
+                    GameDeviceManager.OnPreUpdate();
+                    ButtonRing.OnPreUpdate();
+#if UNITY_STANDALONE
+                    TouchPanel.OnPreUpdate();
 #endif
+                    UpdatePointerInput(buttonStates, buttonPressTicks, sensorStates, sensorPressTicks);
+                    UpdateButtonState(buttonStates, buttonPressTicks);
+                    UpdateSensorState(sensorStates, sensorPressTicks);
+                    devicesSampled = true;
+                }
+                catch (Exception e)
+                {
+                    MajDebug.LogException(e);
+                }
+
+                for (var i = 0; i < buttons.Length; i++)
+                {
+                    _btnStatusInPreviousFrame[i] = _btnStatusInThisFrame[i];
+                    _btnStatusInThisFrame[i] = buttons[i].State;
+                }
+                for (var i = 0; i < sensors.Length; i++)
+                {
+                    _sensorStatusInPreviousFrame[i] = _sensorStatusInThisFrame[i];
+                    _sensorStatusInThisFrame[i] = sensors[i].State;
+                }
+                UpdateControlStates(MajTimeline.UnscaledDeltaTime);
+
+                // A scene switch during input event dispatch invalidates this update's clicks and UI frame.
+                if (devicesSampled && inputGeneration == _uiInputGeneration && frame.IsSameFrame(s_clickFrame.AsReadOnly()))
+                {
+                    UpdateGameplayClicks(buttonPressTicks, sensorPressTicks);
+                    _publishedClicks = frame;
+                    PublishCurrentUiInputFrame();
+                }
             }
-            for (var i = 0; i < 33; i++)
+        }
+        /// <summary>Publishes the current timeline frame and reset generation as the UI input frame.</summary>
+        internal static void PublishCurrentUiInputFrame()
+        {
+            var previous = GetRawMask(_btnStatusInPreviousFrame, _sensorStatusInPreviousFrame);
+            var current = GetRawMask(_btnStatusInThisFrame, _sensorStatusInThisFrame);
+            _publishedUiFrame = s_uiBuffer.Publish(MajTimeline.FrameCount, _uiInputGeneration,
+                _buttonControlStates, _sensorControlStates, previous, current);
+            UiInputFrameClock.OnInputFramePublished(_publishedUiFrame);
+        }
+
+        /// <summary>Packs physical buttons and logical sensors into one mask in cabinet order.</summary>
+        /// <param name="buttons">The raw button statuses.</param>
+        /// <param name="sensors">The raw sensor statuses.</param>
+        /// <returns>The global mask of active controls.</returns>
+        private static ulong GetRawMask(ReadOnlySpan<SwitchStatus> buttons, ReadOnlySpan<SwitchStatus> sensors)
+        {
+            var mask = 0UL;
+            for (var i = 0; i < buttons.Length; i++)
             {
-                var sen = sensors[i];
-                _sensorStatusInPreviousFrame[i] = _sensorStatusInThisFrame[i];
-                _sensorStatusInThisFrame[i] = sen.State;
+                if (buttons[i] == SwitchStatus.On)
+                {
+                    mask |= 1UL << i;
+                }
             }
-            Profiler.EndSample();
+            for (var i = 0; i < sensors.Length; i++)
+            {
+                if (sensors[i] == SwitchStatus.On)
+                {
+                    mask |= 1UL << (UiInputSource.ButtonCount + i);
+                }
+            }
+            return mask;
+        }
+        /// <summary>Updates the held, click and release state machines of every button and sensor.</summary>
+        /// <param name="deltaTime">The frame duration used for delayed pulses.</param>
+        internal static void UpdateControlStates(float deltaTime)
+        {
+            for (var i = 0; i < _buttonControlStates.Length; i++)
+            {
+                UpdateControlState(
+                    ref _buttonControlStates[i],
+                    _btnStatusInPreviousFrame[i],
+                    _btnStatusInThisFrame[i],
+                    deltaTime);
+            }
+
+            for (var i = 0; i < _sensorControlStates.Length; i++)
+            {
+                UpdateControlState(
+                    ref _sensorControlStates[i],
+                    _sensorStatusInPreviousFrame[i],
+                    _sensorStatusInThisFrame[i],
+                    deltaTime);
+            }
+        }
+        internal static void ResetUIInputForSceneChange()
+        {
+            _uiInputGeneration++;
+            if (_uiInputGeneration == 0)
+            {
+                _uiInputGeneration = 1;
+            }
+            s_uiBuffer.Invalidate();
+            _publishedUiFrame = default;
+            UiInputFrameClock.OnSceneReset();
+            s_clickFrame.Clear();
+            _publishedClicks = default;
+            for (var i = 0; i < _buttonControlStates.Length; i++)
+            {
+                _buttonControlStates[i].ResetForSceneChange(
+                    _btnStatusInThisFrame[i] == SwitchStatus.On);
+            }
+
+            for (var i = 0; i < _sensorControlStates.Length; i++)
+            {
+                _sensorControlStates[i].ResetForSceneChange(
+                    _sensorStatusInThisFrame[i] == SwitchStatus.On);
+            }
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void UpdateControlState(
+            ref InputControlState state,
+            SwitchStatus previousStatus,
+            SwitchStatus currentStatus,
+            float deltaTime)
+        {
+            var isPressed = currentStatus == SwitchStatus.On;
+            state.Update(
+                isPressed,
+                previousStatus == SwitchStatus.Off && isPressed,
+                previousStatus == SwitchStatus.On && !isPressed,
+                deltaTime);
         }
         public static void BindAnyArea(EventHandler<InputEventArgs> checker) => OnAnyAreaTrigger += checker;
         public static void BindArea(EventHandler<InputEventArgs> checker, ButtonZone sType)
@@ -1258,6 +776,15 @@ namespace MajdataPlay.IO
             }
             return true;
         }
+        static Button[] CreateButtons()
+        {
+            var bindings = KeyboardHelper.ButtonBindings;
+            var buttons = new Button[bindings.Length];
+            for (var i = 0; i < bindings.Length; i++)
+                buttons[i] = new Button(bindings[i], (ButtonZone)i);
+            return buttons;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static Button? GetButton(ButtonZone zone)
         {
@@ -1292,10 +819,7 @@ namespace MajdataPlay.IO
         }
         static void OnApplicationQuit(object? sender, EventArgs? e)
         {
-            if (_posData is not null)
-            {
-                UnsafeHelper.Free(_posData);
-            }
+            ScreenTouchMapper.Dispose();
             GameManager.OnAppQuit -= OnApplicationQuit;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1352,6 +876,19 @@ namespace MajdataPlay.IO
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static long Earliest(long left, long right)
+        {
+            if (left == 0)
+            {
+                return right;
+            }
+            if (right == 0)
+            {
+                return left;
+            }
+            return Math.Min(left, right);
+        }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static void ThrowIfButtonIndexOutOfRange(ButtonZone target)
         {
             if (target > ButtonZone.P2 || target < ButtonZone.A1)
@@ -1369,77 +906,6 @@ namespace MajdataPlay.IO
         {
             return (int)area;
         }
-#if UNITY_STANDALONE
-        static string WinSerialPortToLinuxPortName(int port)
-        {
-            return $"/dev/ttyUSB{port - 1}";
-        }
-        class IOThreadSynchronization
-        {
-            public ReadOnlySpan<byte> ReadBuffer
-            {
-                get
-                {
-                    return ReadBufferMemory.Span;
-                }
-            }
-            public Span<byte> WriteBuffer
-            {
-                get
-                {
-                    return WriteBufferMemory.Span;
-                }
-            }
-            public Memory<byte> WriteBufferMemory { get; set; } = Memory<byte>.Empty;
-            public ReadOnlyMemory<byte> ReadBufferMemory { get; set; } = ReadOnlyMemory<byte>.Empty;
-            public NamedPipeClientStream PipeClientStream { get; set; }
 
-            readonly EventWaitHandle _readReadyEvent = new(false, EventResetMode.AutoReset);
-            readonly EventWaitHandle _readConsumedEvent = new(false, EventResetMode.AutoReset);
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public bool WaitReadReady()
-            {
-                return _readReadyEvent.WaitOne();
-            }
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public void SignalReadReady()
-            {
-                _readReadyEvent.Set();
-            }
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public bool WaitReadConsumed()
-            {
-                return _readConsumedEvent.WaitOne();
-            }
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public void SignalReadConsumed()
-            {
-                _readConsumedEvent.Set();
-            }
-        }
-        readonly struct HidConnInfo
-        {
-            public string DeviceName { get; init; }
-            public int ProductId { get; init; }
-            public int VendorId { get; init; }
-            public bool Exclusice { get; init; }
-            public HidOpenPriority OpenPriority { get; init; }
-        }
-        readonly struct UsbConnInfo
-        {
-            public string DeviceName { get; init; }
-            public int ProductId { get; init; }
-            public int VendorId { get; init; }
-            public byte Configuration { get; init; }
-            public int Interface { get; init; }
-            public int PacketSize { get; init; }
-        }
-        readonly struct SerialPortConnInfo
-        {
-            public string PortName { get; init; }
-            public int BaudRate { get; init; }
-        }
-#endif
     }
 }

@@ -1,3 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 ffmpeg.exe filter=lfs diff=lfs merge=lfs -text
+Assets/Plugins/MajdataPlay/Platform/Android/MajdataPlay.Platform.Android.Runtime.xml filter=lfs diff=lfs merge=lfs -text

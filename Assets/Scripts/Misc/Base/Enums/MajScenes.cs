@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
+#nullable enable
 namespace MajdataPlay
 {
     public enum MajScenes
@@ -11,13 +12,15 @@ namespace MajdataPlay
         Init,
         Title,
         Login,
+        Calibrator,
         List,
         Game,
         Result,
         Setting,
         SortFind,
         TotalResult,
-        Parctice,
+        /// <summary>The practice range selection scene.</summary>
+        Practice,
         View,
         Test,
         Empty,

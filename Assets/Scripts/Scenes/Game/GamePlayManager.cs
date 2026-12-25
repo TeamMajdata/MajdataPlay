@@ -1,11 +1,13 @@
 using Cysharp.Text;
 using Cysharp.Threading.Tasks;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.Editor;
 using MajdataPlay.Extensions;
 using MajdataPlay.IO;
 using MajdataPlay.Net;
 using MajdataPlay.Numerics;
 using MajdataPlay.Recording;
+using MajdataPlay.Recording.Android;
 using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Scenes.List;
@@ -13,30 +15,35 @@ using MajdataPlay.Settings;
 using MajdataPlay.Settings.Runtime;
 using MajdataPlay.Timer;
 using MajdataPlay.Utils;
+using MajdataPlay.Utils.OffsetAnalysis;
+using MajOffset;
 using MajSimai;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Profiling;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 
 namespace MajdataPlay.Scenes.Game
 {
 #nullable enable
-    public class GamePlayManager : MonoBehaviour, INoteController
+    public class GamePlayManager : MajBehaviour, INoteController, IUiInputRoot
     {
+        /// <summary>Gets the logical scene that owns these gameplay controls.</summary>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Game;
+
         public float NoteSpeed { get; private set; } = 7f;
         public float TouchSpeed { get; private set; } = 7f;
         public bool IsClassicMode
         {
             get
             {
-                return (_setting?.Judge.Mode ?? JudgeModeOption.Modern) == JudgeModeOption.Classic;
+                return (_userSettings?.Judge.Mode ?? JudgeModeOption.Modern) == JudgeModeOption.Classic;
             }
         }
         // Timeline
@@ -44,6 +51,15 @@ namespace MajdataPlay.Scenes.Game
         /// The timing of the current Update<para>Unit: Second</para>
         /// </summary>
         public float ThisFrameSec => _thisFrameSec;
+
+        /// <summary>Maps an input timestamp of the current frame onto the chart time the press happened at.</summary>
+        /// <param name="inputTicks">The <see cref="InputClock"/> timestamp of the press.</param>
+        /// <param name="seconds">Receives the chart time of the press.</param>
+        /// <returns>True when the timestamp belongs to the current frame and could be mapped.</returns>
+        public bool TryGetMusicTimeAt(long inputTicks, out float seconds)
+        {
+            return _musicTimeMap.TryMap(inputTicks, MajTimeline.FrameCount, out seconds);
+        }
         /// <summary>
         ///  The first Note appear timing
         /// </summary>
@@ -68,9 +84,9 @@ namespace MajdataPlay.Scenes.Game
             get => ModInfo.AutoPlay;
         }
 
-        public JudgeGrade AutoplayGrade { get; private set; } =  JudgeGrade.Perfect;
+        public JudgeGrade AutoplayGrade { get; private set; } = JudgeGrade.Perfect;
         public GameModInfo ModInfo { get; private set; }
-        public float PlaybackSpeed 
+        public float PlaybackSpeed
         {
             get => ModInfo.PlaybackSpeed;
         }
@@ -79,142 +95,215 @@ namespace MajdataPlay.Scenes.Game
         public bool IsPracticeMode => _gameInfo.IsPracticeMode;
         internal GameMode Mode => _gameInfo.Mode;
         public MaiScore? HistoryScore { get; private set; }
-        public Material BreakMaterial { get; } = MajEnv.BreakMaterial;
-        public Material DefaultMaterial { get; } = MajEnv.DefaultMaterial;
-        public Material HoldShineMaterial { get; } = MajEnv.HoldShineMaterial;
-
-        public GameObject AllPerfectAnimation;
-        public GameObject FullComboAnimation;
-
+        public Material BreakMaterial { get; private set; }
+        public Material DefaultMaterial { get; private set; }
+        public Material HoldShineMaterial { get; private set; }
 
         [SerializeField]
-        Sprite _maskSpriteA;
+        private GameObject _allPerfectAnimation;
         [SerializeField]
-        Sprite _maskSpriteB;
+        private GameObject _fullComboAnimation;
         [SerializeField]
-        Animator _bgInfoHeaderAnim;
-        [SerializeField]
-        GameSetting _setting = MajInstances.Settings;
-        [SerializeField]
-        GameObject _skipBtn;
-        [SerializeField]
-        SpriteMask _noteMask;
-        [SerializeField]
-        RectTransform _mainDisplayer;
-        [ReadOnlyField]
-        [SerializeField]
-        float _thisFrameSec = 0f;
-        [ReadOnlyField]
-        [SerializeField]
-        float _thisFixedUpdateSec = 0f;
-        [ReadOnlyField]
-        [SerializeField]
-        float _firstNoteAppearTiming = 0f;
-        [ReadOnlyField]
-        [SerializeField]
-        float _audioStartTime = -114514;
-        int _chartRotation = 0;
+        private GameObject _gameOverAnimation;
 
-        bool _isTrackSkipAvailable = MajEnv.Settings?.Game.TrackSkip ?? false;
-        bool _isFastRetryAvailable = MajEnv.Settings?.Game.FastRetry ?? false;
-        float? _allNotesFinishedTiming = null;
-        float _2367PressTime = 0;
-        float _3456PressTime = 0;
-        float _p1SkipTime = 0;
-        float _devicePlaybackOffset = 0f;
+        [SerializeField]
+        [FormerlySerializedAs("chartVisualDisplayer")]
+        private ChartVisualDisplayer _chartVisualDisplayer;
+
+        [SerializeField]
+        [FormerlySerializedAs("timeDisplayer")]
+        private TimeDisplayer _timeDisplayer;
+
+        [SerializeField]
+        [FormerlySerializedAs("chartInfoDisplayer")]
+        private ChartInfoDisplayer _chartInfoDisplayer;
+
+        [SerializeField]
+        [FormerlySerializedAs("levelCircleDisplayer")]
+        private Image _levelCircleDisplayer;
+
+        [SerializeField]
+        [FormerlySerializedAs("levelBGDisplayer")]
+        private Image _levelBGDisplayer;
+
+        [SerializeField]
+        private Sprite _maskSpriteA;
+        [SerializeField]
+        private Sprite _maskSpriteB;
+        [SerializeField]
+        private Animator _bgInfoHeaderAnim;
+        private UserSetting _userSettings;
+        private SystemSetting _systemSettings;
+        [SerializeField]
+        private GameObject _skipBtn;
+        [SerializeField]
+        private SpriteMask _noteMask;
+        [SerializeField]
+        private RectTransform _mainDisplayer;
+        [ReadOnlyField]
+        [SerializeField]
+        private float _thisFrameSec = 0f;
+        [ReadOnlyField]
+        [SerializeField]
+        private float _thisFixedUpdateSec = 0f;
+        [ReadOnlyField]
+        [SerializeField]
+        private float _firstNoteAppearTiming = 0f;
+        [ReadOnlyField]
+        [SerializeField]
+        private float _audioStartTime = -114514;
+        private int _chartRotation = 0;
+
+        /// <summary>The controller that owns gameplay shortcut input and hold state.</summary>
+        private FnController _fnController = null!;
+
+        /// <summary>Recognizes the end-of-track prompt when it is visible.</summary>
+        private SkipButton? _skipButton;
+
+        /// <summary>Accepts a new A4 button or sensor press at the manual start prompt.</summary>
+        private readonly UiActionBinding _manualStart = new(UiActionSampling.ControlState,
+            UiActionAggregation.PerSource, ButtonZone.A4, SensorArea.A4);
+
+        /// <summary>Whether the loading sequence is waiting for a manual start command.</summary>
+        private bool _waitingForManualStart;
+
+        private Accurate _historyAccurate;
+
+        private bool _isEnforceFastRetry = false;
+        private bool _isManualStartGame = false;
+        private float? _allNotesFinishedTiming = null;
+        private EnforceGameFailureCondition _enforceGameFailureCondition = EnforceGameFailureCondition.Disabled;
+
+        private float _devicePlaybackOffset = 0f;
 
         // Offset
-        float _chartOffset = 0f;
+        private float _chartOffset = 0f;
         /// <summary>
         /// Setting - Judge - AudioOffset
         /// </summary>
-        float _audioTimeOffsetSec = 0f;
-        float _displayOffsetSec = 0f;
+        private float _audioTimeOffsetSec = 0f;
+        private float _displayOffsetSec = 0f;
 
         // From simai command &mv_seek
-        float _videoOffsetSec = 0f;
+        private float _videoOffsetSec = 0f;
         // From simai command &mv_wait
-        float _videoWaitTimeSec = 0f;
+        private float _videoWaitTimeSec = 0f;
 
-        Task _generateAnswerSFXTask = Task.CompletedTask;
-        TextMeshProUGUI _errText;
-        MajTimer _timer = MajTimeline.CreateTimer();
-        float _audioTrackStartAt = 0f;
+        private Task _generateAnswerSFXTask = Task.CompletedTask;
+        private TextMeshProUGUI _errText;
+        private MajTimer _timer = MajTimeline.CreateTimer();
+        private float _audioTrackStartAt = 0f;
 
-        GameInfo _gameInfo;
+        private GameInfo _gameInfo;
 
-        SimaiFile _simaiFile;
-        SimaiChart _chart;
-        ChartSetting _chartSetting;
-        ISongDetail _songDetail;
+        private SimaiFile _simaiFile;
+        private SimaiChart _chart;
+        private ChartSetting _chartSetting;
+        private ISongDetail _songDetail;
 
-        float _trackVolume = 1f;
+        private float _trackVolume = 1f;
 
-        GameplayScreenRotationAngleOption _screenRotationAngle = GameplayScreenRotationAngleOption.Zero;
+        private GameplayScreenRotationAngleOption _screenRotationAngle = GameplayScreenRotationAngleOption.Zero;
 
-        AudioSampleWrap? _audioSample = null;
+        private AudioSampleWrap? _audioSample = null;
+        private bool _hasPreRollMusic;
+        private float _preRollSeconds;
+        /// <summary>The timeline time when the non-pre-roll stream started playing.</summary>
+        private double? _musicPlaybackStartedAt;
 
-        BGManager _bgManager;
-        NoteLoader _noteLoader;
-        NoteManager _noteManager;
-        NoteAudioManager _noteAudioManager;
-        NotePoolManager _notePoolManager;
-        NoteEffectPool _noteEffectPool;
-        ObjectCounter _objectCounter;
-        TimeDisplayer _timeDisplayer;
-        RecorderStatusDisplayer _recorderStateDisplayer;
+        private BGManager _bgManager;
+        private NoteLoader _noteLoader;
+        private NoteManager _noteManager;
+        private NoteAudioManager _noteAudioManager;
+        private NotePoolManager _notePoolManager;
+        private NoteEffectPool _noteEffectPool;
+        private ObjectCounter _objectCounter;
+        private RecorderStatusDisplayer _recorderStateDisplayer;
 
-        readonly CancellationTokenSource _cts = new();
-        readonly ListConfig _listConfig = MajEnv.RuntimeConfig?.List ?? new();
-        readonly SceneSwitcher _sceneSwitcher = MajInstances.SceneSwitcher;
+        private readonly CancellationTokenSource _cts = new();
+        private readonly ListConfig _listConfig = MajEnv.RuntimeConfig?.List ?? new();
+        private readonly SceneSwitcher _sceneSwitcher = MajInstances.SceneSwitcher;
 
-        readonly static Utf16PreparedFormat<float, float> ERROR_TEXT_FORMAT = ZString.PrepareUtf16<float, float>("Delta\nAudio {0:F4}\nVideo {1:F4}");
+        private static readonly Utf16PreparedFormat<float, float, float, float> ERROR_TEXT_FORMAT = ZString.PrepareUtf16<float, float, float, float>("Audio {0:F3}\nVideo {1:F3}\nLat {2:F3}\nRate {3:F0}ppm");
+
+        /// <summary>Holds the time constant of the exponential smoothing applied to the diagnostic values.</summary>
+        private const float DIAGNOSTIC_SMOOTHING_SEC = 0.5f;
+        /// <summary>Holds the minimum interval between diagnostic text refreshes.</summary>
+        private const float DIAGNOSTIC_TEXT_INTERVAL_SEC = 0.25f;
+
+        /// <summary>Holds the extra silence added before the user's lead-in so the clock can settle before the chart starts.</summary>
+        private const float PRE_ROLL_MARGIN_SEC = 0.5f;
+
+        private readonly AudioLockedGameClock _gameClock = new();
+#if UNITY_ANDROID || UNITY_EDITOR
+        /// <summary>Tracks Android BassSimple startup and recovery for this play only.</summary>
+        private AudioSyncTrace? _syncTrace;
+#endif
+        private MusicTimeMap _musicTimeMap = new();
+        /// <summary>The provider used for the previous chart clock sample.</summary>
+        private ITimeProvider? _musicTimeProvider;
+        private float _displayedAudioDifference;
+        private float _displayedVideoDifference;
+        private float _displayedLatency;
+        private float _displayedRatePpm;
+        private float _diagnosticTextTimer;
+        private bool _hasDiagnosticValues;
 
         #region GameLoading
 
-        void Awake()
+        protected override void Awake()
         {
+            base.Awake();
+            var gameplayCamera = Camera.main;
+            if (gameplayCamera != null)
+            {
+                gameplayCamera.transparencySortMode = TransparencySortMode.CustomAxis;
+                gameplayCamera.transparencySortAxis = Vector3.forward;
+            }
             Majdata<GamePlayManager>.Instance = this;
             Majdata<INoteController>.Instance = this;
             Majdata<INoteTimeProvider>.Instance = this;
             _gameInfo = Majdata<GameInfo>.Instance!;
+            _userSettings = MajEnv.UserSettings;
+            _systemSettings = MajEnv.SystemSettings;
+            _enforceGameFailureCondition = _userSettings.Game.EnforceGameFailure;
+            _isEnforceFastRetry = (int)_enforceGameFailureCondition % 2 == 0;
+            _isManualStartGame = _userSettings.Game.ManualStartGame;
+            DefaultMaterial = RuntimeDatabase.Note.DefaultMaterial;
+            BreakMaterial = RuntimeDatabase.Note.BreakMaterial;
+            HoldShineMaterial = RuntimeDatabase.Note.HoldShineMaterial;
             if (_gameInfo is null || _gameInfo.Current is null)
             {
                 throw new ArgumentNullException(nameof(_gameInfo));
             }
             //print(MajInstances.GameManager.SelectedIndex);
-            _screenRotationAngle = _setting.Display.GameplayScreenRotationAngle;
+            _screenRotationAngle = _systemSettings.Rendering.GameplayScreenRotationAngle;
             _songDetail = _gameInfo.Current;
             HistoryScore = ScoreManager.GetScore(_songDetail, _listConfig.SelectedDiff);
+            if (HistoryScore is not null)
+            {
+                _historyAccurate = HistoryScore.Acc;
+            }
             _timer = MajTimeline.CreateTimer();
             _chartSetting = _gameInfo.ChartSettings;
-            if(_setting.Debug.OffsetUnit == OffsetUnitOption.Second)
+            var diffColor = RuntimeDatabase.DifficultyColors[(int)_gameInfo.CurrentLevel];
+            _levelCircleDisplayer.color = diffColor;
+            _levelBGDisplayer.color = diffColor;
+            if (_userSettings.Judge.OffsetUnit == OffsetUnitOption.Second)
             {
-                _audioTimeOffsetSec = _setting.Judge.AudioOffset;
+                _audioTimeOffsetSec = _userSettings.Judge.AudioOffset;
                 _audioTimeOffsetSec += _chartSetting.AudioOffset;
-                _displayOffsetSec = _setting.Debug.DisplayOffset;
+                _displayOffsetSec = _systemSettings.Debug.DisplayOffset;
             }
             else
             {
-                _audioTimeOffsetSec = _setting.Judge.AudioOffset * MajEnv.FRAME_LENGTH_SEC;
+                _audioTimeOffsetSec = _userSettings.Judge.AudioOffset * MajEnv.FRAME_LENGTH_SEC;
                 _audioTimeOffsetSec += _chartSetting.AudioOffset * MajEnv.FRAME_LENGTH_SEC;
-                _displayOffsetSec = _setting.Debug.DisplayOffset * MajEnv.FRAME_LENGTH_SEC;
+                _displayOffsetSec = _systemSettings.Debug.DisplayOffset * MajEnv.FRAME_LENGTH_SEC;
             }
-            switch(_screenRotationAngle)
-            {
-                case GameplayScreenRotationAngleOption._90:
-                    _mainDisplayer.rotation = Quaternion.Euler(0, 0, -90);
-                    break;
-                case GameplayScreenRotationAngleOption._180:
-                    _mainDisplayer.rotation = Quaternion.Euler(0, 0, -180);
-                    break;
-                case GameplayScreenRotationAngleOption._270:
-                    _mainDisplayer.rotation = Quaternion.Euler(0, 0, -270);
-                    break;
-            }
-            _trackVolume = (MajEnv.Settings.Audio.Volume.Track + _chartSetting.TrackVolumeOffset).Clamp(0, 2);
+            _trackVolume = (MajEnv.UserSettings.Volume.Track + _chartSetting.TrackVolumeOffset).Clamp(0, 2);
 #if !UNITY_EDITOR && UNITY_STANDALONE
-            if(_setting.Debug.HideCursorInGame)
+            if(_systemSettings.Common.HideCursorInGame)
             {
                 Cursor.visible = false;
             }
@@ -229,12 +318,25 @@ namespace MajdataPlay.Scenes.Game
                 Destroy(GameObject.Find("EventSystem"));
             }
 #if UNITY_ANDROID || UNITY_IOS
-            InputManager.UseOuterTouchAsSensor = _setting.Game.ButtonRingForTouch;
+            InputManager.UseOuterTouchAsSensor = _userSettings.Game.ButtonRingForTouch;
+            InputManager.UseGameplayTouchEnhancementFeatures = true;
 #endif
             InputManager.TouchButtonRingEdge = 5.4f;
-            MajInstances.SceneSwitcher.HideMV();
+            InputManager.Override_TouchSimulationRadius = default;
+            InputManager.Override_TouchAAreaExtraRadius = default;
+            InputManager.Override_TouchBAreaExtraRadius = default;
+            InputManager.Override_TouchCAreaExtraRadius = default;
+            InputManager.Override_TouchDAreaExtraRadius = default;
+            InputManager.Override_TouchEAreaExtraRadius = default;
+
+            MajInstances.BackgroundVideo.Hide();
+
+            _chartInfoDisplayer.SetMetadata(_songDetail, _gameInfo.CurrentLevel);
+            _skipButton = _skipBtn.GetComponent<SkipButton>();
+            _fnController = GetComponent<FnController>();
+            _fnController.Init();
         }
-        void Start()
+        private void Start()
         {
             _noteManager = Majdata<NoteManager>.Instance!;
             _bgManager = Majdata<BGManager>.Instance!;
@@ -247,12 +349,25 @@ namespace MajdataPlay.Scenes.Game
             _recorderStateDisplayer = Majdata<RecorderStatusDisplayer>.Instance!;
 
             _errText = GameObject.Find("ErrText").GetComponent<TextMeshProUGUI>();
-            _chartRotation = _setting.Game.Rotation.Clamp(-7, 7);
-            
+            _chartRotation = _userSettings.Game.Rotation.Clamp(-7, 7);
+
+            switch (_screenRotationAngle)
+            {
+                case GameplayScreenRotationAngleOption._90:
+                    _mainDisplayer.rotation = Quaternion.Euler(0, 0, -90);
+                    break;
+                case GameplayScreenRotationAngleOption._180:
+                    _mainDisplayer.rotation = Quaternion.Euler(0, 0, -180);
+                    break;
+                case GameplayScreenRotationAngleOption._270:
+                    _mainDisplayer.rotation = Quaternion.Euler(0, 0, -270);
+                    break;
+            }
+
             InitGame().Forget();
             return;
         }
-        void LoadDanModSettings()
+        private void LoadDanModSettings()
         {
             var danInfo = _gameInfo.DanInfo;
             var playbackSpeed = ModInfo.PlaybackSpeed;
@@ -266,7 +381,7 @@ namespace MajdataPlay.Scenes.Game
             var judgeStyle = ModInfo.JudgeStyle;
             var subdivideSlideJudgeGrade = ModInfo.SubdivideSlideJudgeGrade;
             var noteMask = ModInfo.NoteMask;
-            foreach (var (k,v) in danInfo!.Mods)
+            foreach (var (k, v) in danInfo!.Mods)
             {
                 switch (k)
                 {
@@ -295,26 +410,54 @@ namespace MajdataPlay.Scenes.Game
                                 bool value = v.ToObject<bool>();
                                 switch (k)
                                 {
-                                    case "AllBreak": isAllBreak = value; break;
-                                    case "AllEx": isAllEx = value; break;
-                                    case "AllTouch": isAllTouch = value; break;
-                                    case "ButtonRingForTouch": isUseButtonRingForTouch = value; break;
-                                    case "IsSlideNoHead": isSlideNoHead = value; break;
-                                    case "IsSlideNoTrack": isSlideNoTrack = value; break;
-                                    case "SubdivideSlideJudgeGrade": subdivideSlideJudgeGrade = value; break;
+                                    case "AllBreak":
+                                        isAllBreak = value;
+                                        break;
+                                    case "AllEx":
+                                        isAllEx = value;
+                                        break;
+                                    case "AllTouch":
+                                        isAllTouch = value;
+                                        break;
+                                    case "ButtonRingForTouch":
+                                        isUseButtonRingForTouch = value;
+                                        break;
+                                    case "IsSlideNoHead":
+                                        isSlideNoHead = value;
+                                        break;
+                                    case "IsSlideNoTrack":
+                                        isSlideNoTrack = value;
+                                        break;
+                                    case "SubdivideSlideJudgeGrade":
+                                        subdivideSlideJudgeGrade = value;
+                                        break;
                                 }
                             }
                             else if (bool.TryParse(v.ToString(), out var boolValue))
                             {
                                 switch (k)
                                 {
-                                    case "AllBreak": isAllBreak = boolValue; break;
-                                    case "AllEx": isAllEx = boolValue; break;
-                                    case "AllTouch": isAllTouch = boolValue; break;
-                                    case "ButtonRingForTouch": isUseButtonRingForTouch = boolValue; break;
-                                    case "IsSlideNoHead": isSlideNoHead = boolValue; break;
-                                    case "IsSlideNoTrack": isSlideNoTrack = boolValue; break;
-                                    case "SubdivideSlideJudgeGrade": subdivideSlideJudgeGrade = boolValue; break;
+                                    case "AllBreak":
+                                        isAllBreak = boolValue;
+                                        break;
+                                    case "AllEx":
+                                        isAllEx = boolValue;
+                                        break;
+                                    case "AllTouch":
+                                        isAllTouch = boolValue;
+                                        break;
+                                    case "ButtonRingForTouch":
+                                        isUseButtonRingForTouch = boolValue;
+                                        break;
+                                    case "IsSlideNoHead":
+                                        isSlideNoHead = boolValue;
+                                        break;
+                                    case "IsSlideNoTrack":
+                                        isSlideNoTrack = boolValue;
+                                        break;
+                                    case "SubdivideSlideJudgeGrade":
+                                        subdivideSlideJudgeGrade = boolValue;
+                                        break;
                                 }
                             }
                         }
@@ -363,17 +506,17 @@ namespace MajdataPlay.Scenes.Game
                 SubdivideSlideJudgeGrade = subdivideSlideJudgeGrade
             };
         }
-        void LoadGameMod()
+        private void LoadGameMod()
         {
-            var modsetting = MajInstances.GameManager.Settings.Mod;
-            ModInfo = modsetting;
+            var modsetting = MajInstances.GameManager.SystemSettings.Mod;
+            ModInfo = new GameModInfo(modsetting, _userSettings.Game);
             //AutoplayParam = mod5.Value ?? 7;
         }
         /// <summary>
         /// Parse the chart and load it into memory, or dump it locally if the chart is online
         /// </summary>
         /// <returns></returns>
-        async UniTaskVoid InitGame()
+        private async UniTaskVoid InitGame()
         {
             State = GamePlayStatus.Loading;
             var token = _cts.Token;
@@ -420,22 +563,26 @@ namespace MajdataPlay.Scenes.Game
                         lastPercent = percent;
                         _sceneSwitcher.SetLoadingText($"{"MAJTEXT_DOWNLOADING_PICTURE".i18n()}...\n{percent * 100:F2}%");
                     }
-                    lastPercent = 0;
-                    progress.Reset();
-                    token.ThrowIfCancellationRequested();
-                    _sceneSwitcher.SetLoadingText($"{"MAJTEXT_DOWNLOADING_VIDEO".i18n()}...");
-                    var task4 = _songDetail.GetVideoPathAsync(progress, token: _cts.Token);
-                    while (!task4.IsCompleted)
+                    if (!(_chartSetting.DisableVideoBG || _userSettings.Game.SkipVideoDownload))
                     {
-                        await UniTask.Yield(cancellationToken: token);
-                        var percent = progress.Percent.Clamp(0, 1);
-                        LedRingLoadingUpdate(percent, lastPercent);
-                        lastPercent = percent;
-                        _sceneSwitcher.SetLoadingText($"{"MAJTEXT_DOWNLOADING_VIDEO".i18n()}...\n{percent * 100:F2}%");
+                        lastPercent = 0;
+                        progress.Reset();
+                        token.ThrowIfCancellationRequested();
+                        _sceneSwitcher.SetLoadingText($"{"MAJTEXT_DOWNLOADING_VIDEO".i18n()}...");
+                        var task4 = _songDetail.GetVideoPathAsync(progress, token: _cts.Token);
+                        while (!task4.IsCompleted)
+                        {
+                            await UniTask.Yield(cancellationToken: token);
+                            var percent = progress.Percent.Clamp(0, 1);
+                            LedRingLoadingUpdate(percent, lastPercent);
+                            lastPercent = percent;
+                            _sceneSwitcher.SetLoadingText($"{"MAJTEXT_DOWNLOADING_VIDEO".i18n()}...\n{percent * 100:F2}%");
+                        }
                     }
                     _sceneSwitcher.SetLoadingText(string.Empty);
                 }
 
+                _chartInfoDisplayer.SetCover(await _songDetail.GetCoverAsync(false));
                 await LoadAudioTrack();
                 token.ThrowIfCancellationRequested();
                 await InitBackground();
@@ -462,38 +609,38 @@ namespace MajdataPlay.Scenes.Game
                 await UniTask.Delay(1000);
                 ReturnTo().Forget();
             }
-            catch(InvalidSimaiMarkupException syntaxE)
+            catch (InvalidSimaiMarkupException syntaxE)
             {
                 await UniTask.SwitchToMainThread();
-                MajInstances.SceneSwitcher.SetLoadingText($"{"Invalid syntax".i18n()}\n(at L{syntaxE.Line}:C{syntaxE.Column}) \"{syntaxE.Content}\"\n{syntaxE.Message}", Color.red);
+                MajInstances.SceneSwitcher.SetLoadingText($"{"MAJTEXT_ERR_INVALID_SYNTAX".i18n()}\n(at L{syntaxE.Line}:C{syntaxE.Column}) \"{syntaxE.Content}\"\n{syntaxE.Message}", Color.red);
                 MajDebug.LogError(syntaxE);
                 return;
             }
-            catch(HttpException httpEx)
+            catch (HttpException httpEx)
             {
                 await UniTask.SwitchToMainThread();
                 MajInstances.SceneSwitcher.SetLoadingText("MAJTEXT_ERR_DOWNLOAD_FAILED".i18n(), Color.red);
                 MajDebug.LogError(httpEx);
                 return;
             }
-            catch(InvalidAudioTrackException audioEx)
+            catch (InvalidAudioTrackException audioEx)
             {
                 await UniTask.SwitchToMainThread();
                 MajInstances.SceneSwitcher.SetLoadingText($"{"MAJTEXT_ERR_LOAD_CHART_FAILED".i18n()}\n{audioEx.Message}", Color.red);
                 MajDebug.LogError(audioEx);
                 return;
             }
-            catch(TaskCanceledException e)
+            catch (TaskCanceledException e)
             {
                 MajDebug.LogWarning(e);
                 return;
             }
-            catch(OperationCanceledException canceledEx)
+            catch (OperationCanceledException canceledEx)
             {
                 MajDebug.LogWarning(canceledEx);
                 return;
             }
-            catch(Exception e)
+            catch (Exception e)
             {
                 await UniTask.SwitchToMainThread();
                 MajInstances.SceneSwitcher.SetLoadingText($"{"MAJTEXT_ERR_UNKNOWN".i18n()}\n{e.Message}", Color.red);
@@ -501,7 +648,7 @@ namespace MajdataPlay.Scenes.Game
                 throw;
             }
         }
-        void LedRingLoadingUpdate(float percent,float lastPercent)
+        private void LedRingLoadingUpdate(float percent, float lastPercent)
         {
             var progress = (int)(8 * percent);
             var lastProgress = (int)(8 * lastPercent);
@@ -509,29 +656,29 @@ namespace MajdataPlay.Scenes.Game
             {
                 return;
             }
-            LedRing.SetAllLight(Color.black);
+            CabinetLed.SetAllLight(Color.black);
             if (progress == 0)
             {
-                LedRing.SetSineFunc(0, Color.green, 1000);
+                CabinetLed.SetSineFunc(0, Color.green, 1000);
                 return;
             }
-            else if(progress == 8)
+            else if (progress == 8)
             {
-                LedRing.SetAllLight(Color.green);
+                CabinetLed.SetAllLight(Color.green);
                 return;
             }
             for (var i = 0; i < progress; i++)
             {
-                LedRing.SetButtonLight(Color.green, i);
+                CabinetLed.SetButtonLight(Color.green, i);
             }
-            LedRing.SetSineFunc(progress, Color.green, 1000);
+            CabinetLed.SetSineFunc(progress, Color.green, 1000);
         }
 
 
-        async UniTask LoadAudioTrack()
+        private async UniTask LoadAudioTrack()
         {
             var audioSample = await _songDetail.GetAudioTrackAsync();
-            if(audioSample is null || audioSample.IsEmpty)
+            if (audioSample is null || audioSample.IsEmpty)
             {
                 throw new InvalidAudioTrackException("Failed to decode audio track", string.Empty);
             }
@@ -540,9 +687,9 @@ namespace MajdataPlay.Scenes.Game
             _audioSample.Speed = PlaybackSpeed;
             _audioSample.IsLoop = false;
             _audioSample.CurrentSec = 0;
-            if(IsPracticeMode)
+            if (IsPracticeMode)
             {
-                if(_gameInfo.TimeRange is Range<double> timeRange)
+                if (_gameInfo.TimeRange is Range<double> timeRange)
                 {
                     var playbackSpeed = PlaybackSpeed;
                     var startAt = timeRange.Start;
@@ -550,7 +697,7 @@ namespace MajdataPlay.Scenes.Game
                     startAt = Math.Max(startAt - 3, 0) / playbackSpeed;
                     endAt = Math.Min(endAt, _audioSample.Length.TotalSeconds) / playbackSpeed;
 
-                    if(startAt >= endAt)
+                    if (startAt >= endAt)
                     {
                         //throw a exception
                     }
@@ -558,20 +705,23 @@ namespace MajdataPlay.Scenes.Game
                     _audioTrackStartAt = (float)startAt;
                 }
             }
-            AudioLength = (float)_audioSample.Length.TotalSeconds / MajInstances.Settings.Mod.PlaybackSpeed;
+            AudioLength = (float)_audioSample.Length.TotalSeconds / MajEnv.SystemSettings.Mod.PlaybackSpeed;
         }
         /// <summary>
         /// Parse the chart into memory
         /// </summary>
         /// <returns></returns>
         /// <exception cref="TaskCanceledException"></exception>
-        async UniTask ParseChart()
+        private async UniTask ParseChart()
         {
             void ChartMirror(ref string chartContent)
             {
-                var mirrorType = _setting.Game.Mirror;
+                var mirrorType = _userSettings.Game.Mirror;
                 if (mirrorType is MirrorOption.Off)
+                {
                     return;
+                }
+
                 chartContent = SimaiMirror.NoteMirrorHandle(chartContent, mirrorType);
             }
             MajInstances.SceneSwitcher.SetLoadingText($"{"MAJTEXT_DESERIALIZATION".i18n()}...");
@@ -639,6 +789,17 @@ namespace MajdataPlay.Scenes.Game
                 //    }
                 //}
             }
+            // Setting - Judge - AutoAdjustAudioOffset: measure the chart once, remember the result in
+            // the chart settings, and let later loads reuse it instead of measuring again.
+            if (_userSettings.Judge.AutoAdjustAudioOffset)
+            {
+                var analysis = await OffsetAnalysisService.AnalyzeAndStoreAsync(
+                    _songDetail, levelIndex, _chartSetting, _audioSample, _cts.Token);
+                if (analysis is not null && analysis.Confidence is not OffsetConfidence.Unreliable)
+                {
+                    _audioTimeOffsetSec += (float)(analysis.DeltaMilliseconds / 1000.0);
+                }
+            }
             _chart = _chart.AddOffset(_chartOffset + _audioTimeOffsetSec);
             if (ModInfo.PlaybackSpeed != 1)
             {
@@ -662,7 +823,7 @@ namespace MajdataPlay.Scenes.Game
             }
             _chart = _chart.AddOffset(-_displayOffsetSec);
             await UniTask.SwitchToMainThread();
-            GameObject.Find("ChartAnalyzer").GetComponent<ChartAnalyzer>().AnalyzeAndDrawGraphAsync(_chart, AudioLength).Forget();
+            _chartVisualDisplayer.SetSimaiChart(_chart, _audioTimeOffsetSec, AudioLength);
             await UniTask.SwitchToThreadPool();
             var simaiCmd = _simaiFile.Commands.FirstOrDefault(x => x.Prefix == "clock_count");
             var countnum = 4;
@@ -670,48 +831,58 @@ namespace MajdataPlay.Scenes.Game
             {
                 countnum = 4;
             }
-            _generateAnswerSFXTask = _noteAudioManager.GenerateAnswerSFX(_chart, IsPracticeMode, countnum);
+            var generateAnswerSchedule = _noteAudioManager.GenerateAnswerSchedule(_chart, _audioSample, PlaybackSpeed, 1f, IsPracticeMode, countnum);
+            _generateAnswerSFXTask = generateAnswerSchedule;
         }
 
         /// <summary>
         /// Load the background picture and set brightness
         /// </summary>
         /// <returns></returns>
-        async UniTask InitBackground()
+        private async UniTask InitBackground()
         {
             await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
 
-            var dim = _setting.Game.BackgroundDim;
+            var dim = _userSettings.Game.BackgroundDim;
+
             if (dim < 1f)
             {
-                var videoPath = await _songDetail.GetVideoPathAsync();
-                if (!string.IsNullOrEmpty(videoPath))
+                var isNeed2DownloadVideo = _songDetail.IsOnline && !_songDetail.IsVideoLoaded;
+                var cover = await _songDetail.GetCoverAsync(false);
+                await UniTask.SwitchToMainThread();
+                if (_chartSetting.DisableVideoBG || (_userSettings.Game.SkipVideoDownload && isNeed2DownloadVideo))
                 {
-                    var cover = await _songDetail.GetCoverAsync(false);
-                    await UniTask.SwitchToMainThread();
-                    await _bgManager.SetMovieAsync(videoPath, cover);
+                    _bgManager.SetBackgroundPic(cover);
                 }
                 else
                 {
-                    var cover = await _songDetail.GetCoverAsync(false);
+                    var videoPath = await _songDetail.GetVideoPathAsync();
                     await UniTask.SwitchToMainThread();
-                    _bgManager.SetBackgroundPic(cover);
-                }        
+                    if (string.IsNullOrEmpty(videoPath))
+                    {
+                        _bgManager.SetBackgroundPic(cover);
+                    }
+                    else
+                    {
+                        await _bgManager.SetMovieAsync(videoPath, cover);
+                        await UniTask.SwitchToMainThread();
+                    }
+                }
             }
 
-            _bgManager.SetBackgroundDim(1.0f);
+            _bgManager.SetBrightness(0f);
         }
         /// <summary>
         /// Parse and load notes into NotePool
         /// </summary>
         /// <returns></returns>
-        async UniTask LoadNotes()
+        private async UniTask LoadNotes()
         {
             await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
 
-            var tapSpeed = Math.Abs(_setting.Game.TapSpeed);
+            var tapSpeed = Math.Abs(_userSettings.Game.TapSpeed);
 
-            if(_setting.Game.TapSpeed < 0)
+            if (_userSettings.Game.TapSpeed < 0)
             {
                 _noteLoader.NoteSpeed = -((float)(107.25 / (71.4184491 * Mathf.Pow(tapSpeed + 0.9975f, -0.985558604f))));
             }
@@ -719,7 +890,8 @@ namespace MajdataPlay.Scenes.Game
             {
                 _noteLoader.NoteSpeed = ((float)(107.25 / (71.4184491 * Mathf.Pow(tapSpeed + 0.9975f, -0.985558604f))));
             }
-            _noteLoader.TouchSpeed = _setting.Game.TouchSpeed;
+            _noteLoader.TouchSpeed = _userSettings.Game.TouchSpeed;
+            _noteLoader.SlidePathStyle = _userSettings.Display.SlidePathStyle;
             _noteLoader.ChartRotation = _chartRotation + (2 * (int)_screenRotationAngle);
 
             //var loaderTask = noteLoader.LoadNotes(Chart);
@@ -733,18 +905,18 @@ namespace MajdataPlay.Scenes.Game
                 lastPercent = percent;
                 await UniTask.Yield();
             }
-            if(loaderTask.Status.IsCanceled())
+            if (loaderTask.Status.IsCanceled())
             {
-                LedRing.SetAllLight(Color.white);
+                CabinetLed.SetAllLight(Color.white);
                 return;
             }
-            else if(loaderTask.Status.IsFaulted())
+            else if (loaderTask.Status.IsFaulted())
             {
                 var task = loaderTask.AsTask();
                 var e = task.Exception.InnerException;
 
                 MajInstances.SceneSwitcher.SetLoadingText($"{"MAJTEXT_ERR_LOAD_CHART_FAILED".i18n()}\n{e.Message}%", Color.red);
-                LedRing.SetAllLight(Color.red);
+                CabinetLed.SetAllLight(Color.red);
                 MajDebug.LogException(task.Exception);
                 StopAllCoroutines();
                 throw e;
@@ -754,13 +926,13 @@ namespace MajdataPlay.Scenes.Game
             _noteEffectPool.Init();
             await UniTask.Yield();
         }
-        async UniTask PrepareToPlay()
+        private async UniTask PrepareToPlay()
         {
             if (_audioSample is null)
             {
                 return;
             }
-            LedRing.SetAllLight(Color.white);
+            CabinetLed.SetAllLight(Color.white);
             await UniTask.SwitchToMainThread();
             switch (ModInfo.NoteMask)
             {
@@ -780,18 +952,33 @@ namespace MajdataPlay.Scenes.Game
             const float BG_FADE_IN_LENGTH_SEC = 0.25f;
             Time.timeScale = 1f;
             var firstClockTiming = _noteAudioManager.FirstClockTiming;
-            float extraTime = 5f;
+            var leadInTime = _userSettings.Game.LeadInTime.Clamp(1, 5);
+            float extraTime = leadInTime;
             if (firstClockTiming < 0f)
             {
-                extraTime = (-(float)firstClockTiming) + 5f;
+                extraTime = (-(float)firstClockTiming) + leadInTime;
             }
             if (FirstNoteAppearTiming < 0f)
             {
-                extraTime = MathF.Min(extraTime, (-FirstNoteAppearTiming + 5f));
+                extraTime = MathF.Min(extraTime, (-FirstNoteAppearTiming + leadInTime));
             }
-            _audioStartTime = (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
-            _thisFrameSec = -extraTime;
-            _thisFixedUpdateSec = _thisFrameSec;
+
+            // Bake the lead-in into the music stream so it starts before chart zero and the clock can lock to it from the
+            // first frame. Practice mode seeks into the track and keeps the frame-driven start.
+            AudioSampleWrap? preRollSample = null;
+            if (!IsPracticeMode && PlaybackSpeed == 1f)
+            {
+                preRollSample = AudioManager.TryCreatePreRollMusic(_audioSample!, extraTime + PRE_ROLL_MARGIN_SEC);
+            }
+            _hasPreRollMusic = preRollSample is not null;
+            if (_hasPreRollMusic)
+            {
+                _audioSample = preRollSample;
+                _preRollSeconds = (float)((PreRollAudioSample)preRollSample!).PreRollSeconds;
+                _audioSample!.SetVolume(_trackVolume);
+            }
+            // The answer track needs the same pre-roll, so it is built only after the length is known.
+            _generateAnswerSFXTask = _noteAudioManager.BuildAnswerTrack(_hasPreRollMusic ? _preRollSeconds : 0f);
 
             await _noteManager.InitAsync();
             while (!_generateAnswerSFXTask.IsCompleted)
@@ -810,7 +997,7 @@ namespace MajdataPlay.Scenes.Game
             {
                 await UniTask.Yield(token);
             }
-            if(isAwaited)
+            if (isAwaited)
             {
                 GC.Collect();
                 await UniTask.Delay(2000, true, cancellationToken: token);
@@ -818,88 +1005,188 @@ namespace MajdataPlay.Scenes.Game
             token.ThrowIfCancellationRequested();
             await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
 
-            var wait4Recorder = RecordHelper.StartRecordAsync($"{_songDetail.Title}_{_songDetail.Designers[(int)_gameInfo.CurrentLevel]}");
+            var wait4Recorder = Recording.Recorder.StartRecordAsync($"{_songDetail.Title}_{_songDetail.Designers[(int)_gameInfo.CurrentLevel]}");
             while (!wait4Recorder.IsCompleted)
             {
                 token.ThrowIfCancellationRequested();
                 await UniTask.SwitchToMainThread();
-                _sceneSwitcher.SetLoadingText($"{"Waiting for recorder".i18n()}...");
+                _sceneSwitcher.SetLoadingText($"{"MAJTEXT_WAITING_FOR_RECORDER".i18n()}...");
                 await UniTask.Yield();
             }
             token.ThrowIfCancellationRequested();
             if (wait4Recorder.IsFaulted)
             {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                var failure = wait4Recorder.Exception.GetBaseException();
+                var outputUnavailable = AndroidCapturePolicy.IsOutputUnavailable(failure);
+                if (MajEnv.SystemSettings.Common.RecordMode != RecordModeOption.FFmpeg ||
+                    (!outputUnavailable && !AndroidCapturePolicy.IsHardwareUnavailable(failure)))
+                {
+                    throw failure;
+                }
+                await UniTask.SwitchToMainThread();
+                if (!Recording.Recorder.HasReportedCameraFailure(failure))
+                {
+                    MajDebug.LogError(nameof(Recording.Recorder), $"Cannot start Android hardware recording: {failure.Message}");
+                }
+                var message = outputUnavailable ? "MAJTEXT_RECORDING_SAVE_FAILED" : "MAJTEXT_ERR_HARDWARE_RECORDING";
+                _sceneSwitcher.SetLoadingText(message.i18n(), Color.red);
+                await UniTask.Delay(1500, true, cancellationToken: token);
+#else
                 throw wait4Recorder.Exception.GetBaseException();
+#endif
             }
             await UniTask.SwitchToMainThread();
-            _sceneSwitcher.SetLoadingText($"{"Loading".i18n()}...");
+            _sceneSwitcher.SetLoadingText("Loading...");
             MajInstances.GameManager.DisableGC();
 
             await UniTask.Delay(1000, cancellationToken: token);
-            MajInstances.SceneSwitcher.FadeOut();
-            await UniTask.Delay(100, cancellationToken: token); //wait the animation
+            if (_isManualStartGame)
+            {
+                _sceneSwitcher.SetLoadingText($"{"MAJTEXT_GAME_PRESS_4TH_BUTTON_TO_CONTINUE".i18n()}...");
+                _waitingForManualStart = true;
+                try
+                {
+                    while (_waitingForManualStart)
+                    {
+                        await UniTask.Yield(PlayerLoopTiming.LastUpdate, token);
+                    }
+                }
+                finally
+                {
+                    _waitingForManualStart = false;
+                }
+                _sceneSwitcher.SetLoadingText("Loading...");
+                await UniTask.Yield(token);
+            }
+            _sceneSwitcher.SetLoadingText(string.Empty);
+
+#if UNITY_ANDROID || UNITY_EDITOR
+            if (Application.platform == RuntimePlatform.Android && MajDebug.MinLogLevel == LogLevel.Debug &&
+                MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.BassSimple)
+            {
+                _syncTrace = new AudioSyncTrace();
+                MajDebug.LogDebug("Audio", $"[SyncTrace] start song={System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_songDetail):X8} " +
+                    $"online={_songDetail.IsOnline} preRoll={_preRollSeconds:F4} speed={PlaybackSpeed} " +
+                    $"answer={_noteAudioManager.AnswerTrack is not null} firstClock={firstClockTiming:F4}");
+            }
+#endif
+            await MajInstances.SceneSwitcher.FadeOutAsync(); //wait the animation
+
+            if (_hasPreRollMusic)
+            {
+                _audioStartTime = (float)(_timer.ElapsedSecondsAsFloat + _preRollSeconds);
+            }
+            else
+            {
+                _audioStartTime = (float)(_timer.ElapsedSecondsAsFloat + _audioSample.CurrentSec) + extraTime;
+            }
+            _gameClock.Clear();
+            _musicTimeMap.Clear();
+            _thisFrameSec = _hasPreRollMusic ? -_preRollSeconds : -extraTime;
+            _thisFixedUpdateSec = _thisFrameSec;
 
             State = GamePlayStatus.Running;
             IsStart = true;
             var startSec = _audioTrackStartAt * PlaybackSpeed;
+            if (_hasPreRollMusic)
+            {
+                // Both streams start together at the beginning of the same pre-roll, so the answer track stays
+                // sample-aligned with the music and the clock locks while the lead-in plays.
+                _audioSample.CurrentSec = -_preRollSeconds;
+                _audioSample.Play();
+                _noteAudioManager.SeekAnswerTrack(-_preRollSeconds, 1f);
+                _noteAudioManager.PlayAnswerTrack();
+            }
             if (!IsPracticeMode)
             {
-                var userSettingBGDim = _setting.Game.BackgroundDim;
+                var userSettingBGDim = _userSettings.Game.BackgroundDim;
                 var dimDiff = 1 - userSettingBGDim;
                 var bgFadeStartTiming = MathF.Min(firstClockTiming, -BG_FADE_IN_LENGTH_SEC);
-                while (_timer.ElapsedSecondsAsFloat - _audioStartTime < 0)
+                if (_hasPreRollMusic)
                 {
-                    var timeDiff = _timer.ElapsedSecondsAsFloat - _audioStartTime;
-                    if (timeDiff > bgFadeStartTiming)
+                    // Both streams already run from the same pre-roll and the clock settles during it.
+                    while (_thisFrameSec < 0f)
                     {
-                        var fadeProgress = ((timeDiff - bgFadeStartTiming) / BG_FADE_IN_LENGTH_SEC).Clamp(0f, 1f);
-                        var dim = 1 - (fadeProgress * dimDiff);
-                        _bgManager.SetBackgroundDim(dim);
+                        if (_thisFrameSec > bgFadeStartTiming)
+                        {
+                            var fadeProgress = ((_thisFrameSec - bgFadeStartTiming) / BG_FADE_IN_LENGTH_SEC).Clamp(0f, 1f);
+                            _bgManager.SetBrightness(fadeProgress * dimDiff);
+                        }
+                        await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
+                        token.ThrowIfCancellationRequested();
                     }
-                    await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
-                    token.ThrowIfCancellationRequested();
+                }
+                else
+                {
+                    while (_timer.ElapsedSecondsAsFloat - _audioStartTime < 0)
+                    {
+                        var timeDiff = _timer.ElapsedSecondsAsFloat - _audioStartTime;
+                        if (timeDiff > bgFadeStartTiming)
+                        {
+                            var fadeProgress = ((timeDiff - bgFadeStartTiming) / BG_FADE_IN_LENGTH_SEC).Clamp(0f, 1f);
+                            var dim = fadeProgress * dimDiff;
+                            _bgManager.SetBrightness(dim);
+                        }
+                        await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
+                        token.ThrowIfCancellationRequested();
+                    }
                 }
             }
             UniTask.Void(async () =>
             {
                 MajDebug.LogDebug($"Waiting for the video to be ready to play\nVideo seek: {_videoOffsetSec}s\nVideo wait time: {_videoWaitTimeSec}s");
-                var videoStartTime = startSec + _videoWaitTimeSec * PlaybackSpeed;
-                while (_timer.ElapsedSecondsAsFloat < _videoWaitTimeSec)
+                var videoStartTime = startSec + (_videoWaitTimeSec * PlaybackSpeed);
+                var videoWaitTimeSec = _videoWaitTimeSec;
+                while (_timer.ElapsedSecondsAsFloat < videoWaitTimeSec)
                 {
                     token.ThrowIfCancellationRequested();
                     await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
                 }
                 token.ThrowIfCancellationRequested();
-                var videoStartAt = startSec + _videoOffsetSec * PlaybackSpeed;
+                var videoStartAt = startSec + (_videoOffsetSec * PlaybackSpeed);
                 MajDebug.LogDebug($"Start playing video at {videoStartAt}s");
                 _bgManager.PlayVideo(videoStartAt, PlaybackSpeed);
                 MajDebug.LogDebug("Video wait loop exited");
             });
-            _bgManager.SetBackgroundDim(_setting.Game.BackgroundDim);
-            _audioSample.Play();
-            _audioSample.Volume = 0;
-            _audioSample.CurrentSec = startSec;
+            _bgManager.SetBrightness(1 - _userSettings.Game.BackgroundDim);
+            if (!_hasPreRollMusic)
+            {
+                _audioSample.Volume = 0;
+                _audioSample.CurrentSec = startSec;
+                _musicPlaybackStartedAt = _timer.ElapsedSeconds;
+                _audioSample.Play();
+                _noteAudioManager.SeekAnswerTrack(startSec, PlaybackSpeed);
+                _noteAudioManager.PlayAnswerTrack();
+            }
+            // The pre-roll path started the answer track together with the music at the beginning of the lead-in.
 
             _audioStartTime = _timer.ElapsedSecondsAsFloat - _audioTrackStartAt;
+            if (!_hasPreRollMusic)
+            {
+                // The pre-roll already locked the clock while the silence played; keep that lock across chart zero.
+                _gameClock.Clear();
+                _musicTimeMap.Clear();
+            }
             MajDebug.LogInfo($"Chart playback speed: {PlaybackSpeed}x");
             _bgInfoHeaderAnim.SetTrigger("fadeIn");
-            if(IsPracticeMode)
+            if (IsPracticeMode)
             {
                 var elapsedSeconds = 0f;
                 var originVol = _trackVolume;
-                
+
                 BgHeaderFadeOut();
                 try
                 {
                     while (elapsedSeconds < 3)
                     {
                         token.ThrowIfCancellationRequested();
-                        _audioSample.Volume = (elapsedSeconds / 3f) * originVol;
+                        _audioSample.Volume = elapsedSeconds / 3f * originVol;
                         await UniTask.Yield();
                         elapsedSeconds += MajTimeline.DeltaTime;
                     }
                 }
-                catch(Exception e)
+                catch (Exception e)
                 {
                     MajDebug.LogException(e);
                 }
@@ -913,13 +1200,13 @@ namespace MajdataPlay.Scenes.Game
                 BgHeaderFadeOut();
             }
         }
-        void BgHeaderFadeOut()
+        private void BgHeaderFadeOut()
         {
             if (_gameInfo.IsDanMode)
             {
                 return;
             }
-            switch (MajInstances.Settings.Game.BGInfo)
+            switch (MajEnv.UserSettings.Display.BGInfo)
             {
                 case BGInfoOption.Achievement_101:
                 case BGInfoOption.Achievement_100:
@@ -944,26 +1231,102 @@ namespace MajdataPlay.Scenes.Game
             }
         }
 
-#endregion
+        #endregion
 
         #region GameUpdate
-        internal void OnPreUpdate()
+        /// <summary>Advances the chart clock and updates the gameplay components for the current input frame.</summary>
+        /// <param name="timeProvider">The provider sampled before processing input.</param>
+        /// <param name="frameInputTicks">The input ticks paired with the timeline sample, or zero if unavailable.</param>
+        /// <param name="inputCutoffTicks">The input ticks recorded after collecting the current frame's input.</param>
+        internal void OnPreUpdate(ITimeProvider timeProvider, long frameInputTicks, long inputCutoffTicks)
         {
             using (UnityProfiler.Create("GamePlayManager.OnPreUpdate"))
             {
-                AudioTimeUpdate();
+                if (!ReferenceEquals(_musicTimeProvider, timeProvider))
+                {
+                    _musicTimeMap.Clear();
+                    _musicTimeProvider = timeProvider;
+                }
+
+                AudioTimeUpdate(frameInputTicks, inputCutoffTicks);
                 ComponentPreUpdate();
             }
         }
+        /// <summary>Finishes note updates before Game receives the current UI publication.</summary>
         internal void OnUpdate()
         {
             using (UnityProfiler.Create("GamePlayManager.OnUpdate"))
             {
                 NoteManagerUpdate();
-                GameControlUpdate();
-                FnKeyStateUpdate();
             }
         }
+
+        private void OnEnable()
+        {
+            UiInputRouter.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <summary>Clears pending shortcut progress when the scene loses input ownership.</summary>
+        void IUiInputHandler.CancelInput()
+        {
+            _manualStart.Cancel();
+            if (_fnController != null)
+            {
+                _fnController.CancelInput();
+            }
+        }
+
+        /// <summary>Executes at most one gameplay shortcut after the notes have processed this frame.</summary>
+        /// <param name="context">The current scene input and its physical ownership mask.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            if (State == GamePlayStatus.Ended)
+            {
+                ((IUiInputHandler)this).CancelInput();
+                return;
+            }
+            if (_noteManager != null)
+            {
+                _noteManager.BlockUiInput(ref context);
+            }
+            if (_waitingForManualStart && context.TryConsume(_manualStart, UiTrigger.Pressed))
+            {
+                _waitingForManualStart = false;
+                // The start press must not double as the A4 contact of a retry chord.
+                ((IUiInputHandler)this).CancelInput();
+                return;
+            }
+            if (State == GamePlayStatus.WaitForEnd && _skipButton != null && _skipButton.TryConsume(ref context))
+            {
+                EndGame().Forget();
+                return;
+            }
+            if (_fnController == null || !_fnController.isActiveAndEnabled)
+            {
+                return;
+            }
+            switch (_fnController.UpdateInputState(ref context, MajTimeline.DeltaTime))
+            {
+                case FnController.FnAction.TrackSkip:
+                    SkipTrack().Forget();
+                    break;
+                case FnController.FnAction.QuickTrackSkip:
+                    SkipTrack(quickReturn: true).Forget();
+                    break;
+                case FnController.FnAction.FastRetry:
+                    FastRetry().Forget();
+                    break;
+                case FnController.FnAction.FastPractice:
+                    FastPractice();
+                    break;
+            }
+        }
+
         internal void OnLateUpdate()
         {
             using (UnityProfiler.Create("GamePlayManager.OnLateUpdate"))
@@ -976,21 +1339,19 @@ namespace MajdataPlay.Scenes.Game
                         _noteAudioManager.OnLateUpdate();
                         _noteManager.OnLateUpdate();
                         _objectCounter.OnLateUpdate();
+                        EnforceGameFailureLateUpdate();
                         break;
                 }
+                GameControlLateUpdate();
                 _noteEffectPool.OnLateUpdate();
                 _recorderStateDisplayer.OnLateUpdate();
-                if (_bgManager.CurrentSec > _bgManager.MediaLength.TotalSeconds)
+                if (_bgManager.IsVideoEnded)
                 {
-                    _bgManager.SetBackgroundDim(1.0f);
-                }
-                else
-                {
-                    _bgManager.OnLateUpdate();
+                    _bgManager.SetBrightness(0f);
                 }
             }
         }
-        void GameControlUpdate()
+        private void GameControlLateUpdate()
         {
             using (UnityProfiler.Create("GamePlayManager.GameControlUpdate"))
             {
@@ -1065,9 +1426,9 @@ namespace MajdataPlay.Scenes.Game
                 }
             }
         }
-        void ComponentPreUpdate()
+        private void ComponentPreUpdate()
         {
-            switch(State)
+            switch (State)
             {
                 case GamePlayStatus.WaitForEnd:
                 case GamePlayStatus.Blocking:
@@ -1075,13 +1436,14 @@ namespace MajdataPlay.Scenes.Game
                     _noteAudioManager.OnPreUpdate();
                     _noteManager.OnPreUpdate();
                     _notePoolManager.OnPreUpdate();
+                    _objectCounter.OnPreUpdate();
                     break;
             }
             Profiler.BeginSample("TimeDisplayer.OnPreUpdate");
             _timeDisplayer.OnPreUpdate();
             Profiler.EndSample();
         }
-        void NoteManagerUpdate()
+        private void NoteManagerUpdate()
         {
             switch (State)
             {
@@ -1092,106 +1454,105 @@ namespace MajdataPlay.Scenes.Game
                     break;
             }
         }
-        void FnKeyStateUpdate()
+        private void EnforceGameFailureLateUpdate()
         {
-            using (UnityProfiler.Create("GamePlayManager.FnKeyStateUpdate"))
+            if (_enforceGameFailureCondition == EnforceGameFailureCondition.Disabled)
             {
-                if (State != GamePlayStatus.Ended)
-                {
-                    var _inner_2367 = InputManager.CheckSensorStatus(SensorArea.A2, SwitchStatus.On) &&
-                                        InputManager.CheckSensorStatus(SensorArea.A3, SwitchStatus.On) &&
-                                        InputManager.CheckSensorStatus(SensorArea.A6, SwitchStatus.On) &&
-                                        InputManager.CheckSensorStatus(SensorArea.A7, SwitchStatus.On);
-                    var _inner_3456 = InputManager.CheckSensorStatus(SensorArea.A3, SwitchStatus.On) &&
-                                        InputManager.CheckSensorStatus(SensorArea.A4, SwitchStatus.On) &&
-                                        InputManager.CheckSensorStatus(SensorArea.A5, SwitchStatus.On) &&
-                                        InputManager.CheckSensorStatus(SensorArea.A6, SwitchStatus.On);
+                return;
+            }
+            else if (State != GamePlayStatus.Running && State != GamePlayStatus.Blocking)
+            {
+                return;
+            }
+            else if (_gameInfo.IsDanMode || IsPracticeMode)
+            {
+                return;
+            }
 
-                    var _outter_2367 = InputManager.CheckButtonStatus(ButtonZone.A2, SwitchStatus.On) &&
-                                        InputManager.CheckButtonStatus(ButtonZone.A3, SwitchStatus.On) &&
-                                        InputManager.CheckButtonStatus(ButtonZone.A6, SwitchStatus.On) &&
-                                        InputManager.CheckButtonStatus(ButtonZone.A7, SwitchStatus.On);
-                    var _outter_3456 = InputManager.CheckButtonStatus(ButtonZone.A3, SwitchStatus.On) &&
-                                        InputManager.CheckButtonStatus(ButtonZone.A4, SwitchStatus.On) &&
-                                        InputManager.CheckButtonStatus(ButtonZone.A5, SwitchStatus.On) &&
-                                        InputManager.CheckButtonStatus(ButtonZone.A6, SwitchStatus.On);
-#if UNITY_ANDROID || UNITY_IOS
-                    var _2367 = (_inner_2367 || _outter_2367) && _isTrackSkipAvailable;
-                    var _3456 = (_inner_3456 || _outter_3456) && _isFastRetryAvailable;
-#else
-                    var _2367 = _outter_2367 && _isTrackSkipAvailable;
-                    var _3456 = _outter_3456 && _isFastRetryAvailable;
-#endif
-                    var _p1Skip = InputManager.CheckButtonStatus(ButtonZone.P1, SwitchStatus.On);
-                    if (_p1Skip)
+            var accStats = _objectCounter.AccurateStats;
+            double maxAchievement;
+            if (IsClassicMode)
+            {
+                maxAchievement = accStats.ClassicAchievement_B;
+            }
+            else
+            {
+                maxAchievement = accStats.Achievement_A;
+            }
+            ref readonly var judgeStats = ref _objectCounter.JudgeStats;
+            switch (_enforceGameFailureCondition)
+            {
+                case EnforceGameFailureCondition.TrackSkip_S:
+                case EnforceGameFailureCondition.Retry_S:
+                    if (maxAchievement < 97f)
                     {
-                        _p1SkipTime += MajTimeline.DeltaTime;
+                        goto ZAKO_ZAKO;
                     }
-                    else if (_2367)
+                    break;
+                case EnforceGameFailureCondition.TrackSkip_SS:
+                case EnforceGameFailureCondition.Retry_SS:
+                    if (maxAchievement < 99f)
                     {
-                        _2367PressTime += MajTimeline.DeltaTime;
-                        _3456PressTime = 0;
+                        goto ZAKO_ZAKO;
                     }
-                    else if (_3456)
+                    break;
+                case EnforceGameFailureCondition.TrackSkip_SSS:
+                case EnforceGameFailureCondition.Retry_SSS:
+                    if (maxAchievement < 100f)
                     {
-                        _3456PressTime += MajTimeline.DeltaTime;
-                        _2367PressTime = 0;
+                        goto ZAKO_ZAKO;
+                    }
+                    break;
+                case EnforceGameFailureCondition.TrackSkip_SSSPlus:
+                case EnforceGameFailureCondition.Retry_SSSPlus:
+                    if (maxAchievement < 100.5f)
+                    {
+                        goto ZAKO_ZAKO;
+                    }
+                    break;
+                case EnforceGameFailureCondition.TrackSkip_Best:
+                case EnforceGameFailureCondition.Retry_Best:
+                    if (maxAchievement < (IsClassicMode ? _historyAccurate.Classic : _historyAccurate.DX))
+                    {
+                        goto ZAKO_ZAKO;
+                    }
+                    break;
+                case EnforceGameFailureCondition.TrackSkip_FC:
+                case EnforceGameFailureCondition.Retry_FC:
+                    if (judgeStats.TotalMissCount != 0)
+                    {
+                        goto ZAKO_ZAKO;
+                    }
+                    break;
+                case EnforceGameFailureCondition.TrackSkip_AP:
+                case EnforceGameFailureCondition.Retry_AP:
+                    if (judgeStats.TotalGreatCount != 0 ||
+                        judgeStats.TotalGoodCount != 0 ||
+                        judgeStats.TotalMissCount != 0)
+                    {
+                        goto ZAKO_ZAKO;
+                    }
+                    break;
+                case EnforceGameFailureCondition.Disabled:
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException();
+                ZAKO_ZAKO:
+                    if (_isEnforceFastRetry)
+                    {
+                        EnforceFastRetry().Forget();
                     }
                     else
                     {
-                        _3456PressTime = 0;
-                        _2367PressTime = 0;
-                        _p1SkipTime = 0;
+                        EnforceTrackSkipTo().Forget();
                     }
-
-#if UNITY_ANDROID || UNITY_IOS
-                    var p1timeout = 0.5f;
-#else
-                var p1timeout = 0f;
-#endif
-                    if (_p1SkipTime > p1timeout)
-                    {
-                        if (IsPracticeMode)
-                        {
-                            var info = new GameInfo(GameMode.Practice, _gameInfo.Charts, _gameInfo.Levels, 114514);
-                            info.TimeRange = _gameInfo.TimeRange;
-                            Majdata<GameInfo>.Instance = info;
-                            ReturnTo("Practice").Forget();
-                        }
-                        else
-                        {
-                            ReturnTo().Forget();
-                        }
-                    }
-                    else if (_2367PressTime >= 0.5f && _isTrackSkipAvailable)
-                    {
-                        if (IsPracticeMode)
-                        {
-                            var info = new GameInfo(GameMode.Practice, _gameInfo.Charts, _gameInfo.Levels, 114514);
-                            info.TimeRange = _gameInfo.TimeRange;
-                            Majdata<GameInfo>.Instance = info;
-                            ReturnTo("Practice").Forget();
-                        }
-                        else
-                        {
-                            ReturnTo().Forget();
-                        }
-                    }
-                    else if (_3456PressTime >= 0.5f && _isFastRetryAvailable)
-                    {
-                        FastRetry().Forget();
-                    }
-                }
-                else
-                {
-                    _3456PressTime = 0;
-                    _2367PressTime = 0;
-                    _p1SkipTime = 0;
-                    return;
-                }
-            } 
+                    break;
+            }
         }
-        void AudioTimeUpdate()
+        /// <summary>Advances the chart clock and records its relationship to the current input frame.</summary>
+        /// <param name="frameInputTicks">The input ticks paired with the elapsed timeline sample.</param>
+        /// <param name="inputCutoffTicks">The input ticks recorded after collecting input.</param>
+        private void AudioTimeUpdate(long frameInputTicks, long inputCutoffTicks)
         {
             using (UnityProfiler.Create("GamePlayManager.AudioTimeUpdate"))
             {
@@ -1212,46 +1573,158 @@ namespace MajdataPlay.Scenes.Game
                         {
                             //Do not use this!!!! This have connection with sample batch size
                             //AudioTime = (float)audioSample.GetCurrentTime();
-                            var elapsedSeconds = _timer.ElapsedSecondsAsFloat;
+                            var elapsedSeconds = _timer.ElapsedSeconds;
                             var playbackSpeed = PlaybackSpeed;
-                            var timeOffset = elapsedSeconds - _audioStartTime + _devicePlaybackOffset;
-                            var realTimeDifference = (float)_audioSample.CurrentSec - timeOffset * playbackSpeed;
-                            var realTimeDifferenceb = (float)_bgManager.CurrentSec - timeOffset * playbackSpeed;
-
-                            _thisFrameSec = timeOffset;
-#if UNITY_ANDROID || UNITY_IOS
-                            var diff = _thisFrameSec - _audioTrackStartAt;
-                            if (diff <= 2f && diff >= 0f)
+                            var fallbackTime = (float)(elapsedSeconds - _audioStartTime + _devicePlaybackOffset);
+                            var latency = AudioManager.GetOutputLatencySeconds();
+                            var heardSampleBefore = InputClock.Now;
+                            var heardSourceSeconds = 0d;
+                            var hasHeardPosition = (_hasPreRollMusic || _musicPlaybackStartedAt.HasValue) &&
+                                                   _audioSample.TryGetHeardPosition(out heardSourceSeconds);
+                            var heardSampleAfter = InputClock.Now;
+                            var heardOutputSeconds = hasHeardPosition ? heardSourceSeconds / playbackSpeed : 0;
+                            if (hasHeardPosition && frameInputTicks > 0)
                             {
-                                _devicePlaybackOffset += (realTimeDifference - _devicePlaybackOffset)*0.8f;
+                                // Output seconds advance at approximately wall-clock rate during playback.
+                                var heardSampleTicks = heardSampleBefore + (heardSampleAfter - heardSampleBefore) / 2;
+                                var sampleDelay = InputClock.SecondsBetween(frameInputTicks, heardSampleTicks);
+                                heardOutputSeconds = _hasPreRollMusic
+                                    ? heardOutputSeconds - sampleDelay
+                                    : Math.Max(0, heardOutputSeconds - sampleDelay);
+                            }
+
+#if !UNITY_OPENHARMONY || UNITY_EDITOR
+                            if (!_hasPreRollMusic && _audioSample is (BassAudioSample or BassSimpleAudioSample))
+                            {
+                                _thisFrameSec = (float)_gameClock.TickFromPlaybackStart(elapsedSeconds, fallbackTime,
+                                    _audioTrackStartAt, _musicPlaybackStartedAt, hasHeardPosition ? heardOutputSeconds : null);
+                            }
+                            else
+#endif
+                            if (hasHeardPosition)
+                            {
+                                if (!_gameClock.IsInitialized)
+                                {
+                                    if (_hasPreRollMusic && Math.Abs(heardOutputSeconds - fallbackTime) < 0.5f)
+                                    {
+                                        // Nothing is playing yet, so the silent pre-roll can absorb the initial offset by
+                                        // running the rate a little faster instead of stepping the time.
+                                        _gameClock.Reset(elapsedSeconds, fallbackTime, heardOutputSeconds, 0);
+                                    }
+                                    else
+                                    {
+                                        // Keep the wall-clock value so the clock never steps backwards. The first
+                                        // audible position can be behind it by the output latency; a short temporary
+                                        // rate removes that phase error continuously.
+                                        _gameClock.Reset(elapsedSeconds, fallbackTime, heardOutputSeconds, 2.0);
+                                    }
+                                }
+
+                                // While the chart has not started, a stronger rate change removes any offset quickly; the
+                                // pre-roll is silent, so the faster rate is inaudible and the chart starts settled.
+                                _gameClock.SetPreRollAcquisition(_hasPreRollMusic && _thisFrameSec < 0f);
+                                _thisFrameSec = (float)_gameClock.Tick(elapsedSeconds, heardOutputSeconds, true);
+                            }
+                            else if (_gameClock.IsInitialized)
+                            {
+                                _thisFrameSec = (float)_gameClock.Tick(elapsedSeconds, 0, false);
+                            }
+                            else
+                            {
+                                _thisFrameSec = fallbackTime;
+                            }
+
+                            _musicTimeMap.Update(frameInputTicks, _thisFrameSec, MajTimeline.FrameCount, inputCutoffTicks);
+                            float audioDifference;
+                            if (hasHeardPosition && _gameClock.IsInitialized)
+                            {
+                                audioDifference = (float)(heardOutputSeconds - _thisFrameSec);
+                            }
+                            else
+                            {
+                                audioDifference = (float)_audioSample.CurrentSec - (_thisFrameSec * playbackSpeed);
+                            }
+                            var videoDifference = (float)_bgManager.CurrentSec - (_thisFrameSec * playbackSpeed);
+                            var ratePpm = (float)((_gameClock.Rate - 1) * 1_000_000);
+                            UpdateDiagnosticText(audioDifference, videoDifference, (float)latency, ratePpm, Time.unscaledDeltaTime);
+#if UNITY_ANDROID || UNITY_EDITOR
+                            if (_syncTrace is not null && (_hasPreRollMusic || _musicPlaybackStartedAt.HasValue))
+                            {
+                                var outputPosition = hasHeardPosition ? heardOutputSeconds : double.NaN;
+                                var sourcePosition = hasHeardPosition ? heardSourceSeconds : double.NaN;
+                                var report = _syncTrace.Sample(_gameClock, elapsedSeconds, outputPosition, sourcePosition,
+                                    heardSampleBefore, heardSampleAfter, _audioSample, _noteAudioManager.AnswerTrack);
+                                if (report is not null)
+                                {
+                                    MajDebug.LogDebug("Audio", report);
+                                }
                             }
 #endif
-
-                            var sb = ZString.CreateStringBuilder(true);
-                            try
-                            {
-                                ERROR_TEXT_FORMAT.FormatTo(ref sb, realTimeDifference, realTimeDifferenceb);
-                                var a = sb.AsArraySegment();
-                                _errText.SetCharArray(a.Array, a.Offset, a.Count);
-                            }
-                            finally
-                            {
-                                sb.Dispose();
-                            }
                         }
                         break;
                 }
             }
         }
+        /// <summary>Updates the smoothed audio/video synchronization text at a fixed, readable rate.</summary>
+        /// <param name="audioDifference">The heard audio position minus the game time, in seconds.</param>
+        /// <param name="videoDifference">The video position minus the game time, in seconds.</param>
+        /// <param name="latency">The output latency reported by the audio backend, in seconds.</param>
+        /// <param name="ratePpm">The clock rate deviation from the system clock, in parts per million.</param>
+        /// <param name="deltaTime">The frame time in seconds.</param>
+        private void UpdateDiagnosticText(float audioDifference, float videoDifference, float latency, float ratePpm, float deltaTime)
+        {
+            if (!_hasDiagnosticValues)
+            {
+                _displayedAudioDifference = audioDifference;
+                _displayedVideoDifference = videoDifference;
+                _displayedLatency = latency;
+                _displayedRatePpm = ratePpm;
+                _hasDiagnosticValues = true;
+                _diagnosticTextTimer = DIAGNOSTIC_TEXT_INTERVAL_SEC;
+            }
+            else if (deltaTime > 0f)
+            {
+                // Frame-rate independent exponential smoothing keeps the last digits readable without hiding the trend.
+                var blend = 1f - MathF.Exp(-deltaTime / DIAGNOSTIC_SMOOTHING_SEC);
+                _displayedAudioDifference += (audioDifference - _displayedAudioDifference) * blend;
+                _displayedVideoDifference += (videoDifference - _displayedVideoDifference) * blend;
+                _displayedLatency += (latency - _displayedLatency) * blend;
+                _displayedRatePpm += (ratePpm - _displayedRatePpm) * blend;
+            }
 
-#endregion
+            _diagnosticTextTimer += deltaTime;
+            if (_diagnosticTextTimer < DIAGNOSTIC_TEXT_INTERVAL_SEC)
+            {
+                return;
+            }
+            _diagnosticTextTimer %= DIAGNOSTIC_TEXT_INTERVAL_SEC;
+
+            if (_errText is null)
+            {
+                return;
+            }
+
+            var sb = ZString.CreateStringBuilder(true);
+            try
+            {
+                ERROR_TEXT_FORMAT.FormatTo(ref sb, _displayedAudioDifference, _displayedVideoDifference, _displayedLatency, _displayedRatePpm);
+                var a = sb.AsArraySegment();
+                _errText.SetCharArray(a.Array, a.Offset, a.Count);
+            }
+            finally
+            {
+                sb.Dispose();
+            }
+        }
+
+        #endregion
 
         #region GameEnding
 
         private GameResult CalculateScore(bool playEffect = true)
         {
-            var acc = _objectCounter.CalculateFinalResult();
-            print("GameResult: " + acc);
+            var accStats = _objectCounter.AccurateStats;
+            print("GameResult: " + accStats.Achievement_A);
             var result = _objectCounter.GetPlayRecord(_songDetail, _listConfig.SelectedDiff);
             _gameInfo.RecordResult(result);
 
@@ -1263,43 +1736,55 @@ namespace MajdataPlay.Scenes.Game
 
             return result;
         }
-        void PlayComboEffect(GameResult result)
+        private void PlayComboEffect(GameResult result)
         {
-            switch(result.ComboState)
+            switch (result.ComboState)
             {
                 case ComboState.APPlus:
-                    AllPerfectAnimation.SetActive(true);
+                    _allPerfectAnimation.SetActive(true);
                     MajInstances.AudioManager.PlaySFX("all_perfect_plus.wav");
                     MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
-                    LedRing.SetAllLightSineFunc(Color.yellow, 2000);
+                    CabinetLed.SetAllLightSineFunc(Color.yellow, 2000);
                     break;
                 case ComboState.AP:
-                    AllPerfectAnimation.SetActive(true);
+                    _allPerfectAnimation.SetActive(true);
                     MajInstances.AudioManager.PlaySFX("all_perfect.wav");
                     MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
-                    LedRing.SetAllLightSineFunc(Color.red, 2000);
+                    CabinetLed.SetAllLightSineFunc(Color.red, 2000);
                     break;
                 case ComboState.FCPlus:
-                    FullComboAnimation.SetActive(true);
+                    _fullComboAnimation.SetActive(true);
                     MajInstances.AudioManager.PlaySFX("full_combo_plus.wav");
                     MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
-                    LedRing.SetAllLightSineFunc(Color.green, 2000);
+                    CabinetLed.SetAllLightSineFunc(Color.green, 2000);
                     break;
                 case ComboState.FC:
-                    FullComboAnimation.SetActive(true);
+                    _fullComboAnimation.SetActive(true);
                     MajInstances.AudioManager.PlaySFX("full_combo.wav");
                     MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
-                    LedRing.SetAllLightSineFunc(Color.green, 2000);
+                    CabinetLed.SetAllLightSineFunc(Color.green, 2000);
                     break;
             }
         }
-        async UniTaskVoid NextRound4Practice(int delayMiliseconds = 100)
+        private void PlayGameOverEffect()
+        {
+            if (_gameOverAnimation is null)
+            {
+                return;
+            }
+
+            _gameOverAnimation.SetActive(true);
+            MajInstances.AudioManager.PlaySFX("GameOver.wav");
+        }
+        private async UniTaskVoid NextRound4Practice(int delayMiliseconds = 100)
         {
             if (State == GamePlayStatus.Ended)
+            {
                 return;
+            }
 
             State = GamePlayStatus.Ended;
-            
+
             await UniTask.Delay(delayMiliseconds);
             ClearAllResources();
             var remainingSeconds = 1f;
@@ -1307,36 +1792,42 @@ namespace MajdataPlay.Scenes.Game
             _audioSample!.Volume = 0;
             while (remainingSeconds > 0)
             {
-                _audioSample.Volume = (remainingSeconds / 1f) * originVol;
+                _audioSample.Volume = remainingSeconds / 1f * originVol;
 
                 await UniTask.Yield();
                 remainingSeconds -= Time.deltaTime;
             }
             _audioSample.Volume = 0;
             _audioSample.Pause();
+            _noteAudioManager.PauseAnswerTrack();
 
             await UniTask.Delay(200);
-            if(_gameInfo.NextRound())
+            if (_gameInfo.NextRound())
             {
-                MajInstances.SceneSwitcher.SwitchScene("Game",false);
+                MajInstances.SceneSwitcher.SwitchScene("Game", false);
             }
             else
             {
                 MajInstances.SceneSwitcher.SwitchScene("Result");
             }
         }
-        async UniTaskVoid FastRetry()
+        /// <summary>Stops the current run and reloads the gameplay scene after recording has finished.</summary>
+        /// <returns>The asynchronous gameplay restart.</returns>
+        internal async UniTaskVoid FastRetry()
         {
             if (State == GamePlayStatus.Ended)
+            {
                 return;
+            }
+            await MajInstances.SceneSwitcher.FadeInAsync();
             State = GamePlayStatus.Ended;
-            var wait4Recorder = RecordHelper.StopRecordAsync();
+            _sceneSwitcher.SetLoadingText($"{"MAJTEXT_WAITING_FOR_RECORDER".i18n()}...");
+            var wait4Recorder = Recording.Recorder.StopRecordAsync();
             while (!wait4Recorder.IsCompleted)
             {
-                _sceneSwitcher.SetLoadingText($"{"Waiting for recorder".i18n()}...");
                 await UniTask.Yield();
             }
-            MajInstances.SceneSwitcher.FadeIn();
+            _sceneSwitcher.SetLoadingText(string.Empty);
             await UniTask.Delay(400);
             ClearAllResources();
             MajInstances.SceneSwitcher.SwitchScene("Game", false);
@@ -1344,43 +1835,166 @@ namespace MajdataPlay.Scenes.Game
 
         public void GameOver()
         {
-            //TODO: Play GameOver Animation
-            CalculateScore(playEffect:false);
-
-            EndGame(targetScene: "TotalResult").Forget();
-        }
-
-        async UniTaskVoid ReturnTo(string sceneName = "List")
-        {
-            State = GamePlayStatus.Ended;
-            var sceneSwitcher = MajInstances.SceneSwitcher;
-            await sceneSwitcher.FadeInAsync();
-            await UniTask.Delay(500);
-            _audioSample?.Stop();
-            ClearAllResources();
-            await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
-            
-            var wait4Recorder = RecordHelper.StopRecordAsync();
-            while (!wait4Recorder.IsCompleted)
+            if (State == GamePlayStatus.Ended)
             {
-                _sceneSwitcher.SetLoadingText($"{"Waiting for recorder".i18n()}...");
-                await UniTask.Yield();
+                return;
             }
-            _sceneSwitcher.SetLoadingText(string.Empty);
-            sceneSwitcher.SwitchScene(sceneName, false);
+
+            CalculateScore(playEffect: false);
+            _cts.Cancel();
+            StopPlayback();
+            PlayGameOverEffect();
+            EndGame(5000, targetScene: "TotalResult").Forget();
         }
-        public async UniTaskVoid EndGame(int delayMiliseconds = 100,string targetScene = "Result")
+
+        /// <summary>Skips the current track or returns to the current practice selection.</summary>
+        /// <param name="quickReturn">Whether practice mode uses the shorter return transition.</param>
+        /// <returns>The asynchronous transition to the song list or practice selection.</returns>
+        internal UniTaskVoid SkipTrack(bool quickReturn = false)
         {
             if (State == GamePlayStatus.Ended)
+            {
+                return default;
+            }
+            if (!IsPracticeMode)
+            {
+                return TrackSkipTo();
+            }
+
+            var info = new GameInfo(GameMode.Practice, _gameInfo.Charts, _gameInfo.Levels, 114514)
+            {
+                TimeRange = _gameInfo.TimeRange,
+            };
+            Majdata<GameInfo>.Instance = info;
+            if (quickReturn)
+            {
+                return ReturnTo("Practice");
+            }
+            return TrackSkipTo("Practice", 2000);
+        }
+
+        /// <summary>Opens practice selection around the current playback time and stops the current run.</summary>
+        internal void FastPractice()
+        {
+            if (State == GamePlayStatus.Ended)
+            {
                 return;
+            }
+
+            if (_audioSample is null)
+            {
+                return;
+            }
+
+            var info = new GameInfo(GameMode.Practice, _gameInfo.Charts, _gameInfo.Levels, 114514)
+            {
+                TimeRange = GetFastPracticeRange(ThisFrameSec, PlaybackSpeed, _audioSample.Length.TotalSeconds),
+            };
+            Majdata<GameInfo>.Instance = info;
+
+            State = GamePlayStatus.Ended;
+            _cts.Cancel();
+            StopPlayback();
+            ExitToScene("Practice", 0).Forget();
+        }
+
+        /// <summary>Gets the practice window around the current position in the original audio track.</summary>
+        /// <param name="gameTime">Elapsed seconds on the speed-adjusted gameplay clock.</param>
+        /// <param name="playbackSpeed">The ratio of source seconds to gameplay seconds.</param>
+        /// <param name="trackLength">The duration of the original audio in seconds.</param>
+        /// <returns>The source-time interval from five seconds before to ten seconds after the position, bounded by the track.</returns>
+        internal static Range<double> GetFastPracticeRange(double gameTime, double playbackSpeed, double trackLength)
+        {
+            var position = Math.Min(Math.Max(gameTime * playbackSpeed, 0d), trackLength);
+            return new Range<double>(Math.Max(position - 5d, 0d), Math.Min(position + 10d, trackLength));
+        }
+
+        private async UniTaskVoid ReturnTo(string sceneName = "List")
+        {
+            State = GamePlayStatus.Ended;
+            StopPlayback();
+            await ExitToScene(sceneName, 500, false);
+        }
+        private async UniTaskVoid TrackSkipTo(string sceneName = "List", int delayMiliseconds = 0)
+        {
+            if (State == GamePlayStatus.Ended)
+            {
+                return;
+            }
+
+            State = GamePlayStatus.Ended;
+            _cts.Cancel();
+            StopPlayback();
+            await ExitToScene(sceneName, delayMiliseconds);
+        }
+        private async UniTaskVoid EnforceTrackSkipTo(string sceneName = "List")
+        {
+            if (State == GamePlayStatus.Ended)
+            {
+                return;
+            }
+
+            State = GamePlayStatus.Ended;
+            _cts.Cancel();
+            StopPlayback();
+            PlayGameOverEffect();
+            await ExitToScene(sceneName, 5000, true);
+        }
+        private async UniTaskVoid EnforceFastRetry()
+        {
+            if (State == GamePlayStatus.Ended)
+            {
+                return;
+            }
+
+            State = GamePlayStatus.Ended;
+            _cts.Cancel();
+            StopPlayback();
+            PlayGameOverEffect();
+            await UniTask.Delay(5000);
+            MajInstances.SceneSwitcher.FadeIn();
+            await UniTask.Delay(400);
+            ClearAllResources();
+            MajInstances.SceneSwitcher.SwitchScene("Game", false);
+        }
+        public async UniTaskVoid EndGame(int delayMiliseconds = 100, string targetScene = "Result")
+        {
+            if (State == GamePlayStatus.Ended)
+            {
+                return;
+            }
             State = GamePlayStatus.Ended;
 
             await UniTask.Delay(delayMiliseconds);
             await MajInstances.SceneSwitcher.FadeInAsync();
             ClearAllResources();
             await UniTask.DelayFrame(5);
-            
+
             MajInstances.SceneSwitcher.SwitchScene(targetScene);
+        }
+        private async UniTask ExitToScene(string sceneName, int delayMiliseconds = 0, bool delayBeforeFade = false)
+        {
+            var sceneSwitcher = MajInstances.SceneSwitcher;
+            if (delayBeforeFade && delayMiliseconds > 0)
+            {
+                await UniTask.Delay(delayMiliseconds);
+            }
+            await sceneSwitcher.FadeInAsync();
+            if (!delayBeforeFade && delayMiliseconds > 0)
+            {
+                await UniTask.Delay(delayMiliseconds);
+            }
+            ClearAllResources();
+            await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
+
+            var wait4Recorder = Recording.Recorder.StopRecordAsync();
+            while (!wait4Recorder.IsCompleted)
+            {
+                _sceneSwitcher.SetLoadingText($"{"MAJTEXT_WAITING_FOR_RECORDER".i18n()}...");
+                await UniTask.Yield();
+            }
+            _sceneSwitcher.SetLoadingText(string.Empty);
+            sceneSwitcher.SwitchScene(sceneName, false);
         }
 
         #endregion
@@ -1390,16 +2004,38 @@ namespace MajdataPlay.Scenes.Game
         #endregion
 
         #region Clean Up
-        void DisposeAudioTrack()
+        /// <summary>Stops the music and the answer track immediately, before an exit transition starts.</summary>
+        private void StopPlayback()
         {
-            if (_audioSample is not null)
+            _audioSample?.Stop();
+            if (_noteAudioManager != null)
             {
-                _audioSample.Stop();
-                _audioSample = null;
+                _noteAudioManager.Clear();
             }
         }
-        void ClearAllResources()
+        private void DisposeAudioTrack()
         {
+            if (_noteAudioManager != null)
+            {
+                _noteAudioManager.Clear();
+            }
+            var audioSample = _audioSample;
+            _audioSample = null;
+            if (audioSample is PreRollAudioSample preRoll)
+            {
+                preRoll.Dispose();
+            }
+            else
+            {
+                audioSample?.Stop();
+            }
+        }
+        private void ClearAllResources()
+        {
+            if (_noteAudioManager != null)
+            {
+                _noteAudioManager.Clear();
+            }
             StopAllCoroutines();
 
             _cts.Cancel();
@@ -1412,7 +2048,7 @@ namespace MajdataPlay.Scenes.Game
             Majdata<INoteTimeProvider>.Free();
         }
 
-        void OnDestroy()
+        private void OnDestroy()
         {
             try
             {
@@ -1425,7 +2061,15 @@ namespace MajdataPlay.Scenes.Game
             {
                 Cursor.visible = true;
                 InputManager.UseOuterTouchAsSensor = false;
-                MajInstances.SceneSwitcher.ShowMV();
+                InputManager.UseGameplayTouchEnhancementFeatures = false;
+                InputManager.Override_TouchSimulationRadius = 0.1f;
+                InputManager.Override_TouchAAreaExtraRadius = 0f;
+                InputManager.Override_TouchBAreaExtraRadius = 0f;
+                InputManager.Override_TouchCAreaExtraRadius = 0f;
+                InputManager.Override_TouchDAreaExtraRadius = 0f;
+                InputManager.Override_TouchEAreaExtraRadius = 0f;
+
+                MajInstances.BackgroundVideo.Show();
             }
         }
         #endregion

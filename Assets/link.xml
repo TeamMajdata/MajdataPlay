@@ -1,5 +1,16 @@
 <linker>
-  <assembly fullname="Assembly-CSharp">
-    <type fullname="MajdataPlay.Settings*" preserve="all"/>
-  </assembly>
+    <!-- JSON uses the network models' property accessors through reflection. -->
+    <assembly fullname="MajdataPlay.Net">
+        <type fullname="MajdataPlay.Net.Models.*" preserve="all"/>
+    </assembly>
+    <assembly fullname="MajdataPlay.Core">
+        <type fullname="MajdataPlay.Settings*" preserve="all"/>
+    </assembly>
+	<assembly fullname="mscorlib">
+		<type fullname="System.Collections.Generic.HashSet`1" preserve="all"/>
+	</assembly>
+    <assembly fullname="Mono.Security" preserve="all"/>
+	<assembly fullname="System" preserve="all"/>
+	<assembly fullname="System.Net.Http" preserve="all"/>
+	<assembly fullname="System.Configuration" preserve="all"/>
 </linker>

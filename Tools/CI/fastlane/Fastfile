@@ -1,0 +1,73 @@
+require_relative "testflight_release"
+
+default_platform(:ios)
+
+platform :ios do
+  bundle_id = "net.majdata.majdataplay"
+
+  before_all do
+    app_store_connect_api_key(
+      key_id: ENV.fetch("APPSTORE_KEY_ID"),
+      issuer_id: ENV.fetch("APPSTORE_ISSUER_ID"),
+      key_content: ENV.fetch("APPSTORE_PRIVATE_KEY")
+    )
+  end
+
+  private_lane :testflight_app do
+    Spaceship::ConnectAPI::App.find(bundle_id) || UI.user_error!("App Store Connect could not find #{bundle_id}")
+  end
+
+  lane :upload do
+    app = testflight_app
+    version = ENV.fetch("APP_VERSION")
+    number = ENV.fetch("BUNDLE_VERSION_CODE")
+    existing = app.get_builds(filter: {
+      "preReleaseVersion.platform" => "IOS", "preReleaseVersion.version" => version, version: number
+    }, limit: 1).first
+
+    if existing
+      UI.user_error!("TestFlight build #{version} (#{number}) is expired") if existing.expired
+      UI.message("Resuming publication of uploaded build #{version} (#{number})")
+    else
+      upload_to_testflight(app_identifier: bundle_id, ipa: ENV.fetch("IPA_PATH"),
+                           skip_waiting_for_build_processing: true)
+    end
+  end
+
+  lane :maintain do
+    TestFlightRelease.maintain_builds(testflight_app, ENV.fetch("APP_VERSION"))
+  end
+
+  lane :distribute do
+    app = testflight_app
+    group = app.get_beta_groups.find { |candidate| candidate.name == "beta" && !candidate.is_internal_group }
+    UI.user_error!("External TestFlight group beta was not found") unless group
+
+    version = ENV.fetch("APP_VERSION")
+    number = ENV.fetch("BUNDLE_VERSION_CODE")
+    upload_to_testflight(
+      app_identifier: bundle_id, app_platform: "ios",
+      app_version: version, build_number: number,
+      distribute_only: true, distribute_external: true, groups: [group.id],
+      changelog: TestFlightRelease.notes(last_git_commit, number),
+      uses_non_exempt_encryption: false, submit_beta_review: false
+    )
+    build = TestFlightRelease.build_for_group(app, group.id, version, number)
+    state = build.build_beta_detail.external_build_state
+    UI.success("App Store Connect confirms #{version} (#{number}) in external group #{group.name}: #{state}")
+    if build.ready_for_beta_submission?
+      # Pilot submits before adding groups, which loses the assignment when another build is in review.
+      begin
+        build.post_beta_app_review_submission
+      rescue Spaceship::UnexpectedResponse => error
+        raise unless error.message.include?("Another build in the same train is already in beta review")
+        pending = TestFlightRelease.builds_in_review(app, version)
+        UI.important("Apple review for #{version}: #{pending.join(', ')}") unless pending.empty?
+        UI.user_error!("Build #{number} is assigned to beta. Retry this job when Apple's current Beta Review finishes. #{error.message}")
+      end
+      UI.success("Apple accepted the Beta Review submission for #{version} (#{number})")
+    elsif %w[BETA_REJECTED EXPIRED PROCESSING_EXCEPTION MISSING_EXPORT_COMPLIANCE].include?(state)
+      UI.user_error!("Build #{number} needs attention in App Store Connect: #{state}")
+    end
+  end
+end

@@ -1,15 +1,12 @@
-using MajdataPlay.Settings;
+using MajdataPlay.Editor;
 using MajdataPlay.IO;
-using MajdataPlay.Utils;
+using MajdataPlay.Numerics;
+using MajdataPlay.Scenes.Game.Notes.Controllers;
+using MajdataPlay.Settings;
 using System;
 using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
-using MajdataPlay.Editor;
 using UnityEngine;
 using Random = System.Random;
-using MajdataPlay.Scenes.View;
-using MajdataPlay.Scenes.Game.Notes.Controllers;
-using MajdataPlay.Numerics;
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
@@ -23,9 +20,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             set
             {
                 if (value.InRange(1, 8))
+                {
                     _startPos = value;
+                }
                 else
+                {
                     throw new ArgumentOutOfRangeException("Start position must be between 1 and 8");
+                }
             }
         }
         public float Timing
@@ -70,6 +71,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             set => _isEX = value;
         }
+        public bool IsMine
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get => _isMine;
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            set => _isMine = value;
+        }
         public bool IsInited
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -92,10 +100,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             protected set => _state = value;
         }
-        public float JudgeTiming
+        public float JudgeTimingWithOffset
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => _judgeTiming + USERSETTING_JUDGE_OFFSET_SEC;
+            get => JudgeTiming + USERSETTING_JUDGE_OFFSET_SEC;
         }
         public float ThisFrameSec
         {
@@ -111,21 +119,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get => _noteController;
-        }
-        protected bool IsAutoplay
-        {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => _isAutoplay;
-        }
-        protected AutoplayModeOption AutoplayMode
-        {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => _autoplayMode;
-        }
-        protected JudgeGrade AutoplayGrade
-        {
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            get => _autoplayGrade;
         }
         protected Material BreakMaterial
         {
@@ -147,24 +140,29 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             get;
             private set;
         }
-
-        protected bool _isJudged = false;
+        protected bool IsAutoplay
+        {
+            get => AutoplayMode != AutoplayModeOption.Disable;
+        }
+        protected bool IsJudged = false;
+        protected JudgeGrade AutoplayGrade = JudgeGrade.Perfect;
+        protected AutoplayModeOption AutoplayMode = AutoplayModeOption.Disable;
         /// <summary>
         /// The answer frame
         /// </summary>
-        protected float _judgeTiming;
-        protected float _judgeDiff = -1;
-        protected Range<float> _judgableRange = new(float.MinValue, float.MinValue + 1, ContainsType.Closed);
-        protected JudgeGrade _judgeResult = JudgeGrade.Miss;
+        protected float JudgeTiming;
+        protected float JudgeDiff = -1;
+        protected Range<float> JudgableRange = new(float.MinValue, float.MinValue + 1, ContainsType.Closed);
+        protected JudgeGrade JudgeResult = JudgeGrade.Miss;
 
-        protected SensorArea _sensorPos;
+        protected SensorArea SensorPos;
 
-        protected ObjectCounter _objectCounter;
-        protected NoteManager _noteManager;
-        protected NoteEffectManager _effectManager;
-        protected NoteAudioManager _audioEffMana;
-        protected GameSetting _settings;
-        protected Random _randomizer;
+        protected ObjectCounter ObjectCounter;
+        protected NoteManager NoteManager;
+        protected NoteEffectManager EffectManager;
+        protected NoteAudioManager AudioEffMana;
+        protected UserSetting UserSettings;
+        protected Random Randomizer;
 
         protected bool USERSETTING_SLIDE_SKIPPING = false;
         protected float USERSETTING_JUDGE_OFFSET_SEC = 0f;
@@ -188,9 +186,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected const float TAP_JUDGE_SEG_3RD_GREAT_MSEC = 6 * FRAME_LENGTH_MSEC;
         protected const float TAP_JUDGE_GOOD_AREA_MSEC = 9 * FRAME_LENGTH_MSEC;
 
-        protected const float HOLD_CLASSIC_END_JUDGE_PERFECT_FAST_AREA_MSEC = 9 * FRAME_LENGTH_MSEC;
-        protected const float HOLD_CLASSIC_END_JUDGE_PERFECT_LATE_AREA_MSEC = 12 * FRAME_LENGTH_MSEC;
-        
         protected const float TOUCH_JUDGE_SEG_1ST_PERFECT_MSEC = 9 * FRAME_LENGTH_MSEC;
         protected const float TOUCH_JUDGE_SEG_2ND_PERFECT_MSEC = 10.5f * FRAME_LENGTH_MSEC;
         protected const float TOUCH_JUDGE_SEG_3RD_PERFECT_MSEC = 12 * FRAME_LENGTH_MSEC;
@@ -208,44 +203,46 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected const float TOUCH_HOLD_TAIL_IGNORE_LENGTH_SEC = 12 * FRAME_LENGTH_SEC;
         protected const float DELUXE_HOLD_RELEASE_IGNORE_TIME_SEC = 2 * FRAME_LENGTH_SEC;
         protected const float CLASSIC_HOLD_ALLOW_OVER_LENGTH_SEC = 20 * FRAME_LENGTH_SEC;
+
+        protected const float TouchFanStartDistance = 0.30f;
+        protected const float TouchFadeInRatio = TouchFanStartDistance / 0.4f;
         protected override void Awake()
         {
             base.Awake();
 
             var gameInfo = Majdata<GameInfo>.Instance;
-            _settings = MajEnv.Settings;
-            _randomizer = new();
-            _objectCounter = Majdata<ObjectCounter>.Instance!;
-            _noteManager = Majdata<NoteManager>.Instance!;
-            _effectManager = Majdata<NoteEffectManager>.Instance!;
-            _audioEffMana = Majdata<NoteAudioManager>.Instance!;
+            UserSettings = MajEnv.UserSettings;
+            Randomizer = new();
+            ObjectCounter = Majdata<ObjectCounter>.Instance!;
+            NoteManager = Majdata<NoteManager>.Instance!;
+            EffectManager = Majdata<NoteEffectManager>.Instance!;
+            AudioEffMana = Majdata<NoteAudioManager>.Instance!;
 
-            USERSETTING_SLIDE_SKIPPING = gameInfo?.ChartSettings.SlideSkipping ?? _settings.Game.SlideSkipping;
-            USERSETTING_JUDGE_OFFSET_SEC = ((MajInstances.Settings?.Judge.JudgeOffset ?? 0) + (MajInstances.Settings?.Debug.DisplayOffset ?? 0)) * ((MajInstances.Settings?.Debug.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1 : FRAME_LENGTH_SEC);
-            USERSETTING_TOUCHPANEL_OFFSET_SEC = (MajInstances.Settings?.Judge.TouchPanelOffset ?? 0) * ((MajInstances.Settings?.Debug.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1 : FRAME_LENGTH_SEC);
-            USERSETTING_TAP_SCALE = MajInstances.Settings?.Display.TapScale ?? 1;
-            USERSETTING_HOLD_SCALE = MajInstances.Settings?.Display.HoldScale ?? 1;
-            USERSETTING_TOUCH_SCALE = MajInstances.Settings?.Display.TouchScale ?? 1;
-            USERSETTING_SLIDE_SCALE = MajInstances.Settings?.Display.SlideScale ?? 1;
-            USERSETTING_DISPLAY_HOLD_HEAD_JUDGE_RESULT = MajInstances.Settings?.Display.DisplayHoldHeadJudgeResult ?? false;
-            USERSETTING_SLIDE_JUDGE_MODE = MajInstances.Settings?.Judge.Mode ?? JudgeModeOption.Modern;
-            USERSETTING_DJAUTO_POLICY = MajInstances.Settings?.Debug.DJAutoPolicy ?? DJAutoPolicyOption.Strict;
+            USERSETTING_SLIDE_SKIPPING = gameInfo?.ChartSettings.SlideSkipping ?? UserSettings.Game.SlideSkipping;
+            USERSETTING_JUDGE_OFFSET_SEC = ((MajEnv.UserSettings?.Judge.JudgeOffset ?? 0) + (MajEnv.SystemSettings?.Debug.DisplayOffset ?? 0)) * ((MajEnv.UserSettings?.Judge.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1 : FRAME_LENGTH_SEC);
+            USERSETTING_TOUCHPANEL_OFFSET_SEC = (MajEnv.UserSettings?.Judge.TouchPanelOffset ?? 0) * ((MajEnv.UserSettings?.Judge.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1 : FRAME_LENGTH_SEC);
+            USERSETTING_TAP_SCALE = MajEnv.UserSettings?.Display.TapScale ?? 1;
+            USERSETTING_HOLD_SCALE = MajEnv.UserSettings?.Display.HoldScale ?? 1;
+            USERSETTING_TOUCH_SCALE = MajEnv.UserSettings?.Display.TouchScale ?? 1;
+            USERSETTING_SLIDE_SCALE = MajEnv.UserSettings?.Display.SlideScale ?? 1;
+            USERSETTING_DISPLAY_HOLD_HEAD_JUDGE_RESULT = MajEnv.UserSettings?.Judge.DisplayHoldHeadJudgeResult ?? false;
+            USERSETTING_SLIDE_JUDGE_MODE = MajEnv.UserSettings?.Judge.Mode ?? JudgeModeOption.Modern;
+            USERSETTING_DJAUTO_POLICY = MajEnv.SystemSettings?.Common.DJAutoPolicy ?? DJAutoPolicyOption.Strict;
 
             _noteController = Majdata<INoteController>.Instance!;
             ModInfo = _noteController.ModInfo;
             _breakMaterial = _noteController.BreakMaterial;
             _defaultMaterial = _noteController.DefaultMaterial;
             _holdShineMaterial = _noteController.HoldShineMaterial;
-            _isAutoplay = _noteController.IsAutoplay;
-            _autoplayMode = ModInfo.AutoPlay;
-            _autoplayGrade = _noteController.AutoplayGrade;
+            AutoplayMode = ModInfo.AutoPlay;
+            AutoplayGrade = _noteController.AutoplayGrade;
 #if UNITY_ANDROID || UNITY_IOS
             IsUseButtonRingForTouch = false;
 #else
             IsUseButtonRingForTouch = ModInfo.ButtonRingForTouch;
 #endif
         }
-        void OnDestroy()
+        private void OnDestroy()
         {
             Active = false;
         }
@@ -254,12 +251,14 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected abstract void PlayJudgeSFX(in NoteJudgeResult judgeResult);
         protected virtual void Judge(float currentSec)
         {
-            if (_isJudged)
+            if (IsJudged)
+            {
                 return;
+            }
 
-            var diffSec = currentSec - JudgeTiming;
+            var diffSec = currentSec - JudgeTimingWithOffset;
             var isFast = diffSec < 0;
-            _judgeDiff = diffSec * 1000;
+            JudgeDiff = diffSec * 1000;
             var diffMSec = MathF.Abs(diffSec * 1000);
             var result = diffMSec switch
             {
@@ -278,28 +277,31 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
 
             ConvertJudgeGrade(ref result);
-            _judgeResult = result;
-            _isJudged = true;
+            JudgeResult = result;
+            IsJudged = true;
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected virtual void Autoplay()
         {
-            if (_isJudged || !IsAutoplay)
+            if (IsJudged || !IsAutoplay)
+            {
                 return;
+            }
+
             if (GetTimeSpanToArriveTiming() >= -0.016667f)
             {
                 var autoplayGrade = NoteController.AutoplayGrade;
                 if (((int)autoplayGrade).InRange(0, 14))
                 {
-                    _judgeResult = autoplayGrade;
+                    JudgeResult = autoplayGrade;
                 }
                 else
                 {
-                    _judgeResult = (JudgeGrade)_randomizer.Next(0, 15);
+                    JudgeResult = (JudgeGrade)Randomizer.Next(0, 15);
                 }
-                ConvertJudgeGrade(ref _judgeResult);
-                _isJudged = true;
-                _judgeDiff = _judgeResult switch
+                ConvertJudgeGrade(ref JudgeResult);
+                IsJudged = true;
+                JudgeDiff = JudgeResult switch
                 {
                     < JudgeGrade.Perfect => 1,
                     > JudgeGrade.Perfect => -1,
@@ -325,9 +327,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         /// <para>If the current moment is ahead of the answer frame, the result is a negative number.</para>
         /// </returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        protected float GetTimeSpanToJudgeTiming() => ThisFrameSec - JudgeTiming;
+        protected float GetTimeSpanToJudgeTiming() => ThisFrameSec - JudgeTimingWithOffset;
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        protected float GetTimeSpanToJudgeTiming(float baseTiming) => baseTiming - JudgeTiming;
+        protected float GetTimeSpanToJudgeTiming(float baseTiming) => baseTiming - JudgeTimingWithOffset;
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void ConvertJudgeGrade(ref JudgeGrade grade)
         {
@@ -349,7 +351,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void ConvertToMAJI(ref JudgeGrade judgeType)
+        private void ConvertToMAJI(ref JudgeGrade judgeType)
         {
             var isFast = (int)judgeType > 7;
             switch (judgeType)
@@ -361,22 +363,37 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 case JudgeGrade.FastGreat2nd:
                 case JudgeGrade.FastGreat3rd:
                     if (isFast)
+                    {
                         judgeType = JudgeGrade.FastGood;
+                    }
                     else
+                    {
                         judgeType = JudgeGrade.LateGood;
+                    }
+
                     break;
                 case JudgeGrade.LatePerfect3rd:
                 case JudgeGrade.FastPerfect3rd:
                     if (isFast)
+                    {
                         judgeType = JudgeGrade.FastGreat;
+                    }
                     else
+                    {
                         judgeType = JudgeGrade.LateGreat;
+                    }
+
                     break;
                 default:
                     if (judgeType > JudgeGrade.Perfect)
+                    {
                         judgeType = JudgeGrade.TooFast;
+                    }
                     else if (judgeType < JudgeGrade.Perfect)
+                    {
                         judgeType = JudgeGrade.Miss;
+                    }
+
                     break;
                 case JudgeGrade.LatePerfect2nd:
                 case JudgeGrade.FastPerfect2nd:
@@ -387,7 +404,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void ConvertToGACHI(ref JudgeGrade judgeType)
+        private void ConvertToGACHI(ref JudgeGrade judgeType)
         {
             var isFast = (int)judgeType > 7;
             switch (judgeType)
@@ -395,22 +412,37 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 case JudgeGrade.LatePerfect3rd:
                 case JudgeGrade.FastPerfect3rd:
                     if (isFast)
+                    {
                         judgeType = JudgeGrade.FastGood;
+                    }
                     else
+                    {
                         judgeType = JudgeGrade.LateGood;
+                    }
+
                     break;
                 case JudgeGrade.LatePerfect2nd:
                 case JudgeGrade.FastPerfect2nd:
                     if (isFast)
+                    {
                         judgeType = JudgeGrade.FastGreat;
+                    }
                     else
+                    {
                         judgeType = JudgeGrade.LateGreat;
+                    }
+
                     break;
                 default:
                     if (judgeType > JudgeGrade.Perfect)
+                    {
                         judgeType = JudgeGrade.TooFast;
+                    }
                     else if (judgeType < JudgeGrade.Perfect)
+                    {
                         judgeType = JudgeGrade.Miss;
+                    }
+
                     break;
                 case JudgeGrade.Perfect:
                 case JudgeGrade.Miss:
@@ -418,7 +450,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void ConvertToGORI(ref JudgeGrade judgeType)
+        private void ConvertToGORI(ref JudgeGrade judgeType)
         {
             switch (judgeType)
             {
@@ -427,39 +459,40 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     return;
                 default:
                     if (judgeType > JudgeGrade.Perfect)
+                    {
                         judgeType = JudgeGrade.TooFast;
+                    }
                     else if (judgeType < JudgeGrade.Perfect)
+                    {
                         judgeType = JudgeGrade.Miss;
+                    }
+
                     break;
             }
         }
         [ReadOnlyField, SerializeField]
-        int _startPos = 1;
+        private int _startPos = 1;
         [ReadOnlyField, SerializeField]
-        float _timing;
+        private float _timing;
         [ReadOnlyField, SerializeField]
-        float _speed = 7;
+        private float _speed = 7;
         [ReadOnlyField, SerializeField]
-        int _sortOrder;
+        private int _sortOrder;
         [ReadOnlyField, SerializeField]
-        bool _isEach = false;
+        private bool _isEach = false;
         [ReadOnlyField, SerializeField]
-        bool _isBreak = false;
+        private bool _isBreak = false;
         [ReadOnlyField, SerializeField]
-        bool _isEX = false;
+        private bool _isEX = false;
         [ReadOnlyField, SerializeField]
-        bool _isAutoplay = false;
+        private bool _isMine = false;
         [ReadOnlyField, SerializeField]
-        JudgeGrade _autoplayGrade = JudgeGrade.Perfect;
-        [ReadOnlyField, SerializeField]
-        AutoplayModeOption _autoplayMode = AutoplayModeOption.Disable;
-        [ReadOnlyField, SerializeField]
-        NoteStatus _state = NoteStatus.Start;
+        private NoteStatus _state = NoteStatus.Start;
 
-        Material _breakMaterial;
-        Material _defaultMaterial;
-        Material _holdShineMaterial;
+        private Material _breakMaterial;
+        private Material _defaultMaterial;
+        private Material _holdShineMaterial;
 
-        INoteController _noteController;
+        private INoteController _noteController;
     }
 }

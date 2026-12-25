@@ -1,74 +1,96 @@
+using MajdataNet.Client;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Buffers;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 using MajdataPlay.Net;
-using MajdataPlay.Utils;
+using MajdataNet.Client.Models;
+using MajdataPlay.Settings.Sync;
 using QRCoder;
 using System;
 using System.Linq;
 using System.Net;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 using static QRCoder.QRCodeGenerator;
 #nullable enable
 namespace MajdataPlay.Scenes.Login
 {
-    internal class LoginManager : MonoBehaviour
+    internal class LoginManager : MonoBehaviour, IUiInputRoot
     {
-        [SerializeField]
-        TextMeshProUGUI _sceneTitle;
-        [SerializeField]
-        GameObject _usernameComponent;
-        [SerializeField]
-        GameObject _passwordComponent;
-        [SerializeField]
-        GameObject _qrCodeComponent;
-        [SerializeField]
-        GameObject _qrCodeLoading;
-        [SerializeField]
-        GameObject _qrCodeErrorIcon;
+        /// <inheritdoc/>
+        MajScenes IUiInputRoot.InputScene => MajScenes.Login;
+
+        /// <summary>Input actions owned by this view.</summary>
+        private readonly LoginInputActions _actions = new();
+
+        /// <summary>The pending command slot shared with the authorization loop.</summary>
+        private UiCommandMailbox _commandMailbox;
+
+        /// <summary>The generation of the current authorization stage.</summary>
+        private uint _authStageGeneration = 1;
+
+        /// <summary>The generation of the current authorization session, advanced on every stage transition.</summary>
+        private uint _authSessionGeneration = 1;
 
         [SerializeField]
-        InputField _usernameInput;
+        private TextMeshProUGUI _sceneTitle;
         [SerializeField]
-        InputField _passwordInput;
+        private GameObject _usernameComponent;
         [SerializeField]
-        GameObject _button4;
+        private GameObject _passwordComponent;
+        [SerializeField]
+        private GameObject _qrCodeComponent;
+        [SerializeField]
+        private GameObject _qrCodeLoading;
+        [SerializeField]
+        private GameObject _qrCodeErrorIcon;
 
         [SerializeField]
-        GameObject _loading;
+        private TMP_InputField _usernameInput;
         [SerializeField]
-        GameObject _hintTextObject;
+        private TMP_InputField _passwordInput;
         [SerializeField]
-        TextMeshProUGUI _hintText;
+        private GameObject _usernameClearButton;
         [SerializeField]
-        Color ErrorColor;
+        private GameObject _passwordClearButton;
         [SerializeField]
-        Color SucceedColor;
+        private GameObject _button4;
 
-        RawImage _qrCodeRawImage = null!;
-        EventSystem _eventSystem = null!;
-        ApiEndpoint[] _apiEndpoints = Array.Empty<ApiEndpoint>();
-        ApiEndpoint[] _enabledEndpoints = Array.Empty<ApiEndpoint>();
+        [SerializeField]
+        private GameObject _loading;
+        [SerializeField]
+        private GameObject _hintTextObject;
+        [SerializeField]
+        private TextMeshProUGUI _hintText;
 
-        bool _isReady = false;
-        bool _isExited = false;
-        readonly static QRCodeGenerator _qrGenerator = new ();
-        readonly static Exception _exception = new();
+        [FormerlySerializedAs("ErrorColor")]
+        [SerializeField]
+        private Color _errorColor;
 
-        void Awake()
+        [FormerlySerializedAs("SucceedColor")]
+        [SerializeField]
+        private Color _succeedColor;
+
+        private RawImage _qrCodeRawImage = null!;
+        private ApiEndpoint[] _apiEndpoints = Array.Empty<ApiEndpoint>();
+        private ApiEndpoint[] _enabledEndpoints = Array.Empty<ApiEndpoint>();
+
+        private bool _isReady = false;
+        private bool _isExited = false;
+        private static readonly QRCodeGenerator s_qrGenerator = new();
+
+        private void Awake()
         {
+            Majdata<LoginManager>.Instance = this;
             _apiEndpoints = MajEnv.ApiEndpoints;
             _qrCodeRawImage = _qrCodeComponent.GetComponent<RawImage>();
-            _eventSystem = GetComponent<EventSystem>();
-            using var rentedApiEndpoints = new RentedList<ApiEndpoint>();
+            using var rentedApiEndpoints = new PooledList<ApiEndpoint>();
             for (var i = 0; i < _apiEndpoints.Length; i++)
             {
                 var endpoint = _apiEndpoints[i];
@@ -78,76 +100,178 @@ namespace MajdataPlay.Scenes.Login
             _enabledEndpoints = rentedApiEndpoints.ToArray();
             if (_enabledEndpoints.Length == 0)
             {
-                MajInstances.SceneSwitcher.SwitchScene("List");
+                MajInstances.SceneSwitcher.SwitchScene("List", false);
                 return;
             }
             _loading.SetActive(false);
             Hint();
+            _usernameInput.richText = false;
+            _passwordInput.richText = false;
+            _usernameInput.onValueChanged.AddListener(_ => UpdateClearButtons());
+            _passwordInput.onValueChanged.AddListener(_ => UpdateClearButtons());
+            UpdateClearButtons();
             LoginProcessor().Forget();
         }
-        void Update()
+        private void OnEnable()
         {
-            if(!_isReady || _isExited)
+            UiInputRouter.Register(this);
+        }
+
+        private void OnDisable()
+        {
+            UiInputRouter.Unregister(this);
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            InvalidateInputStage();
+        }
+
+        /// <summary>Releases input state when the manager is destroyed.</summary>
+        private void OnDestroy()
+        {
+            if (ReferenceEquals(Majdata<LoginManager>.Instance, this))
+            {
+                Majdata<LoginManager>.Free();
+            }
+            _isExited = true;
+            InvalidateInputStage();
+        }
+
+        /// <summary>Checks that this manager is still a live, enabled object.</summary>
+        private bool IsAlive => this != null && !_isExited && isActiveAndEnabled;
+
+        /// <summary>Checks that an asynchronous result still belongs to the live authorization stage.</summary>
+        /// <param name="stage">The stage generation captured before the await.</param>
+        /// <param name="session">The session generation captured before the await.</param>
+        /// <returns>Whether the manager is alive and both generations are still current.</returns>
+        private bool IsStageCurrent(uint stage, uint session)
+        {
+            return IsAlive && _authStageGeneration == stage && _authSessionGeneration == session;
+        }
+
+        /// <summary>Starts a new authorization stage and drops commands and bindings from the previous stage.</summary>
+        /// <returns>The new stage generation.</returns>
+        private uint InvalidateInputStage()
+        {
+            _authStageGeneration++;
+            if (_authStageGeneration == 0)
+            {
+                _authStageGeneration = 1;
+            }
+            _authSessionGeneration++;
+            if (_authSessionGeneration == 0)
+            {
+                _authSessionGeneration = 1;
+            }
+            _commandMailbox.Clear();
+            _isReady = false;
+            _actions.CancelAll();
+            return _authStageGeneration;
+        }
+
+        /// <summary>Processes the published frame for field focus, clearing and login commands.</summary>
+        /// <param name="context">The active input dispatch.</param>
+        void IUiInputHandler.HandleInput(ref UiInputContext context)
+        {
+            var frame = context.Frame;
+            if (!frame.IsValid)
             {
                 return;
             }
-            var isUsernameInputClicked = InputManager.IsSensorClickedUpInThisFrame(SensorArea.B2) ||
-                                         InputManager.IsSensorClickedUpInThisFrame(SensorArea.B1) ||
-                                         InputManager.IsSensorClickedUpInThisFrame(SensorArea.E2);
-            var isPasswordInputClicked = InputManager.IsSensorClickedUpInThisFrame(SensorArea.B3) ||
-                                         InputManager.IsSensorClickedUpInThisFrame(SensorArea.C) ||
-                                         InputManager.IsSensorClickedUpInThisFrame(SensorArea.E3);
-            var isUsernameClearBtnClicked = InputManager.IsSensorClickedUpInThisFrame(SensorArea.A2);
-            var isPasswordClearBtnClicked = InputManager.IsSensorClickedUpInThisFrame(SensorArea.A3);
-            if(isUsernameInputClicked)
+            _commandMailbox.Expire(frame);
+            if (!_isReady || _isExited)
             {
-                LegacyInputFieldHelper.Focus(_eventSystem, _usernameInput);
+                return;
             }
-            if(isUsernameClearBtnClicked)
+
+            var isUsernameInputClicked = context.TryConsume(_actions.UsernameFocus, UiTrigger.Pressed);
+            var isPasswordInputClicked = context.TryConsume(_actions.PasswordFocus, UiTrigger.Pressed);
+            var isUsernameClearBtnClicked = context.TryConsume(_actions.UsernameClear, UiTrigger.Pressed);
+            var isPasswordClearBtnClicked = context.TryConsume(_actions.PasswordClear, UiTrigger.Pressed);
+            if (isUsernameInputClicked)
             {
-                LegacyInputFieldHelper.Focus(_eventSystem, _usernameInput);
+                Focus(_usernameInput);
+            }
+            if (isUsernameClearBtnClicked)
+            {
+                Focus(_usernameInput);
                 _usernameInput.text = string.Empty;
             }
             if (isPasswordInputClicked)
             {
-                LegacyInputFieldHelper.Focus(_eventSystem, _passwordInput);
+                Focus(_passwordInput);
             }
             if (isPasswordClearBtnClicked)
             {
-                LegacyInputFieldHelper.Focus(_eventSystem, _passwordInput);
+                Focus(_passwordInput);
                 _passwordInput.text = string.Empty;
             }
+
+            var commands = UiLoginCommandFlags.None;
+            if (context.TryConsume(_actions.RefreshQr, UiTrigger.Pressed))
+            {
+                commands |= UiLoginCommandFlags.RefreshQrCode;
+            }
+            if (context.TryConsume(_actions.Cancel, UiTrigger.ClickCompleted))
+            {
+                commands |= UiLoginCommandFlags.Cancel;
+            }
+            if (context.TryConsume(_actions.Submit, UiTrigger.ClickCompleted))
+            {
+                commands |= UiLoginCommandFlags.Submit;
+            }
+            _commandMailbox.Enqueue(frame, _authStageGeneration, commands);
         }
 
-        void OnGUI()
+        private void UpdateClearButtons()
         {
-            if(!_isReady || _isExited)
+            _usernameClearButton.SetActive(!string.IsNullOrEmpty(_usernameInput.text));
+            _passwordClearButton.SetActive(!string.IsNullOrEmpty(_passwordInput.text));
+        }
+
+        /// <summary>Focuses an editable input field without resetting an existing text selection.</summary>
+        /// <param name="inputField">The input field to focus when it is editable and not already focused.</param>
+        private static void Focus(TMP_InputField inputField)
+        {
+            if (!inputField.interactable || inputField.readOnly || inputField.isFocused)
             {
                 return;
             }
-#if UNITY_STANDALONE_OSX
-            LegacyInputFieldHelper.HandleMacOSKeyboardEvent(_eventSystem, Event.current, _usernameInput, _passwordInput);
-#endif
+            inputField.Select();
+            inputField.ActivateInputField();
+            inputField.MoveTextEnd(false);
         }
 
-        async UniTaskVoid LoginProcessor()
+        private async UniTaskVoid LoginProcessor()
         {
             const int AUTH_FLAG_REQUESTING = 0;
             const int AUTH_FLAG_WAIT_FOR_PERMIT = 1;
             const int AUTH_FLAG_ERROR = 2;
 
             var sceneSwitcher = MajInstances.SceneSwitcher;
+            var token = destroyCancellationToken;
             for (var i = 0; i < _enabledEndpoints.Length; i++)
             {
+                if (!IsAlive)
+                {
+                    return;
+                }
+                var stage = InvalidateInputStage();
+                var session = _authSessionGeneration;
                 var endpoint = _enabledEndpoints[i];
+                var context = MajEnv.Online.GetContext(endpoint);
+                var autoLogin = endpoint.AutoLogin && SceneSwitcher.LastScene == MajScenes.Title
+                    && !string.IsNullOrEmpty(endpoint.Username) && !string.IsNullOrEmpty(endpoint.Password);
                 _loading.SetActive(false);
                 Hint();
                 var siteName = endpoint.Name;
-                if(string.IsNullOrEmpty(siteName))
+                if (string.IsNullOrEmpty(siteName))
                 {
                     siteName = endpoint.Url.Host;
                 }
-                _sceneTitle.text = $"Login to\n{siteName}";
+                _sceneTitle.text = $"Login to {siteName}";
 
                 _qrCodeComponent.SetActive(true);
                 _qrCodeLoading.SetActive(true);
@@ -156,266 +280,304 @@ namespace MajdataPlay.Scenes.Login
 
                 _qrCodeRawImage.texture = null!;
                 _qrCodeRawImage.color = new Color(0.5f, 0.5f, 0.5f);
-                _usernameInput.text = endpoint.RuntimeConfig.AuthUsername ?? string.Empty;
-                _passwordInput.text = endpoint.RuntimeConfig.AuthPassword ?? string.Empty;
+                _usernameInput.text = context.AuthUsername ?? string.Empty;
+                _passwordInput.text = context.AuthPassword ?? string.Empty;
                 await sceneSwitcher.FadeOutAsync();
- 
-                var authSessionTask = default(ValueTask<(string, AuthRequestResponse)>);
-                var authCheckTask = default(ValueTask<EndpointResponse>?);
+                if (!IsStageCurrent(stage, session))
+                {
+                    return;
+                }
+                Task<ApiResult<AuthorizationCheck>>? authCheckTask = null;
                 var authProcessFlag = AUTH_FLAG_REQUESTING;
-                var cts = new CancellationTokenSource();
+                var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
                 var authRequestId = string.Empty;
                 var authCheckCooldownSec = 2d;
-                authSessionTask = RegistryAuthSession(endpoint, cts.Token);
-                while (true)
+                var authSessionTask = context.Machine.RequestAuthorizationAsync(MajEnv.SystemSettings.Network.Online.Machine, cts.Token);
+                try
                 {
-                    _isReady = true;
-                    _usernameInput.readOnly = false;
-                    _passwordInput.readOnly = false;
-                    var isRefreshQRCodeRequested = InputManager.IsSensorClickedUpInThisFrame(SensorArea.A7) ||
-                                                   InputManager.IsSensorClickedUpInThisFrame(SensorArea.D7) ||
-                                                   InputManager.IsSensorClickedUpInThisFrame(SensorArea.A6) ||
-                                                   InputManager.IsSensorClickedUpInThisFrame(SensorArea.B7) ||
-                                                   InputManager.IsSensorClickedUpInThisFrame(SensorArea.B6) ||
-                                                   InputManager.IsSensorClickedUpInThisFrame(SensorArea.E7);
-                    try
+                    while (true)
                     {
-                        if (authProcessFlag == AUTH_FLAG_REQUESTING)
+                        if (!IsAlive)
                         {
-                            if(authSessionTask.IsCompletedSuccessfully)
-                            {
-                                var (location, authRsp) = authSessionTask.Result;
-                                var qrCodeData = _qrGenerator.CreateQrCode(location, ECCLevel.Q);
-                                var qrCode = new PngByteQRCode(qrCodeData);
-                                var pngBytes = qrCode.GetGraphic(20,false);
-                                var texture = new Texture2D(0, 0);
-                                authRequestId = authRsp.RequestId;
-
-                                texture.LoadImage(pngBytes);
-
-                                _qrCodeRawImage.texture = texture;
-                                _qrCodeLoading.SetActive(false);
-                                _qrCodeErrorIcon.SetActive(false);
-                                _qrCodeRawImage.color = Color.white;
-
-                                authProcessFlag = AUTH_FLAG_WAIT_FOR_PERMIT;
-                            }
-                            else if(authSessionTask.IsCompleted)// Faulted or canceled
-                            {
-                                authProcessFlag = AUTH_FLAG_ERROR;
-                                _qrCodeErrorIcon.SetActive(true);
-                                _qrCodeLoading.SetActive(false);
-                                MajDebug.LogException(authSessionTask.AsTask().Exception);
-                            }
+                            return;
                         }
-                        else if (authProcessFlag == AUTH_FLAG_WAIT_FOR_PERMIT)
+                        _isReady = true;
+                        _usernameInput.readOnly = false;
+                        _passwordInput.readOnly = false;
+                        var inputCommands = _commandMailbox.Consume(InputManager.CurrentUiFrame, _authStageGeneration);
+                        var isRefreshQRCodeRequested = (inputCommands & UiLoginCommandFlags.RefreshQrCode) != 0;
+                        try
                         {
-                            if(authCheckTask is ValueTask<EndpointResponse> task)
+                            if (authProcessFlag == AUTH_FLAG_REQUESTING)
                             {
-                                if (task.IsCompleted && !task.IsCompletedSuccessfully)
+                                if (authSessionTask.IsCompletedSuccessfully && authSessionTask.Result is { Value: { } request, Location: { } location })
                                 {
-                                    MajDebug.LogError("Auth check failed");
-                                    MajDebug.LogException(task.AsTask().Exception);
+                                    var qrCodeData = s_qrGenerator.CreateQrCode(location.OriginalString, ECCLevel.Q);
+                                    var qrCode = new PngByteQRCode(qrCodeData);
+                                    var pngBytes = qrCode.GetGraphic(20, false);
+                                    var texture = new Texture2D(0, 0);
+                                    authRequestId = request.RequestId;
+
+                                    texture.LoadImage(pngBytes);
+
+                                    _qrCodeRawImage.texture = texture;
+                                    _qrCodeLoading.SetActive(false);
+                                    _qrCodeErrorIcon.SetActive(false);
+                                    _qrCodeRawImage.color = Color.white;
+
+                                    authProcessFlag = AUTH_FLAG_WAIT_FOR_PERMIT;
                                 }
-                                else if(task.IsCompletedSuccessfully)
+                                else if (authSessionTask.IsCompleted)
                                 {
-                                    var rsp = task.Result;
-                                    if (rsp.StatusCode is HttpStatusCode.OK)
+                                    authProcessFlag = AUTH_FLAG_ERROR;
+                                    _qrCodeErrorIcon.SetActive(true);
+                                    _qrCodeLoading.SetActive(false);
+                                    if (authSessionTask.IsFaulted)
                                     {
-                                        MajDebug.LogDebug("User has granted authorization");
-                                        _loading.SetActive(true);
-                                        _isReady = false;
-                                        MajDebug.LogDebug("Checking login status");
-                                        var getUserInfoTask = FetchUserDataAsync(endpoint);
-                                        while(!getUserInfoTask.IsCompleted)
-                                        {
-                                            await UniTask.Yield();
-                                        }
-                                        MajDebug.LogInfo("Logged in");
-                                        endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.QRCode;
-                                        var userInfo = (UserSummary?)null;
-                                        var userScores = Array.Empty<MajNetAccountSongScore>();
-                                        if(getUserInfoTask.IsCompletedSuccessfully)
-                                        {
-                                            var userData = getUserInfoTask.Result;
-                                            userInfo = userData.Summary;
-                                            userScores = userData.Scores;
-                                        }
-                                        ScoreManager.LoadOnlineScores(userScores);
-                                        await UpdateApiEndpointRuntimeConfigAsync(endpoint, userInfo);
-                                        break;
+                                        MajDebug.LogException("Network", authSessionTask.Exception!);
                                     }
-                                    else if (rsp.StatusCode is HttpStatusCode.Accepted)
+                                    else if (!authSessionTask.IsCanceled)
                                     {
-                                        // Still waiting for user to authorize
-                                        authCheckTask = null;
-                                        MajDebug.LogDebug("No user has granted authorization");
-                                    }
-                                    else if(rsp.StatusCode is HttpStatusCode.NotFound)
-                                    {
-                                        MajDebug.LogDebug("The authorization session has expired.");
-                                        isRefreshQRCodeRequested = true;
-                                        authCheckTask = null;
-                                    }
-                                    else
-                                    {
-                                        MajDebug.LogError($"Auth check returned unexpected status code: {rsp.StatusCode}");
-                                        authCheckTask = null;
+                                        MajDebug.LogWarning("Network", "[Login] Cabinet registration or QR authorization failed.");
                                     }
                                 }
                             }
-                            else
+                            else if (authProcessFlag == AUTH_FLAG_WAIT_FOR_PERMIT)
                             {
-                                if(authCheckCooldownSec < 0)
+                                if (authCheckTask is { } task)
                                 {
-                                    authCheckTask = Online.AuthCheckAsync(endpoint, authRequestId, cts.Token);
-                                    authCheckCooldownSec = 2d;
-                                    MajDebug.LogDebug("Checking the auth session");
+                                    if (task.IsCompleted && !task.IsCompletedSuccessfully)
+                                    {
+                                        if (task.IsFaulted)
+                                        {
+                                            MajDebug.LogException("Network", task.Exception!);
+                                        }
+                                        authCheckTask = null;
+                                    }
+                                    else if (task.IsCompletedSuccessfully)
+                                    {
+                                        var rsp = task.Result;
+                                        if (rsp.Value is { IsPending: false, UserInfo: { } granted })
+                                        {
+                                            _loading.SetActive(true);
+                                            _isReady = false;
+                                            var profile = await context.Account.ConfirmAuthorizationAsync(granted, token);
+                                            await UniTask.SwitchToMainThread(token);
+                                            if (!IsStageCurrent(stage, session))
+                                            {
+                                                return;
+                                            }
+                                            if (profile is null)
+                                            {
+                                                // The one-time grant was consumed. Never poll it again.
+                                                authRequestId = string.Empty;
+                                                authCheckTask = null;
+                                                authProcessFlag = AUTH_FLAG_ERROR;
+                                                _loading.SetActive(false);
+                                                _qrCodeErrorIcon.SetActive(true);
+                                                Hint("MAJTEXT_LOGIN_SESSION_EXPIRED".i18n(), true);
+                                                continue;
+                                            }
+                                            if (!await CompleteLoginAsync(context, token))
+                                            {
+                                                return;
+                                            }
+                                            InvalidateInputStage();
+                                            break;
+                                        }
+                                        else if (rsp.Value is { IsPending: true })
+                                        {
+                                            // Still waiting for user to authorize
+                                            authCheckTask = null;
+                                            MajDebug.LogDebug("No user has granted authorization");
+                                        }
+                                        else if (rsp.StatusCode is HttpStatusCode.NotFound)
+                                        {
+                                            MajDebug.LogDebug("The authorization session has expired.");
+                                            isRefreshQRCodeRequested = true;
+                                            authCheckTask = null;
+                                        }
+                                        else
+                                        {
+                                            MajDebug.LogError($"Auth check returned unexpected status code: {rsp.StatusCode}");
+                                            authCheckTask = null;
+                                        }
+                                    }
                                 }
                                 else
                                 {
-                                    authCheckCooldownSec -= MajTimeline.UnscaledDeltaTime;
-                                }                                
-                            }
-                        }
-
-                        if (isRefreshQRCodeRequested && authProcessFlag is (AUTH_FLAG_WAIT_FOR_PERMIT or AUTH_FLAG_ERROR))
-                        {
-                            cts.Cancel();
-                            cts = new();
-                            authProcessFlag = AUTH_FLAG_REQUESTING;
-                            _qrCodeErrorIcon.SetActive(false);
-                            _qrCodeLoading.SetActive(true);
-                            _qrCodeRawImage.texture = null!;
-                            _qrCodeRawImage.color = new Color(0.5f, 0.5f, 0.5f);
-                            if (!string.IsNullOrEmpty(authRequestId))
-                            {
-                                await RevokeAuthSession(endpoint, authRequestId);
-                            }
-                            authSessionTask = RegistryAuthSession(endpoint, cts.Token);
-                        }
-                        //cancel button
-                        if (InputManager.IsSensorClickedUpInThisFrame(SensorArea.A5))
-                        {
-                            cts.Cancel();
-                            if (!string.IsNullOrEmpty(authRequestId))
-                            {
-                                await sceneSwitcher.FadeInAsync();
-                                await RevokeAuthSession(endpoint, authRequestId);
-                            }
-                            _eventSystem.SetSelectedGameObject(null!);
-                            _usernameInput.DeactivateInputField();
-                            _passwordInput.DeactivateInputField();
-                            break;
-                        }
-                        //login button
-                        else if (InputManager.IsSensorClickedUpInThisFrame(SensorArea.A4) 
-                            || (endpoint.AutoLogin == true
-                            && SceneSwitcher.LastScene == MajScenes.Title
-                            && !string.IsNullOrEmpty(endpoint.Username)
-                            && !string.IsNullOrEmpty(endpoint.Password)))
-                        {
-                            _isReady = false;
-                            Hint();
-                            _usernameInput.readOnly = true;
-                            _passwordInput.readOnly = true;
-
-                            _eventSystem.SetSelectedGameObject(null!);
-                            _usernameInput.DeactivateInputField();
-                            _passwordInput.DeactivateInputField();
-
-                            var username = _usernameInput.text;
-                            var password = _passwordInput.text;
-                            MajDebug.LogInfo("Trying to log in via Plain");
-                            var task = Online.LoginAsync(endpoint, username, password);
-
-                            _loading.SetActive(true);
-                            while (!task.IsCompleted)
-                            {
-                                await UniTask.Yield();
-                            }
-                            _loading.SetActive(false);
-                            if (!task.IsCompletedSuccessfully)
-                            {
-                                var e = task.AsTask().Exception;
-                                MajDebug.LogException(e);
-                                Hint(e.ToString(), true);
-                                continue;
-                            }
-                            var rsp = task.Result;
-                            if (!rsp.IsSuccessfully)
-                            {
-                                MajDebug.LogError($"Login failed:\nStatusCode:{rsp.StatusCode}\nErrorCode:{rsp.ErrorCode}\nMessage:{rsp.Message}");
-                                var errMsg = rsp.ErrorCode switch
-                                {
-                                    HttpErrorCode.Timeout => "MAJTEXT_LOGIN_CONNECT_TIMEOUT",
-                                    HttpErrorCode.InvalidRequest => rsp.Message,
-                                    HttpErrorCode.Unreachable => "MAJTEXT_LOGIN_CONNECT_UNREACHABLE",
-                                    HttpErrorCode.Unsuccessful => rsp.StatusCode switch
+                                    if (authCheckCooldownSec < 0)
                                     {
-                                        HttpStatusCode.Unauthorized => "MAJTEXT_ONLINE_USERNAME_OR_PASSWORD_INCORRECT",
-                                        HttpStatusCode.MethodNotAllowed => "MAJTEXT_ONLINE_METHOD_NOT_ALLOWED",
-                                        HttpStatusCode.Forbidden => "MAJTEXT_ONLINE_ACCESS_FORBIDDEN",
-                                        _ => "MAJTEXT_LOGIN_UNKNOWN_ERROR"
-                                    },
-                                    _ => "MAJTEXT_LOGIN_UNKNOWN_ERROR"
-                                };
-                                Hint($"{"MAJTEXT_LOGIN_LOGIN_FAILED".i18n()}:\n{errMsg.i18n()}", true);
-                                endpoint.AutoLogin = false;
-                                continue;
+                                        authCheckTask = context.Client.Machine.CheckAuthorizationAsync(authRequestId, cts.Token);
+                                        authCheckCooldownSec = 2d;
+                                        MajDebug.LogDebug("Checking the auth session");
+                                    }
+                                    else
+                                    {
+                                        var deltaTime = MajTimeline.UnscaledDeltaTime;
+                                        if (float.IsFinite(deltaTime) && deltaTime > 0f)
+                                        {
+                                            authCheckCooldownSec -= deltaTime;
+                                        }
+                                    }
+                                }
                             }
-                            else
+
+                            //cancel button; a cancelled stage must not continue into refresh or submit
+                            if ((inputCommands & UiLoginCommandFlags.Cancel) != 0)
                             {
-                                MajDebug.LogInfo("Logged in");
-                                Hint("MAJTEXT_LOGIN_LOGIN_SUCCESS".i18n(), false);
-                                _loading.SetActive(true);
-                                var getUserInfoTask = FetchUserDataAsync(endpoint);
+                                var cancelStage = InvalidateInputStage();
+                                var cancelSession = _authSessionGeneration;
+                                cts.Cancel();
                                 if (!string.IsNullOrEmpty(authRequestId))
                                 {
-                                    await RevokeAuthSession(endpoint, authRequestId);
+                                    await sceneSwitcher.FadeInAsync();
+                                    if (!IsStageCurrent(cancelStage, cancelSession))
+                                    {
+                                        return;
+                                    }
+                                    await RevokeAuthSessionAsync(context, authRequestId, token);
+                                    if (!IsStageCurrent(cancelStage, cancelSession))
+                                    {
+                                        return;
+                                    }
                                 }
-                                while(!getUserInfoTask.IsCompleted)
-                                {
-                                    await UniTask.Yield();
-                                }
-                                endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.Plain;
-                                endpoint.RuntimeConfig.AuthUsername = username;
-                                endpoint.RuntimeConfig.AuthPassword = password;
-                                var userInfo = (UserSummary?)null;
-                                var userScores = Array.Empty<MajNetAccountSongScore>();
-                                if (getUserInfoTask.IsCompletedSuccessfully)
-                                {
-                                    userInfo = getUserInfoTask.Result.Summary;
-                                    userScores = getUserInfoTask.Result.Scores;
-                                }
-                                ScoreManager.LoadOnlineScores(userScores);
-                                Hint();
-                                _loading.SetActive(false);
-                                await UpdateApiEndpointRuntimeConfigAsync(endpoint, userInfo);
+                                _usernameInput.DeactivateInputField();
+                                _passwordInput.DeactivateInputField();
                                 break;
                             }
+
+                            if (isRefreshQRCodeRequested && authProcessFlag is (AUTH_FLAG_WAIT_FOR_PERMIT or AUTH_FLAG_ERROR))
+                            {
+                                var refreshStage = InvalidateInputStage();
+                                var refreshSession = _authSessionGeneration;
+                                cts.Cancel();
+                                cts.Dispose();
+                                cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                                authCheckTask = null;
+                                authCheckCooldownSec = 2d;
+                                authProcessFlag = AUTH_FLAG_REQUESTING;
+                                _qrCodeErrorIcon.SetActive(false);
+                                _qrCodeLoading.SetActive(true);
+                                _qrCodeRawImage.texture = null!;
+                                _qrCodeRawImage.color = new Color(0.5f, 0.5f, 0.5f);
+                                if (!string.IsNullOrEmpty(authRequestId))
+                                {
+                                    await RevokeAuthSessionAsync(context, authRequestId, token);
+                                    if (!IsStageCurrent(refreshStage, refreshSession))
+                                    {
+                                        return;
+                                    }
+                                    authRequestId = string.Empty;
+                                }
+                                authSessionTask = context.Machine.RequestAuthorizationAsync(MajEnv.SystemSettings.Network.Online.Machine, cts.Token);
+                                stage = refreshStage;
+                                session = refreshSession;
+                                // The commands belonged to the refreshed stage and must not be replayed.
+                                continue;
+                            }
+                            if (autoLogin || (inputCommands & UiLoginCommandFlags.Submit) != 0)
+                            {
+                                // Consume this attempt without changing the saved preference for the next launch.
+                                autoLogin = false;
+                                var submitStage = InvalidateInputStage();
+                                var submitSession = _authSessionGeneration;
+                                stage = submitStage;
+                                session = submitSession;
+                                _isReady = false;
+                                Hint();
+                                _usernameInput.readOnly = true;
+                                _passwordInput.readOnly = true;
+
+                                _usernameInput.DeactivateInputField();
+                                _passwordInput.DeactivateInputField();
+
+                                var username = _usernameInput.text;
+                                var password = _passwordInput.text;
+                                MajDebug.LogInfo("Trying to log in via Plain");
+                                var task = context.Account.LoginAsync(username, password, token);
+
+                                _loading.SetActive(true);
+                                while (!task.IsCompleted)
+                                {
+                                    await UniTask.Yield();
+                                    if (!IsStageCurrent(submitStage, submitSession))
+                                    {
+                                        return;
+                                    }
+                                }
+                                if (!IsStageCurrent(submitStage, submitSession))
+                                {
+                                    return;
+                                }
+                                _loading.SetActive(false);
+                                if (task.IsCanceled)
+                                {
+                                    return;
+                                }
+                                if (task.IsFaulted)
+                                {
+                                    MajDebug.LogException("Network", task.AsTask().Exception!);
+                                    Hint("MAJTEXT_LOGIN_UNKNOWN_ERROR".i18n(), true);
+                                    continue;
+                                }
+                                if (task.Result is { } errMsg)
+                                {
+                                    Hint($"{"MAJTEXT_LOGIN_LOGIN_FAILED".i18n()}:\n{errMsg.i18n()}", true);
+                                    continue;
+                                }
+                                else
+                                {
+                                    Hint("MAJTEXT_LOGIN_LOGIN_SUCCESS".i18n(), false);
+                                    _loading.SetActive(true);
+                                    if (!string.IsNullOrEmpty(authRequestId))
+                                    {
+                                        await RevokeAuthSessionAsync(context, authRequestId, token);
+                                        if (!IsStageCurrent(submitStage, submitSession))
+                                        {
+                                            return;
+                                        }
+                                    }
+                                    if (!await CompleteLoginAsync(context, token))
+                                    {
+                                        return;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            await UniTask.Yield();
                         }
                     }
-                    finally
-                    {
-                        await UniTask.Yield();
-                    }
+                }
+                finally
+                {
+                    cts.Cancel();
+                    cts.Dispose();
                 }
                 await sceneSwitcher.FadeInAsync();
+                if (!IsAlive)
+                {
+                    return;
+                }
                 _isReady = false;
+                InvalidateInputStage();
             }
             EnterList();
         }
-        void EnterList()
+        private void EnterList()
         {
-            if(_isExited)
+            if (_isExited)
             {
                 return;
             }
             _isExited = true;
-            RefreshListBackgroundAsync(refreshWholeList:SceneSwitcher.LastScene != MajScenes.Title);
+            RefreshListBackgroundAsync();
         }
-        static async void RefreshListBackgroundAsync(bool refreshWholeList = false)
+        /// <summary>Refreshes online collections, recommendations and online favorites before returning to the list scene.</summary>
+        private static async void RefreshListBackgroundAsync()
         {
             var sceneSwitcher = MajInstances.SceneSwitcher;
             await sceneSwitcher.FadeInAsync();
@@ -426,29 +588,32 @@ namespace MajdataPlay.Scenes.Login
             {
                 MajInstances.SceneSwitcher.SetLoadingText(e);
             };
-            if (refreshWholeList)
+            var task = RefreshOnlineScoresAndChartsAsync(progress);
+            while (!task.IsCompleted)
             {
-                var task = SongStorage.RefreshAsync(progress);
-                while (!task.IsCompleted)
-                {
-                    await UniTask.Yield();
-                }
-                if (!task.IsCompletedSuccessfully)
-                {
-                    sceneSwitcher.SetLoadingText("MAJTEXT_ERR_SCAN_CHARTS_FAILED".i18n(), Color.red);
-                    await UniTask.Delay(3000);
-                }
-                else
-                {
-                    sceneSwitcher.SetLoadingText(string.Empty);
-                }
+                await UniTask.Yield();
+            }
+            if (!task.IsCompletedSuccessfully)
+            {
+                sceneSwitcher.SetLoadingText("MAJTEXT_ERR_SCAN_CHARTS_FAILED".i18n(), Color.red);
+                await UniTask.Delay(3000);
+            }
+            else
+            {
+                sceneSwitcher.SetLoadingText(string.Empty);
+            }
+            // Before the favorites, which may leave an error on the loading screen
+            var recommendTask = SongStorage.RefreshRecommendAsync(progress);
+            while (!recommendTask.IsCompleted)
+            {
+                await UniTask.Yield();
             }
             var task2 = SongStorage.RefreshUserOnlineFavAsync(progress);
             while (!task2.IsCompleted)
             {
                 await UniTask.Yield();
             }
-            if (!task2.IsCompletedSuccessfully)
+            if (!task2.IsCompletedSuccessfully || !task2.Result)
             {
                 sceneSwitcher.SetLoadingText("MAJTEXT_ERR_SCAN_ONLINE_FAV_COLLECTION_FAILED".i18n(), Color.red);
             }
@@ -457,138 +622,87 @@ namespace MajdataPlay.Scenes.Login
                 sceneSwitcher.SetLoadingText(string.Empty);
             }
 
-            
-            sceneSwitcher.SwitchScene("List");
+            await UniTask.Delay(500);
+            sceneSwitcher.SwitchScene("List", false);
         }
-        async ValueTask<UserData> FetchUserDataAsync(ApiEndpoint endpoint, CancellationToken token = default)
+        /// <summary>Refreshes all endpoint lists before resolving old local and signed-in online score identities.</summary>
+        /// <param name="progress">Reports chart-list refresh progress.</param>
+        /// <returns>A task completing after the lists and their legacy scores have been refreshed.</returns>
+        private static async Task RefreshOnlineScoresAndChartsAsync(IProgress<string> progress)
         {
-            var fetchUserInfoRsp = await Online.GetUserInfoAsync(endpoint, token);
-            var userScores = await Online.GetUserScoresAsync(endpoint, token);
-            var userInfo = default(UserSummary?);
-            if(fetchUserInfoRsp.TryDeserialize(out var userInfoOut, out var e))
-            {
-                userInfo = userInfoOut;
-            }
-            else
-            {
-                MajDebug.LogError("Failed to get user info");
-                MajDebug.LogException(e);
-            }
-            token.ThrowIfCancellationRequested();
-            return new()
-            {
-                Summary = userInfo,
-                Scores = userScores,
-            };
+            var token = Application.exitCancellationToken;
+            await SongStorage.RefreshOnline(progress, token);
+            await ScoreManager.MigrateLegacyScoresAsync(
+                SongStorage.Collections.SelectMany(collection => collection.GetOriginSnapshot()).Where(song => song.IsOnline), token);
         }
-        async UniTask UpdateApiEndpointRuntimeConfigAsync(ApiEndpoint endpoint, UserSummary? userInfo)
+
+        /// <summary>Switches the user settings to the copy of the account, and warns when the local copy stays in use.</summary>
+        /// <param name="endpoint">The endpoint the user just logged in on.</param>
+        /// <returns>A task completing when the settings have a source for this session.</returns>
+        /// <exception cref="OperationCanceledException">The scene was destroyed.</exception>
+        private async UniTask AttachUserSettingsAsync(ApiEndpoint endpoint)
         {
-            var runtimeConfig = endpoint.RuntimeConfig;
-            if (userInfo is not null)
+            var token = destroyCancellationToken;
+            var result = await UserSettingSync.AttachAsync(endpoint, token);
+            await UniTask.SwitchToMainThread(token);
+            if (result is UserSettingAttachResult.Degraded)
             {
-                MajDebug.LogInfo("Downloading user avatar...");
-                var result = (UserSummary)userInfo;
-                _loading.SetActive(true);
-                Hint("MAJTEXT_LOGIN_DOWNLOADING_AVATAR".i18n(), false);
-                var avatarTask = Online.GetUserIconAsync(endpoint, result.Username);
-                while (!avatarTask.IsCompleted)
-                {
-                    await UniTask.Yield();
-                }
+                Hint("MAJTEXT_LOGIN_SETTING_SYNC_FAILED".i18n(), true);
+                // Keep the message readable before the login scene fades out to the list.
+                await UniTask.Delay(1500, cancellationToken: token);
+            }
+        }
+
+        /// <summary>Loads the scores, avatar and settings of the player confirmed by either sign-in method.</summary>
+        /// <param name="context">The signed-in endpoint, including the profile already returned by the server.</param>
+        /// <param name="token">Cancels work when the login scene is destroyed.</param>
+        /// <returns>Whether the same login stage is still active.</returns>
+        /// <exception cref="OperationCanceledException">The scene was destroyed.</exception>
+        private async UniTask<bool> CompleteLoginAsync(ApiEndpointContext context, CancellationToken token)
+        {
+            var stage = _authStageGeneration;
+            var session = _authSessionGeneration;
+            var scores = await context.Account.GetScoresAsync(token);
+            await UniTask.SwitchToMainThread(token);
+            if (!IsStageCurrent(stage, session))
+            {
+                return false;
+            }
+            if (context.UserProfile is not { } profile)
+            {
                 _loading.SetActive(false);
-                if (avatarTask.IsCompletedSuccessfully && avatarTask.Result is not null)
-                {
-                    Hint();
-                    runtimeConfig.Avatar = avatarTask.Result;
-                    MajDebug.LogInfo("User avatar has been downloaded");
-                }
-                else
-                {
-                    Hint("MAJTEXT_LOGIN_DOWNLOADING_AVATAR_FAILED".i18n(), true);
-                    MajDebug.LogInfo("Failed to download user avatar");
-                }
-                runtimeConfig.Username = result.Username;
+                Hint("MAJTEXT_LOGIN_SESSION_EXPIRED".i18n(), true);
+                return true;
             }
-            else
+
+            ScoreManager.LoadOnlineScores(context.Endpoint, scores);
+            Hint("MAJTEXT_LOGIN_DOWNLOADING_AVATAR".i18n(), false);
+            var avatar = await context.Account.GetAvatarAsync(profile.AvatarId, token, Hint);
+            await UniTask.SwitchToMainThread(token);
+            if (!IsStageCurrent(stage, session))
             {
-                runtimeConfig.Avatar = null;
-                if(runtimeConfig.AuthMethod == NetAuthMethodOption.Plain)
-                {
-                    runtimeConfig.Username = runtimeConfig.Username;
-                }
-                else
-                {
-                    runtimeConfig.Username = "???";
-                }
+                return false;
             }
+            context.SetAvatar(profile, avatar);
+            _loading.SetActive(false);
+            Hint();
+            await AttachUserSettingsAsync(context.Endpoint);
+            return IsStageCurrent(stage, session);
         }
-        async UniTask RevokeAuthSession(ApiEndpoint endpoint, string authId, CancellationToken token = default)
+
+        /// <summary>Withdraws the current QR request without logging its identifier.</summary>
+        /// <param name="context">The session that started the request.</param>
+        /// <param name="authId">The unescaped request identifier.</param>
+        /// <param name="token">Cancels the revoke when this scene is destroyed.</param>
+        /// <returns>A task completing after the server answers.</returns>
+        /// <exception cref="OperationCanceledException">The scene was destroyed.</exception>
+        private static async UniTask RevokeAuthSessionAsync(ApiEndpointContext context, string authId, CancellationToken token)
         {
-            var revokeTask = Online.AuthRevokeAsync(endpoint, authId);
-            while (!revokeTask.IsCompleted)
+            var result = await context.Client.Machine.RevokeAuthorizationAsync(authId, token);
+            if (!result.IsSuccess)
             {
-                await UniTask.Yield();
+                MajDebug.LogWarning("Network", $"[Login] QR authorization revoke failed. Status={result.StatusCode}, error={result.Error?.Kind}");
             }
-            if (revokeTask.IsCompletedSuccessfully)
-            {
-                MajDebug.LogInfo("Successfully revoked the authorization session");
-            }
-            else if (revokeTask.IsFaulted)
-            {
-                MajDebug.LogError("Revoking the authorization session failed");
-                MajDebug.LogException(revokeTask.AsTask().Exception);
-            }
-        }
-        async ValueTask<(string, AuthRequestResponse)> RegistryAuthSession(ApiEndpoint endpoint, CancellationToken token = default)
-        {
-            await UniTask.SwitchToThreadPool();
-            var rsp = default(EndpointResponse);
-            try
-            {
-                rsp = await Online.RegisterAsync(endpoint, new()
-                {
-                    Name = "MajdataPlay Client",
-                    Description = "MajdataPlay Client QR Code Authentication",
-                }, token);
-            }
-            catch
-            {
-                MajDebug.LogError("Failed to register QR Code login session");
-                throw;
-            }
-            if(!rsp.IsSuccessfully)
-            {
-                MajDebug.LogError("Failed to register QR Code login session");
-                MajDebug.LogError($"StatusCode:{rsp.StatusCode}\nErrorCode:{rsp.ErrorCode}\nMessage:{rsp.Message}");
-                throw _exception;
-            }
-            try
-            {
-                rsp = await Online.AuthRequestAsync(endpoint, token);
-            }
-            catch
-            {
-                MajDebug.LogError("Attempt to request authorization session failed");
-                throw;
-            }
-            if (!rsp.IsDeserializable || rsp.StatusCode != HttpStatusCode.Created)
-            {
-                MajDebug.LogError("Attempt to request authorization session failed");
-                MajDebug.LogError($"StatusCode:{rsp.StatusCode}\nErrorCode:{rsp.ErrorCode}\nMessage:{rsp.Message}");
-                throw _exception;
-            }
-            var location = string.Empty;
-            if (rsp.Headers.TryGetValue("Location", out var headers))
-            {
-                location = headers.FirstOrDefault() ?? string.Empty;
-            }
-            var e = default(Exception?);
-            if (string.IsNullOrEmpty(location) || !rsp.TryDeserialize<AuthRequestResponse?>(out var authRsp, out e) || authRsp is null)
-            {
-                MajDebug.LogError($"The server returned an invalid response\nEndpoint: {endpoint.Url}\nStatusCode: {rsp.StatusCode}\nErrorCode: {rsp.ErrorCode}\nIsDeserializable: {rsp.IsDeserializable}\nHeaders:\n" + string.Join('\n', rsp.Headers.Select(x => $"{x.Key}: {string.Join(';', x.Value)}")+ $"\nException: {e}"));
-                throw _exception;
-            }
-            return (location, (AuthRequestResponse)authRsp);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -596,19 +710,9 @@ namespace MajdataPlay.Scenes.Login
         {
             if (!string.IsNullOrEmpty(hintText))
             {
-                _hintText.color = isError ? ErrorColor : SucceedColor;
+                _hintText.color = isError ? _errorColor : _succeedColor;
             }
             _hintText.text = hintText;
-        }
-
-        readonly struct AuthRequestResponse
-        {
-            public string RequestId { get; init; }
-        }
-        readonly struct UserData
-        {
-            public UserSummary? Summary { get; init; }
-            public MajNetAccountSongScore[] Scores { get; init; }
         }
     }
 }

@@ -1,28 +1,22 @@
 using Cysharp.Text;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Buffers;
-using MajdataPlay.IO;
-using MajdataPlay.Net;
-using MajdataPlay.Numerics;
-using MajdataPlay.Utils;
+using MajdataPlay.Collections;
+using MajdataPlay.Databases;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.Drawing;
+using MajdataPlay.IO;
+using MajdataPlay.IO.Storage;
+using MajdataPlay.Net;
+using MajdataPlay.Net.Models;
 using MajSimai;
+using Nito.AsyncEx;
 using System;
-using System.Buffers;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net;
-using System.Net.Http;
-using System.Security.Cryptography;
-using System.Security.Policy;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
-using UnityEngine.Networking;
-using MajdataPlay.Settings;
-using Nito.AsyncEx;
 
 #nullable enable
 namespace MajdataPlay
@@ -33,102 +27,122 @@ namespace MajdataPlay
         public string Title { get; init; }
         public string Artist { get; init; }
         public string Description { get; init; } = string.Empty;
-        public ReadOnlySpan<string> Designers 
-        { 
-            get
-            {
-                return _designers;
-            }
-        }
-        public ReadOnlySpan<string> Levels
-        {
-            get
-            {
-                return _levels;
-            }
-        }
+        public ReadOnlySpan<string> Designers { get => _designers; }
+        public ReadOnlySpan<string> Levels { get => _levels; }
+        /// <summary>Gets the level hashes reported by the server or computed from the downloaded chart.</summary>
+        public ReadOnlySpan<string?> LevelHashes => _record.LevelHashes;
+        public ReadOnlySpan<string> Tags { get => _tags; }
         public ChartStorageLocation Location { get; } = ChartStorageLocation.Online;
         public DateTime Timestamp { get; init; }
         public string Hash { get; init; }
         public ApiEndpoint ServerInfo => _serverInfo;
 
-        readonly string _hashHexStr = string.Empty;
-        readonly string _cachePath = string.Empty;
-        readonly ApiEndpoint _serverInfo;
+        /// <summary>Gets the interactions and rankings for this chart in its current session.</summary>
+        /// <exception cref="FormatException">The chart identifier is invalid.</exception>
+        public ChartActivity Activity => new(this);
+        /// <summary>Gets the record of this chart's file digests, which locates its files in the object store.</summary>
+        public OnlineChartRecord Record => _record;
 
-        readonly Uri _maidataUri;
-        readonly Uri _trackUri;
-        readonly Uri _videoUri;
-        readonly Uri _fullSizeCoverUri;
-        readonly Uri _coverUri;
+        public bool IsVideoLoaded { get => _videoPath != null; }
+        public bool IsCoverLoaded { get => Cache.LargeSprite.ContainsKey(_fullSizeCoverCacheKey); }
+        public bool IsCompressedCoverLoaded { get => Cache.Sprite.ContainsKey(_coverCacheKey); }
+        public bool IsAudioTrackLoaded { get => Cache.AudioSample.ContainsKey(_audioTrackCacheKey); }
+        public bool IsPreviewAudioTrackLoaded { get => Cache.AudioSample.ContainsKey(_previewAudioTrackCacheKey); }
+        public bool IsMaidataLoaded { get => _maidata != null; }
 
-        readonly string[] _designers = new string[7];
-        readonly string[] _levels = new string[7];
+        /// <summary>Gets the store holding this chart's files.</summary>
+        private ObjectStore Objects => _record.Cache.Objects;
 
-        static readonly Action _emptyCallback = () => { };
+        /// <summary>The initial length of the pooled buffer a stored chart is read into; it doubles while the chart does not fit.</summary>
+        private const int ChartBufferLength = 64 * 1024;
 
-        bool _isDisposed = false;
-        bool _isPreloaded = false;
+        /// <summary>Stores the digests of this chart's files.</summary>
+        private readonly OnlineChartRecord _record;
+        private readonly ApiEndpoint _serverInfo;
 
-        string? _videoPath = null;
-        WeakReference<AudioSampleWrap> _audioTrackRef = new(null!);
-        WeakReference<AudioSampleWrap> _previewAudioTrackRef = new(null!);
-        WeakReference<Sprite> _coverRef = new(null!);
-        WeakReference<Sprite> _fullSizeCoverRef = new(null!);
-        SimaiFile? _maidata = null;
+        private readonly string[] _designers = new string[7];
+        private readonly string[] _levels = new string[7];
+        private readonly string[] _tags = Array.Empty<string>();
 
-        ChartSetting _chartSettings;
+        private bool _isDisposed = false;
+        private bool _isPreloaded = false;
 
-        volatile int _preloadJoinState = 0;
+        private string? _videoPath = null;
+        /// <summary>The key of this song's music track in <see cref="Cache.AudioSample"/>.</summary>
+        private readonly string _audioTrackCacheKey;
+        /// <summary>The key of this song's streamed preview track in <see cref="Cache.AudioSample"/>.</summary>
+        private readonly string _previewAudioTrackCacheKey;
+        /// <summary>The key of this song's compressed cover in <see cref="Cache.Sprite"/>.</summary>
+        private readonly string _coverCacheKey;
+        /// <summary>The key of this song's full-size cover in <see cref="Cache.LargeSprite"/>.</summary>
+        private readonly string _fullSizeCoverCacheKey;
+        private SimaiFile? _maidata = null;
 
-        readonly AsyncLock _previewAudioTrackLock = new();
-        readonly AsyncLock _audioTrackLock = new();
-        readonly AsyncLock _videoPathLock = new();
-        readonly AsyncLock _coverLock = new();
-        readonly AsyncLock _fullSizeCoverLock = new();
-        readonly AsyncLock _maidataLock = new();
+        private volatile int _preloadJoinState = 0;
+
+        private readonly AsyncLock _previewAudioTrackLock = new();
+        private readonly AsyncLock _audioTrackLock = new();
+        private readonly AsyncLock _videoPathLock = new();
+        private readonly AsyncLock _coverLock = new();
+        private readonly AsyncLock _fullSizeCoverLock = new();
+        private readonly AsyncLock _maidataLock = new();
 
         ~OnlineSongDetail()
         {
             Dispose(false);
         }
-        public OnlineSongDetail(ApiEndpoint serverInfo, MajnetSongDetail songDetail)
+        /// <summary>Creates an online song whose files are kept in the object store of its record's cache.</summary>
+        /// <param name="serverInfo">The endpoint used to request missing chart resources.</param>
+        /// <param name="songDetail">The server-provided song metadata.</param>
+        /// <param name="record">The digests of the chart's files, from <see cref="OnlineChartCache"/>.</param>
+        /// <remarks>
+        /// Files are shared by content: a file another chart or endpoint already stored is not downloaded again.
+        /// Media loaders receive the object's actual file location, which has no file extension.
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">The endpoint, song metadata or record is null.</exception>
+        public OnlineSongDetail(ApiEndpoint serverInfo, MajnetSongDetail songDetail, OnlineChartRecord record)
         {
-            var apiroot = serverInfo.Url.Combine($"maichart/{songDetail.Id}/");
-            
+            // Assigned before anything can throw, because the finalizer still runs when the constructor fails.
+            var cacheKeyScope = Cache.CreateKeyScope(nameof(OnlineSongDetail));
+            _audioTrackCacheKey = $"{cacheKeyScope}/track";
+            _previewAudioTrackCacheKey = $"{cacheKeyScope}/preview";
+            _coverCacheKey = $"{cacheKeyScope}/cover";
+            _fullSizeCoverCacheKey = $"{cacheKeyScope}/fullSizeCover";
+            if (serverInfo is null)
+            {
+                throw new ArgumentNullException(nameof(serverInfo));
+            }
+            if (songDetail is null)
+            {
+                throw new ArgumentNullException(nameof(songDetail));
+            }
+            _record = record ?? throw new ArgumentNullException(nameof(record));
+
             Title = songDetail.Title;
             Artist = songDetail.Artist;
             for (var i = 0; i < 7; i++)
             {
-                if(i >= songDetail.Levels.Length)
+                if (i >= songDetail.Levels.Length)
                 {
                     break;
                 }
-                _levels[i] = songDetail.Levels[i];
+                _levels[i] = songDetail.Levels[i] ?? string.Empty;
             }
-            _maidataUri = apiroot.Combine("chart");
-            _trackUri = apiroot.Combine("track");
-            _fullSizeCoverUri = apiroot.Combine("image?fullimage=true");
-            _videoUri = apiroot.Combine("video");
-            _coverUri = apiroot.Combine("image");
 
             Hash = songDetail.Hash;
-            _chartSettings = ChartSettingStorage.GetSetting(Hash);
-            _hashHexStr = HashHelper.ToHexString(Convert.FromBase64String(Hash));
             _serverInfo = serverInfo;
-            _cachePath = Path.Combine(MajEnv.CachePath, $"Net/{_serverInfo.Name}/{_hashHexStr}");
-            Id = songDetail.Id;
+            Id = songDetail.Id ?? string.Empty;
             Timestamp = songDetail.Timestamp;
 
+            var tagCount = songDetail.Tags.Length + songDetail.PublicTags.Length;
+            if (tagCount != 0)
+            {
+                _tags = songDetail.Tags.Concat(songDetail.PublicTags)
+                                       .ToArray();
+            }
+            Description = songDetail.Description;
             using (var sb = ZString.CreateStringBuilder())
             {
-                sb.AppendLine(Description);
-                foreach (var tag in songDetail.Tags.Concat(songDetail.PublicTags))
-                {
-                    sb.AppendLine(tag);
-                }
-                Description = sb.ToString();
-                sb.Clear();
                 sb.Append(songDetail.Uploader);
                 sb.Append('@');
                 sb.Append(songDetail.Designer);
@@ -136,7 +150,7 @@ namespace MajdataPlay
                 for (var i = 0; i < _designers.Length; i++)
                 {
                     _designers[i] = designer;
-                    
+
                 }
                 sb.Clear();
             }
@@ -165,6 +179,13 @@ namespace MajdataPlay
                 _preloadJoinState = 0;
             }
         }
+        /// <summary>Gets the preview track, loading the stored track or else streaming it from the endpoint.</summary>
+        /// <param name="progress">The optional progress receiver; streaming does not report progress.</param>
+        /// <param name="token">The token canceling lock admission and streaming.</param>
+        /// <returns>The loaded full track when present, otherwise the preview track.</returns>
+        /// <exception cref="ObjectDisposedException">This song has been disposed.</exception>
+        /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
+        /// <exception cref="Exception">The audio loader could not load the track.</exception>
         public async ValueTask<AudioSampleWrap> GetPreviewAudioTrackAsync(INetProgress? progress = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
@@ -175,15 +196,27 @@ namespace MajdataPlay
                 using (@lock)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (_audioTrackRef.TryGetTarget(out var audioTrack) || _previewAudioTrackRef.TryGetTarget(out audioTrack))
+                    if (Cache.AudioSample.TryGetValue(_audioTrackCacheKey, out var audioTrack)
+                        || Cache.AudioSample.TryGetValue(_previewAudioTrackCacheKey, out audioTrack))
                     {
                         return audioTrack;
                     }
 
                     var audioManager = MajInstances.AudioManager;
-                    var sample = await audioManager.LoadMusicFromUriAsync(_trackUri);
+                    var trackFile = FindStoredFile(OnlineChartResourceKind.Track);
+                    // A stored track plays without the network, so cached charts can be previewed offline.
+                    AudioSampleWrap sample;
+                    if (trackFile is not null)
+                    {
+                        sample = await audioManager.LoadMusicAsync(trackFile.Location, true, false);
+                    }
+                    else
+                    {
+                        var source = GetResourceSource(OnlineChartResourceKind.Track);
+                        sample = await audioManager.LoadMusicFromSourceAsync(source, token);
+                    }
 
-                    _previewAudioTrackRef.SetTarget(sample);
+                    StoreAudioSample(_previewAudioTrackCacheKey, sample);
 
                     return sample;
                 }
@@ -198,16 +231,23 @@ namespace MajdataPlay
         {
             return GetAudioTrackAsync(true, progress, token);
         }
+        /// <summary>Gets the stored background video or downloads it.</summary>
+        /// <param name="progress">The optional download progress receiver.</param>
+        /// <param name="token">The token canceling lock admission and resource download.</param>
+        /// <returns>The video object's location, or an empty string when the server has no video.</returns>
+        /// <remarks>The video loader must support the returned location, which has no file extension.</remarks>
+        /// <exception cref="ObjectDisposedException">This song has been disposed.</exception>
+        /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
+        /// <exception cref="HttpException">The video request failed.</exception>
+        /// <exception cref="IOException">The object store could not be queried or updated.</exception>
+        /// <exception cref="UnauthorizedAccessException">The backend denied object store access.</exception>
         public async ValueTask<string> GetVideoPathAsync(INetProgress? progress = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
+            token.ThrowIfCancellationRequested();
             try
             {
-                if (_chartSettings.DisableVideoBG)
-                {
-                    return string.Empty;
-                }
-                else if (_videoPath is not null)
+                if (_videoPath is not null)
                 {
                     return _videoPath;
                 }
@@ -221,81 +261,10 @@ namespace MajdataPlay
                     {
                         return _videoPath;
                     }
-                    var savePath = Path.Combine(_cachePath, "bg.mp4");
-                    var cacheFlagPath = Path.Combine(_cachePath, $"bg.mp4.cache");
-
-                    if (File.Exists(cacheFlagPath) && !File.Exists(savePath))
-                    {
-                        _videoPath = string.Empty;
-                        return _videoPath;
-                    }
-
-                    if (MajInstances.Settings.Display.SkipVideoDownload)
-                    {
-                        return string.Empty;
-                    }
-                    for (var i = 0; i <= MajEnv.HTTP_REQUEST_MAX_RETRY; i++)
-                    {
-                        try
-                        {
-#if (ENABLE_IL2CPP || MAJDATA_IL2CPP_DEBUG)
-                            await using(UniTask.ReturnToCurrentSynchronizationContext())
-                            {
-                                await UniTask.SwitchToMainThread();
-                                using var getReq = UnityWebRequestFactory.Head(_videoUri);
-                                var asyncOperation = getReq.SendWebRequest();
-
-                                while (!asyncOperation.isDone)
-                                {
-                                    if (token.IsCancellationRequested)
-                                    {
-                                        getReq.Abort();
-                                        throw new HttpException(_coverUri.OriginalString, HttpErrorCode.Canceled);
-                                    }
-                                    await UniTask.Yield();
-                                }
-                                if(getReq.result is (UnityWebRequest.Result.Success or UnityWebRequest.Result.ProtocolError))
-                                {
-                                    if(getReq.responseCode == (long)HttpStatusCode.NotFound)
-                                    {
-                                        using var _ = File.Create(cacheFlagPath);
-                                        _videoPath = string.Empty;
-                                        return _videoPath;
-                                    }
-                                    else
-                                    {
-                                        break;
-                                    }
-                                }
-                            }
-#else
-                            var httpClient = MajEnv.SharedHttpClient;
-                            using var rsp = await httpClient.GetAsync(_videoUri, HttpCompletionOption.ResponseHeadersRead, token);
-
-                            if (rsp.StatusCode == HttpStatusCode.NotFound)
-                            {
-                                using var _ = File.Create(cacheFlagPath);
-                                _videoPath = string.Empty;
-                                return _videoPath;
-                            }
-                            else
-                            {
-                                break;
-                            }
-#endif
-                        }
-                        catch (Exception e)
-                        {
-                            if (i == MajEnv.HTTP_REQUEST_MAX_RETRY)
-                            {
-                                MajDebug.LogError($"Failed to request resource: {_coverUri}\n{e}");
-                                throw;
-                            }
-                        }
-                    }
-                    await DownloadFile(_videoUri, savePath, false, progress, token);
+                    var videoFile = await GetResourceFileAsync(OnlineChartResourceKind.Video, progress, token);
+                    token.ThrowIfCancellationRequested();
                     progress?.Report(1);
-                    _videoPath = savePath;
+                    _videoPath = videoFile?.Location ?? string.Empty;
                     return _videoPath;
                 }
             }
@@ -320,9 +289,20 @@ namespace MajdataPlay
                 return GetFullSizeCoverAsync(true, progress, token);
             }
         }
+        /// <summary>Reads the stored chart, downloading it when it is not stored.</summary>
+        /// <param name="ignoreCache">Whether to bypass the already parsed in-memory chart.</param>
+        /// <param name="progress">The optional download progress receiver.</param>
+        /// <param name="token">The token canceling lock admission and download, and checked around parsing.</param>
+        /// <returns>The parsed chart.</returns>
+        /// <remarks>Cancellation cannot interrupt synchronous provider calls or the upstream tokenless parser.</remarks>
+        /// <exception cref="ObjectDisposedException">This song has been disposed.</exception>
+        /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
+        /// <exception cref="HttpException">The chart request failed.</exception>
+        /// <exception cref="Exception">The stored chart could not be read or parsed.</exception>
         public async ValueTask<SimaiFile> GetMaidataAsync(bool ignoreCache = false, INetProgress? progress = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
+            token.ThrowIfCancellationRequested();
             if (!ignoreCache && _maidata is not null)
             {
                 return _maidata;
@@ -334,34 +314,19 @@ namespace MajdataPlay
                 using (@lock)
                 {
                     token.ThrowIfCancellationRequested();
-                    var savePath = Path.Combine(_cachePath, "maidata.txt");
-                    var metadata = default(SimaiMetadata);
-                    var forceReDl = false;
-
-                    for (var i = 0; i <= MajEnv.HTTP_REQUEST_MAX_RETRY; i++)
-                    {
-                        await DownloadFile(_maidataUri, savePath, forceReDl, progress, token);
-                        progress?.Report(1);
-                        using var fileStream = File.OpenRead(savePath);
-                        metadata = await SimaiParser.ParseMetadataAsync(fileStream);
-
-                        if (metadata.Hash != Hash)
-                        {
-                            MajDebug.LogWarning($"Hash mismatch for maidata of {Id}, re-download");
-                            forceReDl = true;
-                            continue;
-                        }
-                        else
-                        {
-                            break;
-                        }
-                    }
+                    var maidataFile = await GetResourceFileAsync(OnlineChartResourceKind.Maidata, progress, token).ConfigureAwait(false)
+                        ?? throw new FileNotFoundException("The chart is unavailable.");
+                    var metadata = await ReadMetadataAsync(maidataFile, token).ConfigureAwait(false);
                     if (metadata.Hash != Hash)
                     {
-                        throw new HttpException(_maidataUri.OriginalString, HttpErrorCode.Unsuccessful);
+                        MajDebug.LogWarning(nameof(OnlineSongDetail), $"The stored chart of {Id} does not match the chart hash of the chart list");
                     }
-                    _maidata = await SimaiParser.ParseAsync(File.OpenRead(savePath));
-
+                    token.ThrowIfCancellationRequested();
+                    progress?.Report(1);
+                    var maidata = await SimaiParser.ParseAsync(metadata).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    _maidata = maidata;
+                    _record.SetLevelHashes(SongDetailExtensions.GetLevelHashes(metadata));
                     return _maidata;
                 }
             }
@@ -370,58 +335,35 @@ namespace MajdataPlay
                 MajDebug.LogException(ex);
                 throw;
             }
+            catch (OperationCanceledException)
+            {
+                _maidata = null;
+                throw;
+            }
             catch (Exception e)
             {
-                if (e is not OperationCanceledException)
-                {
-                    MajDebug.LogException(e);
-                }
+                MajDebug.LogException(e);
                 _maidata = null;
-                throw new Exception("Maidata Load Failed");
+                throw new Exception("Maidata Load Failed", e);
             }
         }
         public void Dispose()
         {
             Dispose(true);
         }
-        void Dispose(bool disposing)
+        private void Dispose(bool disposing)
         {
             if (_isDisposed)
             {
                 return;
             }
             _isDisposed = true;
-            if (_audioTrackRef.TryGetTarget(out var audioTrack))
-            {
-                audioTrack.Dispose();
-            }
-            if (_previewAudioTrackRef.TryGetTarget(out audioTrack))
-            {
-                audioTrack.Dispose();
-            }
-            UniTask.Post(() =>
-            {
-                if (_coverRef.TryGetTarget(out var cover) && cover.IsNativeAlive())
-                {
-                    var tex = cover.texture;
-                    GameObject.DestroyImmediate(cover, true);
-                    GameObject.DestroyImmediate(tex, true);
-                }
-                if (_fullSizeCoverRef.TryGetTarget(out cover) && cover.IsNativeAlive())
-                {
-                    var tex = cover.texture;
-                    GameObject.DestroyImmediate(cover, true);
-                    GameObject.DestroyImmediate(tex, true);
-                }
-            });
+            // Removing releases the values: samples are disposed and the covers are destroyed on the main thread.
+            Cache.AudioSample.Remove(_audioTrackCacheKey);
+            Cache.AudioSample.Remove(_previewAudioTrackCacheKey);
+            Cache.Sprite.Remove(_coverCacheKey);
+            Cache.LargeSprite.Remove(_fullSizeCoverCacheKey);
             _maidata = null;
-            if(disposing)
-            {
-                _audioTrackRef.SetTarget(null!);
-                _previewAudioTrackRef.SetTarget(null!);
-                _coverRef.SetTarget(null!);
-                _fullSizeCoverRef.SetTarget(null!);
-            }
             _videoPath = null;
         }
         public async ValueTask DisposeAsync()
@@ -431,35 +373,22 @@ namespace MajdataPlay
                 return;
             }
             _isDisposed = true;
-            if (_audioTrackRef.TryGetTarget(out var audioTrack))
+            if (Cache.AudioSample.TryRemove(_audioTrackCacheKey, out var audioTrack))
             {
                 await audioTrack.DisposeAsync();
             }
-            if (_previewAudioTrackRef.TryGetTarget(out audioTrack))
+            if (Cache.AudioSample.TryRemove(_previewAudioTrackCacheKey, out audioTrack))
             {
                 await audioTrack.DisposeAsync();
             }
             await using (UniTask.ReturnToCurrentSynchronizationContext())
             {
+                // On the main thread the covers are destroyed before this method completes.
                 await UniTask.SwitchToMainThread();
-                if (_coverRef.TryGetTarget(out var cover) && cover.IsNativeAlive())
-                {
-                    var tex = cover.texture;
-                    GameObject.DestroyImmediate(cover, true);
-                    GameObject.DestroyImmediate(tex, true);
-                }
-                if (_fullSizeCoverRef.TryGetTarget(out cover) && cover.IsNativeAlive())
-                {
-                    var tex = cover.texture;
-                    GameObject.DestroyImmediate(cover, true);
-                    GameObject.DestroyImmediate(tex, true);
-                }
+                Cache.Sprite.Remove(_coverCacheKey);
+                Cache.LargeSprite.Remove(_fullSizeCoverCacheKey);
             }
             _maidata = null;
-            _audioTrackRef.SetTarget(null!);
-            _previewAudioTrackRef.SetTarget(null!);
-            _coverRef.SetTarget(null!);
-            _fullSizeCoverRef.SetTarget(null!);
             _videoPath = null;
         }
         //public async ValueTask UnloadUnityAssetsAsync(CancellationToken token = default)
@@ -497,9 +426,20 @@ namespace MajdataPlay
         //}
         #endregion
 
-        async ValueTask<AudioSampleWrap> GetAudioTrackAsync(bool loadIntoMemory, INetProgress? progress = null, CancellationToken token = default)
+        /// <summary>Gets the stored track or downloads it, and optionally decodes it.</summary>
+        /// <param name="loadIntoMemory">Whether the track should also be decoded as audio.</param>
+        /// <param name="progress">The optional download progress receiver.</param>
+        /// <param name="token">The token canceling lock admission, download and main-thread admission.</param>
+        /// <returns>The decoded track, or an empty audio sample when only downloading.</returns>
+        /// <remarks>Audio decoding receives the object's location, which has no file extension.</remarks>
+        /// <exception cref="ObjectDisposedException">This song has been disposed.</exception>
+        /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
+        /// <exception cref="HttpException">The track request failed.</exception>
+        /// <exception cref="Exception">The object store or audio loader could not provide the requested track.</exception>
+        private async ValueTask<AudioSampleWrap> GetAudioTrackAsync(bool loadIntoMemory, INetProgress? progress = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
+            token.ThrowIfCancellationRequested();
             await using (UniTask.ReturnToCurrentSynchronizationContext())
             {
                 try
@@ -509,115 +449,120 @@ namespace MajdataPlay
                     using (@lock)
                     {
                         token.ThrowIfCancellationRequested();
-                        if (_audioTrackRef.TryGetTarget(out var audioTrack))
+                        if (Cache.AudioSample.TryGetValue(_audioTrackCacheKey, out var audioTrack))
                         {
                             return audioTrack;
                         }
-                        var savePath = Path.Combine(_cachePath, "track.mp3");
-                        var cacheFlagPath = Path.Combine(_cachePath, "track.cache");
-
-                        if (!File.Exists(cacheFlagPath))
-                        {
-                            await DownloadFile(_trackUri, savePath, false, progress, token);
-                        }
+                        var trackFile = await GetResourceFileAsync(OnlineChartResourceKind.Track, progress, token).ConfigureAwait(false);
+                        token.ThrowIfCancellationRequested();
                         progress?.Report(1);
                         if (!loadIntoMemory)
                         {
                             return AudioSampleWrap.Empty;
                         }
-                        var sampleWarp = await MajInstances.AudioManager.LoadMusicAsync(savePath, true, true);
-                        if (sampleWarp.IsEmpty)
+                        if (trackFile is null)
                         {
-                            if (File.Exists(cacheFlagPath))
-                            {
-                                File.Delete(cacheFlagPath);
-                            }
-                            await DownloadFile(_trackUri, savePath, false, progress, token);
+                            throw new FileNotFoundException("The track is unavailable.");
                         }
-                        _audioTrackRef.SetTarget(sampleWarp);
-
-                        return sampleWarp;
+                        await UniTask.SwitchToMainThread(token);
+                        var sampleWrap = await MajInstances.AudioManager.LoadMusicAsync(trackFile.Location, true, true);
+                        StoreAudioSample(_audioTrackCacheKey, sampleWrap);
+                        return sampleWrap;
                     }
                 }
                 catch (Exception e)
                 {
-                    _audioTrackRef.SetTarget(null!);
                     if (e is not OperationCanceledException)
                     {
                         MajDebug.LogException(e);
-                        throw e;
                     }
-                    
-                    throw new InvalidAudioTrackException("Music track Load Failed", Path.Combine(_cachePath, "track.mp3"));
+                    throw;
                 }
             }
         }
-        async ValueTask<Sprite> GetCompressedCoverAsync(bool loadIntoMemory, INetProgress? progress = null, CancellationToken token = default)
+        /// <summary>Gets or downloads the compressed cover.</summary>
+        /// <param name="loadIntoMemory">Whether to decode the completed cover download.</param>
+        /// <param name="progress">The optional download progress receiver.</param>
+        /// <param name="token">The token canceling admission, download and cover loading.</param>
+        /// <returns>The compressed cover or the runtime's empty-cover sprite.</returns>
+        /// <exception cref="ObjectDisposedException">This song has been disposed.</exception>
+        /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
+        /// <exception cref="Exception">The object store or image loader failed.</exception>
+        private ValueTask<Sprite> GetCompressedCoverAsync(bool loadIntoMemory, INetProgress? progress = null, CancellationToken token = default)
         {
+            return GetCoverResourceAsync(false, loadIntoMemory, progress, token);
+        }
+
+        /// <summary>Gets or downloads the separate, full-resolution cover.</summary>
+        /// <param name="loadIntoMemory">Whether to decode the completed cover download.</param>
+        /// <param name="progress">The optional download progress receiver.</param>
+        /// <param name="token">The token canceling admission, download and cover loading.</param>
+        /// <returns>The full-resolution cover or the runtime's empty-cover sprite.</returns>
+        /// <exception cref="ObjectDisposedException">This song has been disposed.</exception>
+        /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
+        /// <exception cref="Exception">The object store or image loader failed.</exception>
+        private ValueTask<Sprite> GetFullSizeCoverAsync(bool loadIntoMemory, INetProgress? progress = null, CancellationToken token = default)
+        {
+            return GetCoverResourceAsync(true, loadIntoMemory, progress, token);
+        }
+
+        /// <summary>Shares cover download logic without mixing full-resolution and compressed caches.</summary>
+        /// <param name="isFullSize">Whether to get the original cover rather than the compressed one.</param>
+        /// <param name="loadIntoMemory">Whether the selected image should be decoded.</param>
+        /// <param name="progress">The optional download progress receiver.</param>
+        /// <param name="token">The token canceling admission, download and image decoding.</param>
+        /// <returns>The selected cover or the runtime's empty-cover sprite.</returns>
+        /// <remarks>Image decoding receives the object's location, which has no file extension.</remarks>
+        /// <exception cref="ObjectDisposedException">This song has been disposed.</exception>
+        /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
+        /// <exception cref="Exception">The object store or image loader failed.</exception>
+        private async ValueTask<Sprite> GetCoverResourceAsync(bool isFullSize, bool loadIntoMemory, INetProgress? progress, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            token.ThrowIfCancellationRequested();
+            var coverCache = isFullSize ? Cache.LargeSprite : Cache.Sprite;
+            var coverCacheKey = isFullSize ? _fullSizeCoverCacheKey : _coverCacheKey;
+            var coverLock = isFullSize ? _fullSizeCoverLock : _coverLock;
             await using (UniTask.ReturnToCurrentSynchronizationContext())
             {
                 try
                 {
                     await UniTask.SwitchToThreadPool();
-                    var @lock = await _coverLock.LockAsync(token);
+                    var @lock = await coverLock.LockAsync(token);
                     using (@lock)
                     {
                         token.ThrowIfCancellationRequested();
-                        if (_coverRef.TryGetTarget(out var cover) && await cover.IsNativeAliveAsync())
+                        if (coverCache.TryGetValue(coverCacheKey, out var cover) && await cover.IsNativeAliveAsync())
                         {
                             return cover;
                         }
-                        var savePath = Path.Combine(_cachePath, "bg.jpg");
-                        var cacheFlagPath = Path.Combine(_cachePath, $"bg.jpg.cache");
-
-                        if (File.Exists(cacheFlagPath))
-                        {
-                            if (!File.Exists(savePath))
-                            {
-                                _coverRef.SetTarget(MajEnv.EmptySongCover);
-                            }
-                            else if(!loadIntoMemory)
-                            {
-                                progress?.Report(1);
-                                return MajEnv.EmptySongCover;
-                            }
-                            else
-                            {
-                                progress?.Report(1);
-                                cover = await SpriteLoader.LoadAsync(savePath, token);
-                            }
-                            _coverRef.SetTarget(cover);
-                            return cover;
-                        }
+                        StorageFile? coverFile;
                         try
                         {
-                            await DownloadFile(_coverUri, savePath, false, progress, token);
-                            if (!loadIntoMemory)
-                            {
-                                return MajEnv.EmptySongCover;
-                            }
+                            coverFile = await GetCoverFileAsync(isFullSize, progress, token).ConfigureAwait(false);
                         }
                         catch (HttpException e)
                         {
-                            var @return = default(Sprite);
-                            _fullSizeCoverRef.TryGetTarget(out @return);
-                            @return ??= MajEnv.EmptySongCover;
-                            if (e.ErrorCode is HttpErrorCode.Unsuccessful)
-                            {
-                                using var _ = File.Create(cacheFlagPath);
-                                _coverRef.SetTarget(@return);
-                            }
-                            return @return;
+                            MajDebug.LogException(e);
+                            return await GetEmptyCoverAsync(token);
                         }
                         finally
                         {
                             progress?.Report(1);
                         }
-
                         token.ThrowIfCancellationRequested();
-                        cover = await SpriteLoader.LoadAsync(savePath, token);
-
-                        _coverRef.SetTarget(cover);
+                        if (!loadIntoMemory || coverFile is null)
+                        {
+                            return await GetEmptyCoverAsync(token);
+                        }
+                        cover = await SpriteLoader.LoadFromFileAsync(coverFile.Location, true, token);
+                        await UniTask.SwitchToMainThread();
+                        // A failed load returns the shared empty sprite, which the cache must not own and later destroy.
+                        if (!ReferenceEquals(cover, SpriteLoader.EmptySprite))
+                        {
+                            coverCache.Set(coverCacheKey, cover);
+                            RemoveFromCacheIfDisposed(coverCache, coverCacheKey);
+                        }
                         return cover;
                     }
                 }
@@ -629,383 +574,196 @@ namespace MajdataPlay
                     }
                     throw;
                 }
-            }  
+            }
         }
-        async ValueTask<Sprite> GetFullSizeCoverAsync(bool loadIntoMemory, INetProgress? progress = null, CancellationToken token = default)
+
+        /// <summary>Gets the stored file of a cover, or downloads it.</summary>
+        /// <param name="isFullSize">Whether to get the original cover rather than the compressed one.</param>
+        /// <param name="progress">The optional download progress receiver.</param>
+        /// <param name="token">The token canceling the download.</param>
+        /// <returns>The cover file, or null when the server has neither cover.</returns>
+        /// <remarks>
+        /// Like the image endpoint, the other cover is used when the server is known to lack the requested one, so a chart
+        /// without a compressed cover still shows its original cover.
+        /// </remarks>
+        /// <exception cref="OperationCanceledException">The download was canceled.</exception>
+        /// <exception cref="HttpException">The cover request failed.</exception>
+        /// <exception cref="IOException">The object store could not be read or written.</exception>
+        private Task<StorageFile?> GetCoverFileAsync(bool isFullSize, INetProgress? progress, CancellationToken token)
         {
-            try
+            var preferred = isFullSize ? OnlineChartResourceKind.CoverArt : OnlineChartResourceKind.Thumbnail;
+            var alternative = isFullSize ? OnlineChartResourceKind.Thumbnail : OnlineChartResourceKind.CoverArt;
+            var kind = _record.IsMissing(preferred) && !_record.IsMissing(alternative) ? alternative : preferred;
+            return GetResourceFileAsync(kind, progress, token);
+        }
+
+        /// <summary>Chooses the SDK operation only after local cache lookup misses.</summary>
+        /// <param name="kind">The resource requested by the player.</param>
+        /// <returns>A resumable SDK source for this chart.</returns>
+        /// <exception cref="FormatException">The chart identifier is invalid.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The resource kind is unknown.</exception>
+        private DownloadSource GetResourceSource(OnlineChartResourceKind kind)
+        {
+            var files = MajEnv.Online.GetContext(_serverInfo).Client.Files;
+            return DownloadSource.ForChart(files, Guid.Parse(Id), kind);
+        }
+
+        /// <summary>Gets the stored file of a resource, or downloads it once for every chart and endpoint sharing its content.</summary>
+        /// <param name="kind">The resource kind.</param>
+        /// <param name="progress">The optional download progress receiver.</param>
+        /// <param name="token">The token canceling the download.</param>
+        /// <returns>The resource file, or null when the server does not have the resource.</returns>
+        /// <remarks>
+        /// A recorded digest is downloaded from the info API's direct URI and verified against the digest; when the
+        /// verification fails the server has replaced the file, so the current file is downloaded from the endpoint.
+        /// Without a recorded digest the file is downloaded from the endpoint and its digest is recorded.
+        /// </remarks>
+        /// <exception cref="OperationCanceledException">The download was canceled.</exception>
+        /// <exception cref="HttpException">The request failed.</exception>
+        /// <exception cref="IOException">The object store could not be read or written.</exception>
+        /// <exception cref="UnauthorizedAccessException">The backend denied object store access.</exception>
+        private async Task<StorageFile?> GetResourceFileAsync(OnlineChartResourceKind kind, INetProgress? progress, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            if (_record.TryGetDigest(kind, out var digest))
             {
-                await UniTask.SwitchToThreadPool();
-                var @lock = await _fullSizeCoverLock.LockAsync(token);
-                using (@lock)
+                var stored = Objects.Find(digest.Sha256);
+                if (stored is not null)
                 {
-                    token.ThrowIfCancellationRequested();
-                    if (_fullSizeCoverRef.TryGetTarget(out var cover) && await cover.IsNativeAliveAsync())
-                    {
-                        return cover;
-                    }
-                    var savePath = Path.Combine(_cachePath, "bg_fullSize.jpg");
-                    var cacheFlagPath = Path.Combine(_cachePath, "bg_fullSize.jpg.cache");
-
-                    if (File.Exists(cacheFlagPath))
-                    {
-                        if (!File.Exists(savePath))
-                        {
-                            _fullSizeCoverRef.SetTarget(MajEnv.EmptySongCover);
-                            return MajEnv.EmptySongCover;
-                        }
-                        else if (!loadIntoMemory)
-                        {
-                            progress?.Report(1);
-                            return MajEnv.EmptySongCover;
-                        }
-                        else
-                        {
-                            progress?.Report(1);
-                            cover = await SpriteLoader.LoadAsync(savePath, token);
-                        }
-                        _fullSizeCoverRef.SetTarget(cover);
-                        return cover;
-                    }
-                    try
-                    {
-                        await DownloadFile(_fullSizeCoverUri, savePath, false, progress, token);
-                        if (!loadIntoMemory)
-                        {
-                            return MajEnv.EmptySongCover;
-                        }
-                    }
-                    catch (HttpException e)
-                    {
-                        var @return = default(Sprite);
-                        _coverRef.TryGetTarget(out @return);
-                        @return ??= MajEnv.EmptySongCover;
-                        if (e.ErrorCode is HttpErrorCode.Unsuccessful)
-                        {
-                            using var _ = File.Create(cacheFlagPath);
-                            _fullSizeCoverRef.SetTarget(@return);
-                        }
-                        return @return;
-                    }
-                    finally
-                    {
-                        progress?.Report(1);
-                    }
-                    token.ThrowIfCancellationRequested();
-                    cover = await SpriteLoader.LoadAsync(savePath, token);
-
-                    _fullSizeCoverRef.SetTarget(cover);
-                    return cover;
+                    return stored;
+                }
+                // The chart endpoint counts a play before it redirects, so the chart is never fetched from its direct URI.
+                var directUri = kind == OnlineChartResourceKind.Maidata ? null : _record.GetUrl(kind);
+                try
+                {
+                    var scheme = directUri is { IsAbsoluteUri: true } && directUri.UserInfo.Length == 0
+                        ? directUri.Scheme
+                        : null;
+                    var isHttps = scheme == Uri.UriSchemeHttps;
+                    var isAllowedHttp = scheme == Uri.UriSchemeHttp && _serverInfo.Url.Scheme == Uri.UriSchemeHttp;
+                    var source = isHttps || isAllowedHttp
+                        ? new DownloadSource(directUri!)
+                        : GetResourceSource(kind);
+                    var download = await Objects.GetOrDownloadAsync(source, digest.Sha256, progress, token).ConfigureAwait(false);
+                    return download.File;
+                }
+                catch (HttpException e) when (e.ErrorCode == HttpErrorCode.IntegrityCheckFailed)
+                {
+                    MajDebug.LogWarning(nameof(OnlineSongDetail), $"The recorded {kind} of {Id} is outdated, downloading the current file");
                 }
             }
-            catch (Exception e)
+            else if (_record.IsMissing(kind))
             {
-                if (e is not OperationCanceledException)
-                {
-                    MajDebug.LogException(e);
-                }
-                throw;
+                return null;
+            }
+            var result = await Objects.GetOrDownloadAsync(GetResourceSource(kind), null, progress, token).ConfigureAwait(false);
+            if (result.File is null)
+            {
+                return null;
+            }
+            if (result.Md5 is not null)
+            {
+                _record.SetDigest(kind, new ChartResourceDigest(result.Md5, result.Sha256!));
+            }
+            return result.File;
+        }
+
+        /// <summary>Finds the stored file of a resource without downloading it.</summary>
+        /// <param name="kind">The resource kind.</param>
+        /// <returns>The resource file, or null when its digest is not recorded or its object is not stored.</returns>
+        /// <exception cref="IOException">The object store could not be queried.</exception>
+        private StorageFile? FindStoredFile(OnlineChartResourceKind kind)
+        {
+            return _record.TryGetDigest(kind, out var digest) ? Objects.Find(digest.Sha256) : null;
+        }
+
+        /// <summary>Reads the runtime's fallback sprite only after switching to Unity's main thread.</summary>
+        /// <param name="token">The token canceling main-thread admission.</param>
+        /// <returns>The empty-song cover owned by the active game runtime.</returns>
+        /// <exception cref="OperationCanceledException">The operation was canceled before accessing the runtime.</exception>
+        private static async ValueTask<Sprite> GetEmptyCoverAsync(CancellationToken token)
+        {
+            await UniTask.SwitchToMainThread(token);
+            token.ThrowIfCancellationRequested();
+            return Majdata<GameRuntime>.Instance!.Sprite.EmptySongCover;
+        }
+
+        /// <summary>Stores a loaded sample in <see cref="Cache.AudioSample"/>, unless it is the shared empty sample.</summary>
+        /// <param name="key">The cache key of the track.</param>
+        /// <param name="audioTrack">The loaded sample, which the cache takes ownership of.</param>
+        private void StoreAudioSample(string key, AudioSampleWrap audioTrack)
+        {
+            // A failed load returns the shared empty sample; leaving it uncached lets the next call retry.
+            if (audioTrack.IsEmpty)
+            {
+                return;
+            }
+            Cache.AudioSample.Set(key, audioTrack);
+            RemoveFromCacheIfDisposed(Cache.AudioSample, key);
+        }
+
+        /// <summary>Releases a value stored while this song was being disposed, which the disposal could not see yet.</summary>
+        /// <typeparam name="TValue">The cached value type.</typeparam>
+        /// <param name="cache">The cache the value was just stored in.</param>
+        /// <param name="key">The key the value was stored under.</param>
+        private void RemoveFromCacheIfDisposed<TValue>(LruCache<string, TValue> cache, string key)
+        {
+            if (_isDisposed)
+            {
+                cache.Remove(key);
             }
         }
-        
-        void ThrowIfDisposed()
+
+        /// <summary>Rejects resource operations after this song's owned media has been released.</summary>
+        /// <exception cref="ObjectDisposedException">This song has been disposed.</exception>
+        private void ThrowIfDisposed()
         {
             if (_isDisposed)
             {
                 throw new ObjectDisposedException(nameof(OnlineSongDetail));
             }
         }
-        private void EnsureCachePath()
+
+        /// <summary>Buffers the stored chart in a pooled buffer before invoking the parser which requires a seekable stream.</summary>
+        /// <param name="file">The stored chart file.</param>
+        /// <param name="token">The token canceling reads and checked around the tokenless metadata parser.</param>
+        /// <returns>The parsed Simai metadata, including its computed chart hash.</returns>
+        /// <remarks>The metadata holds only strings, so the buffer is returned to the pool once parsing completes.</remarks>
+        /// <exception cref="OperationCanceledException">Reading was canceled or cancellation was observed around parsing.</exception>
+        /// <exception cref="IOException">The provider could not read the chart.</exception>
+        /// <exception cref="UnauthorizedAccessException">The provider denied chart access.</exception>
+        /// <exception cref="NotSupportedException">The provider does not support reading.</exception>
+        /// <exception cref="InvalidSimaiMarkupException">The cached chart metadata is malformed.</exception>
+        private static async Task<SimaiMetadata> ReadMetadataAsync(StorageFile file, CancellationToken token)
         {
-            if (!Directory.Exists(_cachePath))
-            {
-                Directory.CreateDirectory(_cachePath);
-            }
-        }
-
-#if ENABLE_IL2CPP || MAJDATA_IL2CPP_DEBUG
-        async Task DownloadFile(Uri uri, string savePath, bool forceReDl = false, INetProgress? progress = null, CancellationToken token = default)
-        {
-            EnsureCachePath();
-            var fileInfo = new FileInfo(savePath);
-            var cacheFlagPath = Path.Combine(fileInfo.Directory.FullName, $"{fileInfo.Name}.cache");
-            var hashFlagPath = Path.Combine(fileInfo.Directory.FullName, $"{fileInfo.Name}.sha256");
-            var fileSHA256 = (string?)null;
-            if (File.Exists(cacheFlagPath))
-            {
-                if (!forceReDl)
-                {
-                    return;
-                }
-                else
-                {
-                    File.Delete(cacheFlagPath);
-                    if(fileInfo.Exists)
-                    {
-                        fileInfo.Delete();
-                    }
-                }
-            }
-
-            for (var i = 0; i <= MajEnv.HTTP_REQUEST_MAX_RETRY; i++)
-            {
-                try
-                {
-                    await UniTask.SwitchToMainThread();
-                    using var request = UnityWebRequestFactory.Get(uri);
-                    var asyncOperation = request.SendWebRequest();
-
-                    while (!asyncOperation.isDone)
-                    {
-                        if (token.IsCancellationRequested)
-                        {
-                            request.Abort();
-                            throw new HttpException(uri.OriginalString, HttpErrorCode.Canceled);
-                        }
-                        progress?.Report(asyncOperation.progress);
-                        await UniTask.Yield();
-                    }
-                    request.EnsureSuccessStatusCode();
-                    if (File.Exists(hashFlagPath))
-                    {
-                        fileSHA256 = await File.ReadAllTextAsync(hashFlagPath);
-                    }
-                    else
-                    {
-                        var header = request.GetResponseHeader("Hash") ?? request.GetResponseHeader("hash");
-                        if (!string.IsNullOrEmpty(header))
-                        {
-                            var hash = header;
-                            fileSHA256 = hash;
-                            await File.WriteAllTextAsync(hashFlagPath, fileSHA256);
-                        }
-                    }
-                    using var fileStream = File.Create(savePath);
-                    var nativeData = request.downloadHandler.nativeData;
-                    await UniTask.SwitchToThreadPool();
-                    var fileLen = nativeData.Length;
-                    var buffer = Pool<byte>.RentArray(fileLen.Clamp(0, 512 * 1024)); // 512KB
-                    var totalRead = 0;
-                    try
-                    {
-                        while(true)
-                        {
-                            var remaining = fileLen - totalRead;
-                            var read = 0;
-                            if (remaining == 0)
-                            {
-                                break;
-                            }
-
-                            if (remaining > buffer.Length)
-                            {
-                                nativeData.AsReadOnlySpan().Slice(totalRead, buffer.Length).CopyTo(buffer);
-                                read = buffer.Length;
-                            }
-                            else
-                            {
-                                nativeData.AsReadOnlySpan().Slice(totalRead, remaining).CopyTo(buffer);
-                                read = remaining;
-                            }
-                            await fileStream.WriteAsync(buffer.AsMemory(0, read));
-                            totalRead += read;
-                        }
-                    }
-                    finally
-                    {
-                        Pool<byte>.ReturnArray(buffer);
-                    }
-                    if (string.IsNullOrEmpty(fileSHA256))
-                    {
-                        if (totalRead < 10)
-                        {
-                            continue;
-                        }
-                    }
-                    else
-                    {
-                        fileStream.Position = 0;
-                        var currentHashBytes = SHA256.Create().ComputeHash(fileStream);
-                        var currentHash = Convert.ToBase64String(currentHashBytes);
-                        if (fileSHA256 != currentHash)
-                        {
-                            MajDebug.LogWarning($"Hash mismatch for online resource\nOrigin: {fileSHA256}\nLocal: {currentHash}");
-                            if (i == MajEnv.HTTP_REQUEST_MAX_RETRY)
-                            {
-                                throw new HttpException(uri.OriginalString, HttpErrorCode.IntegrityCheckFailed);
-                            }
-                            else
-                            {
-                                continue;
-                            }
-                        }
-                    }
-                    File.Create(cacheFlagPath).Dispose();
-                    break;
-                }
-                catch (Exception e)
-                {
-                    if (i == MajEnv.HTTP_REQUEST_MAX_RETRY)
-                    {
-                        MajDebug.LogError($"Failed to request resource: {uri}\n{e}");
-                        throw new HttpException(uri.OriginalString, HttpErrorCode.Unreachable);
-                    }
-                }
-            }
-        }
-#else
-        async Task DownloadFile(Uri uri, string savePath, bool forceReDl = false, INetProgress? progress = null, CancellationToken token = default)
-        {
-            EnsureCachePath();
-            var bufferSize = MajEnv.HTTP_BUFFER_SIZE;
-            var fileInfo = new FileInfo(savePath);
-            var httpClient = MajEnv.SharedHttpClient;
-            var rentBuffer = Pool<byte>.RentArray(bufferSize, true);
-            var buffer = rentBuffer.AsMemory();
-            var cacheFlagPath = Path.Combine(fileInfo.Directory.FullName, $"{fileInfo.Name}.cache");
-            var hashFlagPath = Path.Combine(fileInfo.Directory.FullName, $"{fileInfo.Name}.sha256");
-            var fileSHA256 = (string?)null;
-
+            token.ThrowIfCancellationRequested();
+            // Not a using variable: Resize replaces the lease, which a read-only using variable would only do on a copy.
+            var buffer = Pool<byte>.Rent(ChartBufferLength);
             try
             {
-                for (var i = 0; i <= MajEnv.HTTP_REQUEST_MAX_RETRY; i++)
+                var length = 0;
+                using (var fileStream = file.OpenRead())
                 {
-                    try
+                    int read;
+                    while ((read = await fileStream.ReadAsync(buffer.AsMemory(length), token).ConfigureAwait(false)) > 0)
                     {
-                        if (File.Exists(cacheFlagPath))
+                        length += read;
+                        if (length == buffer.Length)
                         {
-                            if (!forceReDl)
-                            {
-                                return;
-                            }
-                            else
-                            {
-                                File.Delete(cacheFlagPath);
-                                if(fileInfo.Exists)
-                                {
-                                    fileInfo.Delete();
-                                }
-                            }
-                        }
-                        using var rsp = await httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token);
-                        if (!rsp.IsSuccessStatusCode)
-                        {
-                            throw new HttpException(uri.OriginalString, HttpErrorCode.Unsuccessful, rsp.StatusCode);
-                        }
-                        token.ThrowIfCancellationRequested();
-                        MajDebug.LogInfo($"Received http response header from: {uri}");
-
-                        if (!rsp.IsSuccessStatusCode) throw new Exception($"HTTP Req Failed: {uri}");
-
-                        if (progress is not null)
-                        {
-                            progress.TotalBytes = rsp.Content.Headers.ContentLength ?? 0;
-                        }
-                        if(File.Exists(hashFlagPath))
-                        {
-                            fileSHA256 = await File.ReadAllTextAsync(hashFlagPath);
-                        }
-                        else
-                        {
-                            if (rsp.Headers.TryGetValues("hash", out var values) || rsp.Headers.TryGetValues("Hash", out values))
-                            {
-                                var hash = values.FirstOrDefault();
-                                if (!string.IsNullOrEmpty(hash))
-                                {
-                                    fileSHA256 = hash;
-                                    await File.WriteAllTextAsync(hashFlagPath, fileSHA256);
-                                }
-                            }
-                        }
-                        using var fileStream = File.Create(savePath);
-                        using var httpStream = await rsp.Content.ReadAsStreamAsync();
-                        var read = 0;
-                        var totalRead = 0;
-                        do
-                        {
-                            token.ThrowIfCancellationRequested();
-                            read = await httpStream.ReadAsync(buffer, token);
-                            token.ThrowIfCancellationRequested();
-                            await fileStream.WriteAsync(buffer.Slice(0, read), token);
-                            totalRead += read;
-                            if (progress is not null)
-                            {
-                                var percent = 0f;
-                                progress.ReadBytes = totalRead;
-                                if (progress.TotalBytes != 0)
-                                {
-                                    percent = (float)progress.ReadBytes / progress.TotalBytes;
-                                }
-                                percent = Mathf.Clamp01(percent);
-                                progress.Report(percent);
-                            }
-                        }
-                        while (read > 0);
-                        if(string.IsNullOrEmpty(fileSHA256))
-                        {
-                            if (totalRead < 10)
-                            {
-                                continue;
-                            }
-                        }
-                        else
-                        {
-                            fileStream.Position = 0;
-                            var currentHashBytes = SHA256.Create().ComputeHash(fileStream);
-                            var currentHash = Convert.ToBase64String(currentHashBytes);
-                            if (fileSHA256 != currentHash)
-                            {
-                                MajDebug.LogWarning($"Hash mismatch for online resource\nOrigin: {fileSHA256}\nLocal: {currentHash}");
-                                if (i == MajEnv.HTTP_REQUEST_MAX_RETRY)
-                                {
-                                    throw new HttpException(uri.OriginalString, HttpErrorCode.IntegrityCheckFailed);
-                                }
-                                else
-                                {
-                                    continue;
-                                }
-                            }
-                        }
-                        
-                        File.Create(cacheFlagPath).Dispose();
-                        break;
-                    }
-                    catch (HttpException)
-                    {
-                        throw;
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        throw new HttpException(uri.OriginalString, HttpErrorCode.InvalidRequest);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        if (token.IsCancellationRequested)
-                        {
-                            MajDebug.LogWarning($"Request for resource \"{uri}\" was canceled");
-                            throw new HttpException(uri.OriginalString, HttpErrorCode.Canceled);
-                        }
-                        else if (i == MajEnv.HTTP_REQUEST_MAX_RETRY)
-                        {
-                            MajDebug.LogError($"Failed to request resource: {uri}\nTimeout");
-                            throw new HttpException(uri.OriginalString, HttpErrorCode.Timeout);
-                        }
-                    }
-                    catch (Exception e)
-                    {
-                        if (i == MajEnv.HTTP_REQUEST_MAX_RETRY)
-                        {
-                            MajDebug.LogError($"Failed to request resource: {uri}\n{e}");
-                            throw new HttpException(uri.OriginalString, HttpErrorCode.Unreachable);
+                            buffer.Resize(length * 2);
                         }
                     }
                 }
+                token.ThrowIfCancellationRequested();
+                using var metadataStream = new MemoryStream(buffer.AsArray(), 0, length, false);
+                var metadata = await SimaiParser.ParseMetadataAsync(metadataStream).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return metadata;
             }
             finally
             {
-                Pool<byte>.ReturnArray(rentBuffer, true);
+                buffer.Dispose();
             }
         }
-#endif
     }
 }

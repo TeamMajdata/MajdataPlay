@@ -15,6 +15,9 @@ EditorBuildSettings:
     path: Assets/Scenes/Login.unity
     guid: 7b52a4de8912f86429e04317d1f5bc18
   - enabled: 1
+    path: Assets/Scenes/Calibrator.unity
+    guid: e74332d8b74c946b8bbb8c800b703aab
+  - enabled: 1
     path: Assets/Scenes/List.unity
     guid: df558fca924dc3044882eef967f2ef83
   - enabled: 1
@@ -36,7 +39,7 @@ EditorBuildSettings:
     path: Assets/Scenes/Practice.unity
     guid: 339e282cac1fa1348bfda01293b270b4
   - enabled: 1
-    path: Assets/Scenes/View.unity
+    path: Assets/Scenes/unused/View.unity
     guid: aba1bc329bdeec04bbbcc90584e0ad24
   - enabled: 1
     path: Assets/Scenes/Test.unity
@@ -44,4 +47,6 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Empty.unity
     guid: a5f2dfdb7b8c0c940b990a83bf33cdc3
-  m_configObjects: {}
+  m_configObjects:
+    com.unity.input.settings: {fileID: 11400000, guid: ea1bf0f280290291a848cb19cf872ab0, type: 2}
+  m_UseUCBPForAssetBundles: 0

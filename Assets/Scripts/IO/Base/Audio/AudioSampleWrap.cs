@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -22,6 +22,21 @@ namespace MajdataPlay.IO
         public abstract TimeSpan Length { get; }
         public abstract bool IsLoop { get; set; }
         public bool CanSeek { get; protected init; }
+
+        /// <summary>Gets the PCM format the sample decodes to, or an invalid format when the backend cannot report it.</summary>
+        public virtual AudioTrackFormat SourceFormat => default;
+
+        /// <summary>Gets a value indicating whether the backend can change the playback speed without changing pitch.</summary>
+        public virtual bool SupportsSpeedChange => false;
+
+        /// <summary>Gets the position that is currently being heard, in source seconds.</summary>
+        /// <param name="seconds">The heard position in source seconds when the backend reports one.</param>
+        /// <returns>True when the backend can report the position that is currently being heard.</returns>
+        public virtual bool TryGetHeardPosition(out double seconds)
+        {
+            seconds = 0;
+            return false;
+        }
 
         protected bool _isDisposed = false;
 

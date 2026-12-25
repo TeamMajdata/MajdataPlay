@@ -1,522 +1,271 @@
-﻿using MajdataPlay.Collections;
-using MajdataPlay.Utils;
+using MajdataPlay.Diagnostics;
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Threading.Tasks;
-using Unity.Burst;
-using Unity.Mathematics;
 using UnityEngine;
-using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.EnhancedTouch;
-using UnityEngine.InputSystem.Utilities;
 using UnityEngine.Profiling;
-using UnityEngine.UI;
-using static UnityEngine.GraphicsBuffer;
-using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
-using TouchPhase = UnityEngine.InputSystem.TouchPhase;
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     internal static unsafe partial class InputManager
     {
-        public const int TOUCH_ANGLE_SMAPLE_COUNT = 128;
-        public const float FINGER_RADIUS_SEGMENT_LENGTH = 0.5f / 4;
-        
-        // uint64 TouchPosData
-        //
-        // Button bit (12bit)
-        // 1 2 3 4 5 6 7 8 9 10 11 12
-        // 0 0 0 0 0 0 0 0 0 0  0  0
-        // Sensor bit (34bit)
-        // A1 A2 A3 A4 A5 A6 A7 A8 B1 B2 B3 B4 B5 B6 B7 B8 C1 C2 D1 D2 D3 D4 D5 D6 D7 D8 E1 E2 E3 E4 E5 E6 E7 E8
-        // 0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0  0
-        // Version bit (16bit)
-        // uint16
-        // Flag bit (2 bit)
-        // 0: ButtonRing only
-        // 1: Sensor only
-        readonly static ulong* _posData = null;
-        readonly static Dictionary<int, ulong> _touchRecorder = new(32);
-        readonly static ReadOnlyMemory<Vector4> _unitCircle = ReadOnlyMemory<Vector4>.Empty;
+        public const int TOUCH_ANGLE_SMAPLE_COUNT = ScreenTouchMapper.TOUCH_ANGLE_SMAPLE_COUNT;
+        public const float FINGER_RADIUS_SEGMENT_LENGTH = ScreenTouchMapper.FINGER_RADIUS_SEGMENT_LENGTH;
 
-        static ushort _version = 0;
-        
-        static int _lastScreenWidth = -1;
-        static int _lastScreenHeight = -1;
-        static float _lastFingerRadius = 0.5f;
-        static float _lastTouchRadiusAdjust = 1f;
-        static float _lastAAreaExtraRadius = 1f;
-        static float _lastBAreaExtraRadius = 1f;
-        static float _lastCAreaExtraRadius = 1f;
-        static float _lastDAreaExtraRadius = 1f;
-        static float _lastEAreaExtraRadius = 1f;
-        static float _lastMainScreenOffset = 1f;
-        static bool _lastMainScreenTransform = false;
-        static float _maxTouchRadius = -1f;
-        static float _lastTouchButtonRingEdge = 5.4f;
-        //readonly static Dictionary<SensorArea, HashSet<int>> _touchRecords = new(8);
-        public static bool UseOuterTouchAsSensor { get; set; }
-        static void UpdateMousePosition()
+        public static float? Override_TouchSimulationRadius
         {
-            Profiler.BeginSample("ButtonRing.OnPreUpdate.UpdateMousePosition");
-            var sensors = _sensors.Span;
-            var mainCamera = Majdata<IMainCameraProvider>.Instance!.MainCamera;
-
-            Span<int> buttonClickedCount = stackalloc int[8];
-            Span<int> sensorClickedCount = stackalloc int[34];
-            Span<bool> newStates = stackalloc bool[34];
-            Span<bool> extraButtonStates = stackalloc bool[12];
-
-            var touches = Touch.activeTouches;
-
-            if (touches.Count > 0)
-            {
-                FromTouchPanel(touches, buttonClickedCount, sensorClickedCount, newStates, extraButtonStates, mainCamera);
-            }
-#if UNITY_STANDALONE || UNITY_EDITOR
-            else if (Mouse.current != null)
-            {
-                FromMouse(Mouse.current, buttonClickedCount, sensorClickedCount, newStates, extraButtonStates, mainCamera);
-            }
-#endif
-            var now = MajTimeline.UnscaledTime;
-            foreach (var (i, state) in newStates.WithIndex())
-            {
-                var _state = state ? SwitchStatus.On : SwitchStatus.Off;
-                _touchPanelInputBuffer.Enqueue(new InputDeviceReport()
-                {
-                    Index = i,
-                    State = _state,
-                    Timestamp = now
-                });
-            }
-#if UNITY_ANDROID || UNITY_IOS
-            for (var i = 0; i < buttonClickedCount.Length; i++)
-            {
-                _btnClickedCountInThisFrame[i] += buttonClickedCount[i];
-            }
-            for (var i = 0; i < sensorClickedCount.Length; i++) 
-            {
-                var clickedCount = sensorClickedCount[i];
-                if (i == 16)
-                {
-                    clickedCount = Mathf.Max(clickedCount, sensorClickedCount[17]);
-                    i++;
-                }
-                if(i >= 16)
-                {
-                    _sensorClickedCountInThisFrame[i - 1] = clickedCount;
-                }
-                else
-                {
-                    _sensorClickedCountInThisFrame[i] = clickedCount;
-                }
-            }
-#endif
-            foreach (var (i, state) in extraButtonStates.WithIndex())
-            {
-                var _state = state ? SwitchStatus.On : SwitchStatus.Off;
-                //if (i < 8 && UseOuterTouchAsSensor) continue;
-                _buttonRingInputBuffer.Enqueue(new InputDeviceReport()
-                {
-                    Index = i,
-                    State = _state,
-                    Timestamp = now
-                });
-            }
-            Profiler.EndSample();
+            get => ScreenTouchMapper.Override_TouchSimulationRadius;
+            set => ScreenTouchMapper.Override_TouchSimulationRadius = value;
         }
-        static void FromTouchPanel(in ReadOnlyArray<Touch> touches,
-                                   Span<int> buttonClickedCount,
-                                   Span<int> sensorClickedCount,
-                                   Span<bool> sensorStates, 
-                                   Span<bool> extraButton, Camera mainCamera)
+        public static float? Override_TouchAAreaExtraRadius
         {
-#if UNITY_IOS
-            const float PLATFORM_TOUCH_RADIUS_ADJUST = 78f * 4f;
-#else
-            const float PLATFORM_TOUCH_RADIUS_ADJUST = 1f;
-#endif
-            for (var j = 0; j < touches.Count; j++)
+            get => ScreenTouchMapper.Override_TouchAAreaExtraRadius;
+            set => ScreenTouchMapper.Override_TouchAAreaExtraRadius = value;
+        }
+        public static float? Override_TouchBAreaExtraRadius
+        {
+            get => ScreenTouchMapper.Override_TouchBAreaExtraRadius;
+            set => ScreenTouchMapper.Override_TouchBAreaExtraRadius = value;
+        }
+        public static float? Override_TouchCAreaExtraRadius
+        {
+            get => ScreenTouchMapper.Override_TouchCAreaExtraRadius;
+            set => ScreenTouchMapper.Override_TouchCAreaExtraRadius = value;
+        }
+        public static float? Override_TouchDAreaExtraRadius
+        {
+            get => ScreenTouchMapper.Override_TouchDAreaExtraRadius;
+            set => ScreenTouchMapper.Override_TouchDAreaExtraRadius = value;
+        }
+        public static float? Override_TouchEAreaExtraRadius
+        {
+            get => ScreenTouchMapper.Override_TouchEAreaExtraRadius;
+            set => ScreenTouchMapper.Override_TouchEAreaExtraRadius = value;
+        }
+        public static bool UseOuterTouchAsSensor
+        {
+            get => ScreenTouchMapper.UseOuterTouchAsSensor;
+            set => ScreenTouchMapper.UseOuterTouchAsSensor = value;
+        }
+        public static bool UseGameplayTouchEnhancementFeatures
+        {
+            get => ScreenTouchMapper.UseGameplayTouchEnhancementFeatures;
+            set => ScreenTouchMapper.UseGameplayTouchEnhancementFeatures = value;
+        }
+        public static float TouchButtonRingEdge
+        {
+            get => ScreenTouchMapper.TouchButtonRingEdge;
+            set => ScreenTouchMapper.TouchButtonRingEdge = value;
+        }
+        public static float FingerRadius => ScreenTouchMapper.FingerRadius;
+        public static ReadOnlySpan<Vector4> UnitCircle => ScreenTouchMapper.UnitCircle;
+        public static ReadOnlySpan<ulong> TouchPanelPositionSamples => ScreenTouchMapper.TouchPanelPositionSamples;
+        public static Vector4 SubScreenEdge
+        {
+            get => ScreenTouchMapper.SubScreenEdge;
+            set => ScreenTouchMapper.SubScreenEdge = value;
+        }
+
+        /// <summary>Writes the merged touchscreen and mouse input for the current frame.</summary>
+        /// <param name="buttonStates">Receives all 12 pointer button states.</param>
+        /// <param name="buttonPressTicks">Receives the earliest known press time for each active button, or zero.</param>
+        /// <param name="sensorStates">Receives all 34 physical pointer sensor states.</param>
+        /// <param name="sensorPressTicks">Receives the earliest known press time for each active sensor, or zero.</param>
+        private static void UpdatePointerInput(Span<SwitchStatus> buttonStates,
+            Span<long> buttonPressTicks,
+            Span<SwitchStatus> sensorStates,
+            Span<long> sensorPressTicks)
+        {
+            using (UnityProfiler.Create("InputManager.UpdatePointerInput"))
             {
-                var touch = touches[j];
-                if(!touch.valid)
+                var screen = GameDeviceManager.ScreenTouchPanel;
+                var mouse = GameDeviceManager.MouseTouchPanel;
+                ITouchPanelDevice screenPanel = screen;
+                ITouchPanelDevice mousePanel = mouse;
+                IButtonRingDevice screenButtons = screen;
+                IButtonRingDevice mouseButtons = mouse;
+                Span<bool> screenStates = stackalloc bool[35];
+                Span<bool> mouseStates = stackalloc bool[35];
+                Span<bool> hadOn = stackalloc bool[35];
+                Span<bool> hadOff = stackalloc bool[35];
+                Span<long> screenPressTicks = stackalloc long[35];
+                Span<long> mousePressTicks = stackalloc long[35];
+                Span<long> releaseTicks = stackalloc long[35];
+
+                screenPanel.ReadTouchPanel(screenStates, hadOn, hadOff);
+                screenPanel.ReadTouchPanelEdgeTicks(screenPressTicks, releaseTicks);
+                for (var i = 0; i < 34; i++)
+                {
+                    screenStates[i] |= hadOn[i];
+                }
+                mousePanel.ReadTouchPanel(mouseStates, hadOn, hadOff);
+                mousePanel.ReadTouchPanelEdgeTicks(mousePressTicks, releaseTicks);
+                for (var i = 0; i < 34; i++)
+                {
+                    var state = screenStates[i] || mouseStates[i] || hadOn[i];
+                    sensorStates[i] = state ? SwitchStatus.On : SwitchStatus.Off;
+                    sensorPressTicks[i] = state ? Earliest(screenPressTicks[i], mousePressTicks[i]) : 0;
+                }
+
+                screenButtons.ReadButtons(screenStates, hadOn, hadOff);
+                screenButtons.ReadButtonEdgeTicks(screenPressTicks, releaseTicks);
+                for (var i = 0; i < 12; i++)
+                {
+                    screenStates[i] |= hadOn[i];
+                }
+                mouseButtons.ReadButtons(mouseStates, hadOn, hadOff);
+                mouseButtons.ReadButtonEdgeTicks(mousePressTicks, releaseTicks);
+                for (var i = 0; i < 12; i++)
+                {
+                    var state = screenStates[i] || mouseStates[i] || hadOn[i];
+                    buttonStates[i] = state ? SwitchStatus.On : SwitchStatus.Off;
+                    buttonPressTicks[i] = state ? Earliest(screenPressTicks[i], mousePressTicks[i]) : 0;
+                }
+
+            }
+        }
+
+        /// <summary>Merges the frame's pointer clicks and supported device presses into the logical gameplay zones.</summary>
+        /// <param name="buttonPressTicks">The first known press timestamps from the merged button states.</param>
+        /// <param name="sensorPressTicks">The first known press timestamps after combining C1 and C2.</param>
+        private static void UpdateGameplayClicks(ReadOnlySpan<long> buttonPressTicks, ReadOnlySpan<long> sensorPressTicks)
+        {
+            var screen = GameDeviceManager.ScreenTouchPanel;
+            var mouse = GameDeviceManager.MouseTouchPanel;
+            for (var i = 0; i < InputClickFrame.ButtonCount; i++)
+            {
+                var clicks = s_clickFrame.GetButtonBuffer(i);
+#if !(UNITY_ANDROID || UNITY_IOS)
+                if (_btnStatusInThisFrame[i] != SwitchStatus.On)
                 {
                     continue;
                 }
-                var touchPosData = 0UL;
-                var touchRadius = touch.radius.magnitude;
-                _touchRecorder.TryGetValue(touch.touchId, out var lastTouchPosData);
-                var isSensorOnly = (lastTouchPosData & (1UL << 63)) != 0;
-                PositionToSensorState(sensorStates,
-                    extraButton,
-                    mainCamera, 
-                    touch.screenPosition, 
-                    touchRadius / PLATFORM_TOUCH_RADIUS_ADJUST, 
-                    ref touchPosData,
-                    ref isSensorOnly);
-                if (touchRadius > _maxTouchRadius)
+#endif
+                CopyPointerClickTicks(screen.GetButtonClicks(i), mouse.GetButtonClicks(i), clicks);
+                if (_btnStatusInPreviousFrame[i] == SwitchStatus.Off)
                 {
-                    MajDebug.LogInfo($"Touch radius: {touchRadius}");
-                    _maxTouchRadius = touchRadius;
-                }
 #if UNITY_ANDROID || UNITY_IOS
-
-                if (UseOuterTouchAsSensor || isSensorOnly)
-                {
-                    for (var i = 0; i < 34; i++)
+                    if (ButtonRing.IsOn(i) || ButtonRing.IsHadOn(i))
                     {
-                        var lastState = false;
-                        var currentState = false;
-
-                        if (i < 8)
-                        {
-                            lastState = ((lastTouchPosData & (1UL << (i + 12))) | (lastTouchPosData & (1UL << i))) != 0;
-                            currentState = ((touchPosData & (1UL << (i + 12))) | (touchPosData & (1UL << i))) != 0;
-                        }
-                        else
-                        {
-                            lastState = (lastTouchPosData & (1UL << (i + 12))) != 0;
-                            currentState = (touchPosData & (1UL << (i + 12))) != 0;
-                        }
-
-                        if (!lastState && currentState)
-                        {
-                            sensorClickedCount[i]++;
-                        }
+                        var ticks = ButtonRing.GetPressTicks(i);
+                        var position = clicks.BinarySearch(ticks, ClickTickComparer);
+                        clicks.Insert(position < 0 ? ~position : position, ticks);
                     }
+#else
+                    // A merged hardware/state edge with no pointer record still contributes one click.
+                    if (clicks.Count == 0)
+                    {
+                        clicks.Add(buttonPressTicks[i]);
+                    }
+#endif
                 }
-                else
-                {                    
-                    for (var i = 0; i < 34; i++)
-                    {
-                        var lastState = (lastTouchPosData & (1UL << (i + 12))) != 0;
-                        var currentState = (touchPosData & (1UL << (i + 12))) != 0;
-                        var isClicked = !lastState && currentState;
-                        if (i < 8)
-                        {
-                            var isPreviousFrameInButton = (lastTouchPosData & (1UL << i)) != 0;
-                            isClicked = isClicked && !isPreviousFrameInButton;
-                        }
+            }
 
-                        if(isClicked)
-                        {
-                            sensorClickedCount[i]++;
-                        }
-                    }
-                    for (var i = 0; i < 8; i++)
-                    {
-                        var lastState = (lastTouchPosData & (1UL << i)) != 0;
-                        var currentState = (touchPosData & (1UL << i)) != 0;
-                        var isPreviousFrameInSensor = (lastTouchPosData & (1UL << (i + 12))) != 0;
-                        var isClicked = (!lastState && currentState) && !isPreviousFrameInSensor;
-
-                        if (isClicked)
-                        {
-                            buttonClickedCount[i]++;
-                        }
-                    }
+            const int TouchPanelCenter = (int)SensorArea.C;
+            for (var i = 0; i < InputClickFrame.SensorCount; i++)
+            {
+#if !(UNITY_ANDROID || UNITY_IOS)
+                if (_sensorStatusInThisFrame[i] != SwitchStatus.On)
+                {
+                    continue;
                 }
 #endif
-                if (touch.ended)
+                var clicks = s_clickFrame.GetSensorBuffer(i);
+                if (i == TouchPanelCenter)
                 {
-                    _touchRecorder.Remove(touch.touchId);
+                    MergeCenterClicks(screen.GetSensorClicks(TouchPanelCenter), screen.GetSensorClicks(TouchPanelCenter + 1),
+                        mouse.GetSensorClicks(TouchPanelCenter), mouse.GetSensorClicks(TouchPanelCenter + 1), clicks);
                 }
                 else
                 {
-                    _touchRecorder[touch.touchId] = touchPosData;
+                    var physicalIndex = i < TouchPanelCenter ? i : i + 1;
+                    CopyPointerClickTicks(screen.GetSensorClicks(physicalIndex), mouse.GetSensorClicks(physicalIndex), clicks);
                 }
-            }
-        }
 
-
-        static void FromMouse(Mouse mouse,
-            Span<int> buttonClickedCount,
-            Span<int> sensorClickedCount,
-            Span<bool> sensorStates, 
-            Span<bool> extraButton, 
-            Camera mainCamera)
-        {
-            var leftButton = mouse.leftButton;
-            if(!leftButton.isPressed)
-            {
-                _touchRecorder.Remove(1);
-                return;
-            }
-            _touchRecorder.TryGetValue(1, out var lastTouchPosData);
-            var touchPosData = 0UL;
-            var isSensorOnly = (lastTouchPosData & (1UL << 63)) != 0;
-            PositionToSensorState(sensorStates, 
-                extraButton, 
-                mainCamera, 
-                mouse.position.value, 
-                0, 
-                ref touchPosData,
-                ref isSensorOnly);
-#if UNITY_ANDROID || UNITY_IOS
-            if (UseOuterTouchAsSensor || isSensorOnly)
-            {
-                for (var i = 0; i < 34; i++)
+#if !(UNITY_ANDROID || UNITY_IOS)
+                if (_sensorStatusInPreviousFrame[i] == SwitchStatus.Off && clicks.Count == 0)
                 {
-                    var lastState = false;
-                    var currentState = false;
-
-                    if (i < 8)
-                    {
-                        lastState = ((lastTouchPosData & (1UL << (i + 12))) | (lastTouchPosData & (1UL << i))) != 0;
-                        currentState = ((touchPosData & (1UL << (i + 12))) | (touchPosData & (1UL << i))) != 0;
-                    }
-                    else
-                    {
-                        lastState = (lastTouchPosData & (1UL << (i + 12))) != 0;
-                        currentState = (touchPosData & (1UL << (i + 12))) != 0;
-                    }
-
-                    if (!lastState && currentState)
-                    {
-                        sensorClickedCount[i]++;
-                    }
+                    clicks.Add(sensorPressTicks[i]);
                 }
-            }
-            else
-            {
-                for (var i = 0; i < 34; i++)
-                {
-                    var lastState = (lastTouchPosData & (1UL << (i + 12))) != 0;
-                    var currentState = (touchPosData & (1UL << (i + 12))) != 0;
-                    var isClicked = !lastState && currentState;
-
-                    if (i < 8)
-                    {
-                        var isPreviousFrameInButton = (lastTouchPosData & (1UL << i)) != 0;
-                        isClicked = isClicked && !isPreviousFrameInButton;
-                    }
-
-                    if (isClicked)
-                    {
-                        sensorClickedCount[i]++;
-                    }
-                }
-                for (var i = 0; i < 8; i++)
-                {
-                    var lastState = (lastTouchPosData & (1UL << i)) != 0;
-                    var currentState = (touchPosData & (1UL << i)) != 0;
-                    var isPreviousFrameInSensor = (lastTouchPosData & (1UL << (i + 12))) != 0;
-                    var isClicked = (!lastState && currentState) && !isPreviousFrameInSensor;
-
-                    if (isClicked)
-                    {
-                        buttonClickedCount[i]++;
-                    }
-                }
-            }
-
-            _touchRecorder[1] = touchPosData;
 #endif
+            }
+        }
+        /// <summary>Compares click times while keeping undated clicks after dated clicks.</summary>
+        private static readonly IComparer<long> ClickTickComparer = Comparer<long>.Create(PointerInputState.CompareClickTicks);
+
+        /// <summary>Collects each source's distinct center contacts while retaining the logical center's click limit.</summary>
+        /// <param name="screenC1">The screen contacts in physical C1.</param>
+        /// <param name="screenC2">The screen contacts in physical C2.</param>
+        /// <param name="mouseC1">The mouse clicks in physical C1.</param>
+        /// <param name="mouseC2">The mouse clicks in physical C2.</param>
+        /// <param name="destination">Receives up to the larger physical-half count in timestamp order.</param>
+        internal static void MergeCenterClicks(IReadOnlyList<PointerInputState.Click> screenC1,
+            IReadOnlyList<PointerInputState.Click> screenC2, IReadOnlyList<PointerInputState.Click> mouseC1,
+            IReadOnlyList<PointerInputState.Click> mouseC2, List<long> destination)
+        {
+            destination.Clear();
+            AppendCenterClicksForDevice(screenC1, screenC2, destination);
+            AppendCenterClicksForDevice(mouseC1, mouseC2, destination);
+
+            var maxCount = Math.Max(screenC1.Count + mouseC1.Count, screenC2.Count + mouseC2.Count);
+            if (destination.Count > 1)
+            {
+                destination.Sort(ClickTickComparer);
+            }
+            if (destination.Count > maxCount)
+            {
+                destination.RemoveRange(maxCount, destination.Count - maxCount);
+            }
+            while (destination.Count < maxCount)
+            {
+                destination.Add(0);
+            }
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void PositionToSensorState(Span<bool> sensorStates, Span<bool> buttonStates, Camera mainCamera, Vector3 position)
+        /// <summary>Appends clicks from both halves, counting each pointer only once across the two halves.</summary>
+        /// <param name="c1">The device clicks in physical C1.</param>
+        /// <param name="c2">The device clicks in physical C2.</param>
+        /// <param name="destination">The list receiving distinct contact times.</param>
+        static void AppendCenterClicksForDevice(IReadOnlyList<PointerInputState.Click> c1,
+            IReadOnlyList<PointerInputState.Click> c2, List<long> destination)
         {
-            var _ = 0UL;
-            var isSensorOnly = false;
-            PositionToSensorState(sensorStates, buttonStates, mainCamera, position, 0, ref _, ref isSensorOnly);
-        }
-        /// <summary>
-        /// return extra button pos 0-7, if none return -1
-        /// </summary>
-        /// <param name="sensorStates"></param>
-        /// <param name="mainCamera"></param>
-        /// <param name="position"></param>
-        /// <returns></returns>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void PositionToSensorState(Span<bool> sensorStates,
-            Span<bool> buttonStates,
-            Camera mainCamera, 
-            Vector3 position, 
-            float touchRadius, 
-            ref ulong rawPositionData,
-            ref bool isSensorOnly)
-        {
-            var x = (int)position.x;
-            var y = (int)position.y;
-            if(x < 0 || y < 0)
+            for (var i = 0; i < c1.Count; i++)
             {
-                return;
+                destination.Add(c1[i].Ticks);
             }
-            var cubeRay = mainCamera.ScreenToWorldPoint(position);
-            var newP = ((ulong)_version) << (12 + 34);
-            var rayToCenter = cubeRay - new Vector3(0, 0, -10);
-            var radToCenter = rayToCenter.magnitude;
-            var subScreenEdge = SubScreenEdge;
-            var edgeYPosition = Mathf.Max(5.08f + (1.5f + (_lastMainScreenOffset * 2.7f)), 5.4f);
-            var extraButtonStates = (stackalloc bool[12]);
-            var extraSensorStates = (stackalloc bool[34]);
-            var isAnyExtraButtonTriggered = false;
-            var isAnyExtraSensorTriggered = false;
-            var isInSubScreenRect = (cubeRay.x > subScreenEdge.x && cubeRay.x < subScreenEdge.z) &&
-                                    (cubeRay.y > subScreenEdge.w && cubeRay.y < subScreenEdge.y);
-            if (isInSubScreenRect)
+            for (var j = 0; j < c2.Count; j++)
             {
-                //P1 Select
-                // we directly set the output, not using isAnyExtraButtonTriggered..
-                buttonStates[9] |= true;
-                newP |= 1UL << 9;
-            }
-            if(radToCenter > _lastTouchButtonRingEdge)
-            {
-                const float SENSOR_GROUP_A_DEG = 14.5f;
-                const float SENSOR_GROUP_D_DEG = 8f;
-                
-                // out of the screen area to the button area
-                var degree = (-Mathf.Atan2(rayToCenter.y, rayToCenter.x) * Mathf.Rad2Deg) + 180;
-                var pos = (int)(degree / 22.5f);
-                var degDiff = degree - (22.5f * pos);
-
-                var center = pos;
-                var left = (pos + 15) & 15;
-                var right = (pos + 1) & 15;
-
-                var isSensorCenter = (pos & 1) == 0;
-                var edge = isSensorCenter ? SENSOR_GROUP_D_DEG : SENSOR_GROUP_A_DEG;
-                var targetPos = 0;
-
-                if (Mathf.Abs(degDiff) <= edge)
+                var click = c2[j];
+                var firstHalfIndex = 0;
+                while (firstHalfIndex < c1.Count && c1[firstHalfIndex].PointerId != click.PointerId)
                 {
-                    targetPos = center;
+                    firstHalfIndex++;
                 }
-                else
+                if (firstHalfIndex == c1.Count)
                 {
-                    targetPos = degDiff > 0 ? right : left;
-                }
-                var isSensor = (targetPos & 1) == 0;
-                var index = ((targetPos >> 1) + 6) & 7;
-
-                if (isSensor)
-                {
-                    extraSensorStates[(int)SensorArea.D1 + index] = true;
-                    isAnyExtraSensorTriggered = true;
-                }
-                else
-                {
-                    extraButtonStates[(int)ButtonZone.A1 + index] = true;
-                    isAnyExtraButtonTriggered = true;
-                }
-            }
-            var circleSamples = _unitCircle.Span;
-            var userRad = _lastFingerRadius * (1 + (touchRadius * _lastTouchRadiusAdjust));
-            var a_extraRad = _lastAAreaExtraRadius;
-            var b_extraRad = _lastBAreaExtraRadius;
-            var c_extraRad = _lastCAreaExtraRadius;
-            var d_extraRad = _lastDAreaExtraRadius;
-            var e_extraRad = _lastEAreaExtraRadius;
-            //var lastCircular = cubeRay + new Vector3(0, userRad);
-            fixed(Vector4* circleSamplesPtr = &circleSamples.GetPinnableReference())
-            {
-                MobileTouchPanelHelper.PositionHandle(cubeRay,
-                    userRad,
-                    a_extraRad,
-                    b_extraRad,
-                    c_extraRad,
-                    d_extraRad,
-                    e_extraRad,
-                    FINGER_RADIUS_SEGMENT_LENGTH,
-                    TOUCH_ANGLE_SMAPLE_COUNT,
-                    _posData,
-                    circleSamplesPtr,
-                    ref newP);
-            }
-            for (var i = 0; i < 34; i++)
-            {
-                var result = (newP & (1UL << (i + 12))) != 0;
-                sensorStates[i] |= result;
-                isSensorOnly |= result;
-            }
-            if(isSensorOnly)
-            {
-                newP |= (1UL << 63);
-            }
-
-            if (UseOuterTouchAsSensor || isSensorOnly)
-            {
-                for (var i = 0; i < 8; i++)
-                {
-                    var state = extraButtonStates[i];
-                    sensorStates[i] |= state;
-                    if(state)
-                    {
-                        newP |= 1UL << i;
-                    }
-                }
-                for (var i = 8; i < 12; i++)
-                {
-                    var state = extraButtonStates[i];
-                    buttonStates[i] |= state;
-                    if (state)
-                    {
-                        newP |= 1UL << i;
-                    }
-                }
-                for (var i = (int)SensorArea.D1; i < (int)SensorArea.E1; i++)
-                {
-                    var state = extraSensorStates[i];
-                    sensorStates[i + 1] |= state;
-                    if (state)
-                    {
-                        newP |= 1UL << (i + 1 + 12);
-                    }
-                }
-            }
-            // is using outer touch as buttons or not in game
-            if ((!UseOuterTouchAsSensor || _lastTouchButtonRingEdge != 5.4f) && isAnyExtraButtonTriggered )
-            {
-                    newP = 0UL;
-                    sensorStates.Clear();
-                    for (var i = 0; i < extraButtonStates.Length; i++)
-                    {
-                        var state = extraButtonStates[i];
-                        buttonStates[i] |= extraButtonStates[i];
-                        if (state)
-                        {
-                            newP |= 1UL << i;
-                        }
-                    }
-            }
-            rawPositionData = newP;
-        }
-        
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void RaycastNow(in Vector3 pos, in Span<bool> newStates, ref ulong newP)
-        {
-            var ray = new Ray(pos, Vector3.forward);
-            var ishit = Physics.Raycast(ray, out var hitInfom);
-            if (ishit)
-            {
-                var id = hitInfom.colliderInstanceID;
-                if (_instanceID2SensorIndexMappingTable.TryGetValue(id, out var index))
-                {
-                    newP |= 1UL << (index + 12);
-                    newStates[index] = true;
+                    destination.Add(click.Ticks);
                 }
             }
         }
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void RaycastNow(in Vector3 pos, ref ulong newP)
+
+        /// <summary>Copies independent screen and mouse clicks into a logical zone.</summary>
+        /// <param name="screenClicks">The clicks sampled from the screen.</param>
+        /// <param name="mouseClicks">The clicks sampled from the mouse.</param>
+        /// <param name="destination">The cleared buffer receiving the sorted timestamps.</param>
+        private static void CopyPointerClickTicks(IReadOnlyList<PointerInputState.Click> screenClicks,
+            IReadOnlyList<PointerInputState.Click> mouseClicks, List<long> destination)
         {
-            var ray = new Ray(pos, Vector3.forward);
-            var ishit = Physics.Raycast(ray, out var hitInfom);
-            if (ishit)
+            for (var i = 0; i < screenClicks.Count; i++)
             {
-                var id = hitInfom.colliderInstanceID;
-                if (_instanceID2SensorIndexMappingTable.TryGetValue(id, out var index))
-                {
-                    newP |= 1UL << (index + 12);
-                }
+                destination.Add(screenClicks[i].Ticks);
+            }
+            for (var i = 0; i < mouseClicks.Count; i++)
+            {
+                destination.Add(mouseClicks[i].Ticks);
+            }
+            if (screenClicks.Count > 0 && mouseClicks.Count > 0)
+            {
+                destination.Sort(ClickTickComparer);
             }
         }
     }

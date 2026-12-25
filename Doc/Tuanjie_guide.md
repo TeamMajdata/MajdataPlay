@@ -6,7 +6,10 @@ Tuanjie Editor 1.8.5 对齐于 2022.3.62f3
 
 ## OpenHarmony
 
-需要在 `Assets\Plugins\SkiaForUnity\SkiaSharp-Bindings\SkiaSharp.asmdef` 中 `includePlatforms` 添加 `OpenHarmony`
+需要在以下文件的 `includePlatforms` 中添加 `OpenHarmony`：
+
+- `ThirdParty\SkiaForUnity\SkiaSharp-Bindings\SkiaSharp.asmdef`
+- `ThirdParty\SkiaForUnity\Runtime\SkiaSharp.Unity.asmdef`
 
 ## 其他
 

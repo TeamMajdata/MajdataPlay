@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: 42ff3d9f7bff4f91abccdfdaebee691a
+guid: dd1e3920198a128468ae2061ee93aa0d
 PluginImporter:
   externalObjects: {}
   serializedVersion: 2
@@ -25,12 +25,6 @@ PluginImporter:
         Exclude Win: 1
         Exclude Win64: 1
   - first:
-      Android: Android
-    second:
-      enabled: 0
-      settings:
-        Is16KbAligned: false
-  - first:
       Any: 
     second:
       enabled: 0
@@ -44,23 +38,12 @@ PluginImporter:
         DefaultValueInitialized: true
         OS: AnyOS
   - first:
-      HMIAndroid: HMIAndroid
-    second:
-      enabled: 0
-      settings:
-        Is16KbAligned: false
-  - first:
       OpenHarmony: OpenHarmony
     second:
       enabled: 1
       settings:
         CPU: ARMv7
         OpenHarmonySharedLibraryType: Executable
-  - first:
-      PlayableAds: PlayableAds
-    second:
-      enabled: 0
-      settings: {}
   - first:
       Standalone: Linux64
     second:
@@ -85,16 +68,6 @@ PluginImporter:
       enabled: 0
       settings:
         CPU: None
-  - first:
-      WebGL: WebGL
-    second:
-      enabled: 0
-      settings: {}
-  - first:
-      WeixinMiniGame: WeixinMiniGame
-    second:
-      enabled: 0
-      settings: {}
   userData: 
   assetBundleName: 
   assetBundleVariant: 
