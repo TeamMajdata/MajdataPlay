@@ -171,6 +171,8 @@
     <Compile Include="$(GameTests)/GamePlay/Notes/NoteValueTypesTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/GamePlay/Notes/SlideAreaTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/GamePlay/Notes/TouchGroupTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Parsing/ChartLoadFailureTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Parsing/GameplayChartVideoTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/GamePlay/Parsing/ParametricSlidePathTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/GamePlay/Parsing/SimaiSlideTranslatorTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/GamePlay/Parsing/SlideCodeParserTests.cs" LinkBase="Game" />

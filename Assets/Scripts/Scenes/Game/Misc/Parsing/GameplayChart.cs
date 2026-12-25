@@ -1,4 +1,5 @@
 #nullable enable
+using MajdataPlay.Diagnostics;
 using MajdataPlay.Extensions;
 using MajdataPlay.IO;
 using MajdataPlay.Numerics;
@@ -7,6 +8,8 @@ using MajdataPlay.Settings;
 using MajSimai;
 using Newtonsoft.Json.Linq;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace MajdataPlay.Scenes.Game
 {
@@ -15,6 +18,9 @@ namespace MajdataPlay.Scenes.Game
     {
         /// <summary>Original acquisition margin added to the virtual BASS music stream.</summary>
         internal const float PreRollMargin = 0.5f;
+
+        /// <summary>Seconds taken by the background to reach its configured brightness.</summary>
+        private const float BackgroundFadeSeconds = 0.25f;
 
         /// <summary>Computes the lead-in shared by the original and converted chart players.</summary>
         /// <param name="setting">The configured number of seconds before music starts.</param>
@@ -107,6 +113,68 @@ namespace MajdataPlay.Scenes.Game
                 throw new EmptyChartException();
             }
             return chart.AddOffset(-displayOffset);
+        }
+
+        /// <summary>Reads the video commands of a chart file and reports unusable values.</summary>
+        /// <param name="commands">All commands of the loaded file.</param>
+        /// <returns>The first video position and the delay after opening the scene, in seconds.</returns>
+        internal static (float Seek, float Wait) GetVideoTiming(IEnumerable<SimaiCommand> commands)
+        {
+            var seek = 0f;
+            var wait = 0f;
+            var mvSeekCmd = commands.FirstOrDefault(x => x.Prefix == "mv_seek");
+            var mvWaitCmd = commands.FirstOrDefault(x => x.Prefix == "mv_wait");
+            if (float.TryParse(mvSeekCmd.Value, out var offsetSec))
+            {
+                if (offsetSec < 0)
+                {
+                    MajDebug.LogWarning($"Invalid \"&mv_seek\" value: {offsetSec}. Value must be non-negative. Ignored.");
+                }
+                else
+                {
+                    seek = offsetSec;
+                }
+            }
+            else
+            {
+                MajDebug.LogWarning($"Failed to parse \"&mv_seek\" value: {mvSeekCmd.Value}");
+            }
+            if (float.TryParse(mvWaitCmd.Value, out var waitTimeSec))
+            {
+                if (waitTimeSec < 0)
+                {
+                    MajDebug.LogWarning($"Invalid \"&mv_wait\" value: {waitTimeSec}. Value must be non-negative. Ignored.");
+                }
+                else
+                {
+                    wait = waitTimeSec;
+                }
+            }
+            else
+            {
+                MajDebug.LogWarning($"Failed to parse \"&mv_wait\" value: {mvSeekCmd.Value}");
+            }
+            return (seek, wait);
+        }
+
+        /// <summary>Gets the media position at which the background video starts.</summary>
+        /// <param name="startSeconds">Start of the played range in the original track.</param>
+        /// <param name="seekSeconds">Position requested by the chart.</param>
+        /// <param name="playbackSpeed">Source seconds per playback second.</param>
+        /// <returns>The first video position in seconds.</returns>
+        internal static float GetVideoStart(float startSeconds, float seekSeconds, float playbackSpeed)
+        {
+            return startSeconds + (seekSeconds * playbackSpeed);
+        }
+
+        /// <summary>Gets the background fade during the lead-in.</summary>
+        /// <param name="time">Current chart time, negative before the music starts.</param>
+        /// <param name="firstClockTiming">Time of the first answer clock on the chart.</param>
+        /// <returns>The fraction of the configured brightness from zero to one.</returns>
+        internal static float GetBackgroundFade(float time, float firstClockTiming)
+        {
+            var start = MathF.Min(firstClockTiming, -BackgroundFadeSeconds);
+            return ((time - start) / BackgroundFadeSeconds).Clamp(0f, 1f);
         }
 
         /// <summary>Converts the configured tap speed to the original world-space movement rate.</summary>

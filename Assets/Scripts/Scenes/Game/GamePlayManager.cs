@@ -554,59 +554,30 @@ namespace MajdataPlay.Scenes.Game
                 token.ThrowIfCancellationRequested();
                 await PrepareToPlay();
             }
-            catch (EmptyChartException)
-            {
-                await UniTask.SwitchToMainThread();
-                InputManager.ClearAllSubscriber();
-                MajInstances.SceneSwitcher.SetLoadingText("MAJTEXT_ERR_EMPTY_CHART".i18n(), Color.red);
-                await UniTask.Delay(1000);
-                ReturnTo().Forget();
-            }
-            catch (OBSRecorderException)
-            {
-                await UniTask.SwitchToMainThread();
-                InputManager.ClearAllSubscriber();
-                MajInstances.SceneSwitcher.SetLoadingText("MAJTEXT_ERR_OBSERROR".i18n(), Color.red);
-                await UniTask.Delay(1000);
-                ReturnTo().Forget();
-            }
-            catch (InvalidSimaiMarkupException syntaxE)
-            {
-                await UniTask.SwitchToMainThread();
-                MajInstances.SceneSwitcher.SetLoadingText($"{"MAJTEXT_ERR_INVALID_SYNTAX".i18n()}\n(at L{syntaxE.Line}:C{syntaxE.Column}) \"{syntaxE.Content}\"\n{syntaxE.Message}", Color.red);
-                MajDebug.LogError(syntaxE);
-                return;
-            }
-            catch (HttpException httpEx)
-            {
-                await UniTask.SwitchToMainThread();
-                MajInstances.SceneSwitcher.SetLoadingText("MAJTEXT_ERR_DOWNLOAD_FAILED".i18n(), Color.red);
-                MajDebug.LogError(httpEx);
-                return;
-            }
-            catch (InvalidAudioTrackException audioEx)
-            {
-                await UniTask.SwitchToMainThread();
-                MajInstances.SceneSwitcher.SetLoadingText($"{"MAJTEXT_ERR_LOAD_CHART_FAILED".i18n()}\n{audioEx.Message}", Color.red);
-                MajDebug.LogError(audioEx);
-                return;
-            }
-            catch (TaskCanceledException e)
-            {
-                MajDebug.LogWarning(e);
-                return;
-            }
             catch (OperationCanceledException canceledEx)
             {
                 MajDebug.LogWarning(canceledEx);
-                return;
             }
             catch (Exception e)
             {
                 await UniTask.SwitchToMainThread();
-                MajInstances.SceneSwitcher.SetLoadingText($"{"MAJTEXT_ERR_UNKNOWN".i18n()}\n{e.Message}", Color.red);
+                var failure = new ChartLoadFailure(e);
+                if (failure.ReturnsToList)
+                {
+                    InputManager.ClearAllSubscriber();
+                }
+                MajInstances.SceneSwitcher.SetLoadingText(failure.Message, Color.red);
+                if (failure.ReturnsToList)
+                {
+                    await UniTask.Delay(1000);
+                    ReturnTo().Forget();
+                    return;
+                }
                 MajDebug.LogError(e);
-                throw;
+                if (failure.IsUnknown)
+                {
+                    throw;
+                }
             }
         }
         private void LedRingLoadingUpdate(float percent, float lastPercent)
@@ -699,38 +670,7 @@ namespace MajdataPlay.Scenes.Game
 
             ChartMirror(ref maidata);
             _chart = await SimaiParser.ParseChartAsync(_songDetail.Levels[levelIndex], _songDetail.Designers[levelIndex], maidata);
-            var mvSeekCmd = _simaiFile.Commands.FirstOrDefault(x => x.Prefix == "mv_seek");
-            var mvWaitCmd = _simaiFile.Commands.FirstOrDefault(x => x.Prefix == "mv_wait");
-            if (float.TryParse(mvSeekCmd.Value, out var offsetSec))
-            {
-                if (offsetSec < 0)
-                {
-                    MajDebug.LogWarning($"Invalid \"&mv_seek\" value: {offsetSec}. Value must be non-negative. Ignored.");
-                }
-                else
-                {
-                    _videoOffsetSec = offsetSec;
-                }
-            }
-            else
-            {
-                MajDebug.LogWarning($"Failed to parse \"&mv_seek\" value: {mvSeekCmd.Value}");
-            }
-            if (float.TryParse(mvWaitCmd.Value, out var waitTimeSec))
-            {
-                if (waitTimeSec < 0)
-                {
-                    MajDebug.LogWarning($"Invalid \"&mv_wait\" value: {waitTimeSec}. Value must be non-negative. Ignored.");
-                }
-                else
-                {
-                    _videoWaitTimeSec = waitTimeSec;
-                }
-            }
-            else
-            {
-                MajDebug.LogWarning($"Failed to parse \"&mv_wait\" value: {mvSeekCmd.Value}");
-            }
+            (_videoOffsetSec, _videoWaitTimeSec) = GameplayChart.GetVideoTiming(_simaiFile.Commands);
             if (IsPracticeMode)
             {
                 if (_gameInfo.TimeRange is Range<double> timeRange)
@@ -880,7 +820,6 @@ namespace MajdataPlay.Scenes.Game
                     break;
             }
             var token = _cts.Token;
-            const float BG_FADE_IN_LENGTH_SEC = 0.25f;
             Time.timeScale = 1f;
             var firstClockTiming = _noteAudioManager.FirstClockTiming;
             var extraTime = GameplayChart.GetLeadIn(_userSettings.Game.LeadInTime, firstClockTiming, FirstNoteAppearTiming);
@@ -1024,17 +963,12 @@ namespace MajdataPlay.Scenes.Game
             {
                 var userSettingBGDim = _userSettings.Game.BackgroundDim;
                 var dimDiff = 1 - userSettingBGDim;
-                var bgFadeStartTiming = MathF.Min(firstClockTiming, -BG_FADE_IN_LENGTH_SEC);
                 if (_hasPreRollMusic)
                 {
                     // Both streams already run from the same pre-roll and the clock settles during it.
                     while (_thisFrameSec < 0f)
                     {
-                        if (_thisFrameSec > bgFadeStartTiming)
-                        {
-                            var fadeProgress = ((_thisFrameSec - bgFadeStartTiming) / BG_FADE_IN_LENGTH_SEC).Clamp(0f, 1f);
-                            _bgManager.SetBrightness(fadeProgress * dimDiff);
-                        }
+                        _bgManager.SetBrightness(GameplayChart.GetBackgroundFade(_thisFrameSec, firstClockTiming) * dimDiff);
                         await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
                         token.ThrowIfCancellationRequested();
                     }
@@ -1044,12 +978,7 @@ namespace MajdataPlay.Scenes.Game
                     while (_timer.ElapsedSecondsAsFloat - _audioStartTime < 0)
                     {
                         var timeDiff = _timer.ElapsedSecondsAsFloat - _audioStartTime;
-                        if (timeDiff > bgFadeStartTiming)
-                        {
-                            var fadeProgress = ((timeDiff - bgFadeStartTiming) / BG_FADE_IN_LENGTH_SEC).Clamp(0f, 1f);
-                            var dim = fadeProgress * dimDiff;
-                            _bgManager.SetBrightness(dim);
-                        }
+                        _bgManager.SetBrightness(GameplayChart.GetBackgroundFade(timeDiff, firstClockTiming) * dimDiff);
                         await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
                         token.ThrowIfCancellationRequested();
                     }
@@ -1058,7 +987,6 @@ namespace MajdataPlay.Scenes.Game
             UniTask.Void(async () =>
             {
                 MajDebug.LogDebug($"Waiting for the video to be ready to play\nVideo seek: {_videoOffsetSec}s\nVideo wait time: {_videoWaitTimeSec}s");
-                var videoStartTime = startSec + (_videoWaitTimeSec * PlaybackSpeed);
                 var videoWaitTimeSec = _videoWaitTimeSec;
                 while (_timer.ElapsedSecondsAsFloat < videoWaitTimeSec)
                 {
@@ -1066,7 +994,7 @@ namespace MajdataPlay.Scenes.Game
                     await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
                 }
                 token.ThrowIfCancellationRequested();
-                var videoStartAt = startSec + (_videoOffsetSec * PlaybackSpeed);
+                var videoStartAt = GameplayChart.GetVideoStart(startSec, _videoOffsetSec, PlaybackSpeed);
                 MajDebug.LogDebug($"Start playing video at {videoStartAt}s");
                 _bgManager.PlayVideo(videoStartAt, PlaybackSpeed);
                 MajDebug.LogDebug("Video wait loop exited");
