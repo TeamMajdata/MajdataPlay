@@ -21,7 +21,8 @@ OpenHarmony 用的 SQLite 原生库已提交到仓库，只有升级 SQLite 时�
 
 之后用团结引擎打开副本，或从命令行构建。参数、签名方式和转换内容见 [Tools/Tuanjie/README.md](../Tools/Tuanjie/README.md)。
 
-脚本会在副本中为 `SkiaSharp.asmdef` 和 `SkiaSharp.Unity.asmdef` 添加 `OpenHarmony` 平台，不再需要手动修改。
+脚本会在副本中为 SkiaSharp 和 FFmpeg 的程序集定义添加 `OpenHarmony` 平台，并为该平台启用 FFmpeg 原生库，不需要手动修改。
+FFmpeg 原生库是子模块中的 Git LFS 对象，缺失或仍是指针文件时脚本会报错停止。
 不要把这项修改提交到仓库：Unity 6 不认识该平台名，会报错。
 
 ## 其他

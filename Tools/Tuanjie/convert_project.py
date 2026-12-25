@@ -54,13 +54,26 @@ REMOVED_ASSETS = [
 ]
 REMOVED_SETTINGS = ["MultiplayerManager.asset", "URPProjectSettings.asset"]
 
-SKIA_ASMDEFS = [
+FFMPEG = "Assets/Plugins/MajdataPlay/FFmpeg"
+
+# Unity 6 rejects the platform name, so the repository cannot name it in these assemblies or in the importers below.
+PLAYER_ASMDEFS = [
     "ThirdParty/SkiaForUnity/SkiaSharp-Bindings/SkiaSharp.asmdef",
     "ThirdParty/SkiaForUnity/Runtime/SkiaSharp.Unity.asmdef",
+    f"{FFMPEG}/AutoGen/Runtime/FFmpeg.AutoGen.asmdef",
+    f"{FFMPEG}/Runtime/MajdataPlay.FFmpeg.asmdef",
+    f"{FFMPEG}/Recording/Runtime/MajdataPlay.FFmpeg.Recording.asmdef",
 ]
+FFMPEG_LIBRARIES = [
+    f"{FFMPEG}/Native/OpenHarmony/arm64-v8a/{name}" for name in (
+        "libavcodec.so", "libavdevice.so", "libavfilter.so", "libavformat.so", "libavutil.so", "libswresample.so",
+        "libswscale.so", "libFFmpegUnityBridge.so")
+]
+# Every native library of the player uses the importer settings of the SQLite library, but keeps its GUID and preload flag.
+LIBRARY_IMPORTER = TOOLS / "SQLite" / "libgilzoide-sqlite-net.so.meta"
 
-# Unity 2023.2 renamed FormatUsage, and the FFmpeg plugin uses the new name. Its Editor assemblies must compile as well.
-FORMAT_USAGE_USER = "Assets/Plugins/MajdataPlay/FFmpeg/Recording/Runtime/Internal/CaptureGpuConverter.cs"
+# Unity 2023.2 renamed FormatUsage, and the FFmpeg plugin uses the new name.
+FORMAT_USAGE_USER = f"{FFMPEG}/Recording/Runtime/Internal/CaptureGpuConverter.cs"
 FORMAT_USAGE_ALIAS = "global using GraphicsFormatUsage = UnityEngine.Experimental.Rendering.FormatUsage;\n"
 
 # com.unity.modules.vectorgraphics importer (Unity 6) -> SVGImporter of com.unity.vectorgraphics 2.0.
@@ -225,8 +238,44 @@ def remove_assets(root):
             counts["removed assets"] += 1
 
 
+def check_libraries(root):
+    """Stops before a package is built that could not load the FFmpeg libraries."""
+    for name in FFMPEG_LIBRARIES:
+        path = root / name
+        if not path.is_file():
+            fail(f"{name} is missing; run: git submodule update --init --recursive")
+        with path.open("rb") as file:
+            header = file.read(20)
+        if header.startswith(b"version https://git"):
+            fail(f"{name} is a Git LFS pointer; run: git -C {FFMPEG} lfs pull")
+        # ELF, 64-bit, little-endian, machine type AArch64.
+        if header[:6] != b"\x7fELF\x02\x01" or header[18:] != b"\xb7\x00":
+            fail(f"{name} is not an arm64 library")
+
+
+def enable_libraries(root):
+    """Gives the FFmpeg libraries, which the repository disables for every platform, their OpenHarmony importer."""
+    template = LIBRARY_IMPORTER.read_text(encoding="utf-8")
+    for name in FFMPEG_LIBRARIES:
+        path = root / (name + ".meta")
+        if not path.is_file():
+            fail(f"{name}.meta is missing")
+        data = path.read_bytes()
+        converted = template
+        # The graphics bridge must be preloaded, because it extends the creation of the Vulkan device.
+        for pattern in (r"^guid: [0-9a-f]{32}$", r"^  isPreloaded: [01]$"):
+            original = re.search(pattern, data.decode().replace("\r\n", "\n"), re.MULTILINE)
+            if original is None:
+                fail(f"{name}.meta has an unknown format")
+            converted = re.sub(pattern, original[0], converted, count=1, flags=re.MULTILINE)
+        converted = converted.encode()
+        if converted != data:
+            path.write_bytes(converted)
+            counts["OpenHarmony library importers"] += 1
+
+
 def patch_asmdefs(root):
-    for name in SKIA_ASMDEFS:
+    for name in PLAYER_ASMDEFS:
         path = root / name
         assembly = json.loads(path.read_text(encoding="utf-8-sig"))
         if PLATFORM not in assembly["includePlatforms"]:
@@ -326,7 +375,9 @@ def main():
     manifest = (TOOLS / "manifest.json").read_text(encoding="utf-8")
     json.loads(manifest)
     (root / "Packages" / "manifest.json").write_text(manifest, encoding="utf-8")
+    check_libraries(root)
     remove_assets(root)
+    enable_libraries(root)
     patch_asmdefs(root)
     add_format_usage_alias(root)
     convert_settings(root)
