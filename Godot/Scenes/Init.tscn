@@ -47,7 +47,6 @@ metadata/OPEN_CONTENT_END_SCALE = 1.01
 metadata/OVERLAY_IMAGE_DELAY_SEC = 0.05
 metadata/LOADING_TEXT_FADE_DURATION_SEC = 0.2
 metadata/AUTO_FADE_OUT_DELAY_MS = 50
-metadata/spinnerSpeed = 120
 
 [node name="Main Camera" type="Camera3D" parent="."]
 position = Vector3(0, 4.2, 10)
@@ -427,6 +426,7 @@ texture = ExtResource("2")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(1, 1, 1, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="Text (TMP)" type="Label" parent="GlobalCanvas/Main_Display"]

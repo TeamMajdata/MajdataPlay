@@ -11,6 +11,7 @@ Every other line of a .tscn file is preserved. The refreshed properties are
   - TMP material dilation, outline and underlay, and the uGUI Outline and Shadow components of a text,
   - solid RawImage rectangles, and rounded or circular materials on plain Image components,
   - ContentSizeFitter axes and layout padding,
+  - the speed of the loading indicators,
   - the sampled curves of the hit, grade and slide result clips,
   - the mipmap setting in the .import files of the note and effect textures.
 
@@ -375,7 +376,7 @@ class Refresher:
         node.replace(LABEL_KEYS, label_lines(fields, fonts, margins), LABEL_PREFIXES)
 
     def refresh_graphic(self, source, node):
-        """Restore solid rectangles, mask materials and fitted panels, and report skipped pictures."""
+        """Restore solid rectangles, mask materials, fitted panels and spinners, and report skipped pictures."""
         raw = source.component("RawImage")
         if raw and not file_id(raw["m_Texture"]) and node.kind == "Control":
             node.kind = "ColorRect"
@@ -385,6 +386,9 @@ class Refresher:
         if parameters:
             lines = convert_scenes.quality_image({"name": node.name, "quality": parameters}, None)
             node.replace(MATERIAL_KEYS, lines, after=BEFORE_MATERIAL)
+        animator = source.component("Animator")
+        if animator and animator["m_Enabled"] == "1" and asset(animator["m_Controller"]) == convert_scenes.SPINNER_CONTROLLER:
+            node.replace({"metadata/spinner_speed"}, [convert_scenes.spinner_line()], before="metadata/unity_components")
         fit = fitter(source)
         if fit:
             node.replace(FITTER_KEYS, convert_scenes.fitter_lines({"fit": fit}), before="anchor_left")

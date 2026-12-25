@@ -97,8 +97,6 @@ namespace MajdataPlay.GodotPlayer
             _messageDuration = root.GetMeta("LOADING_TEXT_FADE_DURATION_SEC").AsSingle();
             RevealDelay = root.GetMeta("AUTO_FADE_OUT_DELAY_MS").AsInt32();
             LoadingLight = root.GetMeta("loadingLightColor").AsColor();
-            var rotation = _spinner.CreateTween().SetLoops();
-            rotation.TweenProperty(_spinner, "rotation_degrees", 360f, 360f / root.GetMeta("spinnerSpeed").AsSingle()).From(0f);
             // UiTransitionOverlay draws these graphics after the opaque mask and edge bars of the same canvas.
             foreach (var graphic in new CanvasItem[] { _main.GetParent<Control>(), _overlay, _message })
             {

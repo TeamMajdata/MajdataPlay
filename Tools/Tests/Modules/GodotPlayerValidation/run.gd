@@ -3801,11 +3801,37 @@ func configure_loopback(port: int) -> void:
     file.close()
     deadline = Time.get_ticks_msec() + 35000
 
+## Shows every indicator which uses the source loading animation, and checks that it turns only while it is visible.
+func check_spinners(expected: int) -> bool:
+    var spinners := current_scene.find_children("Loading*", "TextureRect", true, false).filter(func(item): return item.has_meta("spinner_speed"))
+    if spinners.size() != expected:
+        fail("Expected %d loading indicators in %s and found %d" % [expected, current_scene.name, spinners.size()])
+        return false
+    var shown := spinners.filter(func(item): return item.get_parent().is_visible_in_tree())
+    var states := shown.map(func(item): return item.visible)
+    for item in shown:
+        item.hide()
+        item.show()
+    var start := Time.get_ticks_usec()
+    await create_timer(0.3).timeout
+    var degrees := 120.0 * (Time.get_ticks_usec() - start) / 1000000.0
+    var idle := shown.filter(func(item): return absf(item.rotation_degrees - degrees) > 12)
+    for i in range(shown.size()):
+        shown[i].hide()
+        idle += [shown[i]] if shown[i].rotation != 0 else []
+        shown[i].visible = states[i]
+    if shown.is_empty() or not idle.is_empty():
+        fail("Loading indicators of %s do not follow their source animation: %s" % [current_scene.name, idle])
+        return false
+    return true
+
 func check_online() -> void:
     var panel: Control = current_scene.get_node(MAIN + "Components")
     var qr: TextureRect = panel.get_node("QRContainer/QRCode")
     while not qr.texture or qr.get_node("Loading").visible:
         await process_frame
+    if not await check_spinners(2):
+        return
     var username: LineEdit = panel.get_node("Username input/Text Area/Text (Legacy)")
     var password: LineEdit = panel.get_node("Password input/Text Area/Text (Legacy)")
     if not password.secret or not username.editable or panel.get_node("Title").text != "Login to Loopback":
@@ -3829,6 +3855,8 @@ func check_online() -> void:
     await scene_named("List")
     if current_scene.get_node(SUB + "UserInfo/UserName").text != "Player":
         fail("The account profile did not reach the list")
+        return
+    if not await check_spinners(27):
         return
     for i in range(6):
         if selected_collection() == "Loopback":

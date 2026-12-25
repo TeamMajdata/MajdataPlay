@@ -370,6 +370,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.169811308, 0.169811308, 0.169811308, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="Title" type="Label" parent="CanvasTemplate/Main_Display/SongDisplayers/SongDisplayer"]
@@ -616,6 +617,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.169811308, 0.169811308, 0.169811308, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="Title" type="Label" parent="CanvasTemplate/Main_Display/SongDisplayers/SongDisplayer (1)"]
@@ -862,6 +864,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.169811308, 0.169811308, 0.169811308, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="Title" type="Label" parent="CanvasTemplate/Main_Display/SongDisplayers/SongDisplayer (2)"]
@@ -1108,6 +1111,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.169811308, 0.169811308, 0.169811308, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="Title" type="Label" parent="CanvasTemplate/Main_Display/SongDisplayers/SongDisplayer (3)"]

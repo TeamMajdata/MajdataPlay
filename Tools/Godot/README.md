@@ -67,7 +67,7 @@ The converter prints a warning for each image which is absent from the sprite al
 
 ### Refresh without a Unity editor
 
-[refresh_scenes.py](refresh_scenes.py) updates the text, material and ContentSizeFitter properties of the committed scenes, the judgment and hit effect samples, and the mipmap setting of the note and effect sprites. It reads them from the Unity scenes, prefabs, materials and font assets in this repository and calls the same rules as the converter. Use it after changing one of those properties or a rule in `convert_text.py`. [convert_clips.py](convert_clips.py) evaluates the animation curves without the Unity editor and leaves values that already match untouched. Changes to the hierarchy, rectangles or images still need a full export. The script uses the Python standard library.
+[refresh_scenes.py](refresh_scenes.py) updates the text, material, ContentSizeFitter and loading indicator properties of the committed scenes, the judgment and hit effect samples, and the mipmap setting of the note and effect sprites. It reads them from the Unity scenes, prefabs, materials and font assets in this repository and calls the same rules as the converter. Use it after changing one of those properties or a rule in `convert_text.py`. [convert_clips.py](convert_clips.py) evaluates the animation curves without the Unity editor and leaves values that already match untouched. Changes to the hierarchy, rectangles or images still need a full export. The script uses the Python standard library.
 
 ```sh
 python3 -B Tools/Godot/refresh_scenes.py

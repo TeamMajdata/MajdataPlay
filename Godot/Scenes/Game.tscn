@@ -384,6 +384,7 @@ texture = ExtResource("2")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.188679218, 0.188679218, 0.188679218, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="Indicators" type="Control" parent="CanvasTemplate/Sub_Display/Static"]

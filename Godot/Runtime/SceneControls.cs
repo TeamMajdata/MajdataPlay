@@ -68,6 +68,10 @@ namespace MajdataPlay.GodotPlayer
                 {
                     Marquees.Add(new TMPMarqueeText(label));
                 }
+                if (node is Control spinner && spinner.HasMeta("spinner_speed"))
+                {
+                    LoadingSpinner.Attach(spinner);
+                }
                 if (node is Control panel && panel.HasMeta("content_fit"))
                 {
                     // The text child's draw signal keeps the fitter alive until the scene is freed.

@@ -979,6 +979,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.119496763, 0.119496763, 0.119496763, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="Empty" type="Control" parent="CanvasTemplate/Sub_Display/OnlineScoreRankDisplayer/States"]
@@ -1101,6 +1102,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(1, 1, 1, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="Help" type="TextureRect" parent="CanvasTemplate/Sub_Display/ChartVisualDisplayer/Graph/Icon"]
@@ -1234,6 +1236,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(1, 1, 1, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="Help" type="TextureRect" parent="CanvasTemplate/Sub_Display/UserInfo/UserIconBg/UserIcon"]
@@ -1825,6 +1828,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (1)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -1883,6 +1887,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (2)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -1941,6 +1946,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (3)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -1999,6 +2005,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (4)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -2057,6 +2064,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (5)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -2115,6 +2123,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (6)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -2173,6 +2182,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer_2" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -2231,6 +2241,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (7)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -2289,6 +2300,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (8)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -2347,6 +2359,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (9)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -2405,6 +2418,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (10)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -2463,6 +2477,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (11)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -2521,6 +2536,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (12)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -2579,6 +2595,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="ThumbnailDisplayer (13)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/Thumbnails"]
@@ -2637,6 +2654,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="SongCovers" type="Control" parent="CanvasTemplate/Main_Display/CoverList"]
@@ -3321,6 +3339,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="SongCoverDisplayer (-3)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/SongCovers"]
@@ -3990,6 +4009,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="SongCoverDisplayer (-2)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/SongCovers"]
@@ -4659,6 +4679,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="SongCoverDisplayer (-1)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/SongCovers"]
@@ -5328,6 +5349,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="SongCoverDisplayer" type="Control" parent="CanvasTemplate/Main_Display/CoverList/SongCovers"]
@@ -5997,6 +6019,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="SongCoverDisplayer (1)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/SongCovers"]
@@ -6666,6 +6689,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="SongCoverDisplayer (2)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/SongCovers"]
@@ -7335,6 +7359,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="SongCoverDisplayer (3)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/SongCovers"]
@@ -8004,6 +8029,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="SongCoverDisplayer (4)" type="Control" parent="CanvasTemplate/Main_Display/CoverList/SongCovers"]
@@ -8673,6 +8699,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.20784314, 0.20784314, 0.20784314, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="CenterCoverDisplayer" type="Control" parent="CanvasTemplate/Main_Display/CoverList"]

@@ -39,6 +39,7 @@ GAME_CANVAS = {"Game", "SlideTest"}
 # Development scenes outside the scene flow. Their host exposes the serialized component settings.
 TOOL_SCENES = {"SampleScene": "unused/SampleScene.unity", "FFmpegTest": "Tests/FFmpegTest.unity"}
 VIDEO_PLAYER = "MajdataPlay.FFmpeg.FFmpegVideoPlayer"
+SPINNER_CONTROLLER = "Assets/Animation/UI/LoadingAnimController.controller"
 BUILTIN_SPRITE = "Resources/unity_builtin_extra"
 LUCIDE = Path("Assets/Sprites/UI/Icon/Lucide icons")
 FONT_LICENSES = ("Assets/Fonts/General/NotoSansSymbols2/OFL.txt",
@@ -254,12 +255,22 @@ def note_mask(source, texture):
     return result
 
 
+@lru_cache(maxsize=None)
+def spinner_line():
+    """Export the rotation of the loading indicators in clockwise degrees per second."""
+    clip = (REPO / "Assets/Animation/UI/LoadingAnim.anim").read_text(encoding="utf-8-sig")
+    controller = (REPO / SPINNER_CONTROLLER).read_text(encoding="utf-8-sig")
+    keys = re.findall(r"time: ([0-9.]+)\s+value: \{x: 0, y: 0, z: ([-0-9.]+)\}", clip)
+    if len(keys) != 2 or keys[0] != ("0", "0") or "m_CanTransitionToSelf: 1" not in controller:
+        raise ValueError("The loading clip has changed")
+    speed = float(re.search(r"m_Speed: ([0-9.]+)", controller)[1])
+    return f"metadata/spinner_speed = {-float(keys[1][1]) * speed / float(keys[1][0]):.9g}"
+
+
 def transition_settings():
-    """Export SceneSwitcher's references, timings and the serialized loading spinner."""
+    """Export SceneSwitcher's references and timings."""
     scene = (REPO / "Assets/Scenes/Init.unity").read_text(encoding="utf-8-sig")
     switcher = (REPO / "Assets/Scripts/Global/SceneSwitcher.cs").read_text(encoding="utf-8-sig")
-    clip = (REPO / "Assets/Animation/UI/LoadingAnim.anim").read_text(encoding="utf-8-sig")
-    controller = (REPO / "Assets/Animation/UI/LoadingAnimController.controller").read_text(encoding="utf-8-sig")
     for key in ("openDuration", "closeDuration", "coveredMaskSize", "triangleColumns",
                 "triangleFadeSpan", "triangleGridRotation", "triangleSpinDegrees"):
         value = re.search(rf"^  _{key}: ([-0-9.]+)$", scene, re.MULTILINE)[1]
@@ -270,11 +281,6 @@ def transition_settings():
                 "LOADING_TEXT_FADE_DURATION_SEC", "AUTO_FADE_OUT_DELAY_MS"):
         value = re.search(rf"const (?:float|int) {key} = ([0-9.]+)f?;", switcher)[1]
         yield f"metadata/{key} = {value}"
-    keys = re.findall(r"time: ([0-9.]+)\s+value: \{x: 0, y: 0, z: ([-0-9.]+)\}", clip)
-    if len(keys) != 2 or keys[0] != ("0", "0") or "m_CanTransitionToSelf: 1" not in controller:
-        raise ValueError("The loading clip has changed")
-    speed = float(re.search(r"m_Speed: ([0-9.]+)", controller)[1])
-    yield f"metadata/spinnerSpeed = {-float(keys[1][1]) * speed / float(keys[1][0]):.9g}"
 
 
 def convert_transition_shader(project):
@@ -872,6 +878,8 @@ def convert(source, destination, scene_name, project, prefab=False):
                 if not node["graphicEnabled"]:
                     color[3] = 0
                 lines.append("self_modulate = " + vector("Color", color))
+            if node.get("controller") == SPINNER_CONTROLLER:
+                lines.append(spinner_line())
             lines.append("metadata/unity_components = " + quoted(node["components"]))
             child_parent = name if parent == "." else f"{parent}/{name}"
             visit(node["children"], child_parent if parent else ".", live)

@@ -1225,6 +1225,10 @@ namespace MajdataPlay.Editor
             {
                 data["marquee"] = new JArray(marquee.StartDelay, marquee.ScrollSpeed, marquee.EndRatio);
             }
+            if (obj.TryGetComponent<Animator>(out var spinner) && spinner.enabled)
+            {
+                data["controller"] = AssetDatabase.GetAssetPath(spinner.runtimeAnimatorController);
+            }
             if (obj.TryGetComponent<global::MajdataPlay.Rendering.QualityUiImage>(out var quality))
             {
                 data["quality"] = ExportQualityImage(quality);

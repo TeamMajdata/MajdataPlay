@@ -335,6 +335,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.309803933, 0.34117648, 0.388235331, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="Error" type="TextureRect" parent="CanvasTemplate/Main_Display/Components/QRContainer/QRCode"]
@@ -722,6 +723,7 @@ texture = ExtResource("4")
 expand_mode = 1
 stretch_mode = 5
 self_modulate = Color(0.360784322, 0.5529412, 0.75686276, 1)
+metadata/spinner_speed = 120
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
 
 [node name="Hint Text" type="Label" parent="CanvasTemplate/Main_Display/Components"]
