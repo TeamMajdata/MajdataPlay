@@ -7,6 +7,8 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using FileSystem = MajdataPlay.IO.Storage.FileSystem;
 
 namespace MajdataPlay.GodotPlayer
@@ -17,14 +19,42 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Archive of allowlisted resources placed in the PCK by the mobile exporter.</summary>
         private const string ArchivePath = "res://Majdata.mobile";
 
-        /// <summary>Installs missing or updated source resources in the app's private cache.</summary>
+        /// <summary>The directory below the application data root that holds the installed pack.</summary>
+        private const string CachePath = "/Cache/Mobile";
+
+        /// <summary>Gets the asset root that <see cref="InstallAsync"/> fills.</summary>
         /// <param name="storage">The application data directory outside the read-only resource pack.</param>
-        /// <returns>The native path of the source asset root.</returns>
+        /// <returns>The native path of the source asset root, which may not exist yet.</returns>
+        internal static string GetAssetsPath(string storage)
+        {
+            return FileSystem.Directory.Open(storage + CachePath).Location + "/Assets";
+        }
+
+        /// <summary>Verifies and repairs the installed pack on the thread pool while the loading screen keeps rendering.</summary>
+        /// <param name="storage">The application data directory outside the read-only resource pack.</param>
+        /// <param name="progress">Receives the number of verified files on a worker thread.</param>
+        /// <param name="token">Cancels the check between files.</param>
+        /// <returns>An operation that completes once every packaged file is intact.</returns>
         /// <exception cref="InvalidOperationException">The mobile archive cannot be read or has invalid names.</exception>
         /// <exception cref="InvalidDataException">A bundled entry is invalid or truncated.</exception>
         /// <exception cref="IOException">The application cannot write to its private cache.</exception>
-        internal static string Install(string storage)
+        /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+        internal static Task InstallAsync(string storage, IProgress<ProgressReport> progress, CancellationToken token)
         {
+            return Task.Run(() => Install(storage, progress, token), token);
+        }
+
+        /// <summary>Installs missing or updated source resources in the app's private cache.</summary>
+        /// <param name="storage">The application data directory outside the read-only resource pack.</param>
+        /// <param name="progress">Receives the number of verified files.</param>
+        /// <param name="token">Cancels the check between files.</param>
+        /// <exception cref="InvalidOperationException">The mobile archive cannot be read or has invalid names.</exception>
+        /// <exception cref="InvalidDataException">A bundled entry is invalid or truncated.</exception>
+        /// <exception cref="IOException">The application cannot write to its private cache.</exception>
+        /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+        private static void Install(string storage, IProgress<ProgressReport> progress, CancellationToken token)
+        {
+            progress.Report(new ProgressReport(MobileResourceChecker.CheckingMessage));
             // APK entries are deflated by the Android exporter. Seeking the nested
             // ZIP via ZipReader would inflate the whole pack again for each asset.
             using var bytes = new MemoryStream(Godot.FileAccess.GetFileAsBytes(ArchivePath), writable: false);
@@ -41,10 +71,13 @@ namespace MajdataPlay.GodotPlayer
             {
                 throw new InvalidDataException("Invalid mobile resource version.");
             }
-            var root = FileSystem.Directory.Create(storage + "/Cache/Mobile");
+            var root = FileSystem.Directory.Create(storage + CachePath);
             var installedFiles = 0;
+            var checkedFiles = 0;
             foreach (var (name, expected) in hashes)
             {
+                token.ThrowIfCancellationRequested();
+                progress.Report(new ProgressReport(MobileResourceChecker.CheckingMessage, ++checkedFiles, hashes.Count));
                 if (!name.StartsWith("Assets/", StringComparison.Ordinal))
                 {
                     throw new InvalidDataException("Unexpected path in the mobile resource pack.");
@@ -68,7 +101,6 @@ namespace MajdataPlay.GodotPlayer
                 ResourceFiles.WriteAllBytesAtomically(root, "version", version);
             }
             GD.Print($"[MobileAssets] Installed {installedFiles} resources.");
-            return root.Location + "/Assets";
         }
     }
 }

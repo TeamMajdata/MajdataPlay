@@ -45,6 +45,26 @@ namespace MajdataPlay
             GodotPlayer.PlayerSession.Instance.Save();
         }
 
+        /// <summary>Enters the test or editor preview mode requested on the command line.</summary>
+        /// <remarks>Like the source, the first match wins, whether or not Godot's "--" separator precedes it.</remarks>
+        internal static void ApplyLaunchMode()
+        {
+            foreach (var argument in OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()))
+            {
+                if (argument == "--test-mode")
+                {
+                    MajEnv.Mode = RunningMode.Test;
+                    return;
+                }
+                if (argument == "--view-mode")
+                {
+                    MajEnv.Mode = RunningMode.View;
+                    MajEnv.SystemSettings.Mod.AutoPlay = AutoplayModeOption.Enable;
+                    return;
+                }
+            }
+        }
+
         /// <summary>Applies the application frame limit.</summary>
         /// <param name="fps">Requested frames per second, or zero for uncapped playback.</param>
         internal static void SetFrameRate(int fps)

@@ -3020,6 +3020,11 @@ func run() -> void:
         fail("Cannot open the configured main scene")
         return
     await scene_named("Init")
+    # Only the mobile pack reports the progress of its resource check here.
+    var status: Label = current_scene.get_node("GlobalCanvas/Main_Display/Text (TMP)")
+    if status.text != "" and not FileAccess.file_exists("res://Majdata.mobile"):
+        fail("Init showed a status that the source does not publish there")
+        return
     var startup_import := OS.get_cmdline_user_args().has("--startup-import")
     if startup_import:
         root.files_dropped.emit(PackedStringArray([original_song()]))
@@ -3033,7 +3038,7 @@ func run() -> void:
     if OS.get_cmdline_user_args().has("--cabinet"):
         await check_cabinet()
         return
-    if OS.get_cmdline_user_args().has("--test-mode"):
+    if OS.get_cmdline_user_args().has("--test-mode") or OS.get_cmdline_user_args().has("--unseparated"):
         await check_service()
         return
     await scene_named("Title")

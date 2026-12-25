@@ -60,7 +60,7 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Controls outstanding storage work during application shutdown.</summary>
         private readonly CancellationTokenSource _shutdown = new();
 
-        /// <summary>Gets the initial source skin load observed by the Init scene.</summary>
+        /// <summary>Gets the initial resource check and service startup observed by the Init scene, whose failures are logged.</summary>
         internal Task LoadingSkin { get; private set; } = Task.CompletedTask;
 
         /// <summary>The upper background retained with the selected skin.</summary>
@@ -78,8 +78,11 @@ namespace MajdataPlay.GodotPlayer
             }
         }
 
-        /// <summary>Whether the original mobile extraction and update rules apply to this player.</summary>
+        /// <summary>Whether the original mobile lifecycle, extraction and update rules apply to this player.</summary>
         private bool _mobileResources;
+
+        /// <summary>The writable data root that receives the packaged mobile resources.</summary>
+        private string _storage = string.Empty;
 
         /// <summary>Gets the repository asset root used by the Unity resource loaders.</summary>
         internal string Assets { get; private set; } = string.Empty;
@@ -254,7 +257,8 @@ namespace MajdataPlay.GodotPlayer
             {
                 DataDirectory = OS.GetEnvironment("MAJDATA_TEST_PROFILE");
             }
-            var files = new HostFiles(ProjectSettings.GlobalizePath(DataDirectory));
+            _storage = ProjectSettings.GlobalizePath(DataDirectory);
+            var files = new HostFiles(_storage);
             Assets = files.Assets;
             _mobileResources = files.UsesMobilePack;
             var transportAssets = OS.HasFeature("editor") ? ProjectSettings.GlobalizePath("res://") + "../Assets" : Assets;
@@ -275,9 +279,7 @@ namespace MajdataPlay.GodotPlayer
             MajEnv.RootDirectory = FileSystem.Directory.Create(ProjectSettings.GlobalizePath(DataDirectory));
             MajEnv.GlobalCT = _shutdown.Token;
             MajEnv.InitializeHost(Assets, _mobileResources);
-            Localization.Init();
-            var display = MajEnv.UserSettings.Display;
-            display.Language = Localization.Restore(display.Language, SystemLocale.GetLanguage(OS.GetLocale()).ToLocale());
+            GameManager.ApplyLaunchMode();
             var audio = root.GetNode("AudioManager");
             audio.Reparent(this, false);
             Majdata<AudioManager>.Instance = new AudioManager(audio);
@@ -316,23 +318,33 @@ namespace MajdataPlay.GodotPlayer
             PixelsPerUnit = GetViewport().GetVisibleRect().Size.Y / camera.Size;
         }
 
-        /// <summary>Runs the original desktop resource check before enumerating the player's skin directories.</summary>
+        /// <summary>Runs the original resource check before starting the services that read its files.</summary>
         /// <param name="root">The Init scene carrying the original loading message.</param>
         /// <param name="skins">Shared skin loader.</param>
         /// <param name="token">Cancelled during application shutdown.</param>
-        /// <returns>The startup task observed by Init.</returns>
+        /// <returns>The startup task observed by Init; failures are logged so that startup continues.</returns>
         /// <exception cref="OperationCanceledException">The application closed during startup.</exception>
         private async Task LoadAssetsAsync(Node root, SkinManager skins, CancellationToken token)
         {
             if (_mobileResources || !OS.HasFeature("editor"))
             {
                 var label = root.GetNode<Label>("GlobalCanvas/Main_Display/Text (TMP)");
-                var progress = new ProgressReporter(report => label.Text = report.ToString());
+                void Show(ProgressReport report)
+                {
+                    // A report posted by a worker may arrive after the player started to quit.
+                    if (!token.IsCancellationRequested && IsInstanceValid(label))
+                    {
+                        label.Text = report.ToString();
+                    }
+                }
+                var progress = new ProgressReporter(Show);
                 var budget = new FrameBudget();
                 try
                 {
                     if (_mobileResources)
                     {
+                        var installation = new Progress<ProgressReport>(Show);
+                        await MobileAssets.InstallAsync(_storage, installation, token);
                         if (MajEnv.AssetsDirectory.Exists)
                         {
                             await MobileResourceChecker.CheckAsync(progress, budget, token);
@@ -351,13 +363,42 @@ namespace MajdataPlay.GodotPlayer
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
-                    Diagnostics.MajDebug.LogError(nameof(GameManager), $"Resource check failed ({error.GetType().Name}).");
+                    Diagnostics.MajDebug.LogError(nameof(GameManager), $"Resource check failed:\n{error}");
+                }
+                finally
+                {
+                    Show(default);
                 }
             }
             token.ThrowIfCancellationRequested();
-            MajInstances.AudioManager.Init();
-            Recorder.Init();
-            await skins.InitAsync();
+            RunStep(nameof(AudioManager), MajInstances.AudioManager.Init);
+            Localization.Init();
+            var display = MajEnv.UserSettings.Display;
+            display.Language = Localization.Restore(display.Language, SystemLocale.GetLanguage(OS.GetLocale()).ToLocale());
+            RunStep(nameof(Recorder), Recorder.Init);
+            try
+            {
+                await skins.InitAsync();
+            }
+            catch (Exception error)
+            {
+                Diagnostics.MajDebug.LogException(nameof(SkinManager), error);
+            }
+        }
+
+        /// <summary>Runs one step of startup or shutdown whose failure must not prevent the following steps.</summary>
+        /// <param name="tag">The service named in the log.</param>
+        /// <param name="step">The step to run.</param>
+        private static void RunStep(string tag, Action step)
+        {
+            try
+            {
+                step();
+            }
+            catch (Exception error)
+            {
+                Diagnostics.MajDebug.LogException(tag, error);
+            }
         }
 
         /// <summary>Transfers the converted DontDestroyOnLoad canvas to the session tree.</summary>
@@ -366,7 +407,11 @@ namespace MajdataPlay.GodotPlayer
         {
             _transition.Reparent(this, false);
             _transition.ZIndex = (int)RenderingServer.CanvasItemZMax;
-            _motion.ApplySkin(MajInstances.SkinManager.SelectedSkin);
+            var skins = MajInstances.SkinManager;
+            if (skins.IsInited)
+            {
+                _motion.ApplySkin(skins.SelectedSkin);
+            }
             SetLoadingText(string.Empty);
             canvas.Reparent(this, false);
             _sensorRoot.Reparent(this, false);
@@ -379,7 +424,10 @@ namespace MajdataPlay.GodotPlayer
             info.Reparent(canvas.GetNode<Control>("Sub_Display"), false);
             _runtimeInfo = new RuntimeInfoDisplayer(info);
             _upperDisplay = canvas.GetNode<TextureRect>("Sub_Display/BG");
-            _upperDisplay.Texture = MajInstances.SkinManager.SelectedSkin.SubDisplay;
+            if (skins.IsInited)
+            {
+                _upperDisplay.Texture = skins.SelectedSkin.SubDisplay;
+            }
             _background = canvas.GetNode<VideoStreamPlayer>("Main_Display/GlobalBackgroundVideo/BG");
             _background.Play();
         }

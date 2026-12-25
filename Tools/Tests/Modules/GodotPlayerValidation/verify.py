@@ -72,6 +72,7 @@ CASES = {
     "course": Case("GODOT_COURSE_VALIDATION_PASSED force_exit=false", "--course", timeout=190),
     "game-over": Case("GODOT_COURSE_VALIDATION_PASSED force_exit=true", "--game-over"),
     "test": Case("GODOT_SERVICE_VALIDATION_PASSED", "--test-mode"),
+    "test-argument": Case("GODOT_SERVICE_VALIDATION_PASSED", "--unseparated"),
     "cabinet": Case("GODOT_CABINET_VALIDATION_PASSED", timeout=90),
     "view-video": Case("GODOT_VIEW_VIDEO_PASSED", "--view-mode --editor-video"),
     "view": Case("GODOT_VIEW_VALIDATION_PASSED", "--view-mode"),
@@ -169,7 +170,9 @@ def command(name, case, engine, renderer="mobile"):
     if case.graphics and os.environ.get("MAJDATA_TEST_RENDERING_DRIVER"):
         driver.extend(["--rendering-driver", os.environ["MAJDATA_TEST_RENDERING_DRIVER"]])
     verbose = ["--verbose"] if case.marker == LABEL or name in {"break-detail", "slow-queue", "hold-effects"} else []
-    return [engine, *driver, *verbose, "--max-fps", str(case.fps), "--path", str(PROJECT),
+    # The source also accepts its modes without Godot's separator.
+    launch = ["--test-mode"] if name == "test-argument" else []
+    return [engine, *driver, *verbose, *launch, "--max-fps", str(case.fps), "--path", str(PROJECT),
             "--script", str(HERE / script), "--", *case.flags.split()]
 
 

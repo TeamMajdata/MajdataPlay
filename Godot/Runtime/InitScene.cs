@@ -3,7 +3,6 @@ using Godot;
 using MajdataPlay.Import;
 using System.Threading.Tasks;
 using MajdataPlay.Scenes.Test;
-using MajdataPlay.Settings;
 
 namespace MajdataPlay.GodotPlayer
 {
@@ -25,7 +24,7 @@ namespace MajdataPlay.GodotPlayer
             session.Enter(this);
             SetProcess(true);
             GetNode<Label>("GlobalCanvas/Sub_Display/RuntimeInfoDisplayer").Hide();
-            GetNode<Label>("GlobalCanvas/Main_Display/Text (TMP)").Text = session.Text("MAJTEXT_SCANNING_CHARTS");
+            GetNode<Label>("GlobalCanvas/Main_Display/Text (TMP)").Text = string.Empty;
         }
 
         /// <summary>Enters the title scene after initialization.</summary>
@@ -39,9 +38,8 @@ namespace MajdataPlay.GodotPlayer
             }
             if (loading.Exception is { } failure)
             {
-                GD.PushError($"[Init] Unable to load skin. {failure.GetBaseException().Message}");
-                SetProcess(false);
-                return;
+                // Later scenes only wait for the startup to end, so an unfinished service must not hold the player here.
+                Diagnostics.MajDebug.LogException(nameof(InitScene), failure.GetBaseException());
             }
             _remaining -= delta;
             if (_remaining <= 0)
@@ -64,24 +62,19 @@ namespace MajdataPlay.GodotPlayer
                 {
                     Diagnostics.MajDebug.LogException(importError.GetBaseException());
                 }
-                foreach (var argument in OS.GetCmdlineUserArgs())
+                switch (MajEnv.Mode)
                 {
-                    if (argument == "--view-mode")
-                    {
-                        MajEnv.Mode = RunningMode.View;
-                        MajEnv.SystemSettings.Mod.AutoPlay = AutoplayModeOption.Enable;
+                    case RunningMode.View:
                         session.Switch(MajScenes.View);
-                        return;
-                    }
-                    if (argument == "--test-mode")
-                    {
-                        MajEnv.Mode = RunningMode.Test;
+                        break;
+                    case RunningMode.Test:
                         IOListener.NextScene = nameof(MajScenes.Title);
                         session.Switch(MajScenes.Test);
-                        return;
-                    }
+                        break;
+                    default:
+                        session.Switch(MajScenes.Title);
+                        break;
                 }
-                session.Switch(MajScenes.Title);
             }
         }
     }

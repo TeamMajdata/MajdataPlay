@@ -22,7 +22,7 @@ namespace MajdataPlay.ResourceUpdate
         private const string UpdatingMessage = "Updating resources...";
 
         /// <summary>The loading message shown while missing resources are restored.</summary>
-        private const string CheckingMessage = "Checking resources...";
+        internal const string CheckingMessage = "Checking resources...";
 
         /// <summary>Resumes pending moves, updates official files changed since v1, and restores missing resources.</summary>
         /// <param name="progress">Receives the progress of each step.</param>

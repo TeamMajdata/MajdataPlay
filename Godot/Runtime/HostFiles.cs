@@ -30,14 +30,14 @@ namespace MajdataPlay.GodotPlayer
             {
                 var original = FileSystem.Directory.Open(ProjectSettings.GlobalizePath("res://") + "../Assets").Location;
                 UsesMobilePack = OS.HasEnvironment("MAJDATA_TEST_PROFILE") && Godot.FileAccess.FileExists("res://Majdata.mobile");
-                Assets = UsesMobilePack ? MobileAssets.Install(storage) : original;
+                Assets = UsesMobilePack ? MobileAssets.GetAssetsPath(storage) : original;
                 Bass = original + "/Plugins/Un4seen.Bass";
                 FFmpeg = original + "/Plugins/MajdataPlay/FFmpeg/Native";
             }
             else if (OS.GetName() is "Android" or "iOS")
             {
                 UsesMobilePack = true;
-                Assets = MobileAssets.Install(storage);
+                Assets = MobileAssets.GetAssetsPath(storage);
                 Bass = string.Empty;
                 FFmpeg = string.Empty;
             }
@@ -53,7 +53,8 @@ namespace MajdataPlay.GodotPlayer
                 Bass = Assets + "/Plugins/Un4seen.Bass";
                 FFmpeg = Assets + "/Plugins/MajdataPlay/FFmpeg/Native";
             }
-            if (!FileSystem.File.Open(Assets + "/Resources/Langs/en-US.json").Exists)
+            // The mobile pack is installed behind the loading screen, which verifies every packaged file.
+            if (!UsesMobilePack && !FileSystem.File.Open(Assets + "/Resources/Langs/en-US.json").Exists)
             {
                 throw new InvalidOperationException("Missing Majdata assets. Use Tools/Godot/export_player.py to stage the original runtime data.");
             }
