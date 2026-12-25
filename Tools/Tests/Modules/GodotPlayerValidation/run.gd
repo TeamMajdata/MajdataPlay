@@ -253,7 +253,9 @@ func skip_track(target: String) -> void:
     # The shortcut ignores the first second of the scene and contacts reserved by a note.
     var game := current_scene.get_instance_id()
     while current_scene and current_scene.get_instance_id() == game:
-        await chord([2, 3, 6, 7], 0.61)
+        # The chord follows the rotation of the gameplay screen, two buttons for every quarter turn.
+        var turn := roundi(current_scene.get_node(MAIN.trim_suffix("/")).rotation_degrees / 45.0)
+        await chord([2, 3, 6, 7].map(func(lane): return posmod(lane - 1 + turn, 8) + 1), 0.61)
         var retry_at := Time.get_ticks_msec() + 4000
         while current_scene and current_scene.get_instance_id() == game and Time.get_ticks_msec() < retry_at:
             await process_frame
