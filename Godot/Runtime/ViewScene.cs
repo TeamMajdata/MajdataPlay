@@ -41,6 +41,15 @@ namespace MajdataPlay.GodotPlayer
         public bool HasNativeAudio => Host.Track != null && Mixer == null;
 
 #if DEBUG
+        /// <summary>Gets the chart time last published to the notes and time bar.</summary>
+        public float Seconds => _playback?.Seconds ?? 0;
+
+        /// <summary>Gets the critical judgments of the preview, which the source View canvas does not display.</summary>
+        public long CriticalCount => _playback?.Counter.JudgeStats.TotalCriticalCount ?? 0;
+
+        /// <summary>Gets the missed notes of the preview, which the source View canvas does not display.</summary>
+        public long MissCount => _playback?.Counter.JudgeStats.TotalMissCount ?? 0;
+
         /// <summary>Gets which of the original BASS gain modes applies to this channel.</summary>
         public bool NormalizingLoudness => MajEnv.UserSettings.Volume.LoudnessNormalization;
 
@@ -111,8 +120,6 @@ namespace MajdataPlay.GodotPlayer
             _loading.Hide();
             _time = new TimeDisplayer(_display.GetNode<Control>("Time"));
             ChartDisplay.HidePreview(_display.GetNode("Time/ChartAnalyzer"));
-            _display.GetNode<Label>("CenterDisplayer/ComboText").Text = "0";
-            _display.GetNode<Label>("TimeText").Text = "0.0000";
             SceneControls.Bind(_display.GetNode<Control>("SettingButton"), new SettingButton().OnClick);
             Host = PlayerSession.Instance.EditorView;
             if (Host.Status != Error.Ok)
@@ -122,9 +129,9 @@ namespace MajdataPlay.GodotPlayer
                 return;
             }
             _manager = new ViewManager(this);
-            if (Host.Track != null)
+            if (Host.Cover != null || !string.IsNullOrEmpty(Host.Movie))
             {
-                BindMedia();
+                ShowBackground();
             }
         }
 
@@ -143,6 +150,8 @@ namespace MajdataPlay.GodotPlayer
                 {
                     throw new InvalidOperationException("The selected audio backend could not open the editor track.");
                 }
+                // Every source backend opens a track at unit volume, and the original View never changes it.
+                sample.SetVolume(1f);
                 Host.Replace(sample, PlayerSession.Texture(background), movie);
             }
             catch
@@ -150,20 +159,29 @@ namespace MajdataPlay.GodotPlayer
                 sample.Dispose();
                 throw;
             }
-            BindMedia();
         }
 
-        /// <summary>Reapplies user volume and binds retained media when returning from Settings.</summary>
-        private void BindMedia()
+        /// <summary>Applies BGManager's picture layout, fitting the width of the cover and keeping its aspect.</summary>
+        /// <param name="picture">The editor cover, or null for the empty background after Stop.</param>
+        private void SetBackgroundPicture(Texture2D? picture)
         {
-            Host.Track!.SetVolume(MajEnv.UserSettings.Volume.Track);
             _movie?.Dispose();
             _movie = null;
+            _background.GetNode<TextureRect>("VideoRenderer").Hide();
             var cover = _background.GetNode<TextureRect>("Cover");
-            cover.Texture = Host.Cover;
-            var brightness = 1 - MajEnv.UserSettings.Game.BackgroundDim;
-            cover.SelfModulate = new Color(brightness, brightness, brightness);
+            cover.Texture = picture;
+            cover.Scale = Vector2.One;
+            if (picture != null)
+            {
+                cover.Scale = new Vector2(1, (float)picture.GetHeight() / picture.GetWidth());
+            }
             cover.Show();
+        }
+
+        /// <summary>Shows the loaded cover and movie at the points where the source ViewManager binds them.</summary>
+        private void ShowBackground()
+        {
+            SetBackgroundPicture(Host.Cover);
             if (!string.IsNullOrEmpty(Host.Movie) && FileSystem.File.Open(Host.Movie).Exists)
             {
                 _movie = new VideoSurface(_background, Host.Movie);
@@ -185,44 +203,23 @@ namespace MajdataPlay.GodotPlayer
         /// <exception cref="OperationCanceledException">The scene closed during loading.</exception>
         internal async Task LoadNotesAsync(SimaiChart chart)
         {
-            if (_movie == null)
-            {
-                BindMedia();
-            }
             var mods = new GameModInfo(MajEnv.SystemSettings.Mod, MajEnv.UserSettings.Game);
             _playback = new NotePlayback(_field, _player, mods, null);
             await _playback.LoadAsync(chart, 0, Lifetime);
             Lifetime.ThrowIfCancellationRequested();
-            RefreshScore();
+            ShowBackground();
         }
 
         /// <summary>Returns to the converted default background after a Stop request.</summary>
         internal void StopVideo()
         {
-            _movie?.Dispose();
-            _movie = null;
-            _background.GetNode<TextureRect>("VideoRenderer").Hide();
-            var cover = _background.GetNode<TextureRect>("Cover");
-            cover.Texture = null;
-            cover.Show();
+            SetBackgroundPicture(null);
         }
 
         /// <summary>Pauses the optional movie with the source transport.</summary>
         internal void PauseVideo()
         {
             _movie?.Pause();
-        }
-
-        /// <summary>Updates the source object rate, combo and judgment totals from the shared counter.</summary>
-        private void RefreshScore()
-        {
-            var counter = _playback!.Counter;
-            ref readonly var stats = ref counter.JudgeStats;
-            _display.GetNode<Label>("CenterDisplayer/ComboText").Text = counter.Combo.ToString();
-            _display.GetNode<Label>("ObjectRate").Text = $"{counter.AccurateStats.Achievement_C:F4}%";
-            _display.GetNode<Label>("JudgeResult/JudgeResultCount").Text =
-                $"{stats.TotalCriticalCount}\n{stats.TotalPerfectCount}\n{stats.TotalGreatCount}\n{stats.TotalGoodCount}\n" +
-                $"{stats.TotalMissCount}\n\n{stats.TotalFastCount}\n{stats.TotalLateCount}";
         }
 
         /// <summary>Advances the original editor transport and its busy indicator.</summary>
@@ -239,11 +236,7 @@ namespace MajdataPlay.GodotPlayer
         internal void Display(float time, float duration)
         {
             _movie?.Display(MusicPosition);
-            if (_playback!.Update(time, duration))
-            {
-                RefreshScore();
-            }
-            _display.GetNode<Label>("TimeText").Text = time.ToString("F4");
+            _playback!.Update(time, duration);
             _time.OnPreUpdate(time, duration);
         }
 

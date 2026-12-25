@@ -479,9 +479,9 @@ namespace MajdataPlay.Scenes.View
 #endif
                 var sample = await MajInstances.AudioManager.LoadMusicAsync(audioPath, true, true);
 #if GODOT
+                // The BASS backends finish loading on a worker thread.
+                await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread);
                 _scene.BindMedia(sample, bgPath, pvPath);
-                _errMsg = string.Empty;
-                _thisFrameSec = 0;
 #else
                 if (FileSystem.File.Open(bgPath).Exists)
                 {

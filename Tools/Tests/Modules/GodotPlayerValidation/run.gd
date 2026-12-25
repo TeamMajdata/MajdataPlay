@@ -2164,6 +2164,12 @@ func check_practice() -> void:
     print("GODOT_PRACTICE_VALIDATION_PASSED")
     finish()
 
+func view_hud() -> Array:
+    var labels := []
+    for item in ["CenterDisplayer/ComboText", "ObjectRate", "JudgeResult/JudgeResultCount", "TimeText"]:
+        labels.append(current_scene.get_node("Main_Display/" + item).text)
+    return labels
+
 func editor_request(peer: WebSocketPeer, command: String, response: String, payload := {}) -> Dictionary:
     var request := JSON.stringify({"requestType": command, "requestData": payload})
     if peer.send_text(request) != OK:
@@ -2204,17 +2210,31 @@ func check_view() -> void:
     var chart := FileAccess.get_file_as_string(folder + "maidata.txt").replace("\r\n", "\n")
     var fumen := chart.get_slice("&inote_1=", 1).get_slice("\n&", 0)
     var first := chart.get_slice("&first=", 1).get_slice("\n", 0).to_float()
+    var hud := view_hud()
+    # A wide picture shows whether the source aspect is retained.
+    var picture := storage.get_current_dir().path_join("wide.png")
+    Image.create(640, 360, false, Image.FORMAT_RGB8).save_png(picture)
     status = await editor_request(peer, "Load", "LoadOk", {
-        "TrackPath": folder + "track.opus", "ImagePath": folder + "bg.jpg", "VideoPath": ""
+        "TrackPath": folder + "track.opus", "ImagePath": picture, "VideoPath": ""
     })
     if status.get("State") != "Loaded":
         fail("Editor failed to load the installed song")
+        return
+    var cover: TextureRect = current_scene.get_node("Background/BackgroundCanvas/Cover")
+    if cover.texture:
+        fail("The cover was shown before a chart was parsed for Play")
+        return
+    if not native_audio and current_scene.SourceVolume != 1:
+        fail("The editor track did not keep the source unit volume " + str(current_scene.SourceVolume))
         return
     status = await editor_request(peer, "Play", "PlayStarted", {
         "StartAt": 3.0, "SimaiFumen": fumen, "Offset": first, "Speed": 1.0
     })
     if status.get("State") != "Playing":
         fail("Editor did not enter playback")
+        return
+    if not cover.texture or cover.self_modulate != Color.WHITE or not cover.scale.is_equal_approx(Vector2(1, 360.0 / 640.0)):
+        fail("The preview changed the source cover size or brightness " + str([cover.texture, cover.self_modulate, cover.scale]))
         return
     var player: AudioStreamPlayer = current_scene.Mixer
     if native_audio != current_scene.HasNativeAudio or native_audio == is_instance_valid(player):
@@ -2230,19 +2250,21 @@ func check_view() -> void:
             return
         print("[Validation] Editor normalization ", current_scene.NormalizingLoudness, " gain ", current_scene.SourceVolume)
     await create_timer(1.2).timeout
-    var counts: Label = current_scene.get_node("Main_Display/JudgeResult/JudgeResultCount")
     if native_audio and (not current_scene.HasAnswerTrack or abs(current_scene.MusicPosition - current_scene.AnswerPosition) > 0.08):
         fail("The editor failed to align the native answer and music tracks")
         return
-    if not current_scene.IsMusicPlaying or int(counts.text.get_slice("\n", 0)) != 1:
-        fail("Editor did not apply autoplay to the first source note " + counts.text)
+    if not current_scene.IsMusicPlaying or current_scene.CriticalCount != 1:
+        fail("Editor did not apply autoplay to the first source note " + str(current_scene.CriticalCount))
+        return
+    if view_hud() != hud:
+        fail("The preview wrote source labels that the original View leaves untouched " + str(view_hud()))
         return
     status = await editor_request(peer, "Pause", "PlayPaused")
     var paused_audio: bool = not current_scene.IsMusicPlaying if native_audio else player.stream_paused
     if status.get("State") != "Paused" or not paused_audio:
         fail("Editor pause did not reach the mixer")
         return
-    var clock := float(current_scene.get_node("Main_Display/TimeText").text)
+    var clock: float = current_scene.Seconds
     if not check_timebar(current_scene.get_node("Main_Display/Time"), clock, current_scene.MusicDuration):
         return
     var paused: float = status.Timeline
@@ -2300,17 +2322,20 @@ func check_view() -> void:
     await scene_named("View")
     status = await editor_request(peer, "State", "Ok")
     player = current_scene.Mixer
-    counts = current_scene.get_node("Main_Display/JudgeResult/JudgeResultCount")
     var retained: bool = current_scene.HasNativeAudio if native_audio else player and player.stream and player.stream.get_instance_id() == stream_id
     if status.get("State") != "Loaded" or not retained:
         fail("The original editor stream was lost while editing settings")
+        return
+    cover = current_scene.get_node("Background/BackgroundCanvas/Cover")
+    if not cover.texture:
+        fail("The loaded cover was not restored with the View scene")
         return
     print("[Validation] View settings retained heartbeat, connection and loaded media")
     status = await editor_request(peer, "Play", "PlayStarted", {
         "StartAt": 7.0, "SimaiFumen": fumen, "Offset": first, "Speed": 1.0
     })
     await create_timer(0.8).timeout
-    if int(counts.text.get_slice("\n", 0)) != 1 or int(counts.text.get_slice("\n", 4)) != 0:
+    if current_scene.CriticalCount != 1 or current_scene.MissCount != 0:
         fail("Editor restart did not clamp the chart at the requested time")
         return
     await editor_request(peer, "Stop", "PlayStopped")
