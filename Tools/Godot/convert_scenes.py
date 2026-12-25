@@ -154,6 +154,7 @@ def note_effects(effects):
     for key, clip in effects["clips"].items():
         lines.append(f'metadata/{key}_rate = {clip["rate"]:.9g}')
         lines.append(f"metadata/{key}_frames = " + vector("PackedVector4Array", clip["frames"]))
+        lines.append(f"metadata/{key}_visible = " + vector("PackedInt32Array", clip["visible"]))
     return lines
 
 
@@ -1032,12 +1033,12 @@ def convert_hits(source, project):
                 header.append(f'[ext_resource type="Texture2D" path={quoted("res://" + path)} id="{images[path]}"]')
             refs.append(f'ExtResource("{images[path]}")')
             materials.append(quoted(sprite["material"]))
-        if not refs or len(clip["samples"]) != len(clip["indices"]) * 6:
+        if not refs or len(clip["samples"]) != len(clip["indices"]) * 6 or len(clip["sources"]) != len(clip["indices"]):
             raise ValueError(f"Invalid animation samples in {key}")
         lines.extend([f'metadata/{key}_textures = [' + ', '.join(refs) + ']',
                       f'metadata/{key}_materials = PackedStringArray(' + ', '.join(materials) + ')',
                       f'metadata/{key}_rate = {clip["rate"]}'])
-        for name, kind in (("indices", "PackedInt32Array"), ("frames", "PackedInt32Array"),
+        for name, kind in (("sources", "PackedInt32Array"), ("indices", "PackedInt32Array"), ("frames", "PackedInt32Array"),
                            ("samples", "PackedVector2Array"), ("colors", "PackedColorArray")):
             lines.append(f'metadata/{key}_{name} = ' + vector(kind, clip[name]))
     target.write_text("\n".join(header + [""] + lines) + "\n", encoding="utf-8")

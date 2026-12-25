@@ -19,7 +19,7 @@ namespace MajdataPlay.GodotPlayer
     internal sealed class JudgmentEffects
     {
         /// <summary>Samples exported by Unity for the two text and three slide animations.</summary>
-        private readonly Dictionary<string, (float Rate, Vector4[] Frames)> _clips = new();
+        private readonly Dictionary<string, ResultClip> _clips = new(StringComparer.Ordinal);
 
         /// <summary>Sampled animation clips shared by all taps, breaks and touches in the round.</summary>
         private readonly Dictionary<string, HitClip> _hits = new(StringComparer.Ordinal);
@@ -64,10 +64,10 @@ namespace MajdataPlay.GodotPlayer
 
         /// <summary>Judgments still on screen, independent of the note loading window.</summary>
         private readonly List<(float Time, int Slot, Vector2 Center, float Angle, Texture2D? Sprite, Texture2D? Timing,
-            Vector2 TimingPoint, float Rate, Vector4[] Frames)> _visible = new();
+            Vector2 TimingPoint, ResultClip Clip)> _visible = new();
 
         /// <summary>Slide results from the farthest to the nearest, advanced by their own updater.</summary>
-        private readonly List<(SlideOK Display, float Rate, Vector4[] Frames)> _slides = new();
+        private readonly List<(SlideOK Display, ResultClip Clip)> _slides = new();
 
         /// <summary>First slot of the touch hold displayers, after the eight buttons.</summary>
         private const int FirstTouchHoldSlot = 8;
@@ -84,8 +84,7 @@ namespace MajdataPlay.GodotPlayer
             _touchOffset = field.GetMeta("touch_offset").AsSingle();
             foreach (var name in new[] { "judge", "judge_break", "slide", "slide_break", "slide_classic" })
             {
-                var rate = field.GetMeta(name + "_rate").AsSingle();
-                _clips[name] = (rate, field.GetMeta(name + "_frames").AsVector4Array());
+                _clips.Add(name, new ResultClip(field, name));
             }
             var library = GD.Load<Resource>("res://Prefabs/Game/HitClips.tres");
             foreach (var key in library.GetMeta("clips").AsStringArray())
@@ -145,13 +144,12 @@ namespace MajdataPlay.GodotPlayer
                 {
                     animation = "slide_classic";
                 }
-                var clip = _clips[animation];
                 var place = _slides.Count;
                 while (place > 0 && _slides[place - 1].Display.Order > display.Order)
                 {
                     place--;
                 }
-                _slides.Insert(place, (display, clip.Rate, clip.Frames));
+                _slides.Insert(place, (display, _clips[animation]));
                 Report(note, display.Texture, null);
                 return;
             }
@@ -223,9 +221,8 @@ namespace MajdataPlay.GodotPlayer
                 return;
             }
             var timingPoint = label == null ? center : center - direction * spacing;
-            var text = _clips[criticalBreak ? "judge_break" : "judge"];
             _visible.Add((_time, slot, center, Vector2.Up.AngleTo(direction),
-                label, timing, timingPoint, text.Rate, text.Frames));
+                label, timing, timingPoint, _clips[criticalBreak ? "judge_break" : "judge"]));
         }
 
         /// <summary>Reports the source skin selections when frame diagnostics are explicitly enabled.</summary>
@@ -262,21 +259,19 @@ namespace MajdataPlay.GodotPlayer
         internal void DrawSlideResults(CanvasItem layer, float pixelsPerUnit)
         {
             _slides.RemoveAll(s_ended);
-            foreach (var (display, rate, frames) in _slides)
+            foreach (var (display, clip) in _slides)
             {
-                var index = Math.Max(0, (int)(display.Elapsed * rate));
-                if (index >= frames.Length || display.Texture is not { } texture)
+                if (display.Texture is not { } texture || !clip.TrySample(display.Elapsed, out var sample))
                 {
                     continue;
                 }
-                var sample = frames[index];
                 layer.DrawSetTransform(display.Position * pixelsPerUnit, display.Angle, Vector2.One * sample.X);
                 layer.DrawTexture(texture, -texture.GetSize() / 2, new Color(sample.W, sample.W, sample.W, sample.Y));
             }
         }
 
         /// <summary>Selects results whose source displayer has finished.</summary>
-        private static readonly Predicate<(SlideOK Display, float Rate, Vector4[] Frames)> s_ended =
+        private static readonly Predicate<(SlideOK Display, ResultClip Clip)> s_ended =
             static item => item.Display.State == NoteStatus.End;
 
         /// <summary>Samples the original clips during the Godot canvas draw callback.</summary>
@@ -314,13 +309,11 @@ namespace MajdataPlay.GodotPlayer
             for (var i = _visible.Count - 1; i >= 0; i--)
             {
                 var effect = _visible[i];
-                var index = Math.Max(0, (int)((_time - effect.Time) * effect.Rate));
-                if (index >= effect.Frames.Length)
+                if (!effect.Clip.TrySample(_time - effect.Time, out var sample))
                 {
                     _visible.RemoveAt(i);
                     continue;
                 }
-                var sample = effect.Frames[index];
                 field.DrawSetTransform(effect.Center * pixelsPerUnit, effect.Angle, Vector2.One * sample.X);
                 var tint = new Color(sample.W, sample.W, sample.W, sample.Y);
                 if (effect.Sprite != null)

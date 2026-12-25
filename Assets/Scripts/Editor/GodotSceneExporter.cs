@@ -160,6 +160,8 @@ namespace MajdataPlay.Editor
             var indices = new JArray();
             var frames = new JArray();
             var colors = new JArray();
+            var sources = new JArray();
+            var identities = new Dictionary<uint, int>();
             var duration = Mathf.RoundToInt(main.duration / MajEnv.FRAME_LENGTH_SEC);
             system.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
             system.useAutoRandomSeed = false;
@@ -185,6 +187,13 @@ namespace MajdataPlay.Editor
                     samples.Add(position.x);
                     samples.Add(-position.y);
                     indices.Add(0);
+                    // The system moves its last particle into the place of a dead one, so the array index is no identity.
+                    if (!identities.TryGetValue(particle.randomSeed, out var identity))
+                    {
+                        identity = identities.Count;
+                        identities.Add(particle.randomSeed, identity);
+                    }
+                    sources.Add(identity);
                     colors.Add(color.r);
                     colors.Add(color.g);
                     colors.Add(color.b);
@@ -208,6 +217,7 @@ namespace MajdataPlay.Editor
             {
                 ["sprites"] = new JArray(sprite),
                 ["rate"] = Mathf.RoundToInt(1f / MajEnv.FRAME_LENGTH_SEC),
+                ["sources"] = sources,
                 ["indices"] = indices,
                 ["frames"] = frames,
                 ["samples"] = samples,
@@ -218,7 +228,7 @@ namespace MajdataPlay.Editor
         /// <summary>Evaluates nested sprite transforms without flattening the Unity curves into artwork.</summary>
         /// <param name="instance">Temporary prefab instance in a preview scene.</param>
         /// <param name="clip">A referenced animation clip in its original animator.</param>
-        /// <returns>The source references and one matrix and tint per active sprite per frame.</returns>
+        /// <returns>The source references and one matrix and tint per enabled sprite per frame, including transparent and empty ones.</returns>
         private static JObject SampleHitClip(GameObject instance, AnimationClip clip)
         {
             var renderers = instance.GetComponentsInChildren<SpriteRenderer>(true)
@@ -228,6 +238,7 @@ namespace MajdataPlay.Editor
             var indices = new JArray();
             var frames = new JArray();
             var colors = new JArray();
+            var sources = new JArray();
             var images = new Dictionary<Sprite, int>();
             var alphaCurves = AnimationUtility.GetCurveBindings(clip)
                 .Where(binding => binding.propertyName == "material._Alpha")
@@ -238,8 +249,9 @@ namespace MajdataPlay.Editor
                 var time = i / clip.frameRate;
                 clip.SampleAnimation(instance, time);
                 frames.Add(indices.Count);
-                foreach (var renderer in renderers)
+                for (var source = 0; source < renderers.Length; source++)
                 {
+                    var renderer = renderers[source];
                     var sprite = renderer.sprite;
                     if (sprite == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy)
                     {
@@ -251,18 +263,10 @@ namespace MajdataPlay.Editor
                     {
                         color.a *= curve.Evaluate(time);
                     }
-                    if (color.a <= 0)
-                    {
-                        continue;
-                    }
                     var matrix = renderer.transform.localToWorldMatrix;
                     var bounds = sprite.bounds;
                     var right = matrix.MultiplyVector(Vector3.right * bounds.size.x);
                     var down = matrix.MultiplyVector(Vector3.down * bounds.size.y);
-                    if (right.sqrMagnitude == 0 || down.sqrMagnitude == 0)
-                    {
-                        continue;
-                    }
                     var center = matrix.MultiplyPoint3x4(bounds.center);
                     if (!images.TryGetValue(sprite, out var index))
                     {
@@ -273,6 +277,7 @@ namespace MajdataPlay.Editor
                         references.Add(reference);
                     }
                     indices.Add(index);
+                    sources.Add(source);
                     samples.Add(renderer.flipX ? -right.x : right.x);
                     samples.Add(renderer.flipX ? right.y : -right.y);
                     samples.Add(renderer.flipY ? -down.x : down.x);
@@ -290,6 +295,7 @@ namespace MajdataPlay.Editor
             {
                 ["sprites"] = references,
                 ["rate"] = clip.frameRate,
+                ["sources"] = sources,
                 ["indices"] = indices,
                 ["frames"] = frames,
                 ["samples"] = samples,
@@ -531,7 +537,7 @@ namespace MajdataPlay.Editor
 
         /// <summary>Evaluates Unity's animation tangents at the source clip's frame rate.</summary>
         /// <param name="name">The path relative to the original note effects folder, without its suffix.</param>
-        /// <returns>The sample rate and the scale, alpha, highlight alpha and brightness for each frame.</returns>
+        /// <returns>The sample rate, the scale, alpha, highlight alpha and brightness for each frame, and the enabled renderers.</returns>
         private static JObject SampleClip(string name)
         {
             var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>($"Assets/Animation/NoteEffects/{name}.anim");
@@ -548,16 +554,21 @@ namespace MajdataPlay.Editor
             var shineAlpha = curves.GetValueOrDefault((shine, "m_Color.a"));
             var brightness = curves.GetValueOrDefault((sprite, "material._Brightness"));
             var frames = new JArray();
+            var visible = new JArray();
             var lastFrame = Mathf.RoundToInt(clip.length * clip.frameRate);
             for (var i = 0; i <= lastFrame; i++)
             {
                 var time = i / clip.frameRate;
                 frames.Add(scale?.Evaluate(time) ?? 1);
-                frames.Add(enabled.Evaluate(time) * alpha.Evaluate(time));
-                frames.Add((shineEnabled?.Evaluate(time) ?? 0) * (shineAlpha?.Evaluate(time) ?? 1));
+                frames.Add(alpha.Evaluate(time));
+                frames.Add(shineAlpha?.Evaluate(time) ?? 1);
                 frames.Add(brightness?.Evaluate(time) ?? 1);
+                // Unity holds these switches until the next key, while the player interpolates the other curves.
+                var isShown = enabled.Evaluate(time) > 0.5f;
+                var isShining = shineEnabled != null && shineEnabled.Evaluate(time) > 0.5f;
+                visible.Add((isShown ? 1 : 0) | (isShining ? 2 : 0));
             }
-            return new JObject { ["rate"] = clip.frameRate, ["frames"] = frames };
+            return new JObject { ["rate"] = clip.frameRate, ["frames"] = frames, ["visible"] = visible };
         }
 
         /// <summary>Exports the same title strip geometry for settings and chart collections.</summary>

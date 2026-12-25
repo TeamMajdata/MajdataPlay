@@ -11,8 +11,10 @@ Every other line of a .tscn file is preserved. The refreshed properties are
   - TMP material dilation, outline and underlay, and the uGUI Outline and Shadow components of a text,
   - solid RawImage rectangles, and rounded or circular materials on plain Image components,
   - ContentSizeFitter axes and layout padding,
+  - the sampled curves of the hit, grade and slide result clips,
   - the mipmap setting in the .import files of the note and effect textures.
 
+The hold particles need Unity's simulation. Their samples stay as exported.
 Font files, rectangles and text other than a trailing TMP line feed stay as exported. --exclude leaves a scene owned by
 another change untouched.
 """
@@ -25,8 +27,10 @@ from pathlib import Path
 import re
 import sys
 
+import convert_clips
 import convert_scenes
-from convert_text import font_resources, horizontal, label_lines, line_shift, margin_resources, register_font, vertical
+from convert_text import (font_resources, horizontal, label_lines, line_shift, margin_resources, register_font, vector,
+                          vertical)
 from unity_scene import asset, documents, file_id, hierarchy
 
 
@@ -397,11 +401,44 @@ class Refresher:
         fonts, margins = {}, {}
         for node in self.scene.nodes:
             source = sources.get(node.path)
+            refresh_results(node)
             if node.kind in {"Label", "RichTextLabel", "LineEdit"}:
                 self.refresh_text(source, node, fonts, margins)
             elif source:
                 self.refresh_graphic(source, node)
         return self.scene.render(fonts, margins, self.prefab)
+
+
+def numbers(line):
+    """Read the components of a packed array literal."""
+    return [float(value) for value in line[line.index("(") + 1:line.rindex(")")].split(",") if value.strip()]
+
+
+def refresh_results(node):
+    """Compare the grade and slide result samples on a Notes node with the source curves."""
+    for name in convert_clips.RESULTS:
+        committed = node.find(f"metadata/{name}_frames")
+        if committed is None:
+            continue
+        clip = convert_clips.result_clip(name)
+        frames = convert_clips.settle(numbers(committed), clip["frames"])
+        node.replace({f"metadata/{name}_{key}" for key in ("rate", "frames", "visible")},
+                     [f'metadata/{name}_rate = {clip["rate"]:.9g}',
+                      f"metadata/{name}_frames = " + vector("PackedVector4Array", frames),
+                      f"metadata/{name}_visible = " + vector("PackedInt32Array", clip["visible"])])
+
+
+def refresh_hits(text):
+    """Compare the hit clip samples shared by every play scene with the source prefabs and curves."""
+    lines = text.rstrip("\n").split("\n")
+    for name, prefab, animation in convert_clips.HITS:
+        clip = convert_clips.hit_clip(prefab, animation)
+        for key, kind in (("sources", "PackedInt32Array"), ("indices", "PackedInt32Array"), ("frames", "PackedInt32Array"),
+                          ("samples", "PackedVector2Array"), ("colors", "PackedColorArray")):
+            prefix = f"metadata/{name}_{key} = "
+            index = next(i for i, line in enumerate(lines) if line.startswith(prefix))
+            lines[index] = prefix + vector(kind, convert_clips.settle(numbers(lines[index]), clip[key]))
+    return "\n".join(lines) + "\n"
 
 
 def targets():
@@ -430,6 +467,13 @@ def main():
         different.append(target.relative_to(REPO).as_posix())
         if not args.check:
             target.write_text(result, encoding="utf-8")
+    clips = PROJECT / "Prefabs/Game/HitClips.tres"
+    committed = clips.read_text(encoding="utf-8")
+    result = refresh_hits(committed)
+    if result != committed:
+        different.append(clips.relative_to(REPO).as_posix())
+        if not args.check:
+            clips.write_text(result, encoding="utf-8")
     for path in sorted(convert_scenes.FIELD_TEXTURES):
         target = PROJECT / (path + ".import")
         committed = target.read_text(encoding="utf-8")
@@ -441,7 +485,7 @@ def main():
     if args.check and different:
         print("Not refreshed: " + ", ".join(different))
         return 1
-    count = len(listed) + len(convert_scenes.FIELD_TEXTURES)
+    count = len(listed) + 1 + len(convert_scenes.FIELD_TEXTURES)
     print(f"{'Verified' if args.check else 'Refreshed'} {count} files, {len(different)} changed")
     return 0
 

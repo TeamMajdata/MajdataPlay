@@ -101,15 +101,15 @@ namespace MajdataPlay.GodotPlayer
             {
                 var index = System.Numerics.BitOperations.TrailingZeroCount(pending);
                 pending &= pending - 1;
-                var frame = (int)((MajTimeline.Time - _starts[index]).TotalSeconds * _rate);
-                if ((uint)frame >= (uint)_scales.Length)
+                var frame = new ClipFrame((float)(MajTimeline.Time - _starts[index]).TotalSeconds, _rate, _scales.Length);
+                if (frame.Index >= _scales.Length)
                 {
                     ResetFeedbackEffect((SensorArea)index);
                     continue;
                 }
                 var sprite = _sprites[index];
-                sprite.Scale = _scales[frame] * 0.5f;
-                sprite.SelfModulate = _colors[frame];
+                sprite.Scale = _scales[frame.Index].Lerp(_scales[frame.Next], frame.Weight) * 0.5f;
+                sprite.SelfModulate = _colors[frame.Index].Lerp(_colors[frame.Next], frame.Weight);
                 sprite.Show();
             }
         }

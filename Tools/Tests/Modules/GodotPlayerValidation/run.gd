@@ -325,6 +325,7 @@ func check_sensors(style: String) -> void:
     # A clip that was not observed because the player itself stood still is played again.
     var shown := {}
     var peaks := {}
+    var scales: Array[float] = []
     for attempt in range(5):
         if attempt > 0:
             contact(point, false)
@@ -345,6 +346,7 @@ func check_sensors(style: String) -> void:
             for sprite in [outer, center]:
                 if sprite.visible:
                     shown[sprite] = true
+                    scales.append(sprite.scale.x * 2)
                     peaks[sprite] = maxf(peaks.get(sprite, 0.0), minf(sprite.self_modulate.a, sprite.scale.x))
             if not shown.is_empty() and not outer.visible and not center.visible:
                 break
@@ -356,6 +358,11 @@ func check_sensors(style: String) -> void:
         return
     if feedback.texture_filter != CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS:
         fail("The touch feedback ignores its mipmaps")
+        return
+    var samples := Array(feedback.get_meta("feedback_scales"))
+    # Node2D replaces a scale of zero with a small number.
+    if not shown.is_empty() and scales.all(func(value): return samples.any(func(sample): return absf(sample.x - value) < 0.0001)):
+        fail("The touch feedback only used the samples of the source clip")
         return
     for sprite in shown:
         if peaks[sprite] <= 0 or sprite.texture != feedback.get_meta("feedback_texture"):
