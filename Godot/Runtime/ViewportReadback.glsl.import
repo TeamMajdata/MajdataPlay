@@ -1,0 +1,13 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://3p0uoh0x48k6"
+path="res://.godot/imported/ViewportReadback.glsl-6dbcee4b439440ca8c6e9a905b70dd81.res"
+
+[deps]
+
+source_file="res://Runtime/ViewportReadback.glsl"
+dest_files=["res://.godot/imported/ViewportReadback.glsl-6dbcee4b439440ca8c6e9a905b70dd81.res"]
+
+[params]

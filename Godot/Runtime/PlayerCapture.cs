@@ -36,6 +36,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>The current background encoder, owning all recording buffers.</summary>
         private VideoEncodeSession? _session;
 
+        /// <summary>Asynchronous readbacks, or null on the Compatibility renderer.</summary>
+        private ViewportReadback? _readback;
+
         /// <summary>Unique display output retained while an encoder needs frames from an obscured window.</summary>
         private RefCounted? _output;
 
@@ -117,6 +120,8 @@ namespace MajdataPlay.GodotPlayer
                 {
                     throw failure;
                 }
+                _readback = ViewportReadback.TryCreate(_viewport, session, Width, Height, BufferedFrameLimit);
+                MajDebug.LogInfo(nameof(PlayerCapture), $"Asynchronous GPU readback: {_readback != null}.");
                 // Godot can skip all draw callbacks when the last window is occluded.
                 // The encoder is a separate consumer and continues until StopRecordingAsync.
                 _output = new RefCounted();
@@ -152,6 +157,21 @@ namespace MajdataPlay.GodotPlayer
             {
                 return;
             }
+            if (_readback != null)
+            {
+                _readback.Request(frame);
+            }
+            else
+            {
+                ReadImmediately(session, frame);
+            }
+        }
+
+        /// <summary>Waits for the pixels on the Compatibility renderer, which has no asynchronous readback.</summary>
+        /// <param name="session">Encoder owning the reservation.</param>
+        /// <param name="frame">Reserved buffer to fill.</param>
+        private void ReadImmediately(VideoEncodeSession session, VideoEncodeSession.CaptureFrame frame)
+        {
             var filled = false;
             try
             {
@@ -188,9 +208,6 @@ namespace MajdataPlay.GodotPlayer
             if (_output != null)
             {
                 RenderingServer.FramePostDraw -= OnFrame;
-                DisplayServer.UnregisterAdditionalOutput(_output);
-                _output.Dispose();
-                _output = null;
             }
             session.Stop();
             try
@@ -200,6 +217,19 @@ namespace MajdataPlay.GodotPlayer
             }
             finally
             {
+                // A failed encoder does not wait for its readbacks, but the GPU still owns their targets.
+                if (_readback is { } readback)
+                {
+                    await readback.CloseAsync();
+                }
+                _readback = null;
+                // Outstanding readbacks only complete while an obscured window continues to draw.
+                if (_output is { } output)
+                {
+                    _output = null;
+                    DisplayServer.UnregisterAdditionalOutput(output);
+                    output.Dispose();
+                }
                 _session = null;
             }
         }

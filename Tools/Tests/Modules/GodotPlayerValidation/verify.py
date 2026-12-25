@@ -528,6 +528,9 @@ def run_case(name, engine, output, renderer="mobile", song=None, levels=None):
         if song:
             validate_library(log, song, levels)
         if case.marker == RECORD:
+            # A blocking readback is only correct on the renderer without a rendering device.
+            if f"Asynchronous GPU readback: {renderer != 'gl_compatibility'}." not in log:
+                raise ValueError("recording used the wrong GPU readback path")
             frames, interval = check_timeline(name, log)
             verify_take(recording, frames, interval, logfile)
 
