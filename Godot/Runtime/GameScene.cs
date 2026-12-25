@@ -94,6 +94,22 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Owns the original cover, movie and brightness of the main display.</summary>
         private BGManager _background = null!;
 
+#if DEBUG && GODOT_PC
+        /// <summary>Gets the current colors of the eight button lights.</summary>
+        public Color[] ButtonLights
+        {
+            get
+            {
+                var colors = new Color[DummyLedRenderer.RingColors.Length];
+                for (var i = 0; i < colors.Length; i++)
+                {
+                    colors[i] = DummyLedRenderer.RingColors[i].Value;
+                }
+                return colors;
+            }
+        }
+#endif
+
         /// <summary>Counts from the opening of the scene, the origin of the mv_wait command.</summary>
         private readonly MajTimer _timer = MajTimeline.CreateTimer();
 
@@ -282,10 +298,6 @@ namespace MajdataPlay.GodotPlayer
                 return;
             }
             var percent = Math.Clamp(_download.Percent, 0, 1);
-            if (_downloadFraction == percent)
-            {
-                return;
-            }
 #if GODOT_PC
             _manager.LedRingLoadingUpdate(percent, _downloadFraction);
 #endif
@@ -444,23 +456,14 @@ namespace MajdataPlay.GodotPlayer
                 }
             }
             chart = GameplayChart.ApplyModifiers(chart, Mods, file.Offset + _audioOffset, _displayOffset);
-            ShowLoading("MAJTEXT_LOADING_CHART".i18n() + "...");
             var graph = GetNode<TextureRect>("CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Graph");
             ChartDisplay.Bind(graph, chart, _audioOffset, _duration);
             var clock = file.Commands.FirstOrDefault(x => x.Prefix == "clock_count");
             var count = int.TryParse(clock.Value, out var clocks) ? clocks : 4;
-            try
-            {
-                await _playback.LoadAsync(chart, _round.IsPracticeMode ? 0 : count, token, _music);
-            }
-            catch (Exception error) when (error is not OperationCanceledException)
-            {
+            await LoadNotesAsync(chart, _round.IsPracticeMode ? 0 : count, token);
 #if GODOT_PC
-                CabinetLed.SetAllLight(LedColor.red);
+            CabinetLed.SetAllLight(LedColor.white);
 #endif
-                throw;
-            }
-            token.ThrowIfCancellationRequested();
             var sounds = _playback.Sounds;
             _leadIn = GameplayChart.GetLeadIn(MajEnv.UserSettings.Game.LeadInTime,
                 sounds.FirstClockTiming, _playback.FirstNoteAppearTiming);
@@ -533,6 +536,51 @@ namespace MajdataPlay.GodotPlayer
             return pcm;
         }
 
+        /// <summary>Loads the notes while the canvas and the button ring show the progress.</summary>
+        /// <param name="chart">The chart after the user's modifiers.</param>
+        /// <param name="clockCount">Count-in length, or zero in practice mode.</param>
+        /// <param name="token">The loading lifetime token.</param>
+        /// <returns>Completion of the note pools and the answer schedule.</returns>
+        /// <exception cref="OperationCanceledException">The player left during preparation.</exception>
+        /// <exception cref="InvalidSimaiMarkupException">A note or slide path could not be created.</exception>
+        private async Task LoadNotesAsync(SimaiChart chart, int clockCount, CancellationToken token)
+        {
+            var session = PlayerSession.Instance;
+            var loading = _playback.LoadAsync(chart, clockCount, token, _music);
+            var lastPercent = 0f;
+            while (!loading.IsCompleted)
+            {
+                var progress = _playback.LoadProgress;
+                var percent = (float)Math.Clamp(progress, 0, 1);
+                ShowLoading(GameplayChart.GetLoadingText(progress));
+#if GODOT_PC
+                _manager.LedRingLoadingUpdate(percent, lastPercent);
+#endif
+                lastPercent = percent;
+                await session.NextFrameAsync(CancellationToken.None);
+            }
+#if GODOT_PC
+            if (loading.IsCanceled)
+            {
+                CabinetLed.SetAllLight(LedColor.white);
+            }
+#endif
+            if (loading.Exception is { InnerException: { } error })
+            {
+                if (!_finishing)
+                {
+                    session.SetLoadingText(GameplayChart.GetLoadFailureText(error), Colors.Red);
+                }
+#if GODOT_PC
+                CabinetLed.SetAllLight(LedColor.red);
+#endif
+                MajDebug.LogException(loading.Exception);
+            }
+            await loading;
+            ShowLoading(GameplayChart.GetLoadingText(1));
+            await session.NextFrameAsync(token);
+        }
+
         /// <summary>Starts real mixer playback after the loaders complete successfully.</summary>
         /// <param name="pcm">Engine mixer PCM or null when the shared BASS service owns playback.</param>
         private void Play(byte[]? pcm)
@@ -560,9 +608,6 @@ namespace MajdataPlay.GodotPlayer
             {
                 StartNativeMusic(now, -_leadIn);
             }
-#if GODOT_PC
-            CabinetLed.SetAllLight(LedColor.white);
-#endif
             _status.Text = string.Empty;
             Counter.OnLateUpdate();
             if (pcm != null)

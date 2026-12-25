@@ -29,6 +29,9 @@ namespace MajdataPlay
         /// <summary>Latest unscaled colors from the cabinet program.</summary>
         readonly static Color[] _ledRingColors = new Color[8];
 #if GODOT
+        /// <summary>Gets the ring colors last published by the cabinet program.</summary>
+        internal static ReadOnlySpan<Color> RingColors => _ledRingColors;
+
         /// <summary>Follows GetComponentsInChildren by omitting the initially inactive indicator children.</summary>
         /// <param name="root">The converted DummyLed scene object.</param>
         internal DummyLedRenderer(Godot.Node root)

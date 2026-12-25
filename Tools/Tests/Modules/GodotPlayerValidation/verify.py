@@ -253,10 +253,15 @@ def validate(name, case, log):
         log = log.replace(error, error.replace("[E]", "[expected]"))
     if name == "load-errors":
         # An unreadable track and an invalid chart must reach the log and stay on screen.
-        for tag, count in (("TrackDecoder", 1), ("GameScene", 2)):
+        for tag, count in (("TrackDecoder", 1), ("GameScene", 3)):
             if log.count(f"][E][{tag}]") != count:
                 raise ValueError(f"expected {count} logged loading errors from {tag}")
             log = log.replace(f"][E][{tag}]", f"][expected][{tag}]")
+        # The note loader reports the slide chain itself, then the round reports the failed task.
+        for error in ("System.IndexOutOfRangeException:", "System.AggregateException:"):
+            if log.count(f"][E]{error}") != 1:
+                raise ValueError(f"expected one {error}")
+            log = log.replace(f"][E]{error}", f"][expected]{error}")
         # The list and its preview also report the two broken files.
         log = re.sub(r"\]\[E\](FileFormat$|\[MajSimai\]Failed to parse chart 1 .* of \"Syntax\")", r"][expected]\1", log, flags=re.MULTILINE)
     if ERROR.search(log):

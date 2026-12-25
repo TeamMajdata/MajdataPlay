@@ -609,6 +609,15 @@ func verify_recording() -> bool:
     print("GODOT_RECORDING_VALIDATION_PASSED ", count, " bytes")
     return true
 
+func watch_messages() -> Array[String]:
+    # Collect the texts shown on the closed canvas.
+    var messages: Array[String] = []
+    var label := loading_label()
+    process_frame.connect(func():
+        if not label.text.is_empty() and (messages.is_empty() or messages[-1] != label.text):
+            messages.append(label.text))
+    return messages
+
 func check_recording() -> void:
     if DisplayServer.has_additional_outputs():
         fail("Unexpected additional output before the recording")
@@ -1827,7 +1836,8 @@ func add_test_charts() -> bool:
     var media := track.merged({"bg.mp4": movie, "bg.jpg": song.path_join("bg.jpg")})
     if OS.get_cmdline_user_args().has("--load-errors"):
         return add_chart("Empty", "E", track) and add_chart("Syntax", "(120){4}1,(x)2,E", track) \
-            and add_chart("Track", "(120){4}1,E", {"track.mp3": song.path_join("maidata.txt")})
+            and add_chart("Track", "(120){4}1,E", {"track.mp3": song.path_join("maidata.txt")}) \
+            and add_chart("Chain", "(120){4}1,1-3[4:1]-5,E", track) and add_chart("Long", "(120){8}" + "1,".repeat(400) + "E", track)
     if OS.get_cmdline_user_args().has("--mines"):
         return add_chart("Mines", "(120){2},,1f,C1m,1-5m[2:1],,B1f,,,,,,,,,,,,,,,,,,,,,,,,2,E", track)
     if OS.get_cmdline_user_args().has("--background"):
@@ -1885,8 +1895,70 @@ func check_load_errors() -> void:
             fail("The error screen was closed without a command")
             return
         await skip_track("List")
+    if not await check_loader_failure() or not await check_loading_progress():
+        return
     print("GODOT_LOAD_ERROR_VALIDATION_PASSED")
     finish()
+
+func are_lights(color: Color) -> bool:
+    var lights: PackedColorArray = current_scene.ButtonLights
+    return lights.size() == 8 and lights.count(color) == 8
+
+func check_loader_failure() -> bool:
+    # The parser accepts this slide chain. Creating its notes fails, and the source replaces the text of the
+    # loader in the same frame with the message for a syntax error.
+    var label := loading_label()
+    if not await select_test_chart("Chain"):
+        return false
+    await key_stroke(KEY_C)
+    await scene_named("Game")
+    while label.self_modulate != Color.RED:
+        await process_frame
+    print("[Validation] Chain displayed ", label.text.c_escape())
+    if not is_localized(label.text, "MAJTEXT_ERR_INVALID_SYNTAX", "\n(at L1:C") or not label.text.ends_with(" is not a valid note syntax"):
+        fail("The error of the note loader is missing")
+        return false
+    await process_frame
+    await process_frame
+    if not are_lights(Color.RED):
+        fail("The button ring did not report the failed chart " + str(current_scene.ButtonLights))
+        return false
+    await skip_track("List")
+    return true
+
+func check_loading_progress() -> bool:
+    var label := loading_label()
+    if not await select_test_chart("Long"):
+        return false
+    await key_stroke(KEY_C)
+    await scene_named("Game")
+    var steps: Array[float] = []
+    var lit := false
+    while label.text != "Loading...":
+        if is_localized(label.text, "MAJTEXT_LOADING_CHART", "...\n") and label.text.ends_with("%"):
+            var percent := label.text.get_slice("\n", 1).trim_suffix("%").to_float()
+            if steps.is_empty() or steps[-1] != percent:
+                steps.append(percent)
+            var lights: PackedColorArray = current_scene.ButtonLights
+            lit = lit or (percent > 0 and percent < 100 and lights[0] == Color.GREEN)
+        await process_frame
+    print("[Validation] Loading progress ", steps)
+    if steps.size() < 3 or steps[0] >= 50 or steps[-1] != 100 or not steps.any(func(step): return step > 0 and step < 100):
+        fail("The loading percentage did not follow the note loader " + str(steps))
+        return false
+    if not lit:
+        fail("The button ring did not follow the note loader")
+        return false
+    await process_frame
+    await process_frame
+    if not are_lights(Color.WHITE):
+        fail("The button ring did not turn white after the notes were loaded " + str(current_scene.ButtonLights))
+        return false
+    var player: AudioStreamPlayer = current_scene.get_node("NoteAudioManager")
+    while not player.playing:
+        await process_frame
+    await skip_track("List")
+    return true
 
 func check_background() -> void:
     if not await select_test_chart("Delayed"):
@@ -3599,9 +3671,15 @@ func check_online() -> void:
             if selected_level() == "Easy":
                 break
             await key_stroke(KEY_UP)
+        var messages := watch_messages()
         await play_easy()
         if not current_scene or current_scene.name != "List":
             return
+        if OS.get_cmdline_user_args().has("--online-media"):
+            print("[Validation] Messages of the online round ", messages)
+            if not messages.any(func(text): return is_localized(text, "MAJTEXT_DOWNLOADING_AUDIO_TRACK", "...\n0.00%")):
+                fail("The download did not start at the source percentage")
+                return
         info = current_scene.get_node(MAIN + "CoverList/CenterCoverDisplayer/OnlineInfoDisplayer")
         ranking = current_scene.get_node(SUB + "OnlineScoreRankDisplayer")
         if OS.get_cmdline_user_args().has("--online-media"):

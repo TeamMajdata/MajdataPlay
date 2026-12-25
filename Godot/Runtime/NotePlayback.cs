@@ -109,6 +109,12 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Gets or sets the earliest appearance computed by the original loader.</summary>
         internal float FirstNoteAppearTiming { get; set; }
 
+        /// <summary>Loader of the current chart, which publishes its progress.</summary>
+        private NoteLoader? _loader;
+
+        /// <summary>Gets the fraction of the chart's notes loaded so far.</summary>
+        internal double LoadProgress => _loader?.Progress ?? 0;
+
         /// <summary>The converted note renderer.</summary>
         private readonly Playfield _field;
 
@@ -166,6 +172,7 @@ namespace MajdataPlay.GodotPlayer
                 SlidePathStyle = slidePathStyle ?? MajEnv.UserSettings.Display.SlidePathStyle,
                 TouchSpeed = MajEnv.UserSettings.Game.TouchSpeed
             };
+            _loader = loader;
             if (MajEnv.Mode != RunningMode.View)
             {
                 var chartRotation = Math.Clamp(MajEnv.UserSettings.Game.Rotation, -7, 7);

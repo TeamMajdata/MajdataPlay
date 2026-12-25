@@ -48,6 +48,8 @@ class Endpoint(BaseHTTPRequestHandler):
         if path in self.server.media:
             payload = self.server.media[path].read_bytes()
             self.server.downloads.append(self.path)
+            # Leave the player a few frames before the first byte to display its progress.
+            time.sleep(0.25)
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(len(payload)))
