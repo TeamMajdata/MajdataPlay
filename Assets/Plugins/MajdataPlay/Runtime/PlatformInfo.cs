@@ -66,6 +66,19 @@ namespace MajdataPlay.Runtime
             }
         }
 
+        /// <summary>Gets whether the build target is OpenHarmony, which only the Tuanjie editor can build.</summary>
+        public static bool IsOpenHarmony
+        {
+            get
+            {
+#if UNITY_OPENHARMONY
+                return true;
+#else
+                return false;
+#endif
+            }
+        }
+
         public static bool IsX86Processor
         {
             get
@@ -115,7 +128,8 @@ namespace MajdataPlay.Runtime
             return Win32API.GetCurrentThreadId();
 #elif UNITY_STANDALONE_LINUX
             return (ulong)Glibc.gettid();
-#elif UNITY_ANDROID
+#elif UNITY_ANDROID || UNITY_OPENHARMONY
+            // musl, the C library of OpenHarmony, exports gettid from libc like Bionic.
             return (ulong)Bionic.gettid();
 #elif UNITY_IOS || UNITY_STANDALONE_OSX
             DarwinApi.pthread_threadid_np(IntPtr.Zero, out var tid);

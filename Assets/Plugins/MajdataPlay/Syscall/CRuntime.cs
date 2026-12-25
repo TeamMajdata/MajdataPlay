@@ -8,7 +8,8 @@ namespace MajdataPlay.Syscall
     /// Binds the heap functions of the platform's C runtime.
     /// </summary>
     /// <remarks>
-    /// Windows uses the Universal C Runtime (<c>ucrtbase</c>), macOS <c>libSystem</c>, Android Bionic and Linux glibc.
+    /// Windows uses the Universal C Runtime (<c>ucrtbase</c>), macOS <c>libSystem</c>, Android Bionic, OpenHarmony
+    /// musl and Linux glibc.
     /// iOS links the functions statically through the <c>malloc_</c> and <c>free_</c> wrappers in
     /// <c>Assets/Plugins/iOS/SyscallBridge.mm</c>. Memory from <see cref="Malloc"/> must be released with
     /// <see cref="Free"/>, and <see cref="Free"/> must only receive memory from this C runtime: a native library that
@@ -25,7 +26,7 @@ namespace MajdataPlay.Syscall
 #elif UNITY_IOS && !UNITY_EDITOR
         /// <summary>The library that exports the C runtime heap functions.</summary>
         private const string LibraryName = "__Internal";
-#elif UNITY_ANDROID && !UNITY_EDITOR
+#elif (UNITY_ANDROID || UNITY_OPENHARMONY) && !UNITY_EDITOR
         /// <summary>The library that exports the C runtime heap functions.</summary>
         private const string LibraryName = "libc";
 #else
