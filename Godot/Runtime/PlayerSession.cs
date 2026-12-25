@@ -463,6 +463,7 @@ namespace MajdataPlay.GodotPlayer
                 PixelsPerUnit = window.GetVisibleRect().Size.Y / _cameraHeight;
                 PositionSensors();
                 GodotInput.Configure(_scene, Vector4.Zero);
+                RefreshBackground(true);
             }
             else
             {
@@ -575,6 +576,17 @@ namespace MajdataPlay.GodotPlayer
             PositionSensors();
             SceneControls.RefreshCapture();
             GodotInput.Configure(_scene, top);
+        }
+
+        /// <summary>Fits the persistent portrait background into the landscape editor preview, like its CanvasScaler.</summary>
+        /// <param name="entering">Whether the preview has just been opened.</param>
+        private void RefreshBackground(bool entering)
+        {
+            var changed = _layout.Refresh(GetWindow(), _portrait, MajEnv.SystemSettings.Rendering);
+            if (_backgroundCanvas != null && (changed || entering))
+            {
+                _layout.Apply(_backgroundCanvas);
+            }
         }
 
         /// <summary>Converts the original input-plane axes to the active Godot canvas.</summary>
@@ -1046,9 +1058,16 @@ namespace MajdataPlay.GodotPlayer
                 Rendering.MajAndroidDisplayResolution.Tick();
 #endif
                 RefreshTarget(false);
-                if (!_changing && _scene != MajScenes.View && _canvas != null)
+                if (!_changing && _canvas != null)
                 {
-                    RefreshLayout(false);
+                    if (_scene == MajScenes.View)
+                    {
+                        RefreshBackground(false);
+                    }
+                    else
+                    {
+                        RefreshLayout(false);
+                    }
                 }
                 var beforeInput = _scene;
                 InputManager.OnPreUpdate();

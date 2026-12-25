@@ -3156,6 +3156,19 @@ func open_view_settings() -> bool:
 
 func check_view() -> void:
     await scene_named("View")
+    # A headless window keeps its portrait size, while the player turns a real one.
+    if DisplayServer.get_name() == "headless":
+        root.size = root.content_scale_size
+        await process_frame
+        await process_frame
+    # The scaler of the persistent portrait canvas fits its height of 1920 units into the landscape preview.
+    var shown: Rect2 = root.get_node("PlayerSession/Canvas_Background/Sub_Display/BG").get_global_rect()
+    var preview := root.get_visible_rect().size
+    var unit := preview.y / 1920
+    var expected := Rect2(preview.x / 2 - 540 * unit, 0, 1080 * unit, 450 * unit)
+    if not shown.position.is_equal_approx(expected.position) or shown.size.distance_to(expected.size) > 2:
+        fail("The persistent background does not fit the editor preview " + str([shown, expected]))
+        return
     var peer := WebSocketPeer.new()
     if peer.connect_to_url("ws://127.0.0.1:8083/majdata") != OK:
         fail("Cannot connect to the local View service")
