@@ -3887,6 +3887,9 @@ func run() -> void:
         await check_frame_pacing()
         return
     if OS.get_cmdline_user_args().has("--mobile-cache"):
+        # TitleManager opens the score store after nine frames. Close the player while it is being created.
+        while not FileAccess.file_exists(storage.get_current_dir().path_join("MajScores.db")):
+            await process_frame
         print("GODOT_MOBILE_CACHE_READY")
         finish()
         return

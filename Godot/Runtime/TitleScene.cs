@@ -19,6 +19,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>The current scan, observed on completion by the frame loop.</summary>
         internal Task Initialization { get; private set; } = Task.CompletedTask;
 
+        /// <summary>Gets the database work that must settle before the stores are closed.</summary>
+        internal Task OpeningStore => _manager?.OpeningStore ?? Task.CompletedTask;
+
         /// <summary>Begins chart discovery after the title nodes enter the tree.</summary>
         public override void _Ready()
         {

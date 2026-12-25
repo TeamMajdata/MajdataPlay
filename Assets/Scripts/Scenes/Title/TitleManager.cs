@@ -194,6 +194,9 @@ namespace MajdataPlay.Scenes.Title
         }
 #endif
 #if GODOT
+        /// <summary>Gets the store being opened. It keeps working after the title and its initialization were cancelled.</summary>
+        internal Task OpeningStore { get; private set; } = Task.CompletedTask;
+
         /// <summary>Initializes title services and song collections within the converted scene's lifetime.</summary>
         /// <param name="cancellationToken">Cancelled when the title is removed from the scene tree.</param>
         /// <returns>The initialization task observed by the title scene.</returns>
@@ -218,12 +221,20 @@ namespace MajdataPlay.Scenes.Title
             _echoText.text = $"{"MAJTEXT_LOADING_SCORE_STORAGE".i18n()}...";
             await SceneTiming.DelayFrame(9, cancellationToken: cancellationToken);
             var task1 = ScoreManager.InitAsync().AsValueTask();
+#if GODOT
+            task1 = task1.Preserve();
+            OpeningStore = task1.AsTask();
+#endif
             while (!task1.IsCompleted)
             {
                 await SceneTiming.Yield(cancellationToken);
             }
 
             task1 = ChartSettingStorage.InitAsync();
+#if GODOT
+            task1 = task1.Preserve();
+            OpeningStore = task1.AsTask();
+#endif
 
             while (!task1.IsCompleted)
             {

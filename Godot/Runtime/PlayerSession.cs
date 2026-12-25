@@ -1184,11 +1184,12 @@ namespace MajdataPlay.GodotPlayer
         private void UnloadForQuit()
         {
             var tree = GetTree();
-            var initialization = (tree.CurrentScene as TitleScene)?.Initialization;
+            var title = tree.CurrentScene as TitleScene;
+            var pending = title == null ? Task.CompletedTask : Task.WhenAll(title.Initialization, title.OpeningStore);
             tree.UnloadCurrentScene();
-            if (initialization is { IsCompleted: false })
+            if (!pending.IsCompleted)
             {
-                _stoppingTitle = initialization.WaitAsync(TimeSpan.FromMilliseconds(MajDatabase.ShutdownTimeoutMs));
+                _stoppingTitle = pending.WaitAsync(TimeSpan.FromMilliseconds(MajDatabase.ShutdownTimeoutMs));
                 return;
             }
             CompleteQuit();

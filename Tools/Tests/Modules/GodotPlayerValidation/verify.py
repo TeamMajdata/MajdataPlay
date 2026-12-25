@@ -494,7 +494,7 @@ def verify_mobile_cache(cmd, env, log):
         if result.returncode or f"[MobileAssets] Installed {count} resources." not in text:
             raise ValueError(f"Expected {count} installed resources")
         validate("mobile-cache", CASES["mobile-cache"], text)
-        # The harness closes the window on the first Title frame, while the original score store is opening.
+        # The harness closes the window in Title as soon as the original score store is being created.
         database = (player / "MajScores.db").as_uri()
         with closing(sqlite3.connect(database + "?mode=ro", uri=True)) as connection:
             tables = {name for name, in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
