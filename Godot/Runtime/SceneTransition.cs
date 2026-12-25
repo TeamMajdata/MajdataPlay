@@ -59,6 +59,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Keeps the mask and edge bars of the canvas after a reveal, as DontDestroyOnLoad does in the player.</summary>
         internal bool KeepsMasks { get; set; } = true;
 
+        /// <summary>White rectangle of an Image without a sprite.</summary>
+        private static readonly Texture2D s_solid = CreateSolid();
+
         /// <summary>Current shader coverage, also retained when a motion reverses.</summary>
         private float _progress;
 
@@ -112,8 +115,38 @@ namespace MajdataPlay.GodotPlayer
         {
             _main.Texture = skin.LoadingSplash;
             _main.Visible = _main.Texture != null && _progress > 0f;
-            _overlay.Texture = skin.SubDisplay;
-            _overlay.SelfModulate = skin.SubDisplay == null ? Colors.Black : Colors.White;
+            ShowSubDisplay(_overlay, skin.SubDisplay, Colors.White);
+        }
+
+        /// <summary>Repeats SceneSwitcher.UpdateBGSprite, which blackens both displays without skin artwork.</summary>
+        /// <param name="background">The retained upper display below every scene.</param>
+        /// <param name="sprite">The selected skin's artwork, or null when the skin provides none.</param>
+        internal void UpdateSubDisplays(TextureRect? background, Texture2D? sprite)
+        {
+            ShowSubDisplay(_overlay, sprite, Colors.Black);
+            if (background != null)
+            {
+                ShowSubDisplay(background, sprite, Colors.Black);
+            }
+        }
+
+        /// <summary>Shows upper display artwork, or the solid rectangle which a Unity Image draws without a sprite.</summary>
+        /// <param name="image">The upper display to change.</param>
+        /// <param name="sprite">The artwork, or null when the skin provides none.</param>
+        /// <param name="empty">Color of the rectangle without artwork.</param>
+        internal static void ShowSubDisplay(TextureRect image, Texture2D? sprite, Color empty)
+        {
+            image.Texture = sprite ?? s_solid;
+            image.SelfModulate = sprite == null ? empty : Colors.White;
+        }
+
+        /// <summary>Creates the white texture of a Unity Image without a sprite.</summary>
+        /// <returns>A single opaque pixel.</returns>
+        private static Texture2D CreateSolid()
+        {
+            using var image = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
+            image.Fill(Colors.White);
+            return ImageTexture.CreateFromImage(image);
         }
 
         /// <summary>Schedules the original close or reveal animations, sharing concurrent waits in one direction.</summary>

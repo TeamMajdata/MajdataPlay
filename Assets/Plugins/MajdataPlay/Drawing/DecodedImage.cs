@@ -1,10 +1,14 @@
 using SkiaSharp;
 using System;
+#if GODOT
+using Godot;
+#else
 using System.Buffers;
 using System.Runtime.InteropServices;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Drawing
@@ -21,6 +25,7 @@ namespace MajdataPlay.Drawing
         /// </summary>
         private readonly SKBitmap _bitmap;
 
+#if !GODOT
         /// <summary>
         /// Holds the pixel view, created on first access.
         /// </summary>
@@ -38,6 +43,7 @@ namespace MajdataPlay.Drawing
         /// </summary>
         private bool _hasPixelView;
 
+#endif
         /// <summary>
         /// Holds whether the native storage has been released.
         /// </summary>
@@ -53,6 +59,7 @@ namespace MajdataPlay.Drawing
         /// </summary>
         public int Height { get; }
 
+#if !GODOT
         /// <summary>
         /// Gets a view of the pixels, row 0 being the bottom row. The view is valid until this image is disposed.
         /// Access it on the main thread.
@@ -80,6 +87,7 @@ namespace MajdataPlay.Drawing
             }
         }
 
+#endif
         /// <summary>
         /// Wraps decoded storage.
         /// </summary>
@@ -121,7 +129,9 @@ namespace MajdataPlay.Drawing
                     bitmap.Dispose();
                     return null;
                 }
+#if !GODOT
                 FlipRows(bitmap.GetPixelSpan(), bitmap.RowBytes, info.Height);
+#endif
                 return new DecodedImage(bitmap);
             }
             catch
@@ -131,6 +141,21 @@ namespace MajdataPlay.Drawing
             }
         }
 
+#if GODOT
+        /// <summary>
+        /// Copies the pixels, in Godot's top-down row order, into an image without mipmaps.
+        /// </summary>
+        /// <returns>The image, which the caller disposes.</returns>
+        /// <exception cref="ObjectDisposedException">The image has been disposed.</exception>
+        internal Image ToImage()
+        {
+            if (_disposed)
+            {
+                throw new ObjectDisposedException(nameof(DecodedImage));
+            }
+            return Image.CreateFromData(Width, Height, false, Image.Format.Rgba8, _bitmap.GetPixelSpan());
+        }
+#else
         /// <summary>
         /// Creates a trilinear, clamped RGBA32 texture with a full mipmap chain from the pixels, copying them
         /// natively. Call on the main thread.
@@ -187,6 +212,7 @@ namespace MajdataPlay.Drawing
                 ArrayPool<byte>.Shared.Return(scratch);
             }
         }
+#endif
 
         /// <summary>
         /// Invalidates the pixel view and releases the native storage.
@@ -198,6 +224,7 @@ namespace MajdataPlay.Drawing
                 return;
             }
             _disposed = true;
+#if !GODOT
 #if ENABLE_UNITY_COLLECTIONS_CHECKS
             if (_hasPixelView)
             {
@@ -206,6 +233,7 @@ namespace MajdataPlay.Drawing
             }
 #endif
             _pixels = default;
+#endif
             _bitmap.Dispose();
         }
     }

@@ -73,7 +73,7 @@ namespace MajdataPlay.GodotPlayer
         {
             if (_upperDisplay != null)
             {
-                _upperDisplay.Texture = skin.SubDisplay;
+                SceneTransition.ShowSubDisplay(_upperDisplay, skin.SubDisplay, Colors.White);
                 _motion.ApplySkin(skin);
             }
         }
@@ -429,7 +429,7 @@ namespace MajdataPlay.GodotPlayer
             _upperDisplay = canvas.GetNode<TextureRect>("Sub_Display/BG");
             if (skins.IsInited)
             {
-                _upperDisplay.Texture = skins.SelectedSkin.SubDisplay;
+                SceneTransition.ShowSubDisplay(_upperDisplay, skins.SelectedSkin.SubDisplay, Colors.White);
             }
             _background = canvas.GetNode<VideoStreamPlayer>("Main_Display/GlobalBackgroundVideo/BG");
             _background.Play();
@@ -621,6 +621,11 @@ namespace MajdataPlay.GodotPlayer
         /// <returns>The lifetime of the current close operation.</returns>
         internal async Task FadeInAsync()
         {
+            var skins = MajInstances.SkinManager;
+            if (skins.IsInited)
+            {
+                _motion.UpdateSubDisplays(_upperDisplay, skins.SelectedSkin.SubDisplay);
+            }
             SetLoadingText(string.Empty);
             await _motion.PlayAsync(true);
 #if GODOT_PC

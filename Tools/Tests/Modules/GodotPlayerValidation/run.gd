@@ -3513,20 +3513,37 @@ func check_skin() -> void:
             fail("The retained background did not follow the selected skin " + selected_option("Value").text)
             return
         original = background.texture.get_instance_id()
+        # SkinManager gives an Image without a sprite, which Unity fills with its plain color.
+        if (background.texture.get_size() == Vector2.ONE) != (expected == "partial"):
+            fail("The missing background was taken from another skin " + str(background.texture.get_size()))
+            return
+        if expected == "partial" and background.self_modulate != Color.WHITE:
+            fail("The missing background is not drawn as an empty Unity Image")
+            return
     await key_stroke(KEY_ENTER)
     await scene_named("List")
     var settings = JSON.parse_string(FileAccess.get_file_as_string(storage.get_current_dir().path_join("settings.json")))
     if settings.Display.Skin != "partial":
         fail("The original skin enumerator did not save its selection")
         return
+    if background.texture.get_size() != Vector2.ONE or background.self_modulate != Color.BLACK:
+        fail("SceneSwitcher did not blacken the display of a skin without background")
+        return
     await key_stroke(KEY_C)
     await scene_named("Game")
     var player: AudioStreamPlayer = current_scene.get_node("NoteAudioManager")
     while not player.playing:
         await process_frame
+    # One hit and many misses reach every renderer with sprites that this skin does not have.
+    await at_beat(player, 8, 0.01)
+    await key_stroke(KEY_C)
+    await create_timer(20).timeout
+    if live_counts().x < 1 or live_counts().y < 1:
+        fail("The round without most sprites was not judged " + str(live_counts()))
+        return
     if not await cancel_round(player):
         return
-    print("GODOT_SKIN_VALIDATION_PASSED retained background, atlas swap and missing sprite fallback")
+    print("GODOT_SKIN_VALIDATION_PASSED retained background, atlas swap and missing sprites")
     finish()
 
 func check_option_pool() -> void:

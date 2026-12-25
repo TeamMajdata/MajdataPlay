@@ -1,9 +1,9 @@
 #nullable enable
 using Godot;
 using MajdataPlay.Diagnostics;
+using MajdataPlay.Drawing;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Scenes.Game.Notes.Skins;
-using SkiaSharp;
 using System;
 using System.Collections.Generic;
 
@@ -12,14 +12,11 @@ namespace MajdataPlay.GodotPlayer
     /// <summary>Maps the Unity skin's sprite assignments and packing layout to one Godot texture.</summary>
     internal sealed class SkinAtlas
     {
-        /// <summary>The selected storage directory.</summary>
+        /// <summary>The selected storage directory, the only place searched.</summary>
         private readonly StorageDirectory _source;
 
-        /// <summary>Shipped graphics used by the player when a custom skin omits a sprite.</summary>
-        private readonly StorageDirectory _default;
-
-        /// <summary>Source names and sprite assignments supplied by CustomSkin.</summary>
-        private readonly List<(string Name, StorageFile File, Action<Texture2D?> Assign, Vector4 Border)> _sources = new();
+        /// <summary>Encoded images and sprite assignments supplied by CustomSkin.</summary>
+        private readonly List<(string Name, EncodedImage Image, Action<Texture2D?> Assign, Vector4 Border)> _sources = new();
 
         /// <summary>Image header sizes in the original registration order.</summary>
         private readonly List<(int Width, int Height)> _sizes = new();
@@ -27,12 +24,11 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Regions shared by the gameplay and judgment renderers.</summary>
         private readonly Dictionary<string, Texture2D> _textures = new(StringComparer.Ordinal);
 
-        /// <summary>Opens the skin and the underlying default artwork directory.</summary>
+        /// <summary>Opens the selected skin.</summary>
         /// <param name="source">The skin chosen by the shared manager.</param>
         internal SkinAtlas(StorageDirectory source)
         {
             _source = source;
-            _default = FileSystem.Directory.Open(MajEnv.PackagedAssetsDirectory.Location + "/Skins/default");
         }
 
         /// <summary>Looks up a sprite registered by the original skin manifest.</summary>
@@ -45,11 +41,23 @@ namespace MajdataPlay.GodotPlayer
 
         /// <summary>Loads a background that is deliberately kept out of the atlas.</summary>
         /// <param name="name">Relative path provided by the skin manifest.</param>
-        /// <returns>The original texture or null for an absent optional background.</returns>
+        /// <returns>The texture, or null when the file is missing or cannot be decoded.</returns>
         internal Texture2D? Independent(string name)
         {
-            var file = _source.FindFileAt(name) ?? _default.FindFileAt(name);
-            return file == null ? null : PlayerSession.Texture(file.Location);
+            var file = _source.FindFileAt(name);
+            if (file == null)
+            {
+                return null;
+            }
+            using var encoded = EncodedImage.Open(file);
+            using var pixels = encoded.Decode();
+            if (pixels == null)
+            {
+                MajDebug.LogWarning(nameof(SkinAtlas), $"Skin image '{name}' could not be decoded; it is left unassigned.");
+                return null;
+            }
+            using var image = pixels.ToImage();
+            return ImageTexture.CreateFromImage(image);
         }
 
         /// <summary>Inspects an image header and retains its assignment without decoding the entire skin.</summary>
@@ -58,22 +66,22 @@ namespace MajdataPlay.GodotPlayer
         /// <param name="border">Unity sprite borders used by sliced hold textures.</param>
         internal void Add(string name, Action<Texture2D?> assign, Vector4 border = default)
         {
-            var file = _source.FindFileAt(name) ?? _default.FindFileAt(name);
+            var file = _source.FindFileAt(name);
             if (file == null)
             {
                 assign(null);
                 return;
             }
-            using var stream = file.OpenRead();
-            using var codec = SKCodec.Create(stream);
-            if (codec == null)
+            var encoded = EncodedImage.Open(file);
+            if (!encoded.IsSupported)
             {
-                MajDebug.LogWarning(nameof(SkinAtlas), $"Unsupported skin image {name}.");
+                MajDebug.LogWarning(nameof(SkinAtlas), $"Skin image '{name}' is not a supported image; it is left unassigned.");
+                encoded.Dispose();
                 assign(null);
                 return;
             }
-            _sizes.Add((codec.Info.Width, codec.Info.Height));
-            _sources.Add((name, file, assign, border));
+            _sizes.Add((encoded.Width, encoded.Height));
+            _sources.Add((name, encoded, assign, border));
         }
 
         /// <summary>Builds the source atlas one image at a time and binds its regions on the Godot thread.</summary>
@@ -91,14 +99,15 @@ namespace MajdataPlay.GodotPlayer
             {
                 var slot = layout[i];
                 var source = _sources[i];
-                using var sprite = new Image();
-                if (sprite.LoadPngFromBuffer(source.File.ReadAllBytes()) != Error.Ok)
+                using var encoded = source.Image;
+                using var pixels = encoded.Decode();
+                if (pixels == null)
                 {
-                    MajDebug.LogWarning(nameof(SkinAtlas), $"Cannot decode {source.Name}.");
+                    MajDebug.LogWarning(nameof(SkinAtlas), $"Skin image '{source.Name}' could not be decoded; it is left unassigned.");
                     source.Assign(null);
                     continue;
                 }
-                sprite.Convert(Image.Format.Rgba8);
+                using var sprite = pixels.ToImage();
                 if (sprite.GetWidth() != slot.Width || sprite.GetHeight() != slot.Height)
                 {
                     sprite.Resize(slot.Width, slot.Height, Image.Interpolation.Bilinear);

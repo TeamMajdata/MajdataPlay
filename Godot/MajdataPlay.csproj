@@ -442,6 +442,8 @@
     <Compile Include="$(Game)/Misc/Notes/Interfaces/IEachLine*.cs" LinkBase="Shared/Game" />
     <Compile Include="$(Game)/Misc/Notes/Interfaces/IDistanceProvider.cs" LinkBase="Shared/Game" />
     <Compile Include="$(Game)/Misc/Notes/Skins/*.cs" LinkBase="Shared/Skins" />
+    <Compile Include="$(Plugins)/Drawing/EncodedImage.cs" LinkBase="Shared/Drawing" />
+    <Compile Include="$(Plugins)/Drawing/DecodedImage.cs" LinkBase="Shared/Drawing" />
     <Compile Include="$(Game)/OutlineLoader.cs" LinkBase="Shared/Game" />
     <Compile Include="$(Game)/GamePlayManager.cs" LinkBase="Shared/Game" />
     <Compile Include="$(Game)/Misc/Base/GamePlayStatus.cs" LinkBase="Shared/Game" />
