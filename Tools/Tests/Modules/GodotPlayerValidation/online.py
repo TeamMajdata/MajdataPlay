@@ -85,6 +85,8 @@ class Endpoint(BaseHTTPRequestHandler):
             body = {"score": 3, "upvotes": 4, "downvotes": 1, "myVote": 0}
         elif path == f"/api/maichart/{CHART_ID}/comments" and self.command == "POST":
             self.server.comments.append(json.loads(content))
+            # Leave time to observe the disabled controls of the result screen.
+            time.sleep(1)
             status = 201
             body = {"id": "65f0c0ffee0000000000000b", "author": "player", "body": "test"}
         elif path == f"/api/maichart/{CHART_ID}/comments":

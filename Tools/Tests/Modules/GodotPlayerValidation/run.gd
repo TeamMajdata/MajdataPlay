@@ -4518,6 +4518,19 @@ func play_easy() -> void:
         if comment.text != "test" or not feedback.get_node("CommentInput/Image").visible:
             fail("The converted comment input did not accept a keyboard edit")
             return
+        var clear: Control = feedback.get_node("CommentInput/Image")
+        if clear.modulate != Color.WHITE:
+            fail("The clear button is tinted before sending " + str(clear.modulate))
+            return
+        await key_stroke(KEY_C)
+        var sending_by := Time.get_ticks_msec() + 3000
+        while comment.editable and Time.get_ticks_msec() < sending_by:
+            await process_frame
+        await create_timer(0.3).timeout
+        # Disabled color of the source ColorBlock.
+        if comment.editable or not clear.visible or not clear.modulate.is_equal_approx(Color(0.78431374, 0.78431374, 0.78431374, 0.5019608)):
+            fail("The clear button was not disabled while sending " + str([comment.editable, clear.visible, clear.modulate]))
+            return
     await key_stroke(KEY_C)
     await scene_named("List")
     if OS.get_cmdline_user_args().has("--complete-take") and not verify_recording():

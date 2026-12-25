@@ -44,6 +44,18 @@ namespace MajdataPlay.Scenes.Result.Components
         /// <summary>Source controls for the current vote and the comment clear action.</summary>
         private readonly Control _likeOutline, _dislikeOutline, _clearButton;
 
+        /// <summary>Disabled color of the clear button's ColorBlock in the source scene.</summary>
+        private static readonly Color s_disabledTint = new(0.78431374f, 0.78431374f, 0.78431374f, 0.5019608f);
+
+        /// <summary>Fade duration in seconds of the clear button's ColorBlock in the source scene.</summary>
+        private const float TintDuration = 0.1f;
+
+        /// <summary>Tint of the clear button once its running fade ends.</summary>
+        private Color _clearTint = Colors.White;
+
+        /// <summary>Running fade of the clear button between its enabled and disabled tint.</summary>
+        private Tween? _clearFade;
+
         /// <summary>Native editor in the original TMP rectangle.</summary>
         private readonly SceneField _commentInput;
 
@@ -536,7 +548,23 @@ namespace MajdataPlay.Scenes.Result.Components
         void UpdateClearButton()
         {
 #if GODOT
+            var wasActive = _clearButton.Visible;
             _clearButton.SetActive(!string.IsNullOrEmpty(_commentInput.text));
+            var tint = _commentInput.interactable ? Colors.White : s_disabledTint;
+            var isSettled = tint == _clearTint;
+            _clearTint = tint;
+            if (!wasActive || !_clearButton.Visible)
+            {
+                // A Selectable applies its state immediately when it is enabled.
+                _clearFade?.Kill();
+                _clearButton.Modulate = tint;
+            }
+            else if (!isSettled)
+            {
+                _clearFade?.Kill();
+                _clearFade = _panel.CreateTween();
+                _clearFade.TweenProperty(_clearButton, "modulate", tint, TintDuration);
+            }
 #else
             _clearButton.gameObject.SetActive(!string.IsNullOrEmpty(_commentInput.text));
             _clearButton.interactable = _commentInput.interactable;
@@ -608,6 +636,7 @@ namespace MajdataPlay.Scenes.Result.Components
             _actions.CancelAll();
             _lifetime.Cancel();
             _fade?.Kill();
+            _clearFade?.Kill();
             _lifetime.Dispose();
         }
 #else
