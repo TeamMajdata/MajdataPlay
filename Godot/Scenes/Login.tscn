@@ -28,6 +28,12 @@ fallbacks = Array[Font]([ExtResource("font_4"), ExtResource("font_2"), ExtResour
 base_font = ExtResource("font_2")
 fallbacks = Array[Font]([ExtResource("font_4"), ExtResource("font_5"), ExtResource("font_7")])
 
+[sub_resource type="StyleBoxEmpty" id="margin_1"]
+content_margin_left = 0
+content_margin_top = 0
+content_margin_right = 0
+content_margin_bottom = 0
+
 [sub_resource type="AtlasTexture" id="atlas_1"]
 atlas = ExtResource("1")
 region = Rect2(2359.66675, 135.6665, 1598, 1604)
@@ -528,6 +534,7 @@ theme_override_fonts/font = SubResource("font_set_1")
 flat = true
 select_all_on_focus = false
 theme_override_font_sizes/font_size = 24
+theme_override_styles/focus = SubResource("margin_1")
 theme_override_colors/font_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
 theme_override_colors/font_uneditable_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
 theme_override_colors/font_selected_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
@@ -684,6 +691,7 @@ secret = true
 context_menu_enabled = false
 virtual_keyboard_type = 6
 theme_override_font_sizes/font_size = 24
+theme_override_styles/focus = SubResource("margin_1")
 theme_override_colors/font_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
 theme_override_colors/font_uneditable_color = Color(0.9921569, 0.9058824, 0.8078432, 1)
 theme_override_colors/font_selected_color = Color(0.9921569, 0.9058824, 0.8078432, 1)

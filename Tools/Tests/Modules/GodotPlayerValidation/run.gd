@@ -790,7 +790,16 @@ func check_movie() -> void:
 func open_search() -> LineEdit:
     await key_stroke(KEY_E)
     await scene_named("SortFind")
-    return current_scene.get_node(MAIN + "Search input/Text Area/Text (Legacy)")
+    var field: LineEdit = current_scene.get_node(MAIN + "Search input/Text Area/Text (Legacy)")
+    check_field_frame(field)
+    return field
+
+# TMP draws no frame around the active field.
+func check_field_frame(field: LineEdit) -> bool:
+    if field.get_theme_stylebox("focus") is StyleBoxEmpty:
+        return true
+    fail("The active field has a frame which the source does not draw")
+    return false
 
 func type_keyword(field: LineEdit, value: String) -> void:
     field.select_all()
@@ -3977,6 +3986,8 @@ func check_spinners(expected: int) -> bool:
 
 # TMP draws the caret and the selected text in the color of the text, also while the field is read only.
 func check_field_colors(field: LineEdit) -> bool:
+    if not check_field_frame(field):
+        return false
     var tint := Color(0.9921569, 0.9058824, 0.8078432)
     for name in ["font_color", "font_uneditable_color", "font_selected_color", "caret_color"]:
         if not (field.get_theme_color(name) * field.self_modulate).is_equal_approx(tint):

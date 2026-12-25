@@ -245,9 +245,11 @@ def style_lines(style, size):
         yield f"theme_override_constants/shadow_outline_size = {round(style['shadow_outline'] * size * OUTLINE_PER_PIXEL)}"
 
 
-def input_lines(field, color):
+def input_lines(field, color, margins):
     """Emit the colors and the blinking of a TMP input field, whose caret and selected text use the color of the text."""
     text = vector("Color", color)
+    # TMP draws no frame around the active field, unlike the default theme of Godot.
+    yield f"theme_override_styles/focus = {margin_reference((0, 0, 0, 0), margins)}"
     # A field which only waits for the server keeps its color in the source.
     for key in ("font_color", "font_uneditable_color", "font_selected_color"):
         yield f"theme_override_colors/{key} = {text}"
@@ -261,6 +263,11 @@ def input_lines(field, color):
         yield f"caret_blink_interval = {0.5 / field['blinkRate']:.9g}"
 
 
+def margin_reference(values, margins):
+    """Register the empty style box of a margin and return its reference."""
+    return f'SubResource("{margins.setdefault(values, "margin_" + str(len(margins) + 1))}")'
+
+
 def label_lines(node, fonts, margins):
     """Emit every text property of a Label after its layout and visibility."""
     size = font_size(node)
@@ -272,7 +279,7 @@ def label_lines(node, fonts, margins):
     if any(margin):
         if min(margin) < 0:
             raise ValueError("A Godot style box cannot extend the text area")
-        yield f'theme_override_styles/normal = SubResource("{margins.setdefault(margin, "margin_" + str(len(margins) + 1))}")'
+        yield f"theme_override_styles/normal = {margin_reference(margin, margins)}"
     if node.get("autoSize"):
         yield 'script = ExtResource("text_fit")'
         yield "metadata/size_range = " + vector("Vector2", [node[key] * font_scale(node) for key in ("minSize", "maxSize")])

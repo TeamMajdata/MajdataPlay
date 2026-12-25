@@ -826,7 +826,7 @@ def convert(source, destination, scene_name, project, prefab=False):
                 if scene_name == "Login" and "/Password input/" in parent:
                     lines.extend(["secret = true", "context_menu_enabled = false", "virtual_keyboard_type = 6"])
                 lines.append(f"theme_override_font_sizes/font_size = {font_size(node)}")
-                lines.extend(input_lines(node["input"], node["color"]))
+                lines.extend(input_lines(node["input"], node["color"], margins))
             if kind == "RichTextLabel":
                 # Both source badges use the same TMP color spans. Only the keyword changes at runtime.
                 spans = re.findall(r"<#([0-9A-Fa-f]{6})>([^<]*)", node["text"])

@@ -24,6 +24,12 @@ base_font = ExtResource("font_2")
 fallbacks = Array[Font]([ExtResource("font_3"), ExtResource("font_4"), ExtResource("font_6")])
 variation_transform = Transform2D(1, 0, -0.35, 1, 0, 0)
 
+[sub_resource type="StyleBoxEmpty" id="margin_1"]
+content_margin_left = 0
+content_margin_top = 0
+content_margin_right = 0
+content_margin_bottom = 0
+
 [sub_resource type="AtlasTexture" id="atlas_1"]
 atlas = ExtResource("2")
 region = Rect2(2359.66675, 135.6665, 1598, 1604)
@@ -323,6 +329,7 @@ theme_override_fonts/font = SubResource("font_set_1")
 flat = true
 select_all_on_focus = false
 theme_override_font_sizes/font_size = 24
+theme_override_styles/focus = SubResource("margin_1")
 theme_override_colors/font_color = Color(0.88235295, 0.80784315, 0.6392157, 1)
 theme_override_colors/font_uneditable_color = Color(0.88235295, 0.80784315, 0.6392157, 1)
 theme_override_colors/font_selected_color = Color(0.88235295, 0.80784315, 0.6392157, 1)

@@ -67,6 +67,12 @@ fallbacks = Array[Font]([ExtResource("font_4"), ExtResource("font_5"), ExtResour
 variation_embolden = -0.13
 spacing_glyph = 99
 
+[sub_resource type="StyleBoxEmpty" id="margin_1"]
+content_margin_left = 0
+content_margin_top = 0
+content_margin_right = 0
+content_margin_bottom = 0
+
 [sub_resource type="ShaderMaterial" id="mask_1"]
 shader = ExtResource("mask")
 shader_parameter/radius = 0.5
@@ -1673,6 +1679,7 @@ theme_override_fonts/font = SubResource("font_set_5")
 flat = true
 select_all_on_focus = false
 theme_override_font_sizes/font_size = 25
+theme_override_styles/focus = SubResource("margin_1")
 theme_override_colors/font_color = Color(0.88235295, 0.80784315, 0.6392157, 1)
 theme_override_colors/font_uneditable_color = Color(0.88235295, 0.80784315, 0.6392157, 1)
 theme_override_colors/font_selected_color = Color(0.88235295, 0.80784315, 0.6392157, 1)

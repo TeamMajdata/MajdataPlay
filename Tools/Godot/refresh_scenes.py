@@ -51,7 +51,7 @@ MATERIAL_KEYS = {"metadata/ui_shader", "metadata/ui_alpha", "metadata/ui_paramet
 FITTER_KEYS = {"metadata/content_fit", "metadata/content_padding"}
 # TMP_InputField.InputType.Password.
 PASSWORD = "2"
-INPUT_KEYS = {"self_modulate", "secret_character", "caret_blink", "caret_blink_interval"}
+INPUT_KEYS = {"self_modulate", "theme_override_styles/focus", "secret_character", "caret_blink", "caret_blink_interval"}
 # quality_image() follows these lines in convert_scenes.convert().
 BEFORE_MATERIAL = {"metadata/" + key for key in ("thumbUpGoldColor", "thumbUpGreenColor", "thumbUpNormalColor", "apColor",
                                                 "fcColor", "draw_queue", "liquid_queue")}
@@ -370,7 +370,7 @@ class Refresher:
             if reference:
                 node.replace({slot}, [register_font(fields, node.kind, fonts)])
             if node.kind == "LineEdit":
-                lines = list(input_lines(input_fields(self.fields[node.path]), fields["color"]))
+                lines = list(input_lines(input_fields(self.fields[node.path]), fields["color"], margins))
                 node.replace(INPUT_KEYS, lines, LABEL_PREFIXES[1:], before="metadata/unity_components")
             if node.kind == "RichTextLabel":
                 node.replace({"horizontal_alignment", "vertical_alignment"},
