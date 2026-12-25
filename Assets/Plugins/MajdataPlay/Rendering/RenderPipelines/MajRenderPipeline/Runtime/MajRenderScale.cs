@@ -14,7 +14,9 @@ namespace MajdataPlay.Rendering
     internal static class MajRenderScale
     {
         private static int _maxTextureSize;
-        private static int MaxTextureSize
+
+        /// <summary>设备支持的单边纹理尺寸上限。</summary>
+        internal static int MaxTextureSize
         {
             get
             {

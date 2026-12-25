@@ -18,7 +18,13 @@ namespace MajdataPlay.GodotPlayer
     public sealed partial class Playfield : Node2D
     {
         /// <summary>The Unity sprite import scale for the default skin.</summary>
-        private const float SpritePixelsPerUnit = 100f;
+        private const float SourcePixelsPerUnit = 100f;
+
+        /// <summary>Gets the density of the packed sprites, reduced with the atlas to keep their world size.</summary>
+        private float SpritePixelsPerUnit => SourcePixelsPerUnit * _skinScale;
+
+        /// <summary>Size of the packed skin sprites relative to their source images.</summary>
+        private float _skinScale = 1f;
 
         /// <summary>Converted radial firework layer with the original effect shader.</summary>
         private Node2D _firework = null!;
@@ -102,7 +108,7 @@ namespace MajdataPlay.GodotPlayer
         public override void _Ready()
         {
             var scene = GetParent();
-            Outline = new OutlineLoader(scene.GetNode("Outline"), SpritePixelsPerUnit);
+            Outline = new OutlineLoader(scene.GetNode("Outline"));
             var path = scene is GameScene or SlideTestScene ? "Effects/NoteEffects/FireworkEffect/Firework" : "FireworkEffect/Firework";
             _firework = scene.GetNode<Node2D>(path);
             _firework.Draw += DrawFirework;
@@ -167,13 +173,14 @@ namespace MajdataPlay.GodotPlayer
         internal void Bind(IReadOnlyList<PlayableNote> notes, IReadOnlyList<EachLineDrop> guides,
             in GameModInfo mods, NoteEffectPool effects, MultTouchHandler touchHandler)
         {
+            _skin = MajInstances.SkinManager.SelectedSkin;
+            _skinScale = _skin.Atlas?.Scale ?? 1f;
             RefreshLayout();
             _touchHandler = touchHandler;
             _touchAngles = GetMeta("touch_fan_angles").AsFloat32Array();
             _touchHoldAngles = GetMeta("touch_hold_fan_angles").AsFloat32Array();
             _mods = mods;
             ApplyMask();
-            _skin = MajInstances.SkinManager.SelectedSkin;
             Outline.Start();
             Effects = new JudgmentEffects(this, effects);
             if (PlayerSession.Instance.NoteEffects is { } controller)
@@ -295,13 +302,13 @@ namespace MajdataPlay.GodotPlayer
                 return;
             }
             Stamp(this, _skin.Outline, Vector2.Zero, tint: Outline.RingColor);
-            Outline.Draw(this);
+            Outline.Draw(this, SpritePixelsPerUnit);
         }
 
         /// <summary>Projects the Unity playfield plane onto the centered canvas.</summary>
         /// <param name="point">Position in source world units.</param>
         /// <returns>The corresponding two-dimensional pixel location.</returns>
-        private static Vector2 Project(Vector3 point)
+        private Vector2 Project(Vector3 point)
         {
             return new Vector2(point.X, -point.Y) * SpritePixelsPerUnit;
         }

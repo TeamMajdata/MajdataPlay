@@ -95,6 +95,7 @@ CASES = {
     "video": Case("VIDEO_VALIDATION_PASSED", "--video"),
     "skin": Case("GODOT_SKIN_VALIDATION_PASSED", "--skin"),
     "skin-mipmaps": Case("GODOT_SKIN_SAMPLING_PASSED limit=false", "--skin-mipmaps", graphics=True),
+    "skin-limit": Case("GODOT_SKIN_SAMPLING_PASSED limit=true", "--skin-limit", graphics=True, timeout=90),
     "gauge": Case("GODOT_HUD_VALIDATION_PASSED gauge=true", "--gauge"),
     "timing-hud": Case("GODOT_HUD_VALIDATION_PASSED gauge=false", "--timing-hud"),
     "hide-grades": Case(LABEL, "--hide-grades"),

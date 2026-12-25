@@ -3,6 +3,7 @@ using Godot;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Drawing;
 using MajdataPlay.IO.Storage;
+using MajdataPlay.Rendering;
 using MajdataPlay.Scenes.Game.Notes.Skins;
 using System;
 using System.Collections.Generic;
@@ -23,6 +24,9 @@ namespace MajdataPlay.GodotPlayer
 
         /// <summary>Regions shared by the gameplay and judgment renderers.</summary>
         private readonly Dictionary<string, Texture2D> _textures = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the ratio of the packed to the source sprites, below one when they exceed the texture limit.</summary>
+        internal float Scale { get; private set; } = 1f;
 
         /// <summary>Opens the selected skin.</summary>
         /// <param name="source">The skin chosen by the shared manager.</param>
@@ -93,7 +97,13 @@ namespace MajdataPlay.GodotPlayer
             {
                 return null;
             }
-            var layout = AtlasLayout.Create(_sizes, 2, 8192);
+            var limit = Math.Min(8192, MajRenderScale.MaxTextureSize);
+            var layout = AtlasLayout.Create(_sizes, 2, limit);
+            if (layout.Scale < 1.0)
+            {
+                MajDebug.LogWarning(nameof(SkinAtlas), $"Skin images exceed a {limit}-pixel atlas; scaling them by {layout.Scale:F3}.");
+            }
+            Scale = (float)layout.Scale;
             using var image = Image.CreateEmpty(layout.Width, layout.Height, false, Image.Format.Rgba8);
             var loaded = new bool[layout.Count];
             for (var i = 0; i < layout.Count; i++)
