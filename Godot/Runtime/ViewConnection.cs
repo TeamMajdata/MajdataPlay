@@ -2,6 +2,7 @@
 using Godot;
 using MajdataPlay.Scenes.View;
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -16,8 +17,8 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Connection negotiated by the Godot TCP listener.</summary>
         private readonly WebSocketPeer _peer = new();
 
-        /// <summary>Per-connection ordered request lifetime.</summary>
-        private Task _dispatch = Task.CompletedTask;
+        /// <summary>Requests still running. The source handler returns at its first await, so a Load never blocks State.</summary>
+        private readonly List<Task> _requests = new();
 
         /// <summary>Seconds until the next source heartbeat.</summary>
         private double _heartbeat;
@@ -50,7 +51,7 @@ namespace MajdataPlay.GodotPlayer
             }
         }
 
-        /// <summary>Advances the WebSocket and dispatches the next request after any pending load.</summary>
+        /// <summary>Advances the WebSocket and starts every received request in arrival order.</summary>
         /// <param name="delta">Time since the previous host update.</param>
         /// <returns>True while the connection should remain in the active list.</returns>
         internal bool Poll(double delta)
@@ -82,18 +83,22 @@ namespace MajdataPlay.GodotPlayer
                 Send(MajdataWsService.GetSummaryJson());
                 _heartbeat = 1;
             }
-            if (!_dispatch.IsCompleted)
+            while (_peer.GetAvailablePacketCount() > 0)
             {
-                return true;
+                _requests.Add(_service.OnMessage(Encoding.UTF8.GetString(_peer.GetPacket())));
             }
-            if (_dispatch.Exception != null)
+            for (var i = _requests.Count - 1; i >= 0; i--)
             {
-                GD.PushError($"[View] {_dispatch.Exception.GetBaseException().Message}");
-                return false;
-            }
-            if (_peer.GetAvailablePacketCount() > 0)
-            {
-                _dispatch = _service.OnMessage(Encoding.UTF8.GetString(_peer.GetPacket()));
+                if (!_requests[i].IsCompleted)
+                {
+                    continue;
+                }
+                if (_requests[i].Exception is { } error)
+                {
+                    GD.PushError($"[View] {error.GetBaseException().Message}");
+                    return false;
+                }
+                _requests.RemoveAt(i);
             }
             return true;
         }

@@ -2170,7 +2170,8 @@ func view_hud() -> Array:
         labels.append(current_scene.get_node("Main_Display/" + item).text)
     return labels
 
-func editor_request(peer: WebSocketPeer, command: String, response: String, payload := {}) -> Dictionary:
+# Requests may complete out of order. Replies of the skipped type belong to an earlier request.
+func editor_request(peer: WebSocketPeer, command: String, response: String, payload := {}, skipped := "") -> Dictionary:
     var request := JSON.stringify({"requestType": command, "requestData": payload})
     if peer.send_text(request) != OK:
         fail("Cannot send the editor command " + command)
@@ -2184,7 +2185,7 @@ func editor_request(peer: WebSocketPeer, command: String, response: String, payl
             return {}
         while peer.get_available_packet_count():
             var envelope = JSON.parse_string(peer.get_packet().get_string_from_utf8())
-            if envelope.responseType == "Heartbeat":
+            if envelope.responseType == "Heartbeat" or envelope.responseType == skipped:
                 continue
             if envelope.responseType != response:
                 fail("Unexpected response type " + str(envelope.responseType) + " for " + command)
@@ -2214,9 +2215,14 @@ func check_view() -> void:
     # A wide picture shows whether the source aspect is retained.
     var picture := storage.get_current_dir().path_join("wide.png")
     Image.create(640, 360, false, Image.FORMAT_RGB8).save_png(picture)
-    status = await editor_request(peer, "Load", "LoadOk", {
-        "TrackPath": folder + "track.opus", "ImagePath": picture, "VideoPath": ""
-    })
+    # The source handler returns at its first await, so State answers while the track is still loading.
+    peer.send_text(JSON.stringify({"requestType": "Load", "requestData": {
+        "TrackPath": folder + "track.opus", "ImagePath": picture, "VideoPath": ""}}))
+    status = await editor_request(peer, "State", "Ok")
+    if status.get("State") != "Busy":
+        fail("A State request waited for the pending Load " + str(status))
+        return
+    status = await editor_request(peer, "State", "LoadOk", {}, "Ok")
     if status.get("State") != "Loaded":
         fail("Editor failed to load the installed song")
         return
