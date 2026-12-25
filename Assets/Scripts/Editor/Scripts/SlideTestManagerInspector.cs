@@ -1,5 +1,4 @@
 using MajdataPlay.Scenes.Game.Notes.Behaviours;
-using MajdataPlay.Scenes.Game.Notes.Slide.Utils;
 using MajdataPlay.TestScenes.SlideTest;
 using System;
 using UnityEditor;
@@ -23,9 +22,6 @@ namespace MajdataPlay.Editor
 
         /// <summary>The session key of the foldout of the predefined table buttons.</summary>
         private const string TableButtonsKey = "MajdataPlay.SlideTestManagerInspector.TableButtons";
-
-        /// <summary>The names of the predefined tables followed by the wifi table, created on first use.</summary>
-        private static string[]? s_tableNames;
 
         /// <summary>Repaints every frame in Play Mode so the clock stays current.</summary>
         /// <returns><see langword="true"/> while the editor is playing.</returns>
@@ -101,7 +97,7 @@ namespace MajdataPlay.Editor
         /// <param name="tableName">The table name property.</param>
         private static void DrawTablePopup(SerializedProperty tableName)
         {
-            var names = GetTableNames();
+            var names = SlideTestManager.GetTableNames();
             var index = Array.IndexOf(names, tableName.stringValue);
             var newIndex = EditorGUILayout.Popup("Table", Math.Max(index, 0), names);
             if (newIndex != index)
@@ -127,7 +123,7 @@ namespace MajdataPlay.Editor
             {
                 return false;
             }
-            var names = GetTableNames();
+            var names = SlideTestManager.GetTableNames();
             var isClicked = false;
             using (new EditorGUI.DisabledScope(!EditorApplication.isPlaying))
             {
@@ -206,43 +202,13 @@ namespace MajdataPlay.Editor
             {
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    EditorGUILayout.LabelField($"{slide.GetType().Name} {DescribeShape(slide)}");
+                    EditorGUILayout.LabelField($"{slide.GetType().Name} {SlideTestManager.DescribeShape(slide)}");
                     if (GUILayout.Button("Select", EditorStyles.miniButton, GUILayout.Width(60f)))
                     {
                         Selection.activeGameObject = slide.gameObject;
                     }
                 }
             }
-        }
-
-        /// <summary>Describes the shape of a generated slide.</summary>
-        /// <param name="slide">The slide.</param>
-        /// <returns>The slide code of an extend slide, otherwise the prefab slide type with its keys.</returns>
-        private static string DescribeShape(SlideBase slide)
-        {
-            if (slide is ExtendSlideDrop extendSlide)
-            {
-                return extendSlide.SlideCode;
-            }
-            return $"{slide.SlideType} {slide.StartPos} -> {slide.EndPos}";
-        }
-
-        /// <summary>Gets the names of the predefined tables followed by the wifi table.</summary>
-        /// <returns>The table names.</returns>
-        private static string[] GetTableNames()
-        {
-            if (s_tableNames is null)
-            {
-                var shapes = SlideTables.PredefinedShapes;
-                var names = new string[shapes.Count + 1];
-                for (var i = 0; i < shapes.Count; i++)
-                {
-                    names[i] = shapes[i].Name;
-                }
-                names[shapes.Count] = SlideTestManager.WifiTableName;
-                s_tableNames = names;
-            }
-            return s_tableNames;
         }
     }
 }

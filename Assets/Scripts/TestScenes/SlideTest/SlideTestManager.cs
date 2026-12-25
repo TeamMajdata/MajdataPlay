@@ -11,9 +11,20 @@ using MajSimai;
 using System;
 using System.Globalization;
 using System.Threading;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+using FormerlySerializedAs = MajdataPlay.GodotPlayer.InspectorAttribute;
+using GameObject = Godot.Control;
+using InspectorRange = MajdataPlay.GodotPlayer.InspectorAttribute;
+using Min = MajdataPlay.GodotPlayer.InspectorAttribute;
+using SerializeField = MajdataPlay.GodotPlayer.InspectorAttribute;
+using TextArea = MajdataPlay.GodotPlayer.InspectorAttribute;
+#else
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.Serialization;
+using InspectorRange = UnityEngine.RangeAttribute;
+#endif
 
 
 #nullable enable
@@ -30,11 +41,18 @@ namespace MajdataPlay.TestScenes.SlideTest
     /// components of a scene load only one chart, so every later generation reloads the scene and carries the settings
     /// of the manager over to the new one.
     /// </remarks>
+#if GODOT
+    internal sealed class SlideTestManager
+#else
     [DefaultExecutionOrder(-10000)]
     internal sealed class SlideTestManager : MajComponent, INoteController
+#endif
     {
         /// <summary>The table name that stands for the wifi table, which is not one of the predefined slide shapes.</summary>
         internal const string WifiTableName = "wifi";
+
+        /// <summary>The names of the predefined tables followed by the wifi table, created on first use.</summary>
+        private static string[]? s_tableNames;
 
         /// <summary>Where the slides come from.</summary>
         [SerializeField]
@@ -73,7 +91,7 @@ namespace MajdataPlay.TestScenes.SlideTest
         /// <summary>The key the predefined table shape starts at.</summary>
         [SerializeField]
         [FormerlySerializedAs("StartKey")]
-        [UnityEngine.Range(1, 8)]
+        [InspectorRange(1, 8)]
         private int _startKey = 1;
 
         /// <summary>Whether the predefined table shape is mirrored about the line through its start key and the centre.</summary>
@@ -107,7 +125,7 @@ namespace MajdataPlay.TestScenes.SlideTest
         /// <summary>How fast the clock runs compared with real time.</summary>
         [SerializeField]
         [FormerlySerializedAs("PlaybackSpeed")]
-        [UnityEngine.Range(0.05f, 2f)]
+        [InspectorRange(0.05f, 2f)]
         private float _playbackSpeed = 1f;
 
         /// <summary>The autoplay mode of the generated notes; changing it takes effect on the next generation.</summary>
@@ -133,6 +151,7 @@ namespace MajdataPlay.TestScenes.SlideTest
         [FormerlySerializedAs("LoadingIndicator")]
         private GameObject? _loadingIndicator;
 
+#if !GODOT
         /// <summary>
         /// The settings of the manager that reloaded the scene to generate a chart, as JSON, or <see langword="null"/>
         /// when the scene was not reloaded for a generation.
@@ -142,15 +161,18 @@ namespace MajdataPlay.TestScenes.SlideTest
         /// <summary>Whether the manager that reloaded the scene was selected in the editor, so that the new one is selected too.</summary>
         private static bool s_wasSelected;
 
+#endif
         /// <summary>The state of the test clock.</summary>
         private SlideTestState _state = SlideTestState.Idle;
 
+#if !GODOT
         /// <summary>Whether this scene instance has started loading a chart; the note components load only one chart.</summary>
         private bool _hasLoadedChart;
 
         /// <summary>Whether the scene was reloaded to generate a chart with restored settings.</summary>
         private bool _isGenerationRequested;
 
+#endif
         /// <summary>The chart time of this frame in seconds.</summary>
         private float _thisFrameSec;
 
@@ -163,6 +185,10 @@ namespace MajdataPlay.TestScenes.SlideTest
         /// <summary>Whether the notes were updated in this frame, so that their late update runs too.</summary>
         private bool _isUpdatedThisFrame;
 
+#if GODOT
+        /// <summary>The converted scene that owns the note components and the exported settings.</summary>
+        private readonly SlideTestScene? _scene;
+#else
         /// <summary>Whether the scene only hands over to the Init scene and must stay inactive.</summary>
         private bool _isBootstrapping;
 
@@ -177,6 +203,7 @@ namespace MajdataPlay.TestScenes.SlideTest
 
         /// <summary>The note audio manager of the scene.</summary>
         private NoteAudioManager _noteAudioManager = null!;
+#endif
 
         /// <summary>Gets the length of the chart, which has no audio, from its start to the end of the tail.</summary>
         public float AudioLength => _endSec + _tailSec;
@@ -184,12 +211,15 @@ namespace MajdataPlay.TestScenes.SlideTest
         /// <summary>Gets whether the notes are running, including while the clock is paused or stepped.</summary>
         public bool IsStart => _state is SlideTestState.Playing or SlideTestState.Paused;
 
+#if !GODOT
         /// <summary>Gets whether autoplay plays the notes.</summary>
         public bool IsAutoplay => ModInfo.AutoPlay != AutoplayModeOption.Disable;
+#endif
 
         /// <summary>Gets the mods of the generated notes: the user settings with the autoplay mode of this scene.</summary>
         public GameModInfo ModInfo { get; private set; }
 
+#if !GODOT
         /// <summary>Gets the grade autoplay judges notes with.</summary>
         public JudgeGrade AutoplayGrade => JudgeGrade.Perfect;
 
@@ -202,9 +232,11 @@ namespace MajdataPlay.TestScenes.SlideTest
         /// <summary>Gets the material that makes held holds shine.</summary>
         public Material HoldShineMaterial { get; private set; } = null!;
 
+#endif
         /// <summary>Gets the chart time of this frame in seconds.</summary>
         public float ThisFrameSec => _thisFrameSec;
 
+#if !GODOT
         /// <summary>The slide test never judges player input, so no input timestamp is mapped.</summary>
         /// <param name="inputTicks">The input timestamp.</param>
         /// <param name="seconds">Receives the current frame time.</param>
@@ -215,6 +247,7 @@ namespace MajdataPlay.TestScenes.SlideTest
             return false;
         }
 
+#endif
         /// <summary>Gets the state of the test clock.</summary>
         internal SlideTestState State => _state;
 
@@ -227,6 +260,36 @@ namespace MajdataPlay.TestScenes.SlideTest
         /// <summary>Gets the error of the latest generation, or an empty string when it succeeded.</summary>
         internal string LastError { get; private set; } = string.Empty;
 
+#if GODOT
+        /// <summary>Creates the manager of a converted scene. The scene keeps the settings that Unity serializes here.</summary>
+        /// <param name="scene">The converted scene, or null to build chart text only.</param>
+        internal SlideTestManager(SlideTestScene? scene = null)
+        {
+            _scene = scene;
+        }
+
+        /// <summary>Copies the settings exposed by the converted scene, as its inspector may change them at any time.</summary>
+        private void ReadSettings()
+        {
+            _source = _scene!.Source;
+            _simai = _scene.Simai;
+            _isSimaiSlideTranslated = _scene.IsSimaiSlideTranslated;
+            _slidePathStyle = _scene.SlidePathStyle;
+            _slideCode = _scene.SlideCode;
+            _tableName = _scene.TableName;
+            _startKey = _scene.StartKey;
+            _isMirrored = _scene.IsMirrored;
+            _duration = _scene.Duration;
+            _bpm = _scene.Bpm;
+            _leadInSec = _scene.LeadInSec;
+            _tailSec = _scene.TailSec;
+            _playbackSpeed = _scene.PlaybackSpeed;
+            _autoplay = _scene.Autoplay;
+            _isLooping = _scene.IsLooping;
+            _isGeneratingOnStart = _scene.IsGeneratingOnStart;
+            _loadingIndicator = _scene.LoadingIndicator;
+        }
+#else
         /// <summary>
         /// Restores the settings of the manager that reloaded the scene and registers the manager as the note controller,
         /// or, when the global managers do not exist yet, disables the scene and plays the Init scene, which loads this
@@ -252,8 +315,21 @@ namespace MajdataPlay.TestScenes.SlideTest
             BreakMaterial = RuntimeDatabase.Note.BreakMaterial;
             HoldShineMaterial = RuntimeDatabase.Note.HoldShineMaterial;
         }
+#endif
 
         /// <summary>Finds the note components of the scene and generates the chart when asked to.</summary>
+#if GODOT
+        internal void Start()
+        {
+            ReadSettings();
+            _scene!.ClearBackground();
+            SetLoadingIndicatorActive(false);
+            if (_isGeneratingOnStart)
+            {
+                Generate();
+            }
+        }
+#else
         private void Start()
         {
             if (_isBootstrapping)
@@ -276,24 +352,40 @@ namespace MajdataPlay.TestScenes.SlideTest
                 Generate();
             }
         }
+#endif
 
         /// <summary>Advances the clock and updates the notes while playing, or by one step while paused.</summary>
+#if GODOT
+        internal void Update()
+        {
+            ReadSettings();
+#else
         private void Update()
         {
+#endif
             var isStepping = _state == SlideTestState.Paused && _pendingStepSec > 0f;
             if (_state != SlideTestState.Playing && !isStepping)
             {
                 return;
             }
-            _thisFrameSec += isStepping ? _pendingStepSec : Time.deltaTime * _playbackSpeed;
+#if GODOT
+            var deltaTime = MajTimeline.DeltaTime;
+#else
+            var deltaTime = Time.deltaTime;
+#endif
+            _thisFrameSec += isStepping ? _pendingStepSec : deltaTime * _playbackSpeed;
             _pendingStepSec = 0f;
 
+#if GODOT
+            _scene!.Display(_thisFrameSec, AudioLength);
+#else
             Majdata<TimeDisplayer>.Instance?.OnPreUpdate();
             _noteAudioManager.OnPreUpdate();
             _noteManager.OnPreUpdate();
             _notePoolManager.OnPreUpdate();
             Majdata<ObjectCounter>.Instance?.OnPreUpdate();
             _noteManager.OnUpdate();
+#endif
             _isUpdatedThisFrame = true;
         }
 
@@ -301,20 +393,32 @@ namespace MajdataPlay.TestScenes.SlideTest
         /// Updates the judgment effects while the notes run, and runs the late update of the notes updated in this frame,
         /// then loops or stops at the end of the chart.
         /// </summary>
+#if GODOT
+        internal void LateUpdate()
+        {
+            if (IsStart && !_isUpdatedThisFrame)
+            {
+                // The shared note update of an advancing frame already includes the effects.
+                _scene!.UpdateEffects();
+            }
+#else
         private void LateUpdate()
         {
             if (IsStart)
             {
                 Majdata<NoteEffectPool>.Instance?.OnLateUpdate();
             }
+#endif
             if (!_isUpdatedThisFrame)
             {
                 return;
             }
             _isUpdatedThisFrame = false;
+#if !GODOT
             _noteAudioManager.OnLateUpdate();
             _noteManager.OnLateUpdate();
             Majdata<ObjectCounter>.Instance?.OnLateUpdate();
+#endif
 
             if (_state == SlideTestState.Playing && _thisFrameSec >= AudioLength)
             {
@@ -329,6 +433,7 @@ namespace MajdataPlay.TestScenes.SlideTest
             }
         }
 
+#if !GODOT
         /// <summary>Releases the controller registrations.</summary>
         private void OnDestroy()
         {
@@ -341,6 +446,7 @@ namespace MajdataPlay.TestScenes.SlideTest
             Majdata<INoteTimeProvider>.Free();
         }
 
+#endif
         /// <summary>
         /// Generates the chart from the current settings; ignored while a chart loads. The note components of a scene
         /// load only one chart, so once one has been loaded the scene is reloaded with the current settings, and the new
@@ -352,12 +458,17 @@ namespace MajdataPlay.TestScenes.SlideTest
             {
                 return;
             }
+#if GODOT
+            ReadSettings();
+            GenerateAsync(_scene!.Lifetime).Forget();
+#else
             if (_hasLoadedChart)
             {
                 ReloadToGenerate();
                 return;
             }
             GenerateAsync(this.GetCancellationTokenOnDestroy()).Forget();
+#endif
         }
 
         /// <summary>Pauses a playing clock or resumes a paused one.</summary>
@@ -390,11 +501,45 @@ namespace MajdataPlay.TestScenes.SlideTest
         /// <returns>The slides, in hierarchy order; empty before a chart is loaded.</returns>
         internal SlideBase[] FindSlides()
         {
+#if GODOT
+            return _scene?.FindSlides() ?? Array.Empty<SlideBase>();
+#else
             if (_noteLoader == null || _noteLoader.notes == null)
             {
                 return Array.Empty<SlideBase>();
             }
             return _noteLoader.notes.GetComponentsInChildren<SlideBase>();
+#endif
+        }
+
+        /// <summary>Describes the shape of a generated slide.</summary>
+        /// <param name="slide">The slide.</param>
+        /// <returns>The slide code of an extend slide, otherwise the prefab slide type with its keys.</returns>
+        internal static string DescribeShape(SlideBase slide)
+        {
+            if (slide is ExtendSlideDrop extendSlide)
+            {
+                return extendSlide.SlideCode;
+            }
+            return $"{slide.SlideType} {slide.StartPos} -> {slide.EndPos}";
+        }
+
+        /// <summary>Gets the names of the predefined tables followed by the wifi table.</summary>
+        /// <returns>The table names.</returns>
+        internal static string[] GetTableNames()
+        {
+            if (s_tableNames is null)
+            {
+                var shapes = SlideTables.PredefinedShapes;
+                var names = new string[shapes.Count + 1];
+                for (var i = 0; i < shapes.Count; i++)
+                {
+                    names[i] = shapes[i].Name;
+                }
+                names[shapes.Count] = WifiTableName;
+                s_tableNames = names;
+            }
+            return s_tableNames;
         }
 
         /// <summary>Builds the chart text of the current settings.</summary>
@@ -447,7 +592,11 @@ namespace MajdataPlay.TestScenes.SlideTest
             try
             {
                 // 本组件最先执行，先等一帧让场景里其他组件的 Start 都跑完（例如音符加载器在 Start 里取得音符管理器）
+#if GODOT
+                await PlayerSession.Instance.NextFrameAsync(token);
+#else
                 await UniTask.Yield(PlayerLoopTiming.Update, token);
+#endif
 
                 Fumen = BuildFumen();
                 var chart = SimaiParser.ParseChart(Fumen.AsSpan());
@@ -456,6 +605,10 @@ namespace MajdataPlay.TestScenes.SlideTest
                 {
                     AutoPlay = _autoplay
                 };
+#if GODOT
+                await _scene!.LoadNotesAsync(chart, AudioLength, ModInfo, _slidePathStyle, _isSimaiSlideTranslated);
+                token.ThrowIfCancellationRequested();
+#else
                 var tapSpeed = Math.Abs(MajEnv.UserSettings.Game.TapSpeed);
                 var noteSpeed = (float)(107.25 / (71.4184491 * Mathf.Pow(tapSpeed + 0.9975f, -0.985558604f)));
                 _noteLoader.NoteSpeed = MajEnv.UserSettings.Game.TapSpeed < 0 ? -noteSpeed : noteSpeed;
@@ -471,6 +624,7 @@ namespace MajdataPlay.TestScenes.SlideTest
                 Majdata<NoteEffectPool>.Instance?.Init();
                 await _noteManager.InitAsync();
                 await UniTask.SwitchToMainThread(token);
+#endif
 
                 _thisFrameSec = -_leadInSec;
                 _state = SlideTestState.Playing;
@@ -488,13 +642,18 @@ namespace MajdataPlay.TestScenes.SlideTest
             }
             finally
             {
+#if GODOT
+                if (!token.IsCancellationRequested)
+#else
                 if (this != null)
+#endif
                 {
                     SetLoadingIndicatorActive(false);
                 }
             }
         }
 
+#if !GODOT
         /// <summary>
         /// Keeps the current settings and reloads the scene, whose new manager restores them and generates the chart.
         /// Reloading is the only way to reset the note components, which keep the state of the chart they loaded.
@@ -538,17 +697,23 @@ namespace MajdataPlay.TestScenes.SlideTest
 #endif
             s_wasSelected = false;
         }
+#endif
 
         /// <summary>Shows or hides the loading indicator when the scene has one.</summary>
         /// <param name="isActive">Whether the indicator is shown.</param>
         private void SetLoadingIndicatorActive(bool isActive)
         {
+#if GODOT
+            if (_loadingIndicator != null && _loadingIndicator.Visible != isActive)
+#else
             if (_loadingIndicator != null && _loadingIndicator.activeSelf != isActive)
+#endif
             {
                 _loadingIndicator.SetActive(isActive);
             }
         }
 
+#if !GODOT
         /// <summary>
         /// Disables the rest of the scene before it wakes up and plays the Init scene, which sets up the global managers
         /// and then loads this scene again.
@@ -571,6 +736,7 @@ namespace MajdataPlay.TestScenes.SlideTest
             MajDebug.LogError(nameof(SlideTestManager), "The slide test scene needs the global managers of the Init scene");
 #endif
         }
+#endif
 
         /// <summary>Gets the chart time the last note of a chart ends at.</summary>
         /// <param name="chart">The chart.</param>

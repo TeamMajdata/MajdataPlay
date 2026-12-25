@@ -3,7 +3,9 @@ using MajdataPlay.Scenes.Game.Notes.Slide.Utils;
 using MajdataPlay.Scenes.Game.Parsing;
 using MajdataPlay.TestScenes.SlideTest;
 using NUnit.Framework;
+#if !GODOT
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.SlideTest
@@ -14,9 +16,11 @@ namespace MajdataPlay.Tests.Game.SlideTest
     /// </summary>
     public class SlideTestManagerTests
     {
+#if !GODOT
         /// <summary>The object that holds the manager under test.</summary>
         private GameObject _gameObject = null!;
 
+#endif
         /// <summary>The manager under test.</summary>
         private SlideTestManager _manager = null!;
 
@@ -24,16 +28,22 @@ namespace MajdataPlay.Tests.Game.SlideTest
         [SetUp]
         public void SetUp()
         {
+#if GODOT
+            _manager = new SlideTestManager();
+#else
             _gameObject = new GameObject(nameof(SlideTestManagerTests));
             _manager = _gameObject.AddComponent<SlideTestManager>();
+#endif
         }
 
+#if !GODOT
         /// <summary>Destroys the manager.</summary>
         [TearDown]
         public void TearDown()
         {
             UnityEngine.Object.DestroyImmediate(_gameObject);
         }
+#endif
 
         /// <summary>Checks that simai notes are wrapped in a chart with the tempo and an end mark.</summary>
         [Test]

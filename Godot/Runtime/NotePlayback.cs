@@ -58,6 +58,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Gets the current monotonic audio time in seconds.</summary>
         internal float Seconds { get; private set; }
 
+        /// <summary>Gets or sets the clock of the judgment animations when it differs from the chart clock.</summary>
+        internal float? EffectSeconds { get; set; }
+
         /// <summary>Gets the game and course modifiers selected for the active round.</summary>
         internal GameModInfo Mods { get; private set; }
 
@@ -153,13 +156,17 @@ namespace MajdataPlay.GodotPlayer
         /// <returns>Completion of every chart loader.</returns>
         /// <exception cref="OperationCanceledException">The scene was closed or the command superseded.</exception>
         /// <param name="music">The existing BASS track for sample-accurate answers, or null for the engine mixer.</param>
-        internal async Task LoadAsync(SimaiChart chart, int clockCount, CancellationToken token, AudioSampleWrap? music = null)
+        /// <param name="slidePathStyle">Arrow placement of connection slides, or null for the user setting.</param>
+        /// <param name="isSimaiSlideTranslated">Whether simai slides are built as extend slides, as the game does.</param>
+        internal async Task LoadAsync(SimaiChart chart, int clockCount, CancellationToken token, AudioSampleWrap? music = null,
+            SlidePathStyle? slidePathStyle = null, bool isSimaiSlideTranslated = true)
         {
             token.ThrowIfCancellationRequested();
             var loader = new NoteLoader(this)
             {
                 NoteSpeed = GameplayChart.GetNoteSpeed(MajEnv.UserSettings.Game.TapSpeed),
-                SlidePathStyle = MajEnv.UserSettings.Display.SlidePathStyle,
+                IsSimaiSlideTranslated = isSimaiSlideTranslated,
+                SlidePathStyle = slidePathStyle ?? MajEnv.UserSettings.Display.SlidePathStyle,
                 TouchSpeed = MajEnv.UserSettings.Game.TouchSpeed
             };
             if (MajEnv.Mode != RunningMode.View)
@@ -220,7 +227,7 @@ namespace MajdataPlay.GodotPlayer
             }
             if (view.Grade.HasValue && !Counter.IsGameOver)
             {
-                _field.Effects?.Show(view, Seconds);
+                _field.Effects?.Show(view, EffectSeconds ?? Seconds);
             }
             if (behaviour is not SlideBase)
             {
@@ -312,8 +319,27 @@ namespace MajdataPlay.GodotPlayer
                     _guides.RemoveAt(i);
                 }
             }
-            _field.Display(Seconds);
+            _field.Display(Seconds, EffectSeconds);
             return count != Counter.JudgeStats.TotalJudgedCount;
+        }
+
+        /// <summary>Updates only the judgment effects while the chart clock is stopped.</summary>
+        internal void UpdateEffects()
+        {
+            _effects.OnLateUpdate();
+            _field.Display(Seconds, EffectSeconds);
+        }
+
+        /// <summary>Lists the slides created by the loader, including those which are not active yet.</summary>
+        /// <returns>The slide controllers in creation order.</returns>
+        internal SlideBase[] FindSlides()
+        {
+            var slides = new SlideBase[_paths.Count];
+            for (var i = 0; i < slides.Length; i++)
+            {
+                slides[i] = _paths[i].Slide!.Behaviour;
+            }
+            return slides;
         }
 
         /// <summary>Releases the mixer channels and all pooled source note buffers.</summary>

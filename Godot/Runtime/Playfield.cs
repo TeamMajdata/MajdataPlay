@@ -53,6 +53,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Current music time, in seconds.</summary>
         private float _seconds;
 
+        /// <summary>Current position of the judgment animations, in seconds.</summary>
+        private float _effectSeconds;
+
         /// <summary>Original pool nodes in draw dispatch order.</summary>
         private Node2D[] _layers = Array.Empty<Node2D>();
 
@@ -79,7 +82,7 @@ namespace MajdataPlay.GodotPlayer
         {
             var scene = GetParent();
             Outline = new OutlineLoader(scene.GetNode("Outline"), SpritePixelsPerUnit);
-            var path = scene is GameScene ? "Effects/NoteEffects/FireworkEffect/Firework" : "FireworkEffect/Firework";
+            var path = scene is GameScene or SlideTestScene ? "Effects/NoteEffects/FireworkEffect/Firework" : "FireworkEffect/Firework";
             _firework = scene.GetNode<Node2D>(path);
             _firework.Draw += DrawFirework;
             _lines = GetNode<Node2D>("TapLines");
@@ -175,9 +178,11 @@ namespace MajdataPlay.GodotPlayer
 
         /// <summary>Sets the active window for the next Godot draw pass.</summary>
         /// <param name="seconds">The sampled chart clock.</param>
-        internal void Display(float seconds)
+        /// <param name="effectSeconds">The clock of the judgment animations, or null when they follow the chart.</param>
+        internal void Display(float seconds, float? effectSeconds = null)
         {
             _seconds = seconds;
+            _effectSeconds = effectSeconds ?? seconds;
             _firework.QueueRedraw();
             QueueRedraw();
             foreach (var layer in _layers)
@@ -380,7 +385,7 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Draws the separate material on the original firework node.</summary>
         private void DrawFirework()
         {
-            Effects?.DrawFirework(_firework, _seconds, SpritePixelsPerUnit);
+            Effects?.DrawFirework(_firework, _effectSeconds, SpritePixelsPerUnit);
         }
 
         /// <summary>Draws all touch heads and composites the judgment effects above the active playfield.</summary>
@@ -412,7 +417,7 @@ namespace MajdataPlay.GodotPlayer
                     }
                 }
             }
-            Effects.Draw(_touches, _seconds, SpritePixelsPerUnit);
+            Effects.Draw(_touches, _effectSeconds, SpritePixelsPerUnit);
         }
 
         /// <summary>Applies the source fan positions, sprite colors and serialized prefab rotations.</summary>

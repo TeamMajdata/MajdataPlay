@@ -54,6 +54,11 @@ namespace MajdataPlay
             GodotPlayer.PlayerSession.Instance.Save();
         }
 
+#if TOOLS
+        /// <summary>Gets whether View mode was requested for the slide test scene instead of the editor preview.</summary>
+        internal static bool IsSlideTest { get; private set; }
+
+#endif
         /// <summary>Enters the test or editor preview mode requested on the command line.</summary>
         /// <remarks>Like the source, the first match wins, whether or not Godot's "--" separator precedes it.</remarks>
         internal static void ApplyLaunchMode()
@@ -65,6 +70,15 @@ namespace MajdataPlay
                     MajEnv.Mode = RunningMode.Test;
                     return;
                 }
+#if TOOLS
+                if (argument == "--slide-test")
+                {
+                    // GameManager.EditorReturnScenePath opens this scene in View mode without changing the mods.
+                    MajEnv.Mode = RunningMode.View;
+                    IsSlideTest = true;
+                    return;
+                }
+#endif
                 if (argument == "--view-mode")
                 {
                     MajEnv.Mode = RunningMode.View;

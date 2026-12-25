@@ -492,10 +492,10 @@ namespace MajdataPlay.GodotPlayer
             }
             if (_background != null)
             {
-                _background.Visible = _scene is not (MajScenes.Game or MajScenes.Test or MajScenes.View);
+                _background.Visible = _scene is not (MajScenes.Game or MajScenes.Test or MajScenes.View or MajScenes.SlideTest);
                 _background.Paused = !_background.Visible;
             }
-            if (_scene is MajScenes.Game or MajScenes.View)
+            if (_scene is MajScenes.Game or MajScenes.View or MajScenes.SlideTest)
             {
                 NoteEffects = new NoteEffectManager(root);
                 root.TreeExiting += ReleaseEffects;
@@ -574,6 +574,11 @@ namespace MajdataPlay.GodotPlayer
             {
                 root.GetNode<Playfield>("Notes").RefreshLayout();
                 ((GameScene)root).RefreshEffect();
+                NoteEffects?.RefreshLayout();
+            }
+            else if (_scene == MajScenes.SlideTest)
+            {
+                root.GetNode<Playfield>("Notes").RefreshLayout();
                 NoteEffects?.RefreshLayout();
             }
             else if (_scene == MajScenes.Test)
@@ -782,7 +787,12 @@ namespace MajdataPlay.GodotPlayer
         /// <remarks>A destination that cannot be loaded leaves the current scene in place and reopens the curtain.</remarks>
         private void ChangeScene(MajScenes next)
         {
-            var path = next == MajScenes.View ? "unused/View" : next.ToString();
+            var path = next switch
+            {
+                MajScenes.View => "unused/View",
+                MajScenes.SlideTest => "Tests/SlideTest",
+                _ => next.ToString()
+            };
             var error = GetTree().ChangeSceneToFile($"res://Scenes/{path}.tscn");
             if (error != Error.Ok)
             {

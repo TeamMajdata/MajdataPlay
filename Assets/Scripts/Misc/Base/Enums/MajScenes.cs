@@ -24,5 +24,9 @@ namespace MajdataPlay
         View,
         Test,
         Empty,
+#if GODOT
+        /// <summary>The slide test scene, which the Unity editor loads by its path instead of its name.</summary>
+        SlideTest,
+#endif
     }
 }

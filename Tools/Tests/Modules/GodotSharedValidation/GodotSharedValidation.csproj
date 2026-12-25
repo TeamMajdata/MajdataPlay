@@ -96,6 +96,7 @@
     <Compile Include="$(GameTests)/Misc/Base/MajCacheTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/Utils/ReflectionTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/GamePlay/Notes/ConnSlideInfoTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/SlideTest/SlideTestManagerTests.cs" LinkBase="Game" />
     <Compile Include="$(TestRoot)/EditMode/Plugins/Buffers/RecordingArrayPool.cs" LinkBase="Shared/Plugins" />
     <Compile Include="$(TestRoot)/EditMode/Plugins/IO/AsyncAssert.cs" LinkBase="Shared/Plugins" />
     <Using Include="MajdataPlay.UnsafeKit.CLong" Alias="CLong" />

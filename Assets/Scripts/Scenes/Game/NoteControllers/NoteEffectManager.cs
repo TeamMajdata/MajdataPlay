@@ -39,7 +39,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             buttonGoodColor = scene.GetMeta(nameof(buttonGoodColor)).AsColor();
             buttonGreatColor = scene.GetMeta(nameof(buttonGreatColor)).AsColor();
             buttonPerfectColor = scene.GetMeta(nameof(buttonPerfectColor)).AsColor();
-            var path = scene is GameScene ? "Effects/NoteEffects" : "NoteEffects";
+            var path = scene is GameScene or SlideTestScene ? "Effects/NoteEffects" : "NoteEffects";
             _effectPool = new TouchFeedback(scene.GetNode<Node2D>(path + "/TouchFeedbackEffects"));
             Awake();
         }

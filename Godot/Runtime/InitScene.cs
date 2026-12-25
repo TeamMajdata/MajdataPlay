@@ -64,6 +64,11 @@ namespace MajdataPlay.GodotPlayer
                 }
                 switch (MajEnv.Mode)
                 {
+#if TOOLS
+                    case RunningMode.View when GameManager.IsSlideTest:
+                        session.Switch(MajScenes.SlideTest);
+                        break;
+#endif
                     case RunningMode.View:
                         session.Switch(MajScenes.View);
                         break;
