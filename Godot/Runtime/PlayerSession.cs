@@ -223,6 +223,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Tracks whether the application initialized the storage services.</summary>
         private bool _initialized;
 
+        /// <summary>Covers being decoded, shared by the slots showing the same song. Only used on the main thread.</summary>
+        private readonly Dictionary<string, Task<Texture2D?>> _pendingCovers = new(StringComparer.Ordinal);
+
         /// <summary>Provides the original UI font for converted label controls.</summary>
         private readonly Theme _theme = new();
 
@@ -861,42 +864,57 @@ namespace MajdataPlay.GodotPlayer
         /// <returns>The loaded texture or null for an unsupported format.</returns>
         internal static Texture2D? Texture(ReadOnlySpan<byte> bytes)
         {
-            using var image = new Image();
+            using var image = Decode(bytes);
+            return image == null ? null : ImageTexture.CreateFromImage(image);
+        }
+
+        /// <summary>Decodes an image on any thread.</summary>
+        /// <param name="bytes">Encoded source data.</param>
+        /// <returns>The pixels, or null for an unsupported format. The caller disposes them.</returns>
+        private static Image? Decode(ReadOnlySpan<byte> bytes)
+        {
+            var image = new Image();
             // Several shipped bg.jpg files contain PNG data.
             var png = bytes.StartsWith(new byte[] { 0x89, 0x50, 0x4e, 0x47 });
             var error = png ? image.LoadPngFromBuffer(bytes) : image.LoadJpgFromBuffer(bytes);
-            if (error != Error.Ok)
+            if (error == Error.Ok)
             {
-                return null;
+                return image;
             }
-            return ImageTexture.CreateFromImage(image);
+            image.Dispose();
+            return null;
         }
 
         /// <summary>Uses the original object store and bounded sprite cache for every visible cover.</summary>
         /// <param name="song">Source song selected by this pooled slot.</param>
-        /// <param name="delay">Delay before requesting uncached thumbnail data.</param>
+        /// <param name="delay">Delay before requesting an uncached cover, in milliseconds.</param>
         /// <param name="token">Cancelled when the source slot is rebound or released.</param>
-        /// <returns>The shared texture, or null if the chart has no cover.</returns>
+        /// <returns>The shared texture, or null if the chart has no readable cover.</returns>
         /// <exception cref="OperationCanceledException">The selection changed before delivery.</exception>
         internal async Task<Texture2D?> LoadCoverAsync(ISongDetail song, int delay, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            var cached = Jacket(song);
-            if (cached != null || song is not OnlineSongDetail online)
+            var cached = CachedCover(song);
+            if (cached != null)
             {
                 return cached;
             }
             await Task.Delay(delay, token);
-            await online.GetCoverPathAsync(false, null, token);
-            token.ThrowIfCancellationRequested();
-            return Jacket(online);
+            if (song is OnlineSongDetail online)
+            {
+                await online.GetCoverPathAsync(false, null, token);
+            }
+            return await ReadCoverAsync(song, token);
         }
 
-        /// <summary>Resolves the cover for a visible song, limiting retained entries to the carousel capacity.</summary>
-        /// <param name="song">The song displayed by the control.</param>
-        /// <returns>The jacket texture or null when no jacket is available.</returns>
-        internal Texture2D? Jacket(ISongDetail song)
+        /// <summary>Gets the cover already stored for a song, decoding it once for every waiting control.</summary>
+        /// <param name="song">The song whose files are available locally.</param>
+        /// <param name="token">Cancels this caller's wait without affecting other controls.</param>
+        /// <returns>The shared texture, or null if the chart has no readable cover.</returns>
+        /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+        internal async Task<Texture2D?> ReadCoverAsync(ISongDetail song, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             var path = song.CoverPath;
             if (string.IsNullOrEmpty(path))
             {
@@ -906,21 +924,77 @@ namespace MajdataPlay.GodotPlayer
             {
                 return cached;
             }
-            Texture2D? texture;
+            if (!_pendingCovers.TryGetValue(path, out var pending))
+            {
+                pending = ReadCoverAsync(path);
+                if (!pending.IsCompleted)
+                {
+                    _pendingCovers.Add(path, pending);
+                }
+            }
+            return await pending.WaitAsync(token);
+        }
+
+        /// <summary>Shows a stored cover as soon as it has been decoded.</summary>
+        /// <param name="song">The song whose files are available locally.</param>
+        /// <param name="target">The control receiving the cover while its scene is loaded.</param>
+        /// <returns>An operation that completes after the control was updated or its scene was left.</returns>
+        internal async Task ShowCoverAsync(ISongDetail song, TextureRect target)
+        {
+            target.Texture = CachedCover(song);
+            if (target.Texture != null)
+            {
+                return;
+            }
+            var cover = await ReadCoverAsync(song, CancellationToken.None);
+            if (IsInstanceValid(target))
+            {
+                target.Texture = cover;
+            }
+        }
+
+        /// <summary>Gets the cover of a song while the bounded sprite cache still holds it.</summary>
+        /// <param name="song">The song displayed by the control.</param>
+        /// <returns>The shared texture, or null when the cover has to be loaded or the song has none.</returns>
+        internal static Texture2D? CachedCover(ISongDetail song)
+        {
+            var path = song.CoverPath;
+            if (string.IsNullOrEmpty(path))
+            {
+                return null;
+            }
+            return Cache.Sprite.TryGetValue(path, out var cached) ? cached : null;
+        }
+
+        /// <summary>Reads and decodes a cover on the thread pool, then stores its texture on the main thread.</summary>
+        /// <param name="path">The cover file, which is also its key in the sprite cache.</param>
+        /// <returns>The cached texture, or null when the file is missing or unreadable.</returns>
+        private async Task<Texture2D?> ReadCoverAsync(string path)
+        {
             try
             {
-                texture = Texture(path);
+                using var image = await Task.Run(() =>
+                {
+                    var file = FileSystem.File.Open(path);
+                    return file.Exists ? Decode(file.ReadAllBytes()) : null;
+                });
+                if (image == null)
+                {
+                    return null;
+                }
+                var texture = ImageTexture.CreateFromImage(image);
+                Cache.Sprite.Set(path, texture);
+                return texture;
             }
             catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException)
             {
-                GD.PushWarning($"[List] Could not read the jacket for {song.Title}.");
+                Diagnostics.MajDebug.LogWarning(nameof(CoverSlot), $"Could not read a cover ({error.GetType().Name}).");
                 return null;
             }
-            if (texture != null)
+            finally
             {
-                Cache.Sprite.Set(path, texture);
+                _pendingCovers.Remove(path);
             }
-            return texture;
         }
 
         /// <summary>Adapts GameUpdater's lazy touch-radius drawing to Godot's canvas lifetime.</summary>

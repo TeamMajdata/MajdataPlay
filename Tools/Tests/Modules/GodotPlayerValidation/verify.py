@@ -73,6 +73,7 @@ CASES = {
     "game-over": Case("GODOT_COURSE_VALIDATION_PASSED force_exit=true", "--game-over"),
     "test": Case("GODOT_SERVICE_VALIDATION_PASSED", "--test-mode"),
     "test-argument": Case("GODOT_SERVICE_VALIDATION_PASSED", "--unseparated"),
+    "failures": Case("GODOT_FAILURE_VALIDATION_PASSED", "--failures"),
     "cabinet": Case("GODOT_CABINET_VALIDATION_PASSED", timeout=90),
     "view-video": Case("GODOT_VIEW_VIDEO_PASSED", "--view-mode --editor-video"),
     "view": Case("GODOT_VIEW_VALIDATION_PASSED", "--view-mode"),
@@ -183,6 +184,15 @@ def validate(name, case, log):
         if log.count(error + " System.IO.IOException:") != 1 or "MP4, video and PCM retained" not in log or AUTO not in log:
             raise ValueError("missing the expected recording failure or completed return to List")
         log = log.replace(error, "][expected][FFmpegRecorder]Recording finalization failed:", 1)
+    if name == "failures":
+        expected = ["ERROR: Cannot open file 'res://Scenes/99.tscn'.", "ERROR: Failed loading resource: res://Scenes/99.tscn.",
+                    "ERROR: [Scene] Could not load 99 (CantOpen)."]
+        if sys.platform != "win32":
+            expected.append("][E][SkinManager]System.UnauthorizedAccessException:")
+        for error in expected:
+            if log.count(error) != 1:
+                raise ValueError(f"expected one report of {error}")
+            log = log.replace(error, "[expected]")
     if ERROR.search(log):
         raise ValueError("engine or application error")
     if not re.search("^" + re.escape(case.marker) + r"(?:\s|$)", log, re.MULTILINE):

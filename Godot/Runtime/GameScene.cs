@@ -220,7 +220,7 @@ namespace MajdataPlay.GodotPlayer
             var color = GetMeta("difficulty_colors").AsColorArray()[level];
             GetNode<Control>(Info + "/EmbeddedSongCoverDisplayer/LevelCircle").SelfModulate = color;
             GetNode<Control>(Info + "/EmbeddedSongCoverDisplayer/BG/LevelColor").SelfModulate = color;
-            ShowJacket(session.Jacket(song));
+            ShowJacket(PlayerSession.CachedCover(song));
             Counter.BindDisplay(this, history, Mods.AutoPlay != AutoplayModeOption.Disable);
             _load = PrepareAsync(song, level, _lifetime.Token);
         }
@@ -300,8 +300,6 @@ namespace MajdataPlay.GodotPlayer
             token.ThrowIfCancellationRequested();
             BeginDownload("MAJTEXT_DOWNLOADING_PICTURE");
             await song.GetCoverPathAsync(true, _download, token);
-            token.ThrowIfCancellationRequested();
-            ShowJacket(PlayerSession.Instance.Jacket(song));
             if (!_round.ChartSettings.DisableVideoBG && !MajEnv.UserSettings.Game.SkipVideoDownload)
             {
                 BeginDownload("MAJTEXT_DOWNLOADING_VIDEO");
@@ -326,6 +324,7 @@ namespace MajdataPlay.GodotPlayer
                 ? await LoadOnlineAsync(online, token)
                 : await song.GetMaidataAsync(token: token);
             token.ThrowIfCancellationRequested();
+            ShowJacket(await PlayerSession.Instance.ReadCoverAsync(song, token));
             var content = file.Charts[level].Fumen;
             var mirror = MajEnv.UserSettings.Game.Mirror;
             if (mirror != MirrorOption.Off)

@@ -61,18 +61,18 @@ namespace MajdataPlay.GodotPlayer
 
         /// <summary>Uses the same slot for the current song until the source manager releases it.</summary>
         /// <param name="detail">Song selected by the source binding window.</param>
-        /// <param name="loadDelayMS">Delay before uncached online art is requested.</param>
+        /// <param name="loadDelayMS">Delay before uncached art is requested.</param>
         internal virtual void SetSongDetail(ISongDetail detail, int loadDelayMS = 0)
         {
             _pending?.Cancel();
             _pending?.Dispose();
             _pending = null;
-            Image.Texture = PlayerSession.Instance.Jacket(detail);
+            Image.Texture = PlayerSession.CachedCover(detail);
             _loading.Hide();
-            if (Image.Texture == null && detail is OnlineSongDetail online)
+            if (Image.Texture == null)
             {
                 _pending = new CancellationTokenSource();
-                Owner.RequestCover(online, Image, _loading, loadDelayMS, _pending.Token);
+                Owner.RequestCover(detail, Image, _loading, loadDelayMS, _pending.Token);
             }
         }
     }

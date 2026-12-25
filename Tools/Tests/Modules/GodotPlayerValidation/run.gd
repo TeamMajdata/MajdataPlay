@@ -224,6 +224,53 @@ func check_sensors(style: String) -> void:
         print("GODOT_SENSOR_VALIDATION_PASSED ", style, ", ", geometry.size(), " positions, two contacts")
         finish()
 
+func check_failures(skins: String) -> void:
+    # An unreadable skin folder fails the original loader. Title must still open, as under Unity.
+    if OS.get_name() != "Windows":
+        FileAccess.set_unix_permissions(skins, 0x1ed)
+    var overlay: Control = root.get_node("PlayerSession/GlobalCanvas")
+    while overlay.visible:
+        await process_frame
+    # A destination without a scene file closes the curtain. The failure has to open it again.
+    root.get_node("PlayerSession").call("Switch", 99, false)
+    while not overlay.visible:
+        await process_frame
+    while overlay.visible:
+        await process_frame
+    if current_scene.name != "Title":
+        fail("The failed navigation replaced the current scene")
+        return
+    while current_scene.get_node(MAIN + "Title echo bg/LoadingPrefab").visible:
+        await process_frame
+    await key_stroke(KEY_ENTER)
+    # Login and List are entered without the automatic reveal and open the curtain themselves.
+    await scene_named("Login")
+    while overlay.visible:
+        await process_frame
+    await key_stroke(KEY_X)
+    await scene_named("List")
+    while overlay.visible:
+        await process_frame
+    # Uncached local covers wait for the original scroll delay behind their loading indicator.
+    var covers: Array[Node] = []
+    for i in range(3):
+        await key_stroke(KEY_RIGHT)
+        for item in current_scene.get_node(MAIN + "CoverList").find_children("LoadingPrefab", "", true, false):
+            if item.is_visible_in_tree() and not covers.has(item):
+                covers.append(item)
+    if covers.is_empty():
+        fail("Uncached local covers were decoded without the original delay")
+        return
+    while covers.any(func(item): return item.is_visible_in_tree()):
+        await process_frame
+    var decoded := func(item):
+        return item.get_parent().find_children("*", "TextureRect", true, false).any(func(image): return image.texture is ImageTexture)
+    if not covers.all(decoded):
+        fail("A decoded cover did not reach its slot")
+        return
+    print("GODOT_FAILURE_VALIDATION_PASSED skin, scene, curtain and covers")
+    finish()
+
 func check_mobile_suspend() -> bool:
     # A suspended mobile process may end without a quit notification.
     var file := storage.get_current_dir().path_join("settings.json")
@@ -3033,6 +3080,12 @@ func run() -> void:
         var system_options := FileAccess.open(storage.get_current_dir().path_join("system-settings.json"), FileAccess.WRITE)
         system_options.store_string(JSON.stringify(native_settings))
         system_options.close()
+    var skins := storage.get_current_dir().path_join("Skins")
+    var failures := OS.get_cmdline_user_args().has("--failures")
+    if failures and OS.get_name() != "Windows":
+        if DirAccess.make_dir_absolute(skins) != OK or FileAccess.set_unix_permissions(skins, 0) != OK:
+            fail("Could not lock the isolated skin directory")
+            return
     var main_scene: String = ProjectSettings.get_setting("application/run/main_scene")
     if change_scene_to_file(main_scene) != OK:
         fail("Cannot open the configured main scene")
@@ -3060,6 +3113,9 @@ func run() -> void:
         await check_service()
         return
     await scene_named("Title")
+    if failures:
+        await check_failures(skins)
+        return
     if OS.get_cmdline_user_args().has("--pacing"):
         await check_frame_pacing()
         return

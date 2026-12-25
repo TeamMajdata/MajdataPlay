@@ -118,16 +118,16 @@ namespace MajdataPlay.GodotPlayer
             Carousel.Restore(session.Songs);
         }
 
-        /// <summary>Shares a request between the foreground cover and thumbnail for the same online chart.</summary>
-        /// <param name="online">Selected source song.</param>
+        /// <summary>Shares a request between the foreground cover and thumbnail for the same chart.</summary>
+        /// <param name="song">Selected source song.</param>
         /// <param name="cover">One existing image in the exported pool.</param>
         /// <param name="loading">Its loading indicator.</param>
         /// <param name="delay">Delay supplied by the original cursor.</param>
         /// <param name="token">Cancelled when the slot is returned to the pool.</param>
-        internal void RequestCover(OnlineSongDetail online, TextureRect cover, Control loading, int delay, CancellationToken token)
+        internal void RequestCover(ISongDetail song, TextureRect cover, Control loading, int delay, CancellationToken token)
         {
             loading.Show();
-            var request = PlayerSession.Instance.LoadCoverAsync(online, delay, token);
+            var request = PlayerSession.Instance.LoadCoverAsync(song, delay, token);
             var task = ShowCoverAsync(request, cover, loading, token);
             PlayerSession.Instance.TrackSelectionTask(task, token);
         }

@@ -497,7 +497,7 @@ namespace MajdataPlay.Scenes.Result
             avgJudgeTime.text = FormatAverage(result.NoteJudgeDiffs);
 
 #if GODOT
-            cover.GetNode<TextureRect>("CoverImage").Texture = PlayerSession.Instance.Jacket(song);
+            _ = PlayerSession.Instance.ShowCoverAsync(song, cover.GetNode<TextureRect>("CoverImage"));
             rank.text = MaiScoreDisplayer.FormatRank(result.Acc.DX);
 #else
             LoadCover(song).Forget();
