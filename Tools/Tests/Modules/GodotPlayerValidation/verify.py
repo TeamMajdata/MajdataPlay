@@ -143,15 +143,20 @@ SMOKE = ("scenes", "search", "preview", "settings", "import", "player")
 
 
 def background_engine(engine):
-    """Copy the macOS editor as an agent application, which cannot take the focus from the desktop."""
+    """Prepare a macOS editor that cannot become active, and the library that keeps it in the background."""
     app = next((path for path in Path(engine).resolve().parents if path.suffix == ".app"), None)
     if sys.platform != "darwin" or app is None:
         return None
-    copy = WORK / f"background-{Path(engine).stat().st_mtime_ns}" / app.name
+    source = HERE / "background_app.m"
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()[:12]
+    copy = WORK / f"background-{Path(engine).stat().st_mtime_ns}-{digest}" / app.name
+    library = copy.parent / "background_app.dylib"
     if not copy.exists():
         with tempfile.TemporaryDirectory(dir=WORK) as temporary:
             staged = Path(temporary) / "engine" / app.name
             staged.parent.mkdir()
+            subprocess.run(["xcrun", "clang", "-dynamiclib", "-fobjc-arc", "-framework", "AppKit", "-arch", "arm64",
+                            "-arch", "x86_64", "-o", str(staged.parent / library.name), str(source)], check=True)
             subprocess.run(["cp", "-Rc", str(app), str(staged)], check=True)
             info = staged / "Contents/Info.plist"
             values = plistlib.loads(info.read_bytes())
@@ -165,7 +170,7 @@ def background_engine(engine):
                 # Another driver finished the same copy first.
                 if not copy.exists():
                     raise
-    return str(copy / Path(engine).resolve().relative_to(app))
+    return str(copy / Path(engine).resolve().relative_to(app)), str(library)
 
 
 @contextmanager
@@ -572,7 +577,7 @@ def run_case(name, engine, output, renderer="mobile", song=None, levels=None, fo
     logfile = output / (name + ".log")
     background = background_engine(engine) if case.graphics and not foreground else None
     if background:
-        engine = background
+        engine, env["DYLD_INSERT_LIBRARIES"] = background
         env["MAJDATA_TEST_BACKGROUND"] = "1"
     with isolated_profile(name, output, env), tempfile.TemporaryDirectory(dir=output) as scratch:
         recording = Path(scratch) / "capture.mp4"
