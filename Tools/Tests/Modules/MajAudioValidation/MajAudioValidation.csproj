@@ -1,0 +1,49 @@
+<Project>
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>../../../../Temp/MajAudioValidation/obj/</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>../../../../Temp/MajAudioValidation/obj/</MSBuildProjectExtensionsPath>
+    <OutputPath>../../../../Temp/MajAudioValidation/bin/</OutputPath>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Select the OpenHarmony player's branches; the library itself is built for this computer. -->
+    <DefineConstants>UNITY_OPENHARMONY</DefineConstants>
+    <RestoreSources>$(MSBuildThisFileDirectory)</RestoreSources>
+    <NuGetAudit>false</NuGetAudit>
+    <!-- The sample base class predates nullable annotations. -->
+    <NoWarn>CS8618;CS8632</NoWarn>
+    <!-- The API client wants a newer System.Text.Json than the SDK has; only its stream type is used here. -->
+    <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/OpenHarmony/*.cs" Link="Production/OpenHarmony/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackContent.cs" Link="Production/AnswerTrackContent.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AnswerTrackRenderer.cs" Link="Production/AnswerTrackRenderer.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AudioGroupScope.cs" Link="Production/AudioGroupScope.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AudioLevel.cs" Link="Production/AudioLevel.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AudioLevelMeter.cs" Link="Production/AudioLevelMeter.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/AudioSampleWrap.cs" Link="Production/AudioSampleWrap.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/IAudioRecorder.cs" Link="Production/IAudioRecorder.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/IPausableSoundProvider.cs" Link="Production/IPausableSoundProvider.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/IPcmSource.cs" Link="Production/IPcmSource.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/ISoundProvider.cs" Link="Production/ISoundProvider.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/IWavPcmSource.cs" Link="Production/IWavPcmSource.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/LoudnessMeter.cs" Link="Production/LoudnessMeter.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Audio/PreRollAudioSample.cs" Link="Production/PreRollAudioSample.cs" />
+    <Compile Include="../../../../Assets/Scripts/IO/Base/Enums/SFXSampleType.cs" Link="Production/SFXSampleType.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Net/DownloadResponse.cs" Link="Production/DownloadResponse.cs" />
+    <Compile Include="../../../../Assets/Plugins/MajdataPlay/Buffers/PooledArray.cs" Link="Production/PooledArray.cs" />
+    <Compile Include="../../../../Assets/Plugins/MajdataPlay/Buffers/PooledDisposable.cs" Link="Production/PooledDisposable.cs" />
+    <Compile Include="../../../../Assets/Plugins/MajdataPlay/UnsafeKit/UnsafeHelper.cs" Link="Production/UnsafeHelper.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="MajdataNet.Client" HintPath="../../../../Assets/Packages/TeamMajdata.MajdataNet.Client.1.0.0/lib/netstandard2.1/MajdataNet.Client.dll" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

@@ -846,7 +846,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             {
                 return true;
             }
-            if (MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.Unity)
+            if (AudioManager.ActiveBackend == SoundBackendOption.Unity)
             {
                 return true;
             }

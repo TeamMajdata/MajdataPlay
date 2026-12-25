@@ -265,7 +265,7 @@ namespace MajdataPlay.IO
             var extension = System.IO.Path.GetExtension(isFileUri ? uri.LocalPath : filePath).ToLowerInvariant();
             return extension switch
             {
-                ".opus" => throw new InvalidAudioTrackException("OpenHarmony does not support Opus tracks", filePath),
+                ".opus" => throw new InvalidAudioTrackException("Unity audio cannot play Opus tracks on OpenHarmony; select the OHAudio backend", filePath),
                 ".mp3" => AudioType.MPEG,
                 ".ogg" => AudioType.OGGVORBIS,
                 ".wav" => AudioType.WAV,

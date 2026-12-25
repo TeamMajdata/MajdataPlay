@@ -145,6 +145,9 @@ out.log
 !/Tools/Tests/Modules/AnswerTrackValidation/AnswerTrackValidation.csproj
 !/Tools/Tests/Modules/AnswerTrackBassValidation/AnswerTrackBassValidation.csproj
 
+# Independent validation of the OpenHarmony audio backend against the real MajAudio library; builds into Temp/MajAudioValidation.
+!/Tools/Tests/Modules/MajAudioValidation/MajAudioValidation.csproj
+
 # Independent full Java API wrapper CLI and its validation harness.
 !/Tools/CSharp/AndroidJavaWrapperGenerator/AndroidJavaWrapperGenerator.csproj
 !/Tools/Tests/Modules/AndroidJavaWrapperGeneratorValidation/AndroidJavaWrapperGeneratorValidation.csproj

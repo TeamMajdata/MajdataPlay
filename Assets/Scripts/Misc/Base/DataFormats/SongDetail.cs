@@ -189,16 +189,6 @@ namespace MajdataPlay
             }
             return FindMaidataEntry(entries) is not null && FindFileEntry(entries, SongStorage.SupportedTrackFileNames) is not null;
         }
-#if UNITY_OPENHARMONY
-        /// <summary>Checks whether a directory is rejected because its only track is an Opus file, which OpenHarmony cannot play.</summary>
-        /// <param name="entries">The directory's immediate entries.</param>
-        /// <returns>True when the directory holds an Opus track and no supported one.</returns>
-        internal static bool HasOnlyOpusTrack(FileSystemEntry[] entries)
-        {
-            var hasSupportedTrack = FindFileEntry(entries, SongStorage.SupportedTrackFileNames) is not null;
-            return !hasSupportedTrack && FindEntry(entries, "track.opus", false) is not null;
-        }
-#endif
         /// <summary>Reads, parses and creates a chart on the calling thread from one enumeration of its directory.</summary>
         /// <param name="directory">The authoritative directory handle containing the chart.</param>
         /// <param name="entries">The directory's immediate entries from one enumeration, or null to enumerate them here.</param>

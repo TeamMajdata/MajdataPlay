@@ -81,6 +81,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             Assert.That(MajEnv.FRAME_LENGTH_SEC, Is.EqualTo(1f / 60));
             Assert.That(MajEnv.FRAME_LENGTH_MSEC, Is.EqualTo(1000f / 60).Within(1e-4f));
             Assert.That(MajEnv.SupportedAudioFormats, Does.Contain(".mp3"));
+            Assert.That(MajEnv.SupportedAudioFormats, Does.Contain(".opus"));
             Assert.That(MajEnv.SupportedVideoFormats, Does.Contain(".mp4"));
             Assert.That(MajEnv.UserAgent, Is.EqualTo($"{MajEnv.ProductName}/{MajInstances.GameVersion}"));
             Assert.That(MajEnv.Randomizer, Is.SameAs(MajEnv.Randomizer));

@@ -175,6 +175,16 @@ dotnet run -c Release --project Tools/Tests/Modules/ManagedBassValidation/Manage
 ./Tools/Tests/Modules/ManagedBassValidation/Il2Cpp/run-android.ps1 -Architecture arm64
 ```
 
+## OpenHarmony audio backend
+
+See `MajAudioValidation/README.md`. It builds the MajAudio library for this computer and runs the game's
+OHAudio classes against it with an offline output, so no OpenHarmony device is needed.
+
+```bash
+python3 Tools/Native/MajAudio/build.py --host Temp/MajAudioValidation/native
+dotnet run -c Release --project Tools/Tests/Modules/MajAudioValidation/MajAudioValidation.csproj -- Temp/MajAudioValidation/native
+```
+
 ## CustomSkin loading memory and atlas layout
 
 ```powershell

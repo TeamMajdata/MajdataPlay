@@ -82,9 +82,7 @@ namespace MajdataPlay
         public static readonly string[] SupportedAudioFormats = new string[]
         {
             ".mp3",
-#if !UNITY_OPENHARMONY // Unity audio, the only OpenHarmony backend, cannot decode Opus
             ".opus",
-#endif
             ".ogg",
             ".aac",
             ".wav"

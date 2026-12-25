@@ -90,6 +90,37 @@ namespace MajdataPlay.Tests.Game.IO
             _settings.Dispose();
         }
 
+        /// <summary>Checks that the selected backend is the active one, except for the OpenHarmony engine when it is not running.</summary>
+        /// <param name="selected">The stored setting.</param>
+        /// <param name="active">The backend that has to play.</param>
+        [TestCase(SoundBackendOption.Unity, SoundBackendOption.Unity)]
+        [TestCase(SoundBackendOption.Wasapi, SoundBackendOption.Wasapi)]
+        [TestCase(SoundBackendOption.Asio, SoundBackendOption.Asio)]
+        [TestCase(SoundBackendOption.BassSimple, SoundBackendOption.BassSimple)]
+        [TestCase(SoundBackendOption.OHAudio, SoundBackendOption.Unity)]
+        public void ActiveBackend_ReplacesAnEngineThatIsNotRunning(SoundBackendOption selected, SoundBackendOption active)
+        {
+            _settings.SystemSettings.Audio.Backend = selected;
+
+            Assert.That(AudioManager.ActiveBackend, Is.EqualTo(active));
+            Assert.That(_settings.SystemSettings.Audio.Backend, Is.EqualTo(selected), "The setting must survive the fallback.");
+        }
+
+        /// <summary>Checks that command groups can be used on a backend that has none.</summary>
+        [Test]
+        public void BeginGroup_DoesNothingWithoutAnEngine()
+        {
+            _settings.SystemSettings.Audio.Backend = SoundBackendOption.BassSimple;
+
+            Assert.DoesNotThrow(() =>
+            {
+                using (AudioManager.BeginGroup())
+                using (AudioManager.BeginGroup())
+                {
+                }
+            });
+        }
+
 #if UNITY_STANDALONE
         /// <summary>Checks the stereo routing generated for every supported speaker layout.</summary>
         /// <param name="channels">The output channel count.</param>

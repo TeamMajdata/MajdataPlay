@@ -80,7 +80,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(user.Game.ButtonRingForTouch, Is.True);
             Assert.That(system.Rendering.MainScreenTransform, Is.True);
 #if UNITY_OPENHARMONY
-            Assert.That(system.Audio.Backend, Is.EqualTo(SoundBackendOption.Unity));
+            Assert.That(system.Audio.Backend, Is.EqualTo(SoundBackendOption.OHAudio));
 #else
             Assert.That(system.Audio.Backend, Is.EqualTo(SoundBackendOption.BassSimple));
 #endif

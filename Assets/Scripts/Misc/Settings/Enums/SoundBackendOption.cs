@@ -12,6 +12,9 @@ namespace MajdataPlay.Settings
         [DisableValues(Platforms = SettingPlatform.OpenHarmony)]
         Asio,
         [DisableValues(Platforms = SettingPlatform.OpenHarmony)]
-        BassSimple
+        BassSimple,
+        // The MajAudio engine, which plays through the OHAudio API of OpenHarmony.
+        [DisableValues(Platforms = SettingPlatform.All & ~SettingPlatform.OpenHarmony)]
+        OHAudio
     }
 }

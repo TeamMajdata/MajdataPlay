@@ -363,13 +363,6 @@ namespace MajdataPlay.Collections
                         scan.Songs[index] = SongDetail.Load(directory, entries, _cancellationToken);
                         Interlocked.Increment(ref _loadedChartCount);
                     }
-#if UNITY_OPENHARMONY
-                    else if (SongDetail.HasOnlyOpusTrack(entries))
-                    {
-                        MajDebug.LogError(nameof(SongCollectionScanner), $"Skipped chart directory '{entry.Location}': OpenHarmony cannot play track.opus. " +
-                            $"Supported tracks: {string.Join(", ", SongStorage.SupportedTrackFileNames)}");
-                    }
-#endif
                 }
             }
             catch (OperationCanceledException exception)
