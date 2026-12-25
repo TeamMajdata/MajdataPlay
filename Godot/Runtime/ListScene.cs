@@ -85,7 +85,7 @@ namespace MajdataPlay.GodotPlayer
             _manager?.Update();
             Profile.Update();
             CenterCover.LateUpdate();
-            Collections.UpdateTitles((float)delta);
+            Collections.UpdateTitles(SceneTiming.LimitDelta(delta));
             var wasFavorite = Favorite.IsFavorite;
             Favorite.LateUpdate();
             if (Favorite.IsFavorite != wasFavorite)

@@ -1093,7 +1093,7 @@ namespace MajdataPlay.GodotPlayer
                 CabinetLed.OnLateUpdate();
                 _dummyLedRenderer.OnLateUpdate();
 #endif
-                SceneControls.UpdateControls((float)delta);
+                SceneControls.UpdateControls(SceneTiming.LimitDelta(delta));
                 UiInputFrameClock.OnLateUpdate();
             }
         }

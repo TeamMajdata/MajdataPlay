@@ -41,7 +41,7 @@ namespace MajdataPlay.GodotPlayer
                 return;
             }
             var changed = _revision != _manager.Revision;
-            _manager.UpdateTitles((float)delta, changed);
+            _manager.UpdateTitles(SceneTiming.LimitDelta(delta), changed);
             _revision = _manager.Revision;
             _manager.Current.LateUpdate();
         }

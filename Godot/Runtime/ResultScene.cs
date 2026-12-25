@@ -149,7 +149,7 @@ namespace MajdataPlay.GodotPlayer
         public override void _Process(double delta)
         {
             _profile.Update();
-            _indicators.Advance((float)delta);
+            _indicators.Advance(SceneTiming.LimitDelta(delta));
             if (_pending.Exception != null)
             {
                 Diagnostics.MajDebug.LogWarning(nameof(ResultScene), $"Account request failed ({_pending.Exception.GetBaseException().GetType().Name}).");

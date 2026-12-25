@@ -695,7 +695,7 @@ namespace MajdataPlay.GodotPlayer
             if (_effect != null)
             {
                 _effect.Display(_effectTime);
-                _effectTime += delta;
+                _effectTime += SceneTiming.LimitDelta(delta);
             }
             if (_finishing)
             {

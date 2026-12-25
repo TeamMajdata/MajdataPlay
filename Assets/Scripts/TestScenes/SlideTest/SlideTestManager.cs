@@ -371,7 +371,7 @@ namespace MajdataPlay.TestScenes.SlideTest
                 return;
             }
 #if GODOT
-            var deltaTime = MajTimeline.DeltaTime;
+            var deltaTime = SceneTiming.LimitDelta(MajTimeline.DeltaTime);
 #else
             var deltaTime = Time.deltaTime;
 #endif

@@ -62,6 +62,13 @@ func run(player: SceneTree) -> bool:
     if not tree.check_timebar(board.get_node("Dynamic/Time"), scene.Seconds, scene.Length):
         return false
     scene.TogglePause()
+    # Unity limits the time of a stalled frame to a third of a second.
+    var resumed: float = scene.Seconds
+    OS.delay_msec(800)
+    await tree.process_frame
+    await tree.process_frame
+    if scene.Seconds - resumed > 0.7:
+        return fail("A stalled frame advanced the clock by " + str(scene.Seconds - resumed))
     if not await until("Paused"):
         return false
     if scene.Seconds < scene.Length or scene.JudgedCount != 2:

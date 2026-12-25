@@ -58,7 +58,7 @@ namespace MajdataPlay.GodotPlayer
         {
             if (_clip != null)
             {
-                _elapsed += (float)delta;
+                _elapsed += SceneTiming.LimitDelta(delta);
                 Apply(Sample(_clip, _elapsed));
                 if (_elapsed < _clip[^1].X)
                 {
