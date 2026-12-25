@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 #nullable enable
@@ -106,13 +107,13 @@ namespace MajdataPlay.Rendering
             {
                 _sub.GetWorldCorners(_corners);
                 var worldToMain = _main.worldToLocalMatrix;
-                var lowerEdge = float.PositiveInfinity;
-                foreach (var corner in _corners)
+                Span<float> heights = stackalloc float[4];
+                for (var i = 0; i < heights.Length; i++)
                 {
-                    lowerEdge = Mathf.Min(lowerEdge, worldToMain.MultiplyPoint3x4(corner).y);
+                    heights[i] = worldToMain.MultiplyPoint3x4(_corners[i]).y;
                 }
                 var rect = _main.rect;
-                padding.w = Mathf.Max(padding.w, Mathf.Clamp(rect.yMax - lowerEdge, 0f, rect.height));
+                padding.w = Mathf.Max(padding.w, MainDisplayUiClipEdge.GetTopPadding(heights, rect.yMax, rect.height));
             }
             if (_mask.padding != padding)
             {

@@ -16,6 +16,9 @@ namespace MajdataPlay.GodotPlayer.Layout
         /// <summary>The geometry calculated by the linked Unity source.</summary>
         private ScreenPosCanvasLayout _layout;
 
+        /// <summary>Boundary between the displays of the active scene canvas.</summary>
+        private MainDisplayClip? _clip;
+
         /// <summary>Maps the source canvas to Godot's resolution-independent viewport.</summary>
         internal Vector2 Scale => _visible / _layout.CanvasSize;
 
@@ -62,7 +65,8 @@ namespace MajdataPlay.GodotPlayer.Layout
             canvas.Size = _layout.CanvasSize;
             canvas.Position = Vector2.Zero;
             canvas.Scale = Scale;
-            if (canvas.GetNodeOrNull<Control>("Main_Display") is { } main)
+            var main = canvas.GetNodeOrNull<Control>("Main_Display");
+            if (main != null)
             {
                 main.Scale = Vector2.One;
                 Place(main, _layout.MainDisplayPosition);
@@ -71,10 +75,26 @@ namespace MajdataPlay.GodotPlayer.Layout
             {
                 sub.Scale = Vector2.One * _layout.SubDisplayScale;
                 Place(sub, _layout.SubDisplayPosition);
+                if (main != null)
+                {
+                    RefreshClip(main, sub);
+                }
             }
             ApplyCover(canvas.GetNodeOrNull<Control>("Sub_Cover"), _layout.SubCover);
             ApplyCover(canvas.GetNodeOrNull<Control>("Sub_Cover_Bottom"), _layout.SubCoverBottom);
             ApplyCover(canvas.GetNodeOrNull<Control>("Sub_Cover_Top"), _layout.SubCoverTop);
+        }
+
+        /// <summary>Installs the original main-display boundary once per scene and follows later layout changes.</summary>
+        /// <param name="main">Placed main display.</param>
+        /// <param name="sub">Placed sibling sub display.</param>
+        private void RefreshClip(Control main, Control sub)
+        {
+            if (_clip?.IsFor(main) != true && MainDisplayClip.IsRequired(main))
+            {
+                _clip = new MainDisplayClip(main, sub);
+            }
+            main.QueueRedraw();
         }
 
         /// <summary>Resizes a cover and accounts for the original sprite's flip and pivot.</summary>

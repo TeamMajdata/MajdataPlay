@@ -65,6 +65,7 @@
     <Compile Include="$(TestRoot)/PlayMode/Game/GamePlay/Support/GamePlayInputFrames.cs" LinkBase="Shared" />
     <Compile Include="$(GameTests)/GamePlay/Manager/FnControllerTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/Rendering/DriverLowLatencyPacerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Rendering/MainDisplayUiClipEdgeTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/Rendering/VSyncFramePacerTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/Rendering/PacingFailureWindowTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/Rendering/PresentWaitPacerTests.cs" LinkBase="Game" />

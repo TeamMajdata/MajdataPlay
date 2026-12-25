@@ -351,6 +351,7 @@
     <Compile Include="$(Misc)/Base/Extensions/TypeExtensions.cs" LinkBase="Shared/Settings" />
     <Compile Include="$(Misc)/Base/TMPMarqueeText.cs" LinkBase="Shared/UI" />
     <Compile Include="$(Misc)/Rendering/UiBackdropStyle.cs" LinkBase="Shared/Rendering" />
+    <Compile Include="$(Misc)/Rendering/MainDisplayUiClipEdge.cs" LinkBase="Shared/Rendering" />
     <Compile Include="$(Misc)/Rendering/UiOutlineTheme.cs" LinkBase="Shared/Rendering" />
     <Compile Include="$(Misc)/Rendering/UiOutlineMode.cs" LinkBase="Shared/Rendering" />
     <Compile Include="$(Misc)/i18n/*.cs" Exclude="$(Misc)/i18n/LocalizeTMP.cs" LinkBase="Shared/Localization" />

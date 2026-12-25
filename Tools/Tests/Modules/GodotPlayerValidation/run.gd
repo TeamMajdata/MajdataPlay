@@ -1548,6 +1548,46 @@ func capture_canvas() -> Image:
     RenderingServer.force_draw(false)
     return root.get_texture().get_image()
 
+func drawn_rows(item: Control) -> Vector2i:
+    # Nothing advances between the two draws, so every difference comes from this branch.
+    RenderingServer.force_draw(false)
+    var shown := root.get_texture().get_image()
+    item.visible = false
+    RenderingServer.force_draw(false)
+    var hidden := root.get_texture().get_image()
+    item.visible = true
+    var rows := Vector2i(shown.get_height(), -1)
+    for y in shown.get_height():
+        for x in shown.get_width():
+            var change := shown.get_pixel(x, y) - hidden.get_pixel(x, y)
+            if absf(change.r) + absf(change.g) + absf(change.b) > 0.02:
+                rows = Vector2i(mini(rows.x, y), maxi(rows.y, y))
+                break
+    return rows
+
+func check_main_clip() -> void:
+    # MainDisplayUiClip keeps the oversized upper ring buttons below the secondary display.
+    await create_timer(1.0).timeout
+    var main: Control = current_scene.get_node(MAIN.trim_suffix("/"))
+    var sub: Control = current_scene.get_node(SUB.trim_suffix("/"))
+    var ratio := root.get_final_transform().get_scale().y
+    var edge := sub.get_global_rect().end.y * ratio
+    if edge < main.get_global_rect().position.y * ratio + 1:
+        fail("The clipping fixture requires overlapping displays")
+        return
+    var overflow := false
+    for item in main.get_node("Buttons").get_children():
+        overflow = overflow or item.is_visible_in_tree() and item.get_global_rect().position.y * ratio < edge - 1
+    if not overflow:
+        fail("No upper button reaches the secondary display")
+        return
+    var rows := drawn_rows(main)
+    if absf(rows.x - edge) > 1.5:
+        fail("Main_Display drew from row " + str(rows.x) + " with the secondary display ending at " + str(edge))
+        return
+    print("GODOT_MAIN_CLIP_PASSED rows ", rows, " edge ", edge)
+    finish()
+
 func check_backdrop(mode: String) -> void:
     var overlay: Control = root.get_node("PlayerSession/GlobalCanvas")
     while overlay.visible:
@@ -3123,6 +3163,10 @@ func run() -> void:
         var options := FileAccess.open(storage.get_current_dir().path_join("system-settings.json"), FileAccess.WRITE)
         var settings := {"RenderQuality": "Custom", "AntiAliasing": "Disabled",
             "UIOutlineMode": OS.get_cmdline_user_args()[style + 1], "CompatibilityMode": false}
+        if OS.get_cmdline_user_args().has("--main-clip"):
+            # The enlarged secondary display covers the upper 125 units of the main display.
+            settings.merge({"MainScreenTransform": true, "MainScreenOffset": 0, "MainScreenScale": 1.0,
+                "SubDisplayOffset": -2, "SubDisplayScale": 1.2})
         options.store_string(JSON.stringify({"Rendering": settings}))
         options.close()
     var layout := OS.get_cmdline_user_args().has("--display-layout")
@@ -3335,6 +3379,9 @@ func run() -> void:
             fail("Expected a fresh mobile profile with no mounted chart directories")
             return
         await check_import()
+        return
+    if OS.get_cmdline_user_args().has("--main-clip"):
+        await check_main_clip()
         return
     if style >= 0:
         var active_style := OS.get_cmdline_user_args()[style + 1]
