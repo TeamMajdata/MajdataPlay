@@ -165,7 +165,7 @@ func check_title_releases() -> bool:
         await process_frame
     for frame in range(8):
         await process_frame
-    if current_scene.name != "Title" or root.get_node("PlayerSession/GlobalCanvas").visible:
+    if current_scene.name != "Title" or loading_label().visible:
         fail("A release outside the ring buttons and sensor E4 left the title")
         return false
     return true
@@ -331,14 +331,14 @@ func check_failures(skins: String) -> void:
     # An unreadable skin folder fails the original loader. Title must still open, as under Unity.
     if OS.get_name() != "Windows":
         FileAccess.set_unix_permissions(skins, 0x1ed)
-    var overlay: Control = root.get_node("PlayerSession/GlobalCanvas")
-    while overlay.visible:
+    var status: Label = root.get_node("PlayerSession/GlobalCanvas/Main_Display/Text (TMP)")
+    while status.visible:
         await process_frame
     # A destination without a scene file closes the curtain. The failure has to open it again.
     root.get_node("PlayerSession").call("Switch", 99, false)
-    while not overlay.visible:
+    while not status.visible:
         await process_frame
-    while overlay.visible:
+    while status.visible:
         await process_frame
     if current_scene.name != "Title":
         fail("The failed navigation replaced the current scene")
@@ -348,7 +348,7 @@ func check_failures(skins: String) -> void:
     # List is entered without the automatic reveal and opens the curtain itself.
     if not await enter_offline_list(false):
         return
-    while overlay.visible:
+    while status.visible:
         await process_frame
     # Uncached local covers wait for the original scroll delay behind their loading indicator.
     var covers: Array[Node] = []
@@ -699,6 +699,85 @@ func type_keyword(field: LineEdit, value: String) -> void:
         dispatch(input)
         await process_frame
 
+# The highest canvas order used below a node.
+func top_order(node: Node, parent := 0) -> int:
+    var order := parent
+    if node is CanvasItem:
+        order = node.z_index + (parent if node.z_as_relative else 0)
+    var result := order
+    for child in node.get_children():
+        result = maxi(result, top_order(child, order))
+    return result
+
+func check_edges() -> void:
+    # GlobalCanvas is a DontDestroyOnLoad canvas on the GlobalMask layer. SceneSwitcher only hides
+    # its transition graphics, so the circular mask, bottom cover and edge bars always remain.
+    var canvas: Control = root.get_node("PlayerSession/GlobalCanvas")
+    var status: Label = canvas.get_node("Main_Display/Text (TMP)")
+    var spinner: Control = canvas.get_node("Main_Display/Image/LoadingPrefab")
+    var overlay: Control = canvas.get_node("Sub_Display/OverlayBG")
+    var bars: Control = canvas.get_node("EdgeCanvas")
+    while status.visible:
+        await process_frame
+    if not is_zero_approx(spinner.modulate.a) or not is_zero_approx(overlay.modulate.a):
+        fail("The transition graphics survived the reveal")
+        return
+    for path in ["Main_Display/Mask", "Sub_Cover_Bottom", "EdgeCanvas/UpCanvas", "EdgeCanvas/LeftCanvas", "EdgeCanvas/RightCanvas"]:
+        if not canvas.get_node(path).is_visible_in_tree():
+            fail("The reveal also hid " + path)
+            return
+    if bars.get_node("DownCanvas").visible:
+        fail("The inactive source bar was shown")
+        return
+    var scene_order := top_order(current_scene)
+    if canvas.z_index <= scene_order or overlay.z_index <= canvas.z_index or status.z_index <= canvas.z_index:
+        fail("Wrong global canvas order " + str([scene_order, canvas.z_index, overlay.z_index, status.z_index]))
+        return
+    for window_size in [Vector2i(1280, 720), Vector2i(360, 960), Vector2i(540, 960)]:
+        root.size = window_size
+        for i in range(4):
+            await process_frame
+        var view := root.get_visible_rect().size
+        var unit := minf(view.x / 1080, view.y / 1920)
+        var display: Rect2 = current_scene.get_node(MAIN.trim_suffix("/")).get_global_rect()
+        var mask: Rect2 = canvas.get_node("Main_Display/Mask").get_global_rect()
+        var left: Rect2 = bars.get_node("LeftCanvas").get_global_rect()
+        var right: Rect2 = bars.get_node("RightCanvas").get_global_rect()
+        var up: Rect2 = bars.get_node("UpCanvas").get_global_rect()
+        # Bars of ten million units leave about one pixel of single precision.
+        var edges := [absf(left.end.x - (view.x / 2 - 540 * unit)), absf(right.position.x - (view.x / 2 + 540 * unit)),
+                absf(up.end.y - (view.y / 2 - 960 * unit))]
+        if edges.max() > 1.0 or not mask.is_equal_approx(display):
+            fail("Wrong mask geometry " + str([window_size, view, edges, mask, display]))
+            return
+        if DisplayServer.get_name() == "headless":
+            continue
+        var image := await capture_canvas()
+        var density := Vector2(image.get_size()) / view
+        var probes := [display.position + Vector2.ONE * 8 * unit, display.end - Vector2.ONE * 8 * unit]
+        if left.end.x > 8:
+            probes.append_array([Vector2(left.end.x / 2, view.y / 2), Vector2(left.end.x - 4, view.y - 8), Vector2(right.position.x + 4, 8)])
+        if up.end.y > 8:
+            probes.append(Vector2(view.x / 2, up.end.y - 4))
+        for probe in probes:
+            var tint := image.get_pixelv(Vector2i(probe * density))
+            if maxf(tint.r, maxf(tint.g, tint.b)) > 0.01:
+                fail("The scene shows through the global mask " + str([window_size, probe, tint]))
+                return
+        var lit := 0
+        for i in range(64):
+            var probe := display.get_center() + Vector2.from_angle(i * TAU / 64) * display.size.x * 0.3
+            var tint := image.get_pixelv(Vector2i(probe * density))
+            lit += int(maxf(tint.r, maxf(tint.g, tint.b)) > 0.05)
+        if lit < 16:
+            fail("The global mask covered the main display " + str([window_size, lit]))
+            return
+        var folder := OS.get_environment("MAJDATA_TEST_CAPTURE")
+        if not folder.is_empty():
+            image.save_png(folder.path_join("edges-%dx%d.png" % [window_size.x, window_size.y]))
+    print("GODOT_EDGE_VALIDATION_PASSED masks, order, wide and tall windows")
+    finish()
+
 func check_transition() -> void:
     var overlay: Control = root.get_node("PlayerSession/GlobalCanvas")
     var sprite: TextureRect = overlay.get_node("Main_Display/Image/Image")
@@ -708,9 +787,9 @@ func check_transition() -> void:
     if not shader or sprite.texture != null or sprite.visible:
         fail("Expected the original mask with no reserved loading art")
         return
-    while overlay.visible:
+    while text.visible:
         await process_frame
-    if text.visible or not is_zero_approx(float(shader.get_shader_parameter("_MajSceneTransitionProgress"))):
+    if not overlay.visible or not is_zero_approx(float(shader.get_shader_parameter("_MajSceneTransitionProgress"))):
         fail("The opening motion did not release the initial loading canvas")
         return
     # Exercise the translated shader independently of the player's empty splash.
@@ -755,18 +834,18 @@ func check_transition() -> void:
                 return
         await process_frame
     await scene_named("List")
-    if not partial_close or not rotated or not overlay.visible:
+    if not partial_close or not rotated or not text.visible:
         fail("The closing mask skipped its animation")
         return
     # Leave for the settings while the prior reveal is still active.
-    while overlay.visible and float(shader.get_shader_parameter("_MajSceneTransitionProgress")) > 0.9:
+    while text.visible and float(shader.get_shader_parameter("_MajSceneTransitionProgress")) > 0.9:
         await process_frame
-    if not overlay.visible:
+    if not text.visible:
         fail("The list was revealed without an animation")
         return
     await key_stroke(KEY_A)
     await scene_named("Setting")
-    while overlay.visible:
+    while text.visible:
         await process_frame
     if text.visible or float(shader.get_shader_parameter("_MajSceneTransitionProgress")) > 0.0001:
         fail("Interrupted transition left a closed canvas")
@@ -1909,8 +1988,8 @@ func check_main_clip() -> void:
     finish()
 
 func check_backdrop(mode: String) -> void:
-    var overlay: Control = root.get_node("PlayerSession/GlobalCanvas")
-    while overlay.visible:
+    var status: Label = root.get_node("PlayerSession/GlobalCanvas/Main_Display/Text (TMP)")
+    while status.visible:
         await process_frame
     var background: VideoStreamPlayer = root.get_node("PlayerSession/Canvas_Background/Main_Display/GlobalBackgroundVideo/BG")
     background.paused = true
@@ -3737,6 +3816,9 @@ func run() -> void:
     if OS.get_cmdline_user_args().has("--mobile-cache"):
         print("GODOT_MOBILE_CACHE_READY")
         finish()
+        return
+    if OS.get_cmdline_user_args().has("--edges"):
+        await check_edges()
         return
     if OS.get_cmdline_user_args().has("--transition"):
         await check_transition()

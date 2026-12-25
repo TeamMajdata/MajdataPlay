@@ -170,7 +170,7 @@ namespace MajdataPlay.GodotPlayer
         private Control _transition = null!;
 
         /// <summary>Gets whether the original loading canvas is still covering the incoming scene.</summary>
-        internal bool IsTransitionVisible => _transition.Visible;
+        internal bool IsTransitionVisible => _motion.IsActive;
 
         /// <summary>Gets whether the radial transition still covers the button ring.</summary>
         internal bool IsOuterRingCovered => _motion.IsOuterRingCovered;
@@ -308,7 +308,7 @@ namespace MajdataPlay.GodotPlayer
             _sensorRoot = root.GetNode<Node2D>("IOManager");
             InputManager.Init(_sensorRoot);
             _sensors = new DummyTouchPanelRenderer(_sensorRoot);
-            _sensorRoot.ZIndex = (int)RenderingServer.CanvasItemZMax - 1;
+            _sensorRoot.ZIndex = (int)RenderingServer.CanvasItemZMax - 2;
 #if GODOT_PC
             OutputManager.Init();
 #endif
@@ -404,7 +404,8 @@ namespace MajdataPlay.GodotPlayer
         internal void RetainBackground(Control canvas)
         {
             _transition.Reparent(this, false);
-            _transition.ZIndex = (int)RenderingServer.CanvasItemZMax;
+            // GlobalMask is the last player sorting layer, but the transition graphics still draw after it.
+            _transition.ZIndex = (int)RenderingServer.CanvasItemZMax - 1;
             var skins = MajInstances.SkinManager;
             if (skins.IsInited)
             {
@@ -448,6 +449,8 @@ namespace MajdataPlay.GodotPlayer
             };
             var window = GetWindow();
             var view = _scene == MajScenes.View;
+            // The editor preview is a landscape scene without the portrait display layout.
+            _motion.KeepsMasks = !view;
             var size = view ? root.GetMeta("reference_size").AsVector2I() : _portrait;
             if (_reference != size)
             {

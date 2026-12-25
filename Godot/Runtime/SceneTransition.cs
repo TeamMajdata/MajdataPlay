@@ -53,6 +53,12 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Original scene-load grace period in milliseconds.</summary>
         internal int RevealDelay { get; }
 
+        /// <summary>Gets whether the incoming scene is still covered or being revealed.</summary>
+        internal bool IsActive => _closing || _completion != null;
+
+        /// <summary>Keeps the mask and edge bars of the canvas after a reveal, as DontDestroyOnLoad does in the player.</summary>
+        internal bool KeepsMasks { get; set; } = true;
+
         /// <summary>Current shader coverage, also retained when a motion reverses.</summary>
         private float _progress;
 
@@ -89,6 +95,12 @@ namespace MajdataPlay.GodotPlayer
             LoadingLight = root.GetMeta("loadingLightColor").AsColor();
             var rotation = _spinner.CreateTween().SetLoops();
             rotation.TweenProperty(_spinner, "rotation_degrees", 360f, 360f / root.GetMeta("spinnerSpeed").AsSingle()).From(0f);
+            // UiTransitionOverlay draws these graphics after the opaque mask and edge bars of the same canvas.
+            foreach (var graphic in new CanvasItem[] { _main.GetParent<Control>(), _overlay, _message })
+            {
+                graphic.ZAsRelative = false;
+                graphic.ZIndex = (int)RenderingServer.CanvasItemZMax;
+            }
             _main.Hide();
             _closing = true;
             _material.SetShaderParameter("_MajSceneTriangleClosing", 1f);
@@ -162,7 +174,7 @@ namespace MajdataPlay.GodotPlayer
             _message.Visible = _closing;
             _main.Scale = Vector2.One * (_closing ? 1f : _scales.Y);
             _main.Visible = _closing && _main.Texture != null;
-            _canvas.Visible = _closing;
+            _canvas.Visible = _closing || KeepsMasks;
             _motion = null;
             _completion?.TrySetResult();
             _completion = null;
