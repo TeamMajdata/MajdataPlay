@@ -3168,6 +3168,12 @@ func run() -> void:
     if OS.get_cmdline_user_args().has("--view-mode"):
         await check_view()
         return
+    if OS.get_cmdline_user_args().has("--slide-test"):
+        var script: String = get_script().resource_path.get_base_dir().path_join("slide_test.gd")
+        if await load(script).new().run(self):
+            print("GODOT_SLIDE_TEST_PASSED")
+            finish()
+        return
     if OS.get_cmdline_user_args().has("--cabinet"):
         await check_cabinet()
         return

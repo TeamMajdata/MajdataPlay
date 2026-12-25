@@ -1073,7 +1073,8 @@ namespace MajdataPlay.Editor
                     data["sensorRuns"] = ExportSensorRuns(item);
                 }
             }
-            var playScene = obj.scene.path is "Assets/Scenes/Game.unity" or "Assets/Scenes/unused/View.unity";
+            var playScene = obj.scene.path is "Assets/Scenes/Game.unity" or "Assets/Scenes/unused/View.unity"
+                or "Assets/Scenes/Tests/SlideTest.unity";
             if (item.parent == null && obj.name == "Notes" && playScene)
             {
                 data["effects"] = ExportNoteEffects(obj.scene);

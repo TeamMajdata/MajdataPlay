@@ -77,6 +77,7 @@ CASES = {
     "cabinet": Case("GODOT_CABINET_VALIDATION_PASSED", timeout=90),
     "view-video": Case("GODOT_VIEW_VIDEO_PASSED", "--view-mode --editor-video"),
     "view": Case("GODOT_VIEW_VALIDATION_PASSED", "--view-mode"),
+    "slide-test": Case("GODOT_SLIDE_TEST_PASSED", "--slide-test"),
     "online": Case("LOOPBACK_VALIDATION_PASSED"),
     "recommend": Case("GODOT_RECOMMEND_VALIDATION_PASSED", "--recommend"),
     "heartbeat": Case("GODOT_HEARTBEAT_VALIDATION_PASSED", "--heartbeat", timeout=390),
@@ -193,6 +194,11 @@ def validate(name, case, log):
             if log.count(error) != 1:
                 raise ValueError(f"expected one report of {error}")
             log = log.replace(error, "[expected]")
+    if name == "slide-test":
+        error = '][E][SlideTestManager]System.ArgumentException: No predefined slide table is named "line9".'
+        if log.count(error) != 1:
+            raise ValueError("the unknown slide table was not logged once")
+        log = log.replace(error, error.replace("[E]", "[expected]"))
     if ERROR.search(log):
         raise ValueError("engine or application error")
     if not re.search("^" + re.escape(case.marker) + r"(?:\s|$)", log, re.MULTILINE):

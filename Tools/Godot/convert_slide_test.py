@@ -1,0 +1,200 @@
+"""Rebuild SlideTest.tscn from the committed scene conversions without a new Unity export.
+
+SlideTest.unity is a copy of Game.unity that keeps its file IDs. Older exports resolved the note, effect and
+mask components only for Game and View. This script proves in the Unity YAML that both scenes hold the same
+components, takes their converted data from Game.tscn, and reads the remaining values from SlideTest.unity.
+The result is the scene that convert_scenes.py writes from an export of the current GodotSceneExporter.
+
+    python3 Tools/Godot/convert_slide_test.py [--check]
+"""
+
+import argparse
+import re
+
+from convert_scenes import PLAY_SCENES, PROJECT, REPO, play_settings, scene_header
+
+
+SCENES = REPO / "Assets/Scenes"
+# Root objects whose converted components depend on the play scene list of the exporter.
+SHARED_ROOTS = {"Notes", "NoteMask", "Outline", "NoteAudioManager", "Effects"}
+# These nodes keep the layout of SlideTest and take only the component data of Game.
+OWN_LAYOUT = {"Outline", "NoteMask"}
+RECORDER = "CanvasTemplate/Sub_Display/Static/Indicators/RecorderStateDisplayer"
+SPATIAL = ("position = ", "quaternion = ", "scale = ")
+
+
+def load_unity(name):
+    text = (SCENES / PLAY_SCENES[name]).read_text(encoding="utf-8-sig")
+    pattern = r"^--- !u!(\d+) &(-?\d+)[^\n]*\n(.*?)(?=^--- |\Z)"
+    return text, {match[2]: match[3] for match in re.finditer(pattern, text, re.DOTALL | re.MULTILINE)}
+
+
+def normalized(document):
+    """Ignore the injected database and the depth of an object, which stays with its own scene."""
+    document = re.sub(r"  <RuntimeDatabase>k__BackingField: .*\n", "", document)
+    document = re.sub(r"(m_LocalPosition: \{x: [^,]+, y: [^,]+), z: [^}]+\}", r"\1}", document)
+    return re.sub(r"(propertyPath: m_LocalPosition\.z\n\s+value:) .*", r"\1", document)
+
+
+def subtree(documents, root):
+    """Collect an object, its components, its children and the prefab instances under it."""
+    pending = [root]
+    found = set()
+    while pending:
+        identifier = pending.pop()
+        if identifier in found or identifier not in documents:
+            continue
+        found.add(identifier)
+        document = documents[identifier]
+        pending.extend(re.findall(r"component: \{fileID: (-?\d+)\}", document))
+        children = re.search(r"m_Children:\n((?:  - \{fileID: -?\d+\}\n)+)", document)
+        if children:
+            pending.extend(re.findall(r"-?\d+", children[1]))
+        owner = re.search(r"^  m_GameObject: \{fileID: (-?\d+)\}", document, re.MULTILINE)
+        if owner:
+            pending.append(owner[1])
+        pending.extend(other for other, text in documents.items()
+                       if f"m_PrefabInstance: {{fileID: {identifier}}}" in text
+                       or f"m_TransformParent: {{fileID: {identifier}}}" in text)
+    return found
+
+
+def verify_sources():
+    """Check that the components converted only for Game are the same objects in SlideTest."""
+    _, game = load_unity("Game")
+    text, test = load_unity("SlideTest")
+    roots = {name: identifier for identifier, document in test.items()
+             if (match := re.search(r"^  m_Name: (.+)$", document, re.MULTILINE))
+             and (name := match[1]) in SHARED_ROOTS and "m_Component:" in document}
+    if roots.keys() != SHARED_ROOTS:
+        raise ValueError(f"Missing play objects {sorted(SHARED_ROOTS - roots.keys())}")
+    recorder = (REPO / "Assets/Scripts/Scenes/Game/RecorderStatusDisplayer.cs.meta").read_text(encoding="utf-8-sig")
+    guid = re.search(r"guid: (\w+)", recorder)[1]
+    roots["RecorderStateDisplayer"] = next(key for key, value in test.items() if guid in value)
+    count = 0
+    for name, root in roots.items():
+        for identifier in subtree(test, root):
+            count += 1
+            if identifier not in game or normalized(game[identifier]) != normalized(test[identifier]):
+                raise ValueError(f"{name} differs between Game.unity and SlideTest.unity at {identifier}")
+    print(f"Verified {count} shared objects in Game.unity and SlideTest.unity")
+    return text
+
+
+class Scene:
+    """The nodes of a converted scene with the resources declared in its header."""
+
+    def __init__(self, path):
+        header, *nodes = re.split(r"\n(?=\[node )", path.read_text(encoding="utf-8").rstrip("\n"))
+        self.files = dict((identifier, file) for file, identifier in
+                          re.findall(r'^\[ext_resource .*path="([^"]+)" id="([^"]+)"\]$', header, re.MULTILINE))
+        blocks = re.findall(r'^\[sub_resource type="\w+" id="([^"]+)"\]\n((?:[^\[\n].*\n?)*)', header, re.MULTILINE)
+        self.blocks = dict(blocks)
+        self.nodes = {}
+        for node in nodes:
+            lines = node.rstrip("\n").split("\n")
+            name = re.match(r'\[node name="(.*)" type="\w+"(?: parent="([^"]*)")?\]', lines[0])
+            parent = name[2]
+            path = "." if parent is None else name[1] if parent == "." else f"{parent}/{name[1]}"
+            self.nodes[path] = lines
+
+    def file(self, reference):
+        return self.files[re.search(r'ExtResource\("([^"]+)"\)', reference)[1]].removeprefix("res://")
+
+    def field(self, identifier, name):
+        match = re.search(rf"^{re.escape(name)} = (.+)$", self.blocks[identifier], re.MULTILINE)
+        return match[1] if match else None
+
+
+class Writer:
+    """Register resources in the order of their first use, as convert_scenes.convert does."""
+
+    def __init__(self):
+        self.lines = []
+        self.resources = {}
+        self.regions = {}
+        self.masks = {}
+        self.fonts = {}
+
+    def texture(self, path):
+        identifier = self.resources.setdefault(path, str(len(self.resources) + 1))
+        return f'ExtResource("{identifier}")'
+
+    def resource(self, scene, identifier):
+        if identifier.startswith("atlas_"):
+            image = self.texture(scene.file(scene.field(identifier, "atlas")))
+            rect = tuple(float(value) for value in re.findall(r"-?[\d.]+(?:e-?\d+)?", scene.field(identifier, "region")[6:]))
+            return self.regions.setdefault((image, rect), "atlas_" + str(len(self.regions) + 1))
+        if identifier.startswith("mask_"):
+            key = tuple(float(scene.field(identifier, "shader_parameter/" + name)) for name in ("radius", "feather"))
+            return self.masks.setdefault(key, "mask_" + str(len(self.masks) + 1))
+        if identifier.startswith("font_set_"):
+            fallbacks = re.findall(r'ExtResource\("[^"]+"\)', scene.field(identifier, "fallbacks") or "")
+            sources = tuple(map(scene.file, [scene.field(identifier, "base_font"), *fallbacks]))
+            embolden = float(scene.field(identifier, "variation_embolden") or 0)
+            shear = scene.field(identifier, "variation_transform")
+            shear = -float(shear.split(",")[2]) if shear else 0
+            return self.fonts.setdefault((sources, embolden, shear), "font_set_" + str(len(self.fonts) + 1))
+        return identifier
+
+    def node(self, scene, lines):
+        def replace(match):
+            kind, identifier = match.groups()
+            if kind == "Sub":
+                return f'SubResource("{self.resource(scene, identifier)}")'
+            return self.texture(scene.files[identifier].removeprefix("res://")) if identifier.isdecimal() else match[0]
+        if self.lines:
+            self.lines.append("")
+        self.lines.extend(re.sub(r'(Ext|Sub)Resource\("([^"]+)"\)', replace, line) for line in lines)
+
+    def text(self, name):
+        header = scene_header(name, self.lines, self.resources, self.masks, self.fonts, self.regions)
+        return "\n".join(header + [""] + self.lines) + "\n"
+
+
+def rebuild(name, nodes):
+    writer = Writer()
+    for scene, lines in nodes:
+        writer.node(scene, lines)
+    return writer.text(name)
+
+
+def merge(game, test, source):
+    root = ['[node name="SlideTest" type="Node"]', 'script = ExtResource("scene")']
+    yield test, root + list(play_settings("SlideTest", source))
+    for path, lines in test.nodes.items():
+        if path == ".":
+            continue
+        shared = path == RECORDER or path.split("/")[0] in SHARED_ROOTS
+        if not shared:
+            yield test, lines
+            continue
+        converted = game.nodes[path]
+        if path in OWN_LAYOUT or path == "Effects/NoteEffects/FireworkEffect":
+            layout = iter([line for line in lines if line.startswith(SPATIAL)])
+            converted = [next(layout) if line.startswith(SPATIAL) else line for line in converted]
+        yield game, converted
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--check", action="store_true", help="Compare the committed scene without writing it")
+    args = parser.parse_args()
+    source = verify_sources()
+    game_path = PROJECT / "Scenes/Game.tscn"
+    test_path = PROJECT / "Scenes" / PLAY_SCENES["SlideTest"].replace(".unity", ".tscn")
+    game = Scene(game_path)
+    # An unchanged scene must survive the resource numbering used below.
+    if rebuild("Game", ((game, lines) for lines in game.nodes.values())) != game_path.read_text(encoding="utf-8"):
+        raise ValueError("The resource order no longer matches convert_scenes.py")
+    output = rebuild("SlideTest", merge(game, Scene(test_path), source))
+    if args.check:
+        if output != test_path.read_text(encoding="utf-8"):
+            raise ValueError("SlideTest.tscn differs from its Unity sources")
+        print("Verified SlideTest.tscn")
+        return
+    test_path.write_text(output, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

@@ -28,7 +28,11 @@ from convert_backdrop import convert_backdrop
 
 REPO = Path(__file__).resolve().parents[2]
 PROJECT = REPO / "Godot"
-FLOW = {"Init", "Title", "Login", "List", "Game", "Result", "SortFind", "Empty", "Setting", "Calibrator", "Practice", "TotalResult", "Test", "View"}
+FLOW = {"Init", "Title", "Login", "List", "Game", "Result", "SortFind", "Empty", "Setting", "Calibrator", "Practice", "TotalResult", "Test", "View",
+        "SlideTest"}
+# Scenes with the note controllers. Game and SlideTest also share the complete gameplay canvas.
+PLAY_SCENES = {"Game": "Game.unity", "View": "unused/View.unity", "SlideTest": "Tests/SlideTest.unity"}
+GAME_CANVAS = {"Game", "SlideTest"}
 LUCIDE = Path("Assets/Sprites/UI/Icon/Lucide icons")
 FONT_FILES = {
     "Assets/Fonts/General/AlimamaFangYuanTiVF-Thin-2.ttf",
@@ -422,6 +426,56 @@ def font_resources(fonts):
             yield f"variation_transform = Transform2D(1, 0, {-shear:.9g}, 1, 0, 0)"
 
 
+def play_settings(scene_name, original):
+    """Read the palettes and test settings serialized on the source note controllers."""
+    for key in ("buttonGoodColor", "buttonGreatColor", "buttonPerfectColor"):
+        field = re.search(rf"  {key}: \{{([^}}]+)\}}", original)[1]
+        values = [float(component.split(":")[1]) for component in field.split(",")]
+        yield f"metadata/{key} = " + vector("Color", values)
+    if scene_name in GAME_CANVAS:
+        for field in ("mainScreenInfoDisplayerColorPalette", "subScreenInfoDisplayerColorPalette"):
+            block = re.search(rf"  _{field}:\n((?:  - \{{[^}}]+\}}\n)+)", original)[1]
+            values = [float(channel) for channel in re.findall(r"[rgba]: ([0-9.]+)", block)]
+            if len(values) != 40:
+                raise ValueError(f"Invalid ObjectCounter palette {field}")
+            yield f"metadata/{field} = " + vector("PackedColorArray", values)
+        combo = re.search(r"^  ComboColor: \{([^}]+)\}", original, re.MULTILINE)[1]
+        values = [float(component.split(":")[1]) for component in combo.split(",")]
+        yield "metadata/comboColor = " + vector("Color", values)
+    if scene_name == "SlideTest":
+        yield from slide_test_settings(original)
+
+
+def slide_test_settings(original):
+    """Bind every serialized field of SlideTestManager to the exported property of its Godot host."""
+    script = REPO / "Assets/Scripts/TestScenes/SlideTest/SlideTestManager.cs"
+    guid = re.search(r"guid: (\w+)", script.with_suffix(".cs.meta").read_text(encoding="utf-8-sig"))[1]
+    block = re.search(rf"m_Script: .*guid: {guid}.*\n((?:  .*\n)+)", original)[1]
+    serialized = dict(re.findall(r"^  (_\w+): (.*)$", block, re.MULTILINE))
+    code = script.read_text(encoding="utf-8-sig")
+    fields = re.findall(r"\[SerializeField\](?:\s*\[[^\n]+\])*\s*private (\S+) (_\w+)(?: = ([^;]+))?;", code)
+    if not serialized.keys() <= {name for _, name, _ in fields}:
+        raise ValueError("SlideTestManager no longer declares a serialized field")
+    for kind, name, initial in fields:
+        value = serialized.get(name)
+        if value is None:
+            # The scene predates this field, so Unity keeps the initial value of the class.
+            option = initial.removeprefix(kind + ".")
+            enum = next((REPO / "Assets/Scripts").rglob(kind + ".cs")).read_text(encoding="utf-8-sig")
+            enum = re.sub(r"//.*", "", enum)
+            body = re.search(rf"enum {kind}\s*\{{([^}}]+)\}}", enum)[1]
+            value = str(re.findall(r"^\s*(\w+),?\s*$", body, re.MULTILINE).index(option))
+        if value == "{fileID: 0}":
+            continue
+        if kind == "string":
+            value = quoted(value.strip("'"))
+        elif kind == "bool":
+            value = "true" if value == "1" else "false"
+        elif kind == "float":
+            value = str(float(value))
+        yield f"{name[1].upper()}{name[2:]} = {value}"
+
+
 def convert(source, destination, scene_name, project, prefab=False):
     roots = json.loads(source.read_text(encoding="utf-8-sig"))
     lines = [f'[node name={quoted(scene_name)} type="Node"]']
@@ -436,23 +490,9 @@ def convert(source, destination, scene_name, project, prefab=False):
 
     if scene_name == "Init":
         lines.extend(transition_settings())
-    if scene_name in {"View", "Game"}:
-        path = "unused/View.unity" if scene_name == "View" else "Game.unity"
-        original = (REPO / "Assets/Scenes" / path).read_text(encoding="utf-8-sig")
-        for key in ("buttonGoodColor", "buttonGreatColor", "buttonPerfectColor"):
-            field = re.search(rf"  {key}: \{{([^}}]+)\}}", original)[1]
-            values = [float(component.split(":")[1]) for component in field.split(",")]
-            lines.append(f"metadata/{key} = " + vector("Color", values))
-    if scene_name == "Game":
-        for field in ("mainScreenInfoDisplayerColorPalette", "subScreenInfoDisplayerColorPalette"):
-            block = re.search(rf"  _{field}:\n((?:  - \{{[^}}]+\}}\n)+)", original)[1]
-            values = [float(channel) for channel in re.findall(r"[rgba]: ([0-9.]+)", block)]
-            if len(values) != 40:
-                raise ValueError(f"Invalid ObjectCounter palette {field}")
-            lines.append(f"metadata/{field} = " + vector("PackedColorArray", values))
-        combo = re.search(r"^  ComboColor: \{([^}]+)\}", original, re.MULTILINE)[1]
-        values = [float(component.split(":")[1]) for component in combo.split(",")]
-        lines.append("metadata/comboColor = " + vector("Color", values))
+    if scene_name in PLAY_SCENES:
+        original = (REPO / "Assets/Scenes" / PLAY_SCENES[scene_name]).read_text(encoding="utf-8-sig")
+        lines.extend(play_settings(scene_name, original))
     if scene_name == "View":
         # The editor canvas is landscape and scales against the height of its own orthographic camera.
         original = (REPO / "Assets/Scenes/unused/View.unity").read_text(encoding="utf-8-sig")
@@ -516,7 +556,7 @@ def convert(source, destination, scene_name, project, prefab=False):
                 kind = "Node2D"
             elif scene_name == "Init" and parent == "IOManager" and "sensor" in node:
                 kind = "MeshInstance2D"
-            elif scene_name in {"Game", "View"} and name == "Firework" and parent.endswith("FireworkEffect"):
+            elif scene_name in PLAY_SCENES and name == "Firework" and parent.endswith("FireworkEffect"):
                 kind = "Node2D"
             elif "feedback" in node:
                 kind = "Node2D"
@@ -530,11 +570,11 @@ def convert(source, destination, scene_name, project, prefab=False):
                 kind = "Control"
             elif scene_name == "Init" and parent == "Canvas_Background/Main_Display/GlobalBackgroundVideo":
                 kind = "VideoStreamPlayer"
-            elif scene_name in {"Game", "View"} and parent == "." and name == "Notes":
+            elif scene_name in PLAY_SCENES and parent == "." and name == "Notes":
                 kind = "Node2D"
-            elif scene_name in {"Game", "View"} and parent == "Notes" and name in note_layers():
+            elif scene_name in PLAY_SCENES and parent == "Notes" and name in note_layers():
                 kind = "Node2D"
-            elif scene_name in {"Game", "View"} and parent == "." and name == "NoteAudioManager":
+            elif scene_name in PLAY_SCENES and parent == "." and name == "NoteAudioManager":
                 kind = "AudioStreamPlayer"
             elif "anchors" in node:
                 kind = "Control"
@@ -697,7 +737,7 @@ def convert(source, destination, scene_name, project, prefab=False):
                 lines.extend(note_effects(node["effects"]))
             elif kind != "AudioStreamPlayer":
                 lines.extend(spatial(node))
-            if scene_name in {"Game", "View"} and name == "Outline" and parent == ".":
+            if scene_name in PLAY_SCENES and name == "Outline" and parent == ".":
                 flash = node["ringFlash"]
                 sprite = flash["sprite"]
                 if sprite["image"] != RING_FLASH:
@@ -769,9 +809,9 @@ def convert(source, destination, scene_name, project, prefab=False):
                 camera = node["camera"]
                 lines.extend([f"projection = {int(camera['orthogonal'])}", f"size = {camera['size']}",
                               f"fov = {camera['fov']}", f"near = {camera['near']}", f"far = {camera['far']}"])
-            if scene_name == "Game" and name == "NoteMask" and "UnityEngine.SpriteMask" in node["components"]:
+            if scene_name in GAME_CANVAS and name == "NoteMask" and "UnityEngine.SpriteMask" in node["components"]:
                 lines.extend(note_mask(original, texture))
-            if scene_name == "Game" and "MajdataPlay.Scenes.Game.RecorderStatusDisplayer" in node["components"]:
+            if scene_name in GAME_CANVAS and "MajdataPlay.Scenes.Game.RecorderStatusDisplayer" in node["components"]:
                 lines.extend(recorder_status(original, texture))
             if scene_name == "Init" and parent == "GlobalCanvas/Main_Display/Image" and name == "Image":
                 lines.append('material = SubResource("transition")')
@@ -793,24 +833,31 @@ def convert(source, destination, scene_name, project, prefab=False):
             visit(node["children"], child_parent if parent else ".", live)
 
     visit(roots, "" if prefab else ".", True)
+    header = scene_header(scene_name, lines, resources, masks, fonts, regions)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text("\n".join(header + [""] + lines) + "\n", encoding="utf-8")
+
+
+def scene_header(scene_name, lines, resources, masks, fonts, regions):
+    """Declare the files and generated resources in the order of their first use."""
     header = ["[gd_scene format=3]", ""]
     if scene_name in FLOW:
         header.append(f'[ext_resource type="Script" path="res://Runtime/{scene_name}Scene.cs" id="scene"]')
-    if scene_name in {"Game", "View"}:
+    if scene_name in PLAY_SCENES:
         header.append('[ext_resource type="Script" path="res://Runtime/Playfield.cs" id="field"]')
     if scene_name == "Init":
         header.append('[ext_resource type="VideoStream" path="res://Assets/MovieBG/title.ogv" id="title_video"]')
         header.append('[ext_resource type="Shader" path="res://Runtime/TriangleGridTransition.gdshader" id="transition"]')
     if masks:
         header.append('[ext_resource type="Shader" path="res://Runtime/CoverMask.gdshader" id="mask"]')
-    if scene_name in {"Game", "View"}:
+    if scene_name in PLAY_SCENES:
         header.append('[ext_resource type="Shader" path="res://Runtime/Firework.gdshader" id="firework"]')
     for path, identifier in resources.items():
         header.append(f'[ext_resource type="Texture2D" path={quoted("res://" + path)} id="{identifier}"]')
     if 'script = ExtResource("text_fit")' in lines:
         header.append('[ext_resource type="Script" path="res://Runtime/FittedLabel.cs" id="text_fit"]')
     header.extend(font_resources(fonts))
-    if scene_name in {"Game", "View"}:
+    if scene_name in PLAY_SCENES:
         header.extend(["", '[sub_resource type="ShaderMaterial" id="firework"]', 'shader = ExtResource("firework")'])
     if scene_name == "Init":
         header.extend(["", '[sub_resource type="ShaderMaterial" id="transition"]', 'shader = ExtResource("transition")'])
@@ -821,8 +868,7 @@ def convert(source, destination, scene_name, project, prefab=False):
     for (image, rect), identifier in regions.items():
         header.extend(["", f'[sub_resource type="AtlasTexture" id="{identifier}"]',
                        "atlas = " + image, "region = " + vector("Rect2", rect), "filter_clip = true"])
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text("\n".join(header + [""] + lines) + "\n", encoding="utf-8")
+    return header
 
 
 def convert_note_material(project):
