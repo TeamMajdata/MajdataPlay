@@ -16,6 +16,7 @@ from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from android_template import stage_android_template
+import third_party
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -37,6 +38,11 @@ MOBILE = {
     "ios": ("iOS", "MajdataPlay.ipa", "iOS", ("arm64",)),
 }
 LANGUAGES = ("en-US", "ja-JP", "zh-CN", "zh-TW")
+
+
+def engine_command():
+    """Return the Godot editor that exports the player."""
+    return os.environ.get("GODOT", "godot")
 
 
 def copy(source, target):
@@ -90,7 +96,10 @@ def mobile_manifests(hashes):
 
 
 def mobile_pack(path, platform):
-    """Collect the existing localized text, skin and sound files into one PCK entry."""
+    """Collect the existing localized text, skin and sound files into one PCK entry.
+
+    Return the relative paths of the staged license files.
+    """
     identity = hashlib.sha256()
     hashes = {}
     with ZipFile(path, "x", compression=ZIP_DEFLATED) as archive:
@@ -119,27 +128,20 @@ def mobile_pack(path, platform):
         with tempfile.TemporaryDirectory(dir=WORK) as temp:
             root = Path(temp)
             source_notices(root, mobile_output=path.parent)
-            for item in sorted(root.rglob("*")):
-                if item.is_file():
-                    archive.write(item, "Licenses/" + item.relative_to(root).as_posix())
-        library = FFMPEG / platform
-        for item in sorted(library.rglob("*")):
-            if not item.is_file() or item.suffix in (".meta", ".so", ".a"):
-                continue
-            archive.write(item, "Licenses/FFmpeg/" + item.relative_to(library).as_posix())
+            library = FFMPEG / platform
+            for item in sorted(library.rglob("*")):
+                if item.is_file() and item.suffix not in (".meta", ".so", ".a"):
+                    copy(item, root / "FFmpeg" / item.relative_to(library))
+            third_party.write_gaps(root)
+            staged = third_party.staged_paths(root)
+            for name in sorted(staged):
+                archive.write(root / name, "Licenses/" + name)
+    return staged
 
 
 def source_notices(destination, mobile_output=None):
     """Keep upstream notices and a source pointer beside this in-checkout test build."""
-    for name in ("LICENSE", "README.md", "Tools/Godot/Licenses/curl/COPYING",
-                 "Assets/Plugins/HidSharp/License.txt",
-                 "Assets/Plugins/HidSharp/NOTICE.txt", "Assets/Plugins/ManagedBass/LICENSE.md",
-                 "Assets/Plugins/MajRadar/LICENSE", "Assets/Plugins/MajdataPlay/FFmpeg/LICENSE",
-                 "Assets/Sprites/UI/Icon/Lucide icons/LICENSE.txt", "ThirdParty/UniTask/LICENSE",
-                 "Assets/Fonts/General/NotoSansSymbols2/OFL.txt", "Assets/TextMesh Pro/Fonts/LiberationSans - OFL.txt",
-                 "ThirdParty/SkiaForUnity/LICENSE", "ThirdParty/SkiaForUnity/THIRD-PARTY-NOTICES",
-                 "Assets/Packages/TeamMajdata.MajdataNet.Client.1.0.0/LICENSE"):
-        copy(REPO / name, destination / name)
+    third_party.stage_notices(destination, engine_command(), copy)
     anchor = mobile_output if mobile_output is not None else destination
     origin = "the directory containing the exported APK or Xcode project" if mobile_output is not None else "this file"
     source = os.path.relpath(REPO, anchor)
@@ -259,6 +261,18 @@ def ios_framework(source, destination):
         info["DTSDKName"] = "iphoneos" + info["DTPlatformVersion"]
     (target / "Info.plist").write_bytes(plistlib.dumps(info))
     return target
+
+
+def ios_libraries(release):
+    """Return the assemblies and static libraries that NativeAOT links into the iOS framework."""
+    configuration = "ExportRelease" if release else "ExportDebug"
+    manifest = PROJECT / ".godot/mono/temp/bin" / configuration / "ios-arm64/MajdataPlay.deps.json"
+    names = {path.name for path in (FFMPEG / "iOS").glob("*.a")} | {path.name for path in (CURL / "iOS").glob("*.a")}
+    for target in json.loads(manifest.read_text(encoding="utf-8"))["targets"].values():
+        for library in target.values():
+            for kind in ("runtime", "native"):
+                names.update(Path(name).name for name in library.get(kind, ()))
+    return names
 
 
 def stage_ios(output):
@@ -414,6 +428,8 @@ def stage(output, target):
                 continue
             native_path = source.name if platform == "macOS" else source.relative_to(PLUGINS)
             copy(source, plugins / native_path)
+    third_party.write_gaps(notices)
+    third_party.check_notices(third_party.shipped_binaries(output), third_party.staged_paths(notices))
     if platform == "macOS" and sys.platform == "darwin":
         for library in plugins.rglob("*.dylib"):
             subprocess.run(["codesign", "--sign", "-", "--force", str(library)], check=True)
@@ -457,7 +473,7 @@ def export(target, release):
     WORK.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix=target + "-", dir=WORK))
     log = output / "export.log"
-    engine = os.environ.get("GODOT", "godot")
+    engine = engine_command()
     command = [engine, "--path", str(PROJECT)]
     if sys.platform == "darwin":
         command.extend(["--rendering-method", "mobile", "--audio-driver", "Dummy"])
@@ -467,7 +483,7 @@ def export(target, release):
     pack = PROJECT / "Majdata.mobile"
     if mobile:
         temporary = output / pack.name
-        mobile_pack(temporary, platform)
+        staged = mobile_pack(temporary, platform)
         os.link(temporary, pack)
     try:
         template = stage_android_template(engine, PROJECT) if target == "android" else nullcontext()
@@ -487,9 +503,13 @@ def export(target, release):
     if result.returncode or "ERROR:" in diagnostics:
         raise RuntimeError(f"Godot export failed. See {log}")
     if target == "ios":
-        print(stage_ios(output))
+        project = stage_ios(output)
+        third_party.check_notices(third_party.shipped_binaries(output) | ios_libraries(release), staged)
+        print(project)
     elif target == "android":
-        print(check_android(output / filename))
+        apk = check_android(output / filename)
+        third_party.check_notices(third_party.shipped_binaries(apk), staged)
+        print(apk)
     else:
         print(stage(output, target))
 

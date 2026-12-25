@@ -109,3 +109,5 @@ Debug exports support an isolated test profile. Pass `--release` to request the 
 ## Licensing
 
 Retain [GPLv3](../../LICENSE), the original copyrights and all dependency notices. The local `SOURCE.txt` points to the checkout used to build the player. For any distribution, provide the complete corresponding source including local changes, submodule revisions and build scripts, and meet the licenses of the native and managed dependencies. The original xxlb character art, models and voice are excluded from this port.
+
+`third_party.py` collects the notices for `Majdata/Licenses`, or for `Licenses` in the mobile pack. It only uses texts from the checkout, the restored NuGet packages, the .NET SDK, the fonts and the engine. Each shipped library, assembly and font must belong to a component there with a staged notice or a recorded gap, or the export fails. `KNOWN-GAPS.txt` in the player lists the components whose original text is not stored locally. Add those texts before distributing a player.

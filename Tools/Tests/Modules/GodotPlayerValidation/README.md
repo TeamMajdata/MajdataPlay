@@ -16,6 +16,8 @@ python3 -B Tools/Tests/Modules/GodotPlayerValidation/verify.py --case break-deta
 python3 -B Tools/Tests/Modules/GodotPlayerValidation/verify.py --all
 ```
 
+Run `python3 -B -m unittest discover -s Tools/Tests/Modules/GodotPlayerValidation` after changing the shipped libraries or `Tools/Godot/third_party.py`. It checks the license notices without starting the engine.
+
 The default checks cover scene loading, search, preview, settings, import and a full round. Use `--headless` for the windowless subset or `--graphics` for the desktop rendering and software capture subset. `--all` combines these two groups. Use `--help` to list individual case names. Graphical checks use the mobile renderer by default, as the player does. Select `--renderer gl_compatibility` for the compatibility renderer. Allow time for full songs, course stages and the five-minute online heartbeat. Avoid concurrent exports or test suites in the same checkout. The mobile cases temporarily link a test pack into `Godot/`. The `failures` case makes the skin directory unreadable and requests a missing scene. It requires both error reports, a reopened curtain and delayed cover loading. The `edges` cases check the masks and bars that stay above every scene in wide, tall and default windows. Set `MAJDATA_TEST_CAPTURE` to an existing folder to keep the pictures of `gpu-edges`.
 
 On macOS, graphical cases run from a background copy of the editor under `.work`. `background_app.m` blocks the activation that Godot performs at startup, which requires the Xcode command line tools. The windows stay in the screen corner and never take the focus. Pass `--foreground` to watch them.
