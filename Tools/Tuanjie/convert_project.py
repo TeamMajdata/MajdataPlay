@@ -298,7 +298,11 @@ def convert_settings(root):
         "QualitySettings.asset": [("\n  - serializedVersion: 5\n", "\n  - serializedVersion: 3\n")],
         "TagManager.asset": [("\n  serializedVersion: 3\n", "\n  serializedVersion: 2\n")],
         # Unity audio is the only OpenHarmony backend; the other platforms play through BASS and turn it off.
-        "AudioManager.asset": [("\n  m_DisableAudio: 1\n", "\n  m_DisableAudio: 0\n")],
+        # The low-latency output of HarmonyOS accepts only 48 kHz; any other rate falls back to the slower mixer.
+        "AudioManager.asset": [
+            ("\n  m_DisableAudio: 1\n", "\n  m_DisableAudio: 0\n"),
+            ("\n  m_SampleRate: 44100\n", "\n  m_SampleRate: 48000\n"),
+        ],
     }.items():
         settings = Settings(root, name)
         for old, new in edits:

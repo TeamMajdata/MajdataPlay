@@ -100,6 +100,7 @@ hdc hilog
   Unity 6 rejects unknown platforms.
 - Lowers the versions of the player, graphics, quality and tag settings, and adds the OpenHarmony entries.
 - Enables Unity audio, the only OpenHarmony sound backend. The other platforms disable it.
+- Mixes Unity audio at 48 kHz, the only rate that the low-latency output of HarmonyOS accepts.
 - Rewrites the importer settings of native plugins (`PluginImporter` 3 to 2) and SVG files.
 - Lowers the object versions that Tuanjie would mistake for its own newer formats, such as Mesh and Texture2D.
 - Adds the TextMesh Pro 3.0 fields `m_enableWordWrapping` and `m_enableKerning` next to the renamed ones.
