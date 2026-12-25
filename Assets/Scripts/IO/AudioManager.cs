@@ -33,10 +33,11 @@ namespace MajdataPlay.IO
 
         private List<AudioSampleWrap> SFXSamples = new();
 
-#if BASS_AVAILABLE
-        private static int BassGlobalMixer = -114514;
         /// <summary>Holds the seconds of output audio an audio recorder buffers for a slow consumer.</summary>
         private const int AudioRecorderBufferSeconds = 4;
+
+#if BASS_AVAILABLE
+        private static int BassGlobalMixer = -114514;
         /// <summary>Holds BASSmix's BASS_ATTRIB_MIXER_THREADS attribute, which ManagedBass does not name.</summary>
         private const ChannelAttribute MixerThreadsAttribute = (ChannelAttribute)86017;
         /// <summary>Holds the number of threads that render the global mixer's sources; one renders them on the device's output thread.</summary>
@@ -1015,19 +1016,27 @@ namespace MajdataPlay.IO
             }
 #endif
         }
-        /// <summary>Creates a recorder that captures the BASS mix before global playback volume.</summary>
+        /// <summary>Creates a recorder that captures the mix independently of the global playback volume.</summary>
         /// <remarks>
         /// WASAPI and ASIO capture the global mixer that feeds the device; BassSimple captures the device's final output mix.
+        /// On OpenHarmony, which has no BASS library, the recorder captures the mix of Unity's audio listener instead.
         /// Every call returns an independent recorder with its own capture DSP, buffer, start/stop state, and output latency
         /// probe; recorders only share the observed output channel, which disposing a recorder never frees. The caller owns the
         /// returned recorder and must dispose it before this manager is destroyed.
         /// </remarks>
         /// <returns>A stopped recorder producing interleaved float samples at the output sample rate.</returns>
-        /// <exception cref="NotSupportedException">The active backend is not a Bass backend, or the output uses 8-bit samples.</exception>
-        /// <exception cref="InvalidOperationException">The Bass output has not been initialized or cannot accept a capture DSP or latency probe.</exception>
+        /// <exception cref="ArgumentNullException">On OpenHarmony, the main camera has no audio listener.</exception>
+        /// <exception cref="NotSupportedException">The active backend cannot be recorded on this platform, or the output uses 8-bit samples.</exception>
+        /// <exception cref="InvalidOperationException">The output has not been initialized, or Bass cannot accept a capture DSP or latency probe.</exception>
         public IAudioRecorder CreateAudioRecorder()
         {
             var backend = MajEnv.SystemSettings.Audio.Backend;
+#if UNITY_OPENHARMONY
+            if (backend == SoundBackendOption.Unity)
+            {
+                return UnityAudioRecorder.Create(SceneSwitcher.MainCamera.GetComponent<AudioListener>(), AudioRecorderBufferSeconds);
+            }
+#endif
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (backend == SoundBackendOption.BassSimple)
             {

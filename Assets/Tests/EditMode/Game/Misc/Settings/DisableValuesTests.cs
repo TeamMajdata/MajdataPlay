@@ -210,23 +210,24 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(Cycle(enumerator, 4), Is.Unique, "the other platforms keep every backend");
         }
 
-        /// <summary>Checks that recording cannot be selected on OpenHarmony but the built-in recorder stays available on Android.</summary>
-        [Test]
-        public void RecordMode_OnlyOffersDisableOnOpenHarmony()
+        /// <summary>Checks that mobile platforms offer the built-in recorder but not OBS, and replace a stored OBS mode.</summary>
+        /// <param name="platform">The simulated platform.</param>
+        [TestCase(SettingPlatform.Android)]
+        [TestCase(SettingPlatform.IOS)]
+        [TestCase(SettingPlatform.OpenHarmony)]
+        public void RecordMode_OffersOnlyTheBuiltInRecorderOnMobilePlatforms(SettingPlatform platform)
         {
-            SettingDisabledValues.CurrentPlatform = SettingPlatform.OpenHarmony;
+            SettingDisabledValues.CurrentPlatform = platform;
             var probe = new DisableProbe();
 
             var enumerator = Create<DefaultEnumEnumerator>(probe, nameof(DisableProbe.RecordMode));
 
-            Assert.That(probe.RecordMode, Is.EqualTo(RecordModeOption.Disable));
-            Assert.That(Cycle(enumerator, 3), Is.All.EqualTo(RecordModeOption.Disable));
-
-            SettingDisabledValues.CurrentPlatform = SettingPlatform.Android;
-            probe = new DisableProbe();
-            enumerator = Create<DefaultEnumEnumerator>(probe, nameof(DisableProbe.RecordMode));
-
             Assert.That(Cycle(enumerator, 2), Is.EqualTo(new object[] { RecordModeOption.FFmpeg, RecordModeOption.Disable }));
+
+            probe = new DisableProbe { RecordMode = RecordModeOption.OBSTrigger };
+            Create<DefaultEnumEnumerator>(probe, nameof(DisableProbe.RecordMode));
+
+            Assert.That(probe.RecordMode, Is.EqualTo(RecordModeOption.Disable));
         }
 
         /// <summary>Checks that an option-level rule adds to the constant rules and that a stored disabled value is replaced.</summary>

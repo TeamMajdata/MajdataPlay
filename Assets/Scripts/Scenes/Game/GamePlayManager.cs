@@ -1032,6 +1032,12 @@ namespace MajdataPlay.Scenes.Game
                 var message = outputUnavailable ? "MAJTEXT_RECORDING_SAVE_FAILED" : "MAJTEXT_ERR_HARDWARE_RECORDING";
                 _sceneSwitcher.SetLoadingText(message.i18n(), Color.red);
                 await UniTask.Delay(1500, true, cancellationToken: token);
+#elif UNITY_OPENHARMONY && !UNITY_EDITOR
+                // Recording must not stop the song, whatever the reason of the failure is.
+                await UniTask.SwitchToMainThread();
+                MajDebug.LogError(nameof(Recording.Recorder), $"Cannot start recording: {wait4Recorder.Exception.GetBaseException()}");
+                _sceneSwitcher.SetLoadingText("MAJTEXT_ERR_HARDWARE_RECORDING".i18n(), Color.red);
+                await UniTask.Delay(1500, true, cancellationToken: token);
 #else
                 throw wait4Recorder.Exception.GetBaseException();
 #endif

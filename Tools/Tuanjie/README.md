@@ -94,6 +94,9 @@ hdc shell aa start -a TuanjiePlayerAbility -b com.bbben.MajdataPlay
 hdc hilog
 ```
 
+Recordings are saved to `RecordOutputs` in the shared directory `Download/<bundle name>` when the game may write there.
+Phones do not offer that permission, so there the files stay in the private directory of the application.
+
 ## What the converter changes
 
 - Removes tests, Android graphics states and the TextMesh Pro shader graphs, which need Unity 6 or missing packages.

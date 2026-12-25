@@ -569,12 +569,14 @@ namespace MajdataPlay
 
         private void OnApplicationPause(bool pause)
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || UNITY_OPENHARMONY) && !UNITY_EDITOR
             if (pause && Recorder.IsRecording)
             {
                 Recorder.StopRecord();
             }
-            else if (!pause)
+#endif
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!pause)
             {
                 MajAndroidDisplayResolution.RequestRefresh();
             }
