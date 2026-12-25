@@ -796,6 +796,7 @@ namespace MajdataPlay.GodotPlayer
                 MajScenes.SlideTest => "Tests/SlideTest",
                 _ => next.ToString()
             };
+            SceneResources.ReleaseUnused();
             var error = GetTree().ChangeSceneToFile($"res://Scenes/{path}.tscn");
             if (error != Error.Ok)
             {
