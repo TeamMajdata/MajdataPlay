@@ -27,4 +27,8 @@ private:
     bool started_ = false;
 };
 
+// Asks the system to run the calling thread in time although other threads keep the processor busy. For threads that have a
+// deadline and use little of the processor. Without effect where the system has no such setting.
+void RequestTimelyScheduling();
+
 } // namespace maj_audio

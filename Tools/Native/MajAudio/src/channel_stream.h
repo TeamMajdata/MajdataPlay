@@ -74,6 +74,8 @@ private:
     bool DecodeOnce(const Work& work);
     // Waits until there may be something to do again.
     void Sleep(std::unique_lock<std::mutex>& lock);
+    // Returns whether the audio thread left something to do since the latest DecodeOnce.
+    bool HasWork() const;
 
     // ---- Audio thread
     // Gets the oldest block that belongs to the current position, and drops outdated ones.

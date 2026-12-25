@@ -3,7 +3,19 @@
 #include <mutex>
 
 #include "channel_producer.h"
+#include "channel_stream.h"
 #include "test_core_support.h"
+
+namespace test {
+
+struct StreamMutex {
+    using Owner = maj_audio::StreamChannel;
+    using Type = std::mutex;
+    friend Type& Get(StreamMutex, Owner&);
+};
+template struct PrivateMember<StreamMutex, &maj_audio::StreamChannel::mutex_>;
+
+} // namespace test
 
 using namespace test;
 
@@ -52,6 +64,113 @@ void TestStarvation() {
     Audio expected(heard.size());
     AddTrack(&expected, 0, 1, 0, static_cast<int64_t>(heard.size() / 2));
     CHECK_AUDIO(heard, expected);
+    MajAudio_ChannelDestroy(channel);
+}
+
+// The trigger of repairs in the game, so it must rise once for each interruption and never for the wait before a start.
+void TestStarvationCount() {
+    TestOutput* output = nullptr;
+    TestEngine engine(&output);
+    TrackOptions options { 1, 960000 };
+    options.gate = std::make_shared<std::atomic<bool>>(true);
+    MajAudioChannel* const channel = engine.Create(options, MAJ_AUDIO_CHANNEL_STREAM);
+    const auto play_until_silent = [&] {
+        options.gate->store(false);
+        WaitUntil([&] {
+            SleepMs(1);
+            return engine.Render(kCallback).back() != 0;
+        });
+        options.gate->store(true);
+        while (engine.Render(kCallback).back() != 0) {
+        }
+        engine.Render(48000);
+    };
+
+    // The decoder gives nothing during the first start, a restart and a seek.
+    CHECK_OK(MajAudio_ChannelPlay(channel, 0));
+    engine.Render(48000);
+    CHECK_EQUAL(engine.Status().starvations, 0);
+    CHECK_OK(MajAudio_ChannelPlay(channel, 1));
+    engine.Render(48000);
+    CHECK_EQUAL(engine.Status().starvations, 0);
+    play_until_silent();
+    CHECK_EQUAL(engine.Status().starvations, 1);
+    CHECK_OK(MajAudio_ChannelSetPosition(channel, 5));
+    engine.Render(48000);
+    CHECK_EQUAL(engine.Status().starvations, 1);
+    play_until_silent();
+    CHECK_EQUAL(engine.Status().starvations, 2);
+
+    // A pause does not make a second starvation of the same one, and does not move the position.
+    const double position = Position(channel);
+    CHECK_OK(MajAudio_ChannelPause(channel));
+    engine.Render(kCallback);
+    CHECK_OK(MajAudio_ChannelPlay(channel, 0));
+    engine.Render(48000);
+    CHECK_EQUAL(engine.Status().starvations, 2);
+    CHECK_NEAR(Position(channel), position, 1e-6);
+    options.gate->store(false);
+    MajAudio_ChannelDestroy(channel);
+}
+
+void TestStarvingWhileTheMixerIsBusy() {
+    TestOutput* output = nullptr;
+    TestEngine engine(&output);
+    TrackOptions options { 1, 960000 };
+    options.gate = std::make_shared<std::atomic<bool>>(false);
+    MajAudioChannel* const channel = engine.Create(options, MAJ_AUDIO_CHANNEL_STREAM);
+    CHECK_OK(MajAudio_ChannelPlay(channel, 0));
+    WaitUntilReady(channel);
+    options.gate->store(true);
+    WaitUntil([&] {
+        engine.Render(kCallback);
+        return engine.Status().starvations > 0;
+    });
+    const double position = Position(channel);
+    {
+        const BusyMixer busy(engine.handle);
+        engine.Render(kCallback);
+    }
+    engine.Render(4800);
+    CHECK_NEAR(Position(channel), position, 1e-6);
+    CHECK_EQUAL(engine.Status().starvations, 1);
+    options.gate->store(false);
+    MajAudio_ChannelDestroy(channel);
+}
+
+// The audio thread drops the outdated blocks of a paused stream after the worker found the queue full, but before it sleeps.
+void TestSeekWhileTheWorkerFallsAsleep() {
+    TestOutput* output = nullptr;
+    TestEngine engine(&output);
+    TrackOptions options { 1, 960000 };
+    options.gate = std::make_shared<std::atomic<bool>>(false);
+    MajAudioChannel* const channel = engine.Create(options, MAJ_AUDIO_CHANNEL_STREAM);
+    auto& stream = static_cast<maj_audio::StreamChannel&>(*channel->channel);
+    CHECK_OK(MajAudio_ChannelPlay(channel, 0));
+    WaitUntilReady(channel);
+    engine.Render(kCallback);
+    CHECK_OK(MajAudio_ChannelPause(channel));
+    engine.Render(kCallback);
+    // As much as the queue holds, so the worker has nothing left to do.
+    WaitUntil([&stream] { return stream.HasDecoded(1 << 30); });
+
+    options.gate->store(true);
+    const int seeks = decoder_seeks.load();
+    CHECK_OK(MajAudio_ChannelSetPosition(channel, 5));
+    WaitUntil([seeks] { return decoder_seeks.load() > seeks; });
+    {
+        // The worker needs the mutex to go to sleep.
+        const std::lock_guard<std::mutex> lock(Get(StreamMutex(), stream));
+        options.gate->store(false);
+        SleepMs(20);
+        engine.Render(kCallback);
+    }
+    // The new position is decoded without another command, so that the next start is immediate.
+    WaitUntilReady(channel);
+    CHECK_OK(MajAudio_ChannelPlay(channel, 0));
+    Audio expected(2 * kCallback);
+    AddTrack(&expected, 0, 1, 5 * kRate, kCallback);
+    CHECK_AUDIO(engine.Render(kCallback), expected);
     MajAudio_ChannelDestroy(channel);
 }
 
@@ -374,6 +493,9 @@ void TestProducerWithUnknownLength() {
 
 int main() {
     TestStarvation();
+    TestStarvationCount();
+    TestStarvingWhileTheMixerIsBusy();
+    TestSeekWhileTheWorkerFallsAsleep();
     TestSlowSeeks();
     TestSpeedOneIsExact();
     for (const float speed : { 0.25f, 0.5f, 0.8f, 1.25f, 2.0f, 4.0f }) {

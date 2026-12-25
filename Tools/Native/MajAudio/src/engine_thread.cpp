@@ -1,5 +1,12 @@
 #include "engine_thread.h"
 
+#if defined(__OHOS__)
+#include <dlfcn.h>
+#include <qos/qos.h>
+
+#include "log.h"
+#endif
+
 namespace maj_audio {
 namespace {
 
@@ -39,5 +46,26 @@ void* WorkerThread::Run(void* self) {
     thread->body_(thread->context_);
     return nullptr;
 }
+
+#if defined(__OHOS__)
+
+void RequestTimelyScheduling() {
+    using SetThreadQoS = decltype(&OH_QoS_SetThreadQoS);
+    static const auto set_thread_qos = [] {
+        void* const library = dlopen("libqos.so", RTLD_NOW);
+        return library ? reinterpret_cast<SetThreadQoS>(dlsym(library, "OH_QoS_SetThreadQoS")) : nullptr;
+    }();
+    // The level for work with a time limit. The one above it is for interaction and drawing, which must not wait for this thread:
+    // a stream has as long as its buffer lasts, not only until the next audio callback or picture.
+    if (set_thread_qos && set_thread_qos(QOS_DEADLINE_REQUEST) != 0) {
+        Log(MAJ_AUDIO_LOG_WARNING, "The system refused to schedule a stream thread with priority");
+    }
+}
+
+#else
+
+void RequestTimelyScheduling() {}
+
+#endif
 
 } // namespace maj_audio

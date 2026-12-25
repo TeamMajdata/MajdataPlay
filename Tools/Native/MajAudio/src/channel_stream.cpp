@@ -139,6 +139,7 @@ void StreamChannel::RequestStop() {
 // ----------------------------------------------------------------------------------------------------------- Worker thread
 
 void StreamChannel::Decode() {
+    RequestTimelyScheduling();
     std::unique_lock<std::mutex> lock(mutex_);
     while (!stopping_.load(std::memory_order_relaxed)) {
         Work work = work_;
@@ -194,8 +195,11 @@ bool StreamChannel::DecodeOnce(const Work& work) {
 void StreamChannel::Sleep(std::unique_lock<std::mutex>& lock) {
     const ChannelState current = state();
     if (current.serial >= work_.acknowledged_serial && !current.playing) {
-        // Only a new command can make the audio thread take blocks again, and it wakes this thread.
-        wake_.wait(lock);
+        // From this state on, the audio thread changes nothing before the next command, which wakes this thread. But it may have
+        // done so since DecodeOnce, which nobody announces. Looking after the state was read finds all of that.
+        if (!HasWork()) {
+            wake_.wait(lock);
+        }
         return;
     }
     // Outdated blocks go away in the next callback, so look again soon after a seek.
@@ -203,6 +207,10 @@ void StreamChannel::Sleep(std::unique_lock<std::mutex>& lock) {
     const int shortest = outdated ? kSeekSleepMilliseconds : kSleepMilliseconds;
     sleep_milliseconds_ = std::clamp(2 * sleep_milliseconds_, shortest, kMaximumSleepMilliseconds);
     wake_.wait_for(lock, std::chrono::milliseconds(sleep_milliseconds_));
+}
+
+bool StreamChannel::HasWork() const {
+    return restart_generation_.load(std::memory_order_acquire) > decoded_generation_ || (!producer_->finished() && !queue_.full());
 }
 
 // ------------------------------------------------------------------------------------------------------------ Audio thread
