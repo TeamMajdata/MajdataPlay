@@ -19,42 +19,61 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Last measured local rectangle.</summary>
         private Vector2 _bounds;
 
+        /// <summary>Last measured wrapping mode, which a marquee or controller can change.</summary>
+        private TextServer.AutowrapMode _wrapping;
+
+        /// <summary>Original line metrics, available once the label is ready.</summary>
+        private TextMetrics? _metrics;
+
         /// <summary>Captures the source limits when the template joins its canvas.</summary>
         public override void _Ready()
         {
             var limits = GetMeta("size_range").AsVector2();
             _minimum = Math.Max(1, Mathf.CeilToInt(limits.X));
             _maximum = Math.Max(_minimum, Mathf.FloorToInt(limits.Y));
-            Fit();
+            _metrics = new TextMetrics(this);
+            Fit(_metrics);
         }
 
         /// <summary>Rechecks text changed by controller bindings without polling idle labels.</summary>
         public override void _Draw()
         {
-            if (_minimum > 0)
+            if (_metrics != null)
             {
-                Fit();
+                Fit(_metrics);
             }
         }
 
-        /// <summary>Resolves the largest available size whose shaped glyphs fit the source rectangle.</summary>
-        private void Fit()
+        /// <summary>Resolves the text rectangle, which Size exceeds while a fallback font's line box is taller.</summary>
+        /// <returns>The converted rectangle without the original text margins.</returns>
+        private Vector2 GetTextArea()
         {
-            var bounds = Size;
+            var parent = GetParentAreaSize();
+            var width = (AnchorRight - AnchorLeft) * parent.X + OffsetRight - OffsetLeft;
+            var height = (AnchorBottom - AnchorTop) * parent.Y + OffsetBottom - OffsetTop;
+            return new Vector2(width, height) - GetThemeStylebox("normal").GetMinimumSize();
+        }
+
+        /// <summary>Resolves the largest available size whose shaped glyphs fit the source rectangle.</summary>
+        /// <param name="metrics">Metrics of this label.</param>
+        private void Fit(TextMetrics metrics)
+        {
+            var bounds = GetTextArea();
             var value = Text;
-            if (bounds == _bounds && value == _measured)
+            if (bounds == _bounds && value == _measured && AutowrapMode == _wrapping)
             {
                 return;
             }
             _bounds = bounds;
             _measured = value;
-            var font = GetThemeFont("font");
+            _wrapping = AutowrapMode;
+            var width = _wrapping == TextServer.AutowrapMode.Off ? -1f : bounds.X;
             var low = _minimum;
             var high = _maximum;
             while (low < high)
             {
                 var size = low + (high - low + 1) / 2;
-                var extent = font.GetMultilineStringSize(value, fontSize: size);
+                var extent = metrics.Measure(value, size, width);
                 if (extent.X <= bounds.X && extent.Y <= bounds.Y)
                 {
                     low = size;
@@ -64,10 +83,7 @@ namespace MajdataPlay.GodotPlayer
                     high = size - 1;
                 }
             }
-            if (GetThemeFontSize("font_size") != low)
-            {
-                AddThemeFontSizeOverride("font_size", low);
-            }
+            metrics.Apply(low);
         }
     }
 }

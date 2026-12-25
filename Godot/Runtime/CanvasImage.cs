@@ -32,6 +32,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Extended triangle positions paired with the approved outline atlas.</summary>
         private MeshTexture? _expanded;
 
+        /// <summary>Panel size for which Unity generated the sliced meshes.</summary>
+        private readonly Vector2 _baked;
+
         /// <summary>Gets UiOutlineTheme's classification of this authored material.</summary>
         internal bool UsesAlphaCompositing { get; }
 
@@ -49,6 +52,19 @@ namespace MajdataPlay.GodotPlayer
             _original = image.Material;
             _shader = image.HasMeta("ui_shader") ? image.GetMeta("ui_shader").AsString() : string.Empty;
             UsesAlphaCompositing = image.HasMeta("ui_alpha") && image.GetMeta("ui_alpha").AsBool();
+            _baked = image.Size;
+            if (image.HasMeta("content_fit") && image.HasMeta("ui_legacy"))
+            {
+                image.Resized += Reslice;
+            }
+        }
+
+        /// <summary>Rebuilds the nine-slice geometry after a ContentSizeFitter changed the panel.</summary>
+        private void Reslice()
+        {
+            _legacy = null;
+            _expanded = null;
+            RefreshOutline();
         }
 
         /// <summary>Swaps the source atlas and its matching geometry without changing the control rectangle.</summary>
@@ -128,7 +144,8 @@ namespace MajdataPlay.GodotPlayer
             {
                 case "Maj/UI/Rounded Rect":
                     material = Bind("RoundedRect");
-                    material.SetShaderParameter("opaque", mode == UiOutlineMode.None);
+                    // UiOutlineTheme leaves the material of a plain Image alone. Only quality images report alpha here.
+                    material.SetShaderParameter("opaque", mode == UiOutlineMode.None && UsesAlphaCompositing);
                     break;
                 case "Maj/UI/List/CoverShader":
                     material = Bind("UiCover");
@@ -171,6 +188,25 @@ namespace MajdataPlay.GodotPlayer
             return material;
         }
 
+        /// <summary>Keeps a border vertex at its distance from the nearer edge, so only the center of a slice stretches.</summary>
+        /// <param name="value">Normalized position on the baked panel.</param>
+        /// <param name="baked">Panel length used by the exporter.</param>
+        /// <param name="current">Panel length to draw.</param>
+        /// <returns>Normalized position on the current panel.</returns>
+        private static float Slice(float value, float baked, float current)
+        {
+            if (Mathf.IsEqualApprox(baked, current) || current <= 0f)
+            {
+                return value;
+            }
+            var distance = value * baked;
+            if (value > 0.5f)
+            {
+                distance += current - baked;
+            }
+            return distance / current;
+        }
+
         /// <summary>Reuses triangle order, positions and UVs from UiAtlasMeshGenerator.Populate.</summary>
         /// <param name="key">Exported triangle stream for the requested outline mode.</param>
         /// <returns>A normalized texture whose mesh is scaled by the original TextureRect.</returns>
@@ -185,10 +221,12 @@ namespace MajdataPlay.GodotPlayer
             var vertices = _image.GetMeta(key).AsVector4Array();
             var points = new Vector2[vertices.Length];
             var coordinates = new Vector2[vertices.Length];
+            var size = _image.Size;
+            var baked = _image.HasMeta("content_fit") ? _baked : size;
             for (var i = 0; i < vertices.Length; i++)
             {
                 var vertex = vertices[i];
-                points[i] = new Vector2(vertex.X, vertex.Y);
+                points[i] = new Vector2(Slice(vertex.X, baked.X, size.X), Slice(vertex.Y, baked.Y, size.Y));
                 coordinates[i] = new Vector2(vertex.Z, vertex.W);
             }
             using var arrays = new Godot.Collections.Array();

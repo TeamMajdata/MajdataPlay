@@ -112,7 +112,14 @@ namespace MajdataPlay.GodotPlayer
         {
             label.AddThemeFontOverride("font", Source.GetThemeFont("font"));
             label.AddThemeFontSizeOverride("font_size", Source.GetThemeFontSize("font_size"));
-            label.AddThemeColorOverride("font_color", Source.GetThemeColor("font_color"));
+            foreach (var name in new[] { "font_color", "font_outline_color", "font_shadow_color" })
+            {
+                label.AddThemeColorOverride(name, Source.GetThemeColor(name));
+            }
+            foreach (var name in new[] { "outline_size", "shadow_offset_x", "shadow_offset_y", "shadow_outline_size" })
+            {
+                label.AddThemeConstantOverride(name, Source.GetThemeConstant(name));
+            }
             label.HorizontalAlignment = Source.HorizontalAlignment;
             label.VerticalAlignment = Source.VerticalAlignment;
             label.SelfModulate = Source.SelfModulate;

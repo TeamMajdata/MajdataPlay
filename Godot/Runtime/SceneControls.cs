@@ -64,6 +64,11 @@ namespace MajdataPlay.GodotPlayer
                 {
                     Marquees.Add(new TMPMarqueeText(label));
                 }
+                if (node is Control panel && panel.HasMeta("content_fit"))
+                {
+                    // The text child's draw signal keeps the fitter alive until the scene is freed.
+                    _ = new ContentFitter(panel);
+                }
                 if (node is Control control && control.HasMeta("bindButton"))
                 {
                     Buttons.Add(control, new ButtonAnimation(control));
