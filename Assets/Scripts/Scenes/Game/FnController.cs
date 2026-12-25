@@ -1,13 +1,20 @@
 using MajdataPlay.IO;
 using MajdataPlay.Settings;
+using System;
+#if !GODOT
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Scenes.Game
 {
     /// <summary>Recognizes gameplay shortcuts from the scene's input dispatch.</summary>
+#if GODOT
+    internal sealed class FnController
+#else
     [DisallowMultipleComponent]
     internal sealed class FnController : MajBehaviour
+#endif
     {
         /// <summary>Seconds to ignore input while entering the scene.</summary>
         private const float StartupSeconds = 1f;
@@ -16,7 +23,7 @@ namespace MajdataPlay.Scenes.Game
         private const float ChordSeconds = 0.5f;
 
         /// <summary>Whether this platform accepts a complete touch chord as an alternative to buttons.</summary>
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || GODOT_MOBILE
         private const bool UseTouchChords = true;
 #else
         private const bool UseTouchChords = false;
@@ -181,6 +188,88 @@ namespace MajdataPlay.Scenes.Game
             }
             CancelInput();
             return action;
+        }
+
+        /// <summary>Checks the original enforced rank, personal best or combo goal.</summary>
+        /// <param name="condition">The user's configured failure condition.</param>
+        /// <param name="classic">Whether the round uses classic scoring.</param>
+        /// <param name="history">The selected chart's best stored accuracy.</param>
+        /// <param name="counter">The live judgment totals.</param>
+        /// <returns>The enforced retry or skip, or no action while the target remains attainable.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The configured goal is unknown.</exception>
+        internal static FnAction GetFailureAction(EnforceGameFailureCondition condition, bool classic, in Accurate history, ObjectCounter counter)
+        {
+            var failure = (int)condition % 2 == 0 ? FnAction.FastRetry : FnAction.TrackSkip;
+            var accStats = counter.AccurateStats;
+            double maxAchievement;
+            if (classic)
+            {
+                maxAchievement = accStats.ClassicAchievement_B;
+            }
+            else
+            {
+                maxAchievement = accStats.Achievement_A;
+            }
+            ref readonly var judgeStats = ref counter.JudgeStats;
+            switch (condition)
+            {
+                case EnforceGameFailureCondition.TrackSkip_S:
+                case EnforceGameFailureCondition.Retry_S:
+                    if (maxAchievement < 97f)
+                    {
+                        return failure;
+                    }
+                    break;
+                case EnforceGameFailureCondition.TrackSkip_SS:
+                case EnforceGameFailureCondition.Retry_SS:
+                    if (maxAchievement < 99f)
+                    {
+                        return failure;
+                    }
+                    break;
+                case EnforceGameFailureCondition.TrackSkip_SSS:
+                case EnforceGameFailureCondition.Retry_SSS:
+                    if (maxAchievement < 100f)
+                    {
+                        return failure;
+                    }
+                    break;
+                case EnforceGameFailureCondition.TrackSkip_SSSPlus:
+                case EnforceGameFailureCondition.Retry_SSSPlus:
+                    if (maxAchievement < 100.5f)
+                    {
+                        return failure;
+                    }
+                    break;
+                case EnforceGameFailureCondition.TrackSkip_Best:
+                case EnforceGameFailureCondition.Retry_Best:
+                    if (maxAchievement < (classic ? history.Classic : history.DX))
+                    {
+                        return failure;
+                    }
+                    break;
+                case EnforceGameFailureCondition.TrackSkip_FC:
+                case EnforceGameFailureCondition.Retry_FC:
+                    if (judgeStats.TotalMissCount != 0)
+                    {
+                        return failure;
+                    }
+                    break;
+                case EnforceGameFailureCondition.TrackSkip_AP:
+                case EnforceGameFailureCondition.Retry_AP:
+                    if (judgeStats.TotalGreatCount != 0 ||
+                        judgeStats.TotalGoodCount != 0 ||
+                        judgeStats.TotalMissCount != 0)
+                    {
+                        return failure;
+                    }
+                    break;
+                case EnforceGameFailureCondition.Disabled:
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException();
+            }
+            return FnAction.None;
         }
 
         /// <summary>Two independent physical alternatives for a single rotated shortcut.</summary>

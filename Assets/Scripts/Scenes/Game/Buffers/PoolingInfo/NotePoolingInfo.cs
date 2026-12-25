@@ -1,10 +1,13 @@
 ﻿using MajdataPlay.Scenes.Game.Notes.Behaviours;
-using UnityEngine;
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Buffers
 {
     internal abstract class NotePoolingInfo
     {
+#if GODOT
+        /// <summary>Gets the chart object whose flags and hold length the Godot note view presents.</summary>
+        internal MajSimai.SimaiNote Source { get; init; } = null!;
+#endif
         public int StartPos { get; init; }
         /// <summary>
         /// 当Note转为NoteStatus.Scaling的时间点

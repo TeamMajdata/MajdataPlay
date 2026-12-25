@@ -17,7 +17,11 @@ using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.Notes.PlayMode.Support;
 using MajSimai;
 using NUnit.Framework;
+#if GODOT
+using Vector3 = Godot.Vector3;
+#else
 using UnityEngine;
+#endif
 using UnityEngine.TestTools;
 
 #nullable enable
@@ -45,6 +49,12 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects and gives the loader its slide prefabs, note layers and note pools.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
@@ -52,14 +62,17 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
             Assume.That(_rig.Runtime, Is.Not.Null, "The runtime database with the slide arrow prefab is required.");
 
+#endif
             SlideDataBuilder.InitializeSlideAreaLookup();
             _loader = _rig.Loader;
+#if !GODOT
             _loader.notes = _rig.NoteManager.gameObject;
             var prefabs = new GameObject[ExtendSlidePrefabIndex + 1];
             prefabs[WifiPrefabIndex] = NoteTemplates.Wifi(_rig.Templates, _rig.StarTemplate);
             prefabs[ExtendSlidePrefabIndex] = NoteTemplates.ExtendSlide(_rig.Templates, _rig.StarTemplate);
             _loader.slidePrefab = prefabs;
             PrivateMember.SetField(_loader, "_poolManager", _rig.PoolManager);
+#endif
             ResetLoaderState();
         }
 
@@ -154,13 +167,23 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             var slide = SingleExtendSlide();
             var arrowCount = style == SlidePathStyle.Classic ? 14 : 15;
+#if GODOT
+            Assert.That(slide.View.Slide!.Bars.Count, Is.EqualTo(arrowCount));
+#else
             Assert.That(slide.transform.childCount, Is.EqualTo(arrowCount));
+#endif
             var starPositions = PrivateMember.GetField<PooledList<Vector3>>(slide, "StarPositions");
             Assert.That(starPositions, Has.Count.EqualTo(17));
             var joint = NoteHelper.GetTapPosition(2, 4.8f);
+#if GODOT
+            Assert.That(starPositions.Count(x => x.DistanceTo(joint) < 1e-3f), Is.EqualTo(1), "The star passes key 2");
+            var arrowsAtJoint = Enumerable.Range(0, slide.View.Slide!.Bars.Count)
+                                          .Count(i => slide.View.Slide!.Bars[i].localPosition.DistanceTo(joint) < 1e-3f);
+#else
             Assert.That(starPositions.Count(x => Vector2.Distance(x, joint) < 1e-3f), Is.EqualTo(1), "The star passes key 2");
             var arrowsAtJoint = Enumerable.Range(0, slide.transform.childCount)
                                           .Count(i => Vector2.Distance(slide.transform.GetChild(i).position, joint) < 1e-3f);
+#endif
             Assert.That(arrowsAtJoint, Is.EqualTo(arrowCount == 14 ? 0 : 1));
         }
 
@@ -186,7 +209,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(slide.EndPos, Is.EqualTo(4));
             Assert.That(slide.StartTiming, Is.EqualTo(1f));
             Assert.That(slide.Length, Is.EqualTo(1f));
+#if GODOT
+            Assert.That(slide.View.Slide!.Bars.Count, Is.EqualTo(style == SlidePathStyle.Classic ? 21 : 23));
+#else
             Assert.That(slide.transform.childCount, Is.EqualTo(style == SlidePathStyle.Classic ? 21 : 23));
+#endif
             Assert.That(PrivateMember.GetField<PooledList<Vector3>>(slide, "StarPositions"), Has.Count.EqualTo(25));
             Assert.That(SlideQueue(), Has.Count.EqualTo(1));
         }
@@ -225,7 +252,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             CreateSlideGroup("1Q9K3-7[1:1]");
             yield return null;
 
+#if GODOT
+            Assert.That(SlideQueue().Select(item => item.SlideObject).OfType<SlideDrop>().ToArray(), Is.Empty);
+#else
             Assert.That(_rig.SlideParent.GetComponentsInChildren<SlideDrop>(), Is.Empty);
+#endif
             Assert.That(SingleExtendSlide().SlideCode, Is.EqualTo("1Q9A3K7"));
         }
 
@@ -237,8 +268,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             CreateSlideGroup("1w5[8:1]");
             yield return null;
 
+#if GODOT
+            Assert.That(SlideQueue().Select(item => item.SlideObject).OfType<WifiDrop>().ToArray(), Has.Length.EqualTo(1));
+            Assert.That(SlideQueue().Select(item => item.SlideObject).OfType<ExtendSlideDrop>().ToArray(), Is.Empty);
+#else
             Assert.That(_rig.SlideParent.GetComponentsInChildren<WifiDrop>(), Has.Length.EqualTo(1));
             Assert.That(_rig.SlideParent.GetComponentsInChildren<ExtendSlideDrop>(), Is.Empty);
+#endif
             Assert.That(SlideQueue(), Has.Count.EqualTo(1));
         }
 
@@ -251,9 +287,17 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var eachNotes = CreateSlideGroup("1-3[8:1]");
             yield return null;
 
+#if GODOT
+            var slides = SlideQueue().Select(item => item.SlideObject).OfType<SlideDrop>().ToArray();
+#else
             var slides = _rig.SlideParent.GetComponentsInChildren<SlideDrop>();
+#endif
             Assert.That(slides, Has.Length.EqualTo(1));
+#if GODOT
+            Assert.That(SlideQueue().Select(item => item.SlideObject).OfType<ExtendSlideDrop>().ToArray(), Is.Empty);
+#else
             Assert.That(_rig.SlideParent.GetComponentsInChildren<ExtendSlideDrop>(), Is.Empty);
+#endif
             var slide = slides[0];
             Assert.That(slide.SlideType, Is.EqualTo("line3"));
             Assert.That(slide.StartPos, Is.EqualTo(1));
@@ -277,7 +321,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             CreateSlideGroup("1-3[8:1]-5[8:1]");
             yield return null;
 
+#if GODOT
+            var slides = SlideQueue().Select(item => item.SlideObject).OfType<SlideDrop>().ToArray();
+#else
             var slides = _rig.SlideParent.GetComponentsInChildren<SlideDrop>();
+#endif
             Assert.That(slides, Has.Length.EqualTo(2));
             var head = slides.Single(x => x.ConnectInfo.IsGroupPartHead);
             var tail = slides.Single(x => x.ConnectInfo.IsGroupPartEnd);
@@ -467,7 +515,9 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         private void UseNativeLine3Prefab()
         {
             _loader.IsSimaiSlideTranslated = false;
+#if !GODOT
             _loader.slidePrefab[0] = _rig.CreateSlideTemplate("line3");
+#endif
         }
 
         /// <summary>Invokes the simai slide factory of the loader.</summary>
@@ -546,14 +596,22 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         /// <returns>The slides.</returns>
         private ExtendSlideDrop[] ExtendSlides()
         {
+#if GODOT
+            return SlideQueue().Select(item => item.SlideObject).OfType<ExtendSlideDrop>().ToArray();
+#else
             return _rig.SlideParent.GetComponentsInChildren<ExtendSlideDrop>();
+#endif
         }
 
         /// <summary>Gets the only extend slide created under the slide layer.</summary>
         /// <returns>The slide.</returns>
         private ExtendSlideDrop SingleExtendSlide()
         {
+#if GODOT
+            var slides = SlideQueue().Select(item => item.SlideObject).OfType<ExtendSlideDrop>().ToArray();
+#else
             var slides = _rig.SlideParent.GetComponentsInChildren<ExtendSlideDrop>();
+#endif
             Assert.That(slides, Has.Length.EqualTo(1));
             return slides[0];
         }
@@ -569,13 +627,23 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Gets the static slide queue the loader fills.</summary>
         /// <returns>The queue.</returns>
+#if GODOT
+        private List<SlideQueueInfo> SlideQueue()
+        {
+            return PrivateMember.GetField<List<SlideQueueInfo>>(_loader, "_slideQueueInfos");
+#else
         private static List<SlideQueueInfo> SlideQueue()
         {
             return PrivateMember.GetStaticField<List<SlideQueueInfo>>(typeof(NoteLoader), "_slideQueueInfos");
+#endif
         }
 
         /// <summary>Clears the static queues of the loader and gives every key an empty note index.</summary>
+#if GODOT
+        private void ResetLoaderState()
+#else
         private static void ResetLoaderState()
+#endif
         {
             SlideQueue().Clear();
             var noteIndex = PrivateMember.GetStaticField<Dictionary<int, int>>(typeof(NoteLoader), "_noteIndex");

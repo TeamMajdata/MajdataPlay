@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Unity.VisualScripting;
 
+#nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Touch;
 public sealed class TouchHoldGroup
 {
@@ -38,6 +38,24 @@ public sealed class TouchHoldGroup
     HashSet<int> _triggeredMembers = new();
     int _triggeredCount = 0;
     int _memberCount = 0;
+
+    /// <summary>Updates the tracked contact before testing the group's held proportion.</summary>
+    /// <param name="instanceId">The unique member within this group.</param>
+    /// <param name="on">Whether the member's own sensor is pressed.</param>
+    /// <returns>Whether this member or a majority of the group is held.</returns>
+    internal bool UpdateTrigger(int instanceId, bool on)
+    {
+        if (on)
+        {
+            RegisterTrigger(instanceId);
+        }
+        else
+        {
+            UnregisterTrigger(instanceId);
+        }
+        on |= Percent > 0.5f;
+        return on;
+    }
 
     public void RegisterTrigger(int instanceID)
     {

@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+#if !GODOT
 using MajdataPlay.Utils;
 using UnityEngine.InputSystem;
 using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
+#endif
 
 #nullable enable
 namespace MajdataPlay.IO
@@ -21,7 +23,14 @@ namespace MajdataPlay.IO
             _state.BeginFrame();
             try
             {
-#if UNITY_STANDALONE || UNITY_EDITOR
+#if GODOT
+                var input = GodotPlayer.PlayerSession.Instance.Controls;
+                IsConnected = input.HasMouse || Godot.OS.HasFeature("pc");
+                if (IsConnected && ScreenTouchMapper.IsInitialized && !input.HasScreenTouches)
+                {
+                    input.SampleMouse(_state);
+                }
+#elif UNITY_STANDALONE || UNITY_EDITOR
                 var mouse = Mouse.current;
                 IsConnected = mouse != null;
                 var camera = SceneSwitcher.MainCamera;

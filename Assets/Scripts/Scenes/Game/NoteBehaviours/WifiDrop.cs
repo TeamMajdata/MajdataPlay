@@ -12,14 +12,24 @@ using MajdataPlay.Utils;
 using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
+#if GODOT
+using Color = Godot.Color;
+using Material = MajdataPlay.GodotPlayer.NoteMaterial;
+using Vector3 = Godot.Vector3;
+#else
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
 using UnityEngine.Profiling;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
+#if GODOT
+    internal sealed class WifiDrop : SlideBase
+#else
     internal sealed class WifiDrop : SlideBase, IMajComponent
+#endif
     {
         readonly Vector3[] _starEndPositions = new Vector3[3];
 
@@ -67,15 +77,51 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             var positions = new Vector3[_starEndPositions.Length];
             for (var i = 0; i < positions.Length; i++)
             {
+#if GODOT
+                positions[i] = _starStartPositions[i].Lerp(_starEndPositions[i], progress);
+#else
                 positions[i] = Vector3.Lerp(_starStartPositions[i], _starEndPositions[i], progress);
+#endif
             }
             return positions;
         }
 
+#if GODOT
+        /// <summary>Reads one rendered fan branch from the original start and end positions.</summary>
+        /// <param name="index">Right, center or left branch index.</param>
+        /// <param name="progress">The current movement fraction.</param>
+        /// <returns>The original position on the note plane.</returns>
+        internal Vector3 GetPosition(int index, float progress)
+        {
+            return _starStartPositions[index].Lerp(_starEndPositions[index], progress);
+        }
+
+        /// <summary>Gets the rotation of this Wi-Fi path on the Godot canvas.</summary>
+        internal float CanvasAngle => (StartPos - 1) * Godot.Mathf.Pi / 4;
+
+        /// <summary>Runs the source initialization after the converted child slots are attached.</summary>
+        /// <param name="positions">Resolved local coordinates in prefab child order.</param>
+        /// <param name="transforms">Signed scale and canvas rotation of each child.</param>
+        internal void Prepare(Godot.Vector2[] positions, Godot.Vector3[] transforms)
+        {
+            for (var i = 0; i < positions.Length; i++)
+            {
+                var point = positions[i];
+                var pose = transforms[i];
+                SlideBarRenderers.Add(new GodotPlayer.NoteSprite
+                {
+                    localPosition = new Vector3(point.X, point.Y, 0f),
+                    localScale = new Vector3(pose.X, pose.Y, 1f),
+                    CanvasAngle = pose.Z
+                });
+            }
+#else
         protected override void Awake()
         {
             base.Awake();
+#endif
             EndPos = 5;
+#if !GODOT
             var stars = Stars.Span;
             var starTransforms = StarTransforms.Span;
             var starRenderers = StarRenderers.Span;
@@ -85,10 +131,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             var leftStar = Instantiate(SlideStarPrefab, slideParent);
             var rightStar = Instantiate(SlideStarPrefab, slideParent);
 
+#endif
             var sensorPos = (SensorArea)(EndPos - 1);
             var rIndex = sensorPos.Diff(-1).GetIndex();
             var lIndex = sensorPos.Diff(1).GetIndex();
 
+#if !GODOT
             rightStar.SetActive(true);
             centerStar.SetActive(true);
             leftStar.SetActive(true);
@@ -98,6 +146,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             starRenderers[0] = stars[0]!.GetComponent<SpriteRenderer>();
             starRenderers[1] = stars[1]!.GetComponent<SpriteRenderer>();
             starRenderers[2] = stars[2]!.GetComponent<SpriteRenderer>();
+#endif
             JudgeQueues[0] = _wifiTable.Left;
             JudgeQueues[1] = _wifiTable.Center;
             JudgeQueues[2] = _wifiTable.Right;
@@ -118,12 +167,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 _starStartPositions[2] = NoteHelper.GetTapPosition(StartPos, 4.8f);
             }
 
+#if !GODOT
             var slideOK = transform.GetChild(transform.childCount - 1).gameObject; //slideok is the last one
             slideOK.SetActive(true);
             SlideOK = slideOK.GetComponent<SlideOK>();
-            SlideOK.IsClassic = IsClassic;
+#endif
+            SlideOK!.IsClassic = IsClassic;
             SlideOK.Shape = NoteHelper.GetSlideOKShapeFromSlideType("wifi");
 
+#if !GODOT
             //Transform.rotation = Quaternion.Euler(0f, 0f, -45f * (StartPos - 1));
 
             for (var i = 0; i < Transform.childCount - 1; i++)
@@ -133,10 +185,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 SlideBarRenderers.Add(SlideBars[i].GetComponent<SpriteRenderer>());
             }
 
+#endif
             SetActive(false);
             SetStarActive(false);
             SetSlideBarAlpha(0f);
 
+#if !GODOT
             for (var i = 0; i < Stars.Length; i++)
             {
                 var star = stars[i];
@@ -148,6 +202,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 NoteHelper.Sorting.SetPosition(star.transform, _starStartPositions[i]);
                 star.transform.localScale = new Vector3(0f, 0f, 1f);
             }
+#endif
             SlideLength = 20;
         }
         public override void Init()
@@ -212,6 +267,18 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 _starStartPositions[2] = NoteHelper.GetTapPosition(StartPos, 4.8f);
             }
 
+#if GODOT
+            var pose = View.WifiResult;
+            var rotation = CanvasAngle;
+            foreach (var bar in SlideBarRenderers)
+            {
+                bar.localPosition = bar.localPosition.Rotated(Vector3.Back, -rotation);
+                bar.CanvasAngle += rotation;
+            }
+            SlideOK!.Position = new Godot.Vector2(pose.X, -pose.Y).Rotated(rotation);
+            SlideOK.Angle = rotation - Godot.Mathf.DegToRad(pose.Z);
+            LoadSkin();
+#else
             Transform.rotation = Quaternion.Euler(0f, 0f, -45f * (StartPos - 1));
 
             LoadSkin();
@@ -230,6 +297,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 star.transform.localScale = new Vector3(0f, 0f, 1f);
             }
 
+#endif
             if(!USERSETTING_SLIDE_SKIPPING)
             {
                 for (var i = 0; i < JudgeQueues.Length; i++)
@@ -335,33 +403,52 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             return index2Hide;
         }
+#if GODOT
+        /// <inheritdoc/>
+        internal override void OnPreUpdate()
+#else
         [OnPreUpdate]
         internal void OnPreUpdate()
+#endif
         {
+#if !GODOT
             using (UnityProfiler.Create("WifiDrop.OnPreUpdate"))
+#endif
             {
                 SlideBarFadeIn();
                 SlideCheck();
             }
         }
+#if GODOT
+        /// <inheritdoc/>
+        internal override void OnUpdate()
+#else
         [OnUpdate]
         internal void OnUpdate()
+#endif
         {
+#if !GODOT
             using (UnityProfiler.Create("WifiDrop.OnUpdate"))
+#endif
             {
                 AutoplayUpdate();
                 SensorCheck();
                 MineCheck();
 
+#if !GODOT
                 var stars = Stars.Span;
                 var starTransforms = StarTransforms.Span;
                 var starRenderers = StarRenderers.Span;
+#endif
                 switch (State)
                 {
                     case NoteStatus.Inited:
+#if !GODOT
                         SetStarActive(false);
+#endif
                         if (ThisFrameSec - Timing > 0)
                         {
+#if !GODOT
                             SetStarActive(true);
                             for (var i = 0; i < stars.Length; i++)
                             {
@@ -369,6 +456,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
                                 NoteHelper.Sorting.SetPosition(starTransform, _starStartPositions[i]);
                             }
+#endif
                             State = NoteStatus.Scaling;
                             goto case NoteStatus.Scaling;
                         }
@@ -377,6 +465,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                         var timing = ThisFrameSec - StartTiming;
                         if (timing > 0f)
                         {
+#if GODOT
+                            Presentation.ShowStar(1f, 1.5f);
+#else
                             for (var i = 0; i < stars.Length; i++)
                             {
                                 var starTransform = starTransforms[i];
@@ -387,6 +478,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                                     starTransform.localScale = new Vector3(1.5f, 1.5f, 1.5f);
                                 }
                             }
+#endif
                             State = NoteStatus.Running;
                             goto case NoteStatus.Running;
                         }
@@ -396,6 +488,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                         }
                         var alpha = (1f - -timing / (StartTiming - Timing)).Clamp(0, 1);
 
+#if GODOT
+                        Presentation.ShowStar(alpha, IsClassic ? 1f + alpha / 2 : alpha + 0.5f);
+#else
                         for (var i = 0; i < stars.Length; i++)
                         {
                             var starTransform = starTransforms[i];
@@ -411,21 +506,29 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                                 starTransform.localScale = new Vector3(alpha + 0.5f, alpha + 0.5f, alpha + 0.5f);
                             }
                         }
+#endif
                         break;
                     case NoteStatus.Running:
                         var remaingTimeWithoutOffset = GetRemainingTimeWithoutOffset();
                         if (remaingTimeWithoutOffset == 0)
                         {
+#if GODOT
+                            Presentation.Progress = 1;
+#else
                             for (var i = 0; i < stars.Length; i++)
                             {
                                 var starTransform = starTransforms[i];
                                 NoteHelper.Sorting.SetPosition(starTransform, _starEndPositions[i]);
                             }
+#endif
                             State = NoteStatus.Arrived;
                             goto case NoteStatus.Arrived;
                         }
                         var process = (Length - remaingTimeWithoutOffset) / Length;
 
+#if GODOT
+                        Presentation.Progress = process;
+#else
                         for (var i = 0; i < stars.Length; i++)
                         {
                             var starTransform = starTransforms[i];
@@ -435,6 +538,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
                             NoteHelper.Sorting.SetPosition(starTransform, newPos); //TODO add some runhua
                         }
+#endif
                         break;
                     case NoteStatus.Arrived:
                         break;
@@ -544,36 +648,21 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
             var currentProgress = ((Length - GetRemainingTimeWithoutOffset()) / Length).Clamp(0, 1);
             var startPos = NoteHelper.GetTapPosition(StartPos, 4.8f);
-            var step = (currentProgress - DJAutoplayProgress) / 4;
-            for (; ; DJAutoplayProgress += step)
-            {
-                for (var j = 0; j < 3; j++)
-                {
-                    float rad;
-                    if(j == 1)
-                    {
-                        rad = 0.8f;
-                    }
-                    else
-                    {
-                        rad = 0.15f;
-                    }
-                    var pos = (_starEndPositions[j] - startPos) * DJAutoplayProgress.Clamp(0, 1) + startPos;
-                    SlideDJAutoSimulateSensorPress(pos, rad);
-                }
-                if(DJAutoplayProgress >= currentProgress)
-                {
-                    break;
-                }
-            }
-            DJAutoplayProgress = DJAutoplayProgress.Clamp(0, currentProgress);
+            SlideAutoplay.AdvanceWifi(ref DJAutoplayProgress, currentProgress, startPos, _starEndPositions, SimulateContact);
         }
 
+#if GODOT
+        /// <summary>Applies the original Wi-Fi skin to its bars and three guide stars.</summary>
+        private void LoadSkin()
+#else
         protected override void LoadSkin()
+#endif
         {
             var barRenderers = SlideBarRenderers;
             var skin = MajInstances.SkinManager.GetWifiSkin();
+#if !GODOT
             var starRenderers = StarRenderers.Span;
+#endif
             var barSprites = skin.Normal;
             var starSprite = skin.Star.Normal;
             Material? breakMaterial = null;
@@ -606,10 +695,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             foreach (var (i, renderer) in barRenderers.WithIndex())
             {
                 renderer.color = new Color(1f, 1f, 1f, 0f);
+#if !GODOT
                 NoteHelper.Sorting.Apply(renderer, NoteHelper.Sorting.NoteLayer.Slides, SortOrder--);
+#endif
 
                 renderer.sprite = barSprites[i];
             }
+#if GODOT
+            Presentation.Star.sprite = starSprite;
+            Presentation.Star.sharedMaterial = breakMaterial;
+#else
             foreach (var (i, star) in Stars.Span.WithIndex())
             {
                 var starRenderer = starRenderers[i];
@@ -624,6 +719,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
 
 
+#endif
             if (IsJustR)
             {
                 SlideOK!.SetR();
@@ -631,10 +727,19 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             else
             {
                 SlideOK!.SetL();
+#if GODOT
+                SlideOK.Angle += Godot.Mathf.Pi;
+#else
                 SlideOK!.transform.Rotate(new Vector3(0f, 0f, 180f));
+#endif
             }
         }
+#if GODOT
+        /// <inheritdoc/>
+        public override void Dispose()
+#else
         void OnDestroy()
+#endif
         {
             _wifiTable.Dispose();
         }

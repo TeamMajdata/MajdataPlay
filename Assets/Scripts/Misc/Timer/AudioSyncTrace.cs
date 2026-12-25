@@ -1,4 +1,4 @@
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || GODOT_ANDROID || UNITY_EDITOR || (GODOT && DEBUG)
 using MajdataPlay.IO;
 using System;
 

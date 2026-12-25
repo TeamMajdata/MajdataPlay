@@ -6,7 +6,7 @@ namespace MajdataPlay.Settings
 
     public class BassAudioOptions
     {
-#if UNITY_ANDROID
+#if UNITY_ANDROID || GODOT_ANDROID
         public bool EnableAAudio { get; set; } = SettingDefaults.BassAudio.EnableAAudio;
 #endif
 

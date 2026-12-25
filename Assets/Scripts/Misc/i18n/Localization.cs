@@ -11,7 +11,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+#if !GODOT
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.i18n
@@ -72,14 +74,22 @@ namespace MajdataPlay.i18n
                 List<Language> loadedLangs = new();
                 foreach (var file in files)
                 {
+#if GODOT
+                    var ta = MajEnv.ResourcesDirectory.FindFileAt(file + ".json");
+#else
                     var ta = Resources.Load<TextAsset>(file);
+#endif
                     if (ta == null)
                     {
                         MajDebug.LogError(nameof(Localization), $"Lang file not found: {file}");
                         continue;
                     }
                     MajDebug.LogDebug(nameof(Localization), $"Lang file loaded: {file}");
+#if GODOT
+                    var json = ta.ReadAllText();
+#else
                     var json = ta.text;
+#endif
                     var lang = Parse(json);
                     if (lang is null)
                     {

@@ -1,14 +1,26 @@
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+using MajdataPlay.IO;
+using System;
+using TMP_InputField = MajdataPlay.GodotPlayer.SceneField;
+#else
 using MajdataPlay.Editor;
 using MajdataPlay.IO;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 #nullable enable
 
 namespace MajdataPlay.Scenes.SortFind
 {
     /// <summary>Edits a pending search and sort choice, applying it only when explicitly confirmed.</summary>
+#if GODOT
+    internal sealed class SortFindManager : IUiInputRoot, IDisposable
+#else
     public class SortFindManager : MonoBehaviour, IUiInputRoot
+#endif
     {
         /// <inheritdoc/>
         MajScenes IUiInputRoot.InputScene => MajScenes.SortFind;
@@ -16,6 +28,51 @@ namespace MajdataPlay.Scenes.SortFind
         /// <summary>Input actions owned by this view.</summary>
         private readonly SortFindInputActions _actions = new();
 
+#if GODOT
+        /// <summary>The authored sort option label.</summary>
+        private readonly SceneText _slotText;
+
+        /// <summary>Search editor and native text submission control.</summary>
+        private readonly TMP_InputField _searchBar;
+
+        /// <summary>Native field whose submission confirms the pending edit.</summary>
+        private readonly LineEdit _editor;
+
+        /// <summary>The source clear button.</summary>
+        private readonly Control _clearButton;
+
+        /// <summary>Connects the original input and sorting logic to the converted controls.</summary>
+        /// <param name="scene">Current sort and search scene.</param>
+        internal SortFindManager(SortFindScene scene)
+        {
+            var panel = scene.GetNode<Control>("CanvasTemplate/Main_Display");
+            _slotText = new SceneText(panel.GetNode<Label>("Text (TMP) (3)"));
+            var search = panel.GetNode<Control>("Search input");
+            _editor = search.GetNode<LineEdit>("Text Area/Text (Legacy)");
+            _clearButton = search.GetNode<Control>("Image");
+            _searchBar = new TMP_InputField(search, () => OnKeywordChanged(_editor.Text), "Image", clearOnPress: true);
+            _editor.TextSubmitted += OnSearchSubmitted;
+            SceneControls.Bind(panel.GetNode<Control>("LeftBtn"), PreviousSort, onPress: true);
+            SceneControls.Bind(panel.GetNode<Control>("RightBtn"), NextSort, onPress: true);
+            var confirm = panel.GetNode<Control>("Buttons/Button4");
+            var cancel = panel.GetNode<Control>("Buttons/Button5");
+            SceneControls.Observe(confirm, _actions.Confirm);
+            SceneControls.Observe(cancel, _actions.Cancel);
+            SceneControls.Bind(confirm, SortAndExit);
+            SceneControls.Bind(cancel, () => Exit(false));
+            UiInputRouter.Register(this, scene);
+            Start();
+        }
+
+        /// <summary>Disconnects the native editor and input route when the scene closes.</summary>
+        public void Dispose()
+        {
+            UiInputRouter.Unregister(this);
+            _editor.TextSubmitted -= OnSearchSubmitted;
+        }
+
+        /// <summary>Retains the pending sort choice until confirmation.</summary>
+#else
         /// <summary>Displays the pending sort order without changing stored selection.</summary>
         [SerializeField]
         [FormerlySerializedAs("SlotText")]
@@ -34,6 +91,7 @@ namespace MajdataPlay.Scenes.SortFind
         /// <summary>Retains the pending sort choice until confirmation.</summary>
         [SerializeField, ReadOnlyField]
         [FormerlySerializedAs("SortType")]
+#endif
         private SortType _sortType;
 
         /// <summary>Prevents duplicate navigation or submission after either exit action.</summary>
@@ -56,30 +114,37 @@ namespace MajdataPlay.Scenes.SortFind
             "MAJTEXT_SORTFIND_SortbyRank"
         };
 
+#if !GODOT
         private void Awake()
         {
             Majdata<SortFindManager>.Instance = this;
             InputManager.TouchButtonRingEdge = 4.8f;
         }
 
+#endif
         private void Start()
         {
             for (var i = 0; i < _slots.Length; i++)
             {
                 _slots[i] = (SortType)i;
             }
+#if !GODOT
             CabinetLed.SetAllLight(Color.black);
             CabinetLed.SetButtonLight(Color.green, 3);
             CabinetLed.SetButtonLight(Color.red, 4);
+#endif
             _searchBar.text = SongStorage.OrderBy.Keyword;
+#if !GODOT
             _searchBar.onValueChanged.AddListener(OnKeywordChanged);
             _clearButton.SetActive(!string.IsNullOrEmpty(_searchBar.text));
             _searchBar.onSubmit.AddListener(OnSearchSubmitted);
+#endif
             _selectIndex = (int)SongStorage.OrderBy.SortBy;
             SetActiveSort((SortType)_selectIndex);
             Focus(_searchBar);
         }
 
+#if !GODOT
         private void OnEnable()
         {
             UiInputRouter.Register(this);
@@ -90,6 +155,7 @@ namespace MajdataPlay.Scenes.SortFind
             UiInputRouter.Unregister(this);
         }
 
+#endif
         /// <inheritdoc/>
         void IUiInputHandler.CancelInput()
         {
@@ -117,21 +183,11 @@ namespace MajdataPlay.Scenes.SortFind
             }
             if (context.TryConsume(_actions.PreviousSort, UiTrigger.Pressed))
             {
-                _selectIndex--;
-                if (_selectIndex < 0)
-                {
-                    _selectIndex = _slots.Length - 1;
-                }
-                SetActiveSort((SortType)_selectIndex);
+                PreviousSort();
             }
             else if (context.TryConsume(_actions.NextSort, UiTrigger.Pressed))
             {
-                _selectIndex++;
-                if (_selectIndex > _slots.Length - 1)
-                {
-                    _selectIndex = 0;
-                }
-                SetActiveSort((SortType)_selectIndex);
+                NextSort();
             }
 
             if (context.TryConsume(_actions.Clear, UiTrigger.Pressed))
@@ -144,6 +200,29 @@ namespace MajdataPlay.Scenes.SortFind
             }
         }
 
+        /// <summary>Moves to the previous source slot and wraps at the beginning.</summary>
+        private void PreviousSort()
+        {
+            _selectIndex--;
+            if (_selectIndex < 0)
+            {
+                _selectIndex = _slots.Length - 1;
+            }
+            SetActiveSort((SortType)_selectIndex);
+        }
+
+        /// <summary>Moves to the next source slot and wraps at the end.</summary>
+        private void NextSort()
+        {
+            _selectIndex++;
+            if (_selectIndex > _slots.Length - 1)
+            {
+                _selectIndex = 0;
+            }
+            SetActiveSort((SortType)_selectIndex);
+        }
+
+#if !GODOT
         private void OnDestroy()
         {
             if (ReferenceEquals(Majdata<SortFindManager>.Instance, this))
@@ -158,6 +237,7 @@ namespace MajdataPlay.Scenes.SortFind
             }
         }
 
+#endif
         /// <summary>Updates the authored clear affordance when the pending keyword changes.</summary>
         /// <param name="keyword">The text currently shown by the input field.</param>
         private void OnKeywordChanged(string keyword)
@@ -176,6 +256,9 @@ namespace MajdataPlay.Scenes.SortFind
         /// <param name="inputField">The authored search field whose caret should move to the end.</param>
         private static void Focus(TMP_InputField inputField)
         {
+#if GODOT
+            inputField.Focus();
+#else
             if (!inputField.interactable || inputField.readOnly || inputField.isFocused)
             {
                 return;
@@ -183,6 +266,7 @@ namespace MajdataPlay.Scenes.SortFind
             inputField.Select();
             inputField.ActivateInputField();
             inputField.MoveTextEnd(false);
+#endif
         }
 
         /// <summary>Displays a pending sort choice without writing the shared collection order.</summary>
@@ -214,7 +298,11 @@ namespace MajdataPlay.Scenes.SortFind
                 orderBy.Keyword = _searchBar.text;
                 orderBy.SortBy = _sortType;
             }
+#if GODOT
+            PlayerSession.Instance.Switch(MajScenes.List);
+#else
             MajInstances.SceneSwitcher.SwitchScene("List", false);
+#endif
         }
     }
 }

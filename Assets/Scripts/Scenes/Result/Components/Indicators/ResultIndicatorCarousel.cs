@@ -1,12 +1,22 @@
 using System;
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+using CanvasGroup = MajdataPlay.GodotPlayer.SceneGroup;
+#else
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Scenes.Result.Components.Indicators
 {
     /// <summary>Shares one result status line among active indicators without hiding their controls.</summary>
+#if GODOT
+    internal sealed class ResultIndicatorCarousel
+#else
     public sealed class ResultIndicatorCarousel : MonoBehaviour
+#endif
     {
         /// <summary>Seconds to keep a status fully visible before showing the next one.</summary>
         private const float HoldDuration = 2.5f;
@@ -15,8 +25,10 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
         private const float FadeDuration = 0.75f;
 
         /// <summary>Independent opacity groups in display order. Inactive indicators have no status to show.</summary>
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("Indicators")]
+#endif
         private CanvasGroup[] _indicators = Array.Empty<CanvasGroup>();
 
         /// <summary>Index of the status being displayed, or -1 while all statuses are inactive.</summary>
@@ -44,11 +56,40 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
             }
         }
 
+#if GODOT
+        /// <summary>Binds the exact CanvasGroup references in the order serialized by Unity.</summary>
+        /// <param name="root">The exported Indicators group.</param>
+        internal ResultIndicatorCarousel(Control root)
+        {
+            var paths = root.GetMeta("indicator_paths").AsStringArray();
+            _indicators = new CanvasGroup[paths.Length];
+            for (var i = 0; i < paths.Length; i++)
+            {
+                _indicators[i] = new CanvasGroup(root.GetNode<Control>(paths[i]));
+            }
+            OnEnable();
+        }
+
+        /// <summary>Requests the next turn for the group belonging to a converted status.</summary>
+        /// <param name="root">Status whose result should be visible.</param>
+        internal void RequestTurn(Control root)
+        {
+            foreach (var group in _indicators)
+            {
+                if (group.Root == root)
+                {
+                    RequestTurn(group);
+                    return;
+                }
+            }
+        }
+#else
         private void LateUpdate()
         {
             Advance(Time.unscaledDeltaTime);
         }
 
+#endif
         /// <summary>Starts a turn for an urgent notice, preserving both fades if another status is visible.</summary>
         /// <param name="indicator">The active status that needs to be read before confirmation becomes available.</param>
         internal void RequestTurn(CanvasGroup indicator)
@@ -103,7 +144,11 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
             }
 
             var target = fadeOut ? 0f : 1f;
+#if GODOT
+            _visibility = Mathf.MoveToward(_visibility, target, deltaTime / FadeDuration);
+#else
             _visibility = Mathf.MoveTowards(_visibility, target, deltaTime / FadeDuration);
+#endif
             current.alpha = Mathf.SmoothStep(0f, 1f, _visibility);
             if (fadeOut && _visibility == 0f)
             {

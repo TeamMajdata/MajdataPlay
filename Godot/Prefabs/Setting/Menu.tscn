@@ -1,0 +1,34 @@
+[gd_scene format=3]
+
+
+
+[node name="Menu" type="ColorRect"]
+anchor_left = 0.5
+offset_left = -75
+anchor_top = 0.5
+offset_top = -22.5
+anchor_right = 0.5
+offset_right = 75
+anchor_bottom = 0.5
+offset_bottom = 22.5
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0.905882359, 0.917647064, 0.917647064, 0)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image", "MajdataPlay.Scenes.Setting.Menu"]
+
+[node name="Options" type="Control" parent="."]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -50
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 50
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]

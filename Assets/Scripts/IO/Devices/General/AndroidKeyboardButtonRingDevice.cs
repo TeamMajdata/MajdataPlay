@@ -1,8 +1,11 @@
-#if UNITY_ANDROID
+#if UNITY_ANDROID || GODOT_ANDROID
 using System;
 using MajdataPlay.Diagnostics;
+#if !GODOT
 using MajdataPlay.Platform.Android.IO;
+#endif
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     internal sealed class AndroidKeyboardButtonRingDevice : IButtonRingDevice
@@ -20,8 +23,12 @@ namespace MajdataPlay.IO
                 var bindings = KeyboardHelper.ButtonBindings.Slice(0, KeyboardHelper.GameButtonCount);
                 for (var i = 0; i < bindings.Length; i++)
                 {
+#if GODOT
+                    _buttonStates[i] = KeyboardHelper.IsKeyDown(bindings[i]);
+#else
                     var keyCode = KeyboardHelper.ToAndroidKeyCode(bindings[i]);
                     _buttonStates[i] = AndroidKeyboard.IsPreesedUnsafe(keyCode);
+#endif
                 }
                 IsConnected = true;
                 _states.Publish(_buttonStates);

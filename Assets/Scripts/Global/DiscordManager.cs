@@ -2,7 +2,11 @@ using DiscordRPC;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Scenes.Game;
 using System;
+#if GODOT
+using SceneSwitcher = MajdataPlay.GodotPlayer.PlayerSession;
+#else
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay
 {
@@ -27,7 +31,11 @@ namespace MajdataPlay
             _client.Initialize();
             _client.OnReady += (sender, e) =>
             {
+#if GODOT
+                MajDebug.LogInfo(nameof(DiscordManager), "Connected to Discord Rich Presence.");
+#else
                 MajDebug.LogInfo($"Discord Rich Presence connected as {e.User.Username}");
+#endif
             };
             _client.OnError += (sender, e) =>
             {
@@ -67,7 +75,11 @@ namespace MajdataPlay
 
             if (scene is MajScenes.Game)
             {
+#if GODOT
+                if (SceneSwitcher.Instance.Round is GameInfo info && info.Current is ISongDetail currentSong)
+#else
                 if (Majdata<GameInfo>.Instance is GameInfo info && info.Current is ISongDetail currentSong)
+#endif
                 {
                     UpdateState($"Playing {currentSong.Title} by {currentSong.Artist}");
                     UpdateDetails($"Charted by {currentSong.Designers[(int)info.CurrentLevel]}");

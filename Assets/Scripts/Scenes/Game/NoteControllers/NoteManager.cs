@@ -1,3 +1,14 @@
+#if GODOT
+using Godot;
+using MajdataPlay.Diagnostics;
+using MajdataPlay.IO;
+using MajdataPlay.Numerics;
+using MajdataPlay.Scenes.Game.Buffers;
+using MajdataPlay.Settings;
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+#else
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Editor;
@@ -16,9 +27,48 @@ using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.Profiling;
 
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Controllers
 {
+#if GODOT
+    /// <summary>Shares input, timing, queue and autoplay state with the Godot note lifecycle.</summary>
+    internal sealed class NoteManager
+    {
+        /// <summary>Source Tap callbacks for the current chart.</summary>
+        internal readonly TapUpdater _tapUpdater = new();
+
+        /// <summary>Source Hold callbacks for the current chart.</summary>
+        internal readonly HoldUpdater _holdUpdater = new();
+
+        /// <summary>Source Slide callbacks for the current chart.</summary>
+        internal readonly SlideUpdater _slideUpdater;
+
+        /// <summary>Source animation callbacks for the result assigned to each slide.</summary>
+        internal readonly SlideOKUpdater _slideOKUpdater = new();
+
+        /// <summary>Source Touch callbacks for the current chart.</summary>
+        internal readonly TouchUpdater _touchUpdater = new();
+
+        /// <summary>Source TouchHold callbacks for the current chart.</summary>
+        internal readonly TouchHoldUpdater _touchHoldUpdater = new();
+
+        /// <summary>Source EachLine callbacks for the current chart.</summary>
+        internal readonly EachLineUpdater _eachLineUpdater = new();
+
+        /// <summary>Connects the note controller to its active chart clock and input options.</summary>
+        /// <param name="clock">The clock that owns the current music-time sample.</param>
+        /// <param name="mods">The modifiers after applying course settings.</param>
+        internal NoteManager(INoteTimeProvider clock, in GameModInfo mods)
+        {
+            _noteTimeProvider = clock;
+            _slideUpdater = new SlideUpdater(clock);
+            USERSETTING_IS_AUTOPLAY = mods.AutoPlay != AutoplayModeOption.Disable;
+#if GODOT_PC
+            _isUseButtonRingForTouch = mods.ButtonRingForTouch;
+#endif
+        }
+#else
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     internal class NoteManager : MonoBehaviour
@@ -32,9 +82,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         EachLineUpdater _eachLineUpdater;
         SlideOKUpdater _slideOKUpdater;
 
+#endif
         readonly int[] _noteCurrentIndex = new int[8];
         readonly int[] _touchCurrentIndex = new int[33];
 
+#if !GODOT
         [ReadOnlyField]
         [SerializeField]
         double _preUpdateElapsedMs = 0;
@@ -48,6 +100,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         [SerializeField]
         double _lateUpdateElapsedMs = 0;
 
+#endif
         //DJAuto
         readonly SwitchStatus[] _btnStatusInNextFrame = new SwitchStatus[8];
         readonly SwitchStatus[] _btnStatusInThisFrame = new SwitchStatus[8];
@@ -86,8 +139,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         /// <summary>A single simulated click with no device timestamp.</summary>
         private static readonly IReadOnlyList<long> s_simulatedClick = new long[1];
 
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || GODOT_MOBILE)
+#if GODOT
+        /// <summary>Whether physical ring inputs can also activate A-region sensors.</summary>
+        private readonly bool _isUseButtonRingForTouch;
+#else
         static bool _isUseButtonRingForTouch = false;
+#endif
 #endif
 
         const string SENSOR_IS_NULL = "Sensor index requested by Note is null";
@@ -96,6 +154,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         const string BUTTON_OUT_OF_RANGE = "Button index requested by Note is out of range";
         readonly bool USERSETTING_IS_AUTOPLAY = (MajEnv.SystemSettings?.Mod.AutoPlay ?? AutoplayModeOption.Disable) != AutoplayModeOption.Disable;
 
+#if !GODOT
         void Awake()
         {
             Majdata<NoteManager>.Instance = this;
@@ -119,7 +178,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             _touchHoldUpdater = Majdata<TouchHoldUpdater>.Instance!;
             _eachLineUpdater = Majdata<EachLineUpdater>.Instance!;
             _slideOKUpdater = Majdata<SlideOKUpdater>.Instance!;
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || GODOT_MOBILE)
             _isUseButtonRingForTouch = Majdata<INoteController>.Instance?.ModInfo.ButtonRingForTouch ?? false;
 #endif
         }
@@ -129,6 +188,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         }
 
         /// <summary>Reads the published input frame and prepares the note updaters.</summary>
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnPreUpdate()
         {
@@ -137,11 +197,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
 
         /// <summary>Reads an input frame and prepares the note updaters.</summary>
         /// <param name="clicks">The read-only input frame for real gameplay.</param>
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         internal void OnPreUpdate(InputClickFrame.View clicks)
         {
+#if !GODOT
             using (UnityProfiler.Create("NoteManager.OnPreUpdate"))
+#endif
             {
                 // Rebuild reservations from live notes so ending or recycling a note needs no unregister.
                 _holdSources = 0;
@@ -169,7 +233,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 _touchUpdater.OnPreUpdate();
                 _touchHoldUpdater.OnPreUpdate();
                 _eachLineUpdater.OnPreUpdate();
-#if UNITY_EDITOR || DEBUG
+#if !GODOT && (UNITY_EDITOR || DEBUG)
                 _preUpdateElapsedMs = 0;
                 _preUpdateElapsedMs += _tapUpdater.PreUpdateElapsedMs;
                 _preUpdateElapsedMs += _holdUpdater.PreUpdateElapsedMs;
@@ -180,12 +244,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
 #endif
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create("NoteManager.OnUpdate"))
+#endif
             {
                 _tapUpdater.OnUpdate();
                 _holdUpdater.OnUpdate();
@@ -194,7 +262,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 _touchHoldUpdater.OnUpdate();
                 _eachLineUpdater.OnUpdate();
                 _slideOKUpdater.OnUpdate();
-#if UNITY_EDITOR || DEBUG
+#if !GODOT && (UNITY_EDITOR || DEBUG)
                 _updateElapsedMs = 0;
                 _updateElapsedMs += _tapUpdater.UpdateElapsedMs;
                 _updateElapsedMs += _holdUpdater.UpdateElapsedMs;
@@ -206,12 +274,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
 #endif
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnLateUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create("NoteManager.OnLateUpdate"))
+#endif
             {
                 _tapUpdater.OnLateUpdate();
                 _holdUpdater.OnLateUpdate();
@@ -220,7 +292,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 _touchHoldUpdater.OnLateUpdate();
                 _eachLineUpdater.OnLateUpdate();
                 _slideOKUpdater.OnLateUpdate();
-#if UNITY_EDITOR || DEBUG
+#if !GODOT && (UNITY_EDITOR || DEBUG)
                 _lateUpdateElapsedMs = 0;
                 _lateUpdateElapsedMs += _tapUpdater.LateUpdateElapsedMs;
                 _lateUpdateElapsedMs += _holdUpdater.LateUpdateElapsedMs;
@@ -232,6 +304,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
 #endif
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -256,6 +329,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
 #endif
             }
         }
+#endif
         /// <summary>Reserves the physical sources that can judge this hold without consuming gameplay clicks.</summary>
         /// <param name="sensor">The already rotated touch area of the note.</param>
         /// <param name="button">The corresponding ring button when it can also judge this note.</param>
@@ -286,6 +360,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             context.BlockSources(blocked);
         }
 
+#if !GODOT
         public async UniTask InitAsync()
         {
             _holdSources = 0;
@@ -298,6 +373,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             _eachLineUpdater.Init();
             _slideOKUpdater.Init();
         }
+#endif
         internal void Clear()
         {
             _holdSources = 0;
@@ -336,7 +412,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         INoteTimeProvider? NoteTimeProvider
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#if GODOT
+            get => _noteTimeProvider;
+#else
             get => _noteTimeProvider ??= Majdata<INoteController>.Instance;
+#endif
         }
 
         /// <summary>Gets the judgment time of a click and checks its window when the press could be mapped.</summary>
@@ -366,7 +446,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             InputManager.SensorStatusInPreviousFrame.CopyTo(_sensorStatusInPreviousFrame);
             InputManager.SensorStatusInThisFrame.CopyTo(_sensorStatusInThisFrame);
 
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || GODOT_MOBILE)
             if (_isUseButtonRingForTouch)
             {
                 for (var i = 0; i < InputClickFrame.ButtonCount; i++)
@@ -389,7 +469,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             for (var i = 0; i < InputClickFrame.SensorCount; i++)
             {
                 var sensorState = _sensorStatusInNextFrame[i];
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || GODOT_MOBILE)
                 if (_isUseButtonRingForTouch && i < InputClickFrame.ButtonCount)
                 {
                     sensorState |= _btnStatusInThisFrame[i];
@@ -439,7 +519,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         /// <returns>Whether this sensor can fall back to that button's click cursor.</returns>
         private bool CanUseButtonClicksForSensor(int index)
         {
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || GODOT_MOBILE
             return false;
 #else
             return !USERSETTING_IS_AUTOPLAY && _isUseButtonRingForTouch && index < InputClickFrame.ButtonCount &&
@@ -777,6 +857,82 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             var index = (int)area;
             return GetSensorClicks(index).Count != 0 ||
                    (CanUseButtonClicksForSensor(index) && GetButtonClicks(index).Count != 0);
+        }
+
+        /// <summary>Simulates one ring head with the selected DJAuto input priority and fallback.</summary>
+        /// <param name="button">Button for the mapped lane.</param>
+        /// <param name="sensor">Sensor for the same lane.</param>
+        /// <param name="isBtnFirst">Whether to try the ring button before the touch panel.</param>
+        /// <param name="policy">Whether a conflicting simulated press may use the alternate source.</param>
+        internal void SimulateRingClick(ButtonZone? button, SensorArea sensor, bool isBtnFirst, DJAutoPolicyOption policy)
+        {
+            if (isBtnFirst)
+            {
+                _ = SimulateButtonClick(button) ||
+                    (policy == DJAutoPolicyOption.Permissive && SimulateSensorClick(sensor));
+            }
+            else
+            {
+                _ = SimulateSensorClick(sensor) ||
+                    (policy == DJAutoPolicyOption.Permissive && SimulateButtonClick(button));
+            }
+        }
+
+        /// <summary>Samples a DJAuto slide contact against the actual touch-panel lookup table.</summary>
+        /// <param name="cubeRay">Finger position in Unity playfield coordinates.</param>
+        /// <param name="rad">Contact radius in the same world units.</param>
+        /// <returns>The captured logical sensor mask for the slide inspector.</returns>
+        internal ulong SimulateSlidePress(Vector4 cubeRay, float rad)
+        {
+            var positionSamples = ScreenTouchMapper.TouchPanelPositionSamples;
+            if (positionSamples.IsEmpty)
+            {
+                // 触摸位置采样表尚未生成，没有可以读取的传感器
+                return 0;
+            }
+            var p = 0UL;
+            var pressedSensors = 0UL;
+            unsafe
+            {
+                fixed (ulong* samplePtr = &positionSamples.GetPinnableReference())
+                fixed (Vector4* circleSamplesPtr = &ScreenTouchMapper.UnitCircle.GetPinnableReference())
+                {
+                    MobileTouchPanelHelper.PositionHandle(cubeRay,
+                        rad,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        ScreenTouchMapper.FINGER_RADIUS_SEGMENT_LENGTH,
+                        ScreenTouchMapper.TOUCH_ANGLE_SMAPLE_COUNT,
+                        samplePtr,
+                        circleSamplesPtr,
+                        ref p);
+                }
+                for (var i = 0; i < (int)SensorArea.C; i++)
+                {
+                    if ((p & (1UL << (i + 12))) != 0)
+                    {
+                        SimulateSensorPress((SensorArea)i);
+                        pressedSensors |= 1UL << i;
+                    }
+                }
+                if ((p & (0b11 << (16 + 12))) != 0)
+                {
+                    SimulateSensorPress(SensorArea.C);
+                    pressedSensors |= 1UL << (int)SensorArea.C;
+                }
+                for (var i = 18; i < 34; i++)
+                {
+                    if ((p & (1UL << (i + 12))) != 0)
+                    {
+                        SimulateSensorPress((SensorArea)(i - 1));
+                        pressedSensors |= 1UL << (i - 1);
+                    }
+                }
+            }
+            return pressedSensors;
         }
 
         public bool SimulateSensorPress(SensorArea? area)

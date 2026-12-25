@@ -57,6 +57,45 @@ namespace MajdataPlay.Scenes.Game
         int _resultIndex = 0;
         ISongDetail[] _chartQueue;
         ChartLevel[] _levels;
+        /// <summary>Returns to practice selection at the range requested by the gameplay controls.</summary>
+        /// <param name="range">The retained or newly calculated range in source audio seconds.</param>
+        /// <returns>A fresh practice queue at its first repetition.</returns>
+        internal GameInfo CreatePractice(Range<double>? range)
+        {
+            return new GameInfo(GameMode.Practice, Charts, Levels, 114514)
+            {
+                TimeRange = range
+            };
+        }
+
+        /// <summary>Creates the course queue with the levels and life values from the loaded definition.</summary>
+        /// <param name="charts">Resolved charts in the course order supplied by SongStorage.</param>
+        /// <param name="danInfo">Definition matching the resolved chart count.</param>
+        /// <returns>The same queue for the list controller of either engine.</returns>
+        internal static GameInfo CreateCourse(ISongDetail[] charts, DanInfo danInfo)
+        {
+            var levels = new ChartLevel[danInfo.SongLevels.Length];
+            for (int i = 0; i < levels.Length; i++)
+            {
+                levels[i] = (ChartLevel)danInfo.SongLevels[i];
+            }
+            return new GameInfo(GameMode.Dan, charts, levels)
+            {
+                MaxHP = danInfo.StartHP,
+                CurrentHP = danInfo.StartHP,
+                HPRecover = danInfo.RestoreHP,
+                DanInfo = danInfo
+            };
+        }
+
+        /// <summary>Gets the sum reported by the source total result screen.</summary>
+        /// <param name="isClassic">Whether to use classic accuracy for every stage.</param>
+        /// <returns>Course accuracy in percentage points.</returns>
+        internal double TotalAchievement(bool isClassic)
+        {
+            return Results.Sum(result => isClassic ? result.Acc.Classic : result.Acc.DX);
+        }
+
         public GameInfo(GameMode mode, ISongDetail[] chartQueue, ChartLevel[] levels, int practiceCount)
         {
             Mode = mode;

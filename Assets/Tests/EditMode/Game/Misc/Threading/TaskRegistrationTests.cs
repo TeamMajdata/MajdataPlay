@@ -5,6 +5,9 @@ using MajdataPlay.Threading;
 using TaskTracker = MajdataPlay.Threading.TaskTracker;
 using NUnit.Framework;
 using UnityEngine.TestTools;
+#if GODOT
+using SceneSwitcher = MajdataPlay.GodotPlayer.PlayerSession;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.Misc.Threading

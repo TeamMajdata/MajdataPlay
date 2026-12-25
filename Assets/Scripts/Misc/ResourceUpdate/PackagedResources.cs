@@ -1,7 +1,9 @@
 using System;
 using System.IO;
 using MajdataPlay.IO.Storage;
+#if !GODOT
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.ResourceUpdate
@@ -9,12 +11,19 @@ namespace MajdataPlay.ResourceUpdate
     /// <summary>Reads the resources packaged with the player in its streaming assets, which an Android APK keeps inside the archive.</summary>
     internal static class PackagedResources
     {
+        /// <summary>Gets the native resource tree of the current engine host.</summary>
+#if GODOT
+        private static string RootLocation => MajEnv.PackagedAssetsDirectory.Location;
+#else
+        private static string RootLocation => Application.streamingAssetsPath;
+#endif
+
         /// <summary>Opens the packaged streaming assets root as a directory handle.</summary>
         /// <returns>A handle to the packaged root; it may not exist when nothing was packaged.</returns>
         /// <exception cref="ArgumentException">The packaged root location is invalid.</exception>
         public static StorageDirectory OpenRoot()
         {
-            return FileSystem.Directory.Open(Application.streamingAssetsPath);
+            return FileSystem.Directory.Open(RootLocation);
         }
 
         /// <summary>Creates a reader for many packaged resources that opens an APK at most once.</summary>
@@ -22,7 +31,7 @@ namespace MajdataPlay.ResourceUpdate
         /// <returns>A caller-owned reader; give each worker its own.</returns>
         public static PackagedResourceReader OpenReader(string? rootLocation = null)
         {
-            return new PackagedResourceReader(rootLocation ?? Application.streamingAssetsPath);
+            return new PackagedResourceReader(rootLocation ?? RootLocation);
         }
 
         /// <summary>Resolves one validated manifest path against the platform's packaged resource root.</summary>
@@ -34,7 +43,7 @@ namespace MajdataPlay.ResourceUpdate
         /// <exception cref="UriFormatException">An archive entry segment cannot be escaped.</exception>
         public static string GetLocation(string relativePath, string? rootLocation = null)
         {
-            var root = rootLocation ?? Application.streamingAssetsPath;
+            var root = rootLocation ?? RootLocation;
             if (root.StartsWith("jar:", StringComparison.OrdinalIgnoreCase))
             {
                 var segments = relativePath.Split('/');

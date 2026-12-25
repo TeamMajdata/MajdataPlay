@@ -1,0 +1,78 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Runtime/FittedLabel.cs" id="text_fit"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/AlimamaFangYuanTiVF-Thin-2.ttf" id="font_1"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/GenJyuuGothicX-Medium.ttf" id="font_2"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/NotoSansSymbols2/NotoSansSymbols2-Regular.ttf" id="font_3"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/rounded-x-mplus-1c-bold.ttf" id="font_4"]
+[ext_resource type="FontFile" path="res://Assets/TextMesh Pro/Fonts/LiberationSans.ttf" id="font_5"]
+
+[sub_resource type="FontVariation" id="font_set_1"]
+base_font = ExtResource("font_1")
+fallbacks = Array[Font]([ExtResource("font_3"), ExtResource("font_4"), ExtResource("font_2"), ExtResource("font_5")])
+
+
+[node name="Option" type="Control"]
+metadata/option_positions = PackedVector3Array(-380, 220, 0.6, 0, 220, 1, 380, 220, 0.6)
+metadata/option_colors = PackedColorArray(0.3607843, 0.3098039, 0.2862745, 1, 0.8823529, 0.8078431, 0.6392157, 1, 0.3607843, 0.3098039, 0.2862745, 1)
+anchor_left = 0.5
+offset_left = -200
+anchor_top = 0.5
+offset_top = -250
+anchor_right = 0.5
+offset_right = 200
+anchor_bottom = 0.5
+offset_bottom = 250
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "MajdataPlay.Scenes.Setting.Option"]
+
+[node name="Name" type="Label" parent="."]
+anchor_left = 0.5
+offset_left = -189.999985
+anchor_top = 0.5
+offset_top = -64.358
+anchor_right = 0.5
+offset_right = 190.000015
+anchor_bottom = 0.5
+offset_bottom = -24.3580017
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+script = ExtResource("text_fit")
+metadata/size_range = Vector2(18, 40)
+clip_text = true
+text = "细分判定"
+theme_override_font_sizes/font_size = 40
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.882352948, 0.807843149, 0.6392157, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Value" type="Label" parent="."]
+anchor_left = 0.5
+offset_left = -190
+anchor_top = 0.5
+offset_top = 3.62001038
+anchor_right = 0.5
+offset_right = 190
+anchor_bottom = 0.5
+offset_bottom = 107.020004
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+script = ExtResource("text_fit")
+metadata/size_range = Vector2(18, 82)
+clip_text = true
+text = "DEFAULT"
+theme_override_font_sizes/font_size = 82
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.882352948, 0.807843149, 0.6392157, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]

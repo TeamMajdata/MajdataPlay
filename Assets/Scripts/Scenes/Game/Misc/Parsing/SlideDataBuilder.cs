@@ -44,7 +44,7 @@ namespace MajdataPlay.Scenes.Game.Parsing
 
                     var lastPoint = result[^1].Point;
                     tg = pt - lastPoint;
-                    tg /= tg.Magnitude;
+                    tg /= tg.GetSlideMagnitude();
                 }
 
                 result.Add(new SlideArrowRawData(pt, tg, currentLength));
@@ -184,7 +184,7 @@ namespace MajdataPlay.Scenes.Game.Parsing
                 {
                     // 圆弧上的箭头朝向是“上个箭头 → 当前箭头”，补上的箭头也一样
                     var direction = segmentEnd.Point - arrows[^1].Point;
-                    direction /= direction.Magnitude;
+                    direction /= direction.GetSlideMagnitude();
                     var jointArrow = new SlideArrowRawData(segmentEnd.Point, direction, segmentEnd.PathLength);
                     arrows.Add(jointArrow);
                     stars.Add(jointArrow);
@@ -239,7 +239,7 @@ namespace MajdataPlay.Scenes.Game.Parsing
                     return false;
             }
             var judgmentCircle = SlideGeo.GetCircle(9);
-            return (circle.Center - judgmentCircle.Center).Magnitude < SlideGeo.Epsilon &&
+            return (circle.Center - judgmentCircle.Center).GetSlideMagnitude() < SlideGeo.Epsilon &&
                    Math.Abs(circle.Radius - judgmentCircle.Radius) < SlideGeo.Epsilon;
         }
 
@@ -459,7 +459,7 @@ namespace MajdataPlay.Scenes.Game.Parsing
                 int? node = null;
 
                 // 检查是否落在某个判定区的中心领域内
-                if (pt.Magnitude < HitAreaCRadius)
+                if (pt.GetSlideMagnitude() < HitAreaCRadius)
                 {
                     node = 16;
                 }
@@ -467,13 +467,13 @@ namespace MajdataPlay.Scenes.Game.Parsing
                     for (var j = 0; j < 8; j++)
                     {
                         var phi = Math.PI * (3.0 / 8.0 - j / 4.0);
-                        if ((pt - Complex.FromPolarCoordinates(HitAreaADistance, phi)).Magnitude < HitAreaARadius)
+                        if ((pt - Complex.FromPolarCoordinates(HitAreaADistance, phi)).GetSlideMagnitude() < HitAreaARadius)
                         {
                             node = j;
                             break;
                         }
 
-                        if ((pt - Complex.FromPolarCoordinates(HitAreaBDistance, phi)).Magnitude < HitAreaBRadius)
+                        if ((pt - Complex.FromPolarCoordinates(HitAreaBDistance, phi)).GetSlideMagnitude() < HitAreaBRadius)
                         {
                             node = j | 8;
                             break;

@@ -28,12 +28,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects and lets Unity run their Start messages.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+        }
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
             _rig = new GameplayRig();
             yield return null;
         }
+#endif
 
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         [TearDown]
@@ -42,6 +50,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Dispose();
         }
 
+#if !GODOT
         /// <summary>Checks that the manager registers itself and releases the singleton when destroyed.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -55,6 +64,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(Majdata<NoteManager>.IsNull, Is.True);
         }
 
+#endif
         /// <summary>Checks that a raw button press edge becomes a click and a held button does not.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -102,7 +112,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public void GameInput_ButtonRingAndMappedSensorShareTheClick(bool consumeButtonFirst)
         {
             _rig.Controller.SetMods(AutoplayModeOption.Disable, buttonRingForTouch: true);
+#if GODOT
+            PrivateMember.SetField(Manager, "_isUseButtonRingForTouch", _rig.Controller.ModInfo.ButtonRingForTouch);
+#else
             UnityMessages.Send(Manager, "Start");
+#endif
             _rig.SetButton(ButtonZone.A2, SwitchStatus.Off, SwitchStatus.On);
             _rig.Step(0f);
 
@@ -126,7 +140,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public void GameInput_ButtonRingAndRealSensorClicksAreIndependent()
         {
             _rig.Controller.SetMods(AutoplayModeOption.Disable, buttonRingForTouch: true);
+#if GODOT
+            PrivateMember.SetField(Manager, "_isUseButtonRingForTouch", _rig.Controller.ModInfo.ButtonRingForTouch);
+#else
             UnityMessages.Send(Manager, "Start");
+#endif
             _rig.SetButton(ButtonZone.A2, SwitchStatus.Off, SwitchStatus.On);
             _rig.SetSensor(SensorArea.A2, SwitchStatus.Off, SwitchStatus.On);
             _rig.Step(0f);
@@ -321,7 +339,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator AutoplayInput_ButtonRingDrivesOuterSensorsWhenEnabled()
         {
             _rig.Controller.SetMods(AutoplayModeOption.Enable, buttonRingForTouch: true);
+#if GODOT
+            PrivateMember.SetField(Manager, "_isUseButtonRingForTouch", _rig.Controller.ModInfo.ButtonRingForTouch);
+#else
             UnityMessages.Send(Manager, "Start");
+#endif
             PrivateMember.SetField(Manager, "USERSETTING_IS_AUTOPLAY", true);
             Manager.SimulateButtonPress(ButtonZone.A1);
 
@@ -404,6 +426,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(Manager.TryUseSensorClickEvent(SensorArea.C), Is.False);
         }
 
+#if !GODOT
         /// <summary>Checks that InitAsync initializes every updater so they pick up the notes under their roots.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -432,5 +455,6 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(PrivateMember.GetField<double>(Manager, "_updateElapsedMs"), Is.GreaterThanOrEqualTo(0d));
             Assert.That(PrivateMember.GetField<double>(Manager, "_lateUpdateElapsedMs"), Is.GreaterThanOrEqualTo(0d));
         }
+#endif
     }
 }

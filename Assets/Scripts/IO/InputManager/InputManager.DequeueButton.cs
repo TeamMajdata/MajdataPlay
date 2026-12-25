@@ -1,4 +1,8 @@
+#if GODOT
+using ZString = System.String;
+#else
 using Cysharp.Text;
+#endif
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Numerics;
 using MajdataPlay.Utils;
@@ -7,8 +11,10 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+#if !GODOT
 using UnityEngine;
 using UnityEngine.Profiling;
+#endif
 #nullable enable
 namespace MajdataPlay.IO
 {
@@ -20,11 +26,13 @@ namespace MajdataPlay.IO
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void UpdateButtonState(Span<SwitchStatus> newStates, Span<long> newTicks)
         {
+#if !GODOT
             Profiler.BeginSample("InputManager.OnPreUpdate.UpdateButtonState");
+#endif
             var buttons = _buttons.Span;
             var now = MajTimeline.UnscaledTime;
 
-#if UNITY_STANDALONE || UNITY_ANDROID || UNITY_IOS
+#if UNITY_STANDALONE || UNITY_ANDROID || UNITY_IOS || GODOT_ANDROID || GODOT_IOS
             for (var i = 0; i < 12; i++)
             {
                 var state = (ButtonRing.IsOn(i) || ButtonRing.IsHadOn(i)) ? SwitchStatus.On : SwitchStatus.Off;
@@ -67,7 +75,9 @@ namespace MajdataPlay.IO
                 button.PushEvent(msg);
                 PushEvent(msg);
             }
+#if !GODOT
             Profiler.EndSample();
+#endif
         }
         public static void BindButton(EventHandler<InputEventArgs> checker, ButtonZone zone)
         {

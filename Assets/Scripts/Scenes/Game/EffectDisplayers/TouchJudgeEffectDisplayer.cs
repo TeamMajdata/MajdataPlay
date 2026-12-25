@@ -8,11 +8,26 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
+#if !GODOT
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
-
+#endif
+#nullable enable
 namespace MajdataPlay.Scenes.Game
 {
+#if GODOT
+    /// <summary>Selects a clip exported from the original animator controller.</summary>
+    internal sealed class TouchJudgeEffectDisplayer
+    {
+        /// <summary>Current Unity clip name, cleared before each judgment.</summary>
+        internal string? Clip { get; private set; }
+
+        /// <summary>Clears the last request before reusing the effect controller.</summary>
+        internal void Reset()
+        {
+            Clip = null;
+        }
+#else
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     internal sealed class TouchJudgeEffectDisplayer: MajComponent
@@ -61,6 +76,7 @@ namespace MajdataPlay.Scenes.Game
         {
             SetActive(false);
         }
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void PlayEffect(in NoteJudgeResult judgeResult)
         {
@@ -69,9 +85,13 @@ namespace MajdataPlay.Scenes.Game
             {
                 case JudgeGrade.LateGood:
                 case JudgeGrade.FastGood:
+#if GODOT
+                    Clip = "touchGood";
+#else
                     SetActive(true);
                     _expectedTrigger = TOUCH_GOOD_ANIM_HASH;
                     _animRemainingTime = ANIM_LENGTH_SEC;
+#endif
                     break;
                 case JudgeGrade.LateGreat:
                 case JudgeGrade.LateGreat2nd:
@@ -79,21 +99,30 @@ namespace MajdataPlay.Scenes.Game
                 case JudgeGrade.FastGreat3rd:
                 case JudgeGrade.FastGreat2nd:
                 case JudgeGrade.FastGreat:
+#if GODOT
+                    Clip = "touchGreat";
+#else
                     SetActive(true);
                     _expectedTrigger = TOUCH_GREAT_ANIM_HASH;
                     _animRemainingTime = ANIM_LENGTH_SEC;
+#endif
                     break;
                 case JudgeGrade.LatePerfect3rd:
                 case JudgeGrade.FastPerfect3rd:
                 case JudgeGrade.LatePerfect2nd:
                 case JudgeGrade.FastPerfect2nd:
                 case JudgeGrade.Perfect:
+#if GODOT
+                    Clip = "touchPerfect";
+#else
                     SetActive(true);
                     _expectedTrigger = TOUCH_PERFECT_ANIM_HASH;
                     _animRemainingTime = ANIM_LENGTH_SEC;
+#endif
                     break;
             }
         }
+#if !GODOT
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override void SetActive(bool state)
         {
@@ -128,5 +157,6 @@ namespace MajdataPlay.Scenes.Game
                     break;
             }
         }
+#endif
     }
 }

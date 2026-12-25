@@ -65,7 +65,11 @@ namespace MajdataPlay.Recording.Android
         internal static bool IsHardwareUnavailable(Exception error)
         {
             return error is NotSupportedException || error is DllNotFoundException || error is EntryPointNotFoundException
+#if GODOT
+                || error is BadImageFormatException;
+#else
                 || error is BadImageFormatException || error is UnityEngine.AndroidJavaException;
+#endif
         }
 
         /// <summary>Identifies output failures that remain fatal to recording regardless of the transport.</summary>

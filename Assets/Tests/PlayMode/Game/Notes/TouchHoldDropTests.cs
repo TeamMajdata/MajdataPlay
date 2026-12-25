@@ -38,12 +38,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects and lets Unity run their Start messages.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+        }
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
             _rig = new GameplayRig();
             yield return null;
         }
+#endif
 
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         [TearDown]
@@ -52,6 +60,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Dispose();
         }
 
+#if !GODOT
         /// <summary>Checks that Awake hides the fans, point and progress border.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -68,6 +77,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(touchHold.Active, Is.False);
         }
 
+#endif
         /// <summary>Checks that Init places the note, copies the information once and resets the border progress.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -85,8 +95,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(touchHold.isFirework, Is.True);
             Assert.That(touchHold.areaPosition, Is.EqualTo('B'));
             Assert.That(touchHold.QueueInfo.Index, Is.EqualTo(1));
+#if GODOT
+            Assert.That(touchHold.View.Body.localPosition.X, Is.EqualTo(expected.X).Within(1e-4f));
+            Assert.That(touchHold.View.Progress, Is.EqualTo(0f));
+#else
             Assert.That(touchHold.transform.position.x, Is.EqualTo(expected.x).Within(1e-4f));
             Assert.That(Progress(touchHold), Is.EqualTo(0f));
+#endif
         }
 
         /// <summary>Checks the fan, border and point sprites and the fan material for every variant.</summary>
@@ -103,12 +118,23 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             for (var i = 0; i < 4; i++)
             {
+#if GODOT
+                var fan = touchHold.View.Fans[i];
+                Assert.That(fan.sprite!.ResourceName, Is.EqualTo($"{testCase[3]}[{i}]"));
+                Assert.That(fan.sharedMaterial, Is.EqualTo((bool)testCase[6] ? MajdataPlay.GodotPlayer.NoteMaterial.Break : MajdataPlay.GodotPlayer.NoteMaterial.Default));
+#else
                 var fan = touchHold.transform.GetChild(4 - i).GetComponent<SpriteRenderer>();
                 Assert.That(fan.sprite.name, Is.EqualTo($"{testCase[3]}[{i}]"));
                 Assert.That(fan.sharedMaterial, Is.SameAs((bool)testCase[6] ? _rig.BreakMaterial : _rig.DefaultMaterial));
+#endif
             }
+#if GODOT
+            Assert.That(touchHold.View.End.sprite!.ResourceName, Is.EqualTo((string)testCase[4]));
+            Assert.That(touchHold.View.Body.sprite!.ResourceName, Is.EqualTo((string)testCase[5]));
+#else
             Assert.That(Border(touchHold).Sprite.name, Is.EqualTo((string)testCase[4]));
             Assert.That(touchHold.transform.GetChild(5).GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo((string)testCase[5]));
+#endif
         }
 
         /// <summary>Checks the fade-in, the fan movement, the arrival and the progress of the border.</summary>
@@ -117,7 +143,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator OnUpdate_FadesInArrivesAndFillsBorder()
         {
             var touchHold = _rig.SpawnTouchHold(GameplayRig.TouchHoldInfo(SensorArea.C, timing: 1f, length: 1f));
+#if GODOT
+            var fan = touchHold.View.Fans[0];
+#else
             var fan = touchHold.transform.GetChild(4).GetComponent<SpriteRenderer>();
+#endif
             yield return null;
 
             UpdateAt(touchHold, 0.5f);
@@ -126,19 +156,36 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             UpdateAt(touchHold, 0.6f);
             Assert.That(touchHold.State, Is.EqualTo(NoteStatus.Scaling));
             Assert.That(fan.enabled, Is.True);
+#if GODOT
+            Assert.That(fan.color.A, Is.InRange(0.6f, 0.85f));
+#else
             Assert.That(fan.color.a, Is.InRange(0.6f, 0.85f));
+#endif
 
             UpdateAt(touchHold, 0.7f);
             Assert.That(touchHold.State, Is.EqualTo(NoteStatus.Running));
+#if GODOT
+            Assert.That(fan.color.A, Is.EqualTo(1f));
+#else
             Assert.That(fan.color.a, Is.EqualTo(1f));
+#endif
 
             UpdateAt(touchHold, 1.5f);
             Assert.That(touchHold.State, Is.EqualTo(NoteStatus.Arrived));
+#if GODOT
+            Assert.That(touchHold.View.End.enabled, Is.True);
+            Assert.That(touchHold.View.Progress, Is.EqualTo(0.5f).Within(1e-4f));
+#else
             Assert.That(Border(touchHold).enabled, Is.True);
             Assert.That(Progress(touchHold), Is.EqualTo(0.5f).Within(1e-4f));
+#endif
 
             UpdateAt(touchHold, 3f);
+#if GODOT
+            Assert.That(touchHold.View.Progress, Is.EqualTo(1f));
+#else
             Assert.That(Progress(touchHold), Is.EqualTo(1f));
+#endif
         }
 
         /// <summary>Checks a perfect touch hold: head hit, pressed body with riser sound and border, perfect end.</summary>
@@ -155,7 +202,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             _rig.SetSensor(SensorArea.C, SwitchStatus.On, SwitchStatus.On);
             _rig.Step(1.5f);
+#if GODOT
+            Assert.That(touchHold.Released, Is.False);
+#else
             Assert.That(Border(touchHold).Sprite.name, Is.EqualTo("TouchHold[4]"));
+#endif
 
             _rig.Step(2f);
 
@@ -182,7 +233,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.SetSensor(SensorArea.C, SwitchStatus.Off, SwitchStatus.Off);
             _rig.Step(1.4f);
             _rig.Step(1.5f);
+#if GODOT
+            Assert.That(touchHold.Released, Is.True);
+#else
             Assert.That(Border(touchHold).Sprite.name, Is.EqualTo("TouchHold_Off"));
+#endif
             _rig.Step(1.6f);
             _rig.Step(2f);
 
@@ -333,7 +388,9 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             Assert.That(touchHold.State, Is.EqualTo(NoteStatus.End));
             Assert.That(_rig.SoundRequests[GameplayRig.SfxFirework], Is.True);
+#if !GODOT
             Assert.That(_rig.Firework.Active, Is.True);
+#endif
         }
 
         /// <summary>Checks that the button ring judges an outer touch hold head when the modifier allows it.</summary>
@@ -366,7 +423,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Step(1f);
             Assert.That(_rig.SoundRequests[GameplayRig.SfxTapPerfect], Is.True);
             _rig.Step(1.5f);
+#if GODOT
+            Assert.That(touchHold.Released, Is.False);
+#else
             Assert.That(Border(touchHold).Sprite.name, Is.EqualTo("TouchHold[4]"));
+#endif
             _rig.Step(2f);
 
             Assert.That(touchHold.State, Is.EqualTo(NoteStatus.End));
@@ -415,6 +476,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(_rig.Counter.JudgeStats.HoldCriticalCount, Is.EqualTo(1));
         }
 
+#if !GODOT
         /// <summary>Gets the progress border renderer of a touch hold.</summary>
         /// <param name="touchHold">The touch hold.</param>
         /// <returns>The border renderer.</returns>
@@ -433,13 +495,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             return block.GetFloat("_Progress");
         }
 
+#endif
         /// <summary>Gets the hold particle effect of a touch hold sensor.</summary>
         /// <param name="area">The sensor.</param>
         /// <returns>The effect.</returns>
         private HoldEffectDisplayer TouchHoldEffect(SensorArea area)
         {
+#if GODOT
+            var effects = PrivateMember.GetField<HoldEffectDisplayer[]>(_rig.EffectPool, "_touchHoldEffects");
+            return effects[(int)area];
+#else
             return _rig.EffectPool.transform.GetChild(2).Find($"TouchHold_HoldingEffect_{area}").GetComponent<HoldEffectDisplayer>();
+#endif
         }
+
 
         /// <summary>Runs only the animation update of a touch hold at a given time.</summary>
         /// <param name="touchHold">The touch hold.</param>
@@ -449,5 +518,6 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Controller.ThisFrameSec = time;
             touchHold.OnUpdate();
         }
+
     }
 }

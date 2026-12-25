@@ -1,23 +1,55 @@
-﻿using LitMotion;
+﻿#if GODOT
+using MajdataPlay.GodotPlayer;
+using Godot;
+using TextMeshProUGUI = MajdataPlay.GodotPlayer.SceneText;
+using GameObject = Godot.Control;
+#else
+using LitMotion;
+#endif
 using MajdataPlay.Diagnostics;
 using MajdataPlay.i18n;
 using MajdataPlay.Net;
 using MajdataNet.Client.Models;
 using SdkComboState = MajdataNet.Client.Models.ComboState;
+#if !GODOT
 using MajdataPlay.Threading;
 using MajdataPlay.Utils;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+#if !GODOT
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.List
 {
+#if GODOT
+    internal sealed class OnlineScoreRankDisplayer : IDisposable
+    {
+        /// <summary>The exported root of the rank fade animation.</summary>
+        private readonly Control _canvasGroup;
+
+        /// <summary>Active opacity animation for the selected score list.</summary>
+        private Tween? _displayerAnim;
+
+        /// <summary>The current user's rank.</summary>
+        private readonly SceneText _rankDisplayer;
+
+        /// <summary>The two alternate states of the score panel.</summary>
+        private readonly Control _loadingIndicator, _emptyIndicator;
+
+        /// <summary>Rank number tints in display order.</summary>
+        private readonly Color[] _rankerRankColors;
+
+        /// <summary>Combo colors supplied by the Unity component.</summary>
+        private readonly Color _apColor, _fcColor;
+#else
     public class OnlineScoreRankDisplayer : MonoBehaviour
     {
         [SerializeField]
@@ -48,6 +80,7 @@ namespace MajdataPlay.Scenes.List
         [FormerlySerializedAs("fcColor")]
         Color _fcColor = Color.white;
 
+#endif
         RankerDisplayer[] _rankerDisplayers = Array.Empty<RankerDisplayer>();
         TextMeshProUGUI _emptyMessageDisplayer = null!;
         /// <summary>The message shown by the ranking panel when no rows can be displayed.</summary>
@@ -73,15 +106,53 @@ namespace MajdataPlay.Scenes.List
         CancellationToken _cancellationToken;
 
         bool _isIn = false;
+#if !GODOT
         MotionHandle _displayerAnim;
         CanvasGroup _canvasGroup = null!;
 
+#endif
         const float LOAD_DEBOUNCE_INTERVAL_SEC = 0.4f;
         const float DISPLAYER_ANIM_DURATION_SEC = 0.3f;
         /// <summary>The message shown when the leaderboard request fails.</summary>
         private const string UNAVAILABLE_MESSAGE_LOCALIZATION_KEY = "MAJTEXT_LIST_RANK_UNAVAILABLE";
         const string EMPTY_MESSAGE_LOCALIZATION_KEY = "MAJTEXT_LIST_NO_PLAY_RECORD";
 
+#if GODOT
+        /// <summary>Connects the source sorting and selection state to the exported rows.</summary>
+        /// <param name="panel">The Unity leaderboard panel from the List scene.</param>
+        internal OnlineScoreRankDisplayer(Control panel)
+        {
+            _canvasGroup = panel;
+            _canvasGroup.Modulate = new Color(1, 1, 1, 0);
+            _rankDisplayer = new SceneText(panel.GetNode<Label>("Rank/Value"));
+            _loadingIndicator = panel.GetNode<Control>("States/LoadingPrefab");
+            _emptyIndicator = panel.GetNode<Control>("States/Empty");
+            _emptyMessageDisplayer = new SceneText(_emptyIndicator.GetNode<Label>("Text"));
+            _rankerRankColors = panel.GetMeta("rankerRankColors").AsColorArray();
+            _apColor = panel.GetMeta("apColor").AsColor();
+            _fcColor = panel.GetMeta("fcColor").AsColor();
+            var rows = panel.GetNode<Control>("Rankers");
+            _rankerDisplayers = new RankerDisplayer[rows.GetChildCount()];
+            for (var i = 0; i < _rankerDisplayers.Length; i++)
+            {
+                var row = rows.GetChild<Control>(i);
+                _rankerDisplayers[i] = new()
+                {
+                    Object = row,
+                    RankDisplayer = new SceneText(row.GetNode<Label>("Rank")),
+                    UsernameDisplayer = new SceneText(row.GetNode<Label>("Username")),
+                    AccurateDisplayer = new SceneText(row.GetNode<Label>("Accurate"))
+                };
+            }
+            UpdateEmptyMessage();
+            Localization.OnLanguageChanged += OnLanguageChanged;
+        }
+
+        /// <summary>Unsubscribes the converted panel from global language events.</summary>
+        public void Dispose()
+        {
+            _displayerAnim?.Kill();
+#else
         void Awake()
         {
             if (!TryGetComponent(out _canvasGroup))
@@ -112,6 +183,7 @@ namespace MajdataPlay.Scenes.List
         }
         void OnDestroy()
         {
+#endif
             Localization.OnLanguageChanged -= OnLanguageChanged;
         }
         void OnLanguageChanged(object? sender, Language language)
@@ -123,7 +195,12 @@ namespace MajdataPlay.Scenes.List
             _emptyMessageDisplayer.text = _emptyMessageKey.i18n();
         }
 
+#if GODOT
+        /// <summary>Applies completed requests to the selected Godot rows.</summary>
+        internal void LateUpdate()
+#else
         void LateUpdate()
+#endif
         {
             if (_cancellationToken.IsCancellationRequested)
             {
@@ -152,10 +229,16 @@ namespace MajdataPlay.Scenes.List
             }
             else if (_onlineScoreFetchTask is null)
             {
+#if GODOT
+                _onlineScoreFetchTask = _currentSongDetail.Activity.GetLeaderboardAsync(_cancellationToken).AsTask();
+                PlayerSession.Instance.TrackSelectionTask(_onlineScoreFetchTask, _cancellationToken,
+                    $"[{nameof(OnlineScoreRankDisplayer)}]Fetch online ranking");
+#else
                 _onlineScoreFetchTask = _currentSongDetail.Activity.GetLeaderboardAsync(_cancellationToken)
                                               .AsTask()
                                               .Register($"[{nameof(OnlineScoreRankDisplayer)}]Fetch online ranking");
                 ListManager.AllBackgroundTasks.Add(_onlineScoreFetchTask);
+#endif
                 return;
             }
             else if (!_onlineScoreFetchTask.IsCompleted)
@@ -222,7 +305,11 @@ namespace MajdataPlay.Scenes.List
                 row.UsernameDisplayer.text = player.Nickname is { Length: > 0 } nickname ? nickname : player.Username;
                 row.RankDisplayer.color = _rankerRankColors[index];
                 var combo = CombostateToStr(score.ComboState);
+#if GODOT
+                row.AccurateDisplayer.SetFormatted($"{combo}<pos=30%>{(int)score.Acc}.<size=70%>{(int)((score.Acc - Math.Truncate(score.Acc)) * 10000):D4}%");
+#else
                 row.AccurateDisplayer.text = $"{combo}<pos=30%>{(int)score.Acc}.<size=70%>{(int)((score.Acc - Math.Truncate(score.Acc)) * 10000):D4}%";
+#endif
             }
             RefreshPersonalRank();
         }
@@ -243,8 +330,13 @@ namespace MajdataPlay.Scenes.List
 
         private string CombostateToStr(SdkComboState cs)
         {
+#if GODOT
+            var apcolorstr = "#" + _apColor.ToHtml(false);
+            var fccolorstr = "#" + _fcColor.ToHtml(false);
+#else
             var apcolorstr = "#" + ColorUtility.ToHtmlStringRGB(_apColor);
             var fccolorstr = "#" + ColorUtility.ToHtmlStringRGB(_fcColor);
+#endif
             if (cs == SdkComboState.APPlus)
             {
                 return $"<color={apcolorstr}>AP<sup>+</sup></color>";
@@ -305,16 +397,30 @@ namespace MajdataPlay.Scenes.List
         }
 
         /// <summary>Hides the ranking and drops the previous song's pending and displayed results.</summary>
+#if GODOT
+        /// <summary>Runs the original OutQuad fade on the Godot canvas.</summary>
+        /// <param name="opacity">The end alpha of the panel.</param>
+        private void Fade(float opacity)
+        {
+            _displayerAnim?.Kill();
+            _displayerAnim = _canvasGroup.CreateTween().SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
+            _displayerAnim.TweenProperty(_canvasGroup, "modulate:a", opacity, DISPLAYER_ANIM_DURATION_SEC);
+        }
+#endif
         public void Hide()
         {
             ClearSelection();
             if (_isIn)
             {
                 _isIn = false;
+#if GODOT
+                Fade(0f);
+#else
                 _displayerAnim.TryCancel();
                 _displayerAnim = LMotion.Create(_canvasGroup.alpha, 0f, DISPLAYER_ANIM_DURATION_SEC)
                                         .WithEase(Ease.OutQuad)
                                         .Bind(alpha => _canvasGroup.alpha = alpha);
+#endif
             }
         }
         public void Show()
@@ -322,10 +428,14 @@ namespace MajdataPlay.Scenes.List
             if (!_isIn)
             {
                 _isIn = true;
+#if GODOT
+                Fade(1f);
+#else
                 _displayerAnim.TryCancel();
                 _displayerAnim = LMotion.Create(_canvasGroup.alpha, 1f, DISPLAYER_ANIM_DURATION_SEC)
                                         .WithEase(Ease.OutQuad)
                                         .Bind(alpha => _canvasGroup.alpha = alpha);
+#endif
             }
         }
 
@@ -350,7 +460,9 @@ namespace MajdataPlay.Scenes.List
         readonly struct RankerDisplayer
         {
             public required GameObject Object { get; init; }
+#if !GODOT
             public required Image AvatarDisplayer { get; init; }
+#endif
             public required TextMeshProUGUI RankDisplayer { get; init; }
             public required TextMeshProUGUI UsernameDisplayer { get; init; }
             public required TextMeshProUGUI AccurateDisplayer { get; init; }

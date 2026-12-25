@@ -1,0 +1,2120 @@
+[gd_scene format=3]
+
+
+[node name="slidegen" type="Node"]
+
+[node name="Main Camera" type="Camera3D" parent="."]
+position = Vector3(0, 4.2, 10)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+projection = 1
+size = 19.2
+fov = 60.0
+near = 0.3
+far = 1000.0
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.Camera", "UnityEngine.AudioListener"]
+
+[node name="CanvasTemplate" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas", "UnityEngine.UI.CanvasScaler", "UnityEngine.UI.GraphicRaycaster", "MajdataPlay.Behaviours.UI.CanvasConfigurator", "MajdataPlay.ScreenPosCanvasLayoutApplier"]
+
+[node name="Sub_Display" type="Control" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 0.5
+offset_top = -960
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 0.5
+offset_bottom = -510
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas"]
+
+[node name="Sub_Cover" type="ColorRect" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = -1470
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = -1080
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "UnityEngine.UI.Image"]
+
+[node name="Main_Display" type="Control" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = -1080
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas"]
+
+[node name="Sub_Cover_Bottom" type="ColorRect" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = 0
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "UnityEngine.UI.Image"]
+
+[node name="BackgroundCover" type="Control" parent="."]
+anchor_left = 0.5
+offset_left = -5.4
+anchor_top = 0.5
+offset_top = -5.4
+anchor_right = 0.5
+offset_right = 5.4
+anchor_bottom = 0.5
+offset_bottom = 5.4
+rotation = 0
+scale = Vector2(1.11724246, 1.11724246)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.SpriteRenderer", "UnityEngine.CanvasRenderer"]
+
+[node name="Background" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1.11724246, 1.11724246, 111.724251)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "UnityEngine.Video.VideoPlayer"]
+
+[node name="outline" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Tester" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.TestScenes.SlideGen.SlideGenerator", "UnityEngine.LineRenderer"]
+
+[node name="Star_ppqq_1" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideDrop"]
+
+[node name="Slide_01 (1)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(1.637, 4.003, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (2)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(1.43, 3.566, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (3)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(1.235, 3.146, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (4)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(1.028, 2.714, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (5)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(0.833, 2.294, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (6)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(0.632, 1.862, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (7)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(0.425, 1.436, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (8)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(0.23, 1.01, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.554103851, 0.832447648)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (9)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(0.053, 0.592, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.579881847, 0.814700544)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (10)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(-0.034, 0.115, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.655035257, 0.7555983)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (11)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(-0.011, -0.344, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.728979468, 0.6845356)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (12)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(0.101, -0.807, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.7909008, 0.6119443)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (13)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(0.32, -1.23, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.8505668, 0.5258671)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (14)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(0.6, -1.599, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.8946757, 0.446716279)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (15)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(0.964, -1.899, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9414022, 0.337286234)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (16)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(1.39, -2.114, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.972311735, 0.233687669)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (17)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(1.839, -2.23, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.992477834, 0.122424632)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (18)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(2.312, -2.273, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.999274, 0.0380980037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (19)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(2.778, -2.198, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.997071266, -0.07647794)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (20)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(3.213, -2.03, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9825694, -0.185896546)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (21)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(3.602, -1.778, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9578137, -0.28739)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (22)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(3.931, -1.445, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.925045967, -0.3798553)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (23)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(4.194, -1.054, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.8819072, -0.471423)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (24)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(4.357, -0.609, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.8271458, -0.56198734)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (25)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(4.421, -0.143, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.7590286, -0.651057243)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (26)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(4.405, 0.323, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.6877906, -0.725909233)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (27)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(4.275, 0.77, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.595518649, -0.8033415)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (28)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(4.038, 1.177, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.534767568, -0.844999254)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (29)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(3.78, 1.564, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.49738574, -0.8675295)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (30)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(3.511, 1.96, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.49738574, -0.8675295)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (31)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(3.246, 2.352, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.485709965, -0.874120057)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (32)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(2.988, 2.741, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.485709965, -0.874120057)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (33)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(2.725, 3.128, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.469462872, -0.8829522)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (34)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(2.457, 3.525, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.469462872, -0.8829522)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (35)" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(2.192, 3.906, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.469462872, -0.8829522)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Just_str" type="Node3D" parent="Star_ppqq_1"]
+position = Vector3(3.19, 2.62, 4.4)
+quaternion = Quaternion(-0, -0, 0.8807309, 0.473617)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "UnityEngine.Animator", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideOK"]
+
+[node name="Star_ppqq_2" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideDrop"]
+
+[node name="Slide_01 (1)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(1.637, 4.003, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (2)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(1.43, 3.566, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (3)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(1.235, 3.146, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (4)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(1.028, 2.714, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (5)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(0.833, 2.294, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (6)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(0.632, 1.862, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (7)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(0.425, 1.436, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.536479533, 0.8439133)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (8)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(0.23, 1.01, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.554103851, 0.832447648)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (9)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(0.048, 0.595, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.579881847, 0.814700544)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (10)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(-0.03, 0.119, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.655035257, 0.7555983)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (11)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(-0.019, -0.361, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.7198787, 0.6941)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (12)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(0.092, -0.804, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.7909008, 0.6119443)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (13)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(0.313, -1.228, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.8505668, 0.5258671)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (14)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(0.598, -1.607, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.8946757, 0.446716279)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (15)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(0.959, -1.898, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.9414022, 0.337286234)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (16)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(1.382, -2.125, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.972311735, 0.233687669)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (17)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(1.847, -2.237, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.992477834, 0.122424632)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (18)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(2.309, -2.269, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.999274, 0.0380980037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (19)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(2.767, -2.198, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.997791052, -0.06643062)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (20)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(3.206, -2.032, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.9825694, -0.185896546)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (21)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(3.602, -1.781, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.9578137, -0.28739)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (22)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(3.931, -1.452, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.925045967, -0.3798553)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (23)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(4.188, -1.056, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.8819072, -0.471423)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (24)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(4.35, -0.616, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.8271458, -0.56198734)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (25)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(4.428, -0.146, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.7621093, -0.6474484)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (26)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(4.433, 0.341, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.7332992, -0.6799062)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (27)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(4.439, 0.807, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.7144507, -0.699685752)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (28)" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(4.44, 1.272, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.711243153, -0.702946)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Just_str" type="Node3D" parent="Star_ppqq_2"]
+position = Vector3(4.564, -0.344, 4.4)
+quaternion = Quaternion(-0, -0, -0.7029479, -0.711241364)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "UnityEngine.Animator", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideOK"]
+
+[node name="Star_ppqq_3" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideDrop"]
+
+[node name="Slide_01" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(1.633, 4.019, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.5430041, 0.8397301)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (1)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(1.42923319, 3.599262, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.5430041, 0.8397301)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (2)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(1.22, 3.16235614, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.5430041, 0.8397301)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (3)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(1.029, 2.736, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.5430041, 0.8397301)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (4)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(0.826, 2.318, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.5430041, 0.8397301)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (5)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(0.626, 1.885, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.5430041, 0.8397301)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (6)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(0.428, 1.458, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.5430041, 0.8397301)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (7)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(0.23, 1.03, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.5430041, 0.8397301)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (8)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(0.054, 0.587, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.598617554, 0.8010349)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (9)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(-0.039, 0.137, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.6640134, 0.7477208)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (10)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(-0.016, -0.336, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.732095659, 0.681201935)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (11)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(0.091, -0.792, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.7909481, 0.6118832)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (12)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(0.296, -1.221, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.853257, 0.5214906)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (13)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(0.594, -1.596, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.9071079, 0.420898229)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (14)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(0.961, -1.894, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.9442899, 0.329114974)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (15)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(1.369, -2.11, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.9688969, 0.2474647)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (16)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(1.82, -2.238, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.9922314, 0.124406025)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (17)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(2.286, -2.25, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.999905467, 0.0137504283)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (18)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(2.765, -2.175, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.9996168, -0.02768315)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (19)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(3.216, -2.094, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.9981734, -0.0604137145)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (20)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(3.688, -2.006, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.9975525, -0.06992126)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (21)" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(4.146, -1.894, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.9949294, -0.100576043)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Just_str" type="Node3D" parent="Star_ppqq_3"]
+position = Vector3(2.59, -2.31, 4.4)
+quaternion = Quaternion(-0, -0, 0.09306932, 0.995659649)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "UnityEngine.Animator", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideOK"]
+
+[node name="Star_ppqq_4" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideDrop"]
+
+[node name="Slide_01" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(1.639, 4.007, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.537299633, 0.8433915)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (1)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(1.437, 3.579, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.537299633, 0.8433915)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (2)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(1.241, 3.145, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.537299633, 0.8433915)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (3)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(1.032, 2.718, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.537299633, 0.8433915)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (4)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.839, 2.29, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.537299633, 0.8433915)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (5)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.643, 1.858, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.537299633, 0.8433915)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (6)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.4428116, 1.435, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.537299633, 0.8433915)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (7)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.244, 1.011, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (8)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.069, 0.576, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.589238, 0.8079596)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (9)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(-0.011, 0.117, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.655250847, 0.755411446)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (10)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.001, -0.349, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.7241041, 0.6896907)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (11)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.113, -0.822, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.791739345, 0.610859036)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (12)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.318, -1.251, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.833830357, 0.552020848)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (13)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.616, -1.611, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9071079, 0.420898229)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (14)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.97, -1.896, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.940273166, 0.340421051)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (15)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(1.386, -2.12, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9688969, 0.2474647)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (16)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(1.84, -2.238, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9911495, 0.132750943)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (17)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(2.3, -2.281, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.999258, 0.0385185257)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (18)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(2.772, -2.212, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9969832, -0.07761774)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (19)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(3.226, -2.031, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.984377, -0.176073357)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (20)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(3.611, -1.776, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9575516, -0.288262129)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (21)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(3.946, -1.446, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.924135, -0.3820662)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (22)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(4.189, -1.061, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.8785015, -0.4777398)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (23)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(4.357, -0.62, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.824470341, -0.5659053)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (24)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(4.431, -0.135, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.756192, -0.654349744)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (25)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(4.4, 0.325, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.692281663, -0.7216274)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (26)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(4.276, 0.785, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.6114107, -0.791313469)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (27)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(4.064, 1.189, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.5270446, -0.849837661)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (28)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(3.766, 1.549, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.413787633, -0.910373449)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (29)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(3.387, 1.853, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.337214857, -0.941427767)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (30)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(2.958, 2.058, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.230493873, -0.97307384)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (31)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(2.506, 2.163, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.111345828, -0.9937817)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (32)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(2.045, 2.182, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.01728121, -0.9998507)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (33)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(1.579, 2.102, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.09263396, 0.99570024)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (34)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(1.151, 1.92, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.18688868, 0.9823811)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (35)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.753, 1.636, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.310222715, 0.950664)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (36)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.438, 1.304, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.390099257, 0.920772851)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (37)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.19, 0.917, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.538269758, 0.8427726)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (38)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.046, 0.462, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.578624249, 0.8155943)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (39)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(-0.014, -0.013, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.673899, 0.7388236)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (40)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.022, -0.472, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.73685056, 0.67605567)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (41)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.15, -0.911, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.805795968, 0.592193246)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (42)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.35, -1.338, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.827793241, 0.561033368)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (43)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.566, -1.765, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.827793241, 0.561033368)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (44)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.778, -2.204, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.83223027, 0.554430246)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (45)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.966, -2.631, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.83223027, 0.554430246)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (46)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(1.178, -3.042, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.8503512, 0.5262155)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (47)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(1.374, -3.457, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.8503512, 0.5262155)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (48)" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(1.578, -3.9, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.8503512, 0.5262155)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Just_str" type="Node3D" parent="Star_ppqq_4"]
+position = Vector3(0.79, -2.47, 4.4)
+quaternion = Quaternion(-0, -0, 0.545526862, -0.8380933)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "UnityEngine.Animator", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideOK"]
+
+[node name="Star_ppqq_5" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideDrop"]
+
+[node name="Slide_01" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(1.631, 4.005, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (1)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(1.435, 3.597, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (2)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(1.22829092, 3.159287, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (3)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(1.0127089, 2.723172, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (4)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.808, 2.319, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (5)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.609999835, 1.87745857, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (6)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.406, 1.455, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (7)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.21284847, 1.04209578, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (8)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.0378484651, 0.6070957, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.589238, 0.8079596)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (9)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-0.051, 0.135, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.655250847, 0.755411446)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (10)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-0.027, -0.349, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.7241041, 0.6896907)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (11)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.088, -0.801, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.791739345, 0.610859036)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (12)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.298, -1.209, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.8465077, 0.5323766)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (13)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.579, -1.587, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.8999146, 0.43606618)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (14)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.958, -1.884, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.940273166, 0.340421051)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (15)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(1.374, -2.114, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9688969, 0.2474647)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (16)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(1.825, -2.239, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9911495, 0.132750943)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (17)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(2.295, -2.278, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.999258, 0.0385185257)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (18)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(2.762, -2.201, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.9975303, -0.07023757)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (19)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(3.196, -2.041, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.984377, -0.176073357)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (20)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(3.596, -1.78, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.960943639, -0.276744276)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (21)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(3.934, -1.448, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.924135, -0.3820662)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (22)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(4.189, -1.061, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.8785015, -0.4777398)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (23)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(4.357, -0.62, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.824470341, -0.5659053)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (24)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(4.431, -0.135, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.756192, -0.654349744)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (25)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(4.4, 0.325, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.692281663, -0.7216274)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (26)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(4.276, 0.785, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.6114107, -0.791313469)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (27)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(4.064, 1.189, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.5270446, -0.849837661)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (28)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(3.766, 1.549, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.413787633, -0.910373449)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (29)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(3.416, 1.853, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.337214857, -0.941427767)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (30)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(2.994, 2.058, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.230493873, -0.97307384)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (31)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(2.557, 2.171, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.111345828, -0.9937817)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (32)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(2.087, 2.192, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.01728121, -0.9998507)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (33)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(1.615, 2.126, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.09263396, 0.99570024)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (34)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(1.165, 1.946, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.18688868, 0.9823811)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (35)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.771, 1.669, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.310222715, 0.950664)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (36)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.445, 1.355, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.390099257, 0.920772851)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (37)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.204, 0.939, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.471461058, 0.881886959)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (38)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(0.024, 0.52, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.526008, 0.850479662)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (39)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-0.15, 0.071, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.551901758, 0.8339092)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (40)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-0.309, -0.363, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.551901758, 0.8339092)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (41)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-0.475, -0.819, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.556080043, 0.8311288)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (42)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-0.649, -1.26, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.556080043, 0.8311288)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (43)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-0.815, -1.694, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.556080043, 0.8311288)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (44)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-0.967, -2.15, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.556080043, 0.8311288)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (45)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-1.141, -2.562, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.556080043, 0.8311288)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (46)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-1.307, -3.011, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.5634677, 0.826138139)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (47)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-1.481, -3.445, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.5634677, 0.826138139)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (48)" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-1.633, -3.908, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.568852663, 0.8224395)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Just_str" type="Node3D" parent="Star_ppqq_5"]
+position = Vector3(-1.21, -2.36, 4.4)
+quaternion = Quaternion(-0, -0, 0.8196951, -0.57280004)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "UnityEngine.Animator", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideOK"]
+
+[node name="Star_ppqq_6" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideDrop"]
+
+[node name="Slide_01" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(1.64163744, 3.99563384, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (1)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(1.437, 3.59, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (2)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(1.23892832, 3.1499207, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (3)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(1.0233463, 2.71380568, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (4)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(0.827, 2.303, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (5)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(0.620637238, 1.8680923, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (6)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(0.422297478, 1.43606186, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (7)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(0.223485872, 1.03272951, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (8)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(0.0484858677, 0.597729445, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.589238, 0.8079596)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (9)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-0.03151413, 0.138729468, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.655250847, 0.755411446)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (10)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-0.0195141323, -0.327270538, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.7241041, 0.6896907)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (11)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(0.09248587, -0.800270557, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.791739345, 0.610859036)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (12)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(0.297485858, -1.22927058, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.833830357, 0.552020848)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (13)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(0.595485866, -1.58927047, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9071079, 0.420898229)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (14)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(0.958, -1.88, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.940273166, 0.340421051)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (15)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(1.368, -2.101, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9688969, 0.2474647)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (16)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(1.828, -2.222, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9911495, 0.132750943)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (17)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(2.293, -2.265, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.999258, 0.0385185257)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (18)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(2.751486, -2.19027042, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9969832, -0.07761774)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (19)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(3.211, -2.015, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.984377, -0.176073357)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (20)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(3.604, -1.76, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9575516, -0.288262129)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (21)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(3.934, -1.43, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.924135, -0.3820662)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (22)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(4.179, -1.03927052, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.8785015, -0.4777398)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (23)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(4.35, -0.593, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.824470341, -0.5659053)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (24)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(4.425, -0.125, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.7504059, -0.6609773)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (25)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(4.39, 0.339, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.676757455, -0.736206055)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (26)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(4.278, 0.795, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.6114107, -0.791313469)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (27)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(4.06, 1.205, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.5205343, -0.853840768)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (28)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(3.758, 1.567, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.413787633, -0.910373449)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (29)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(3.385, 1.868, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.337214857, -0.941427767)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (30)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(2.95, 2.073, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.230493873, -0.97307384)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (31)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(2.509, 2.185, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.111345828, -0.9937817)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (32)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(2.03048587, 2.18472958, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.01728121, -0.9998507)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (46)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(1.589, 2.101, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.08250382, 0.9965908)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (47)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(1.155, 1.912, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.17340751, 0.984850168)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (33)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(0.7481787, 1.64590812, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.268485636, 0.9632838)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (34)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(0.364, 1.385, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.293802381, 0.9558663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (35)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-0.026, 1.136, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.293802381, 0.9558663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (36)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-0.422, 0.878, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.293802381, 0.9558663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (37)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-0.819, 0.6, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.293802381, 0.9558663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (38)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-1.203, 0.348, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.293802381, 0.9558663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (39)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-1.594, 0.08, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.293802381, 0.9558663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (40)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-1.979, -0.178, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.293802381, 0.9558663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (41)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-2.374, -0.453, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.293802381, 0.9558663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (42)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-2.765, -0.714, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.293802381, 0.9558663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (43)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-3.16, -0.979, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.293802381, 0.9558663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (44)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-3.548, -1.235, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.293802381, 0.9558663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (45)" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-3.937, -1.506, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.293802381, 0.9558663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Just_str" type="Node3D" parent="Star_ppqq_6"]
+position = Vector3(-2.657, -0.513, 4.4)
+quaternion = Quaternion(-0, -0, 0.9558674, -0.2937984)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "UnityEngine.Animator", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideOK"]
+
+[node name="Star_ppqq_7" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideDrop"]
+
+[node name="Slide_01" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(1.64163744, 3.99563384, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (1)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(1.434, 3.58182931, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (2)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(1.23892832, 3.1499207, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (3)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(1.0233463, 2.71380568, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (4)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(0.84, 2.3, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (5)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(0.620637238, 1.8680923, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (6)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(0.422297478, 1.43606186, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (7)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(0.223485872, 1.03272951, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (8)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(0.0484858677, 0.597729445, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.589238, 0.8079596)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (9)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(-0.03151413, 0.138729468, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.655250847, 0.755411446)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (10)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(-0.0195141323, -0.327270538, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.7241041, 0.6896907)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (11)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(0.09248587, -0.800270557, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.791739345, 0.610859036)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (12)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(0.297485858, -1.22927058, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.833830357, 0.552020848)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (13)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(0.595485866, -1.58927047, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9071079, 0.420898229)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (14)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(0.9494859, -1.87427056, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.940273166, 0.340421051)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (15)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(1.36548591, -2.09827042, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9688969, 0.2474647)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (16)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(1.8194859, -2.21627045, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9911495, 0.132750943)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (17)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(2.279486, -2.25927043, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.999258, 0.0385185257)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (18)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(2.751486, -2.19027042, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9969832, -0.07761774)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (19)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(3.205486, -2.00927043, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.984377, -0.176073357)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (20)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(3.59048581, -1.75427055, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9575516, -0.288262129)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (21)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(3.92548585, -1.42427051, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.924135, -0.3820662)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (22)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(4.187, -1.045, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.8785015, -0.4777398)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (23)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(4.362, -0.601, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.824470341, -0.5659053)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (24)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(4.427, -0.136, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.756192, -0.654349744)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (25)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(4.39, 0.341, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.67725563, -0.7357478)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (26)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(4.27, 0.786, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.6114107, -0.791313469)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (27)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(4.058, 1.213, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.521615267, -0.8531808)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (28)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(3.754, 1.561, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.423131943, -0.906068146)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (29)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(3.395, 1.864, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.337214857, -0.941427767)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (30)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(2.966, 2.065, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.230493873, -0.97307384)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (31)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(2.515, 2.181, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.123683758, -0.99232167)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (32)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(2.039, 2.187, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.0418473445, -0.99912405)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (33)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(1.577, 2.173, 3.60000014)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (34)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(1.098, 2.143, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.00882196147, 0.999961138)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (35)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(0.637, 2.131, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.02637871, 0.999652)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (36)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(0.163, 2.081, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.02637871, 0.999652)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (37)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(-0.303, 2.071, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.02637871, 0.999652)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (38)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(-0.777, 2.042, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.02637871, 0.999652)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (39)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(-1.246, 2.019, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.02637871, 0.999652)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (40)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(-1.72, 1.994, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.02637871, 0.999652)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (41)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(-2.192, 1.965, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.02637871, 0.999652)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (42)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(-2.659, 1.944, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.02637871, 0.999652)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (43)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(-3.135, 1.917, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.02637871, 0.999652)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (44)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(-3.596, 1.888, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.02637871, 0.999652)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (45)" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(-4.07, 1.865, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.02637871, 0.999652)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Just_str" type="Node3D" parent="Star_ppqq_7"]
+position = Vector3(-2.47200036, 2.05499983, 4.4)
+quaternion = Quaternion(-0, -0, 0.9997335, -0.0230870731)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "UnityEngine.Animator", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideOK"]
+
+[node name="Star_ppqq_8" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideDrop"]
+
+[node name="Slide_01" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(1.63, 4.004, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (1)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(1.431, 3.586, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (2)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(1.23892832, 3.1499207, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (3)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(1.0233463, 2.71380568, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (4)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(0.84, 2.3, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (5)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(0.620637238, 1.8680923, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (6)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(0.422297478, 1.43606186, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (7)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(0.223485872, 1.03272951, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.533177137, 0.8460037)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (8)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(0.0484858677, 0.597729445, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.589238, 0.8079596)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (9)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(-0.03151413, 0.138729468, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.655250847, 0.755411446)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (10)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(-0.0195141323, -0.327270538, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.7241041, 0.6896907)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (11)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(0.09248587, -0.800270557, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.791739345, 0.610859036)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (12)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(0.297485858, -1.22927058, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.833830357, 0.552020848)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (13)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(0.595485866, -1.58927047, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9071079, 0.420898229)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (14)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(0.9494859, -1.87427056, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.940273166, 0.340421051)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (15)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(1.371, -2.102, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9688969, 0.2474647)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (16)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(1.823, -2.224, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9911495, 0.132750943)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (17)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(2.287, -2.25927043, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.999258, 0.0385185257)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (18)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(2.751486, -2.19027042, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9969832, -0.07761774)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (19)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(3.207, -2.021, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.984377, -0.176073357)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (20)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(3.602, -1.766, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.9575516, -0.288262129)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (21)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(3.935, -1.438, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.924135, -0.3820662)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (22)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(4.182, -1.047, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.8785015, -0.4777398)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (23)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(4.352, -0.602, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.824470341, -0.5659053)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (24)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(4.42, -0.135, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.752800167, -0.6582492)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (25)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(4.387, 0.337, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.681416452, -0.7318959)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (26)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(4.257, 0.791, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.603704631, -0.7972081)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (27)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(4.038, 1.195, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.5270446, -0.849837661)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (28)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(3.733, 1.549, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.413787633, -0.910373449)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (29)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(3.36, 1.849, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.337214857, -0.941427767)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (30)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(2.95, 2.073, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.278518826, -0.960430741)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (31)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(2.54, 2.272, 3.60000467)
+quaternion = Quaternion(-0, -0, 0.240107566, -0.9707463)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (37)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(2.10909081, 2.48668885, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.22453393, -0.9744663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (38)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(1.6794008, 2.68918037, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.22453393, -0.9744663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (39)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(1.2663312, 2.88247013, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.22453393, -0.9744663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (40)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(0.83, 3.1, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.22453393, -0.9744663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (41)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(0.412, 3.324, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.22453393, -0.9744663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (42)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(-0.004, 3.528, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.22453393, -0.9744663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (43)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(-0.424, 3.733, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.22453393, -0.9744663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (44)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(-0.846, 3.941, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.22453393, -0.9744663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Slide_01 (45)" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(-1.27760577, 4.15506554, 3.60000014)
+quaternion = Quaternion(-0, -0, 0.22453393, -0.9744663)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Just_str" type="Node3D" parent="Star_ppqq_8"]
+position = Vector3(0.222, 3.547, 4.4)
+quaternion = Quaternion(-0, -0, 0.974405766, 0.224796578)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "UnityEngine.Animator", "MajdataPlay.Scenes.Game.Notes.Behaviours.SlideOK"]

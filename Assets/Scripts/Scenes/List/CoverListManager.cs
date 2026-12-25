@@ -1,8 +1,17 @@
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+using ThumbnailDisplayer = MajdataPlay.GodotPlayer.CoverSlot;
+using TextMeshProUGUI = MajdataPlay.GodotPlayer.SceneText;
+#else
 using LitMotion;
+#endif
 using MajdataPlay.Buffers;
 using MajdataPlay.Collections;
 using MajdataPlay.Diagnostics;
+#if !GODOT
 using MajdataPlay.Editor;
+#endif
 using MajdataPlay.i18n;
 using MajdataPlay.Net;
 using MajdataPlay.Numerics;
@@ -10,15 +19,53 @@ using MajdataPlay.Scenes.List.Models;
 using MajdataPlay.Settings.Runtime;
 using System;
 using System.Collections.Generic;
+#if !GODOT
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.List
 {
+#if GODOT
+    /// <summary>Hosts the same binding window, cursor and selection updates as the Unity cover list.</summary>
+    internal sealed class CoverListManager : IDisposable
+#else
     public class CoverListManager : MonoBehaviour
+#endif
     {
         public ISongDetail? SelectedSong { get; private set; } = null;
+#if GODOT
+        /// <summary>The active list supplies the original central detail controls.</summary>
+        private readonly CenterCoverDisplayer _centerCoverDisplayer;
+
+        /// <summary>The source cover pool parent.</summary>
+        private readonly Control _songCoverListRoot;
+
+        /// <summary>The source thumbnail pool parent.</summary>
+        private readonly Control _thumbnailListRoot;
+
+        /// <summary>Current song index label.</summary>
+        private readonly SceneText _progressDisplayer;
+
+        /// <summary>The active source collection manager.</summary>
+        private readonly CollectionListManager _collectionListManager;
+
+        /// <summary>Empty collection panel from the Unity canvas.</summary>
+        private readonly Control _emptyCollectionNotice;
+
+        /// <summary>Currently selected chart level.</summary>
+        private int _selectedDifficulty;
+
+        /// <summary>Number of songs in the active collection.</summary>
+        private int _songCount;
+
+        /// <summary>Requested song after all movement commands.</summary>
+        private int _listDesiredPos;
+
+        /// <summary>Continuous cover cursor during scrolling.</summary>
+        private float _listCursorPos;
+#else
         [SerializeField]
         [FormerlySerializedAs("centerCoverDisplayer")]
         CenterCoverDisplayer _centerCoverDisplayer;
@@ -56,6 +103,7 @@ namespace MajdataPlay.Scenes.List
         [SerializeField, ReadOnlyField]
         float _listCursorPos = 0;
 
+#endif
         bool _isEmptyCollection = true;
         int _scrollMotionVersion = 0;
         int _firstVisibleCoverIndex = 0;
@@ -69,8 +117,13 @@ namespace MajdataPlay.Scenes.List
         SongCollection _currentCollection = SongCollection.Empty("Empty");
 
 
+#if GODOT
+        /// <summary>Godot animation of the shared list cursor.</summary>
+        private Tween? _scrollMotion;
+#else
         MotionHandle _scrollMotion;
 
+#endif
         readonly PooledList<SongCoverBinding> _songCoverBindings = new();
         readonly PooledList<SongThumbnailBinding> _songThumbnailBindings = new();
 
@@ -85,6 +138,57 @@ namespace MajdataPlay.Scenes.List
         const float SELECTED_COVER_SCALE = 1f;
         const float UNSELECTED_COVER_SCALE = 0.86f;
 
+#if GODOT
+        /// <summary>Connects the source pooling and selection rules to the converted list controls.</summary>
+        /// <param name="scene">Active song list.</param>
+        /// <param name="container">The CoverList hierarchy exported from Unity.</param>
+        /// <param name="catalog">Original collection navigation shared with the active list.</param>
+        internal CoverListManager(ListScene scene, Control container, CollectionListManager catalog)
+        {
+            _centerCoverDisplayer = scene.CenterCover;
+            _collectionListManager = catalog;
+            _selectedDifficulty = (int)_listConfig.SelectedDiff;
+            _songCoverListRoot = container.GetNode<Control>("SongCovers");
+            _thumbnailListRoot = container.GetNode<Control>("Thumbnails");
+            _progressDisplayer = new SceneText(container.GetNode<Label>("Progress"));
+            _emptyCollectionNotice = container.GetNode<Control>("WhenCollectionIsEmpty");
+            _emptyCollectionMessageDisplayer = new SceneText(_emptyCollectionNotice.GetNode<Label>("Text"));
+            _emptyCollectionMessageDisplayer.text = "MAJTEXT_LIST_EMPTY_COLLECTION".i18n();
+            foreach (Control child in _songCoverListRoot.GetChildren())
+            {
+                _idleSongCoverDisplayer.Enqueue(new SongCoverDisplayer(scene, child));
+            }
+            foreach (Control child in _thumbnailListRoot.GetChildren())
+            {
+                _idleSongThumbnailDisplayer.Enqueue(new ThumbnailDisplayer(scene, child, "Cover"));
+            }
+        }
+
+        /// <summary>Restores the current song after sorting or replacing a collection, including a changed favorite list.</summary>
+        /// <param name="collection">Original sorted collection and its saved cursor.</param>
+        internal void Restore(SongCollection collection)
+        {
+            var index = collection.Index;
+            if (ReferenceEquals(collection, _currentCollection) && collection.Count != _songCount)
+            {
+                _currentCollection = SongCollection.Empty("Empty");
+            }
+            SetCollection(collection, false);
+            if (!collection.IsEmpty)
+            {
+                SlideListTo(index, true, true, DISPLAYER_ANIM_DURATION_MS);
+            }
+        }
+
+        /// <summary>Releases pooled slots and cancels motion and recommendation tracking at scene exit.</summary>
+        public void Dispose()
+        {
+            Clear();
+            RecommendImpressions.FlushAll();
+            _songCoverBindings.Dispose();
+            _songThumbnailBindings.Dispose();
+        }
+#else
         #region Unity Lifecycle
         void Awake()
         {
@@ -158,6 +262,7 @@ namespace MajdataPlay.Scenes.List
 
         /// <summary>Updates the difficulty decoration on each bound cover without replacing its renderer or artwork.</summary>
         /// <param name="difficulty">The selected chart difficulty shared by the visible cover row.</param>
+#endif
         internal void SetDifficulty(int difficulty)
         {
             if (_selectedDifficulty == difficulty)
@@ -303,7 +408,12 @@ namespace MajdataPlay.Scenes.List
             
             var shouldUpdateDisplayer = _listDesiredPos != oldDesiredPos || forceUpdate;
             SelectedSong = _songCoverBindings.AsSpan()[_listDesiredPos].SongDetail;
+#if GODOT
+            _currentCollection.Index = _listDesiredPos;
+            _progressDisplayer.text = $"{_listDesiredPos + 1}/{_songCount}";
+#else
             _progressDisplayer.text = $"{_listDesiredPos + 1}/<size=70%>{_songCount}";
+#endif
             UpdateListConfiguration();
             if (disableAnimation)
             {
@@ -382,6 +492,22 @@ namespace MajdataPlay.Scenes.List
         {
             _scrollMotion.TryCancel();
             var motionVersion = ++_scrollMotionVersion;
+#if GODOT
+            _scrollMotion = _songCoverListRoot.CreateTween().SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+            _scrollMotion.TweenMethod(Callable.From<float>(position =>
+            {
+                _listCursorPos = position;
+                UpdateDisplayerBinding(loadDelayMS);
+                UpdateDisplayerPosition();
+            }), _listCursorPos, targetPos, duration);
+            _scrollMotion.Finished += () =>
+            {
+                if (motionVersion == _scrollMotionVersion)
+                {
+                    onComplete?.Invoke();
+                }
+            };
+#else
             _scrollMotion = LMotion.Create(_listCursorPos, targetPos, duration)
                                    .WithScheduler(MotionScheduler.PostLateUpdate)
                                    .WithEase(Ease.OutQuad)
@@ -398,6 +524,7 @@ namespace MajdataPlay.Scenes.List
                                        UpdateDisplayerBinding(loadDelayMS);
                                        UpdateDisplayerPosition();
                                    });
+#endif
         }
         void UpdateSelectionDetails(int loadDelayMS)
         {
@@ -504,6 +631,11 @@ namespace MajdataPlay.Scenes.List
                     continue;
                 }
                 var delta = i - _listCursorPos;
+#if GODOT
+                coverDisplayer.SetPosition(GetCoverDisplayerPositionFromDelta(delta));
+                var scale = GetCoverDisplayerScaleFromDelta(delta);
+                coverDisplayer.Root.Scale = new Vector2(scale.X, scale.Y);
+#else
                 var rectTransform = coverDisplayer.RectTransform;
                 rectTransform.anchoredPosition = GetCoverDisplayerPositionFromDelta(delta);
                 var scale = GetCoverDisplayerScaleFromDelta(delta);
@@ -511,6 +643,7 @@ namespace MajdataPlay.Scenes.List
                 {
                     rectTransform.localScale = scale;
                 }
+#endif
                 coverDisplayer.SetSelectedProgress(GetCoverDisplayerSelectedProgressFromDelta(delta));
 
                 var absDelta = Mathf.Abs(delta);
@@ -527,16 +660,28 @@ namespace MajdataPlay.Scenes.List
                 if (thumbnailDisplayer is not null)
                 {
                     var delta = i - _listCursorPos;
+#if GODOT
+                    thumbnailDisplayer.SetPosition(GetThumbnailDisplayerPositionFromDelta(delta));
+#else
                     thumbnailDisplayer.RectTransform.anchoredPosition = GetThumbnailDisplayerPositionFromDelta(delta);
+#endif
                 }
             }
             if (frontCoverDisplayer is not null)
             {
+#if GODOT
+                var rectTransform = frontCoverDisplayer.Root;
+                if (rectTransform.GetIndex() != _songCoverListRoot.GetChildCount() - 1)
+                {
+                    _songCoverListRoot.MoveChild(rectTransform, -1);
+                }
+#else
                 var rectTransform = frontCoverDisplayer.RectTransform;
                 if (rectTransform.GetSiblingIndex() != rectTransform.parent.childCount - 1)
                 {
                     rectTransform.SetAsLastSibling();
                 }
+#endif
             }
         }
         void UpdateListConfiguration()
@@ -574,7 +719,7 @@ namespace MajdataPlay.Scenes.List
             var absDelta = Mathf.Abs(delta);
             if (delta == 0)
             {
-                return Vector2.zero;
+                return default;
             }
             else if (absDelta.InRange(0, 1))
             {
@@ -591,7 +736,7 @@ namespace MajdataPlay.Scenes.List
         }
         Vector3 GetCoverDisplayerScaleFromDelta(float delta)
         {
-            var t = Mathf.Clamp01(Mathf.Abs(delta));
+            var t = Mathf.Clamp(Mathf.Abs(delta), 0f, 1f);
             t = Mathf.SmoothStep(0f, 1f, t);
             var scale = Mathf.Lerp(SELECTED_COVER_SCALE, UNSELECTED_COVER_SCALE, t);
 
@@ -599,7 +744,7 @@ namespace MajdataPlay.Scenes.List
         }
         float GetCoverDisplayerSelectedProgressFromDelta(float delta)
         {
-            var t = Mathf.Clamp01(Mathf.Abs(delta));
+            var t = Mathf.Clamp(Mathf.Abs(delta), 0f, 1f);
             t = Mathf.SmoothStep(0f, 1f, t);
 
             return 1f - t;
@@ -612,7 +757,7 @@ namespace MajdataPlay.Scenes.List
             var absDelta = Mathf.Abs(delta);
             if (delta == 0)
             {
-                return Vector2.zero;
+                return default;
             }
             else if (absDelta.InRange(0, 1))
             {

@@ -6,9 +6,11 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Security.Policy;
 using System.Threading;
+#if !GODOT
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+#endif
 #nullable enable
 namespace MajdataPlay.IO
 {
@@ -19,9 +21,14 @@ namespace MajdataPlay.IO
         {
             get
             {
+#if GODOT
+                var tree = Godot.Engine.GetMainLoop() as Godot.SceneTree;
+                return tree?.Root.GuiGetFocusOwner() is Godot.LineEdit;
+#else
                 var selected = EventSystem.current?.currentSelectedGameObject;
                 return selected != null && selected.TryGetComponent<TMPro.TMP_InputField>(out var input)
                     && input.isActiveAndEnabled && input.isFocused;
+#endif
             }
         }
 
@@ -294,7 +301,13 @@ namespace MajdataPlay.IO
 
         static IReadOnlyDictionary<int, int> _instanceID2SensorIndexMappingTable = new Dictionary<int, int>();
 
+#if GODOT
+        /// <summary>Initializes the shared controls against the converted input hierarchy.</summary>
+        /// <param name="root">The Unity sensor colliders exported under IOManager.</param>
+        internal static void Init(Godot.Node root)
+#else
         internal static void Init(IReadOnlyDictionary<int, int> instanceID2SensorIndexMappingTable)
+#endif
         {
             if(_isInited)
             {
@@ -323,11 +336,15 @@ namespace MajdataPlay.IO
                 }
                 _sensorLastTriggerTimes[i] = TimeSpan.Zero;
             }
+#if GODOT
+            ScreenTouchMapper.Init(root.GetMeta("sensor_runs").AsInt32Array());
+#else
             _instanceID2SensorIndexMappingTable = instanceID2SensorIndexMappingTable;
             ScreenTouchMapper.Init(instanceID2SensorIndexMappingTable);
             GameManager.OnAppQuit += OnApplicationQuit;
+#endif
             GameDeviceManager.Init();
-#if UNITY_STANDALONE || UNITY_ANDROID || UNITY_IOS
+#if UNITY_STANDALONE || UNITY_ANDROID || UNITY_IOS || GODOT_ANDROID || GODOT_IOS
             ButtonRing.Init();
 #endif
 #if UNITY_STANDALONE
@@ -342,7 +359,9 @@ namespace MajdataPlay.IO
         /// <summary>Samples all input devices, updates held states, and publishes this frame's gameplay clicks.</summary>
         internal static void OnPreUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create("InputManager.OnPreUpdate"))
+#endif
             {
                 UiInputFrameClock.OnSamplingStarted();
                 TouchRadiusFrame.Begin(MajEnv.UserSettings.Display.TouchRadiusDisplay);
@@ -361,9 +380,11 @@ namespace MajdataPlay.IO
 
                 try
                 {
+#if !GODOT
                     InputSystem.Update();
                     // Pair the clocks before touchscreen devices sample their time-stamped input.
                     InputClock.Calibrate(Time.realtimeSinceStartupAsDouble);
+#endif
                     ScreenTouchMapper.OnPreUpdate();
                     GameDeviceManager.OnPreUpdate();
                     ButtonRing.OnPreUpdate();
@@ -371,6 +392,9 @@ namespace MajdataPlay.IO
                     TouchPanel.OnPreUpdate();
 #endif
                     UpdatePointerInput(buttonStates, buttonPressTicks, sensorStates, sensorPressTicks);
+#if GODOT
+                    GodotPlayer.PlayerSession.Instance.Controls.MergeEvents(buttonStates, buttonPressTicks, sensorStates, sensorPressTicks);
+#endif
                     UpdateButtonState(buttonStates, buttonPressTicks);
                     UpdateSensorState(sensorStates, sensorPressTicks);
                     devicesSampled = true;
@@ -817,11 +841,13 @@ namespace MajdataPlay.IO
                 button.ClearSubscriber();
             OnAnyAreaTrigger = null;
         }
+#if !GODOT
         static void OnApplicationQuit(object? sender, EventArgs? e)
         {
             ScreenTouchMapper.Dispose();
             GameManager.OnAppQuit -= OnApplicationQuit;
         }
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static void PushEvent(InputEventArgs args)
         {

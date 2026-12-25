@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="Platform.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);CS8981;CS0108;CS0169</NoWarn>
+    <Source>../../../Assets/Plugins/MajdataPlay/FFmpeg</Source>
+    <DefineConstants Condition="'$(MajdataPlatform)' == 'android'">$(DefineConstants);UNITY_ANDROID</DefineConstants>
+    <DefineConstants Condition="'$(MajdataPlatform)' == 'windows'">$(DefineConstants);UNITY_STANDALONE_WIN</DefineConstants>
+    <DefineConstants Condition="'$(MajdataPlatform)' == 'linuxbsd'">$(DefineConstants);UNITY_STANDALONE_LINUX</DefineConstants>
+    <DefineConstants Condition="'$(MajdataPlatform)' == 'macos'">$(DefineConstants);UNITY_STANDALONE_OSX</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="MajdataPlay" />
+    <ProjectReference Include="../Android/Jni/UnityEngine.AndroidJNIModule.csproj" Condition="'$(MajdataPlatform)' == 'android'" />
+    <Compile Remove="AutoGen/**" />
+    <ProjectReference Include="AutoGen/FFmpeg.AutoGen.csproj" AdditionalProperties="MajdataPlatform=$(MajdataPlatform)" />
+    <Compile Include="$(Source)/Runtime/*.cs" Exclude="$(Source)/Runtime/AssemblyInfo.cs;$(Source)/Runtime/FFmpegVideoPlayer.cs" LinkBase="Playback" />
+    <Compile Include="$(Source)/Runtime/Decoding/*.cs" LinkBase="Decoding" />
+    <Compile Include="$(Source)/Runtime/Internal/*.cs" Exclude="$(Source)/Runtime/Internal/FFmpegProfilerScope.cs" LinkBase="Internal" />
+    <Compile Include="$(Source)/Runtime/Interop/VulkanVideoInterop.cs" LinkBase="Interop" />
+    <Compile Include="$(Source)/Runtime/Interop/HardwareGpu*.cs" LinkBase="Interop" />
+    <Compile Include="$(Source)/Runtime/Interop/*Query.cs" LinkBase="Interop" />
+    <Compile Include="$(Source)/Recording/Runtime/Encoding/*.cs" LinkBase="Encoding" />
+    <Compile Include="$(Source)/Recording/Runtime/Internal/CaptureFrameTimeline.cs" LinkBase="Internal" />
+    <Compile Include="$(Source)/Recording/Runtime/Internal/VideoEncodeSession.cs" LinkBase="Internal" />
+    <Compile Include="$(Source)/Recording/Runtime/Internal/CapturePixelLayout.cs" LinkBase="Internal" />
+    <Compile Include="$(Source)/Recording/Runtime/Internal/CaptureFrameConverter.cs" LinkBase="Internal" />
+    <Compile Include="$(Source)/Recording/Runtime/Internal/AudioSampleKernels.cs" LinkBase="Internal" />
+    <Compile Include="$(Source)/Recording/Runtime/Internal/MediaCodecEncoderSelector.cs" LinkBase="Internal" />
+  </ItemGroup>
+</Project>

@@ -42,7 +42,7 @@ namespace MajdataPlay.Platform.Android.Storage
         /// <exception cref="PlatformNotSupportedException">Execution is in the Editor or on another platform.</exception>
         internal static void EnsureAndroid()
         {
-#if !UNITY_ANDROID || UNITY_EDITOR
+#if (!UNITY_ANDROID && !GODOT_ANDROID) || UNITY_EDITOR
             throw new PlatformNotSupportedException("The SAF storage backend requires an Android player.");
 #endif
         }
@@ -56,7 +56,7 @@ namespace MajdataPlay.Platform.Android.Storage
         /// <remarks>Typed storage and argument exceptions raised by the operation are propagated unchanged.</remarks>
         internal static T Invoke<T>(Func<T> operation)
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
             var value = default(T)!;
             ExceptionDispatchInfo? failure = null;
             AndroidJNI.InvokeAttached(() =>
@@ -65,10 +65,12 @@ namespace MajdataPlay.Platform.Android.Storage
                 {
                     value = operation();
                 }
+#if !GODOT_ANDROID
                 catch (AndroidJavaException exception)
                 {
                     failure = ExceptionDispatchInfo.Capture(new IOException("The SAF JNI bridge failed.", exception));
                 }
+#endif
                 catch (JavaInvocationException exception)
                 {
                     failure = ExceptionDispatchInfo.Capture(new IOException("The SAF JNI bridge failed outside its error protocol.", exception));

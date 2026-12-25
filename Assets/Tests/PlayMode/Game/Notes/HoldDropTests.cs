@@ -9,6 +9,9 @@ using MajdataPlay.Settings;
 using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.Notes.PlayMode.Support;
 using NUnit.Framework;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+#endif
 using UnityEngine;
 using UnityEngine.TestTools;
 
@@ -37,12 +40,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects and lets Unity run their Start messages.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+        }
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
             _rig = new GameplayRig();
             yield return null;
         }
+#endif
 
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         [TearDown]
@@ -51,6 +62,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Dispose();
         }
 
+#if !GODOT
         /// <summary>Checks that Awake hides every renderer and creates the guide line.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -66,6 +78,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(hold.Distance, Is.EqualTo(-100f));
         }
 
+#endif
         /// <summary>Checks that Init copies the pooling information and is ignored while the hold is in play.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -81,7 +94,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(hold.Timing, Is.EqualTo(2f));
             Assert.That(hold.Length, Is.EqualTo(1.5f));
             Assert.That(hold.QueueInfo.Index, Is.EqualTo(3));
+#if GODOT
+            Assert.That(Godot.Mathf.PosMod(-Godot.Mathf.RadToDeg(Playfield.Angle(hold.StartPos)), 360f), Is.EqualTo(157.5f).Within(0.01f));
+#else
             Assert.That(hold.transform.rotation.eulerAngles.z, Is.EqualTo(157.5f).Within(0.01f));
+#endif
         }
 
         /// <summary>Checks the sprites, guide line and material picked for every hold variant.</summary>
@@ -99,12 +116,21 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var hold = _rig.SpawnHold(GameplayRig.HoldInfo(isBreak: isBreak, isEach: isEach, isMine: isMine));
             yield return null;
 
+#if GODOT
+            var renderer = hold.View.Body;
+            Assert.That(renderer.sprite!.ResourceName, Is.EqualTo((string)testCase[3]));
+            Assert.That(hold.View.End.sprite!.ResourceName, Is.EqualTo((string)testCase[4]));
+            Assert.That(hold.View.Guide.sprite!.ResourceName, Is.EqualTo((string)testCase[5]));
+            Assert.That(hold.View.Overlay.sprite!.ResourceName, Is.EqualTo("Hold_Ex"));
+            Assert.That(renderer.sharedMaterial, Is.EqualTo((bool)testCase[6] ? MajdataPlay.GodotPlayer.NoteMaterial.Break : MajdataPlay.GodotPlayer.NoteMaterial.Default));
+#else
             var renderer = hold.GetComponent<SpriteRenderer>();
             Assert.That(renderer.sprite.name, Is.EqualTo((string)testCase[3]));
             Assert.That(hold.transform.GetChild(1).GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo((string)testCase[4]));
             Assert.That(GuideLine().GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo((string)testCase[5]));
             Assert.That(hold.transform.GetChild(0).GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo("Hold_Ex"));
             Assert.That(renderer.sharedMaterial, Is.SameAs((bool)testCase[6] ? _rig.BreakMaterial : _rig.DefaultMaterial));
+#endif
         }
 
         /// <summary>Checks the body animation while the head approaches, while it waits at the ring and after it arrives.</summary>
@@ -113,8 +139,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator OnUpdate_StretchesBodyAndShowsEndPoint()
         {
             var hold = _rig.SpawnHold(GameplayRig.HoldInfo(timing: 1f, length: 1f, isEx: true));
+#if GODOT
+            var renderer = hold.View.Body;
+            var endRenderer = hold.View.End;
+#else
             var renderer = hold.GetComponent<SpriteRenderer>();
             var endRenderer = hold.transform.GetChild(1).GetComponent<SpriteRenderer>();
+#endif
             yield return null;
 
             UpdateAt(hold, 0f);
@@ -123,31 +154,56 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             UpdateAt(hold, 0.1f);
             Assert.That(hold.State, Is.EqualTo(NoteStatus.Scaling));
             Assert.That(renderer.enabled, Is.True);
+#if GODOT
+            Assert.That(hold.View.Overlay.enabled, Is.True);
+            Assert.That(hold.View.Guide.enabled, Is.False);
+#else
             Assert.That(hold.transform.GetChild(0).GetComponent<SpriteRenderer>().enabled, Is.True);
             Assert.That(GuideLine().layer, Is.EqualTo(MajEnv.HIDDEN_LAYER));
+#endif
 
             UpdateAt(hold, 0.5f);
+#if GODOT
+            Assert.That(hold.View.Guide.enabled, Is.True);
+#else
             Assert.That(GuideLine().layer, Is.EqualTo(MajEnv.DEFAULT_LAYER));
+#endif
 
             UpdateAt(hold, 0.6f);
             Assert.That(hold.State, Is.EqualTo(NoteStatus.Running));
             Assert.That(hold.Distance, Is.EqualTo(1.8f).Within(1e-3f));
+#if GODOT
+            Assert.That(renderer.size.Y, Is.EqualTo(1.975f).Within(1e-3f));
+#else
             Assert.That(renderer.size.y, Is.EqualTo(1.975f).Within(1e-3f));
+#endif
             Assert.That(endRenderer.enabled, Is.False);
 
             UpdateAt(hold, 1.5f);
             Assert.That(hold.Distance, Is.EqualTo(4.8f).Within(1e-3f));
+#if GODOT
+            Assert.That(renderer.size.Y, Is.EqualTo(4.975f).Within(1e-3f));
+#else
             Assert.That(renderer.size.y, Is.EqualTo(4.975f).Within(1e-3f));
+#endif
 
             UpdateAt(hold, 1.9f);
             Assert.That(endRenderer.enabled, Is.True);
+#if GODOT
+            Assert.That(renderer.size.Y, Is.EqualTo(2.15f).Within(1e-3f));
+#else
             Assert.That(renderer.size.y, Is.EqualTo(2.15f).Within(1e-3f));
+#endif
 
             UpdateAt(hold, 2.05f);
             Assert.That(hold.State, Is.EqualTo(NoteStatus.Arrived));
             Assert.That(hold.Distance, Is.EqualTo(5.175f).Within(1e-3f));
             var expected = NoteHelper.GetTapPosition(1, 4.8f) * (5.175f / 4.8f);
+#if GODOT
+            Assert.That(hold.View.Body.localPosition.X, Is.EqualTo(expected.X).Within(1e-3f));
+#else
             Assert.That(hold.transform.position.x, Is.EqualTo(expected.x).Within(1e-3f));
+#endif
         }
 
         /// <summary>Checks that a short hold shows its end point before the head reaches the ring.</summary>
@@ -156,14 +212,23 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator OnUpdate_ShortHoldShowsEndPointEarly()
         {
             var hold = _rig.SpawnHold(GameplayRig.HoldInfo(timing: 1f, length: 0.1f));
+#if GODOT
+            var renderer = hold.View.Body;
+#else
             var renderer = hold.GetComponent<SpriteRenderer>();
+#endif
             yield return null;
 
             UpdateAt(hold, 0.9f);
 
             Assert.That(hold.State, Is.EqualTo(NoteStatus.Running));
+#if GODOT
+            Assert.That(hold.View.End.enabled, Is.True);
+            Assert.That(renderer.size.Y, Is.EqualTo(2.15f).Within(1e-3f));
+#else
             Assert.That(hold.transform.GetChild(1).GetComponent<SpriteRenderer>().enabled, Is.True);
             Assert.That(renderer.size.y, Is.EqualTo(2.15f).Within(1e-3f));
+#endif
         }
 
         /// <summary>Checks a perfect hold: head click, held body with hold effect and a perfect end judgment.</summary>
@@ -172,7 +237,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator HeldThroughout_IsPerfect()
         {
             var hold = _rig.SpawnHold(GameplayRig.HoldInfo(startPos: 2, timing: 1f, length: 1f));
+#if GODOT
+            var renderer = hold.View.Body;
+#else
             var renderer = hold.GetComponent<SpriteRenderer>();
+#endif
             yield return null;
 
             _rig.SetButton(ButtonZone.A2, SwitchStatus.Off, SwitchStatus.On);
@@ -184,8 +253,14 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(HoldEffect(2).Active, Is.True);
 
             _rig.Step(1.5f);
+#if GODOT
+            Assert.That(hold.Released, Is.False);
+            Assert.That(renderer.sprite!.ResourceName, Is.EqualTo("Hold_On"));
+            Assert.That(renderer.sharedMaterial, Is.EqualTo(MajdataPlay.GodotPlayer.NoteMaterial.HoldShine));
+#else
             Assert.That(renderer.sprite.name, Is.EqualTo("Hold_On"));
             Assert.That(renderer.sharedMaterial, Is.SameAs(_rig.HoldShineMaterial));
+#endif
 
             _rig.Step(2f);
 
@@ -201,7 +276,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator ReleasedBody_DowngradesToGood()
         {
             var hold = _rig.SpawnHold(GameplayRig.HoldInfo(timing: 1f, length: 1f));
+#if GODOT
+            var renderer = hold.View.Body;
+#else
             var renderer = hold.GetComponent<SpriteRenderer>();
+#endif
             yield return null;
             _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.On);
             _rig.Step(1f);
@@ -211,10 +290,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             NoteTestEnvironment.SetDeltaTime(0.25f);
             _rig.SetButton(ButtonZone.A1, SwitchStatus.On, SwitchStatus.Off);
             _rig.Step(1.2f);
+#if GODOT
+            Assert.That(hold.Released, Is.False);
+            Assert.That(renderer.sprite!.ResourceName, Is.EqualTo("Hold_On"));
+#else
             Assert.That(renderer.sprite.name, Is.EqualTo("Hold_On"));
+#endif
             _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.Off);
             _rig.Step(1.4f);
+#if GODOT
+            Assert.That(hold.Released, Is.True);
+            Assert.That(renderer.sprite!.ResourceName, Is.EqualTo("Hold_Off"));
+#else
             Assert.That(renderer.sprite.name, Is.EqualTo("Hold_Off"));
+#endif
             _rig.Step(1.6f);
             _rig.Step(2f);
 
@@ -322,13 +411,21 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         {
             _rig.UserSettings.Judge.Mode = JudgeModeOption.Classic;
             var hold = _rig.SpawnHold(GameplayRig.HoldInfo(timing: 1f, length: 1f));
+#if GODOT
+            var renderer = hold.View.Body;
+#else
             var renderer = hold.GetComponent<SpriteRenderer>();
+#endif
             yield return null;
             _rig.SetButton(ButtonZone.A1, SwitchStatus.Off, SwitchStatus.On);
             _rig.Step(1f);
             _rig.SetButton(ButtonZone.A1, SwitchStatus.On, SwitchStatus.On);
             _rig.Step(1.05f);
+#if GODOT
+            Assert.That(HoldEffect(1).Active, Is.True);
+#else
             Assert.That(renderer.sprite.name, Is.EqualTo("Hold_On"));
+#endif
 
             _rig.SetButton(ButtonZone.A1, SwitchStatus.On, SwitchStatus.Off);
             _rig.Step(1.5f);
@@ -390,7 +487,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         {
             _rig.Controller.SetMods(AutoplayModeOption.Enable);
             var hold = _rig.SpawnHold(GameplayRig.HoldInfo(timing: 1f, length: 1f));
+#if GODOT
+            var renderer = hold.View.Body;
+#else
             var renderer = hold.GetComponent<SpriteRenderer>();
+#endif
             yield return null;
 
             _rig.Step(0.9f);
@@ -398,7 +499,12 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Step(0.99f);
             Assert.That(_rig.SoundRequests[GameplayRig.SfxTapPerfect], Is.True);
             _rig.Step(1.5f);
+#if GODOT
+            Assert.That(hold.Released, Is.False);
+            Assert.That(renderer.sprite!.ResourceName, Is.EqualTo("Hold_On"));
+#else
             Assert.That(renderer.sprite.name, Is.EqualTo("Hold_On"));
+#endif
 
             _rig.Step(2f);
 
@@ -465,6 +571,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
                 : _rig.NoteManager.GetSensorStatusInThisFrame(SensorArea.A3);
         }
 
+#if !GODOT
         /// <summary>Gets the guide line created by the first spawned hold.</summary>
         /// <returns>The guide line object.</returns>
         private GameObject GuideLine()
@@ -472,13 +579,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             return _rig.NoteManager.transform.GetChild(7).GetChild(0).gameObject;
         }
 
+#endif
         /// <summary>Gets the hold particle effect of a key.</summary>
         /// <param name="key">The key from 1 to 8.</param>
         /// <returns>The effect.</returns>
         private HoldEffectDisplayer HoldEffect(int key)
         {
+#if GODOT
+            var effects = PrivateMember.GetField<HoldEffectDisplayer[]>(_rig.EffectPool, "_holdEffects");
+            return effects[key - 1];
+#else
             return _rig.EffectPool.transform.GetChild(0).Find($"HoldEffect_{key}").GetComponent<HoldEffectDisplayer>();
+#endif
         }
+
 
         /// <summary>Runs only the animation update of a hold at a given time.</summary>
         /// <param name="hold">The hold.</param>
@@ -488,5 +602,6 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Controller.ThisFrameSec = time;
             hold.OnUpdate();
         }
+
     }
 }

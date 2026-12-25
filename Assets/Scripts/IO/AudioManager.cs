@@ -1,3 +1,11 @@
+#if GODOT && (UNITY_STANDALONE_LINUX || UNITY_STANDALONE_WIN)
+#define GODOT_DESKTOP_DECODERS
+#endif
+#if GODOT_ANDROID
+#define UNITY_ANDROID
+#elif GODOT_IOS
+#define UNITY_IOS
+#endif
 using System.Collections.Generic;
 using ManagedBass;
 using ManagedBass.Mix;
@@ -5,7 +13,11 @@ using ManagedBass.Mix;
 using ManagedBass.Wasapi;
 using ManagedBass.Asio;
 #endif
+#if GODOT
+using MajdataPlay.GodotPlayer;
+#else
 using UnityEngine;
+#endif
 using System;
 using System.Linq;
 using System.Threading;
@@ -22,8 +34,47 @@ using MajdataPlay.Net;
 #nullable enable
 namespace MajdataPlay.IO
 {
+#if GODOT
+    /// <summary>Runs the existing audio service under the persistent Godot session.</summary>
+    internal sealed class AudioManager : IDisposable
+    {
+        /// <summary>Owner of engine audio channels and streamed previews.</summary>
+        private readonly Godot.Node _owner;
+
+        /// <summary>Whether the player was started without an output device or the native device was unavailable.</summary>
+        private static bool s_engineOutput;
+
+        /// <summary>Gets whether the application is using Godot as its engine audio backend.</summary>
+        internal static bool UsesGodotMixer => ActiveBackend == SoundBackendOption.Unity;
+
+        /// <summary>Preserves a deliberate silent launch without changing the player's saved backend.</summary>
+        /// <param name="owner">The AudioManager exported from the Init scene.</param>
+        internal AudioManager(Godot.Node owner)
+        {
+            _owner = owner;
+            PlayDebug = owner.GetMeta("play_debug", false).AsBool();
+            s_engineOutput = Godot.AudioServer.GetDriverName() == "Dummy"
+                || Godot.OS.GetCmdlineArgs().Contains("--debug-mute-audio");
+        }
+#else
     public class AudioManager : MonoBehaviour
     {
+#endif
+        /// <summary>Gets the selected backend, including a silent engine session.</summary>
+        private static SoundBackendOption ActiveBackend
+        {
+            get
+            {
+#if GODOT
+                if (s_engineOutput)
+                {
+                    return SoundBackendOption.Unity;
+                }
+#endif
+                return MajEnv.SystemSettings.Audio.Backend;
+            }
+        }
+
         public static float[,] MixingMatrix { get; private set; } = new float[0, 0];
 
         private List<AudioSampleWrap> SFXSamples = new();
@@ -48,11 +99,11 @@ namespace MajdataPlay.IO
         /// <summary>BASS resolves this name to the embedded iOS framework or the macOS dylib.</summary>
         internal const string AppleOpusPluginName = "bassopus";
 #endif
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+#if (UNITY_ANDROID || UNITY_IOS || GODOT_DESKTOP_DECODERS) && !UNITY_EDITOR
         /// <summary>Owns the Opus registration made by this manager, if any.</summary>
         private int _opusPlugin;
 #endif
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_DESKTOP_DECODERS) && !UNITY_EDITOR
         /// <summary>Owns the AAC registration made by this manager, if any.</summary>
         private int _aacPlugin;
 #endif
@@ -64,10 +115,12 @@ namespace MajdataPlay.IO
 
         private static bool _isInited = false;
 
+#if !GODOT
         private void Awake()
         {
             Majdata<AudioManager>.SetAsSingleton(this);
         }
+#endif
         internal void Init()
         {
             if (_isInited)
@@ -78,11 +131,13 @@ namespace MajdataPlay.IO
             try
             {
                 var sfxDirectory = MajEnv.AssetsDirectory.FindDirectory("SFX");
+#if !GODOT
                 var voiceDirectory = MajEnv.AssetsDirectory.FindDirectory("Voice");
 
                 DontDestroyOnLoad(this);
 
-                var backend = MajEnv.SystemSettings.Audio.Backend;
+#endif
+                var backend = ActiveBackend;
                 var isBassBackend = backend is (SoundBackendOption.BassSimple or SoundBackendOption.Asio or SoundBackendOption.Wasapi);
 #if UNITY_STANDALONE_WIN
                 var wasapiOptions = MajEnv.SystemSettings.Audio.Wasapi;
@@ -131,12 +186,18 @@ namespace MajdataPlay.IO
                     @return = Bass.Configure(Configuration.DevicePeriod, bassAudioOptions.DeviceUpdatePeriodMs);
                     MajDebug.LogInfo("Audio", $"[Bass]Set DevicePeriod: {@return}");
                     Bass.LastError.LogInfo();
+#if !GODOT_MACOS && !GODOT_IOS
                     @return = Bass.Configure(Configuration.DeviceBufferLength, bassAudioOptions.DeviceBufferLengthMs);
                     MajDebug.LogInfo("Audio", $"[Bass]Set DeviceBufferLength: {@return}");
                     Bass.LastError.LogInfo();
 
+#endif
                     Bass.Configure(Configuration.DevNonStop, true);
                 }
+#if GODOT && UNITY_STANDALONE_WIN
+                try
+                {
+#endif
                 switch (backend)
                 {
 #if UNITY_STANDALONE_WIN
@@ -276,8 +337,29 @@ namespace MajdataPlay.IO
                         }
                         break;
                 }
+#if GODOT && UNITY_STANDALONE_WIN
+                }
+                catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BassException)
+                {
+                    // A device or optional vendor library can be missing on the exported CPU.
+                    // Leave readiness false so the ordinary session fallback still loads all SFX.
+                    MajDebug.LogWarning("Audio", $"[Bass] Could not open {backend} ({error.GetType().Name}).");
+                }
+#endif
+#if GODOT
+                if (isBassBackend && !IsBassOutputReady())
+                {
+                    MajDebug.LogWarning("Audio", $"[Bass] {backend} is unavailable. Using the engine mixer for this session.");
+                    OnDestroy();
+                    s_engineOutput = true;
+                    isBassBackend = false;
+                }
+#endif
                 if (isBassBackend)
                 {
+#if GODOT_DESKTOP_DECODERS
+                    TrackDecoder.RegisterDesktopDecoders(out _opusPlugin, out _aacPlugin);
+#endif
                     ConfigureBassOutputGain(backend);
                     var info = Bass.Info;
                     MajDebug.LogInfo("Audio", $"[Bass]Min playback buffer length: {info.MinBufferLength}");
@@ -286,8 +368,10 @@ namespace MajdataPlay.IO
                     MajDebug.LogInfo("Audio", $"[Bass]Channel count: {Bass.Info.SpeakerCount}");
                 }
                 InitSFXSample(sfxDirectory, isVoice: false);
+#if !GODOT
                 InitSFXSample(voiceDirectory, isVoice: true);
 
+#endif
                 if (isBassBackend)
                 {
                     Bass.LastError.LogInfo();
@@ -374,24 +458,33 @@ namespace MajdataPlay.IO
                 }
                 sample.Name = fileName;
 
-                //group the samples
-                sample.SampleType = fileName switch
-                {
-                    var _ when isVoice => SFXSampleType.Voice,
-                    "tap_ex.wav" => SFXSampleType.Ex,
-                    "touch_hanabi.wav" => SFXSampleType.Hanabi,
-                    var p when p.StartsWith("bgm") => SFXSampleType.BGM,
-                    var p when p.StartsWith("answer") => SFXSampleType.Answer,
-                    var p when p.StartsWith("break") => SFXSampleType.Break,
-                    var p when p.StartsWith("slide") => SFXSampleType.Slide,
-                    var p when p.StartsWith("tap") => SFXSampleType.Tap,
-                    var p when p.StartsWith("touch") => SFXSampleType.Touch,
-                    _ => sample.SampleType
-                };
+                sample.SampleType = ClassifySfx(fileName, isVoice, sample.SampleType);
                 SFXSamples.Add((sample));
             }
         }
-        private void OnAnyAreaDown(object sender, InputEventArgs e)
+        /// <summary>Classifies original sound assets for the same volume groups on all playback engines.</summary>
+        /// <param name="fileName">Name of the audio asset.</param>
+        /// <param name="isVoice">Whether the caller loaded a voice directory.</param>
+        /// <param name="fallback">Initial type of a sample not assigned to a group.</param>
+        /// <returns>The sound type assigned by the source manager.</returns>
+        internal static SFXSampleType ClassifySfx(string fileName, bool isVoice, SFXSampleType fallback)
+        {
+            return fileName switch
+            {
+                var _ when isVoice => SFXSampleType.Voice,
+                "tap_ex.wav" => SFXSampleType.Ex,
+                "touch_hanabi.wav" => SFXSampleType.Hanabi,
+                var p when p.StartsWith("bgm") => SFXSampleType.BGM,
+                var p when p.StartsWith("answer") => SFXSampleType.Answer,
+                var p when p.StartsWith("break") => SFXSampleType.Break,
+                var p when p.StartsWith("slide") => SFXSampleType.Slide,
+                var p when p.StartsWith("tap") => SFXSampleType.Tap,
+                var p when p.StartsWith("touch") => SFXSampleType.Touch,
+                _ => fallback
+            };
+        }
+
+        private void OnAnyAreaDown(object? sender, InputEventArgs e)
         {
             if (e.Status != SwitchStatus.On)
             {
@@ -407,29 +500,41 @@ namespace MajdataPlay.IO
             }
         }
 
-#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR || (GODOT && TOOLS)
         /// <summary>Registers a decoder before opening memory and HTTP streams so it precedes system codecs.</summary>
         /// <param name="library">Bundled BASS decoder library name or path.</param>
         /// <returns>The owned registration handle, or zero if already registered or unavailable.</returns>
         internal static int RegisterDecoderPlugin(string library)
         {
-            var plugin = Bass.PluginLoad(library);
-            if (plugin == 0)
+            return Utils.BassHelper.RegisterDecoderPlugin(library);
+        }
+#endif
+
+#if GODOT
+        /// <summary>Releases engine and native playback channels before the Godot audio server shuts down.</summary>
+        public void Dispose()
+        {
+            if (!_isInited)
             {
-                var error = Bass.LastError;
-                if (error != Errors.Already)
+                return;
+            }
+            _isInited = false;
+            if (UsesGodotMixer)
+            {
+                foreach (var sample in SFXSamples)
                 {
-                    MajDebug.LogWarning("Audio", $"[Bass] Cannot register {System.IO.Path.GetFileName(library)} ({error}), using the default decoders.");
+                    sample.Dispose();
                 }
             }
-            return plugin;
+            OnDestroy();
+            SFXSamples.Clear();
         }
 #endif
 
         private void OnDestroy()
         {
             GameManager.OnAppPause -= OnAppPause;
-            var backend = MajEnv.SystemSettings.Audio.Backend;
+            var backend = ActiveBackend;
             if (backend is SoundBackendOption.Wasapi or SoundBackendOption.Asio or SoundBackendOption.BassSimple)
             {
                 foreach (var sample in SFXSamples)
@@ -466,14 +571,14 @@ namespace MajdataPlay.IO
                     }
                     Bass.Stop();
                     Bass.Free();
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_DESKTOP_DECODERS) && !UNITY_EDITOR
                     if (_aacPlugin != 0)
                     {
                         Bass.PluginFree(_aacPlugin);
                         _aacPlugin = 0;
                     }
 #endif
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+#if (UNITY_ANDROID || UNITY_IOS || GODOT_DESKTOP_DECODERS) && !UNITY_EDITOR
                     if (_opusPlugin != 0)
                     {
                         Bass.PluginFree(_opusPlugin);
@@ -494,6 +599,12 @@ namespace MajdataPlay.IO
         private void OnAppPause(object? sender, bool isPaused)
         {
 #if UNITY_ANDROID || UNITY_IOS
+#if GODOT
+            if (UsesGodotMixer)
+            {
+                return;
+            }
+#endif
             if (isPaused)
             {
                 MajDebug.LogDebug("Application paused, attempting to mute Bass output");
@@ -540,32 +651,43 @@ namespace MajdataPlay.IO
             }
             s_bassOutputGain.Dispose();
             s_bassOutputGain = null;
-            ConfigureBassOutputGain(MajEnv.SystemSettings.Audio.Backend);
+            ConfigureBassOutputGain(ActiveBackend);
+        }
+
+        /// <summary>Reads the configured level of a sample's original sound group.</summary>
+        /// <param name="type">The category assigned to the sound asset.</param>
+        /// <returns>The channel gain before the output device applies master volume.</returns>
+        internal static float GetSfxVolume(SFXSampleType type)
+        {
+            var volume = MajEnv.UserSettings.Volume;
+            return type switch
+            {
+                SFXSampleType.Answer => volume.Answer,
+                SFXSampleType.Tap => volume.Tap,
+                SFXSampleType.Ex => volume.Ex,
+                SFXSampleType.Break => volume.Break,
+                SFXSampleType.Touch => volume.Touch,
+                SFXSampleType.Hanabi => volume.Hanabi,
+                SFXSampleType.BGM => volume.BGM,
+                SFXSampleType.Slide => volume.Slide,
+                SFXSampleType.Voice => volume.Voice,
+                _ => 1f
+            };
         }
 
         public void ReadVolumeFromSettings()
         {
+#if GODOT
+            Godot.AudioServer.SetBusVolumeLinear(0, MajEnv.UserSettings.Volume.Global);
+#endif
             RefreshBassOutputGain();
-            var volume = MajEnv.UserSettings.Volume;
             foreach (var sample in SFXSamples)
             {
                 if (sample is null || sample.IsEmpty)
                 {
                     continue;
                 }
-                var vol = sample.SampleType switch
-                {
-                    SFXSampleType.Answer => volume.Answer,
-                    SFXSampleType.Tap => volume.Tap,
-                    SFXSampleType.Ex => volume.Ex,
-                    SFXSampleType.Break => volume.Break,
-                    SFXSampleType.Touch => volume.Touch,
-                    SFXSampleType.Hanabi => volume.Hanabi,
-                    SFXSampleType.BGM => volume.BGM,
-                    SFXSampleType.Slide => volume.Slide,
-                    SFXSampleType.Voice => volume.Voice,
-                    _ => 1f
-                };
+                var vol = GetSfxVolume(sample.SampleType);
                 sample.SetVolume(vol);
             }
         }
@@ -585,7 +707,7 @@ namespace MajdataPlay.IO
             {
                 return null;
             }
-            if (MajEnv.SystemSettings.Audio.Backend is SoundBackendOption.Unity)
+            if (ActiveBackend is SoundBackendOption.Unity)
             {
                 return null;
             }
@@ -617,7 +739,7 @@ namespace MajdataPlay.IO
             {
                 var preRollFrames = (long)Math.Round(preRollSeconds * reader.SampleRate);
                 var wav = new PreRollTrackWav(reader, preRollFrames);
-                var useMixer = MajEnv.SystemSettings.Audio.Backend is SoundBackendOption.Asio or SoundBackendOption.Wasapi;
+                var useMixer = ActiveBackend is SoundBackendOption.Asio or SoundBackendOption.Wasapi;
                 playback = BassVirtualTrack.TryCreate(wav, useMixer, useMixer ? GetBassGlobalMixer() : 0,
                     sample.SupportsSpeedChange, level: level);
                 if (playback is null)
@@ -627,7 +749,7 @@ namespace MajdataPlay.IO
 
                 var wrapped = new PreRollAudioSample(sample, playback, wav.PreRollSeconds, wav)
                 {
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || UNITY_EDITOR || (GODOT && DEBUG)
                     MusicReader = reader,
 #endif
                 };
@@ -654,14 +776,18 @@ namespace MajdataPlay.IO
         public AudioSampleWrap LoadMusic(string path, bool normalize = true, bool speedChange = false)
         {
             MajDebug.LogInfo($"Try creating channel from file: {path}");
-            var backend = MajEnv.SystemSettings.Audio.Backend;
+            var backend = ActiveBackend;
             if (FileSystem.File.Open(path).Exists)
             {
                 AudioSampleWrap? sample;
                 switch (backend)
                 {
                     case SoundBackendOption.Unity:
+#if GODOT
+                        sample = GodotAudioSample.Load(_owner, path);
+#else
                         sample = UnityAudioSample.Create($"file://{path}", gameObject);
+#endif
                         break;
                     case SoundBackendOption.Asio:
                     case SoundBackendOption.Wasapi:
@@ -683,15 +809,27 @@ namespace MajdataPlay.IO
                 return AudioSampleWrap.Empty;
             }
         }
+        /// <summary>Opens an online sample synchronously on the owning thread.</summary>
+        /// <param name="uri">Absolute location of the selected audio.</param>
+        /// <returns>The resulting channel or the empty sample for an unsupported backend.</returns>
+        /// <exception cref="HttpException">The server returned no stream.</exception>
+        /// <exception cref="BassException">The stream could not be decoded.</exception>
+        /// <exception cref="OperationCanceledException">Application shutdown cancelled the download.</exception>
         public AudioSampleWrap LoadMusicFromUri(Uri uri)
         {
             MajDebug.LogInfo($"Try creating channel from uri: {uri}");
-            var backend = MajEnv.SystemSettings.Audio.Backend;
+            var backend = ActiveBackend;
             AudioSampleWrap? sample;
             switch (backend)
             {
                 case SoundBackendOption.Unity:
+#if GODOT
+                    var source = new DownloadSource(uri);
+                    var pcm = GodotAudioSample.DecodeAsync(source, MajEnv.GlobalCT).GetAwaiter().GetResult();
+                    sample = new GodotAudioSample(_owner, pcm);
+#else
                     sample = UnityAudioSample.Create(uri.OriginalString, gameObject);
+#endif
                     break;
                 case SoundBackendOption.Asio:
                 case SoundBackendOption.Wasapi:
@@ -710,17 +848,25 @@ namespace MajdataPlay.IO
         public async UniTask<AudioSampleWrap> LoadMusicAsync(string path, bool normalize = true, bool speedChange = false)
         {
             MajDebug.LogInfo($"Try creating channel from file: {path}");
+#if GODOT
+            if (UsesGodotMixer)
+            {
+                return await GodotAudioSample.LoadAsync(_owner, path, MajEnv.GlobalCT);
+            }
+#endif
             await UniTask.SwitchToThreadPool();
-            var backend = MajEnv.SystemSettings.Audio.Backend;
+            var backend = ActiveBackend;
             if (FileSystem.File.Open(path).Exists)
             {
                 AudioSampleWrap? sample;
                 switch (backend)
                 {
+#if !GODOT
                     case SoundBackendOption.Unity:
                         await UniTask.SwitchToMainThread();
                         sample = await UnityAudioSample.CreateAsync($"file://{path}", gameObject);
                         break;
+#endif
                     case SoundBackendOption.Asio:
                     case SoundBackendOption.Wasapi:
                         sample = await BassAudioSample.CreateAsync(path, BassGlobalMixer, normalize, speedChange);
@@ -765,14 +911,22 @@ namespace MajdataPlay.IO
         /// <exception cref="BassException">BASS could not open the audio stream.</exception>
         internal async UniTask<AudioSampleWrap> LoadMusicFromSourceAsync(DownloadSource source, CancellationToken token = default)
         {
+#if GODOT
+            if (UsesGodotMixer)
+            {
+                return await GodotAudioSample.LoadAsync(_owner, source, token);
+            }
+#endif
             await UniTask.SwitchToThreadPool();
             token.ThrowIfCancellationRequested();
-            var backend = MajEnv.SystemSettings.Audio.Backend;
+            var backend = ActiveBackend;
+#if !GODOT
             if (backend == SoundBackendOption.Unity)
             {
                 await UniTask.SwitchToMainThread(token);
                 return await UnityAudioSample.CreateAsync(source.Uri.OriginalString, gameObject);
             }
+#endif
             if (backend is not (SoundBackendOption.Asio or SoundBackendOption.Wasapi or SoundBackendOption.BassSimple))
             {
                 MajDebug.LogError("Audio", "Backend not supported");
@@ -909,7 +1063,7 @@ namespace MajdataPlay.IO
 
         AudioSampleWrap? CreateAnswerTrack(AnswerTrackContent content, bool speedChange, long preRollFrames)
         {
-            switch (MajEnv.SystemSettings.Audio.Backend)
+            switch (ActiveBackend)
             {
                 case SoundBackendOption.Asio:
                 case SoundBackendOption.Wasapi:
@@ -936,7 +1090,7 @@ namespace MajdataPlay.IO
         public void OpenAsioPannel()
         {
 #if UNITY_STANDALONE_WIN
-            if (MajEnv.SystemSettings.Audio.Backend == SoundBackendOption.Asio)
+            if (ActiveBackend == SoundBackendOption.Asio)
             {
                 BassAsio.ControlPanel();
             }
@@ -954,7 +1108,13 @@ namespace MajdataPlay.IO
         /// <exception cref="InvalidOperationException">The Bass output has not been initialized or cannot accept a capture DSP or latency probe.</exception>
         public IAudioRecorder CreateAudioRecorder()
         {
-            var backend = MajEnv.SystemSettings.Audio.Backend;
+            var backend = ActiveBackend;
+#if GODOT
+            if (UsesGodotMixer)
+            {
+                return new MixerCapture();
+            }
+#endif
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (backend == SoundBackendOption.BassSimple)
             {
@@ -1008,7 +1168,7 @@ namespace MajdataPlay.IO
         {
             try
             {
-                switch (MajEnv.SystemSettings.Audio.Backend)
+                switch (ActiveBackend)
                 {
 #if UNITY_STANDALONE_WIN
                     case SoundBackendOption.Wasapi:
@@ -1054,7 +1214,7 @@ namespace MajdataPlay.IO
         {
             try
             {
-                switch (MajEnv.SystemSettings.Audio.Backend)
+                switch (ActiveBackend)
                 {
 #if UNITY_STANDALONE_WIN
                     case SoundBackendOption.Asio:

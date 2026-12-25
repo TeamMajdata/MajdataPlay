@@ -49,12 +49,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects and lets Unity run their Start messages.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+        }
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
             _rig = new GameplayRig();
             yield return null;
         }
+#endif
 
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         [TearDown]
@@ -63,6 +71,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Dispose();
         }
 
+#if !GODOT
         /// <summary>Checks that Awake hides the note and creates its guide line under the guide line layer.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -80,6 +89,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(tap.State, Is.EqualTo(NoteStatus.Start));
         }
 
+#endif
         /// <summary>Checks that Init copies the pooling information and rotates the note to its key.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -96,8 +106,17 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(tap.IsEX, Is.True);
             Assert.That(tap.QueueInfo.Index, Is.EqualTo(4));
             Assert.That(tap.Distance, Is.EqualTo(-100f));
+#if GODOT
+            Assert.That(tap.IsInited && !tap.IsEnded, Is.True);
+#else
             Assert.That(tap.Active, Is.True);
+#endif
+#if GODOT
+            var angle = MajdataPlay.GodotPlayer.Playfield.Angle(tap.StartPos);
+            Assert.That(Godot.Mathf.PosMod(-Godot.Mathf.RadToDeg(angle), 360f), Is.EqualTo(247.5f).Within(0.01f));
+#else
             Assert.That(tap.transform.rotation.eulerAngles.z, Is.EqualTo(247.5f).Within(0.01f));
+#endif
         }
 
         /// <summary>Checks that Init is ignored while the note is still in play.</summary>
@@ -134,6 +153,15 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
                                                         isDouble: (bool)testCase[4]));
             yield return null;
 
+#if GODOT
+            var renderer = tap.View.Body;
+            var exRenderer = tap.View.Overlay;
+            var lineRenderer = tap.View.Guide;
+            Assert.That(renderer.sprite!.ResourceName, Is.EqualTo(noteSprite));
+            Assert.That(lineRenderer.sprite!.ResourceName, Is.EqualTo(lineSprite));
+            Assert.That(exRenderer.sprite!.ResourceName, Is.EqualTo(exSprite));
+            Assert.That(renderer.sharedMaterial, Is.EqualTo(usesBreakMaterial ? MajdataPlay.GodotPlayer.NoteMaterial.Break : MajdataPlay.GodotPlayer.NoteMaterial.Default));
+#else
             var renderer = tap.GetComponent<SpriteRenderer>();
             var exRenderer = tap.transform.GetChild(0).GetComponent<SpriteRenderer>();
             var lineRenderer = _rig.NoteManager.transform.GetChild(7).GetChild(0).GetComponent<SpriteRenderer>();
@@ -141,6 +169,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(lineRenderer.sprite.name, Is.EqualTo(lineSprite));
             Assert.That(exRenderer.sprite.name, Is.EqualTo(exSprite));
             Assert.That(renderer.sharedMaterial, Is.SameAs(usesBreakMaterial ? _rig.BreakMaterial : _rig.DefaultMaterial));
+#endif
         }
 
         /// <summary>Checks the approach animation from the hidden state through scaling to running.</summary>
@@ -149,9 +178,15 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator OnUpdate_ScalesInThenMovesOutwards()
         {
             var tap = _rig.SpawnTap(GameplayRig.TapInfo(timing: 1f, isEx: true));
+#if GODOT
+            var renderer = tap.View.Body;
+            var exRenderer = tap.View.Overlay;
+            var lineRenderer = tap.View.Guide;
+#else
             var renderer = tap.GetComponent<SpriteRenderer>();
             var exRenderer = tap.transform.GetChild(0).GetComponent<SpriteRenderer>();
             var lineRenderer = _rig.NoteManager.transform.GetChild(7).GetChild(0).GetComponent<SpriteRenderer>();
+#endif
             yield return null;
 
             _rig.Step(0f);
@@ -164,7 +199,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(exRenderer.enabled, Is.True);
             Assert.That(lineRenderer.enabled, Is.False);
             Assert.That(tap.Distance, Is.EqualTo(-1.95f).Within(1e-3f));
+#if GODOT
+            Assert.That(tap.View.Body.localScale.X, Is.EqualTo((-1.95f * 0.265f) + 1f - (0.265f * 1.225f)).Within(1e-3f));
+#else
             Assert.That(tap.transform.localScale.x, Is.EqualTo((-1.95f * 0.265f) + 1f - (0.265f * 1.225f)).Within(1e-3f));
+#endif
 
             _rig.Step(0.5f);
             Assert.That(lineRenderer.enabled, Is.True);
@@ -172,11 +211,21 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             _rig.Step(0.6f);
             Assert.That(tap.State, Is.EqualTo(NoteStatus.Running));
+#if GODOT
+            Assert.That(tap.View.Body.localScale, Is.EqualTo(new Godot.Vector3(1f, 1f, 1f)));
+#else
             Assert.That(tap.transform.localScale, Is.EqualTo(new Vector3(1f, 1f, 1f)));
+#endif
             var expected = NoteHelper.GetTapPosition(1, 4.8f) * (1.8f / 4.8f);
+#if GODOT
+            Assert.That(tap.View.Body.localPosition.X, Is.EqualTo(expected.X).Within(1e-3f));
+            Assert.That(tap.View.Body.localPosition.Y, Is.EqualTo(expected.Y).Within(1e-3f));
+            Assert.That(lineRenderer.localScale.X, Is.EqualTo(0.375f).Within(1e-3f));
+#else
             Assert.That(tap.transform.position.x, Is.EqualTo(expected.x).Within(1e-3f));
             Assert.That(tap.transform.position.y, Is.EqualTo(expected.y).Within(1e-3f));
             Assert.That(lineRenderer.transform.localScale.x, Is.EqualTo(0.375f).Within(1e-3f));
+#endif
         }
 
         /// <summary>Checks that star heads rotate while the chart plays and star rotation is enabled.</summary>
@@ -187,11 +236,19 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var tap = _rig.SpawnTap(GameplayRig.TapInfo(timing: 1f, isStar: true));
             yield return null;
             _rig.Step(0.6f);
+#if GODOT
+            var before = tap.View.Spin;
+#else
             var before = tap.transform.rotation.eulerAngles.z;
+#endif
 
             _rig.Step(0.62f);
 
+#if GODOT
+            Assert.That(tap.View.Spin - before, Is.EqualTo(1.5f).Within(0.01f));
+#else
             Assert.That(Mathf.DeltaAngle(before, tap.transform.rotation.eulerAngles.z), Is.EqualTo(1.5f).Within(0.01f));
+#endif
         }
 
         /// <summary>Checks a perfect button judgment and everything the end of the note reports.</summary>
@@ -206,7 +263,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Step(1f);
 
             Assert.That(tap.State, Is.EqualTo(NoteStatus.End));
+#if GODOT
+            Assert.That(tap.IsEnded, Is.True);
+#else
             Assert.That(tap.Active, Is.False);
+#endif
             Assert.That(_rig.Counter.JudgeStats.TapJudgedCount, Is.EqualTo(1));
             Assert.That(_rig.Counter.JudgeStats.TapCriticalCount, Is.EqualTo(1));
             Assert.That(_rig.SoundRequests[GameplayRig.SfxTapPerfect], Is.True);
@@ -512,6 +573,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(provider.Distance, Is.EqualTo(0f));
         }
 
+#if !GODOT
         /// <summary>Checks that the judgment effect for the key is played when the tap ends.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -528,5 +590,6 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var perfect = effect!.Find("Effects/Perfect").GetComponent<TapPerfectEffectDisplayer>();
             Assert.That(perfect.Active, Is.True);
         }
+#endif
     }
 }

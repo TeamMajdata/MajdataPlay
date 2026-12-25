@@ -12,7 +12,11 @@ using Activity = MajdataPlay.Platform.Android.Runtime.Bindings.Android.App.Activ
 using DocumentsContract = MajdataPlay.Platform.Android.Runtime.Bindings.Android.Provider.DocumentsContract;
 using Intent = MajdataPlay.Platform.Android.Runtime.Bindings.Android.Content.Intent;
 using JavaUri = MajdataPlay.Platform.Android.Runtime.Bindings.Android.Net.Uri;
+#if GODOT_ANDROID
+using AndroidRuntime = MajdataPlay.GodotPlayer.Platform.Android.AndroidRuntime;
+#else
 using UnityPlayer = MajdataPlay.Platform.Android.Runtime.Bindings.Com.Unity3d.Player.UnityPlayer;
+#endif
 using UriPermission = MajdataPlay.Platform.Android.Runtime.Bindings.Android.Content.UriPermission;
 
 namespace MajdataPlay.Platform.Android.Storage
@@ -32,7 +36,7 @@ namespace MajdataPlay.Platform.Android.Storage
         /// <summary>Stores the open picker, including a cancelled but not yet dismissed picker.</summary>
         private static PickerRequest? s_pending;
 
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
         /// <summary>Stores Unity's main thread ID after player initialization.</summary>
         private static int s_mainThreadId;
 
@@ -72,7 +76,7 @@ namespace MajdataPlay.Platform.Android.Storage
         public static async Task<StorageDirectory?> PickDirectoryAsync(bool writable = true,
             bool persistPermission = true, CancellationToken cancellationToken = default)
         {
-            var location = await StartPicker(Intent.ActionOpenDocumentTree, null, null,
+            var location = await StartPicker(InvokeJava(() => Intent.ActionOpenDocumentTree)!, null, null,
                 writable, persistPermission, true, cancellationToken).ConfigureAwait(false);
             if (location is null)
             {
@@ -98,7 +102,7 @@ namespace MajdataPlay.Platform.Android.Storage
             bool persistPermission = true, CancellationToken cancellationToken = default)
         {
             ValidateMimeType(mimeType);
-            var location = await StartPicker(Intent.ActionOpenDocument, mimeType, null,
+            var location = await StartPicker(InvokeJava(() => Intent.ActionOpenDocument)!, mimeType, null,
                 writable, persistPermission, false, cancellationToken).ConfigureAwait(false);
             if (location is null)
             {
@@ -126,7 +130,7 @@ namespace MajdataPlay.Platform.Android.Storage
         {
             StorageName.Validate(name);
             ValidateMimeType(mimeType);
-            var location = await StartPicker(Intent.ActionCreateDocument, mimeType, name,
+            var location = await StartPicker(InvokeJava(() => Intent.ActionCreateDocument)!, mimeType, name,
                 true, persistPermission, false, cancellationToken).ConfigureAwait(false);
             if (location is null)
             {
@@ -215,34 +219,46 @@ namespace MajdataPlay.Platform.Android.Storage
         }
 
         /// <summary>Hooks activity results after AndroidRuntime has initialized.</summary>
+#if GODOT_ANDROID
+        internal static void Initialize()
+#else
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Initialize()
+#endif
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
             s_mainThreadId = Thread.CurrentThread.ManagedThreadId;
             AndroidRuntime.OnActivityResult -= OnActivityResult;
             AndroidRuntime.OnActivityResult += OnActivityResult;
+#if !GODOT_ANDROID
             Application.quitting -= Shutdown;
             Application.quitting += Shutdown;
+#endif
 #endif
         }
 
         /// <summary>Cancels outstanding work and removes callbacks during shutdown.</summary>
+#if GODOT_ANDROID
+        internal static void Shutdown()
+#else
         private static void Shutdown()
+#endif
         {
             PickerRequest? pending;
             lock (s_gate)
             {
                 pending = s_pending;
                 s_pending = null;
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
                 s_mainThreadId = 0;
 #endif
                 pending?.Cancel();
             }
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
             AndroidRuntime.OnActivityResult -= OnActivityResult;
+#if !GODOT_ANDROID
             Application.quitting -= Shutdown;
+#endif
 #endif
             // A cancellation callback can wait for s_gate, so never dispose its registration under the gate.
             pending?.Dispose();
@@ -263,7 +279,7 @@ namespace MajdataPlay.Platform.Android.Storage
         private static Task<string?> StartPicker(string action, string? mimeType, string? name,
             bool writable, bool persistPermission, bool tree, CancellationToken cancellationToken)
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
             if (Thread.CurrentThread.ManagedThreadId != s_mainThreadId || s_mainThreadId == 0)
             {
                 throw new InvalidOperationException("Start the document picker on Unity's main thread after initialization.");
@@ -286,12 +302,16 @@ namespace MajdataPlay.Platform.Android.Storage
             try
             {
                 pending.RegisterCancellation();
+#if GODOT_ANDROID
+                AndroidRuntime.RunOnUiThread(() => LaunchPicker(pending, action, mimeType, name));
+#else
                 InvokeJava(() =>
                 {
                     using var activity = GetActivity();
                     activity.RunOnUiThread(new AndroidJavaRunnable(() => LaunchPicker(pending, action, mimeType, name)));
                     return true;
                 });
+#endif
             }
             catch (Exception exception)
             {
@@ -530,8 +550,12 @@ namespace MajdataPlay.Platform.Android.Storage
         /// <exception cref="InvalidOperationException">The activity is unavailable.</exception>
         private static Activity GetActivity()
         {
+#if GODOT_ANDROID
+            return AndroidRuntime.CurrentActivity;
+#else
             return UnityPlayer.CurrentActivity
                 ?? throw new InvalidOperationException("The Unity Android activity is unavailable.");
+#endif
         }
 
         /// <summary>Runs JNI with scoped thread attachment and translates platform failures.</summary>
@@ -544,7 +568,7 @@ namespace MajdataPlay.Platform.Android.Storage
         /// <exception cref="IOException">JNI or Android fails the operation.</exception>
         private static T InvokeJava<T>(Func<T> operation)
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
             var result = default(T)!;
             ExceptionDispatchInfo? failure = null;
             AndroidJNI.InvokeAttached(() =>
@@ -553,7 +577,11 @@ namespace MajdataPlay.Platform.Android.Storage
                 {
                     result = operation();
                 }
+#if GODOT_ANDROID
+                catch (JavaInvocationException exception)
+#else
                 catch (Exception exception) when (exception is AndroidJavaException || exception is JavaInvocationException)
+#endif
                 {
                     Exception translated;
                     if (exception.Message.IndexOf("SecurityException", StringComparison.Ordinal) >= 0)

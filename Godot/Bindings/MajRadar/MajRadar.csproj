@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../Assets/Plugins/MajRadar/Runtime/**/*.cs" LinkBase="Runtime" />
+    <Reference Include="../../../Assets/Packages/Lingfeng-bbben.MajSimai.3.0.1/lib/netstandard2.1/MajSimai.dll" />
+  </ItemGroup>
+</Project>

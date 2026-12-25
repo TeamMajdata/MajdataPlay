@@ -1,0 +1,85 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Runtime/EmptyScene.cs" id="scene"]
+
+[node name="Empty" type="Node"]
+script = ExtResource("scene")
+
+[node name="Main Camera" type="Camera3D" parent="."]
+position = Vector3(0, 4.2, 10)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+projection = 1
+size = 19.2
+fov = 60.0
+near = 0.3
+far = 1000.0
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.Camera", "UnityEngine.AudioListener", "MajdataPlay.ScreenPosCameraMover", "MajdataPlay.Behaviours.UI.PreviewOnlyCamera"]
+
+[node name="CanvasTemplate" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas", "UnityEngine.UI.CanvasScaler", "UnityEngine.UI.GraphicRaycaster", "MajdataPlay.Behaviours.UI.CanvasConfigurator", "MajdataPlay.ScreenPosCanvasLayoutApplier"]
+
+[node name="Sub_Display" type="Control" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 0.5
+offset_top = -960
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 0.5
+offset_bottom = -510
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas"]
+
+[node name="Sub_Cover" type="ColorRect" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = -1470
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = -1080
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "UnityEngine.UI.Image"]
+
+[node name="Main_Display" type="Control" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = -1080
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas"]
+
+[node name="Sub_Cover_Bottom" type="ColorRect" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = 0
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "UnityEngine.UI.Image"]

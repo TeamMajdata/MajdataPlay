@@ -2,13 +2,21 @@ using Cysharp.Threading.Tasks;
 using MajdataPlay.Buffers;
 
 using MajdataPlay.Diagnostics;
+#if !GODOT
 using MajdataPlay.Drawing;
+#endif
 using MajdataPlay.IO.Storage;
 using System;
 using System.Collections.Generic;
 using System.IO;
 
 using System.Threading;
+#if GODOT
+using Godot;
+using AtlasBuilder = MajdataPlay.GodotPlayer.SkinAtlas;
+using Sprite = Godot.Texture2D;
+using FileSystem = MajdataPlay.IO.Storage.FileSystem;
+#else
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -17,6 +25,7 @@ using Unity.Mathematics;
 
 using Unity.VectorGraphics;
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Skins
 {
@@ -162,7 +171,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Skins
         // --- 属性定义结束 ---
 
         public static readonly CustomSkin Empty;
+#if GODOT
+        /// <summary>Missing optional textures are not drawn by the Godot host.</summary>
+        static readonly Sprite? _dummySprite = null;
+
+        /// <summary>Gets the texture regions registered by the active skin's original manifest.</summary>
+        internal AtlasBuilder? Atlas { get; private set; }
+#else
         static readonly Sprite _dummySprite = SpriteLoader.EmptySprite;
+#endif
 
         bool _canUnload = true;
         /// <summary>The skin collection directory, or null for the built-in empty skin.</summary>
@@ -390,7 +407,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Skins
                 {
                     return;
                 }
+#if GODOT
+                PerformLoad();
+#else
                 await PerformLoadAsync();
+#endif
             }
             finally
             {
@@ -408,7 +429,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Skins
             await _loadSyncLock.WaitAsync(token);
             try
             {
+#if !GODOT
                 await UniTask.SwitchToMainThread();
+#endif
                 if (!IsLoaded) return;
 
                 SubDisplay = SafeDestroyIndependent(SubDisplay);
@@ -550,7 +573,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Skins
 
                 if (_atlasTexture != null)
                 {
+#if GODOT
+                    Atlas = null;
+                    _atlasTexture.Dispose();
+#else
                     UnityEngine.Object.DestroyImmediate(_atlasTexture, true);
+#endif
                     _atlasTexture = null;
                 }
 
@@ -562,6 +590,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Skins
             }
         }
 
+#if !GODOT
         private async UniTask PerformLoadAsync()
         {
             var directory = RequireDirectory();
@@ -579,15 +608,23 @@ namespace MajdataPlay.Scenes.Game.Notes.Skins
             IsLoaded = true;
         }
 
+#endif
         private void PerformLoad()
         {
             var directory = RequireDirectory();
             IsOutlineAvailable = directory.FindFile("outline.png") is not null;
 
+#if GODOT
+            var builder = new AtlasBuilder(directory);
+            SubDisplay = builder.Independent("SubBackgourd.png");
+            LoadingSplash = builder.Independent("now_loading.png");
+            Atlas = builder;
+#else
             SubDisplay = LoadSpriteDirectSync("SubBackgourd.png");
             LoadingSplash = LoadSpriteDirectSync("now_loading.png");
 
             var builder = new AtlasBuilder(directory, SpriteOutlineSnap, SpriteOutlineDetail, SpriteAlphaTolerance);
+#endif
             QueueAtlasElements(builder);
 
             _atlasTexture = builder.BuildAndAssign();
@@ -762,6 +799,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Skins
             Hold_Break_On ??= Hold_Break;
         }
 
+#if !GODOT
         // --- 直接加载独立的图片 ---
 
         /// <summary>
@@ -849,6 +887,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Skins
             }
         }
 
+#endif
         private void LoadBreakSetToBuilder(AtlasBuilder builder, int value, Action<Sprite?> normal, Action<Sprite?>? fast, Action<Sprite?>? late)
         {
             builder.Add($"JudgeTextSkins/judge_text_break_{value}.png", normal);
@@ -863,16 +902,24 @@ namespace MajdataPlay.Scenes.Game.Notes.Skins
         {
             if (sprite != null && sprite != _dummySprite)
             {
+#if GODOT
+                sprite.Dispose();
+#else
                 var tex = sprite.texture;
                 UnityEngine.Object.DestroyImmediate(sprite, true);
                 if (tex != null) UnityEngine.Object.DestroyImmediate(tex, true);
+#endif
             }
             return null;
         }
 
         private Sprite? SafeDestroyAtlasSprite(Sprite? sprite)
         {
+#if GODOT
+            sprite?.Dispose();
+#else
             if (sprite != null && sprite != _dummySprite) UnityEngine.Object.DestroyImmediate(sprite, true);
+#endif
             return null;
         }
 
@@ -883,6 +930,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Skins
         }
     }
 
+#if !GODOT
     /// <summary>
     /// Builds one sprite atlas from a skin directory with bounded memory: image headers are read first so that the
     /// atlas is allocated once at its final size, then the sources are decoded and copied into it one at a time.
@@ -1743,4 +1791,5 @@ namespace MajdataPlay.Scenes.Game.Notes.Skins
             }
         }
     }
+#endif
 }

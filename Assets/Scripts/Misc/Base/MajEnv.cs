@@ -1,3 +1,34 @@
+#if GODOT_IOS
+using MajdataPlay.Platform.iOS;
+#endif
+#if GODOT
+using Cysharp.Threading.Tasks;
+using MajdataPlay.Buffers;
+using MajdataPlay.Collections;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using MajdataPlay.Diagnostics;
+using MajdataPlay.IO.Storage;
+using MajdataPlay.Net;
+#if !GODOT_SYSTEM_HTTP
+using MajdataPlay.Net.Curl;
+#endif
+using MajdataPlay.Net.Models;
+using MajdataPlay.Numerics;
+using MajdataPlay.Settings;
+using MajdataPlay.Settings.Runtime;
+using MajdataPlay.Settings.Sync;
+using MajdataPlay.Utils;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
+using Newtonsoft.Json.Linq;
+using SQLite;
+using System;
+using System.IO;
+using System.Text;
+using FileSystem = MajdataPlay.IO.Storage.FileSystem;
+#else
 using Cysharp.Threading.Tasks;
 #if UNITY_STANDALONE
 using HidSharp.Platform.Windows;
@@ -39,6 +70,7 @@ using System.Text;
 using MajdataPlay.Net.Curl;
 using SQLite;
 
+#endif
 #nullable enable
 namespace MajdataPlay
 {
@@ -84,13 +116,13 @@ namespace MajdataPlay
             ".wav"
         };
 
-#if UNITY_ANDROID // Android Only (User Agent)
+#if UNITY_ANDROID || GODOT_ANDROID // Android Only (User Agent)
         public const string ProductName = "MajdataPlay Android";
-#elif UNITY_IOS // iOS Only (User Agent)
+#elif UNITY_IOS || GODOT_IOS // iOS Only (User Agent)
         public const string ProductName = "MajdataPlay iOS";
 #elif UNITY_STANDALONE_LINUX // Linux Only (User Agent)
         public const string ProductName = "MajdataPlay Linux";
-#elif UNITY_STANDALONE_OSX // macOS Only (User Agent)
+#elif UNITY_STANDALONE_OSX || GODOT_MACOS // macOS Only (User Agent)
         public const string ProductName = "MajdataPlay macOS";
 #elif UNITY_STANDALONE_WIN // Windows Only (User Agent)
         public const string ProductName = "MajdataPlay Windows";
@@ -98,6 +130,89 @@ namespace MajdataPlay
         public const string ProductName = "MajdataPlay Unknown";
 #endif
         public static string UserAgent { get; } = $"{ProductName}/{MajInstances.GameVersion.ToString()}";
+
+#if GODOT
+        /// <summary>Gets the dedicated Godot application storage set before score initialization.</summary>
+        internal static StorageDirectory RootDirectory { get; set; } = null!;
+
+        /// <summary>Gets the native score storage directory.</summary>
+        internal static StorageDirectory PersistentDirectory { get; private set; } = null!;
+
+        /// <summary>Gets the native runtime data directory.</summary>
+        internal static StorageDirectory RuntimeDirectory { get; private set; } = null!;
+
+        /// <summary>Gets the writable library in the active profile.</summary>
+        internal static StorageDirectory ChartDirectory { get; private set; } = null!;
+
+        /// <summary>Gets the additional read-only song roots mounted by the Godot host.</summary>
+        internal static StorageDirectory[] MountedLibraries { get; private set; } = Array.Empty<StorageDirectory>();
+
+        /// <summary>Gets the host object and catalog cache.</summary>
+        internal static StorageDirectory CacheDirectory { get; private set; } = null!;
+
+        /// <summary>Gets the directory for partial transfers.</summary>
+        internal static StorageDirectory TempDirectory { get; private set; } = null!;
+
+        /// <summary>Gets the session cancellation token for storage operations.</summary>
+        internal static System.Threading.CancellationToken GlobalCT { get; set; }
+
+        /// <summary>Gets or sets the active application mode.</summary>
+        internal static RunningMode Mode { get; set; } = RunningMode.Play;
+
+        /// <summary>Gets the directory used in place of Unity's Resources loader.</summary>
+        internal static StorageDirectory ResourcesDirectory { get; private set; } = null!;
+
+        /// <summary>Gets the original StreamingAssets directory.</summary>
+        internal static StorageDirectory AssetsDirectory { get; private set; } = null!;
+
+        /// <summary>Gets the immutable streaming resources in the checkout, desktop bundle or mobile cache.</summary>
+        internal static StorageDirectory PackagedAssetsDirectory { get; private set; } = null!;
+
+        /// <summary>Initializes the original settings and selection database for the Godot host.</summary>
+        /// <param name="assets">The checkout's Unity asset root.</param>
+        /// <param name="mobile">Whether the original importer owns a writable extracted directory.</param>
+        internal static void InitializeHost(string assets, bool mobile)
+        {
+            PersistentDirectory = RootDirectory;
+            RuntimeDirectory = PersistentDirectory;
+            PackagedAssetsDirectory = FileSystem.Directory.Open(assets + "/StreamingAssets");
+            AssetsDirectory = mobile
+                ? FileSystem.Directory.Open(Path.Combine(RootDirectory.Location, "ExtStreamingAssets"))
+                : PackagedAssetsDirectory;
+            ResourcesDirectory = FileSystem.Directory.Open(assets + "/Resources");
+            ChartDirectory = RootDirectory.CreateDirectory("MaiCharts");
+            SkinDirectory = RootDirectory.CreateDirectory("Skins");
+            MountedLibraries = new[]
+            {
+                FileSystem.Directory.Open(Path.GetFullPath(assets + "/../MaiCharts")),
+                FileSystem.Directory.Open(assets + "/StreamingAssets/MaiCharts")
+            }.Where(library => library.Exists && library.Location != ChartDirectory.Location).ToArray();
+            CacheDirectory = RootDirectory.CreateDirectory("Cache");
+            TempDirectory = CacheDirectory.CreateDirectory("Temp");
+            LogsDirectory = RootDirectory.CreateDirectory("Logs");
+            RecordOutputsDirectory = RootDirectory.CreateDirectory("RecordOutputs");
+            InitLogger();
+            MajDebug.Init();
+            MajDebugFFmpegLogSink.Install();
+            MajDebugSimaiLogger.Install();
+            InitSettings();
+#if GODOT_IOS
+            IOSNativeSettings.Init();
+            ReadiOSNativeSettings();
+#endif
+            InitNetwork();
+            InitRuntimeConfig();
+            InitOnlineEndpoints();
+        }
+
+        /// <summary>Writes the same settings files and selection as the Unity save event.</summary>
+        internal static void SaveHostSettings()
+        {
+            OnSave(null, null);
+            ChartSettingStorage.Save();
+            GameManager.PublishSave();
+        }
+#else
         internal static HardwareEncoder HWEncoder { get; set; } = HardwareEncoder.None;
         internal static RunningMode Mode { get; set; } = RunningMode.Play;
 #if UNITY_EDITOR
@@ -129,6 +244,7 @@ namespace MajdataPlay
         public static StorageDirectory TempDirectory { get; private set; } = null!;
         /// <summary>Gets the chart collection root.</summary>
         public static StorageDirectory ChartDirectory { get; private set; } = null!;
+#endif
         /// <summary>Gets the user settings file, settings.json, which is created with default settings on first startup.</summary>
         public static StorageFile UserSettingsPath { get; private set; } = null!;
         /// <summary>Gets the system settings file, system-settings.json, which is created on first startup from defaults or from the system settings of an older settings.json.</summary>
@@ -151,7 +267,9 @@ namespace MajdataPlay
         public static StorageFile LogPath { get; private set; } = null!;
         /// <summary>Gets the directory receiving recorded audio and video files.</summary>
         public static StorageDirectory RecordOutputsDirectory { get; private set; } = null!;
+#if !GODOT
         public static bool IsLowMemoryDevice { get; private set; }
+#endif
         public static Random Randomizer
         {
             get
@@ -163,9 +281,12 @@ namespace MajdataPlay
                 return s_randomizer;
             }
         }
+#if !GODOT
         public static Thread MainThread { get; } = Thread.CurrentThread;
         public static Process GameProcess { get; } = Process.GetCurrentProcess();
+#endif
 
+#if !GODOT_SYSTEM_HTTP
         private static readonly CurlHttpMessageHandler s_httpClientHandler = new CurlHttpMessageHandler()
         {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
@@ -181,6 +302,34 @@ namespace MajdataPlay
         };
         /// <summary>Gets the public HTTP client used by direct file streams and external services.</summary>
         public static HttpClient SharedHttpClient { get; private set; } = CreateHttpClient(s_httpClientHandler);
+#else
+        /// <summary>Shares proxy settings with the account-scoped transports.</summary>
+        private static readonly SocketsHttpHandler s_httpClientHandler = CreateHandler(null);
+
+        /// <summary>Gets the transport for downloads without an account cookie container.</summary>
+        public static HttpClient SharedHttpClient { get; private set; } = CreateHttpClient(s_httpClientHandler);
+
+        /// <summary>Creates an independent HTTP channel with the cookie scope supplied by OnlineSessions.</summary>
+        /// <param name="cookies">Account scope, or null for public resources.</param>
+        /// <returns>The platform transport used by the original MajdataNet client.</returns>
+        private static SocketsHttpHandler CreateHandler(CookieContainer? cookies)
+        {
+            var handler = new SocketsHttpHandler
+            {
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+                ConnectTimeout = HttpConnectTimeout,
+                MaxConnectionsPerServer = HttpMaxCachedConnections,
+                UseCookies = cookies != null
+            };
+            if (cookies != null)
+            {
+                handler.CookieContainer = cookies;
+                handler.UseProxy = s_httpClientHandler.UseProxy;
+                handler.Proxy = s_httpClientHandler.Proxy;
+            }
+            return handler;
+        }
+#endif
 
         /// <summary>Gets the registry of independent MajdataNET sessions.</summary>
         public static OnlineSessions Online { get; private set; } = CreateOnlineSessions();
@@ -189,7 +338,11 @@ namespace MajdataPlay
         /// <returns>A disposable set of independent endpoint sessions.</returns>
         internal static OnlineSessions CreateOnlineSessions()
         {
+#if GODOT_SYSTEM_HTTP
+            return new OnlineSessions(CreateHandler);
+#else
             return new OnlineSessions(s_httpClientHandler.CreateSessionHandler);
+#endif
         }
 
         /// <summary>Creates an HTTP channel with the game identity and an optional game timeout.</summary>
@@ -222,11 +375,13 @@ namespace MajdataPlay
         /// <summary>Gets the account that owns <see cref="UserSettings"/>, or null while the local copy is in use.</summary>
         internal static ApiEndpoint? UserSettingOwner { get; private set; }
 
+#if !GODOT
         public static CancellationToken GlobalCT
         {
             get { return s_globalCTS.Token; }
         }
 
+#endif
         public static JsonSerializerSettings UserJsonReaderOption { get; } = new()
         {
             Formatting = Formatting.Indented,
@@ -265,8 +420,10 @@ namespace MajdataPlay
         /// <summary>The content type requested for JSON files created on a provider.</summary>
         private const string JsonMimeType = "application/json";
 
+        #region Init core
         [ThreadStatic]
         private static Random? s_randomizer;
+#if !GODOT
         private static readonly CancellationTokenSource s_globalCTS = new();
 #if UNITY_ANDROID && !UNITY_EDITOR
         /// <summary>Records that environment initialization must wait for the Android permission response.</summary>
@@ -281,7 +438,6 @@ namespace MajdataPlay
             SynchronizationContext.SetSynchronizationContext(new UniTaskSynchronizationContext());
 #endif
         }
-        #region Init core
         /// <summary>Initializes the environment before scene services can read its directories or settings.</summary>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
         private static void Init()
@@ -403,6 +559,7 @@ namespace MajdataPlay
             LogsDirectory = RootDirectory.CreateDirectory("Logs");
             RecordOutputsDirectory = RootDirectory.CreateDirectory("RecordOutputs");
         }
+#endif
         /// <summary>Rotates the previous runtime log and directs log output to a new log file in <see cref="LogsDirectory"/>.</summary>
         /// <exception cref="UnauthorizedAccessException">Rotating or creating the log file was denied.</exception>
         /// <exception cref="NotSupportedException">The log directory's backend cannot rename or create files.</exception>
@@ -418,6 +575,7 @@ namespace MajdataPlay
 
             MajDebug.SetLogWriter(fileWriter);
         }
+#if !GODOT
         /// <summary>
         /// Moves the runtime data left in the legacy <c>{CacheDirectory}/Runtime</c> directory into <see cref="RuntimeDirectory"/>,
         /// then deletes the legacy directory.
@@ -539,6 +697,7 @@ namespace MajdataPlay
             }
 #endif
         }
+#endif
         /// <summary>
         /// Loads the user and system settings from <see cref="RootDirectory"/>, upgrading files written by older versions,
         /// backing up unreadable files and writing a missing file with the loaded settings.
@@ -763,9 +922,10 @@ namespace MajdataPlay
             SettingMigration.Migrate(userDocument ?? new JObject(), systemDocument ?? new JObject(), serializer);
             return (userDocument?.ToObject<UserSetting>(serializer), systemDocument?.ToObject<SystemSetting>(serializer));
         }
+#if !GODOT || GODOT_IOS
         private static void ReadiOSNativeSettings()
         {
-#if UNITY_IOS
+#if UNITY_IOS || GODOT_IOS
             if (IOSNativeSettings.DebugNoCache)
             {
                 TryDeleteDirectory(CacheDirectory.FindDirectory("Net"));
@@ -788,6 +948,7 @@ namespace MajdataPlay
             MajDebug.MinLogLevel = SystemSettings.Debug.DebugLevel;
 #endif
         }
+#endif
         private static void InitNetwork()
         {
             if(SystemSettings.Network.Proxy.Enable)
@@ -796,7 +957,7 @@ namespace MajdataPlay
                 {
                     if(!Uri.TryCreate(SystemSettings.Network.Proxy.Url, UriKind.Absolute, out var proxyUri))
                     {
-                        MajDebug.LogError($"Invalid proxy URL: {SystemSettings.Network.Proxy.Url}");
+                        MajDebug.LogError("Invalid proxy URL.");
                         return;
                     }
                     switch (proxyUri.Scheme)
@@ -821,7 +982,7 @@ namespace MajdataPlay
                         }
                         else
                         {
-                            MajDebug.LogWarning($"Invalid proxy credentials: {proxyUri.UserInfo}");
+                            MajDebug.LogWarning("Invalid proxy credentials.");
                         }
                     }
                     s_httpClientHandler.Proxy = proxy;
@@ -835,13 +996,15 @@ namespace MajdataPlay
         }
         private static void InitOnlineEndpoints()
         {
+#if !GODOT
             UnityWebRequest.ClearCookieCache();
+#endif
             using (var buffer = new PooledList<ApiEndpoint>())
             {
                 using var apiEndpoints = new PooledList<ApiEndpoint>();
                 apiEndpoints.AddRange(SystemSettings.Network.Online.ApiEndpoints.AsSpan());
 
-#if UNITY_IOS && !UNITY_EDITOR
+#if (UNITY_IOS || GODOT_IOS) && !UNITY_EDITOR
                 if (IOSNativeSettings.MajnetEnabled)
                 {
                     var apiUri = default(Uri);
@@ -1024,6 +1187,7 @@ namespace MajdataPlay
         }
         #endregion
 
+#if !GODOT || GODOT_IOS
         /// <summary>Attempts to remove an optional cache directory and logs deletion failures.</summary>
         /// <param name="directory">The cache directory, or null when it is absent.</param>
         private static void TryDeleteDirectory(StorageDirectory? directory)
@@ -1044,6 +1208,8 @@ namespace MajdataPlay
             }
         }
 
+#endif
+#if !GODOT
         private static void OnApplicationQuit(object? sender, EventArgs? e)
         {
             GameManager.OnAppQuit -= OnApplicationQuit;
@@ -1059,6 +1225,7 @@ namespace MajdataPlay
             MacHidManager.QuitThisBs();
 #endif
         }
+#endif
         private static void OnSave(object? sender, EventArgs? e)
         {
             //var listConfig = RuntimeConfig.List;
@@ -1087,7 +1254,9 @@ namespace MajdataPlay
 
             WriteRuntimeConfig(MajDatabase.Runtime, RuntimeConfig);
 
+#if !GODOT
             MajDebug.FlushLog();
+#endif
         }
 
         /// <summary>Writes a settings file through a temporary sibling so an interrupted save never leaves a truncated file.</summary>
@@ -1191,7 +1360,14 @@ namespace MajdataPlay
             {
                 throw new ArgumentNullException(nameof(settings));
             }
+#if GODOT
+            if (Godot.OS.GetThreadCallerId() != Godot.OS.GetMainThreadId())
+            {
+                await UniTask.SwitchToSynchronizationContext(GodotPlayer.PlayerSession.MainThread);
+            }
+#else
             await UniTask.SwitchToMainThread();
+#endif
             SanitizeUserSettings(settings);
             UserSettings = settings;
             SetUserSettingSource(source, owner);

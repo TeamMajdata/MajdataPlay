@@ -1,5 +1,7 @@
 using MajdataPlay.FFmpeg;
+#if !GODOT
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Diagnostics
@@ -29,7 +31,9 @@ namespace MajdataPlay.Diagnostics
         /// <summary>
         /// Makes <see cref="Instance"/> the log sink of the FFmpeg plugin.
         /// </summary>
+#if !GODOT
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+#endif
 #if UNITY_EDITOR
         [UnityEditor.InitializeOnLoadMethod]
 #endif

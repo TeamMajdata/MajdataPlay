@@ -1,21 +1,67 @@
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Scenes.List;
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+using Texture = Godot.Texture2D;
+#else
 using MajdataPlay.Threading;
+using UnityEngine;
+using UnityEngine.UI;
+#endif
 using MajdataPlay.Utils;
 using MajSimai;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using UnityEngine;
-using UnityEngine.UI;
 #nullable enable
 namespace MajdataPlay.Scenes.Game
 {
+#if GODOT
+    /// <summary>Projects the existing chart analysis and graph cache into a converted RawImage.</summary>
+    internal sealed class ChartVisualDisplayer
+    {
+#else
     public class ChartVisualDisplayer : MonoBehaviour
     {
+#endif
         public float LastAnalyzeBpm { get; private set; } = 0f;
         public bool LastAnalyzeIsEmpty { get; private set; }
 
+#if GODOT
+        /// <summary>Loading icon from the authored graph, when present.</summary>
+        private readonly Control? _loadingPrefab;
+
+        /// <summary>Failure icon from the original graph.</summary>
+        private readonly Control? _errorIcon;
+
+        /// <summary>Empty chart icon from the original graph.</summary>
+        private readonly Control? _helpIcon;
+
+        /// <summary>Graph texture target shared by the source load states.</summary>
+        private readonly SceneImage _rawImage;
+
+        /// <summary>Control defining the analysis resolution in original canvas units.</summary>
+        private readonly TextureRect _rectTransform;
+
+        /// <summary>An empty TextureRect exposes the underlying board while loading.</summary>
+        private const Texture2D? _emptyTexture = null;
+
+        /// <summary>Resolves the source graph and its optional icon hierarchy.</summary>
+        /// <param name="graph">The converted chart density image.</param>
+        internal ChartVisualDisplayer(TextureRect graph)
+        {
+            _rectTransform = graph;
+            _rawImage = new SceneImage(graph);
+            if (graph.GetNodeOrNull<Control>("Icon") is { } icons)
+            {
+                icons.Show();
+                _loadingPrefab = icons.GetNodeOrNull<Control>("LoadingPrefab");
+                _errorIcon = icons.GetNodeOrNull<Control>("Error");
+                _helpIcon = icons.GetNodeOrNull<Control>("Help");
+            }
+        }
+#else
         [SerializeField]
         private GameObject? _iconPrefab;
 
@@ -36,10 +82,15 @@ namespace MajdataPlay.Scenes.Game
 #endif
         private int _cacheCursor = 0;
 
+#endif
         private float _loadDelayTimer = 0f;
 
         private readonly LoadTask _loadTask = new();
 
+#if GODOT
+        /// <summary>Applies any chart load completed during the current frame.</summary>
+        internal void LateUpdate()
+#else
         private void Awake()
         {
             Majdata<ChartVisualDisplayer>.Instance = this;
@@ -67,6 +118,7 @@ namespace MajdataPlay.Scenes.Game
             Majdata<ChartVisualDisplayer>.Free();
         }
         private void LateUpdate()
+#endif
         {
             if (_loadTask.IsFinished || (_loadTask.SongDetail is null && _loadTask.Chart is null))
             {
@@ -132,8 +184,13 @@ namespace MajdataPlay.Scenes.Game
             _loadTask.Level = chartLevel;
             _loadTask.Offset = offset;
             _loadTask.MaidataLoadTask = songDetail.GetMaidataAsync(true, token: token).AsTask();
+#if GODOT
+            PlayerSession.Instance.TrackSelectionTask(_loadTask.MaidataLoadTask, token,
+                $"[{nameof(ChartVisualDisplayer)}]Load maidata");
+#else
             _loadTask.MaidataLoadTask.Register($"[{nameof(ChartVisualDisplayer)}]Load maidata");
             ListManager.AllBackgroundTasks.Add(_loadTask.MaidataLoadTask);
+#endif
             _loadTask.Length = length;
             _loadTask.Maidata = null;
             _loadTask.IsFinished = false;
@@ -154,7 +211,11 @@ namespace MajdataPlay.Scenes.Game
         private void AnalyzeMaidata(SimaiChart chart, float offset, float? length)
         {
             var cache = default(CachedMaidataAnalyzeResult);
+#if GODOT
+            var rect = (height: _rectTransform.Size.Y, width: _rectTransform.Size.X);
+#else
             var rect = _rectTransform.rect;
+#endif
             var minBpm = 0f;
             var maxBpm = 0f;
             var anaLength = TimeSpan.Zero;

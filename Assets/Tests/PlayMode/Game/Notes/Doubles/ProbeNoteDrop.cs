@@ -115,12 +115,19 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Doubles
             State = state;
         }
 
+#if GODOT
+        /// <summary>Probes call the source judgment functions directly and have no frame callback.</summary>
+        internal override void OnPreUpdate()
+        {
+        }
+#else
         /// <summary>Counts the skin request.</summary>
         protected override void LoadSkin()
         {
             LoadSkinCount++;
         }
 
+#endif
         /// <summary>Counts the sound request.</summary>
         protected override void PlaySFX()
         {

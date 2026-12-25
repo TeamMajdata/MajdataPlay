@@ -1,7 +1,11 @@
 using Cysharp.Text;
 using System;
 using System.Globalization;
+#if GODOT
+using Godot;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Diagnostics
@@ -22,13 +26,19 @@ namespace MajdataPlay.Diagnostics
         internal const string UnsupportedOverlaySummary = "frame timing: unavailable (Frame Timing Stats disabled)";
 
         /// <summary>The buffer that receives the latest frame timing.</summary>
+#if GODOT
+        private Rid _viewport;
+#else
         private readonly FrameTiming[] _timings = new FrameTiming[1];
+#endif
 
         /// <summary>The frames of the current window.</summary>
         private readonly FrameLatencyStatistics _statistics = new();
 
         /// <summary>The start timestamp of the last accepted frame, used to skip frames that were already counted.</summary>
+#if !GODOT
         private ulong _lastFrameStartTimestamp;
+#endif
 
         /// <summary>The unscaled time at which the current window started, or null before the first frame.</summary>
         private TimeSpan? _windowStart;
@@ -52,13 +62,21 @@ namespace MajdataPlay.Diagnostics
         public string OverlaySummary { get; private set; } = WaitingOverlaySummary;
 
         /// <summary>Gets whether the engine reports frame timings in this build.</summary>
+#if GODOT
+        public static bool IsSupported => DisplayServer.GetName() != "headless";
+#else
         public static bool IsSupported => FrameTimingManager.IsFeatureEnabled();
+#endif
 
         /// <summary>Captures the frame timing of this frame and completes the window when it is long enough.</summary>
         /// <param name="now">The current unscaled time.</param>
         /// <param name="pacingWaitMs">The time the main thread waited for frame pacing at the start of this frame, in milliseconds.</param>
         /// <returns>Whether a window was completed and logged during this call. Always false when the build does not report frame timings.</returns>
+#if GODOT
+        public bool Tick(TimeSpan now, Rid viewport)
+#else
         public bool Tick(TimeSpan now, double pacingWaitMs)
+#endif
         {
             if (!IsSupported)
             {
@@ -66,6 +84,24 @@ namespace MajdataPlay.Diagnostics
                 return false;
             }
 
+#if GODOT
+#if GODOT_PC
+            AddPacingWait(Rendering.VulkanLowLatencyVSync.LastWaitMilliseconds);
+#endif
+            if (!_viewport.IsValid)
+            {
+                _viewport = viewport;
+                RenderingServer.ViewportSetMeasureRenderTime(viewport, true);
+                return false;
+            }
+            // The Godot viewport exposes rendering durations but no corresponding Present timestamps.
+            var cpu = RenderingServer.ViewportGetMeasuredRenderTimeCpu(viewport);
+            var gpu = RenderingServer.ViewportGetMeasuredRenderTimeGpu(viewport);
+            if (cpu > 0 && gpu > 0)
+            {
+                _statistics.AddRenderSample(cpu, gpu);
+            }
+#else
             AddPacingWait(pacingWaitMs);
             FrameTimingManager.CaptureFrameTimings();
             if (FrameTimingManager.GetLatestTimings(1, _timings) > 0)
@@ -73,6 +109,7 @@ namespace MajdataPlay.Diagnostics
                 AddTiming(_timings[0], FrameTimingManager.GetCpuTimerFrequency());
             }
 
+#endif
             return TryCompleteWindow(now);
         }
 
@@ -84,6 +121,7 @@ namespace MajdataPlay.Diagnostics
             _pacingWaitFrames++;
         }
 
+#if !GODOT
         /// <summary>Adds one frame timing unless the same frame was already added.</summary>
         /// <param name="timing">The frame timing.</param>
         /// <param name="cpuTimerFrequency">The frequency of the CPU timestamps in ticks per second.</param>
@@ -104,6 +142,7 @@ namespace MajdataPlay.Diagnostics
             return true;
         }
 
+#endif
         /// <summary>Publishes and logs the current window once it covers <see cref="WindowLength"/>.</summary>
         /// <param name="now">The current unscaled time.</param>
         /// <returns>Whether a window was completed.</returns>
@@ -140,7 +179,15 @@ namespace MajdataPlay.Diagnostics
         {
             _statistics.Reset();
             _windowStart = null;
+#if GODOT
+            if (_viewport.IsValid)
+            {
+                RenderingServer.ViewportSetMeasureRenderTime(_viewport, false);
+                _viewport = default;
+            }
+#else
             _lastFrameStartTimestamp = 0;
+#endif
             LastSnapshot = default;
             LastPacingWaitMs = 0;
             _pacingWaitSumMs = 0;
@@ -154,10 +201,15 @@ namespace MajdataPlay.Diagnostics
         /// <returns>The summary, starting with the graphics API.</returns>
         internal static string FormatOverlaySummary(in FrameLatencySnapshot snapshot, double pacingWaitMs)
         {
+#if GODOT
+            return ZString.Format("{0}   CPU {1:F1}ms   GPU {2:F1}ms   start->present n/a   wait n/a   pacing {3:F1}ms",
+                RenderingServer.GetCurrentRenderingDriverName(), snapshot.RenderThreadMs, snapshot.GpuMs, pacingWaitMs);
+#else
             return ZString.Format(
                 "{0}   start->present {1:F1}ms   start->GPU {2}   wait {3:F1}ms   GPU {4:F1}ms   pacing {5:F1}ms",
                 SystemInfo.graphicsDeviceType, snapshot.StartToPresentMs, FormatOptionalMs(snapshot.StartToGpuCompleteMs),
                 snapshot.PresentWaitMs, snapshot.GpuMs, pacingWaitMs);
+#endif
         }
 
         /// <summary>Formats the log message of one window.</summary>
@@ -166,6 +218,12 @@ namespace MajdataPlay.Diagnostics
         /// <returns>The message, including the graphics API and the presentation settings.</returns>
         internal static string FormatLogMessage(in FrameLatencySnapshot snapshot, double pacingWaitMs)
         {
+#if GODOT
+            return ZString.Format("API={0} VSync={1} TargetFPS={2} Mode={3} Refresh={4:F2}Hz Frames={5} | render={6:F2}ms GPU={7:F2}ms pacingWait={8:F2}ms",
+                RenderingServer.GetCurrentRenderingDriverName(), DisplayServer.WindowGetVsyncMode(), Engine.MaxFps,
+                DisplayServer.WindowGetMode(), DisplayServer.ScreenGetRefreshRate(), snapshot.SampleCount,
+                snapshot.RenderThreadMs, snapshot.GpuMs, pacingWaitMs);
+#else
             return ZString.Format(
                 "API={0} VSync={1} MaxQueuedFrames={2} TargetFPS={3} Mode={4} Refresh={5:F2}Hz Frames={6} | " +
                 "main={7:F2}ms presentWait={8:F2}ms render={9:F2}ms GPU={10:F2}ms | " +
@@ -175,6 +233,7 @@ namespace MajdataPlay.Diagnostics
                 snapshot.SampleCount, snapshot.MainThreadMs, snapshot.PresentWaitMs, snapshot.RenderThreadMs,
                 snapshot.GpuMs, snapshot.StartToPresentMs, FormatOptionalMs(snapshot.StartToGpuCompleteMs),
                 FormatOptionalMs(snapshot.MaxStartToGpuCompleteMs), pacingWaitMs);
+#endif
         }
 
         /// <summary>Formats a millisecond value that may be unavailable.</summary>

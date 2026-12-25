@@ -6,7 +6,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO.Storage;
+#if !GODOT
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.ResourceUpdate
@@ -85,7 +87,11 @@ namespace MajdataPlay.ResourceUpdate
             }
 
             // Capture Unity's path before launching workers. Each worker owns its native file reads or APK archive.
+#if GODOT
+            var packagedRoot = PackagedResources.OpenRoot().Location;
+#else
             var packagedRoot = Application.streamingAssetsPath;
+#endif
             var files = v2Hashes.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray();
             progress.Report(new ProgressReport(ExtractingMessage, 0, v2Hashes.Count));
             if (!await ExtractFilesAsync(files, packagedRoot, stagingDirectory, progress, cancellationToken))

@@ -1,7 +1,11 @@
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+#else
 using MajdataPlay.Threading;
+#endif
 using MajdataPlay.Utils;
 using ManagedBass;
 using System;
@@ -10,13 +14,33 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+#if !GODOT
 using UnityEngine;
+#endif
 
 namespace MajdataPlay.Scenes.List
 {
 #nullable enable
+#if GODOT
+    /// <summary>Plays the shared demo schedule on the exported preview node.</summary>
+    internal sealed class PreviewSoundPlayer : IDisposable
+    {
+        /// <summary>Owner of the current source preview.</summary>
+        private readonly Godot.Node _owner;
+
+        /// <summary>The mixer channel to detach immediately on scene exit.</summary>
+        private AudioSampleWrap? _active;
+
+        /// <summary>Attaches to the List scene's original preview object.</summary>
+        /// <param name="owner">The converted PreviewPlayer.</param>
+        internal PreviewSoundPlayer(Godot.Node owner)
+        {
+            _owner = owner;
+        }
+#else
     public class PreviewSoundPlayer : MonoBehaviour
     {
+#endif
         ISongDetail? _currentPreviewSong = null;
         bool _isPreviewPlaying = false;
         int _previewVersion = 0;
@@ -31,15 +55,29 @@ namespace MajdataPlay.Scenes.List
             return ReferenceEquals(_currentPreviewSong, info) && _isPreviewPlaying;
         }
 
+#if GODOT
+        /// <summary>Starts a cancellable preview with the source selection delay.</summary>
+        /// <param name="info">Selected song.</param>
+        /// <param name="loadDelayMS">Delay before decoding a stable selection.</param>
+        /// <param name="token">Cancelled on song change or scene exit.</param>
+        /// <returns>The pending playback lifetime.</returns>
+        public Task PlayPreviewSound(ISongDetail info, int loadDelayMS = 1000, CancellationToken token = default)
+#else
         public void PlayPreviewSound(ISongDetail info, int loadDelayMS = 1000, CancellationToken token = default)
+#endif
         {
             _currentPreviewSong = info;
             _isPreviewPlaying = false;
             var previewVersion = ++_previewVersion;
+#if GODOT
+            ReleasePreview();
+            return PlayPreviewAsync(info, loadDelayMS, token, previewVersion);
+#else
             CabinetLed.SetButtonLight(Color.green, 3);
             CabinetLed.SetCabinetLight(1.0f);
             ListManager.AllBackgroundTasks.Add(PlayPreviewAsync(info, loadDelayMS, token, previewVersion)
                                                .Register($"[{nameof(PreviewSoundPlayer)}]Load song preview"));
+#endif
         }
         async Task PlayPreviewAsync(ISongDetail info, int loadDelayMS, CancellationToken token, int previewVersion)
         {
@@ -52,7 +90,9 @@ namespace MajdataPlay.Scenes.List
             try
             {
                 selectSound.SetVolume(MajEnv.UserSettings.Volume.BGM);
+#if !GODOT
                 await UniTask.SwitchToThreadPool();
+#endif
                 await Task.Delay(loadDelayMS, cancellationToken: token);
 
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -62,7 +102,32 @@ namespace MajdataPlay.Scenes.List
 #if UNITY_ANDROID && !UNITY_EDITOR
                 stage = "load";
 #endif
+#if GODOT
+                if (AudioManager.UsesGodotMixer)
+                {
+                    var path = info.TrackPath;
+                    if (string.IsNullOrEmpty(path) && info is OnlineSongDetail online)
+                    {
+                        previewSample = await GodotAudioSample.LoadAsync(_owner, online.PreviewSource, token);
+                    }
+                    else
+                    {
+                        previewSample = await GodotAudioSample.LoadAsync(_owner, path, token);
+                    }
+                }
+                else
+                {
+                    previewSample = await info.GetPreviewAudioTrackAsync(token: token).AsTask();
+                }
+                token.ThrowIfCancellationRequested();
+                if (_previewVersion != previewVersion || !ReferenceEquals(_currentPreviewSong, info))
+                {
+                    return;
+                }
+                _active = previewSample;
+#else
                 previewSample = await info.GetPreviewAudioTrackAsync(token: token);
+#endif
 
                 var previewOffsetSec = -1f;
                 var previewLengthSec = -1f;
@@ -162,13 +227,21 @@ namespace MajdataPlay.Scenes.List
 #endif
                 _isPreviewPlaying = true;
                 token.ThrowIfCancellationRequested();
+#if GODOT
+                await Task.Delay(500, token);
+#else
                 await UniTask.Delay(500, cancellationToken: token, cancelImmediately: true);
+#endif
                 token.ThrowIfCancellationRequested();
                 for (var i = 1f; i > 0; i = i - 0.2f)
                 {
                     token.ThrowIfCancellationRequested();
                     selectSound.Volume = i * MajEnv.UserSettings.Volume.BGM;
+#if GODOT
+                    await Task.Delay(100, token);
+#else
                     await UniTask.Delay(100, cancellationToken: token, cancelImmediately: true);
+#endif
                 }
                 while (true)
                 {
@@ -183,10 +256,18 @@ namespace MajdataPlay.Scenes.List
                                 {
                                     token.ThrowIfCancellationRequested();
                                     previewSample.Volume = i * MajEnv.UserSettings.Volume.BGM;
+#if GODOT
+                                    await Task.Delay(100, token);
+#else
                                     await UniTask.Delay(100, cancellationToken: token, cancelImmediately: true);
+#endif
                                 }
                                 previewSample.Pause();
+#if GODOT
+                                await Task.Delay(1000, token);
+#else
                                 await UniTask.Delay(1000, cancellationToken: token, cancelImmediately: true);
+#endif
                                 previewSample.Volume = MajEnv.UserSettings.Volume.BGM;
                                 previewSample.CurrentSec = previewOffsetSec;
                                 previewSample.Play();
@@ -194,7 +275,13 @@ namespace MajdataPlay.Scenes.List
                         }
                     }
                     previewSample.Volume = MajEnv.UserSettings.Volume.BGM;
+#if GODOT
+                    token.ThrowIfCancellationRequested();
+                    await _owner.ToSignal(_owner.GetTree(), Godot.SceneTree.SignalName.ProcessFrame);
+                    token.ThrowIfCancellationRequested();
+#else
                     await UniTask.Yield(token, cancelImmediately: true);
+#endif
                 }
             }
             finally
@@ -206,8 +293,19 @@ namespace MajdataPlay.Scenes.List
                 }
                 if (previewSample is not null && !previewSample.IsEmpty)
                 {
+#if GODOT
+                    if (_previewVersion == previewVersion && ReferenceEquals(_active, previewSample))
+                    {
+                        ReleasePreview();
+                    }
+                    else if (previewSample is GodotAudioSample)
+                    {
+                        previewSample.Dispose();
+                    }
+#else
                     previewSample.Pause();
                     previewSample.IsLoop = false;
+#endif
                 }
 #if UNITY_ANDROID && !UNITY_EDITOR
                 if (requested != 0)
@@ -219,8 +317,40 @@ namespace MajdataPlay.Scenes.List
 #endif
             }
         }
+#if GODOT
+        /// <summary>Stops cached BASS previews and releases scene-owned engine streams.</summary>
+        private void ReleasePreview()
+        {
+            var sample = _active;
+            _active = null;
+            if (sample is GodotAudioSample)
+            {
+                sample.Dispose();
+            }
+            else if (sample != null && !sample.IsEmpty)
+            {
+                sample.Pause();
+                sample.IsLoop = false;
+            }
+        }
+
+        /// <summary>Releases the preview and restores the original selection music level.</summary>
+        public void Dispose()
+        {
+            Stop();
+        }
+
+        /// <summary>Stops this selection without retiring the converted preview owner.</summary>
+        internal void Stop()
+        {
+            _previewVersion++;
+            _currentPreviewSong = null;
+            _isPreviewPlaying = false;
+            ReleasePreview();
+#else
         private void OnDestroy()
         {
+#endif
             var selectSound = MajInstances.AudioManager.GetSFX("bgm_select.mp3");
             selectSound.SetVolume(MajEnv.UserSettings.Volume.BGM);
         }

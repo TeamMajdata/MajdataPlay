@@ -10,7 +10,11 @@ using System.Net;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+#if GODOT
+using Sprite = Godot.Texture2D;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Net
@@ -230,7 +234,12 @@ namespace MajdataPlay.Net
                         await download.Content.CopyToAsync(buffer, MajEnv.HttpBufferSize, token).ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
                         var bytes = buffer.GetBuffer().AsMemory(0, (int)buffer.Length);
+#if GODOT
+                        await UniTask.SwitchToSynchronizationContext(GodotPlayer.PlayerSession.MainThread, token);
+                        return GodotPlayer.PlayerSession.Texture(bytes.Span);
+#else
                         return await SpriteLoader.LoadFromMemoryAsync(bytes, token: token);
+#endif
                     }
                 }
                 catch (Exception e) when (e is IOException or System.Net.Http.HttpRequestException)
@@ -240,7 +249,11 @@ namespace MajdataPlay.Net
                 }
                 if (onError is not null)
                 {
+#if GODOT
+                    await UniTask.SwitchToSynchronizationContext(GodotPlayer.PlayerSession.MainThread, token);
+#else
                     await UniTask.SwitchToMainThread(token);
+#endif
                     onError("MAJTEXT_LOGIN_DOWNLOAD_AVATAR_FAILED_RETRIED_TIMES_{0}/{1}".i18n(attempt, MajEnv.HttpRequestMaxRetry + 1), true);
                 }
             }

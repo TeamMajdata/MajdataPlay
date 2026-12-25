@@ -1,5 +1,7 @@
 ﻿using MajdataPlay.Buffers;
+#if !GODOT
 using MajdataPlay.Editor;
+#endif
 using MajdataPlay.IO;
 using MajdataPlay.Numerics;
 using MajdataPlay.Scenes.Game.Notes.Slide;
@@ -9,14 +11,20 @@ using MajdataPlay.Settings;
 using System;
 using System.Collections.Generic;
 using System.Text;
+#if GODOT
+using Vector3 = Godot.Vector3;
+#else
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
     internal sealed class ExtendSlideDrop : SingleSlideBase
     {
+#if !GODOT
         [field: ReadOnlyField]
         [field: SerializeField]
+#endif
         public ExtendSlideMetadata? Metadata { get; set; }
         /// <summary>
         /// Gets or sets the judge table predefined in <see cref="Slide.Utils.SlideTables"/> for the shape of this slide,
@@ -31,6 +39,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         public string SlideCode { get; set; } = string.Empty;
 
 
+#if !GODOT
         protected override void Awake()
         {
             base.Awake();
@@ -55,6 +64,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             NoteHelper.Sorting.SetPosition(starTransforms[0], Vector3.zero);
             starTransforms[0].localScale = new Vector3(0f, 0f, 1f);
         }
+#endif
         public override void Init()
         {
             if(Metadata is not ExtendSlideMetadata metadata)
@@ -69,7 +79,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             // Init SlideOk
             InitSlideOk(metadata);
-
             LoadSkin();
 
             // 计算Slide淡入时机
@@ -92,6 +101,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             FadeInDurationTimeSec = (FadeInCompletedTiming - FadeInTiming).Clamp(0, 0.2f);
             FadeInCutoffTiming = FadeInTiming + FadeInDurationTimeSec;
 
+#if GODOT
+            SetSlideBarAlpha(0f);
+            SlideLength = SlideBars.Count + 1;
+#else
             var starTransforms = StarTransforms.Span;
             NoteHelper.Sorting.SetPosition(starTransforms[0], StarPositions[0]);
             starTransforms[0].transform.localScale = new Vector3(0f, 0f, 1f);
@@ -100,6 +113,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             SetStarActive(false);
             SetSlideBarAlpha(0f);
             SlideLength = SlideBars.Count + 1;
+#endif
 
             State = NoteStatus.Inited;
             DJAutoplayRatio = SlideLength / 14;
@@ -111,7 +125,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         /// <param name="metadata">The parsed slide.</param>
         private void InitSlideTable(ExtendSlideMetadata metadata)
         {
-            Table = PredefinedTable ?? BuildSlideTable(metadata);
+            Table = PredefinedTable ?? ExtendSlideHelper.BuildSlideTable(metadata);
             JudgeQueues[0] = Table.JudgeQueue;
             JudgeQueueLength = Table.JudgeQueue.Length;
             if (!USERSETTING_SLIDE_SKIPPING)
@@ -127,53 +141,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             JudgeTiming = StartTiming + (Length * (1 - percent));
             LastWaitTimeSec = Length * percent;
         }
-        /// <summary>Generates the judge table from the judge areas found by the slide code algorithm.</summary>
-        /// <param name="metadata">The parsed slide.</param>
-        /// <returns>The generated table.</returns>
-        private static SlideTable BuildSlideTable(ExtendSlideMetadata metadata)
-        {
-            using var areas = new PooledList<SlideArea>();
-            var parsingAreas = metadata.JudgeAreaQueue;
-            var areaQueue = (stackalloc (SensorArea, bool)[2]);
-            for (var i = 0; i < parsingAreas.Length; i++)
-            {
-                var parsingArea = parsingAreas[i];
-                var isLast = i == parsingAreas.Length - 1;
-                var length = 1;
-                areaQueue[0] = (parsingArea.SensorA, isLast);
-                if(parsingArea.SensorB is SensorArea sArea)
-                {
-                    areaQueue[1] = (sArea, isLast);
-                    length = 2;
-                }
-                areas.Add(new SlideArea(areaQueue.Slice(0, length),
-                          parsingArea.ArrowProgressPush,
-                          parsingArea.ArrowProgressFinish)
-                    );
-            }
-            if (areas.Count <= 3)
-            {
-                var @as = areas.AsSpan();
-                ref var area = ref @as[1];
-                if(areas.Count == 2)
-                {
-                    area = ref @as[0];
-                }
-                area.IsSkippable = false;
-            }
-
-            var rentedBuffer = Pool<SlideArea>.Rent(areas.Count);
-            areas.CopyTo(rentedBuffer);
-
-            return new SlideTable(rentedBuffer, areas.Count)
-            {
-                Const = metadata.SlideConst,
-                ClassicConst = metadata.SlideConst,
-            };
-        }
         private void InitArrowAndPath(ExtendSlideMetadata metadata)
         {
+#if !GODOT
             var arrowPrefab = RuntimeDatabase.Note.Prefab.SlideArrow;
+#endif
             StartPos = ((int)metadata.JudgeAreaQueue[0].SensorA) + 1;
             EndPos = ((int)metadata.JudgeAreaQueue[metadata.JudgeAreaQueue.Length - 1].SensorA) + 1;
 
@@ -181,16 +153,23 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             for (var i = 0; i < metadata.StarPoses.Length; i++)
             {
                 var starInfo = metadata.StarPoses[i];
+#if GODOT
+                StarPositions.Add(new Vector3(starInfo.X, starInfo.Y, 0));
+                StarRotations.Add(StarAngle(starInfo.RotZ));
+#else
                 StarPositions.Add(new Vector3(starInfo.X, starInfo.Y));
                 StarRotations.Add(Quaternion.Euler(new Vector3(0, 0, starInfo.RotZ) + new Vector3(0f, 0f, 18f)));
+#endif
             }
 
             for (var i = 0; i < metadata.ArrowPoses.Length; i++)
             {
+#if !GODOT
                 var arrowInfo = metadata.ArrowPoses[i];
                 var pos = new Vector3(arrowInfo.X, arrowInfo.Y);
                 var arrowRot = Quaternion.Euler(new Vector3(0, 0, arrowInfo.RotZ));
 
+#endif
                 if (i == 0 ||
                     i == metadata.ArrowPoses.Length - 1 ||
                     (i == metadata.ArrowPoses.Length - 2 && metadata.ConditionalLastArrow))
@@ -198,6 +177,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     continue;
                 }
                 
+#if GODOT
+                var arrow = metadata.ArrowPoses[i];
+                SlideBarRenderers.Add(new GodotPlayer.NoteSprite
+                {
+                    localPosition = new Vector3(arrow.X, arrow.Y, 0f),
+                    localScale = new Vector3(USERSETTING_SLIDE_SCALE, USERSETTING_SLIDE_SCALE, 1f),
+                    CanvasAngle = -Godot.Mathf.DegToRad(arrow.RotZ)
+                });
+#else
                 var arrowObj = Instantiate(arrowPrefab, Transform);
                 var arrowTransform = arrowObj.transform;
                 var arrowRenderer = arrowObj.GetComponent<SpriteRenderer>();
@@ -209,6 +197,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 arrowTransform.localScale *= USERSETTING_SLIDE_SCALE;
                 arrowTransform.position = pos;
                 arrowTransform.rotation = arrowRot;
+#endif
             }
         }
         private void InitSlideOk(ExtendSlideMetadata metadata)
@@ -226,6 +215,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
             var pose = metadata.OkPose;
             var rotZ = pose.RotZ;
+#if GODOT
+            SlideOK.Position = new Godot.Vector2(pose.X, -pose.Y);
+            SlideOK.Angle = -Godot.Mathf.DegToRad(rotZ);
+#else
             NoteHelper.Sorting.SetPosition(SlideOK.transform, new Vector3(pose.X, pose.Y));
             //SlideOK.transform.rotation = Quaternion.Euler(new Vector3(0, 0, pose.RotZ));
             //if (IsJustR)
@@ -234,6 +227,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             //}
             SlideOK.transform.rotation = Quaternion.AngleAxis(rotZ, Vector3.forward);
 
+#endif
             switch(metadata.OkType)
             {
                 case SlideOkType.CircleL:
@@ -251,10 +245,17 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
         }
 
+#if GODOT
+        /// <inheritdoc/>
+        public override void Dispose()
+#else
         void OnDestroy()
+#endif
         {
+#if !GODOT
             // 这个消息会遮蔽 NoteDrop.OnDestroy，所以在这里保留它的行为
             Active = false;
+#endif
             if (Table is not null)
             {
                 Table.Dispose();

@@ -1,4 +1,6 @@
-﻿using Cysharp.Threading.Tasks;
+﻿#if !GODOT
+using Cysharp.Threading.Tasks;
+#endif
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Utils;
@@ -34,8 +36,10 @@ namespace MajdataPlay.Settings
             try
             {
                 var storageDirectory = s_storageDirectory ??= MajEnv.RootDirectory;
+#if !GODOT
                 await UniTask.SwitchToThreadPool();
                 GameManager.OnSave += OnSave;
+#endif
                 var storageFile = storageDirectory.FindFile(StorageFileName);
                 if (storageFile is null)
                 {

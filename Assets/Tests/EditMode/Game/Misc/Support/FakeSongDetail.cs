@@ -4,7 +4,11 @@ using System.Threading.Tasks;
 using MajdataPlay.IO;
 using MajdataPlay.Net;
 using MajSimai;
+#if GODOT
+using Sprite = Godot.Texture2D;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.Misc.Support
@@ -15,6 +19,17 @@ namespace MajdataPlay.Tests.Game.Misc.Support
     /// </summary>
     internal sealed class FakeSongDetail : ISongDetail
     {
+#if GODOT
+        /// <summary>Gets the empty media path of this in-memory chart fixture.</summary>
+        public string TrackPath => string.Empty;
+
+        /// <summary>Gets the empty jacket path of this in-memory chart fixture.</summary>
+        public string CoverPath => string.Empty;
+
+        /// <summary>Gets the empty movie path of this in-memory chart fixture.</summary>
+        public string VideoPath => string.Empty;
+#endif
+
         /// <summary>The seven designer names, one per chart level.</summary>
         private readonly string[] _designers;
 

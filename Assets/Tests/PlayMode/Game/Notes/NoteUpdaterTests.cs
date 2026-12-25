@@ -10,7 +10,9 @@ using MajdataPlay.Tests.Game.Notes.PlayMode.Support;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+#if !GODOT
 using Object = UnityEngine.Object;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.Notes.PlayMode
@@ -26,6 +28,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+        }
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
@@ -33,6 +42,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
         }
 
+#endif
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         [TearDown]
         public void TearDown()
@@ -40,6 +50,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Dispose();
         }
 
+#if !GODOT
         /// <summary>Checks that Init collects matching notes and skips children without the note component.</summary>
         [Test]
         public void Init_CollectsOnlyMatchingNotes()
@@ -51,12 +62,17 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             Assert.That(PrivateMember.GetField<TapDrop[]>(_rig.TapUpdater, "NoteInstances"), Is.EqualTo(new[] { tap }));
         }
+#endif
 
         /// <summary>Checks that notes are only updated between initialization and their end.</summary>
         [Test]
         public void Dispatch_SkipsNotesOutOfPlay()
         {
+#if GODOT
+            var waiting = _rig.Spawn<TapDrop>();
+#else
             var waiting = _rig.Spawn<TapDrop>(_rig.TapTemplate, _rig.TapParent);
+#endif
             var playing = _rig.SpawnTap(GameplayRig.TapInfo(timing: 1f));
             _rig.Controller.ThisFrameSec = 0.6f;
 
@@ -67,10 +83,12 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             Assert.That(waiting.State, Is.EqualTo(NoteStatus.Start));
             Assert.That(playing.State, Is.EqualTo(NoteStatus.Running));
+#if !GODOT
             Assert.That(_rig.TapUpdater.PreUpdateElapsedMs, Is.EqualTo(0d));
             Assert.That(_rig.TapUpdater.UpdateElapsedMs, Is.EqualTo(0d));
             Assert.That(_rig.TapUpdater.FixedUpdateElapsedMs, Is.EqualTo(0d));
             Assert.That(_rig.TapUpdater.LateUpdateElapsedMs, Is.EqualTo(0d));
+#endif
         }
 
         /// <summary>Checks that the hold, touch and touch hold updaters drive their notes and skip finished ones.</summary>
@@ -141,17 +159,31 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         [UnityTest]
         public IEnumerator SlideUpdater_DispatchesEverySlideKind()
         {
+#if GODOT
+            var wifi = _rig.SpawnSlide<WifiDrop>();
+#else
             var wifi = _rig.SpawnSlide<WifiDrop>(NoteTemplates.Wifi(_rig.Templates, _rig.StarTemplate));
+#endif
             wifi.Timing = 0.5f;
             wifi.StartTiming = 1f;
             wifi.Length = 1f;
             wifi.Init();
+#if GODOT
+            var probe = _rig.SpawnSlide<ProbeSlide>();
+#else
             var probe = _rig.Objects.Add<ProbeSlide>("Probe");
+#endif
             probe.Init();
             ExtendSlideDrop? extend = null;
+#if !GODOT
             if (_rig.Runtime != null)
+#endif
             {
+#if GODOT
+                extend = _rig.SpawnSlide<ExtendSlideDrop>();
+#else
                 extend = _rig.SpawnSlide<ExtendSlideDrop>(NoteTemplates.ExtendSlide(_rig.Templates, _rig.StarTemplate));
+#endif
                 extend.Metadata = new MajdataPlay.Scenes.Game.Parsing.Slide.ExtendSlideMetadata(
                     new[]
                     {
@@ -195,6 +227,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(_rig.Counter.JudgeStats.SlideMissCount, Is.EqualTo(extend is null ? 1 : 2));
         }
 
+#if !GODOT
         /// <summary>Checks that every updater registers itself as singleton and releases it when destroyed.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -222,12 +255,17 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(Majdata<SlideUpdater>.IsNull, Is.True);
             Assert.That(Majdata<SlideOKUpdater>.IsNull, Is.True);
         }
+#endif
 
         /// <summary>Creates an initialized line3 slide.</summary>
         /// <returns>The slide.</returns>
         private SlideDrop CreateSlide()
         {
+#if GODOT
+            var slide = _rig.SpawnNative("line3");
+#else
             var slide = _rig.SpawnSlide<SlideDrop>(_rig.CreateSlideTemplate("line3"));
+#endif
             slide.Timing = 0.5f;
             slide.StartTiming = 1f;
             slide.Length = 1f;

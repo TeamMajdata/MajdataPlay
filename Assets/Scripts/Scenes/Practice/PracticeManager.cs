@@ -1,5 +1,12 @@
+#if GODOT
+using Mathf = System.Math;
+using TextMeshProUGUI = MajdataPlay.GodotPlayer.SceneText;
+using TextMeshPro = MajdataPlay.GodotPlayer.SceneText;
+using Cysharp.Text;
+#else
 using Cysharp.Text;
 using Cysharp.Threading.Tasks;
+#endif
 using MajdataPlay.Extensions;
 using MajdataPlay.IO;
 using MajdataPlay.Numerics;
@@ -9,14 +16,21 @@ using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
+#if !GODOT
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+#endif
 
 namespace MajdataPlay.Scenes.Practice
 {
 #nullable enable
+#if GODOT
+    /// <summary>Runs the source range, playback-speed and input controller on a Godot preview.</summary>
+    internal sealed class PracticeManager : IUiInputRoot, IDisposable
+#else
     public class PracticeManager : MonoBehaviour, IUiInputRoot
+#endif
     {
         /// <inheritdoc/>
         MajScenes IUiInputRoot.InputScene => MajScenes.Practice;
@@ -38,11 +52,24 @@ namespace MajdataPlay.Scenes.Practice
 
         public TextMeshProUGUI startTimeText;
         public TextMeshProUGUI endTimeText;
+#if GODOT
+        /// <summary>The converted graph rectangle.</summary>
+        private readonly Godot.Control chartAnalyzer;
+
+        /// <summary>The authored range highlight.</summary>
+        private readonly Godot.Control selectionBox;
+
+        /// <summary>The authored progress fill.</summary>
+        private readonly Godot.Control progress;
+#else
         public ChartVisualDisplayer chartAnalyzer;
         public RectTransform selectionBox;
+#endif
         public TextMeshProUGUI timeText;
         public TextMeshProUGUI rTimeText;
+#if !GODOT
         public Slider progress;
+#endif
 
         private const string TIME_STRING = "{0}:{1:00}.{2:000}";
 
@@ -52,14 +79,20 @@ namespace MajdataPlay.Scenes.Practice
         private InputRepeatState _playbackSpeedInput;
         private AudioSampleWrap? _audioTrack = AudioSampleWrap.Empty;
 
+#if !GODOT
         [SerializeField]
+#endif
         private TextMeshProUGUI _playbackSpeedTitle;
 
+#if !GODOT
         [SerializeField]
+#endif
         private TextMeshPro _playbackSpeedValue;
 
+#if !GODOT
         private CancellationTokenSource cts = new CancellationTokenSource();
 
+#endif
         private int _practiceCount = 114514;
         private float _step = 0.2f;
         private float _playbackSpeed = 1f;
@@ -70,6 +103,29 @@ namespace MajdataPlay.Scenes.Practice
         private GameInfo _gameInfo;
         private SimaiFile _simaiFile;
 
+#if GODOT
+        /// <summary>Binds the exported practice controls to the loaded source track and chart.</summary>
+        /// <param name="display">Main canvas in the converted scene.</param>
+        /// <param name="info">The active practice round.</param>
+        /// <param name="track">Seekable song preview.</param>
+        /// <param name="file">The selected simai file, including its original audio offset.</param>
+        internal PracticeManager(Godot.Control display, GameInfo info, AudioSampleWrap track, SimaiFile file)
+        {
+            Majdata<PracticeManager>.Instance = this;
+            _gameInfo = info;
+            _simaiFile = file;
+            _audioTrack = track;
+            _totalTime = (float)track.Length.TotalSeconds;
+            startTimeText = new TextMeshProUGUI(display.GetNode<Godot.Label>("Text (TMP) (2)"));
+            endTimeText = new TextMeshProUGUI(display.GetNode<Godot.Label>("Text (TMP) (3)"));
+            timeText = new TextMeshProUGUI(display.GetNode<Godot.Label>("Time/TimeText"));
+            rTimeText = new TextMeshProUGUI(display.GetNode<Godot.Label>("Time/RTimeText"));
+            chartAnalyzer = display.GetNode<Godot.Control>("Image/ChartAnalyzer");
+            selectionBox = chartAnalyzer.GetNode<Godot.Control>("Image");
+            progress = display.GetNode<Godot.Control>("Time/Progress/Fill Area/Fill");
+            _playbackSpeedTitle = new TextMeshProUGUI(display.GetNode<Godot.Label>("PlaybackSpeed/Title"));
+            _playbackSpeedValue = new TextMeshPro(display.GetNode<Godot.Label>("PlaybackSpeed/Value"));
+#else
         private float _touchSimulationRadius = 0f;
 
         private void Awake()
@@ -82,10 +138,12 @@ namespace MajdataPlay.Scenes.Practice
         private void Start()
         {
             _gameInfo = Majdata<GameInfo>.Instance!;
+#endif
             _gameInfo.PracticeCount = _practiceCount;
             _playbackSpeed = MajEnv.SystemSettings.Mod.PlaybackSpeed;
             _playbackSpeedTitle.text = "MAJSETTING_PROPERTY_PlaybackSpeed".i18n();
             _playbackSpeedValue.text = ZString.Format("{0:F2}", _playbackSpeed);
+#if !GODOT
             InitAsync().Forget();
         }
         private async UniTaskVoid InitAsync()
@@ -113,6 +171,9 @@ namespace MajdataPlay.Scenes.Practice
                 var chart = await SimaiParser.ParseChartAsync(songinfo.Levels[levelIndex], songinfo.Designers[levelIndex], maidata);
                 await UniTask.SwitchToMainThread();
                 chartAnalyzer.SetSimaiChart(chart, 0, _totalTime);
+#else
+            {
+#endif
                 if (_gameInfo.TimeRange is not null)
                 {
                     _startTime = (float)_gameInfo.TimeRange.Value.Start;
@@ -133,13 +194,16 @@ namespace MajdataPlay.Scenes.Practice
             _audioTrack.Play();
             _audioTrack.CurrentSec = _startTime;
             _audioTrack.Volume = MajEnv.UserSettings.Volume.BGM;
+#if !GODOT
             CabinetLed.SetAllLight(Color.white);
             CabinetLed.SetButtonLight(Color.green, 3);
             CabinetLed.SetButtonLight(Color.red, 4);
             MajInstances.SceneSwitcher.FadeOut();
+#endif
             _playbackSpeedInput.SuppressUntilRelease();
             _isInited = true;
         }
+#if !GODOT
         private void OnEnable()
         {
             UiInputRouter.Register(this);
@@ -150,6 +214,7 @@ namespace MajdataPlay.Scenes.Practice
             UiInputRouter.Unregister(this);
         }
 
+#endif
         /// <inheritdoc/>
         void IUiInputHandler.CancelInput()
         {
@@ -318,7 +383,12 @@ namespace MajdataPlay.Scenes.Practice
             _endIncreaseHold.Cancel();
         }
 
+#if GODOT
+        /// <summary>Updates the preview highlight, time labels and loop point.</summary>
+        internal void Update()
+#else
         private void Update()
+#endif
         {
             if (!_isInited || _isExited || _audioTrack is null)
             {
@@ -337,34 +407,64 @@ namespace MajdataPlay.Scenes.Practice
         {
             var start = TimeSpan.FromSeconds(_startTime - _simaiFile.Offset);
             var end = TimeSpan.FromSeconds(_endTime - _simaiFile.Offset);
+#if GODOT
+            var anarect = (width: chartAnalyzer.Size.X, height: chartAnalyzer.Size.Y);
+#else
             var anarect = chartAnalyzer.GetComponent<RectTransform>().rect;
+#endif
             var x = (_startTime - _simaiFile.Offset) / _totalTime * anarect.width;
             var width = (_endTime - _startTime) / _totalTime * anarect.width;
 
             startTimeText.text = ZString.Format(TIME_STRING, start.Minutes, start.Seconds, start.Milliseconds);
             endTimeText.text = ZString.Format(TIME_STRING, end.Minutes, end.Seconds, end.Milliseconds);
+#if GODOT
+            selectionBox.Size = new Godot.Vector2((float)width, anarect.height);
+            selectionBox.Position = new Godot.Vector2((float)x, 0);
+#else
             selectionBox.sizeDelta = new Vector2((float)width, anarect.height);
             selectionBox.anchoredPosition = new Vector2((float)x, 0);
 
-            var audioLen = _audioTrack.Length;
+#endif
+            var audioLen = _audioTrack!.Length;
             var current = TimeSpan.FromSeconds(_audioTrack.CurrentSec - _simaiFile.Offset);
             var remaining = audioLen - current;
             timeText.text = ZString.Format(TIME_STRING, current.Minutes, current.Seconds, current.Milliseconds);
             rTimeText.text = ZString.Format(TIME_STRING, remaining.Minutes, remaining.Seconds, remaining.Milliseconds);
-            progress.value = ((float)(current.TotalMilliseconds / audioLen.TotalMilliseconds)).Clamp(0, 1);
+            var fraction = ((float)(current.TotalMilliseconds / audioLen.TotalMilliseconds)).Clamp(0, 1);
+#if GODOT
+            progress.AnchorRight = fraction;
+#else
+            progress.value = fraction;
+#endif
         }
+#if GODOT
+        /// <summary>Releases the Godot preview when its scene is removed.</summary>
+        public void Dispose()
+#else
         private void OnDestroy()
+#endif
         {
             if (ReferenceEquals(Majdata<PracticeManager>.Instance, this))
             {
                 Majdata<PracticeManager>.Free();
             }
             CancelInput();
+#if GODOT
+            if (_audioTrack is GodotPlayer.GodotAudioSample)
+            {
+                _audioTrack.Dispose();
+            }
+            else
+            {
+                _audioTrack?.Stop();
+            }
+#else
             cts?.Cancel();
             InputManager.TouchButtonRingEdge = 5.4f;
             _audioTrack?.Stop();
-            _audioTrack = null;
             MajEnv.UserSettings.Touch.TouchSimulationRadius = _touchSimulationRadius;
+#endif
+            _audioTrack = null;
             _isExited = true;
         }
     }

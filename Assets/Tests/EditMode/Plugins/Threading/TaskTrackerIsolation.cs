@@ -4,7 +4,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using MajdataPlay.Threading;
+#if !GODOT
 using UnityEngine.SceneManagement;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Plugins.Threading
@@ -60,12 +62,22 @@ namespace MajdataPlay.Tests.Plugins.Threading
         /// <returns>The scene path, an unsaved scene marker or the no-scene marker.</returns>
         public static string DescribeActiveScene()
         {
+#if GODOT
+            var tree = (global::Godot.SceneTree)global::Godot.Engine.GetMainLoop();
+            var scene = tree.CurrentScene;
+            if (scene == null)
+            {
+                return "No active scene";
+            }
+            return string.IsNullOrEmpty(scene.SceneFilePath) ? scene.Name + " (unsaved)" : scene.SceneFilePath;
+#else
             var scene = SceneManager.GetActiveScene();
             if (!scene.IsValid())
             {
                 return "No active scene";
             }
             return string.IsNullOrEmpty(scene.path) ? scene.name + " (unsaved)" : scene.path;
+#endif
         }
 
         /// <summary>Finds the snapshots registered under a name.</summary>

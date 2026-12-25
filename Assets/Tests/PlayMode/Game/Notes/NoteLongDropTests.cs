@@ -22,6 +22,10 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>The isolation scope of the current test.</summary>
         private NoteTestEnvironment _environment = null!;
+#if GODOT
+        /// <summary>Owns the real note services for the standalone probe.</summary>
+        private GameplayRig _rig = null!;
+#endif
 
         /// <summary>The note controller the probes read during Awake.</summary>
         private FakeNoteController _controller = null!;
@@ -70,16 +74,26 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         [SetUp]
         public void SetUp()
         {
+#if GODOT
+            _rig = new GameplayRig();
+            _environment = _rig.Environment;
+            _controller = _rig.Controller;
+#else
             _environment = new NoteTestEnvironment();
             _controller = new FakeNoteController();
             Majdata<INoteController>.Instance = _controller;
+#endif
         }
 
         /// <summary>Destroys the probes and restores the global state.</summary>
         [TearDown]
         public void TearDown()
         {
+#if GODOT
+            _rig.Dispose();
+#else
             _environment.Dispose();
+#endif
         }
 
         /// <summary>Checks every press ratio bucket of the deluxe hold end judgment.</summary>
@@ -219,7 +233,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         /// <returns>The probe.</returns>
         private ProbeLongDrop CreateHold()
         {
+#if GODOT
+            var hold = _rig.Spawn<ProbeLongDrop>();
+#else
             var hold = _environment.Objects.Add<ProbeLongDrop>();
+#endif
             hold.Timing = 1f;
             hold.AnswerTiming = 1f;
             hold.Length = HoldLength;

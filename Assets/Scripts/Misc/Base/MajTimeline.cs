@@ -61,6 +61,7 @@ namespace MajdataPlay
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private set;
         }
+#if !GODOT
         public static float FixedDeltaTime
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -73,6 +74,7 @@ namespace MajdataPlay
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get => UnityEngine.Time.fixedUnscaledDeltaTime;
         }
+#endif
         public static float TimeScale { get; set; } = 1;
         public static ITimeProvider TimeProvider
         {
@@ -87,6 +89,13 @@ namespace MajdataPlay
             get => _builtInTimeProviders;
         }
 
+        /// <summary>The original player's default clock for each host platform.</summary>
+#if UNITY_STANDALONE_WIN
+        internal const BuiltInTimeProvider PlayerTimeProvider = BuiltInTimeProvider.Winapi;
+#else
+        internal const BuiltInTimeProvider PlayerTimeProvider = BuiltInTimeProvider.Stopwatch;
+#endif
+
         static ulong _frameCount = 0;
         static ITimeProvider _currentTimer;
         static TimeSpan _lastUpdateTime = TimeSpan.Zero;
@@ -98,7 +107,11 @@ namespace MajdataPlay
         };
         static MajTimeline()
         {
+#if GODOT
+            _currentTimer = _builtInTimeProviders.Span[(int)PlayerTimeProvider];
+#else
             _currentTimer = _builtInTimeProviders.Span[0];
+#endif
         }
         public static MajTimer CreateTimer()
         {

@@ -1,18 +1,22 @@
 using System;
 using System.Collections.Generic;
+#if !GODOT
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Utils;
 using UnityEngine.InputSystem;
 using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
+#endif
 
 #nullable enable
 namespace MajdataPlay.IO
 {
-    /// <summary>Samples touchscreen contacts on the Unity main thread.</summary>
+    /// <summary>Samples touchscreen contacts on the engine main thread.</summary>
     internal sealed class ScreenTouchPanelDevice : ITouchPanelDevice, IButtonRingDevice
     {
         readonly PointerInputState _state = new();
+#if !GODOT
         float _maxTouchRadius = -1f;
+#endif
 
         public bool IsConnected { get; private set; }
         public ReadOnlySpan<int> ButtonClickedCount => _state.ButtonClickedCount;
@@ -23,6 +27,14 @@ namespace MajdataPlay.IO
             _state.BeginFrame();
             try
             {
+#if GODOT
+                var input = GodotPlayer.PlayerSession.Instance.Controls;
+                IsConnected = input.HasScreenTouches || Godot.DisplayServer.IsTouchscreenAvailable();
+                if (ScreenTouchMapper.IsInitialized)
+                {
+                    input.SampleTouches(_state);
+                }
+#else
                 IsConnected = Touchscreen.current != null;
                 var camera = SceneSwitcher.MainCamera;
                 if (!ScreenTouchMapper.IsInitialized || camera == null)
@@ -49,6 +61,7 @@ namespace MajdataPlay.IO
                         _maxTouchRadius = radius;
                     }
                 }
+#endif
             }
             finally
             {
@@ -56,6 +69,7 @@ namespace MajdataPlay.IO
             }
         }
 
+#if !GODOT
         /// <summary>Dates a touch zone entry using the event that supplied the sampled position.</summary>
         /// <param name="touch">The active touch record.</param>
         /// <param name="sampleTicks">The latest input-clock time allowed for the record.</param>
@@ -75,6 +89,7 @@ namespace MajdataPlay.IO
             return InputClock.TryFromRuntime(eventTime, 0, sampleTicks, out var ticks) ? ticks : 0;
         }
 
+#endif
         /// <summary>Gets the individual pointer clicks for an outer button in the current frame.</summary>
         /// <param name="index">The physical button index.</param>
         /// <returns>The clicks ordered by timestamp.</returns>

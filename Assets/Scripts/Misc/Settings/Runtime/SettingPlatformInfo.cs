@@ -14,7 +14,17 @@ namespace MajdataPlay.Settings
         {
             get
             {
-#if UNITY_ANDROID
+#if GODOT
+                return Godot.OS.GetName() switch
+                {
+                    "Windows" => SettingPlatform.Windows,
+                    "macOS" => SettingPlatform.MacOS,
+                    "Linux" => SettingPlatform.Linux,
+                    "Android" => SettingPlatform.Android,
+                    "iOS" => SettingPlatform.IOS,
+                    _ => SettingPlatform.None
+                };
+#elif UNITY_ANDROID
                 return SettingPlatform.Android;
 #elif UNITY_IOS
                 return SettingPlatform.IOS;

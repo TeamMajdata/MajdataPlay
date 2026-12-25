@@ -8,7 +8,11 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+#if GODOT
+using Sprite = Godot.Texture2D;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Net

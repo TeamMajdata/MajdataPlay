@@ -184,6 +184,21 @@ namespace MajdataPlay.Rendering
             {
                 return false;
             }
+            return TryResolveMapping(in contour, sourceUvToLocal, out uvMapping, out uvClamp, out decode);
+        }
+
+        /// <summary>Resolves the serialized mapping without requiring a graphics device during scene conversion.</summary>
+        /// <param name="contour">Original sprite contour descriptor.</param>
+        /// <param name="sourceUvToLocal">Original UV to local sprite transform.</param>
+        /// <param name="uvMapping">Atlas tile transform.</param>
+        /// <param name="uvClamp">Texel center limits in the original atlas.</param>
+        /// <param name="decode">Original scale and offset for distance decoding.</param>
+        /// <returns>Whether a compatible mapping was found.</returns>
+        internal bool TryResolveMapping(in Contour contour, Vector4 sourceUvToLocal, out Vector4 uvMapping, out Vector4 uvClamp, out Vector2 decode)
+        {
+            uvMapping = default;
+            uvClamp = default;
+            decode = default;
             foreach (var entry in _entries)
             {
                 if (!entry.Contour.Matches(contour))

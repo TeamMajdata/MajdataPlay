@@ -4,7 +4,13 @@ using System.Runtime.InteropServices;
 using MajdataPlay.IO;
 using MajdataPlay.Settings;
 using NUnit.Framework;
+#if GODOT
+using Godot;
+using InputPoint = Godot.Vector4;
+#else
 using UnityEngine;
+using InputPoint = UnityEngine.Vector3;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.IO
@@ -21,15 +27,19 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>The sensor index written directly into the position samples.</summary>
         private const int WrittenSensor = 10;
 
+#if !GODOT
         /// <summary>The objects created for the fixture.</summary>
         private TestObjects _objects = null!;
 
+#endif
         /// <summary>The installed default settings.</summary>
         private SettingsScope _settings = null!;
 
+#if !GODOT
         /// <summary>The camera used to convert screen positions.</summary>
         private Camera _camera = null!;
 
+#endif
         /// <summary>The overrides and switches before the fixture.</summary>
         private (float? Radius, bool OuterAsSensor, bool Enhancement, float Edge, Vector4 SubScreen) _saved;
 
@@ -38,13 +48,27 @@ namespace MajdataPlay.Tests.Game.IO
         public void OneTimeSetUp()
         {
             Assert.That(ScreenTouchMapper.IsInitialized, Is.False, "another test left the mapper initialized");
+#if !GODOT
             _objects = new TestObjects();
+#endif
             _settings = new SettingsScope();
             _saved = (ScreenTouchMapper.Override_TouchSimulationRadius, ScreenTouchMapper.UseOuterTouchAsSensor,
                 ScreenTouchMapper.UseGameplayTouchEnhancementFeatures, ScreenTouchMapper.TouchButtonRingEdge, ScreenTouchMapper.SubScreenEdge);
             ScreenTouchMapper.Override_TouchSimulationRadius = 0.1f;
             ScreenTouchMapper.TouchButtonRingEdge = 5.4f;
 
+#if GODOT
+            // Use the original unit BoxCollider at (1, 1), in the format exported by the Unity mapper.
+            var runs = new List<int>();
+            for (var x = 50; x <= 150; x++)
+            {
+                runs.Add((x + 540) * 1280 + 590);
+                runs.Add(101);
+                runs.Add(MappedSensor);
+            }
+            ScreenTouchMapper.Init(runs.ToArray());
+            ScreenTouchMapper.Init(ReadOnlySpan<int>.Empty);
+#else
             var mapped = _objects.Create("MappedSensor");
             mapped.transform.position = new Vector3(1f, 1f, 0f);
             var mappedCollider = mapped.AddComponent<BoxCollider>();
@@ -64,6 +88,7 @@ namespace MajdataPlay.Tests.Game.IO
             _camera.targetTexture = _objects.Track(new RenderTexture(1080, 1080, 0));
             _camera.enabled = false;
 
+#endif
             WriteSensorBlock(WrittenSensor, -2f, 1.5f, -1f, 2.5f);
         }
 
@@ -71,10 +96,12 @@ namespace MajdataPlay.Tests.Game.IO
         [OneTimeTearDown]
         public void OneTimeTearDown()
         {
+#if !GODOT
             if (_camera != null)
             {
                 _camera.targetTexture = null;
             }
+#endif
             ScreenTouchMapper.Dispose();
             ScreenTouchMapper.Dispose();
             ScreenTouchMapper.Override_TouchSimulationRadius = _saved.Radius;
@@ -83,7 +110,9 @@ namespace MajdataPlay.Tests.Game.IO
             ScreenTouchMapper.TouchButtonRingEdge = _saved.Edge;
             ScreenTouchMapper.SubScreenEdge = _saved.SubScreen;
             _settings.Dispose();
+#if !GODOT
             _objects.Dispose();
+#endif
         }
 
         /// <summary>Resets the per-test switches.</summary>
@@ -92,7 +121,7 @@ namespace MajdataPlay.Tests.Game.IO
         {
             ScreenTouchMapper.UseOuterTouchAsSensor = false;
             ScreenTouchMapper.UseGameplayTouchEnhancementFeatures = false;
-            ScreenTouchMapper.SubScreenEdge = Vector4.zero;
+            ScreenTouchMapper.SubScreenEdge = default;
         }
 
         /// <summary>Discards any recorded contacts before the next test.</summary>
@@ -109,15 +138,15 @@ namespace MajdataPlay.Tests.Game.IO
             var state = new PointerInputState();
             TouchRadiusFrame.Begin(TouchRadiusMode.All);
             state.BeginFrame();
-            state.AddPointer(1, ScreenPoint(-1.5f, 2f), 0f, false, _camera);
-            state.AddPointer(2, ScreenPoint(2.6f, 5.35f), 0f, false, _camera);
-            state.AddPointer(3, ScreenPoint(0f, -4f), 0f, true, _camera);
+            AddPointer(state, 1, ScreenPoint(-1.5f, 2f), 0f, false);
+            AddPointer(state, 2, ScreenPoint(2.6f, 5.35f), 0f, false);
+            AddPointer(state, 3, ScreenPoint(0f, -4f), 0f, true);
             state.EndFrame();
 
             var samples = TouchRadiusFrame.Samples;
             Assert.That(samples.Length, Is.EqualTo(3));
-            Assert.That(samples[0].Position.x, Is.EqualTo(-1.5f).Within(0.001f));
-            Assert.That(samples[0].Position.y, Is.EqualTo(2f).Within(0.001f));
+            Assert.That(samples[0].Position[0], Is.EqualTo(-1.5f).Within(0.001f));
+            Assert.That(samples[0].Position[1], Is.EqualTo(2f).Within(0.001f));
             Assert.That(samples[0].IsSensor && samples[0].B.Hit, Is.True);
             Assert.That(samples[1].IsButton && !samples[1].IsSensor, Is.True);
             Assert.That(samples[2].IsButton || samples[2].IsSensor, Is.False);
@@ -139,11 +168,11 @@ namespace MajdataPlay.Tests.Game.IO
             ScreenTouchMapper.UseGameplayTouchEnhancementFeatures = true;
             var state = new PointerInputState();
             state.BeginFrame();
-            state.AddPointer(5, ScreenPoint(-1.5f, 2f), 0f, false, _camera);
+            AddPointer(state, 5, ScreenPoint(-1.5f, 2f), 0f, false);
             state.EndFrame();
             TouchRadiusFrame.Begin(TouchRadiusMode.All);
             state.BeginFrame();
-            state.AddPointer(5, ScreenPoint(2.6f, 5.35f), 0f, false, _camera);
+            AddPointer(state, 5, ScreenPoint(2.6f, 5.35f), 0f, false);
             state.EndFrame();
             ScreenTouchMapper.UseOuterTouchAsSensor = true;
             Map(ScreenPoint(2.6f, 5.35f));
@@ -170,7 +199,7 @@ namespace MajdataPlay.Tests.Game.IO
                 TouchRadiusFrame.Begin(TouchRadiusMode.All);
                 var state = new PointerInputState();
                 state.BeginFrame();
-                state.AddPointer(7, ScreenPoint(0f, 0f), 2f, false, _camera);
+                AddPointer(state, 7, ScreenPoint(0f, 0f), 2f, false);
                 state.EndFrame();
                 var sample = TouchRadiusFrame.Samples[0];
                 Assert.That(sample.Radius, Is.EqualTo(0.2f).Within(0.0001f));
@@ -189,12 +218,12 @@ namespace MajdataPlay.Tests.Game.IO
         public void RadiusFrame_BaseSkipsAllGroupsAndPreservesRouting()
         {
             TouchRadiusFrame.Begin(TouchRadiusMode.All);
-            TouchRadiusFrame.Add(Vector2.left, 0.3f, SensorBit(16), 0f, 0f, 0.25f, 0.2f, 0.1f);
+            TouchRadiusFrame.Add(new Vector2(-1f, 0f), 0.3f, SensorBit(16), 0f, 0f, 0.25f, 0.2f, 0.1f);
             Assert.That(TouchRadiusFrame.Samples[0].C.Hit, Is.True);
 
             TouchRadiusFrame.Begin(TouchRadiusMode.Base);
-            TouchRadiusFrame.Add(Vector2.left, 0.3f, SensorBit(16), 0f, 0f, 0.25f, 0.2f, 0.1f);
-            TouchRadiusFrame.Add(Vector2.right, 0.5f, 1UL, 0f, 0f, 0.25f, 0.2f, 0.1f);
+            TouchRadiusFrame.Add(new Vector2(-1f, 0f), 0.3f, SensorBit(16), 0f, 0f, 0.25f, 0.2f, 0.1f);
+            TouchRadiusFrame.Add(new Vector2(1f, 0f), 0.5f, 1UL, 0f, 0f, 0.25f, 0.2f, 0.1f);
             var samples = TouchRadiusFrame.Samples;
             Assert.That(samples.Length, Is.EqualTo(2));
             Assert.That(samples[0].IsSensor && samples[1].IsButton, Is.True);
@@ -216,7 +245,7 @@ namespace MajdataPlay.Tests.Game.IO
             TouchRadiusFrame.Begin(TouchRadiusMode.All);
             for (var i = 0; i < 34; i++)
             {
-                TouchRadiusFrame.Add(Vector2.zero, 0.5f, SensorBit(i), 0f, 0.1f, 0.25f, 0.2f, 0.4f);
+                TouchRadiusFrame.Add(default, 0.5f, SensorBit(i), 0f, 0.1f, 0.25f, 0.2f, 0.4f);
                 var sample = TouchRadiusFrame.Samples[i];
                 Assert.That(sample.A.Hit, Is.EqualTo(i < 8));
                 Assert.That(sample.B.Hit, Is.EqualTo(i >= 8 && i < 16));
@@ -239,8 +268,8 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(ScreenTouchMapper.TouchPanelPositionSamples.Length, Is.EqualTo(1280 * 1280));
             Assert.That(ScreenTouchMapper.UnitCircle.Length, Is.EqualTo(ScreenTouchMapper.TOUCH_ANGLE_SMAPLE_COUNT));
             var first = ScreenTouchMapper.UnitCircle[0];
-            Assert.That(first.x, Is.EqualTo(0f).Within(1e-5f));
-            Assert.That(first.y, Is.EqualTo(1f).Within(1e-5f));
+            Assert.That(first[0], Is.EqualTo(0f).Within(1e-5f));
+            Assert.That(first[1], Is.EqualTo(1f).Within(1e-5f));
         }
 
         /// <summary>Checks that the collider raycasts recorded the mapped sensor at the collider position only.</summary>
@@ -317,6 +346,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(result.Raw & (1UL << 63), Is.EqualTo(1UL << 63));
         }
 
+#if !GODOT
         /// <summary>Checks that negative screen positions and a missing camera are ignored.</summary>
         [Test]
         public void PositionToSensorState_InvalidInput_IsIgnored()
@@ -333,6 +363,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(sensors, Is.All.False);
         }
 
+#endif
         /// <summary>Checks that the geometry version changes only when a tuning value changes.</summary>
         [Test]
         public void OnPreUpdate_BumpsVersionOnlyOnChanges()
@@ -363,13 +394,13 @@ namespace MajdataPlay.Tests.Game.IO
             var state = new PointerInputState();
 
             state.BeginFrame();
-            state.AddPointer(7, ScreenPoint(-1.5f, 2f), 0f, false, _camera);
+            AddPointer(state, 7, ScreenPoint(-1.5f, 2f), 0f, false);
             state.EndFrame();
             Assert.That(state.SensorClickedCount[WrittenSensor], Is.EqualTo(1));
             Assert.That(state.IsSensorCurrentlyOn(WrittenSensor), Is.True);
 
             state.BeginFrame();
-            state.AddPointer(7, ScreenPoint(-1.5f, 2f), 0f, false, _camera);
+            AddPointer(state, 7, ScreenPoint(-1.5f, 2f), 0f, false);
             state.EndFrame();
             Assert.That(state.SensorClickedCount[WrittenSensor], Is.EqualTo(0), "a held pointer does not click again");
 
@@ -378,7 +409,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(state.IsSensorCurrentlyOn(WrittenSensor), Is.False);
 
             state.BeginFrame();
-            state.AddPointer(7, ScreenPoint(-1.5f, 2f), 0f, true, _camera);
+            AddPointer(state, 7, ScreenPoint(-1.5f, 2f), 0f, true);
             state.EndFrame();
             Assert.That(state.SensorClickedCount[WrittenSensor], Is.EqualTo(1), "the forgotten pointer clicks again");
             var states = new bool[35];
@@ -392,7 +423,7 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var state = new PointerInputState();
             state.BeginFrame();
-            state.AddPointer(1, ScreenPoint(2.6f, 5.35f), 0f, true, _camera);
+            AddPointer(state, 1, ScreenPoint(2.6f, 5.35f), 0f, true);
             state.EndFrame();
             var buttons = new bool[12];
             state.ReadButtons(buttons, new bool[12], new bool[12]);
@@ -403,7 +434,7 @@ namespace MajdataPlay.Tests.Game.IO
             ScreenTouchMapper.UseOuterTouchAsSensor = true;
             var sensorState = new PointerInputState();
             sensorState.BeginFrame();
-            sensorState.AddPointer(2, ScreenPoint(2.6f, 5.35f), 0f, true, _camera);
+            AddPointer(sensorState, 2, ScreenPoint(2.6f, 5.35f), 0f, true);
             sensorState.EndFrame();
             Assert.That(sensorState.SensorClickedCount[0], Is.EqualTo(1));
             Assert.That(sensorState.ButtonClickedCount[0], Is.EqualTo(0));
@@ -415,8 +446,8 @@ namespace MajdataPlay.Tests.Game.IO
         {
             var state = new PointerInputState();
             state.BeginFrame();
-            state.AddPointer(1, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 5000);
-            state.AddPointer(2, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 4000);
+            AddPointer(state, 1, ScreenPoint(-1.5f, 2f), 0f, false, 5000);
+            AddPointer(state, 2, ScreenPoint(-1.5f, 2f), 0f, false, 4000);
             state.EndFrame();
 
             var press = new long[35];
@@ -431,10 +462,10 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(clicks[1].Ticks, Is.EqualTo(5000));
 
             state.BeginFrame();
-            state.AddPointer(1, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 5000);
-            state.AddPointer(2, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 4000);
-            state.AddPointer(3, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 6000);
-            state.AddPointer(4, ScreenPoint(-1.5f, 2f), 0f, false, _camera, 0);
+            AddPointer(state, 1, ScreenPoint(-1.5f, 2f), 0f, false, 5000);
+            AddPointer(state, 2, ScreenPoint(-1.5f, 2f), 0f, false, 4000);
+            AddPointer(state, 3, ScreenPoint(-1.5f, 2f), 0f, false, 6000);
+            AddPointer(state, 4, ScreenPoint(-1.5f, 2f), 0f, false, 0);
             state.EndFrame();
             state.ReadTouchPanelEdgeTicks(press, release);
             Assert.That(press[WrittenSensor], Is.Zero, "the aggregate sensor stayed on");
@@ -468,8 +499,8 @@ namespace MajdataPlay.Tests.Game.IO
                 PrivateMember.SetField(screen, "_state", state);
                 PrivateMember.SetField(mouse, "_state", new PointerInputState());
                 state.BeginFrame();
-                state.AddPointer(1, position, 0f, false, _camera, 5000);
-                state.AddPointer(2, position, 0f, false, _camera, 4000);
+                AddPointer(state, 1, position, 0f, false, 5000);
+                AddPointer(state, 2, position, 0f, false, 4000);
                 state.EndFrame();
 
                 InputManager.OnPreUpdate();
@@ -481,9 +512,9 @@ namespace MajdataPlay.Tests.Game.IO
                 Assert.That(notifications[0].IsDown, Is.True);
 
                 state.BeginFrame();
-                state.AddPointer(1, position, 0f, false, _camera, 5000);
-                state.AddPointer(2, position, 0f, false, _camera, 4000);
-                state.AddPointer(3, position, 0f, false, _camera, 6000);
+                AddPointer(state, 1, position, 0f, false, 5000);
+                AddPointer(state, 2, position, 0f, false, 4000);
+                AddPointer(state, 3, position, 0f, false, 6000);
                 state.EndFrame();
 
                 InputManager.OnPreUpdate();
@@ -536,25 +567,49 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(ticks, Is.EqualTo(new long[] { 100, 0 }), "an undated event retains its place in the click count");
         }
 
-        /// <summary>Converts a world position on the touch plane to a screen position of the test camera.</summary>
+        /// <summary>Submits the same contact to the renderer-specific input projection.</summary>
+        /// <param name="state">Frame being assembled.</param>
+        /// <param name="id">Contact identifier.</param>
+        /// <param name="position">Point on the input plane or in camera coordinates.</param>
+        /// <param name="radius">Contact radius in the original fixture.</param>
+        /// <param name="ended">Whether this is the final contact sample.</param>
+        /// <param name="ticks">Time of the press, or zero for an undated contact.</param>
+        private void AddPointer(PointerInputState state, int id, InputPoint position, float radius, bool ended, long ticks = 0)
+        {
+#if GODOT
+            state.AddPointer(id, position, radius, ended, ticks);
+#else
+            state.AddPointer(id, position, radius, ended, _camera, ticks);
+#endif
+        }
+
+        /// <summary>Projects the test point into the coordinates accepted by each input adapter.</summary>
         /// <param name="x">The world x coordinate.</param>
         /// <param name="y">The world y coordinate.</param>
         /// <returns>The screen position.</returns>
-        private static Vector3 ScreenPoint(float x, float y)
+        private static InputPoint ScreenPoint(float x, float y)
         {
+#if GODOT
+            return new Vector4(x, y, -10f, 0f);
+#else
             return new Vector3(540f + (x * 100f), 540f + (y * 100f), 0f);
+#endif
         }
 
         /// <summary>Maps one screen position with no touch radius.</summary>
         /// <param name="position">The screen position.</param>
         /// <returns>The sensor and button states, the raw position data and the sensor-only flag.</returns>
-        private (bool[] Sensors, bool[] Buttons, ulong Raw, bool SensorOnly) Map(Vector3 position)
+        private (bool[] Sensors, bool[] Buttons, ulong Raw, bool SensorOnly) Map(InputPoint position)
         {
             var sensors = new bool[35];
             var buttons = new bool[12];
             var raw = 0UL;
             var sensorOnly = false;
+#if GODOT
+            ScreenTouchMapper.PositionToSensorState(sensors, buttons, position, 0f, ref raw, ref sensorOnly);
+#else
             ScreenTouchMapper.PositionToSensorState(sensors, buttons, _camera, position, 0f, ref raw, ref sensorOnly);
+#endif
             return (sensors, buttons, raw, sensorOnly);
         }
 

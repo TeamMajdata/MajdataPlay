@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using MajdataPlay.IO.Storage;
 using MajdataPlay.Utils;
 using ManagedBass;
 using NUnit.Framework;
@@ -71,6 +72,42 @@ namespace MajdataPlay.Tests.Game.Utils
             finally
             {
                 handle.Free();
+            }
+        }
+
+        /// <summary>Decodes the whole track for offset analysis without moving the playback decoder.</summary>
+        /// <param name="opus">Use the shipped Opus chart in addition to the fixture's PCM stream.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FromDecodeChannel_MeasuresBytesAndPreservesTheCursor(bool opus)
+        {
+            const long cursor = 128;
+            var audio = opus
+                ? FileSystem.File.Open(UnityEngine.Application.streamingAssetsPath + "/MaiCharts/Original/MAJTITLE/track.opus").ReadAllBytes()
+                : CreateWav(4410);
+            var pin = GCHandle.Alloc(audio, GCHandleType.Pinned);
+            var channel = 0;
+            try
+            {
+                channel = BassHelper.CreateStream(pin.AddrOfPinnedObject(), 0, audio.LongLength, BassFlags.Decode | BassFlags.Prescan);
+                var frequency = Bass.ChannelGetInfo(channel).Frequency;
+                var seconds = Bass.ChannelBytes2Seconds(channel, Bass.ChannelGetLength(channel));
+                var frames = (int)Math.Round(frequency * seconds);
+                Assert.That(frames, Is.Positive);
+                Assert.That(Bass.ChannelSetPosition(channel, cursor), Is.True);
+                var pcm = BassTrackPcm.FromDecodeChannel(channel, frequency);
+                Assert.That(pcm.Length, Is.EqualTo(frames));
+                Assert.That(Bass.ChannelGetPosition(channel), Is.EqualTo(cursor));
+                Assert.That(BassTrackPcm.FromDecodeChannel(channel, frequency).Length, Is.EqualTo(frames));
+                Assert.That(Bass.ChannelGetPosition(channel), Is.EqualTo(cursor));
+            }
+            finally
+            {
+                if (channel != 0)
+                {
+                    Bass.StreamFree(channel);
+                }
+                pin.Free();
             }
         }
 

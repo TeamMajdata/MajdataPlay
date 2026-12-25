@@ -7,8 +7,12 @@
 //   the managed pacer polls majvk_present_wait_poll.
 #define VK_NO_PROTOTYPES
 #include "VulkanPacing.h"
+#if defined(MAJVK_GODOT)
+#include "../Godot/PacingHost.h"
+#else
 #include "IUnityGraphics.h"
 #include "IUnityGraphicsVulkan.h"
+#endif
 #include <atomic>
 #include <cstring>
 #include <deque>
@@ -64,7 +68,9 @@ constexpr int32_t InterceptPriority = 0x40000000;
 // presentations do not stay paired with frames long past.
 constexpr size_t MaxPendingFrames = 2;
 
+#if !defined(MAJVK_GODOT)
 IUnityGraphicsVulkanV2* unityVulkan = nullptr;
+#endif
 PFN_vkGetInstanceProcAddr nextInstanceProc = nullptr;
 std::atomic<PFN_vkGetDeviceProcAddr> nextDeviceProc{nullptr};
 PFN_vkCreateDevice nextCreateDevice = nullptr;
@@ -396,7 +402,11 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, const VkD
     if (result != VK_SUCCESS) return result;
 
     // The inner layers' device lookup returns driver functions, never this layer's wrappers.
+#if defined(MAJVK_GODOT)
+    const auto deviceProc = nextDeviceProc.load();
+#else
     const auto deviceProc = InstanceFunction<PFN_vkGetDeviceProcAddr>("vkGetDeviceProcAddr");
+#endif
     if (plan.backend != MajvkBackendNone) {
         if (StartLowLatency(*device, plan.backend, deviceProc)) {
             lowLatencyBackend = plan.backend;
@@ -676,6 +686,22 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL GetDeviceProc(VkDevice device, const ch
     const auto next = nextDeviceProc.load();
     return next ? WrapDeviceFunction(next(device, name), name) : nullptr;
 }
+#if defined(MAJVK_GODOT)
+} // namespace
+
+VkResult majvk::CreatePlayerDevice(const Dispatch& chain, VkPhysicalDevice physical, const VkDeviceCreateInfo* info,
+                                   const VkAllocationCallbacks* allocator, VkDevice* device) {
+    nextInstanceProc = chain.instanceProc;
+    nextDeviceProc = chain.deviceProc;
+    nextCreateDevice = chain.createDevice;
+    deviceInstance = chain.instance;
+    return CreateDevice(physical, info, allocator, device);
+}
+
+PFN_vkVoidFunction majvk::PlayerDeviceProc(VkDevice device, const char* name) {
+    return GetDeviceProc(device, name);
+}
+#else
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL GetInstanceProc(VkInstance instance, const char* name) {
     const auto function = nextInstanceProc(instance, name);
     if (!std::strcmp(name, "vkGetDeviceProcAddr") && function) {
@@ -710,6 +736,8 @@ extern "C" void UNITY_INTERFACE_EXPORT UNITY_INTERFACE_API UnityPluginUnload() {
     if (unityVulkan && unityVulkan->RemoveInterceptInitialization) unityVulkan->RemoveInterceptInitialization(Initialize);
     unityVulkan = nullptr;
 }
+
+#endif
 
 MAJVK_EXPORT int MAJVK_CALL majvk_abi_version() { return 3; }
 MAJVK_EXPORT int MAJVK_CALL majvk_present_wait_status() { return presentWaitStatus.load(); }

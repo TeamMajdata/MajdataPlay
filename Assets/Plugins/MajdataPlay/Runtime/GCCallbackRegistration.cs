@@ -1,7 +1,9 @@
 using System;
 using System.Runtime.ConstrainedExecution;
 using System.Runtime.InteropServices;
+#if !GODOT
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.Runtime
 {
@@ -107,7 +109,12 @@ namespace MajdataPlay.Runtime
 
         static GCCallbackRegistration()
         {
+#if GODOT
+            System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(GCCallbackRegistration).Assembly)!.Unloading +=
+                _ => OnApplicationQuitting();
+#else
             Application.quitting += OnApplicationQuitting;
+#endif
             //var source = new GCCallbackSource();
             var criticalSource = new GCCallbackCriticalSource();
             //_sourceHandle = GCHandle.Alloc(source, GCHandleType.Weak);

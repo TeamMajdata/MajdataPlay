@@ -14,7 +14,12 @@ using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.GamePlay.PlayMode.Support;
 using MajSimai;
 using NUnit.Framework;
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.GamePlay.Loading
@@ -28,18 +33,31 @@ namespace MajdataPlay.Tests.Game.GamePlay.Loading
         /// <summary>The default note appear rate of the settings.</summary>
         private const float AppearRate = 0.265f;
 
+#if GODOT
+        /// <summary>Godot view used only to supply the real note and pool managers.</summary>
+        private Playfield _field = null!;
+
+        /// <summary>The detached host audio channel.</summary>
+        private AudioStreamPlayer _audio = null!;
+
+        /// <summary>The host bindings disposed after every original factory test.</summary>
+        private NotePlayback _playback = null!;
+#else
         /// <summary>Tracks objects created by a test.</summary>
         private TestObjects _objects = null!;
 
+#endif
         /// <summary>Restores the settings.</summary>
         private GamePlaySettingsScope _settings = null!;
 
+#if !GODOT
         /// <summary>Restores the registered note loader.</summary>
         private SingletonScope<NoteLoader> _loaderSlot = null!;
 
         /// <summary>Restores the registered note controller.</summary>
         private SingletonScope<INoteController> _controllerSlot = null!;
 
+#endif
         /// <summary>The loader under test.</summary>
         private NoteLoader _loader = null!;
 
@@ -47,11 +65,18 @@ namespace MajdataPlay.Tests.Game.GamePlay.Loading
         [SetUp]
         public void SetUp()
         {
-            _objects = new TestObjects();
             _settings = new GamePlaySettingsScope();
+#if GODOT
+            _field = new Playfield();
+            _audio = new AudioStreamPlayer();
+            _playback = new NotePlayback(_field, _audio, default, null);
+            _loader = new NoteLoader(_playback);
+#else
+            _objects = new TestObjects();
             _loaderSlot = new SingletonScope<NoteLoader>();
             _controllerSlot = new SingletonScope<INoteController>();
             _loader = _objects.Add<NoteLoader>();
+#endif
             ResetStaticState();
             var noteIndex = PrivateMember.GetStaticField<Dictionary<int, int>>(typeof(NoteLoader), "_noteIndex");
             for (var key = 1; key <= 8; key++)
@@ -70,9 +95,15 @@ namespace MajdataPlay.Tests.Game.GamePlay.Loading
         public void TearDown()
         {
             ResetStaticState();
+#if GODOT
+            _playback.Dispose();
+            _audio.Free();
+            _field.Free();
+#else
             _objects.Dispose();
             _controllerSlot.Dispose();
             _loaderSlot.Dispose();
+#endif
             _settings.Dispose();
         }
 
@@ -97,6 +128,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Loading
             Assert.That(_loader.Progress, Is.EqualTo(0.5));
         }
 
+#if !GODOT
         /// <summary>Checks that Awake registers the loader, builds the slide lookup and clears the note flags, and OnDestroy releases it.</summary>
         [Test]
         public void AwakeAndOnDestroy_RegisterAndReleaseTheLoader()
@@ -141,12 +173,15 @@ namespace MajdataPlay.Tests.Game.GamePlay.Loading
             Assert.That(PrivateMember.GetField<bool>(_loader, "_isSlideNoTrack"), Is.False);
         }
 
+#endif
         /// <summary>Checks that Clear resets the note manager counters, the indexes and the note flags.</summary>
         [Test]
         public void Clear_ResetsIndexesAndFlags()
         {
+#if !GODOT
             var noteManager = _objects.Add<NoteManager>();
             PrivateMember.SetField(_loader, "_noteManager", noteManager);
+#endif
             HasTap()[3] = true;
 
             _loader.Clear();
@@ -456,7 +491,9 @@ namespace MajdataPlay.Tests.Game.GamePlay.Loading
         [TestCase("1Q9K3-7")]
         public void CreateSlideGroup_RejectsInvalidChains(string content)
         {
+#if !GODOT
             _loader.slidePrefab = CreateSlidePrefabs();
+#endif
             var (slide, note) = CreateFoldedSlide(content);
 
             var exception = Assert.Throws<TargetInvocationException>(() => PrivateMember.Invoke(_loader, "CreateSlideGroup", Timing(1.0, slide), note, new List<NotePoolingInfo?>()));
@@ -611,6 +648,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Loading
             return chart.NoteTimings[0];
         }
 
+#if !GODOT
         /// <summary>Creates placeholder slide prefabs whose child count stands for the number of slide bars.</summary>
         /// <returns>The prefabs indexed like the loader's slide prefab table.</returns>
         private GameObject[] CreateSlidePrefabs()
@@ -627,6 +665,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Loading
             return prefabs;
         }
 
+#endif
         /// <summary>Gets the static tap flags of the loader.</summary>
         /// <returns>The flags indexed by key.</returns>
         private static bool[] HasTap()
@@ -639,7 +678,9 @@ namespace MajdataPlay.Tests.Game.GamePlay.Loading
         {
             PrivateMember.GetStaticField<Dictionary<int, int>>(typeof(NoteLoader), "_noteIndex").Clear();
             PrivateMember.GetStaticField<Dictionary<SensorArea, int>>(typeof(NoteLoader), "_touchIndex").Clear();
+#if !GODOT
             PrivateMember.GetStaticField<List<SlideQueueInfo>>(typeof(NoteLoader), "_slideQueueInfos").Clear();
+#endif
             foreach (var name in new[] { "_isHasTap", "_isHasHold", "_isHasTouch", "_isHasTouchHold" })
             {
                 var flags = PrivateMember.GetStaticField<bool[]>(typeof(NoteLoader), name);

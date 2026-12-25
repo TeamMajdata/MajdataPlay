@@ -17,7 +17,12 @@ namespace MajdataPlay
         {
             try
             {
+#if GODOT
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(MajEnv.GlobalCT);
+                timeoutCts.CancelAfter(UPDATE_CHECK_TIMEOUT);
+#else
                 using var timeoutCts = new CancellationTokenSource(UPDATE_CHECK_TIMEOUT);
+#endif
                 using var response = await MajEnv.SharedHttpClient.GetAsync(TAGS_API_URL, timeoutCts.Token);
                 response.EnsureSuccessStatusCode();
                 var content = await response.Content.ReadAsStringAsync();
@@ -52,6 +57,12 @@ namespace MajdataPlay
 
                 return CompareMajorMinorPatch(latestVersion, currentVersion) > 0;
             }
+#if GODOT
+            catch (OperationCanceledException) when (MajEnv.GlobalCT.IsCancellationRequested)
+            {
+                return false;
+            }
+#endif
             catch (OperationCanceledException)
             {
                 MajDebug.LogWarning("Update check failed: request timed out.");

@@ -3,7 +3,12 @@ using System;
 using System.IO;
 using System.Threading;
 using MajdataPlay.Settings;
+#if GODOT
+using Color = MajdataPlay.GodotPlayer.LedColor;
+using Mathf = MajdataPlay.GodotPlayer.LedMath;
+#else
 using UnityEngine;
+#endif
 
 namespace MajdataPlay.IO
 {

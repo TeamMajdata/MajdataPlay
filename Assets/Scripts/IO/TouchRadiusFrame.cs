@@ -1,6 +1,10 @@
 using MajdataPlay.Settings;
 using System;
+#if GODOT
+using Godot;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.IO
@@ -47,7 +51,11 @@ namespace MajdataPlay.IO
             float extraA, float extraB, float extraC, float extraD, float extraE)
         {
             if (!Enabled || s_count == Capacity || !float.IsFinite(radius) ||
+#if GODOT
+                !position.IsFinite())
+#else
                 !float.IsFinite(position.x) || !float.IsFinite(position.y))
+#endif
             {
                 return;
             }

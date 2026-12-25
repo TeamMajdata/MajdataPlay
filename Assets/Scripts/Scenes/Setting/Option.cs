@@ -2,12 +2,53 @@ using MajdataPlay.i18n;
 using MajdataPlay.IO;
 using MajdataPlay.Settings;
 using System.Collections.Generic;
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+#else
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Setting
 {
+#if GODOT
+    /// <summary>Connects the original option binding, held-input suppression and localization to Godot labels.</summary>
+    internal sealed class Option
+    {
+        /// <summary>The existing name field in the option prefab.</summary>
+        private readonly SceneText _nameTextDisplayer;
+
+        /// <summary>The existing value field in the option prefab.</summary>
+        private readonly SceneText _valueTextDisplayer;
+
+        /// <summary>One instance from the original option pool.</summary>
+        internal Control Root { get; }
+
+        /// <summary>Bound options are subscribed until the shared pool returns them.</summary>
+        private bool isActiveAndEnabled => Root.IsInsideTree();
+
+        /// <summary>Binds the two original text controls.</summary>
+        /// <param name="root">Converted option instance.</param>
+        internal Option(Control root)
+        {
+            Root = root;
+            _nameTextDisplayer = new SceneText(root.GetNode<Label>("Name"));
+            _valueTextDisplayer = new SceneText(root.GetNode<Label>("Value"));
+        }
+
+        /// <summary>Applies the source menu's animated local transform in canvas coordinates.</summary>
+        /// <param name="position">Original local position.</param>
+        /// <param name="scale">Original interpolated scale.</param>
+        internal void Place(Vector3 position, Vector3 scale)
+        {
+            var center = Root.GetParent<Control>().Size / 2;
+            Root.Position = center - Root.Size * Root.PivotOffsetRatio + new Vector2(position.X, -position.Y);
+            Root.Scale = new Vector2(scale.X, scale.Y);
+            Root.Show();
+        }
+#else
     public class Option : MonoBehaviour
     {
         [SerializeField]
@@ -18,12 +59,15 @@ namespace MajdataPlay.Scenes.Setting
         [FormerlySerializedAs("valueText")]
         private TextMeshProUGUI _valueTextDisplayer = null!;
 
+#endif
         private bool _isSelected;
         private bool _isLocalizationSubscribed;
         private string? _displayedName;
         private string? _displayedValue;
+#if !GODOT
         private SettingTextTint? _nameTextTint;
         private SettingTextTint? _valueTextTint;
+#endif
         private OptionData? _data;
         private SettingManager _manager = null!;
         private InputRepeatState _inputRepeat;
@@ -34,8 +78,10 @@ namespace MajdataPlay.Scenes.Setting
             Unbind();
             _manager = manager;
             _data = data;
+#if !GODOT
             _nameTextTint ??= new SettingTextTint(_nameTextDisplayer);
             _valueTextTint ??= new SettingTextTint(_valueTextDisplayer);
+#endif
             data.Refresh();
             data.RefreshLocalization();
             RefreshTexts();
@@ -66,10 +112,16 @@ namespace MajdataPlay.Scenes.Setting
 
         internal void SetTextColor(Color newColor)
         {
+#if GODOT
+            _nameTextDisplayer.color = newColor;
+            _valueTextDisplayer.color = newColor;
+#else
             _nameTextTint?.SetColor(newColor);
             _valueTextTint?.SetColor(newColor);
+#endif
         }
 
+#if !GODOT
         internal void CollectFontAssets(HashSet<TMP_FontAsset> fonts)
         {
             if (_nameTextDisplayer.font != null)
@@ -82,6 +134,7 @@ namespace MajdataPlay.Scenes.Setting
             }
         }
 
+#endif
         internal void HandleInput(bool moveNextPressed, bool movePreviousPressed)
         {
             if (!_isSelected || _data is null)
@@ -104,6 +157,9 @@ namespace MajdataPlay.Scenes.Setting
                 if (hasChanged)
                 {
                     RefreshTexts();
+#if GODOT
+                    _manager.Invalidate();
+#endif
                 }
             }
         }
@@ -119,7 +175,12 @@ namespace MajdataPlay.Scenes.Setting
             RefreshDescriptionUnit();
         }
 
+#if GODOT
+        /// <summary>Refreshes a bound option during the setting scene's update pass.</summary>
+        internal void LateUpdate()
+#else
         private void LateUpdate()
+#endif
         {
             RefreshIfChanged();
             RefreshDescriptionUnit();
@@ -169,18 +230,7 @@ namespace MajdataPlay.Scenes.Setting
                 return;
             }
             _descriptionOffsetUnit = MajEnv.UserSettings.Judge.OffsetUnit;
-            if (!_data.HasDescription)
-            {
-                _manager.SetDescriptionText(string.Empty);
-                return;
-            }
-
-            var description = _data.DescriptionKey.i18n();
-            if (_data.IsOffsetOption)
-            {
-                description += $"\n{$"MAJTEXT_SETTING_OFFSETUNIT_{_descriptionOffsetUnit}".i18n()}";
-            }
-            _manager.SetDescriptionText(description);
+            _manager.SetDescriptionText(_data.GetDescription());
         }
 
         private void RefreshTexts()
@@ -192,17 +242,26 @@ namespace MajdataPlay.Scenes.Setting
             var name = _data.LocalizedName;
             if (_displayedName != name)
             {
+#if GODOT
+                _nameTextDisplayer.Fit(name);
+#else
                 _nameTextDisplayer.text = name;
+#endif
                 _displayedName = name;
             }
             var value = _data.LocalizedValueText;
             if (_displayedValue != value)
             {
+#if GODOT
+                _valueTextDisplayer.Fit(value);
+#else
                 _valueTextDisplayer.text = value;
+#endif
                 _displayedValue = value;
             }
         }
 
+#if !GODOT
         private void OnDestroy()
         {
             UnsubscribeLocalization();
@@ -228,6 +287,7 @@ namespace MajdataPlay.Scenes.Setting
             _inputRepeat.SuppressUntilRelease();
         }
 
+#endif
         private void SubscribeLocalization()
         {
             if (_isLocalizationSubscribed || _data is null || !isActiveAndEnabled)

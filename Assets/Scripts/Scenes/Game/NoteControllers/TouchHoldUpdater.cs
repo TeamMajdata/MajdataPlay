@@ -4,13 +4,17 @@ using MajdataPlay.Utils;
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+#if !GODOT
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine.Profiling;
+#endif
 
+#nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Controllers
 {
     internal sealed class TouchHoldUpdater : NoteUpdater<TouchHoldDrop>
     {
+#if !GODOT
         const string UPDATER_NAME = "TouchHoldUpdater";
         const string PRE_UPDATE_METHOD_NAME = UPDATER_NAME + ".PreUpdate";
         const string UPDATE_METHOD_NAME = UPDATER_NAME + ".Update";
@@ -27,6 +31,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         }
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnFixedUpdate()
         {
@@ -40,8 +45,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             //    }
             //}
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnLateUpdate()
         {
@@ -55,12 +62,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             //    }
             //}
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create(UPDATE_METHOD_NAME))
+#endif
             {
                 var instanceCount = NoteInstances.Length;
                 ref var instances = ref MemoryMarshal.GetReference(NoteInstances.AsSpan());
@@ -74,12 +85,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 }
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnPreUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create(PRE_UPDATE_METHOD_NAME))
+#endif
             {
                 var instanceCount = NoteInstances.Length;
                 ref var instances = ref MemoryMarshal.GetReference(NoteInstances.AsSpan());

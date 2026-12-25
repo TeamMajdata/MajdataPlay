@@ -1,5 +1,5 @@
 #nullable enable
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
 using System;
 using System.Runtime.InteropServices;
 

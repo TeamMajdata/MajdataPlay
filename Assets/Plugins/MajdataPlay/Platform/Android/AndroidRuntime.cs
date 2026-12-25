@@ -2,7 +2,9 @@
 #define ANDROID_RUNTIME
 #endif
 using MajdataPlay.Diagnostics;
+#if !GODOT
 using MajdataPlay.Platform.Android.IO;
+#endif
 using MajdataPlay.Platform.Android.Runtime;
 using MajdataPlay.Platform.Android.Runtime.Bindings.Android.App;
 using MajdataPlay.Platform.Android.Runtime.Bindings.Android.Content;
@@ -10,8 +12,19 @@ using MajdataPlay.Platform.Android.Runtime.Bindings.Android.Os;
 using MajdataPlay.Platform.Android.Runtime.Bindings.Com.Unity3d.Player;
 using MajdataPlay.Platform.Android.Runtime.Bindings.Net.Majdata.Majdataplay;
 using System;
+#if !GODOT
 using UnityEngine;
+#endif
 #nullable enable
+#if GODOT_ANDROID
+namespace MajdataPlay.GodotPlayer.Platform.Android
+{
+    /// <summary>Uses the original refresh policy with the activity owned by Godot.</summary>
+    internal static class AndroidDisplayRate
+    {
+        /// <summary>Gets the generated Java binding for the active Godot activity.</summary>
+        private static Activity CurrentActivity => AndroidRuntime.CurrentActivity;
+#else
 namespace MajdataPlay.Platform.Android
 {
     public delegate void OnActivityResultCallback(object? sender, int requestCode, int resultCode, Intent? intent);
@@ -97,6 +110,7 @@ namespace MajdataPlay.Platform.Android
             }
         }
 
+#endif
         /// <summary>Asks Android to use a display refresh rate that can present the requested frame rate.</summary>
         /// <param name="frameRate">
         /// The display refresh rate to request in frames per second. A value of zero or less asks for
@@ -140,8 +154,12 @@ namespace MajdataPlay.Platform.Android
                     return;
                 }
 
+#if GODOT_ANDROID
+                AndroidRuntime.RunOnUiThread(() => UnityEngine.AndroidJNI.InvokeAttached(() => ApplyXiaomiRefreshRate(targetFrameRate)));
+#else
                 using var activity = CurrentActivity;
                 activity.RunOnUiThread(new AndroidJavaRunnable(() => ApplyXiaomiRefreshRate(targetFrameRate)));
+#endif
             }
             catch (Exception ex)
             {
@@ -226,6 +244,7 @@ namespace MajdataPlay.Platform.Android
                 MajDebug.LogWarning(nameof(AndroidRuntime), $"Xiaomi refresh rate preference unavailable: {ex.Message}");
             }
         }
+#if !GODOT
         /// <summary>Forwards the borrowed Java intent to managed subscribers.</summary>
         /// <param name="intent">The intent borrowed for the callback duration.</param>
         private static void Android_OnNewIntent(AndroidJavaObject intent)
@@ -280,5 +299,6 @@ namespace MajdataPlay.Platform.Android
                 Android_OnActivityResult(requestCode, resultCode, intent);
             }
         }
+#endif
     }
 }

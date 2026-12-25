@@ -9,8 +9,10 @@ using MajdataPlay.Net.Curl.Core;
 using MajdataPlay.Net.Curl.Utils;
 using NUnit.Framework;
 using UnityEngine.TestTools;
+#if !GODOT
 using UnityEngine.TestTools.Constraints;
 using Is = UnityEngine.TestTools.Constraints.Is;
+#endif
 
 namespace MajdataPlay.Tests.Plugins.Net.Curl
 {
@@ -133,11 +135,21 @@ namespace MajdataPlay.Tests.Plugins.Net.Curl
             stream.WriteChunk(Bytes(64, 9));
             Assert.That(baseStream.Read(destination.AsSpan(0, 1)), Is.EqualTo(1));
 
+#if GODOT
+            var baseline = GC.GetAllocatedBytesForCurrentThread();
+            GC.KeepAlive(new byte[128]);
+            Assert.That(GC.GetAllocatedBytesForCurrentThread(), Is.GreaterThan(baseline));
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            read();
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.That(allocated, Is.Zero);
+#else
             Assert.That(() =>
             {
                 GC.KeepAlive(new byte[128]);
             }, Is.AllocatingGCMemory(), "the profiler must detect a known managed allocation");
             Assert.That(read, Is.Not.AllocatingGCMemory());
+#endif
             Assert.That(bytesRead, Is.EqualTo(63));
             Assert.That(destination.AsSpan(0, 63).ToArray(), Is.EqualTo(Bytes(63, 9)));
         }
@@ -359,11 +371,21 @@ namespace MajdataPlay.Tests.Plugins.Net.Curl
             stream.WriteChunk(Bytes(64, 9));
             Assert.That(baseStream.ReadAsync(destination.AsMemory(0, 1), CancellationToken.None).Result, Is.EqualTo(1));
 
+#if GODOT
+            var baseline = GC.GetAllocatedBytesForCurrentThread();
+            GC.KeepAlive(new byte[128]);
+            Assert.That(GC.GetAllocatedBytesForCurrentThread(), Is.GreaterThan(baseline));
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            read();
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.That(allocated, Is.Zero);
+#else
             Assert.That(() =>
             {
                 GC.KeepAlive(new byte[128]);
             }, Is.AllocatingGCMemory(), "the profiler must detect a known managed allocation");
             Assert.That(read, Is.Not.AllocatingGCMemory());
+#endif
             Assert.That(bytesRead, Is.EqualTo(63));
         }
 

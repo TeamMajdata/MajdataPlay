@@ -5,7 +5,7 @@ namespace MajdataPlay.Settings
     {
         public static class BassAudio
         {
-#if UNITY_ANDROID
+#if UNITY_ANDROID || GODOT_ANDROID
             public const bool EnableAAudio = true;
 #endif
 
@@ -13,7 +13,7 @@ namespace MajdataPlay.Settings
 
             public const int UpdatePeriodMs = 200;
 
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || GODOT_MOBILE
             public const int DeviceBufferLengthMs = 32;
 
             public const int DeviceUpdatePeriodMs = 8;

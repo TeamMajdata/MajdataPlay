@@ -4,16 +4,27 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
+#if GODOT
+using Godot;
+using float4 = System.Single;
+using int4 = System.Int32;
+#else
 using UnityEngine;
 using Unity.Burst;
 using Unity.Mathematics;
+#endif
+#nullable enable
 
 namespace MajdataPlay.IO
 {
+#if !GODOT
     [BurstCompile]
+#endif
     internal static unsafe class MobileTouchPanelHelper
     {
+#if !GODOT
         [BurstCompile]
+#endif
         public static void PositionHandle(in Vector4 cubePos,
                 in float userRad,
                 in float a_extraRad,
@@ -34,11 +45,19 @@ namespace MajdataPlay.IO
             const ulong E_AREA_MASK = 0b00000000_00000000_00111111_11000000_00000000_00000000_00000000_00000000;
             var BURST_CONST_FINGER_RADIUS_SEGMENT_LENGTH = (float4)FINGER_RADIUS_SEGMENT_LENGTH;
             var radStepCount = (int)(userRad / FINGER_RADIUS_SEGMENT_LENGTH);
+#if GODOT
+            var aAreaRad = Math.Max(userRad, userRad + a_extraRad);
+            var bAreaRad = Math.Max(userRad, userRad + b_extraRad);
+            var cAreaRad = Math.Max(userRad, userRad + c_extraRad);
+            var dAreaRad = Math.Max(userRad, userRad + d_extraRad);
+            var eAreaRad = Math.Max(userRad, userRad + e_extraRad);
+#else
             var aAreaRad = math.max(userRad, userRad + a_extraRad);
             var bAreaRad = math.max(userRad, userRad + b_extraRad);
             var cAreaRad = math.max(userRad, userRad + c_extraRad);
             var dAreaRad = math.max(userRad, userRad + d_extraRad);
             var eAreaRad = math.max(userRad, userRad + e_extraRad);
+#endif
 
             for (var i = 0; i < radStepCount; i++)
             {
@@ -85,12 +104,19 @@ namespace MajdataPlay.IO
                 newStates |= subP;
             }
         }
+#if !GODOT
         [BurstCompile]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void ReadPostionData(in Vector4 pos, in ulong* posSamples, ref ulong newP)
         {
+#if GODOT
+            var x = (int)(pos.X * 100);
+            var y = (int)(pos.Y * 100);
+#else
             var x = (int)(pos.x * 100);
             var y = (int)(pos.y * 100);
+#endif
             if (x < -540 || y < -540 || x > 539 || y > 539)
             {
                 return;

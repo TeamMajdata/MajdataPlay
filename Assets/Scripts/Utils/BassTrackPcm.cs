@@ -1,3 +1,4 @@
+#nullable enable
 using ManagedBass;
 using ManagedBass.Mix;
 using System;
@@ -52,7 +53,12 @@ namespace MajdataPlay.Utils
                     throw new InvalidOperationException($"Cannot rewind the decode channel: {Bass.LastError}");
                 }
 
-                var bytes = Bass.ChannelGetLength(channel, PositionFlags.Decode);
+                // BASS_POS_DECODE selects a position cursor. Opus rejects it as a length mode.
+                var bytes = Bass.ChannelGetLength(channel, PositionFlags.Bytes);
+                if (bytes < 0)
+                {
+                    throw new InvalidOperationException($"Cannot measure the decode channel: {Bass.LastError}");
+                }
                 var seconds = Bass.ChannelBytes2Seconds(channel, bytes);
                 mixer = BassMix.CreateMixerStream(sampleRate, channels, BassFlags.Float | BassFlags.Decode);
                 if (mixer == 0 || !BassMix.MixerAddChannel(mixer, channel, BassFlags.Default))
@@ -67,7 +73,7 @@ namespace MajdataPlay.Utils
                 if (mixer != 0)
                 {
                     // Detach first, or freeing the mixer would leave the source channel ended.
-                    BassMix.MixerRemoveChannel(mixer);
+                    BassMix.MixerRemoveChannel(channel);
                     Bass.StreamFree(mixer);
                 }
 
@@ -163,7 +169,7 @@ namespace MajdataPlay.Utils
             {
                 if (mixer != 0)
                 {
-                    BassMix.MixerRemoveChannel(mixer);
+                    BassMix.MixerRemoveChannel(decode);
                     Bass.StreamFree(mixer);
                 }
 

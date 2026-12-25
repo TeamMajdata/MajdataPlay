@@ -207,7 +207,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [Test]
         public void Resolve_InvalidTemplate_IsDropped()
         {
+#if !GODOT
             LogAssert.ignoreFailingMessages = true;
+#endif
             try
             {
                 var name = SettingTranslation.Resolve(Attributes(nameof(RuleProbe.Broken)), TranslationTarget.OptionName, nameof(RuleProbe.Broken));
@@ -218,7 +220,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             }
             finally
             {
+#if !GODOT
                 LogAssert.ignoreFailingMessages = false;
+#endif
             }
         }
 

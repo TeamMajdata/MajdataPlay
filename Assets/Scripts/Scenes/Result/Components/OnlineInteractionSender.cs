@@ -8,18 +8,38 @@ using Nito.AsyncEx;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+#else
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Result.Components
 {
+#if GODOT
+    internal sealed class OnlineInteractionSender : IDisposable, IUiInputHandler
+#else
     public class OnlineInteractionSender : MonoBehaviour, IUiInputHandler
+#endif
     {
         /// <summary>The immediate score-submit action on the D4 and A3 sensors.</summary>
         private readonly UiActionBinding _submitInput = new(UiActionSampling.ControlState, UiActionAggregation.PerSource, SensorArea.D4, SensorArea.A3);
 
+#if GODOT
+        /// <summary>Initializes the converted indicator for this result.</summary>
+        /// <param name="indicator">The scene's upload indicator.</param>
+        internal OnlineInteractionSender(ScoreUploadIndicator indicator)
+        {
+            _scoreUploadIndicator = indicator;
+        }
+
+        /// <summary>The current automatic or manual submission observed before advancing.</summary>
+        internal Task Pending { get; private set; } = Task.CompletedTask;
+#else
         [SerializeField]
         [FormerlySerializedAs("scoreUploadIndicator")]
+#endif
         private ScoreUploadIndicator _scoreUploadIndicator;
 
         private OnlineSongDetail? _onlineDetail;
@@ -77,17 +97,34 @@ namespace MajdataPlay.Scenes.Result.Components
             {
                 return;
             }
+#if GODOT
+            if (!MajEnv.SystemSettings.Mod.IsAnyModActive() && Pending.IsCompleted &&
+#else
             if (!MajInstances.GameManager.SystemSettings.Mod.IsAnyModActive() &&
+#endif
                 context.TryConsume(_submitInput, UiTrigger.Pressed))
             {
+#if GODOT
+                Pending = SendScoreAsync(_cts.Token);
+                PlayerSession.Instance.TrackSelectionTask(Pending, _cts.Token);
+#else
                 SendScoreAsync(_cts.Token).AsUniTask().Forget();
+#endif
             }
         }
 
+#if GODOT
+        /// <summary>Cancels pending interaction on leaving the source screen.</summary>
+        public void Dispose()
+#else
         private void OnDestroy()
+#endif
         {
             _submitInput.Cancel();
             _cts.Cancel();
+#if GODOT
+            _cts.Dispose();
+#endif
         }
 
         public async Task SendScoreAsync(CancellationToken token = default)
@@ -106,7 +143,11 @@ namespace MajdataPlay.Scenes.Result.Components
                     {
                         return;
                     }
+#if GODOT
+                    await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread, token);
+#else
                     await UniTask.SwitchToMainThread();
+#endif
                     _scoreUploadIndicator.SetUploading();
                     _scoreUploadIndicator.SetText("MAJTEXT_SCORE_SENDING".i18n());
                     await UniTask.SwitchToThreadPool();
@@ -118,12 +159,20 @@ namespace MajdataPlay.Scenes.Result.Components
                     catch (Exception e) when (e is ArgumentException or FormatException)
                     {
                         MajDebug.LogWarning("Network", "[Result] The score or its chart identifier is invalid.");
+#if GODOT
+                        await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread, token);
+#else
                         await UniTask.SwitchToMainThread(token);
+#endif
                         _scoreUploadIndicator.SetError();
                         _scoreUploadIndicator.SetText("MAJTEXT_SCORE_FAILED".i18n());
                         return;
                     }
+#if GODOT
+                    await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread, token);
+#else
                     await UniTask.SwitchToMainThread(token);
+#endif
 
                     if (rsp.IsSuccess)
                     {

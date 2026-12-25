@@ -1,4 +1,16 @@
-﻿using Cysharp.Threading.Tasks;
+﻿#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+using System;
+using CanvasGroup = Godot.Control;
+using GameObject = Godot.Control;
+using RectTransform = Godot.Control;
+using Transform = Godot.Control;
+using TextMeshProUGUI = MajdataPlay.GodotPlayer.SceneText;
+using Vector3 = Godot.Vector2;
+using Quaternion = System.Single;
+#else
+using Cysharp.Threading.Tasks;
 using MajdataPlay.Databases;
 using MajdataPlay.Drawing;
 using MajdataPlay.Threading;
@@ -9,12 +21,39 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.List.Models
 {
     /// <summary>Owns one song's cover and continuously transforms its existing decorations between side and center layouts.</summary>
+#if GODOT
+    internal sealed class SongCoverDisplayer : CoverSlot
+#else
     internal class SongCoverDisplayer : CoverSmallDisplayer
+#endif
     {
+#if GODOT
+        /// <summary>The original frame of this cover.</summary>
+        private readonly Control _backgroundTransform;
+
+        /// <summary>The cover's serialized image control.</summary>
+        private readonly Control _coverTransform;
+
+        /// <summary>Difficulty-colored ring from the Unity prefab.</summary>
+        private readonly Control _levelRingDisplayer;
+
+        /// <summary>Group holding the centered difficulty badge.</summary>
+        private readonly Control _selectedLevelGroup;
+
+        /// <summary>The selected difficulty's name.</summary>
+        private readonly SceneText _selectedLevelTitle;
+
+        /// <summary>The selected difficulty's chart level.</summary>
+        private readonly SceneText _selectedLevelText;
+
+        /// <summary>The original background of the centered badge.</summary>
+        private readonly Control _selectedLevelColor;
+#else
         [SerializeField]
         [FormerlySerializedAs("coverDisplayer")]
         Image _coverDisplayer;
@@ -56,6 +95,7 @@ namespace MajdataPlay.Scenes.List.Models
 
         RectTransform? _backgroundTransform;
         RectTransform? _coverTransform;
+#endif
         Vector2 _backgroundOriginPosition;
         Vector2 _backgroundOriginSize;
         Vector2 _coverOriginPosition;
@@ -86,6 +126,65 @@ namespace MajdataPlay.Scenes.List.Models
         /// <summary>Retains the original centered small-badge pivot.</summary>
         private static readonly Vector2 s_centerLevelPivot = new(0.5f, -1.2f);
 
+#if GODOT
+        /// <summary>Captures the original side poses from the exported song cover prefab.</summary>
+        /// <param name="owner">Active collection canvas containing this slot.</param>
+        /// <param name="root">One of the original pooled cover instances.</param>
+        internal SongCoverDisplayer(ListScene owner, Control root) : base(owner, root, "SongCover")
+        {
+            _backgroundTransform = root.GetNode<Control>("BG");
+            _coverTransform = Image;
+            _levelRingDisplayer = root.GetNode<Control>("LevelColor");
+            _selectedLevelGroup = root.GetNode<Control>("SelectedLevel");
+            _selectedLevelTitle = new SceneText(_selectedLevelGroup.GetNode<Label>("Title"));
+            _selectedLevelText = new SceneText(_selectedLevelGroup.GetNode<Label>("Text"));
+            _selectedLevelColor = _selectedLevelGroup.GetNode<Control>("Background");
+            _backgroundOriginPosition = Offset(_backgroundTransform);
+            _backgroundOriginSize = _backgroundTransform.Size;
+            _coverOriginPosition = Offset(Image);
+            _coverOriginSize = Image.Size;
+            var levels = root.GetNode<Control>("Levels");
+            _levelDisplayers = new LevelDisplayer[levels.GetChildCount()];
+            _levelDPOriginPositions = new LevelDPOriginPosition[_levelDisplayers.Length];
+            for (var i = 0; i < _levelDisplayers.Length; i++)
+            {
+                var child = levels.GetChild<Control>(i);
+                var text = child.GetNode<Label>("Text");
+                _levelDisplayers[i] = new LevelDisplayer
+                {
+                    Object = child,
+                    Transform = child,
+                    Group = child,
+                    TextTransform = text,
+                    TextDisplayer = new SceneText(text)
+                };
+                _levelDPOriginPositions[i] = new LevelDPOriginPosition
+                {
+                    Position = Offset(child),
+                    Rotation = child.Rotation,
+                    Pivot = child.PivotOffsetRatio,
+                    TextRotation = text.Rotation
+                };
+            }
+            SetSelectedProgress(0f);
+        }
+
+        /// <summary>Resolves a converted pivot against the centered parent used by the cover prefab.</summary>
+        /// <param name="control">Rectangle with its original viewport-relative offsets.</param>
+        /// <returns>Godot offset from the center, including the exported pivot.</returns>
+        private static Vector2 Offset(Control control)
+        {
+            return control.Position + control.Size * control.PivotOffsetRatio - control.GetParent<Control>().Size / 2;
+        }
+
+        /// <summary>Applies a source center-relative offset without changing the exported anchor.</summary>
+        /// <param name="control">Image or difficulty badge to reposition.</param>
+        /// <param name="offset">Interpolated pivot offset.</param>
+        private static void Position(Control control, Vector2 offset)
+        {
+            control.Position = control.GetParent<Control>().Size / 2 + offset - control.Size * control.PivotOffsetRatio;
+        }
+#else
         protected override void Awake()
         {
             base.Awake();
@@ -141,47 +240,71 @@ namespace MajdataPlay.Scenes.List.Models
             _cts.Dispose();
         }
 
+#endif
         /// <summary>Binds chart labels and loads the cover on the same pooled renderer used throughout selection movement.</summary>
         /// <param name="detail">The song represented by this displayer.</param>
         /// <param name="loadDelayMS">The delay before requesting an uncached compressed cover.</param>
+#if GODOT
+        internal override void SetSongDetail(ISongDetail detail, int loadDelayMS = 0)
+#else
         public void SetSongDetail(ISongDetail detail, int loadDelayMS = 0)
+#endif
         {
             _songDetail = detail;
             SetLevelText(detail);
             UpdateSelectedLevelText();
             UpdateLevelLayout(_visualProgress);
+#if GODOT
+            base.SetSongDetail(detail, loadDelayMS);
+#else
             _coverDisplayer.sprite = SpriteLoader.EmptySprite;
             _cts.Cancel();
             _cts.Dispose();
             _cts = new();
             ListManager.AllBackgroundTasks.Add(SetCoverAsync(detail, loadDelayMS, _cts.Token)
                                                .Register($"[{nameof(SongCoverDisplayer)}]Load song cover"));
+#endif
         }
         /// <summary>Updates the selected ring and badges without replacing this displayer's cover or song.</summary>
         /// <param name="difficulty">The selected chart difficulty index.</param>
         internal void SetDifficulty(int difficulty)
         {
             _selectedDifficulty = difficulty;
+#if GODOT
+            var color = Owner.DifficultyColors[difficulty];
+            _selectedLevelColor.SelfModulate = color;
+            _levelRingDisplayer.SelfModulate = new Color(color, _visualProgress);
+#else
             var color = GameRuntime.Instance.DifficultyColors[difficulty];
             _selectedLevelColor.color = color;
             color.a = _visualProgress;
             _levelRingDisplayer.color = color;
+#endif
             UpdateSelectedLevelText();
             UpdateLevelLayout(_visualProgress);
         }
+#if GODOT
+        /// <inheritdoc/>
+        internal override void SetActive(bool state)
+#else
         public void SetActive(bool state)
+#endif
         {
             if (!state)
             {
                 SetSelectedProgress(0f);
             }
+#if GODOT
+            base.SetActive(state);
+#else
             gameObject.SetActive(state);
+#endif
         }
         /// <summary>Continuously blends this displayer's own frame, cover and difficulty badges into the center layout.</summary>
         /// <param name="progress">The selection blend from zero at the side layout to one at the center.</param>
         public void SetSelectedProgress(float progress)
         {
-            progress = Mathf.Clamp01(progress);
+            progress = Mathf.Clamp(progress, 0f, 1f);
             if (_selectedProgress == progress)
             {
                 return;
@@ -192,6 +315,27 @@ namespace MajdataPlay.Scenes.List.Models
             _visualProgress = t;
             ApplySelectedProgress(t);
         }
+#if GODOT
+        /// <summary>Applies the source cover dimensions and opacity tracks to the original controls.</summary>
+        /// <param name="progress">Eased selection fraction from the shared cover displayer.</param>
+        private void ApplySelectedProgress(float progress)
+        {
+            _backgroundTransform.Size = _backgroundOriginSize.Lerp(Vector2.One * CenterBackgroundSize, progress);
+            Position(_backgroundTransform, _backgroundOriginPosition.Lerp(Vector2.Zero, progress));
+            _coverTransform.Size = _coverOriginSize.Lerp(Vector2.One * CenterCoverSize, progress);
+            Position(_coverTransform, _coverOriginPosition.Lerp(Vector2.Zero, progress));
+            var coverScale = _coverTransform.Size.X / CenterCoverSize;
+            _levelRingDisplayer.Size = Vector2.One * (CenterRingSize * coverScale);
+            Position(_levelRingDisplayer, Vector2.Zero);
+            _levelRingDisplayer.SelfModulate = new Color(_levelRingDisplayer.SelfModulate, progress);
+            _levelRingDisplayer.Visible = progress > 0f;
+            SceneControls.RefreshInlay(_backgroundTransform);
+            _selectedLevelGroup.Modulate = new Color(Colors.White, progress);
+            _selectedLevelGroup.Scale = Vector2.One * coverScale;
+            _selectedLevelGroup.Visible = progress > 0f;
+            UpdateLevelLayout(progress);
+        }
+#else
         /// <summary>Captures the authored side frame and cover rectangles before any selection interpolation.</summary>
         void CaptureVisualOrigin()
         {
@@ -242,6 +386,7 @@ namespace MajdataPlay.Scenes.List.Models
         }
         /// <summary>Binds valid chart labels to the existing right-aligned side-layout slots.</summary>
         /// <param name="songDetail">The song whose nonempty levels occupy those slots.</param>
+#endif
         void SetLevelText(ISongDetail songDetail)
         {
             var posIndex = _levelDPOriginPositions.Length - 1;
@@ -324,12 +469,23 @@ namespace MajdataPlay.Scenes.List.Models
                 return;
             }
             var side = displayer.SidePose;
+#if GODOT
+            var centerPivot = new Vector2(s_centerLevelPivot.X, 1f - s_centerLevelPivot.Y);
+            displayer.Transform.PivotOffsetRatio = side.Pivot.Lerp(centerPivot, progress);
+            Position(displayer.Transform, side.Position.Lerp(Vector2.Zero, progress));
+            var radians = Mathf.DegToRad(centerAngle);
+            displayer.Transform.Rotation = Mathf.LerpAngle(side.Rotation, -radians, progress);
+            displayer.TextTransform.Rotation = Mathf.LerpAngle(side.TextRotation, radians, progress);
+            var alpha = index == _selectedDifficulty ? 1f - progress : 1f;
+            displayer.Group.Modulate = new Color(Colors.White, alpha);
+#else
             displayer.Transform.pivot = Vector2.Lerp(side.Pivot, s_centerLevelPivot, progress);
             displayer.Transform.localPosition = Vector3.Lerp(side.Position, Vector3.zero, progress);
             displayer.Transform.localRotation = Quaternion.Slerp(side.Rotation, Quaternion.Euler(0f, 0f, centerAngle), progress);
             displayer.TextTransform.localRotation = Quaternion.Slerp(side.TextRotation, Quaternion.Euler(0f, 0f, -centerAngle), progress);
             var alpha = index == _selectedDifficulty ? 1f - progress : 1f;
             displayer.Group.alpha = alpha;
+#endif
             displayer.Object.SetActive(alpha > 0f);
         }
         /// <summary>Publishes a loaded cover only while this pooled binding still owns the request.</summary>
@@ -338,6 +494,7 @@ namespace MajdataPlay.Scenes.List.Models
         /// <param name="token">Cancels a replaced binding or destroyed displayer.</param>
         /// <returns>The asynchronous cover publication.</returns>
         /// <exception cref="OperationCanceledException">The binding is replaced or destroyed before publication.</exception>
+#if !GODOT
         async Task SetCoverAsync(ISongDetail songDetail, int loadDelayMS, CancellationToken token = default)
         {
             _loadingComponent.SetActive(true);
@@ -357,6 +514,7 @@ namespace MajdataPlay.Scenes.List.Models
             _loadingComponent.SetActive(false);
         }
 
+#endif
         /// <summary>Retains one existing chart badge and its current packed side-layout pose.</summary>
         private struct LevelDisplayer
         {

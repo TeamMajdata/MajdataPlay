@@ -1,8 +1,13 @@
-﻿using System;
+﻿#nullable enable
+using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
+#if GODOT
+using SceneSwitcher = MajdataPlay.GodotPlayer.PlayerSession;
+#else
 using UnityEngine.SceneManagement;
+#endif
 
 namespace MajdataPlay.Threading
 {
@@ -35,7 +40,7 @@ namespace MajdataPlay.Threading
         /// is false, so player builds skip the enum-to-string allocation of a record that is never kept.
         /// </summary>
         /// <returns>The scene name, or null when tracking is not supported.</returns>
-        internal static string GetName()
+        internal static string? GetName()
         {
             if (!TaskTracker.IsTrackingSupported)
             {

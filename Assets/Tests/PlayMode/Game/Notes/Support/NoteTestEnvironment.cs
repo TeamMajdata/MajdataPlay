@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+#if !GODOT
 using MajdataPlay.Databases;
+#endif
 using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes.Behaviours;
@@ -59,12 +61,14 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
 
             CaptureSingletons();
             CaptureStaticArrays();
+#if !GODOT
 #if !(UNITY_ANDROID || UNITY_IOS)
             CaptureField(typeof(NoteManager), "_isUseButtonRingForTouch");
 #endif
             CaptureField(typeof(EachLineDrop), "_curvSprites");
             CaptureField(typeof(EachLineDrop), "_isCurvSpritesInited");
             CaptureField(typeof(SlideOK), "s_GlobalSortingOrder");
+#endif
 
             UserSettings = new UserSetting();
             SystemSettings = new SystemSetting();
@@ -86,8 +90,10 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <summary>Gets the fresh system settings object installed for the test.</summary>
         public SystemSetting SystemSettings { get; }
 
+#if !GODOT
         /// <summary>Gets the tracker that destroys every Unity object created by the test.</summary>
         public TestObjects Objects { get; } = new();
+#endif
 
         /// <summary>Sets the unscaled frame delta reported by <see cref="MajTimeline"/>.</summary>
         /// <param name="seconds">The frame delta in seconds.</param>
@@ -104,7 +110,9 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
                 return;
             }
             _isDisposed = true;
+#if !GODOT
             Objects.Dispose();
+#endif
             foreach (var slot in _slots)
             {
                 slot.Restore();
@@ -133,15 +141,22 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             _slots.Add(SingletonSlot.Capture<NoteEffectPool>());
             _slots.Add(SingletonSlot.Capture<NoteAudioManager>());
             _slots.Add(SingletonSlot.Capture<NotePoolManager>());
+#if !GODOT
             _slots.Add(SingletonSlot.Capture<MultTouchHandler>());
+#endif
             _slots.Add(SingletonSlot.Capture<ObjectCounter>());
             _slots.Add(SingletonSlot.Capture<NoteLoader>());
+#if !GODOT
             _slots.Add(SingletonSlot.Capture<FireworkDisplayer>());
+#endif
             _slots.Add(SingletonSlot.Capture<GameInfo>());
             _slots.Add(SingletonSlot.Capture<GamePlayManager>());
+#if !GODOT
             _slots.Add(SingletonSlot.Capture<XxlbAnimationController>());
+#endif
             _slots.Add(SingletonSlot.Capture<SkinManager>());
             _slots.Add(SingletonSlot.Capture<AudioManager>());
+#if !GODOT
             _slots.Add(SingletonSlot.Capture<GameRuntime>());
             _slots.Add(SingletonSlot.Capture<TapUpdater>());
             _slots.Add(SingletonSlot.Capture<HoldUpdater>());
@@ -150,6 +165,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             _slots.Add(SingletonSlot.Capture<TouchHoldUpdater>());
             _slots.Add(SingletonSlot.Capture<EachLineUpdater>());
             _slots.Add(SingletonSlot.Capture<SlideOKUpdater>());
+#endif
         }
 
         /// <summary>Captures the static arrays that the note components and their collaborators write into.</summary>
@@ -163,10 +179,12 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             {
                 _arrays.Add(StaticArraySnapshot.Capture(typeof(NoteLoader), name));
             }
+#if !GODOT
             foreach (var name in new[] { "_noteSFXPlaybackRequests", "_noteSFXs" })
             {
                 _arrays.Add(StaticArraySnapshot.Capture(typeof(NoteAudioManager), name));
             }
+#endif
             foreach (var name in new[] { "_judgedTapCount", "_judgedHoldCount", "_judgedTouchCount", "_judgedTouchHoldCount", "_judgedSlideCount", "_judgedBreakCount", "_totalJudgedCount" })
             {
                 _arrays.Add(StaticArraySnapshot.Capture(typeof(ObjectCounter), name));

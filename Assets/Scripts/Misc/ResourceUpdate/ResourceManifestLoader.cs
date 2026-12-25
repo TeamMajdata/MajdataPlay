@@ -4,7 +4,11 @@ using System.IO;
 using System.Linq;
 using MajdataPlay.Diagnostics;
 using Newtonsoft.Json;
+#if GODOT
+using System.Text;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.ResourceUpdate
@@ -86,6 +90,27 @@ namespace MajdataPlay.ResourceUpdate
             return TryLoadHashManifest(V2ManifestResourcePath, expectedVersion: 2, out hashes);
         }
 
+#if GODOT
+        /// <summary>Validates the subset of the resource manifest shipped in the mobile PCK.</summary>
+        /// <param name="archive">The already indexed resource archive.</param>
+        /// <param name="hashes">Receives the same validated file table as the Unity loader.</param>
+        /// <returns>Whether the archive contains a valid current manifest.</returns>
+        internal static bool TryReadPackagedHashes(PackagedResourceReader archive, out Dictionary<string, string> hashes)
+        {
+            var path = V2ManifestResourcePath + ".json";
+            if (archive.TryReadAllBytes(path, out var data))
+            {
+                var text = Encoding.UTF8.GetString(data);
+                if (TryParseManifest(path, text, out ResourceHashManifest? manifest))
+                {
+                    return ValidateHashes(path, 2, manifest, out hashes);
+                }
+            }
+            hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+            return false;
+        }
+#endif
+
         /// <summary>Loads one hash manifest and validates its version, algorithm, paths and digests.</summary>
         /// <param name="resourcePath">The Resources path of the manifest.</param>
         /// <param name="expectedVersion">The resource version the manifest must describe.</param>
@@ -96,9 +121,21 @@ namespace MajdataPlay.ResourceUpdate
             int expectedVersion,
             out Dictionary<string, string> hashes)
         {
-            hashes = new Dictionary<string, string>(StringComparer.Ordinal);
             var loaded = TryDeserializeManifest(resourcePath, out ResourceHashManifest? manifest);
-            var versionMatches = loaded && manifest?.Version == expectedVersion;
+            return ValidateHashes(resourcePath, expectedVersion, loaded ? manifest : null, out hashes);
+        }
+
+        /// <summary>Validates the file table independently of the host that provided its text.</summary>
+        /// <param name="resourcePath">The resource name used for diagnostics.</param>
+        /// <param name="expectedVersion">The expected format version.</param>
+        /// <param name="manifest">The deserialized manifest or null after a failed read.</param>
+        /// <param name="hashes">The validated relative paths and digests.</param>
+        /// <returns>Whether all entries match the source format.</returns>
+        private static bool ValidateHashes(string resourcePath, int expectedVersion, ResourceHashManifest? manifest,
+            out Dictionary<string, string> hashes)
+        {
+            hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+            var versionMatches = manifest?.Version == expectedVersion;
             var algorithmMatches = versionMatches
                 && string.Equals(manifest?.Algorithm, HashAlgorithm, StringComparison.OrdinalIgnoreCase);
             if (!algorithmMatches || manifest?.Files == null || manifest.Files.Count == 0)
@@ -167,7 +204,11 @@ namespace MajdataPlay.ResourceUpdate
         private static bool TryDeserializeManifest<T>(string resourcePath, out T? manifest)
             where T : class
         {
+#if GODOT
+            var textAsset = MajEnv.ResourcesDirectory.FindFileAt(resourcePath + ".json");
+#else
             var textAsset = Resources.Load<TextAsset>(resourcePath);
+#endif
             if (textAsset == null)
             {
                 MajDebug.LogError($"Resource manifest not found in Resources: {resourcePath}");
@@ -175,9 +216,24 @@ namespace MajdataPlay.ResourceUpdate
                 return false;
             }
 
+#if GODOT
+            return TryParseManifest(resourcePath, textAsset.ReadAllText(), out manifest);
+#else
+            return TryParseManifest(resourcePath, textAsset.text, out manifest);
+#endif
+        }
+
+        /// <summary>Decodes a packaged resource manifest using the same JSON contracts on both hosts.</summary>
+        /// <typeparam name="T">The requested manifest layout.</typeparam>
+        /// <param name="resourcePath">Name used when reporting invalid JSON.</param>
+        /// <param name="text">Original JSON document.</param>
+        /// <param name="manifest">The parsed document, or null for invalid JSON.</param>
+        /// <returns>Whether the JSON produced a manifest.</returns>
+        private static bool TryParseManifest<T>(string resourcePath, string text, out T? manifest) where T : class
+        {
             try
             {
-                manifest = JsonConvert.DeserializeObject<T>(textAsset.text);
+                manifest = JsonConvert.DeserializeObject<T>(text);
                 return manifest != null;
             }
             catch (JsonException exception)
@@ -199,7 +255,8 @@ namespace MajdataPlay.ResourceUpdate
             }
 
             var normalized = path.Trim().Replace('\\', '/');
-            if (normalized.Length == 0 || Path.IsPathRooted(normalized))
+            // Resource names are portable. Unix hosts must also reject Windows volume paths.
+            if (normalized.Length == 0 || normalized.Contains(':') || Path.IsPathRooted(normalized))
             {
                 return null;
             }

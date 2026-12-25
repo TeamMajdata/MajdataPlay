@@ -1,7 +1,11 @@
-#if UNITY_ANDROID || UNITY_IOS || MAJDATA_IO_VALIDATION
+#if UNITY_ANDROID || UNITY_IOS || GODOT_ANDROID || GODOT_IOS || MAJDATA_IO_VALIDATION
 using System;
 using MajdataPlay.Diagnostics;
+#if GODOT
+using Godot;
+#else
 using UnityEngine.InputSystem;
+#endif
 
 #nullable enable
 namespace MajdataPlay.IO
@@ -17,8 +21,13 @@ namespace MajdataPlay.IO
         {
             try
             {
+#if GODOT
+                var gamepad = GodotPlayer.PlayerSession.Instance.Controls.CurrentJoypad;
+                if (gamepad < 0)
+#else
                 var gamepad = Gamepad.current;
                 if (gamepad is null)
+#endif
                 {
                     ClearStates();
                     return;
@@ -28,7 +37,11 @@ namespace MajdataPlay.IO
                 for (var i = 0; i < bindings.Length; i++)
                 {
                     var button = KeyboardHelper.ToGamepadButton(bindings[i]);
+#if GODOT
+                    _buttonStates[i] = Input.IsJoyButtonPressed(gamepad, button);
+#else
                     _buttonStates[i] = gamepad[button].isPressed;
+#endif
                 }
                 IsConnected = true;
                 _states.Publish(_buttonStates);

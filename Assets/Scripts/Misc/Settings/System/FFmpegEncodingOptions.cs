@@ -10,13 +10,13 @@ namespace MajdataPlay.Settings
     public class FFmpegEncodingOptions
     {
         /// <summary>Selects an Android hardware video input path, independently of the encoded format.</summary>
-#if !UNITY_ANDROID
+#if !UNITY_ANDROID && !GODOT_ANDROID
         [HideInSettingUI]
 #endif
         [JsonIgnoreOnPlatform(SettingPlatform.All & ~SettingPlatform.Android)]
         public AndroidCaptureModeOption AndroidCaptureMode { get; set; } = SettingDefaults.FFmpegEncoding.AndroidCaptureMode;
 
-#if UNITY_ANDROID
+#if UNITY_ANDROID || GODOT_ANDROID
         [HideInSettingUI]
 #endif
         [JsonIgnoreOnPlatform(SettingPlatform.Android)]

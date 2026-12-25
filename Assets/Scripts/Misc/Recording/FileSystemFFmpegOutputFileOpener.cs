@@ -3,7 +3,9 @@ using MajdataPlay.FFmpeg;
 using MajdataPlay.IO.Storage;
 using System;
 using System.IO;
+#if !GODOT
 using UnityEngine;
+#endif
 
 namespace MajdataPlay.Recording
 {
@@ -20,7 +22,9 @@ namespace MajdataPlay.Recording
         internal static FileSystemFFmpegOutputFileOpener Instance { get; } = new();
 
         /// <summary>Makes <see cref="Instance"/> the output file opener of the FFmpeg plugin.</summary>
+#if !GODOT
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+#endif
 #if UNITY_EDITOR
         [UnityEditor.InitializeOnLoadMethod]
 #endif

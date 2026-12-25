@@ -3,7 +3,11 @@ using ChartChangeKind = MajdataNet.Client.Models.ChartChangeKind;
 using ChartChanges = MajdataNet.Client.Models.ChartChanges;
 using ChartInfo = MajdataNet.Client.Models.ChartInfo;
 using FavoriteCollection = MajdataNet.Client.Models.FavoriteCollection;
+#if GODOT
+using ZString = System.String;
+#else
 using Cysharp.Text;
+#endif
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Buffers;
 using MajdataPlay.Collections;
@@ -337,6 +341,22 @@ namespace MajdataPlay
         /// <param name="snapshot">The completed replacement library.</param>
         private static void PublishSnapshot(StorageSnapshot snapshot)
         {
+#if GODOT
+            // Mount local media only when the original chart identity matches a catalog record.
+            if (snapshot.AllCharts.Any(song => song.IsOnline))
+            {
+                var sources = new Dictionary<string, SongDetail>(StringComparer.Ordinal);
+                foreach (var source in snapshot.AllCharts.OfType<SongDetail>())
+                {
+                    sources.TryAdd(source.Hash, source);
+                }
+                foreach (var entry in snapshot.AllCharts.OfType<OnlineSongDetail>())
+                {
+                    sources.TryGetValue(entry.Hash, out var source);
+                    entry.MountedSong = source;
+                }
+            }
+#endif
             s_allCharts = snapshot.AllCharts;
             s_myFavorites = snapshot.Favorites;
             s_localPlaylistDefinitions = snapshot.LocalPlaylists;
@@ -391,6 +411,13 @@ namespace MajdataPlay
             {
                 return;
             }
+#if GODOT
+            // The checkout and bundled collections are read-only inputs to the host.
+            if (collection.Directory is not null && !InWritableLibrary(collection.Directory.Location))
+            {
+                return;
+            }
+#endif
             try
             {
                 collection.PersistId();
@@ -403,6 +430,12 @@ namespace MajdataPlay
             {
                 return;
             }
+#if GODOT
+            if (!InWritableLibrary(song.TrackPath))
+            {
+                return;
+            }
+#endif
             try
             {
                 song.PersistId();
@@ -413,6 +446,17 @@ namespace MajdataPlay
             }
         }
 
+#if GODOT
+        /// <summary>Limits identity marker creation to the profile's writable song directory.</summary>
+        /// <param name="path">Candidate collection or audio file location.</param>
+        /// <returns>True for entries inside the profile library.</returns>
+        private static bool InWritableLibrary(string path)
+        {
+            var relative = Path.GetRelativePath(MajEnv.ChartDirectory.Location, path);
+            return !Path.IsPathRooted(relative) && relative != ".." &&
+                !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        }
+#endif
         /// <summary>Finds a song of a collection by its <see cref="ISongDetail.Id"/>.</summary>
         /// <param name="collection">The collection to search.</param>
         /// <param name="songId">The song identity, or an empty string for no selection.</param>
@@ -556,7 +600,11 @@ namespace MajdataPlay
                         await online.DisposeAsync().ConfigureAwait(false);
                         break;
                     case SongDetail local:
+#if GODOT
+                        local.Dispose();
+#else
                         await local.DisposeAsync().ConfigureAwait(false);
+#endif
                         break;
                 }
             }
@@ -1059,6 +1107,9 @@ namespace MajdataPlay
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var directories = rootDirectory.EnumerateEntries()
+#if GODOT
+                    .Concat(MajEnv.MountedLibraries.SelectMany(library => library.EnumerateEntries()))
+#endif
                     .Where(entry => entry.IsDirectory)
                     .ToArray();
                 var scanningText = "MAJTEXT_SCANNING_CHARTS".i18n();
@@ -1117,6 +1168,9 @@ namespace MajdataPlay
             cancellationToken.ThrowIfCancellationRequested();
             var fileNameComparison = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             var danFiles = rootDirectory.EnumerateEntries()
+#if GODOT
+                .Concat(MajEnv.MountedLibraries.SelectMany(library => library.EnumerateEntries()))
+#endif
                 .Where(entry => !entry.IsDirectory && entry.Name.EndsWith(".json", fileNameComparison) && entry.Name != MyFavoriteFileName)
                 .ToArray();
             var loadDanTasks = new Task<LocalPlaylistDefinition?>[danFiles.Length];

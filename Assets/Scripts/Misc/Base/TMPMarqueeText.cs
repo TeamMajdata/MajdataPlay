@@ -1,19 +1,48 @@
+#nullable enable
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+#else
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
+#endif
 namespace MajdataPlay.Misc.Base
 {
+#if GODOT
+    /// <summary>Runs the source marquee clock on an exported Godot label.</summary>
+    internal sealed class TMPMarqueeText
+#else
     [DisallowMultipleComponent]
     [RequireComponent(typeof(RectTransform))]
     [RequireComponent(typeof(TextMeshProUGUI))]
     public class TMPMarqueeText : MonoBehaviour
+#endif
     {
         public float StartDelay = 2f;
         public float ScrollSpeed = 48f;
         public float EndRatio = 0.25f;
         private const float RefreshRate = 60f;
 
+#if GODOT
+        /// <summary>The same two-pass string layout as the source marquee.</summary>
+        private readonly MarqueeView _view;
+
+        /// <summary>Indicates when a hidden hierarchy becomes active again.</summary>
+        private bool _active;
+
+        /// <summary>Binds the converted label and its resolved Unity settings.</summary>
+        /// <param name="source">The label carrying this component in the original scene.</param>
+        internal TMPMarqueeText(Label source)
+        {
+            _view = new MarqueeView(source);
+            var parameters = source.GetMeta("marquee").AsVector3();
+            StartDelay = parameters.X;
+            ScrollSpeed = parameters.Y;
+            EndRatio = parameters.Z;
+        }
+#else
         private TextMeshProUGUI? _sourceText;
         private TextMeshProUGUI? _mainText;
         private TextMeshProUGUI? _copyText;
@@ -21,6 +50,7 @@ namespace MajdataPlay.Misc.Base
         private RectTransform? _mainRect;
         private RectTransform? _copyRect;
         private RectMask2D? _mask;
+#endif
         private string _lastText = "";
         private Vector2 _lastViewportSize;
         private float _loopDistance;
@@ -29,6 +59,29 @@ namespace MajdataPlay.Misc.Base
         private float _movementAccumulator;
         private bool _isScrolling;
         private bool _isDirty = true;
+#if GODOT
+        /// <summary>Mirrors the component's enable, disable, text-change and scrolling state.</summary>
+        /// <param name="deltaTime">Elapsed Godot frame time.</param>
+        internal void Update(float deltaTime)
+        {
+            if (!_view.Source.IsVisibleInTree())
+            {
+                if (_active)
+                {
+                    _view.Restore();
+                    _active = false;
+                    _isDirty = true;
+                }
+                return;
+            }
+            var text = _view.Source.Text;
+            var viewportSize = _view.Source.Size;
+            if (_isDirty || _lastText != text || _lastViewportSize != viewportSize)
+            {
+                Refresh(!_active || _lastText != text);
+            }
+            _active = true;
+#else
         private bool _sourcePrepared;
         private bool _sourceWasEnabled;
         private bool _sourceWasAutoSizing;
@@ -93,6 +146,7 @@ namespace MajdataPlay.Misc.Base
             }
 
             var deltaTime = Time.deltaTime;
+#endif
             if (!_isScrolling)
             {
                 return;
@@ -123,6 +177,7 @@ namespace MajdataPlay.Misc.Base
             ApplyOffset();
         }
 
+#if !GODOT
         public void SetText(string value)
         {
             if (!CacheComponents())
@@ -134,8 +189,19 @@ namespace MajdataPlay.Misc.Base
             Refresh(true);
         }
 
+#endif
         private void Refresh(bool resetPosition)
         {
+#if GODOT
+            var viewportSize = _view.Source.Size;
+            var viewportWidth = viewportSize.X;
+            if (viewportWidth <= 0f)
+            {
+                return;
+            }
+            _lastText = _view.Source.Text;
+            var preferredWidth = _view.Measure(_lastText);
+#else
             if (!CacheComponents())
             {
                 return;
@@ -151,6 +217,7 @@ namespace MajdataPlay.Misc.Base
 
             var preferredWidth = Mathf.Ceil(sourceText.GetPreferredValues(sourceText.text, Mathf.Infinity, Mathf.Infinity).x);
             _lastText = sourceText.text;
+#endif
             _lastViewportSize = viewportSize;
             _isScrolling = !string.IsNullOrEmpty(_lastText) && preferredWidth > viewportWidth + 0.5f;
             _isDirty = false;
@@ -164,26 +231,43 @@ namespace MajdataPlay.Misc.Base
 
             if (!_isScrolling)
             {
+#if GODOT
+                _view.Restore();
+#else
                 RestoreSourceText();
+#endif
                 return;
             }
 
+#if GODOT
+            _view.Prepare(_lastText, preferredWidth);
+#else
             EnsureMask();
             EnsureMarqueeTexts();
             PrepareSourceText();
             SyncTextStyle(_mainText!);
             SyncTextStyle(_copyText!);
 
+#endif
             _loopDistance = preferredWidth + viewportWidth * EndRatio;
+#if !GODOT
             _mainText!.gameObject.SetActive(true);
             _copyText!.gameObject.SetActive(true);
             _mainText.text = _lastText;
             _copyText.text = _lastText;
             SetTextRect(_mainRect!, preferredWidth, viewportSize.y, 0f);
             SetTextRect(_copyRect!, preferredWidth, viewportSize.y, _loopDistance);
+#endif
             ApplyOffset();
         }
 
+#if GODOT
+        /// <summary>Publishes both source positions without altering the original label's rectangle.</summary>
+        private void ApplyOffset()
+        {
+            _view.Move(_offset, _loopDistance);
+        }
+#else
         private bool CacheComponents()
         {
             _sourceText ??= GetComponent<TextMeshProUGUI>();
@@ -357,5 +441,6 @@ namespace MajdataPlay.Misc.Base
             rectTransform.anchoredPosition = anchoredPosition;
         }
 
+#endif
     }
 }

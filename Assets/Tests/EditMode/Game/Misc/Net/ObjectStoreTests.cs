@@ -110,7 +110,9 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         [TearDown]
         public void TearDown()
         {
+#if !GODOT
             LogAssert.ignoreFailingMessages = false;
+#endif
             _http.Dispose();
             _temporary.Dispose();
         }
@@ -492,7 +494,9 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 // The final failure is logged through MajDebug, which may forward it to the Unity log.
+#if !GODOT
                 LogAssert.ignoreFailingMessages = true;
+#endif
                 var digest = Sha256(s_content);
                 _http.Responder = _ => new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -738,7 +742,9 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             return UniTask.ToCoroutine(async () =>
             {
                 // The skipped pruning is logged through MajDebug, which may forward it to the Unity log.
+#if !GODOT
                 LogAssert.ignoreFailingMessages = true;
+#endif
                 var orphan = Sha256(s_content);
                 WriteObjectFile(orphan, orphan, s_content);
                 _store.AddReferenceSource(new ReferenceSource(() => Array.Empty<string>()));

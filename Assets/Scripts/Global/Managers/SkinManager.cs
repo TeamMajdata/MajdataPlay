@@ -10,17 +10,28 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+#if GODOT
+using Godot;
+using System.Linq;
+using Sprite = Godot.Texture2D;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 
 namespace MajdataPlay
 {
+#if GODOT
+    /// <summary>Uses the source skin selection and sprite tables on the Godot main thread.</summary>
+    internal sealed class SkinManager
+#else
     [DontDestroyOnLoad]
     internal sealed class SkinManager : MajComponent
+#endif
     {
         public delegate void OnSkinChangedCallback(SkinManager sender, CustomSkin newSkin);
-        public event OnSkinChangedCallback OnSkinChanged;
+        public event OnSkinChangedCallback? OnSkinChanged;
 
         public bool IsInited { get; private set; } = false;
         /// <summary>Gets the active skin or requests a change from the settings menu.</summary>
@@ -54,7 +65,11 @@ namespace MajdataPlay
         /// <exception cref="OperationCanceledException">The manager was destroyed during the switch.</exception>
         private async UniTask SelectSkinAsync(CustomSkin skin)
         {
+#if GODOT
+            var token = MajEnv.GlobalCT;
+#else
             var token = destroyCancellationToken;
+#endif
             await _selectionLock.WaitAsync(token);
             try
             {
@@ -96,16 +111,18 @@ namespace MajdataPlay
         List<CustomSkin> _loadedSkins = new();
         CustomSkin[] _loadedSkinArray = Array.Empty<CustomSkin>();
 
-        CustomSkin _selectedSkin;
+        CustomSkin _selectedSkin = null!;
+#if !GODOT
         public Texture2D test;
+#endif
 
-        readonly static Sprite[] _tapLines = new Sprite[3];
-        readonly static Sprite[] _starLines = new Sprite[3];
-        readonly static Sprite[] _holdEnds = new Sprite[3];
-        readonly static Sprite[] _touchHoldFans = new Sprite[4];
-        readonly static Sprite[] _touchHoldBreakFans = new Sprite[4];
-        readonly static Sprite[] _touchHoldMineFans = new Sprite[4];
-        readonly static Sprite[] _touchHoldBreakMineFans = new Sprite[4];
+        readonly static Sprite?[] _tapLines = new Sprite[3];
+        readonly static Sprite?[] _starLines = new Sprite[3];
+        readonly static Sprite?[] _holdEnds = new Sprite[3];
+        readonly static Sprite?[] _touchHoldFans = new Sprite[4];
+        readonly static Sprite?[] _touchHoldBreakFans = new Sprite[4];
+        readonly static Sprite?[] _touchHoldMineFans = new Sprite[4];
+        readonly static Sprite?[] _touchHoldBreakMineFans = new Sprite[4];
 
         readonly static ReadOnlyMemory<Color> _tapAndHoldExEffects = new Color[3]
         {
@@ -120,16 +137,26 @@ namespace MajdataPlay
             new Color(255 / 255f,254 / 255f,119 / 255f), // Yellow
         };
 
+#if !GODOT
         protected override void Awake()
         {
             base.Awake();
             Majdata<SkinManager>.SetAsSingleton(this);
         }
+#endif
         internal async Task InitAsync()
         {
-            var path = MajEnv.SkinDirectory;
             var selectedSkinName = MajEnv.UserSettings.Display.Skin;
+#if GODOT
+            var builtIn = FileSystem.Directory.Open(MajEnv.PackagedAssetsDirectory.Location + "/Skins");
+            var path = MajEnv.SkinDirectory;
+            var directories = path.EnumerateDirectories().Concat(builtIn.EnumerateDirectories())
+                .Where(directory => directory.Entry is { IsHidden: false })
+                .DistinctBy(directory => directory.Entry!.Name, StringComparer.Ordinal);
+#else
+            var path = MajEnv.SkinDirectory;
             var directories = path.EnumerateDirectories();
+#endif
             foreach (var directory in directories)
             {
                 try

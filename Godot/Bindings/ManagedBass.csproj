@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="FFmpeg/Platform.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Source>../../Assets/Plugins/ManagedBass/src</Source>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants Condition="'$(MajdataPlatform)' == 'ios' Or $(RuntimeIdentifier.StartsWith('ios'))">$(DefineConstants);UNITY_IOS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Source)/Bass/Portable/**/*.cs" LinkBase="Bass" />
+    <Compile Include="$(Source)/AddOns/BassFx/**/*.cs" Exclude="$(Source)/AddOns/BassFx/MediaPlayerFX.cs" LinkBase="Fx" />
+    <Compile Include="$(Source)/AddOns/BassMix/**/*.cs" LinkBase="Mix" />
+    <Compile Include="$(Source)/AddOns/BassOpus/**/*.cs" LinkBase="Opus" />
+    <Compile Include="$(Source)/AddOns/BassWasapi/**/*.cs" Condition="'$(MajdataPlatform)' == 'windows'" LinkBase="Wasapi" />
+    <Compile Include="$(Source)/AddOns/BassAsio/**/*.cs" Condition="'$(MajdataPlatform)' == 'windows'" LinkBase="Asio" />
+    <Compile Include="$(Source)/AddOns/BassAac/**/*.cs" LinkBase="Aac" />
+  </ItemGroup>
+</Project>

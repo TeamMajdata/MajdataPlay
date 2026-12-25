@@ -37,12 +37,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects and lets Unity run their Start messages.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+        }
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
             _rig = new GameplayRig();
             yield return null;
         }
+#endif
 
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         [TearDown]
@@ -59,12 +67,21 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var wifi = Spawn();
             yield return null;
 
+#if GODOT
+            Assert.That(wifi.CaptureStarPositionsAt(0).Length, Is.EqualTo(3));
+            Assert.That(wifi.View.Slide!.Star.enabled, Is.False);
+#else
             Assert.That(_rig.SlideStarCount, Is.EqualTo(3));
             Assert.That(_rig.SlideStar(0).GetComponent<SpriteRenderer>().enabled, Is.False);
+#endif
             Assert.That(wifi.EndPos, Is.EqualTo(5));
             Assert.That(wifi.SlideLength, Is.EqualTo(20f));
             Assert.That(wifi.QueueRemaining, Is.EqualTo(4));
+#if GODOT
+            Assert.That(wifi.View.Slide!.Result!.Shape, Is.EqualTo(global::MajdataPlay.Scenes.Game.Notes.Slide.SlideOKShape.Wifi));
+#else
             Assert.That(wifi.transform.GetComponentInChildren<SlideOK>(true).Shape, Is.EqualTo(global::MajdataPlay.Scenes.Game.Notes.Slide.SlideOKShape.Wifi));
+#endif
         }
 
         /// <summary>Checks the timings, rotation, star placement and slide result set up by Init.</summary>
@@ -76,15 +93,26 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
 
             Assert.That(wifi.State, Is.EqualTo(NoteStatus.Inited));
+#if GODOT
+            Assert.That(Godot.Mathf.PosMod(-Godot.Mathf.RadToDeg(wifi.CanvasAngle), 360f), Is.EqualTo(315f).Within(0.01f));
+#else
             Assert.That(wifi.transform.rotation.eulerAngles.z, Is.EqualTo(315f).Within(0.01f));
+#endif
             Assert.That(wifi.JudgeTimingWithOffset, Is.EqualTo(1f + (1f - WifiConst)).Within(1e-4f));
             Assert.That(PrivateMember.GetField<float>(wifi, "LastWaitTimeSec"), Is.EqualTo(WifiConst).Within(1e-4f));
             Assert.That(PrivateMember.GetField<float>(wifi, "FadeInMaxAlpha"), Is.EqualTo(1f));
             var start = NoteHelper.GetTapPosition(2, 4.8f);
+#if GODOT
+            var star = wifi.View.Slide!;
+            Assert.That(wifi.GetPosition(1, star.Progress).X, Is.EqualTo(start.X).Within(1e-3f));
+            Assert.That(star.StarScale, Is.EqualTo(0f));
+            Assert.That(wifi.View.Slide!.Result!.Texture!.ResourceName, Is.EqualTo("Just[5]"));
+#else
             var star = _rig.SlideStar(0);
             Assert.That(star.position.x, Is.EqualTo(start.x).Within(1e-3f));
             Assert.That(star.localScale.x, Is.EqualTo(0f));
             Assert.That(_rig.SlideParent.GetComponentInChildren<SlideOK>(true).GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo("Just[5]"));
+#endif
 
             wifi.Init();
             Assert.That(wifi.State, Is.EqualTo(NoteStatus.Inited));
@@ -104,11 +132,21 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             for (var i = 0; i < 11; i++)
             {
+#if GODOT
+                Assert.That(wifi.View.Slide!.Bars[i].sprite!.ResourceName, Is.EqualTo($"{testCase[3]}[{i}]"));
+#else
                 Assert.That(wifi.transform.GetChild(i).GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo($"{testCase[3]}[{i}]"));
+#endif
             }
+#if GODOT
+            var star = wifi.View.Slide!.Star;
+            Assert.That(star.sprite!.ResourceName, Is.EqualTo((string)testCase[4]));
+            Assert.That(star.sharedMaterial == GodotPlayer.NoteMaterial.Break, Is.EqualTo((bool)testCase[5]));
+#else
             var star = _rig.SlideStar(1).GetComponent<SpriteRenderer>();
             Assert.That(star.sprite.name, Is.EqualTo((string)testCase[4]));
             Assert.That(star.sharedMaterial == _rig.BreakMaterial, Is.EqualTo((bool)testCase[5]));
+#endif
         }
 
         /// <summary>Checks that the state captured for the slide inspector shows the three lanes of the wifi table.</summary>
@@ -156,7 +194,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var info = wifi.CaptureDebugInfo();
 
             Assert.That(info.IsDJAutoEnabled, Is.True);
+#if GODOT
+            Assert.That(info.DJAutoTouchFrame, Is.EqualTo((int)Godot.Engine.GetProcessFrames()));
+#else
             Assert.That(info.DJAutoTouchFrame, Is.EqualTo(Time.frameCount));
+#endif
             Assert.That(info.DJAutoplayProgress, Is.EqualTo(0.5f).Within(0.01f));
             var touches = info.DJAutoTouches;
             Assert.That(touches, Is.Not.Empty);
@@ -170,7 +212,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var start = NoteHelper.GetTapPosition(wifi.StartPos, 4.8f);
             var centerEnd = NoteHelper.GetTapPosition(wifi.EndPos, 4.8f);
             var lastCenter = touches[touches.Length - 2].Position;
+#if GODOT
+            Assert.That(lastCenter.DistanceTo(start.Lerp(centerEnd, info.DJAutoplayProgress)), Is.LessThan(0.1f));
+#else
             Assert.That(Vector3.Distance(lastCenter, Vector3.Lerp(start, centerEnd, info.DJAutoplayProgress)), Is.LessThan(0.1f));
+#endif
         }
 
         /// <summary>
@@ -192,17 +238,31 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(info.JudgeFrameStarPositions, Has.Length.EqualTo(3));
             var start = NoteHelper.GetTapPosition(wifi.StartPos, 4.8f);
             var centerEnd = NoteHelper.GetTapPosition(wifi.EndPos, 4.8f);
+#if GODOT
+            var expectedCenter = start.Lerp(centerEnd, info.JudgeFrameProgress);
+            Assert.That(info.JudgeFrameStarPositions[1].DistanceTo(expectedCenter), Is.LessThan(1e-4f), "The centre star");
+#else
             var expectedCenter = Vector3.Lerp(start, centerEnd, info.JudgeFrameProgress);
             Assert.That(Vector2.Distance(info.JudgeFrameStarPositions[1], expectedCenter), Is.LessThan(1e-4f), "The centre star");
+#endif
 
             _rig.Step(0.6f);
             _rig.Step(1.1f);
             _rig.Step(1f + (1f - 0.162870f));
+#if GODOT
+            var stars = wifi.View.Slide!;
+#else
             var stars = PrivateMember.GetField<System.Memory<Transform?>>(wifi, "StarTransforms").Span;
+#endif
             for (var i = 0; i < 3; i++)
             {
+#if GODOT
+                Assert.That(stars.Star.enabled, Is.True, $"Star {i}");
+                Assert.That(wifi.GetPosition(i, stars.Progress).DistanceTo(info.JudgeFrameStarPositions[i]), Is.LessThan(1e-4f), $"Star {i} is there at the judge timing");
+#else
                 Assert.That(stars[i], Is.Not.Null, $"Star {i}");
                 Assert.That(Vector2.Distance(stars[i]!.position, info.JudgeFrameStarPositions[i]), Is.LessThan(1e-4f), $"Star {i} is there at the judge timing");
+#endif
             }
         }
 
@@ -236,10 +296,19 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
 
             Assert.That(wifi.JudgeTimingWithOffset, Is.EqualTo(1f + (1f - 0.2106f)).Within(1e-4f));
+#if GODOT
+            var rightStar = wifi.GetPosition(0, wifi.View.Slide!.Progress);
+#else
             var rightStar = _rig.SlideStar(2);
+#endif
             var expected = NoteHelper.GetTapPosition(1.11f, 4.55f);
+#if GODOT
+            Assert.That(rightStar.X, Is.EqualTo(expected.X).Within(1e-3f));
+            Assert.That(wifi.View.Slide!.Result!.Texture!.ResourceName, Is.EqualTo("Just[2]"));
+#else
             Assert.That(rightStar.position.x, Is.EqualTo(expected.x).Within(1e-3f));
             Assert.That(_rig.SlideParent.GetComponentInChildren<SlideOK>(true).GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo("Just[2]"));
+#endif
             Assert.That(wifi.QueueRemaining, Is.EqualTo(4));
             var queues = PrivateMember.GetField<System.Memory<global::MajdataPlay.Scenes.Game.Notes.Slide.SlideArea>[]>(wifi, "JudgeQueues");
             Assert.That(queues[1].Span[0].IsSkippable, Is.False);
@@ -258,18 +327,32 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             UpdateAt(wifi, 0.75f);
             Assert.That(wifi.State, Is.EqualTo(NoteStatus.Scaling));
+#if GODOT
+            Assert.That(wifi.View.Slide!.StarAlpha, Is.EqualTo(0.5f).Within(1e-4f));
+            Assert.That(wifi.View.Slide!.StarScale, Is.EqualTo(1f).Within(1e-4f));
+#else
             Assert.That(_rig.SlideStar(1).GetComponent<SpriteRenderer>().color.a, Is.EqualTo(0.5f).Within(1e-4f));
             Assert.That(_rig.SlideStar(1).localScale.x, Is.EqualTo(1f).Within(1e-4f));
+#endif
 
             UpdateAt(wifi, 1.5f);
             Assert.That(wifi.State, Is.EqualTo(NoteStatus.Running));
+#if GODOT
+            Assert.That(wifi.View.Slide!.StarScale, Is.EqualTo(1.5f));
+#else
             Assert.That(_rig.SlideStar(1).localScale.x, Is.EqualTo(1.5f));
+#endif
 
             UpdateAt(wifi, 2.1f);
             Assert.That(wifi.State, Is.EqualTo(NoteStatus.Arrived));
             var center = NoteHelper.GetTapPosition(5, 4.8f);
+#if GODOT
+            Assert.That(wifi.GetPosition(1, wifi.View.Slide!.Progress).X, Is.EqualTo(center.X).Within(1e-3f));
+            Assert.That(wifi.GetPosition(1, wifi.View.Slide!.Progress).Y, Is.EqualTo(center.Y).Within(1e-3f));
+#else
             Assert.That(_rig.SlideStar(0).position.x, Is.EqualTo(center.x).Within(1e-3f));
             Assert.That(_rig.SlideStar(0).position.y, Is.EqualTo(center.y).Within(1e-3f));
+#endif
         }
 
         /// <summary>Checks that classic stars grow from their normal size while fading in.</summary>
@@ -283,7 +366,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             UpdateAt(wifi, 0.75f);
 
+#if GODOT
+            Assert.That(wifi.View.Slide!.StarScale, Is.EqualTo(1.25f).Within(1e-4f));
+#else
             Assert.That(_rig.SlideStar(0).localScale.x, Is.EqualTo(1.25f).Within(1e-4f));
+#endif
         }
 
         /// <summary>Plays the whole wifi over its three lanes and checks bars, sound, judgment and result.</summary>
@@ -292,12 +379,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator Play_AllLanesFinishWifi()
         {
             var wifi = CreateWifi();
+#if GODOT
+            var bars = wifi.View.Slide!.Bars;
+#else
             var bars = wifi.GetComponentsInChildren<SpriteRenderer>(true);
+#endif
             _rig.RegisterSlides((wifi, 0.3f));
             yield return null;
 
             _rig.Step(0.2f);
+#if GODOT
+            Assert.That(bars[0].color.A, Is.EqualTo(1f));
+#else
             Assert.That(bars[0].color.a, Is.EqualTo(1f));
+#endif
             Press(1f, SensorArea.A1);
             Assert.That(_rig.SoundRequests[GameplayRig.SfxSlide], Is.True);
             Press(1.1f, SensorArea.B8, SensorArea.B1, SensorArea.B2);
@@ -316,7 +411,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             Assert.That(wifi.State, Is.EqualTo(NoteStatus.End));
             Assert.That(_rig.Counter.JudgeStats.SlideJudgedCount, Is.EqualTo(1));
+#if GODOT
+            Assert.That(wifi.View.Slide!.Result!.State, Is.EqualTo(NoteStatus.Running));
+#else
             Assert.That(_rig.SlideParent.GetComponentInChildren<SlideOK>(true).State, Is.EqualTo(NoteStatus.Running));
+#endif
         }
 
         /// <summary>Checks that a classic wifi is judged with the classic windows once every lane is finished.</summary>
@@ -353,7 +452,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Controller.SetMods(AutoplayModeOption.Enable);
             _rig.Controller.AutoplayGrade = (JudgeGrade)77;
             var wifi = CreateWifi();
+#if GODOT
+            var bars = wifi.View.Slide!.Bars;
+#else
             var bars = wifi.GetComponentsInChildren<SpriteRenderer>(true);
+#endif
             _rig.RegisterSlides((wifi, 0.3f));
             yield return null;
             Assert.That(PrivateMember.GetField<float>(wifi, "FadeInTiming"), Is.EqualTo(0.6f - (3.926913f / 7.5f)).Within(1e-4f));
@@ -392,7 +495,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         {
             _rig.Controller.SetMods(AutoplayModeOption.Enable);
             var wifi = CreateWifi();
+#if GODOT
+            var bars = wifi.View.Slide!.Bars;
+#else
             var bars = wifi.GetComponentsInChildren<SpriteRenderer>(true);
+#endif
             _rig.RegisterSlides((wifi, 0.3f));
             yield return null;
 
@@ -423,7 +530,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         {
             _rig.UserSettings.Judge.Mode = JudgeModeOption.Classic;
             var wifi = CreateWifi();
+#if GODOT
+            var bars = wifi.View.Slide!.Bars;
+#else
             var bars = wifi.GetComponentsInChildren<SpriteRenderer>(true);
+#endif
             _rig.RegisterSlides((wifi, 0.3f));
             yield return null;
 
@@ -444,7 +555,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         /// <returns>The wifi slide.</returns>
         private WifiDrop Spawn()
         {
+#if GODOT
+            return _rig.SpawnSlide<WifiDrop>();
+#else
             return _rig.SpawnSlide<WifiDrop>(NoteTemplates.Wifi(_rig.Templates, _rig.StarTemplate));
+#endif
         }
 
         /// <summary>Spawns, configures and initializes a wifi slide.</summary>

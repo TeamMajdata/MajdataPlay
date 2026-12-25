@@ -4,7 +4,9 @@ using MajdataPlay.Settings.OptionEnumerators;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+#if !GODOT
 using TMPro;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Setting
 {
@@ -40,6 +42,22 @@ namespace MajdataPlay.Scenes.Setting
             LocalizedName = metadata.LocalizeName();
         }
 
+        /// <summary>Localizes the description and, for timing options, its currently selected unit.</summary>
+        /// <returns>The text used by the source setting description.</returns>
+        internal string GetDescription()
+        {
+            if (!HasDescription)
+            {
+                return string.Empty;
+            }
+            var description = DescriptionKey.i18n();
+            if (IsOffsetOption)
+            {
+                description += $"\n{$"MAJTEXT_SETTING_OFFSETUNIT_{MajEnv.UserSettings.Judge.OffsetUnit}".i18n()}";
+            }
+            return description;
+        }
+
         internal bool RefreshIfChanged()
         {
             // Read the setting itself: another enumerator may have changed this property.
@@ -72,6 +90,7 @@ namespace MajdataPlay.Scenes.Setting
             _language = language;
         }
 
+#if !GODOT
         internal void CollectWarmupText(SettingFontWarmup warmup, IEnumerable<TMP_FontAsset> optionFonts, TMP_FontAsset descriptionFont)
         {
             RefreshLocalization();
@@ -103,6 +122,7 @@ namespace MajdataPlay.Scenes.Setting
             }
         }
 
+#endif
         internal bool MoveNext()
         {
             return Move(true);

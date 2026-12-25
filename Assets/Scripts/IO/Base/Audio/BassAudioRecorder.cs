@@ -64,7 +64,7 @@ namespace MajdataPlay.IO
         private readonly bool _isFloatSource;
         /// <summary>Measures how long captured blocks take to reach the output device.</summary>
         private readonly BassOutputLatencyProbe? _latencyProbe;
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
         /// <summary>Collects device blocks without entering IL2CPP on the BASS output thread.</summary>
         private Android.AndroidBassCapture? _deviceTap;
 #endif
@@ -163,7 +163,7 @@ namespace MajdataPlay.IO
                 + $"{_sourceChannels} source channels, recording {Channels}, float={_isFloatSource}");
         }
 
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
         /// <summary>Creates a native Android mixer callback that can continue during managed collections.</summary>
         /// <param name="channel">Device stream owned by the audio manager.</param>
         /// <param name="bufferSeconds">Maximum duration of an undrained recording.</param>
@@ -280,7 +280,7 @@ namespace MajdataPlay.IO
                 _isSettling = false;
                 _settleReferenceLatencySeconds = 0;
                 _settleDeadlineSeconds = 0;
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
                 _deviceTap?.Start();
 #endif
                 _isRecording = true;
@@ -308,7 +308,7 @@ namespace MajdataPlay.IO
                     return;
                 }
                 _isRecording = false;
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
                 _deviceTap?.Stop();
 #endif
                 DrainDeviceBlocks();
@@ -363,7 +363,7 @@ namespace MajdataPlay.IO
                 {
                     return;
                 }
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
                 _deviceTap?.Dispose();
                 _deviceTap = null;
 #endif
@@ -413,7 +413,7 @@ namespace MajdataPlay.IO
         /// <returns>The total number of dropped frames.</returns>
         private long CountDroppedFrames()
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
             return _buffer.DroppedFrames + (_deviceTap?.DroppedFrames ?? 0);
 #else
             return _buffer.DroppedFrames;
@@ -423,7 +423,7 @@ namespace MajdataPlay.IO
         /// <summary>Consumes timestamped mixer blocks under the recorder gate, including after stop.</summary>
         private void DrainDeviceBlocks()
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
             var tap = _deviceTap;
             if (tap == null)
             {

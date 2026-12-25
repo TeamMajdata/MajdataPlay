@@ -1,5 +1,7 @@
 using MajdataPlay.Diagnostics;
+#if !GODOT
 using MajdataPlay.Runtime;
+#endif
 using MajdataPlay.Threading;
 using System;
 using System.Diagnostics;
@@ -88,7 +90,9 @@ namespace MajdataPlay.IO
             var reconnectAttempt = 0;
             MajDebug.LogInfo("IO", $"[{daemonThread}]Starting IO device daemon");
             MajDebug.LogInfo("IO", $"[{daemonThread}]Managed thread id: {Thread.CurrentThread.ManagedThreadId}");
+#if !GODOT
             MajDebug.LogInfo("IO", $"[{daemonThread}]Native thread id: {PlatformInfo.GetCurrentOSThreadId()}");
+#endif
             try
             {
                 using (token.Register(DisconnectSafely))

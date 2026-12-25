@@ -1,4 +1,12 @@
+#if GODOT_ANDROID
+#define UNITY_ANDROID
+using Godot;
+using Screen = MajdataPlay.GodotPlayer.Platform.Android.AndroidDisplay;
+using Display = MajdataPlay.GodotPlayer.Platform.Android.AndroidDisplay;
+using UnityException = System.InvalidOperationException;
+#else
 using UnityEngine;
+#endif
 #nullable enable
 
 namespace MajdataPlay.Rendering
@@ -197,12 +205,20 @@ namespace MajdataPlay.Rendering
             _requestedHeight = height;
             try
             {
+#if GODOT_ANDROID
+                display.SetRenderingResolution(width, height, _reduced);
+#else
                 display.SetRenderingResolution(width, height);
+#endif
             }
             catch (System.Exception exception) when (exception is UnityException
                 || exception is System.ArgumentException || exception is System.NotSupportedException)
             {
+#if GODOT_ANDROID
+                Diagnostics.MajDebug.LogWarning(nameof(MajAndroidDisplayResolution), $"Display scaling request {percent}% failed ({exception.GetType().Name}).");
+#else
                 Debug.LogWarning($"MRP: display scaling request {percent}% was rejected; retaining actual display dimensions. {exception.Message}");
+#endif
             }
         }
 #endif

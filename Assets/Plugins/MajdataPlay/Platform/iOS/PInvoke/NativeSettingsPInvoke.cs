@@ -8,7 +8,12 @@ namespace MajdataPlay.Platform.iOS
     internal static class NativeSettingsPInvoke
     {
         [DllImport("__Internal", EntryPoint = "_GetBoolSetting")]
+#if GODOT
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool GetBoolSetting(string key, [MarshalAs(UnmanagedType.I1)] bool defaultValue);
+#else
         public static extern bool GetBoolSetting(string key, bool defaultValue);
+#endif
         [DllImport("__Internal", EntryPoint = "_GetIntSetting")]
         public static extern int GetIntSetting(string key, int defaultValue);
         [DllImport("__Internal", EntryPoint = "_GetStringSetting")]

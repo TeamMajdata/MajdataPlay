@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Mirror the source selection in ThirdParty/UniTask/src/UniTask.NetCore without writing to the submodule. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <DefineConstants>UNITASK_NETCORE</DefineConstants>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Source>../../../ThirdParty/UniTask/src</Source>
+    <Runtime>$(Source)/UniTask/Assets/Plugins/UniTask/Runtime</Runtime>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Source)/UniTask.NetCore/NetCore/*.cs" LinkBase="NetCore" />
+    <Compile Include="$(Runtime)/**/*.cs" LinkBase="Runtime"
+             Exclude="$(Runtime)/Triggers/*.cs;$(Runtime)/Linq/UnityExtensions/*.cs;
+                      $(Runtime)/Internal/UnityEqualityComparer.cs;$(Runtime)/Internal/DiagnosticsExtensions.cs;
+                      $(Runtime)/Internal/PlayerLoopRunner.cs;$(Runtime)/Internal/ContinuationQueue.cs;
+                      $(Runtime)/Internal/UnityWebRequestExtensions.cs;$(Runtime)/UniTaskSynchronizationContext.cs;
+                      $(Runtime)/CancellationTokenSourceExtensions.cs;$(Runtime)/EnumeratorAsyncExtensions.cs;
+                      $(Runtime)/TimeoutController.cs;$(Runtime)/PlayerLoopHelper.cs;$(Runtime)/PlayerLoopTimer.cs;
+                      $(Runtime)/UniTask.Delay.cs;$(Runtime)/UniTask.Run.cs;$(Runtime)/UniTask.Bridge.cs;
+                      $(Runtime)/UniTask.WaitUntil.cs;$(Runtime)/UnityAsyncExtensions.*;$(Runtime)/UnityBindingExtensions.cs;
+                      $(Runtime)/_InternalVisibleTo.cs" />
+  </ItemGroup>
+</Project>

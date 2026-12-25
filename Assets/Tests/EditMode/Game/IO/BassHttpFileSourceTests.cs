@@ -74,9 +74,11 @@ namespace MajdataPlay.Tests.Game.IO
         [UnityTest]
         public IEnumerator RegisteredOpusPlugin_DecodesMemoryAndHttpWithoutClaimingWav()
         {
-#if UNITY_EDITOR_OSX
+#if GODOT_MACOS
+            var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/macOS/libbassopus.dylib";
+#elif UNITY_EDITOR_OSX
             const string library = AudioManager.AppleOpusPluginName;
-#elif UNITY_EDITOR_WIN
+#elif UNITY_EDITOR_WIN || GODOT_WINDOWS
             var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Windows/x64/bassopus.dll";
 #else
             var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Linux/x64/libbassopus.so";
@@ -89,25 +91,29 @@ namespace MajdataPlay.Tests.Game.IO
             return CheckDecoderPlugin(library, opus, ChannelType.OPUS);
         }
 
-#if UNITY_EDITOR_WIN || UNITY_EDITOR_LINUX
+#if UNITY_EDITOR_WIN || UNITY_EDITOR_LINUX || GODOT_WINDOWS || GODOT_LINUXBSD
         /// <summary>Exercises BASS_AAC on editor hosts that ship the same decoder as Android.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator RegisteredAacPlugin_DecodesMemoryAndHttpWithoutClaimingWav()
         {
-#if UNITY_EDITOR_WIN
+#if UNITY_EDITOR_WIN || GODOT_WINDOWS
             var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Windows/x64/bass_aac.dll";
 #else
             var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Linux/x64/libbass_aac.so";
 #endif
             return CheckDecoderPlugin(library, CreateAacSilence(), ChannelType.AAC);
         }
-#elif UNITY_EDITOR_OSX
+#elif UNITY_EDITOR_OSX || GODOT_MACOS
         /// <summary>Checks that registering the Apple Opus decoder leaves AAC decoding to CoreAudio.</summary>
         [Test]
         public void RegisteredOpusPlugin_LeavesAacOnCoreAudio()
         {
+#if GODOT_MACOS
+            var plugin = AudioManager.RegisterDecoderPlugin($"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/macOS/libbassopus.dylib");
+#else
             var plugin = AudioManager.RegisterDecoderPlugin(AudioManager.AppleOpusPluginName);
+#endif
             Assert.That(plugin, Is.Not.Zero, Bass.LastError.ToString());
             try
             {

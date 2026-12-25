@@ -9,10 +9,14 @@ using MajdataPlay.Settings;
 using System;
 using System.Diagnostics;
 using System.Threading;
+#if GODOT
+using Godot;
+#else
 using UnityEngine;
 using UnityEngine.LowLevel;
 using UnityEngine.PlayerLoop;
 using UnityEngine.Rendering;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Rendering
@@ -31,6 +35,7 @@ namespace MajdataPlay.Rendering
     /// </summary>
     internal static class VulkanLowLatencyVSync
     {
+#if !GODOT
         /// <summary>Identifies the frame start system in the player loop.</summary>
         private sealed class PlayerLoopMarker
         {
@@ -41,6 +46,7 @@ namespace MajdataPlay.Rendering
         {
         }
 
+#endif
         /// <summary>Names how frames are paced.</summary>
         private enum PacingMode
         {
@@ -57,6 +63,7 @@ namespace MajdataPlay.Rendering
         /// <summary>The remaining wait below which the thread spins instead of sleeping, one millisecond.</summary>
         private static readonly long SpinThresholdTicks = Stopwatch.Frequency / 1000;
 
+#if !GODOT
         /// <summary>The pause below which the thread spins instead of sleeping, 0.2 milliseconds.</summary>
         private static readonly long MinSleepTicks = Stopwatch.Frequency / 5000;
 
@@ -66,16 +73,22 @@ namespace MajdataPlay.Rendering
         /// <summary>The delegate inserted at the end of the player loop.</summary>
         private static readonly PlayerLoopSystem.UpdateFunction FrameEndDelegate = OnFrameEnd;
 
+#endif
         /// <summary>The timer pacing state.</summary>
         private static readonly VSyncFramePacer Pacer = new(Stopwatch.Frequency);
 
+#if GODOT
+        /// <summary>Whether the host selected the Vulkan driver on a desktop display.</summary>
+        private static bool _isVulkan;
+#else
         /// <summary>Whether the player loop systems have been inserted.</summary>
         private static bool _installed;
 
+#endif
         /// <summary>How frames were paced during the previous frame.</summary>
         private static PacingMode _mode;
 
-#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR && !GODOT
         /// <summary>The flag of present waiting in <see cref="_layerBackends"/>.</summary>
         private const int LayerPresentWait = 1;
 
@@ -121,6 +134,29 @@ namespace MajdataPlay.Rendering
         /// <summary>Gets the time the main thread waited at the start of the current frame, in milliseconds.</summary>
         public static double LastWaitMilliseconds { get; private set; }
 
+#if GODOT
+        /// <summary>Reads the actual driver after the engine has selected its rendering backend.</summary>
+        public static void Install()
+        {
+            _isVulkan = DisplayServer.GetName() != "headless" && RenderingServer.GetCurrentRenderingDriverName() == "vulkan";
+        }
+
+        /// <summary>Releases the timer and clears the previous frame at host shutdown.</summary>
+        internal static void Shutdown()
+        {
+#if UNITY_STANDALONE_WIN
+            _timer?.Dispose();
+            _timer = null;
+            _timerCreationAttempted = false;
+#endif
+            _isVulkan = false;
+            _mode = PacingMode.None;
+            LastWaitMilliseconds = 0;
+        }
+
+        /// <summary>Waits before sampling the original timeline and the input devices.</summary>
+        internal static void OnFrameStart()
+#else
         /// <summary>
         /// Inserts the pacing step at the start of the player loop, before time and input are updated, and the frame
         /// end step at the end of the player loop.
@@ -149,6 +185,7 @@ namespace MajdataPlay.Rendering
 
         /// <summary>Waits until the planned frame start when pacing applies.</summary>
         private static void OnFrameStart()
+#endif
         {
             if (!ShouldPace())
             {
@@ -161,15 +198,21 @@ namespace MajdataPlay.Rendering
                 return;
             }
 
+#if GODOT
+            // The native Unity swapchain interceptor cannot be installed on Godot's rendering device.
+            var refreshRate = DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen());
+#else
             var refreshRate = Screen.currentResolution.refreshRateRatio.value;
             TrackSwapchain();
             if (TryPaceWithLayer(refreshRate))
             {
                 return;
             }
+#endif
             PaceWithTimer(refreshRate);
         }
 
+#if !GODOT
         /// <summary>Tells the driver's low-latency mode that the main thread finished the frame.</summary>
         private static void OnFrameEnd()
         {
@@ -399,6 +442,7 @@ namespace MajdataPlay.Rendering
         }
 #endif
 
+#endif
         /// <summary>Produces frames slightly slower than the display refreshes.</summary>
         /// <param name="refreshRate">The display refresh rate in hertz.</param>
         private static void PaceWithTimer(double refreshRate)
@@ -433,7 +477,10 @@ namespace MajdataPlay.Rendering
         /// <returns>Whether the option is on, VSync is on and the Vulkan backend renders on a desktop platform.</returns>
         private static bool ShouldPace()
         {
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+#if GODOT
+            return _isVulkan && MajEnv.SystemSettings.Rendering.VulkanLowLatencyVSync
+                && DisplayServer.WindowGetVsyncMode() == DisplayServer.VSyncMode.Enabled;
+#elif (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
             return false;
 #else
             return MajEnv.SystemSettings.Rendering.VulkanLowLatencyVSync
@@ -460,6 +507,7 @@ namespace MajdataPlay.Rendering
             }
         }
 
+#if !GODOT
         /// <summary>Pauses the main thread for about the given time, spinning for pauses too short to sleep.</summary>
         /// <param name="ticks">The time to pause in timestamp ticks.</param>
         private static void Pause(long ticks)
@@ -475,6 +523,7 @@ namespace MajdataPlay.Rendering
             }
         }
 
+#endif
         /// <summary>Sleeps for about the given time when the platform offers sub-millisecond sleep precision.</summary>
         /// <param name="ticks">The time to sleep in timestamp ticks.</param>
         /// <returns>Whether the thread slept; false means the caller should spin instead.</returns>
@@ -509,6 +558,7 @@ namespace MajdataPlay.Rendering
             return ticks * 1000.0 / Stopwatch.Frequency;
         }
 
+#if !GODOT
         /// <summary>Inserts a pacing step as the first or last system of a top-level player loop phase.</summary>
         /// <param name="root">The player loop root.</param>
         /// <param name="phaseType">The phase type.</param>
@@ -566,5 +616,6 @@ namespace MajdataPlay.Rendering
 
             return false;
         }
+#endif
     }
 }

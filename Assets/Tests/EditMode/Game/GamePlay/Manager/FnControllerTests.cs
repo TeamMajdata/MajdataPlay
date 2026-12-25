@@ -4,9 +4,13 @@ using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Settings;
 using MajdataPlay.Tests.Game.GamePlay.PlayMode.Support;
 using NUnit.Framework;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+#else
 using UnityEngine.TestTools.Constraints;
-using Action = MajdataPlay.Scenes.Game.FnController.FnAction;
 using Is = UnityEngine.TestTools.Constraints.Is;
+#endif
+using Action = MajdataPlay.Scenes.Game.FnController.FnAction;
 using P1Behavior = MajdataPlay.Settings.GameplaySubScreenClickBehaviorOption;
 
 #nullable enable
@@ -15,9 +19,20 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
     /// <summary>Exercises Game shortcuts through isolated UI publications without modifying device state.</summary>
     public class FnControllerTests
     {
+#if GODOT
+        /// <summary>Host view used to construct the real note manager.</summary>
+        private Playfield _field = null!;
+
+        /// <summary>Detached audio channel owned by the fixture.</summary>
+        private Godot.AudioStreamPlayer _audio = null!;
+
+        /// <summary>Controller providing real contact reservation and release state.</summary>
+        private NotePlayback _playback = null!;
+#else
         /// <summary>Test-owned scene objects.</summary>
         private TestObjects _objects = null!;
 
+#endif
         /// <summary>Settings restored after each case.</summary>
         private GamePlaySettingsScope _settings = null!;
 
@@ -34,7 +49,6 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         [SetUp]
         public void SetUp()
         {
-            _objects = new TestObjects();
             _settings = new GamePlaySettingsScope();
             _settings.UserSettings.Game.TrackSkip = true;
             _settings.UserSettings.Game.FastRetry = true;
@@ -42,8 +56,17 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             _settings.UserSettings.Game.GameplaySubScreenClickBehavior = P1Behavior.TrackSkip_1_Sec_Delay;
             _settings.SetDeltaTime(0.25f);
             _input = new GamePlayInputFrames();
+#if GODOT
+            _manager = new GamePlayManager();
+            _controller = new FnController();
+            _field = new Playfield();
+            _audio = new Godot.AudioStreamPlayer();
+            _playback = new NotePlayback(_field, _audio, default, null);
+#else
+            _objects = new TestObjects();
             _manager = _objects.Add<GamePlayManager>();
             _controller = _manager.gameObject.AddComponent<FnController>();
+#endif
             _controller.Init();
             PrivateMember.SetField(_manager, "_fnController", _controller);
         }
@@ -52,7 +75,13 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         [TearDown]
         public void TearDown()
         {
+#if GODOT
+            _playback.Dispose();
+            _audio.Free();
+            _field.Free();
+#else
             _objects.Dispose();
+#endif
             _settings.Dispose();
         }
 
@@ -330,7 +359,11 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         [Test]
         public void GameRoot_NoteReservationInterruptsTheChordAtItsThreshold()
         {
+#if GODOT
+            var notes = _playback.Input;
+#else
             var notes = _objects.Add<NoteManager>();
+#endif
             PrivateMember.SetField(_manager, "_noteManager", notes);
             PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Running);
             Arm();
@@ -398,7 +431,11 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         [Test]
         public void GameRoot_HoldReservationsAndChordChangesDoNotAllocate()
         {
+#if GODOT
+            var notes = _playback.Input;
+#else
             var notes = _objects.Add<NoteManager>();
+#endif
             PrivateMember.SetField(_manager, "_noteManager", notes);
             PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Running);
             var root = (IUiInputHandler)_manager;
@@ -416,7 +453,14 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
                 }
             };
             dispatch();
+#if GODOT
+            var before = System.GC.GetAllocatedBytesForCurrentThread();
+            dispatch();
+            var allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.That(allocated, Is.Zero);
+#else
             Assert.That(dispatch, Is.Not.AllocatingGCMemory());
+#endif
             Assert.That(_manager.State, Is.EqualTo(GamePlayStatus.Running));
         }
 

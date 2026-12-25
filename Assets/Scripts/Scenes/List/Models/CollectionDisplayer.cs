@@ -1,14 +1,61 @@
 using MajdataPlay.Collections;
 using MajdataPlay.Scenes.Setting;
 using System;
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+#else
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.List.Models
 {
     /// <summary>Binds a song collection to its authored category title, icon and selection presenter.</summary>
+#if GODOT
+    internal sealed class CollectionDisplayer
+    {
+        /// <summary>The converted collection icon.</summary>
+        private readonly SceneImage _iconDisplayer;
+
+        /// <summary>The converted name label.</summary>
+        private readonly SceneText _nameDisplayer;
+
+        /// <summary>Title motion shared with setting categories.</summary>
+        private readonly MenuTitleDisplayer _tabDisplayer;
+
+        /// <summary>Source icon textures, resolved with each prefab's own overrides.</summary>
+        private readonly Texture2D _onlineCollectionIcon, _folderCollectionIcon, _favoriteCollectionIcon, _danCollectionIcon;
+
+        /// <summary>Original icon colors for online, local, favorite and course tabs.</summary>
+        private readonly Color _onlineCollectionIconColor, _folderCollectionIconColor, _favoriteCollectionIconColor, _danCollectionIconColor;
+
+        /// <summary>Resolves the original tab and its collection assets.</summary>
+        /// <param name="tab">Collection prefab instance exported in List.</param>
+        internal CollectionDisplayer(Control tab)
+        {
+            _tabDisplayer = new MenuTitleDisplayer(tab);
+            _iconDisplayer = new SceneImage(tab.GetNode<TextureRect>("Icon"));
+            _nameDisplayer = new SceneText(tab.GetNode<Label>("TitleViewport/Name"));
+            _onlineCollectionIcon = tab.GetMeta("online_icon").As<Texture2D>();
+            _folderCollectionIcon = tab.GetMeta("folder_icon").As<Texture2D>();
+            _favoriteCollectionIcon = tab.GetMeta("favorite_icon").As<Texture2D>();
+            _danCollectionIcon = tab.GetMeta("dan_icon").As<Texture2D>();
+            _onlineCollectionIconColor = tab.GetMeta("online_color").AsColor();
+            _folderCollectionIconColor = tab.GetMeta("folder_color").AsColor();
+            _favoriteCollectionIconColor = tab.GetMeta("favorite_color").AsColor();
+            _danCollectionIconColor = tab.GetMeta("dan_color").AsColor();
+        }
+
+        /// <summary>Advances the scroll pause of an overflowing collection title.</summary>
+        /// <param name="delta">Unscaled frame interval.</param>
+        internal void Update(float delta)
+        {
+            _tabDisplayer.Update(delta);
+        }
+#else
     public class CollectionDisplayer : MonoBehaviour
     {
         /// <summary>Gets the category's authored transform for carousel positioning.</summary>
@@ -77,6 +124,7 @@ namespace MajdataPlay.Scenes.List.Models
             _rectTransform = GetComponent<RectTransform>();
         }
 
+#endif
         /// <summary>Updates the category name, icon and title layout for the bound collection.</summary>
         /// <param name="collection">The collection displayed by this reusable category.</param>
         /// <exception cref="ArgumentNullException"><paramref name="collection"/> is null.</exception>
@@ -137,7 +185,11 @@ namespace MajdataPlay.Scenes.List.Models
         /// <param name="state">Whether the category object should be active.</param>
         public void SetActive(bool state)
         {
+#if GODOT
+            _tabDisplayer.SetVisible(state);
+#else
             gameObject.SetActive(state);
+#endif
         }
     }
 }

@@ -2,7 +2,13 @@ using System;
 using System.Reflection;
 using MajdataPlay.Scenes.Game.Notes.Skins;
 using MajdataPlay.Tests;
+#if GODOT
+using Sprite = Godot.Texture2D;
+using Texture2D = Godot.Texture2D;
+using TestObjects = System.Collections.Generic.List<Godot.Texture2D>;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
@@ -13,6 +19,14 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
     /// </summary>
     internal static class TestSkinFactory
     {
+#if GODOT
+        /// <summary>Names individual source texture references for the existing skin selection assertions.</summary>
+        /// <param name="objects">Owner of the named references for this test.</param>
+        /// <param name="texture">A texture from the converted feedback scene.</param>
+        /// <returns>A detached skin for the original note fixtures.</returns>
+        internal static CustomSkin Create(TestObjects objects, Texture2D texture)
+        {
+#else
         /// <summary>The size in pixels of the shared texture used by every generated sprite.</summary>
         private const int TextureSize = 4;
 
@@ -22,6 +36,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         public static CustomSkin Create(TestObjects objects)
         {
             var texture = objects.Track(new Texture2D(TextureSize, TextureSize));
+#endif
             var skin = (CustomSkin)Activator.CreateInstance(typeof(CustomSkin),
                                                             BindingFlags.Instance | BindingFlags.NonPublic,
                                                             null,
@@ -52,6 +67,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <returns>The tracked sprite.</returns>
         public static Sprite CreateSprite(TestObjects objects, Texture2D texture, string name)
         {
+#if GODOT
+            var sprite = new Godot.AtlasTexture { Atlas = texture, ResourceName = name };
+            objects.Add(sprite);
+            return sprite;
+#else
             var sprite = Sprite.Create(texture,
                                        new Rect(0, 0, TextureSize, TextureSize),
                                        new Vector2(0.5f, 0.5f),
@@ -60,8 +80,10 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
                                        SpriteMeshType.FullRect);
             sprite.name = name;
             return objects.Track(sprite);
+#endif
         }
 
+#if !GODOT
         /// <summary>Creates a small named sprite with its own texture.</summary>
         /// <param name="objects">The tracker that destroys the sprite and texture.</param>
         /// <param name="name">The sprite name.</param>
@@ -71,5 +93,6 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             var texture = objects.Track(new Texture2D(TextureSize, TextureSize));
             return CreateSprite(objects, texture, name);
         }
+#endif
     }
 }

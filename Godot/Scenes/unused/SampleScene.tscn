@@ -1,0 +1,171 @@
+[gd_scene format=3]
+
+
+[node name="SampleScene" type="Node"]
+
+[node name="Main Camera" type="Camera3D" parent="."]
+position = Vector3(0, 0, 10)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+projection = 1
+size = 10.0
+fov = 34.0
+near = 0.3
+far = 1000.0
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.Camera", "UnityEngine.AudioListener"]
+
+[node name="Global Light 2D" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform"]
+
+[node name="HTTPTester" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Other.MultiHttpTest"]
+
+[node name="Canvas" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas", "UnityEngine.UI.CanvasScaler", "UnityEngine.UI.GraphicRaycaster"]
+
+[node name="Text (Legacy)" type="Label" parent="Canvas"]
+anchor_left = 0.5
+offset_left = -249.999969
+anchor_top = 0.5
+offset_top = -648.9999
+anchor_right = 0.5
+offset_right = 655.9197
+anchor_bottom = 0.5
+offset_bottom = -264.4299
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+clip_text = true
+text = ""
+theme_override_font_sizes/font_size = 14
+horizontal_alignment = 0
+vertical_alignment = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Text"]
+
+[node name="Curl" type="Control" parent="Canvas"]
+anchor_left = 0.5
+offset_left = -374
+anchor_top = 0.5
+offset_top = -649
+anchor_right = 0.5
+offset_right = -274
+anchor_bottom = 0.5
+offset_bottom = -549
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image", "UnityEngine.UI.Button"]
+
+[node name="Text (Legacy)" type="Label" parent="Canvas/Curl"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 0
+anchor_right = 1
+offset_right = 0
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+clip_text = true
+text = "Curl"
+theme_override_font_sizes/font_size = 14
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.196078435, 0.196078435, 0.196078435, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Text"]
+
+[node name="HttpClient" type="Control" parent="Canvas"]
+anchor_left = 0.5
+offset_left = -374
+anchor_top = 0.5
+offset_top = -506.71
+anchor_right = 0.5
+offset_right = -274
+anchor_bottom = 0.5
+offset_bottom = -406.71
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image", "UnityEngine.UI.Button"]
+
+[node name="Text (Legacy)" type="Label" parent="Canvas/HttpClient"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 0
+anchor_right = 1
+offset_right = 0
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+clip_text = true
+text = "HttpClient"
+theme_override_font_sizes/font_size = 14
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.196078435, 0.196078435, 0.196078435, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Text"]
+
+[node name="UWR" type="Control" parent="Canvas"]
+anchor_left = 0.5
+offset_left = -374
+anchor_top = 0.5
+offset_top = -364.4298
+anchor_right = 0.5
+offset_right = -274
+anchor_bottom = 0.5
+offset_bottom = -264.4298
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image", "UnityEngine.UI.Button"]
+
+[node name="Text (Legacy)" type="Label" parent="Canvas/UWR"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 0
+anchor_right = 1
+offset_right = 0
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+clip_text = true
+text = "UWR"
+theme_override_font_sizes/font_size = 14
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.196078435, 0.196078435, 0.196078435, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Text"]
+
+[node name="EventSystem" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.EventSystems.EventSystem", "UnityEngine.InputSystem.UI.InputSystemUIInputModule"]

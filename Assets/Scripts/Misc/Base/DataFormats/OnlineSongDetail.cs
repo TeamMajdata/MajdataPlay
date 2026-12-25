@@ -2,7 +2,9 @@ using Cysharp.Text;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Buffers;
 using MajdataPlay.Collections;
+#if !GODOT
 using MajdataPlay.Databases;
+#endif
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Drawing;
 using MajdataPlay.IO;
@@ -16,7 +18,9 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+#if !GODOT
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay
@@ -43,9 +47,88 @@ namespace MajdataPlay
         /// <summary>Gets the record of this chart's file digests, which locates its files in the object store.</summary>
         public OnlineChartRecord Record => _record;
 
+#if GODOT
+        /// <summary>Gets or sets a local library entry with the identical Simai metadata hash.</summary>
+        internal SongDetail? MountedSong { get; set; }
+
+        /// <summary>Gets the same SDK stream as the native backend for a scene-owned engine preview.</summary>
+        /// <exception cref="FormatException">The server did not provide a valid chart identifier.</exception>
+        internal DownloadSource PreviewSource => GetResourceSource(OnlineChartResourceKind.Track);
+
+        /// <summary>Stores the original audio without decoding it twice for Godot's time-stretching transport.</summary>
+        /// <param name="progress">Receives the download progress for the loading screen.</param>
+        /// <param name="token">Cancels the lock or transfer on scene changes.</param>
+        /// <returns>The same extensionless track path used by the native player.</returns>
+        /// <exception cref="FileNotFoundException">The endpoint has no audio for this chart.</exception>
+        /// <exception cref="OperationCanceledException">The scene was closed.</exception>
+        /// <exception cref="HttpException">The audio could not be downloaded.</exception>
+        internal async ValueTask<string> GetTrackPathAsync(INetProgress? progress, CancellationToken token)
+        {
+            if (MountedSong == null)
+            {
+                await GetAudioTrackAsync(false, progress, token);
+            }
+            token.ThrowIfCancellationRequested();
+            var path = TrackPath;
+            if (string.IsNullOrEmpty(path))
+            {
+                throw new FileNotFoundException("The track is unavailable.");
+            }
+            return path;
+        }
+
+        /// <summary>Requests the original cover or thumbnail using the chart's shared object store.</summary>
+        /// <param name="fullSize">Whether this is the full-resolution gameplay cover.</param>
+        /// <param name="progress">Receives transfer progress, if applicable.</param>
+        /// <param name="token">Cancels the request when the control leaves its selection.</param>
+        /// <returns>The file location for the Godot texture loader, or an empty string for a missing cover.</returns>
+        /// <exception cref="OperationCanceledException">The control was rebound to a different chart.</exception>
+        /// <exception cref="IOException">The chart store is unavailable.</exception>
+        internal async Task<string> GetCoverPathAsync(bool fullSize, INetProgress? progress, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            token.ThrowIfCancellationRequested();
+            if (MountedSong is { } mounted)
+            {
+                return mounted.CoverPath;
+            }
+            await UniTask.SwitchToThreadPool();
+            try
+            {
+                var coverLock = fullSize ? _fullSizeCoverLock : _coverLock;
+                using (await coverLock.LockAsync(token))
+                {
+                    token.ThrowIfCancellationRequested();
+                    var file = await GetCoverFileAsync(fullSize, progress, token).ConfigureAwait(false);
+                    return file?.Location ?? string.Empty;
+                }
+            }
+            catch (HttpException e)
+            {
+                MajDebug.LogException(e);
+                return string.Empty;
+            }
+            finally
+            {
+                progress?.Report(1);
+            }
+        }
+
+        /// <summary>Gets the original track from local storage or a matching mounted library.</summary>
+        public string TrackPath => FindStoredFile(OnlineChartResourceKind.Track)?.Location ?? MountedSong?.TrackPath ?? string.Empty;
+
+        /// <summary>Gets the cached full cover or thumbnail when present.</summary>
+        public string CoverPath => FindStoredFile(OnlineChartResourceKind.CoverArt)?.Location
+            ?? FindStoredFile(OnlineChartResourceKind.Thumbnail)?.Location ?? MountedSong?.CoverPath ?? string.Empty;
+
+        /// <summary>Gets the original video when held by the object store.</summary>
+        public string VideoPath => _videoPath ?? FindStoredFile(OnlineChartResourceKind.Video)?.Location ?? MountedSong?.VideoPath ?? string.Empty;
+#endif
         public bool IsVideoLoaded { get => _videoPath != null; }
+#if !GODOT
         public bool IsCoverLoaded { get => Cache.LargeSprite.ContainsKey(_fullSizeCoverCacheKey); }
         public bool IsCompressedCoverLoaded { get => Cache.Sprite.ContainsKey(_coverCacheKey); }
+#endif
         public bool IsAudioTrackLoaded { get => Cache.AudioSample.ContainsKey(_audioTrackCacheKey); }
         public bool IsPreviewAudioTrackLoaded { get => Cache.AudioSample.ContainsKey(_previewAudioTrackCacheKey); }
         public bool IsMaidataLoaded { get => _maidata != null; }
@@ -65,21 +148,27 @@ namespace MajdataPlay
         private readonly string[] _tags = Array.Empty<string>();
 
         private bool _isDisposed = false;
+#if !GODOT
         private bool _isPreloaded = false;
 
+#endif
         private string? _videoPath = null;
         /// <summary>The key of this song's music track in <see cref="Cache.AudioSample"/>.</summary>
         private readonly string _audioTrackCacheKey;
         /// <summary>The key of this song's streamed preview track in <see cref="Cache.AudioSample"/>.</summary>
         private readonly string _previewAudioTrackCacheKey;
+#if !GODOT
         /// <summary>The key of this song's compressed cover in <see cref="Cache.Sprite"/>.</summary>
         private readonly string _coverCacheKey;
         /// <summary>The key of this song's full-size cover in <see cref="Cache.LargeSprite"/>.</summary>
         private readonly string _fullSizeCoverCacheKey;
+#endif
         private SimaiFile? _maidata = null;
 
+#if !GODOT
         private volatile int _preloadJoinState = 0;
 
+#endif
         private readonly AsyncLock _previewAudioTrackLock = new();
         private readonly AsyncLock _audioTrackLock = new();
         private readonly AsyncLock _videoPathLock = new();
@@ -106,8 +195,10 @@ namespace MajdataPlay
             var cacheKeyScope = Cache.CreateKeyScope(nameof(OnlineSongDetail));
             _audioTrackCacheKey = $"{cacheKeyScope}/track";
             _previewAudioTrackCacheKey = $"{cacheKeyScope}/preview";
+#if !GODOT
             _coverCacheKey = $"{cacheKeyScope}/cover";
             _fullSizeCoverCacheKey = $"{cacheKeyScope}/fullSizeCover";
+#endif
             if (serverInfo is null)
             {
                 throw new ArgumentNullException(nameof(serverInfo));
@@ -157,6 +248,7 @@ namespace MajdataPlay
         }
 
         #region Public
+#if !GODOT
         public async ValueTask PreloadAsync(INetProgress? progress = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
@@ -179,6 +271,7 @@ namespace MajdataPlay
                 _preloadJoinState = 0;
             }
         }
+#endif
         /// <summary>Gets the preview track, loading the stored track or else streaming it from the endpoint.</summary>
         /// <param name="progress">The optional progress receiver; streaming does not report progress.</param>
         /// <param name="token">The token canceling lock admission and streaming.</param>
@@ -189,6 +282,12 @@ namespace MajdataPlay
         public async ValueTask<AudioSampleWrap> GetPreviewAudioTrackAsync(INetProgress? progress = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
+#if GODOT
+            if (MountedSong is { } mounted)
+            {
+                return await mounted.GetPreviewAudioTrackAsync(progress, token);
+            }
+#endif
             try
             {
                 await UniTask.SwitchToThreadPool();
@@ -229,6 +328,13 @@ namespace MajdataPlay
         }
         public ValueTask<AudioSampleWrap> GetAudioTrackAsync(INetProgress? progress = null, CancellationToken token = default)
         {
+#if GODOT
+            if (MountedSong is { } mounted)
+            {
+                ThrowIfDisposed();
+                return mounted.GetAudioTrackAsync(progress, token);
+            }
+#endif
             return GetAudioTrackAsync(true, progress, token);
         }
         /// <summary>Gets the stored background video or downloads it.</summary>
@@ -245,6 +351,13 @@ namespace MajdataPlay
         {
             ThrowIfDisposed();
             token.ThrowIfCancellationRequested();
+#if GODOT
+            if (MountedSong is { } mounted)
+            {
+                _videoPath = mounted.VideoPath;
+                return _videoPath;
+            }
+#endif
             try
             {
                 if (_videoPath is not null)
@@ -277,6 +390,7 @@ namespace MajdataPlay
                 throw;
             }
         }
+#if !GODOT
         public ValueTask<Sprite> GetCoverAsync(bool isCompressed, INetProgress? progress = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
@@ -289,6 +403,7 @@ namespace MajdataPlay
                 return GetFullSizeCoverAsync(true, progress, token);
             }
         }
+#endif
         /// <summary>Reads the stored chart, downloading it when it is not stored.</summary>
         /// <param name="ignoreCache">Whether to bypass the already parsed in-memory chart.</param>
         /// <param name="progress">The optional download progress receiver.</param>
@@ -303,6 +418,15 @@ namespace MajdataPlay
         {
             ThrowIfDisposed();
             token.ThrowIfCancellationRequested();
+#if GODOT
+            if (MountedSong is { } mounted)
+            {
+                var file = await mounted.GetMaidataAsync(ignoreCache, progress, token).ConfigureAwait(false);
+                _record.SetLevelHashes(mounted.LevelHashes.ToArray());
+                _maidata = file;
+                return file;
+            }
+#endif
             if (!ignoreCache && _maidata is not null)
             {
                 return _maidata;
@@ -361,8 +485,10 @@ namespace MajdataPlay
             // Removing releases the values: samples are disposed and the covers are destroyed on the main thread.
             Cache.AudioSample.Remove(_audioTrackCacheKey);
             Cache.AudioSample.Remove(_previewAudioTrackCacheKey);
+#if !GODOT
             Cache.Sprite.Remove(_coverCacheKey);
             Cache.LargeSprite.Remove(_fullSizeCoverCacheKey);
+#endif
             _maidata = null;
             _videoPath = null;
         }
@@ -381,6 +507,7 @@ namespace MajdataPlay
             {
                 await audioTrack.DisposeAsync();
             }
+#if !GODOT
             await using (UniTask.ReturnToCurrentSynchronizationContext())
             {
                 // On the main thread the covers are destroyed before this method completes.
@@ -388,6 +515,7 @@ namespace MajdataPlay
                 Cache.Sprite.Remove(_coverCacheKey);
                 Cache.LargeSprite.Remove(_fullSizeCoverCacheKey);
             }
+#endif
             _maidata = null;
             _videoPath = null;
         }
@@ -464,7 +592,11 @@ namespace MajdataPlay
                         {
                             throw new FileNotFoundException("The track is unavailable.");
                         }
+#if GODOT
+                        await UniTask.SwitchToSynchronizationContext(GodotPlayer.PlayerSession.MainThread, token);
+#else
                         await UniTask.SwitchToMainThread(token);
+#endif
                         var sampleWrap = await MajInstances.AudioManager.LoadMusicAsync(trackFile.Location, true, true);
                         StoreAudioSample(_audioTrackCacheKey, sampleWrap);
                         return sampleWrap;
@@ -480,6 +612,7 @@ namespace MajdataPlay
                 }
             }
         }
+#if !GODOT
         /// <summary>Gets or downloads the compressed cover.</summary>
         /// <param name="loadIntoMemory">Whether to decode the completed cover download.</param>
         /// <param name="progress">The optional download progress receiver.</param>
@@ -577,6 +710,7 @@ namespace MajdataPlay
             }
         }
 
+#endif
         /// <summary>Gets the stored file of a cover, or downloads it.</summary>
         /// <param name="isFullSize">Whether to get the original cover rather than the compressed one.</param>
         /// <param name="progress">The optional download progress receiver.</param>
@@ -681,12 +815,14 @@ namespace MajdataPlay
         /// <param name="token">The token canceling main-thread admission.</param>
         /// <returns>The empty-song cover owned by the active game runtime.</returns>
         /// <exception cref="OperationCanceledException">The operation was canceled before accessing the runtime.</exception>
+#if !GODOT
         private static async ValueTask<Sprite> GetEmptyCoverAsync(CancellationToken token)
         {
             await UniTask.SwitchToMainThread(token);
             token.ThrowIfCancellationRequested();
             return Majdata<GameRuntime>.Instance!.Sprite.EmptySongCover;
         }
+#endif
 
         /// <summary>Stores a loaded sample in <see cref="Cache.AudioSample"/>, unless it is the shared empty sample.</summary>
         /// <param name="key">The cache key of the track.</param>

@@ -4,13 +4,21 @@ using MajSimai;
 using SkiaSharp;
 using System;
 using System.Diagnostics.CodeAnalysis;
+#if GODOT
+using Color = Godot.Color;
+using Texture = Godot.Texture2D;
+using Mathf = System.MathF;
+#else
 using Unity.Burst;
 using Unity.Collections;
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.Utils
 {
+#if !GODOT
     [BurstCompile]
+#endif
     internal static class ChartAnalyzer
     {
         [ThreadStatic]
@@ -101,7 +109,11 @@ namespace MajdataPlay.Utils
         }
 
         private static unsafe Texture DrawGraph(
+#if GODOT
+                            GraphBar[] bars,
+#else
                             NativeArray<GraphBar> bars,
+#endif
                             int height,
                             int width)
         {
@@ -193,13 +205,21 @@ namespace MajdataPlay.Utils
 
             canvas.DrawRoundRect(s_roundRect, paint);
         }
+#if GODOT
+        private static GraphBar[] BuildBars(
+#else
         private static NativeArray<GraphBar> BuildBars(
+#endif
             ReadOnlySpan<SimaiTimingPoint> data,
             float offset,
             float length,
             int barCount = 64)
         {
+#if GODOT
+            var bars = new GraphBar[barCount];
+#else
             var bars = new NativeArray<GraphBar>(barCount, Allocator.Temp);
+#endif
 
             float max = 0f;
 

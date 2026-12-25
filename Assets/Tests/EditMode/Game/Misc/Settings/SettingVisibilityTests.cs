@@ -292,7 +292,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [Test]
         public void GetVisibility_InvalidCondition_FallsBackToAlways()
         {
+#if !GODOT
             LogAssert.ignoreFailingMessages = true;
+#endif
             try
             {
                 var property = SettingReflectionCache.GetProperty(typeof(VisibilityProbe), nameof(VisibilityProbe.BrokenPath));
@@ -304,7 +306,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             }
             finally
             {
+#if !GODOT
                 LogAssert.ignoreFailingMessages = false;
+#endif
             }
         }
 

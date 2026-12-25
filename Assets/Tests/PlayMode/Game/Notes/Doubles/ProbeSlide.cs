@@ -2,7 +2,12 @@ using System;
 using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Scenes.Game.Notes.Behaviours;
 using MajdataPlay.Scenes.Game.Notes.Slide;
+#if GODOT
+using Material = MajdataPlay.GodotPlayer.NoteMaterial;
+using SpriteRenderer = MajdataPlay.GodotPlayer.NoteSprite;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.Notes.PlayMode.Doubles
@@ -97,11 +102,16 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Doubles
         /// <param name="renderer">The bar renderer.</param>
         public void AddBar(SpriteRenderer renderer)
         {
+#if !GODOT
             SlideBars.Add(renderer.gameObject);
+#endif
             SlideBarRenderers.Add(renderer);
+#if !GODOT
             SlideBarTransforms.Add(renderer.transform);
+#endif
         }
 
+#if !GODOT
         /// <summary>Stores a star at a star slot.</summary>
         /// <param name="index">The star slot from 0 to 2.</param>
         /// <param name="renderer">The star renderer.</param>
@@ -120,6 +130,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Doubles
             return Stars.Span[index];
         }
 
+#endif
         /// <summary>Replaces one of the three judge queues.</summary>
         /// <param name="index">The queue index from 0 to 2.</param>
         /// <param name="queue">The queue.</param>
@@ -277,6 +288,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Doubles
             });
         }
 
+#if !GODOT
         /// <summary>Forgets every star.</summary>
         public void RunDestroyStars()
         {
@@ -295,5 +307,22 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Doubles
         {
             LoadSkinCount++;
         }
+#endif
+#if GODOT
+        /// <inheritdoc/>
+        internal override void OnPreUpdate()
+        {
+        }
+
+        /// <inheritdoc/>
+        internal override void OnUpdate()
+        {
+        }
+
+        /// <inheritdoc/>
+        public override void Dispose()
+        {
+        }
+#endif
     }
 }

@@ -2,8 +2,13 @@ using System;
 using MajdataPlay.IO;
 using ManagedBass;
 using NUnit.Framework;
+#if GODOT
+using Key = Godot.Key;
+using GamepadButton = Godot.JoyButton;
+#else
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
+#endif
 using KeyCode = MajdataPlay.IO.KeyCode;
 
 #nullable enable
@@ -77,10 +82,17 @@ namespace MajdataPlay.Tests.Game.IO
         [TestCase((int)KeyCode.B6, Key.Z)]
         [TestCase((int)KeyCode.B7, Key.A)]
         [TestCase((int)KeyCode.B8, Key.Q)]
+#if GODOT
+        [TestCase((int)KeyCode.Test, Key.Kp9)]
+        [TestCase((int)KeyCode.SelectP1, Key.KpMultiply)]
+        [TestCase((int)KeyCode.Service, Key.Kp7)]
+        [TestCase((int)KeyCode.SelectP2, Key.Kp3)]
+#else
         [TestCase((int)KeyCode.Test, Key.Numpad9)]
         [TestCase((int)KeyCode.SelectP1, Key.NumpadMultiply)]
         [TestCase((int)KeyCode.Service, Key.Numpad7)]
         [TestCase((int)KeyCode.SelectP2, Key.Numpad3)]
+#endif
         public void KeyboardHelper_ToUnityKeyCode(int key, Key expected)
         {
             Assert.That(KeyboardHelper.ToUnityKeyCode((KeyCode)key), Is.EqualTo(expected));
@@ -89,10 +101,17 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>Checks the gamepad mapping of every logical key.</summary>
         /// <param name="key">The logical key as its integer value.</param>
         /// <param name="expected">The expected gamepad button.</param>
+#if GODOT
+        [TestCase((int)KeyCode.B1, GamepadButton.Y)]
+        [TestCase((int)KeyCode.B2, GamepadButton.B)]
+        [TestCase((int)KeyCode.B3, GamepadButton.A)]
+        [TestCase((int)KeyCode.B4, GamepadButton.X)]
+#else
         [TestCase((int)KeyCode.B1, GamepadButton.North)]
         [TestCase((int)KeyCode.B2, GamepadButton.East)]
         [TestCase((int)KeyCode.B3, GamepadButton.South)]
         [TestCase((int)KeyCode.B4, GamepadButton.West)]
+#endif
         [TestCase((int)KeyCode.B5, GamepadButton.DpadUp)]
         [TestCase((int)KeyCode.B6, GamepadButton.DpadRight)]
         [TestCase((int)KeyCode.B7, GamepadButton.DpadDown)]
@@ -106,7 +125,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(KeyboardHelper.ToGamepadButton((KeyCode)key), Is.EqualTo(expected));
         }
 
-#if UNITY_STANDALONE_WIN
+#if UNITY_STANDALONE_WIN && !GODOT
         /// <summary>Checks that the Windows virtual key mapping covers every logical key and rejects unknown keys.</summary>
         [Test]
         public void KeyboardHelper_ToWinKeyCode_CoversEveryKey()

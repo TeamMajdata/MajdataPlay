@@ -1,4 +1,6 @@
+#if !GODOT
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Diagnostics
@@ -89,6 +91,17 @@ namespace MajdataPlay.Diagnostics
         /// <summary>Gets the number of accumulated frames.</summary>
         public int SampleCount => _sampleCount;
 
+        /// <summary>Accumulates CPU render and GPU timings in milliseconds for a single viewport frame.</summary>
+        /// <param name="cpu">CPU time spent submitting work to the renderer.</param>
+        /// <param name="gpu">Time spent by the GPU rendering the frame.</param>
+        internal void AddRenderSample(double cpu, double gpu)
+        {
+            _sampleCount++;
+            _renderThreadSumMs += cpu;
+            _gpuSumMs += gpu;
+        }
+
+#if !GODOT
         /// <summary>Adds one frame.</summary>
         /// <param name="timing">The frame timing reported by <see cref="FrameTimingManager"/>.</param>
         /// <param name="cpuTimerFrequency">The frequency of the CPU timestamps in ticks per second.</param>
@@ -102,11 +115,9 @@ namespace MajdataPlay.Diagnostics
             }
 
             var millisecondsPerTick = 1000.0 / cpuTimerFrequency;
-            _sampleCount++;
+            AddRenderSample(timing.cpuRenderThreadFrameTime, timing.gpuFrameTime);
             _mainThreadSumMs += timing.cpuMainThreadFrameTime;
             _presentWaitSumMs += timing.cpuMainThreadPresentWaitTime;
-            _renderThreadSumMs += timing.cpuRenderThreadFrameTime;
-            _gpuSumMs += timing.gpuFrameTime;
             _startToPresentSumMs += (timing.cpuTimePresentCalled - timing.frameStartTimestamp) * millisecondsPerTick;
 
             // Some platforms do not report GPU completion; keep those frames out of the GPU completion average.
@@ -124,6 +135,7 @@ namespace MajdataPlay.Diagnostics
             return true;
         }
 
+#endif
         /// <summary>Averages the accumulated frames.</summary>
         /// <returns>The averages, with zero samples and zero values when nothing was accumulated.</returns>
         public FrameLatencySnapshot GetSnapshot()

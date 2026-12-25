@@ -1,9 +1,12 @@
 using Cysharp.Threading.Tasks;
+#if !GODOT
+using MajdataPlay.Databases;
+using MajdataPlay.Drawing;
+using UnityEngine;
+#endif
 using MajdataPlay.Buffers;
 using MajdataPlay.Collections;
-using MajdataPlay.Databases;
 using MajdataPlay.Diagnostics;
-using MajdataPlay.Drawing;
 using MajdataPlay.IO;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Net;
@@ -13,7 +16,6 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using UnityEngine;
 #nullable enable
 namespace MajdataPlay
 {
@@ -66,9 +68,20 @@ namespace MajdataPlay
         public DateTime Timestamp { get; init; }
         public ChartStorageLocation Location => ChartStorageLocation.Local;
 
+#if GODOT
+        /// <summary>Gets the track location selected by the chart scanner for the playback backend.</summary>
+        public string TrackPath => _trackPath;
+
+        /// <summary>Gets the source jacket location, or an empty string when none exists.</summary>
+        public string CoverPath => _coverPath;
+
+        /// <summary>Gets the playable video selected by SongStorage's supported file order.</summary>
+        public string VideoPath => _videoPath;
+#else
         public bool IsVideoLoaded { get => _videoPath != null; }
         public bool IsCoverLoaded { get => Cache.Sprite.ContainsKey(_coverCacheKey); }
         public bool IsCompressedCoverLoaded { get => Cache.Sprite.ContainsKey(_coverCacheKey); }
+#endif
         public bool IsAudioTrackLoaded { get => Cache.AudioSample.ContainsKey(_audioTrackCacheKey); }
         public bool IsPreviewAudioTrackLoaded { get => Cache.AudioSample.ContainsKey(_previewAudioTrackCacheKey); }
         public bool IsMaidataLoaded { get => _maidata != null; }
@@ -86,11 +99,13 @@ namespace MajdataPlay
         private readonly string _videoPath = string.Empty;
         private readonly string _coverPath = string.Empty;
 
-        private bool _isPreloaded = false;
         private bool _isDisposed = false;
+#if !GODOT
+        private bool _isPreloaded = false;
 
         /// <summary>The key of this song's cover in <see cref="Cache.Sprite"/>.</summary>
         private readonly string _coverCacheKey;
+#endif
         /// <summary>The key of this song's music track in <see cref="Cache.AudioSample"/>.</summary>
         private readonly string _audioTrackCacheKey;
         /// <summary>The key of this song's preview track in <see cref="Cache.AudioSample"/>.</summary>
@@ -104,12 +119,16 @@ namespace MajdataPlay
         /// <summary>Stores one normalized inote hash per level without parsing note timings during scanning.</summary>
         private readonly string?[] _levelHashes;
 
+#if !GODOT
         private volatile int _preloadJoinState = 0;
 
         private readonly bool _isEmptyCover = false;
+#endif
         private readonly AsyncLock _previewAudioTrackLock = new();
         private readonly AsyncLock _audioTrackLock = new();
+#if !GODOT
         private readonly AsyncLock _coverLock = new();
+#endif
         private readonly AsyncLock _maidataLock = new();
 
         ~SongDetail()
@@ -145,7 +164,9 @@ namespace MajdataPlay
         {
             // Assigned before anything can throw, because the finalizer still runs when the constructor fails.
             var cacheKeyScope = Cache.CreateKeyScope(nameof(SongDetail));
+#if !GODOT
             _coverCacheKey = $"{cacheKeyScope}/cover";
+#endif
             _audioTrackCacheKey = $"{cacheKeyScope}/track";
             _previewAudioTrackCacheKey = $"{cacheKeyScope}/preview";
             if (directory is null)
@@ -164,10 +185,12 @@ namespace MajdataPlay
             _coverPath = FindFileEntry(entries, SongStorage.SupportedCoverFileNames)?.Location ?? string.Empty;
             _maidata = null;
 
+#if !GODOT
             if (string.IsNullOrEmpty(_coverPath))
             {
                 _isEmptyCover = true;
             }
+#endif
             _simaiMetadata = metadata;
             _levelHashes = SongDetailExtensions.GetLevelHashes(metadata);
             var storedId = ReadStoredId(directory, entries);
@@ -412,6 +435,7 @@ namespace MajdataPlay
             return await Task.Run(() => Load(directory, null, token), token).ConfigureAwait(false);
         }
 
+#if !GODOT
         public async ValueTask PreloadAsync(INetProgress? progress = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
@@ -473,6 +497,7 @@ namespace MajdataPlay
                 }
             }
         }
+#endif
         public async ValueTask<AudioSampleWrap> GetAudioTrackAsync(INetProgress? progress = null, CancellationToken token = default)
         {
             ThrowIfDisposed();
@@ -542,7 +567,9 @@ namespace MajdataPlay
             {
                 return _maidata;
             }
+#if !GODOT
             await UniTask.SwitchToThreadPool();
+#endif
             using (await _maidataLock.LockAsync(token))
             {
                 token.ThrowIfCancellationRequested();
@@ -586,7 +613,9 @@ namespace MajdataPlay
             // Removing releases the values: samples are disposed and the cover is destroyed on the main thread.
             Cache.AudioSample.Remove(_audioTrackCacheKey);
             Cache.AudioSample.Remove(_previewAudioTrackCacheKey);
+#if !GODOT
             Cache.Sprite.Remove(_coverCacheKey);
+#endif
             _maidata = null;
         }
         public ValueTask DisposeAsync()
@@ -608,12 +637,14 @@ namespace MajdataPlay
             {
                 await audioTrack.DisposeAsync();
             }
+#if !GODOT
             await using (UniTask.ReturnToCurrentSynchronizationContext())
             {
                 // On the main thread the cover is destroyed before this method completes.
                 await UniTask.SwitchToMainThread();
                 Cache.Sprite.Remove(_coverCacheKey);
             }
+#endif
             _maidata = null;
         }
         /// <summary>Stores a loaded sample in <see cref="Cache.AudioSample"/>, unless it is the shared empty sample.</summary>

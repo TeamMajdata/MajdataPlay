@@ -1,5 +1,5 @@
-﻿using MajdataPlay.IO;
-using MajdataPlay.Scenes.Game.Notes.Behaviours;
+﻿using MajdataPlay.Buffers;
+using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game.Notes.Slide;
 using MajdataPlay.Scenes.Game.Parsing;
 using MajdataPlay.Scenes.Game.Parsing.Slide;
@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Text;
 
+#nullable enable
 namespace MajdataPlay.Scenes.Game.Utils
 {
     internal static class ExtendSlideHelper
@@ -18,6 +19,81 @@ namespace MajdataPlay.Scenes.Game.Utils
         /// <summary>需要贴图尺寸 410x140</summary>
         public const double StraightOkDistance = SlideGeo.MainRadius * 205.0 / 480.0;
 
+
+        /// <summary>
+        /// Parses a rotated slide code into extend slide metadata; a simai connection slide places its arrows in the
+        /// style of <see cref="SlidePathStyle"/>.
+        /// </summary>
+        /// <param name="rotatedCode">The slide code of the whole slide, already rotated with the chart.</param>
+        /// <param name="simaiSegments">
+        /// The simai segments the slide code was translated from, or <see langword="null"/> when it was written as slide code.
+        /// </param>
+        /// <param name="rotation">The clockwise rotation in keys that turned the slide code into <paramref name="rotatedCode"/>.</param>
+        /// <param name="style">The connection slide layout used in the display settings.</param>
+        /// <returns>The metadata of the slide.</returns>
+        /// <exception cref="ArgumentException">Thrown when a slide code or a simai segment is invalid.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when <see cref="SlidePathStyle"/> is not a defined style.</exception>
+        internal static ExtendSlideMetadata CreateSlideMetadata(string rotatedCode, IReadOnlyList<string>? simaiSegments,
+                                                                int rotation, SlidePathStyle style)
+        {
+            var slidePath = SlideCodeParser.Parse(rotatedCode);
+            if (simaiSegments is null || simaiSegments.Count < 2)
+            {
+                return ExtendSlideHelper.CreateSlideEntry(slidePath);
+            }
+            // 每一段单独解析，以便按单独的 slide 放箭头
+            var segmentPaths = new ParametricSlidePath[simaiSegments.Count];
+            for (var i = 0; i < simaiSegments.Count; i++)
+            {
+                var segmentCode = SlideCodeShape.Rotate(SimaiSlideTranslator.Translate(simaiSegments[i]), rotation);
+                segmentPaths[i] = SlideCodeParser.Parse(segmentCode);
+            }
+            return ExtendSlideHelper.CreateConnSlideEntry(slidePath, segmentPaths, style);
+        }
+        /// <summary>Generates the judge table from the judge areas found by the slide code algorithm.</summary>
+        /// <param name="metadata">The parsed slide.</param>
+        /// <returns>The generated table owned by the caller.</returns>
+        internal static SlideTable BuildSlideTable(ExtendSlideMetadata metadata)
+        {
+            using var areas = new PooledList<SlideArea>();
+            var parsingAreas = metadata.JudgeAreaQueue;
+            var areaQueue = (stackalloc (SensorArea, bool)[2]);
+            for (var i = 0; i < parsingAreas.Length; i++)
+            {
+                var parsingArea = parsingAreas[i];
+                var isLast = i == parsingAreas.Length - 1;
+                var length = 1;
+                areaQueue[0] = (parsingArea.SensorA, isLast);
+                if (parsingArea.SensorB is SensorArea sArea)
+                {
+                    areaQueue[1] = (sArea, isLast);
+                    length = 2;
+                }
+                areas.Add(new SlideArea(areaQueue.Slice(0, length),
+                          parsingArea.ArrowProgressPush,
+                          parsingArea.ArrowProgressFinish)
+                    );
+            }
+            if (areas.Count <= 3)
+            {
+                var @as = areas.AsSpan();
+                ref var area = ref @as[1];
+                if (areas.Count == 2)
+                {
+                    area = ref @as[0];
+                }
+                area.IsSkippable = false;
+            }
+
+            var rentedBuffer = Pool<SlideArea>.Rent(areas.Count);
+            areas.CopyTo(rentedBuffer);
+
+            return new SlideTable(rentedBuffer, areas.Count)
+            {
+                Const = metadata.SlideConst,
+                ClassicConst = metadata.SlideConst,
+            };
+        }
 
         public static SlidePose CalcArrowPose(SlideArrowRawData rawData)
         {

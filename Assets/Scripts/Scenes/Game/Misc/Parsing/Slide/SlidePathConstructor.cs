@@ -100,7 +100,7 @@ namespace MajdataPlay.Scenes.Game.Parsing.Slide
         public SlidePathConstructor ArcToAngle(Complex center, double endRad, bool isCcw, bool skipIfZero)
         {
             var diff = CurrentEndPoint - center;
-            var circle = new ComplexCircle(center, diff.Magnitude);
+            var circle = new ComplexCircle(center, diff.GetSlideMagnitude());
             var startRad = diff.Phase;
             // startAngle and endAngle in range [-PI, PI]
             // 同一个方向可能分别落在 PI 和 -PI 两侧（例如 5q8、8p5 的切点恰好在正左方），所以要按 2PI 取模判断是否重合
@@ -159,7 +159,7 @@ namespace MajdataPlay.Scenes.Game.Parsing.Slide
         {
             var diff = CurrentEndPoint - center;
             var endRad =
-                SlideGeo.CalcTangentAngle(target, new ComplexCircle(center, diff.Magnitude), !isCcw);
+                SlideGeo.CalcTangentAngle(target, new ComplexCircle(center, diff.GetSlideMagnitude()), !isCcw);
             return ArcToAngle(center, endRad, isCcw, false);
         }
 
@@ -182,7 +182,7 @@ namespace MajdataPlay.Scenes.Game.Parsing.Slide
         public SlidePathConstructor FullCircle(Complex center, bool isCcw)
         {
             var diff = CurrentEndPoint - center;
-            var circle = new ComplexCircle(center, diff.Magnitude);
+            var circle = new ComplexCircle(center, diff.GetSlideMagnitude());
             PathSegments.Add(new CircleSegment(circle, diff.Phase, isCcw));
             // CurrentEndPoint not changed
             return this;
@@ -210,22 +210,22 @@ namespace MajdataPlay.Scenes.Game.Parsing.Slide
         {
             var diff = CurrentEndPoint - currentCenter;
             double endRad;
-            if (Math.Abs(diff.Magnitude - targetCircle.Radius) < SlideGeo.Epsilon)
+            if (Math.Abs(diff.GetSlideMagnitude() - targetCircle.Radius) < SlideGeo.Epsilon)
             {
                 // 两个圆半径差不多相等
                 var vector = targetCircle.Center - currentCenter;
                 vector *= isCcw ? -Complex.ImaginaryOne : Complex.ImaginaryOne;
                 endRad = vector.Phase;
             }
-            else if (targetCircle.Radius > diff.Magnitude)
+            else if (targetCircle.Radius > diff.GetSlideMagnitude())
             {
                 // 目标圆更大
-                var helperCircle = new ComplexCircle(targetCircle.Center, targetCircle.Radius - diff.Magnitude);
+                var helperCircle = new ComplexCircle(targetCircle.Center, targetCircle.Radius - diff.GetSlideMagnitude());
                 endRad = SlideGeo.CalcTangentAngle(currentCenter, helperCircle, isCcw);
             }
             else
             {
-                var helperCircle = new ComplexCircle(currentCenter, diff.Magnitude - targetCircle.Radius);
+                var helperCircle = new ComplexCircle(currentCenter, diff.GetSlideMagnitude() - targetCircle.Radius);
                 endRad = SlideGeo.CalcTangentAngle(targetCircle.Center, helperCircle, !isCcw);
             }
             ArcToAngle(currentCenter, endRad, isCcw, false);

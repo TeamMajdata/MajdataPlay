@@ -1,0 +1,4337 @@
+[gd_scene format=3]
+
+[ext_resource type="Shader" path="res://Runtime/CoverMask.gdshader" id="mask"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/Game/UIs/1080Circle.png" id="1"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/loading.png" id="2"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/Ribbon/newui@3x.png" id="3"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/Ribbon/newui-outlined@3x.png" id="4"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/Game/JudgeTimingGauge.png" id="5"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/Game/JudgeTimingGaugeCursor.png" id="6"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/Game/Info.png" id="7"]
+[ext_resource type="Script" path="res://Runtime/FittedLabel.cs" id="text_fit"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/GenJyuuGothicX-Medium.ttf" id="font_1"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/Jua-Regular.ttf" id="font_2"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/NotoSansSymbols2/NotoSansSymbols2-Regular.ttf" id="font_3"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/SourceHanSans-Medium.ttc" id="font_4"]
+[ext_resource type="FontFile" path="res://Assets/TextMesh Pro/Fonts/LiberationSans.ttf" id="font_5"]
+
+[sub_resource type="FontVariation" id="font_set_1"]
+base_font = ExtResource("font_2")
+fallbacks = Array[Font]([ExtResource("font_3"), ExtResource("font_1"), ExtResource("font_4"), ExtResource("font_5")])
+
+[sub_resource type="FontVariation" id="font_set_2"]
+base_font = ExtResource("font_5")
+
+[sub_resource type="FontVariation" id="font_set_3"]
+base_font = ExtResource("font_2")
+fallbacks = Array[Font]([ExtResource("font_3"), ExtResource("font_1"), ExtResource("font_5")])
+
+[sub_resource type="FontVariation" id="font_set_4"]
+base_font = ExtResource("font_4")
+fallbacks = Array[Font]([ExtResource("font_5")])
+
+[sub_resource type="FontVariation" id="font_set_5"]
+base_font = ExtResource("font_2")
+
+[sub_resource type="ShaderMaterial" id="mask_1"]
+shader = ExtResource("mask")
+shader_parameter/radius = 0.5
+shader_parameter/feather = 0.002
+
+[sub_resource type="AtlasTexture" id="atlas_1"]
+atlas = ExtResource("3")
+region = Rect2(599, 348, 87, 84)
+filter_clip = true
+
+[node name="SlideTest" type="Node"]
+
+[node name="Main Camera" type="Camera3D" parent="."]
+position = Vector3(0, 4.2, 10)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+projection = 1
+size = 19.2
+fov = 60.0
+near = 0.3
+far = 1000.0
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.Camera", "UnityEngine.AudioListener", "MajdataPlay.ScreenPosCameraMover", "MajdataPlay.Behaviours.UI.PreviewOnlyCamera"]
+
+[node name="CanvasTemplate" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas", "UnityEngine.UI.CanvasScaler", "UnityEngine.UI.GraphicRaycaster", "MajdataPlay.Behaviours.UI.CanvasConfigurator", "MajdataPlay.ScreenPosCanvasLayoutApplier"]
+
+[node name="Sub_Display" type="Control" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 0.5
+offset_top = -960
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 0.5
+offset_bottom = -510
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas"]
+
+[node name="Static" type="Control" parent="CanvasTemplate/Sub_Display"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 0.5
+offset_top = -225
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 0.5
+offset_bottom = 225
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="ChartInfo" type="Control" parent="CanvasTemplate/Sub_Display/Static"]
+anchor_left = 0.5
+offset_left = -508.665
+anchor_top = 0.5
+offset_top = -181.375
+anchor_right = 0.5
+offset_right = 119.225006
+anchor_bottom = 0.5
+offset_bottom = 17.375
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Scenes.Game.ChartInfoDisplayer"]
+
+[node name="EmbeddedSongCoverDisplayer" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartInfo"]
+anchor_left = 0
+offset_left = -25.0050049
+anchor_top = 0
+offset_top = -45.0050049
+anchor_right = 0
+offset_right = 261.005
+anchor_bottom = 0
+offset_bottom = 241.005
+rotation = 0
+scale = Vector2(0.64645, 0.64645)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="BG" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartInfo/EmbeddedSongCoverDisplayer"]
+anchor_left = 0.5
+offset_left = -143.005
+anchor_top = 0.5
+offset_top = -143.005
+anchor_right = 0.5
+offset_right = 143.005
+anchor_bottom = 0.5
+offset_bottom = 143.005
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Circle" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartInfo/EmbeddedSongCoverDisplayer/BG"]
+anchor_left = 0
+offset_left = -15
+anchor_top = 0
+offset_top = -15
+anchor_right = 1
+offset_right = 15
+anchor_bottom = 1
+offset_bottom = 15
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="LevelColor" type="TextureRect" parent="CanvasTemplate/Sub_Display/Static/ChartInfo/EmbeddedSongCoverDisplayer/BG"]
+anchor_left = 0.5
+offset_left = -135
+anchor_top = 0.5
+offset_top = -135
+anchor_right = 0.5
+offset_right = 135
+anchor_bottom = 0.5
+offset_bottom = 135
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("1")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(0.6, 0.1960784, 0.8000001, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="CoverImage" type="TextureRect" parent="CanvasTemplate/Sub_Display/Static/ChartInfo/EmbeddedSongCoverDisplayer"]
+anchor_left = 0.5
+offset_left = -125
+anchor_top = 0.5
+offset_top = -125
+anchor_right = 0.5
+offset_right = 125
+anchor_bottom = 0.5
+offset_bottom = 125
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 0
+material = SubResource("mask_1")
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="LevelCircle" type="TextureRect" parent="CanvasTemplate/Sub_Display/Static/ChartInfo/EmbeddedSongCoverDisplayer"]
+anchor_left = 0.5
+offset_left = -200
+anchor_top = 0.5
+offset_top = -140.5
+anchor_right = 0.5
+offset_right = -100
+anchor_bottom = 0.5
+offset_bottom = -40.5
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("1")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(0.6, 0.1960784, 0.8000001, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="Level" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartInfo/EmbeddedSongCoverDisplayer/LevelCircle"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 0
+anchor_right = 1
+offset_right = 0
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+script = ExtResource("text_fit")
+metadata/size_range = Vector2(18, 36.2)
+clip_text = true
+text = "12+"
+theme_override_font_sizes/font_size = 36
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Metadata" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartInfo"]
+anchor_left = 0.5
+offset_left = -12
+anchor_top = 0.5
+offset_top = -50
+anchor_right = 0.5
+offset_right = 88
+anchor_bottom = 0.5
+offset_bottom = 50
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas"]
+
+[node name="Title" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartInfo/Metadata"]
+metadata/marquee = Vector3(2, 48, 0.25)
+anchor_left = 0
+offset_left = -69.625
+anchor_top = 0
+offset_top = -51.39
+anchor_right = 0
+offset_right = 285.625
+anchor_bottom = 0
+offset_bottom = 13.3899994
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "INTJINTPENTJENTPINFJENFJINFPENFPISTJISFJESTJESFJESTPISTPISFPESFP"
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.298039228, 0.227450982, 0.215686277, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI", "MajdataPlay.Misc.Base.TMPMarqueeText"]
+
+[node name="Artist" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartInfo/Metadata"]
+metadata/marquee = Vector3(2, 48, 0.25)
+anchor_left = 0
+offset_left = -69.625
+anchor_top = 0
+offset_top = -2.659999
+anchor_right = 0
+offset_right = 285.625
+anchor_bottom = 0
+offset_bottom = 28.6000023
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "私の中の幻想的世界観及びその顕現を想起させたある現実での出来事に関する一考察"
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.298039228, 0.227450982, 0.215686277, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI", "MajdataPlay.Misc.Base.TMPMarqueeText"]
+
+[node name="Designer" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartInfo/Metadata"]
+metadata/marquee = Vector3(2, 48, 0.25)
+anchor_left = 0
+offset_left = -69.625
+anchor_top = 0
+offset_top = 34.37
+anchor_right = 0
+offset_right = 285.625
+anchor_bottom = 0
+offset_bottom = 65.63
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "False Amber (from the Black Bazaar, Or by A Kervan Trader from the Lands Afar, Or Buried Beneath the Shifting Sands That Lead Everywhere but Nowhere)"
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.298039228, 0.227450982, 0.215686277, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI", "MajdataPlay.Misc.Base.TMPMarqueeText"]
+
+[node name="LoadingPrefab" type="TextureRect" parent="CanvasTemplate/Sub_Display/Static/ChartInfo"]
+anchor_left = 0.5
+offset_left = -221
+anchor_top = 0.5
+offset_top = -25
+anchor_right = 0.5
+offset_right = -171
+anchor_bottom = 0.5
+offset_bottom = 25
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("2")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(0.188679218, 0.188679218, 0.188679218, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="Indicators" type="Control" parent="CanvasTemplate/Sub_Display/Static"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -50
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 50
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="RecorderStateDisplayer" type="TextureRect" parent="CanvasTemplate/Sub_Display/Static/Indicators"]
+anchor_left = 0.5
+offset_left = -212.48
+anchor_top = 0.5
+offset_top = 16.965
+anchor_right = 0.5
+offset_right = -211.52
+anchor_bottom = 0.5
+offset_bottom = 17.925
+rotation = 0
+scale = Vector2(37.9802246, 37.9802246)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 0
+metadata/unity_components = ["UnityEngine.RectTransform", "MajdataPlay.Scenes.Game.RecorderStatusDisplayer", "UnityEngine.SpriteRenderer"]
+
+[node name="ChartAnalyzer" type="Control" parent="CanvasTemplate/Sub_Display/Static"]
+anchor_left = 0.5
+offset_left = -520.6
+anchor_top = 0.5
+offset_top = 70.86
+anchor_right = 0.5
+offset_right = 520.6
+anchor_bottom = 0.5
+offset_bottom = 216.26
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Graph" type="TextureRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -491.03
+anchor_top = 0.5
+offset_top = -43.91
+anchor_right = 0.5
+offset_right = 490.97
+anchor_bottom = 0.5
+offset_bottom = 56.09
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage", "MajdataPlay.Scenes.Game.ChartVisualDisplayer"]
+
+[node name="background" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+self_modulate = Color(1, 1, 1, 0)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="painter_b" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="painter_0" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="painter_1" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="painter_2" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="painter_3" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="painter_4" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="painter_5" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="painter_6" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="painter_7" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="painter_8" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="painter_9" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="painter_u" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Title0" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0
+offset_top = 5.62921143
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0
+offset_bottom = 193.269211
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="title" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Title0"]
+anchor_left = 0.5
+offset_left = -97.9
+anchor_top = 0
+offset_top = 0
+anchor_right = 0.5
+offset_right = 97.9
+anchor_bottom = 0
+offset_bottom = 26.82
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Title0/title"]
+anchor_left = 0.5
+offset_left = -95.9
+anchor_top = 0
+offset_top = 0
+anchor_right = 0.5
+offset_right = 95.9
+anchor_bottom = 0
+offset_bottom = 26.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = "Smooth Area Line"
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 1
+vertical_alignment = 0
+self_modulate = Color(0.31764707, 0.3019608, 0.3019608, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Title0/title"]
+anchor_left = 0.5
+offset_left = -115.9
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = -95.9
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="title_sub" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Title0"]
+anchor_left = 0.5
+offset_left = 0
+anchor_top = 0
+offset_top = 24
+anchor_right = 0.5
+offset_right = 0
+anchor_bottom = 0
+offset_bottom = 24
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Title0/title_sub"]
+anchor_left = 0.5
+offset_left = 2
+anchor_top = 0
+offset_top = 0
+anchor_right = 0.5
+offset_right = 2
+anchor_bottom = 0
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = ""
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 1
+vertical_alignment = 0
+self_modulate = Color(0.5882353, 0.5882353, 0.5882353, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Title0/title_sub"]
+anchor_left = 0.5
+offset_left = -10
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = 10
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="serie_0" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="label" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/serie_0"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="title" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/serie_0"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="XAxis0" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="axis_0" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0"]
+anchor_left = 0.5
+offset_left = -520.525
+anchor_top = 0.5
+offset_top = 100.765
+anchor_right = 0.5
+offset_right = -497.475
+anchor_bottom = 0.5
+offset_bottom = 120.875
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_0"]
+anchor_left = 0.5
+offset_left = -9.525
+anchor_top = 0.5
+offset_top = -10.055
+anchor_right = 0.5
+offset_right = 9.525
+anchor_bottom = 0.5
+offset_bottom = 10.055
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = "x1"
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.31764707, 0.3019608, 0.3019608, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_0"]
+anchor_left = 0.5
+offset_left = -29.525
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = -9.525
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="axis_1" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0"]
+anchor_left = 0.5
+offset_left = -266.025
+anchor_top = 0.5
+offset_top = 100.765
+anchor_right = 0.5
+offset_right = -242.975
+anchor_bottom = 0.5
+offset_bottom = 120.875
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_1"]
+anchor_left = 0.5
+offset_left = -9.525
+anchor_top = 0.5
+offset_top = -10.055
+anchor_right = 0.5
+offset_right = 9.525
+anchor_bottom = 0.5
+offset_bottom = 10.055
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = "x2"
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.31764707, 0.3019608, 0.3019608, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_1"]
+anchor_left = 0.5
+offset_left = -29.525
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = -9.525
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="axis_2" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0"]
+anchor_left = 0.5
+offset_left = -11.525
+anchor_top = 0.5
+offset_top = 100.765
+anchor_right = 0.5
+offset_right = 11.525
+anchor_bottom = 0.5
+offset_bottom = 120.875
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_2"]
+anchor_left = 0.5
+offset_left = -9.525
+anchor_top = 0.5
+offset_top = -10.055
+anchor_right = 0.5
+offset_right = 9.525
+anchor_bottom = 0.5
+offset_bottom = 10.055
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = "x3"
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.31764707, 0.3019608, 0.3019608, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_2"]
+anchor_left = 0.5
+offset_left = -29.525
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = -9.525
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="axis_3" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0"]
+anchor_left = 0.5
+offset_left = 242.975
+anchor_top = 0.5
+offset_top = 100.765
+anchor_right = 0.5
+offset_right = 266.025
+anchor_bottom = 0.5
+offset_bottom = 120.875
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_3"]
+anchor_left = 0.5
+offset_left = -9.525
+anchor_top = 0.5
+offset_top = -10.055
+anchor_right = 0.5
+offset_right = 9.525
+anchor_bottom = 0.5
+offset_bottom = 10.055
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = "x4"
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.31764707, 0.3019608, 0.3019608, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_3"]
+anchor_left = 0.5
+offset_left = -29.525
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = -9.525
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="axis_4" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0"]
+anchor_left = 0.5
+offset_left = 497.475
+anchor_top = 0.5
+offset_top = 100.765
+anchor_right = 0.5
+offset_right = 520.525
+anchor_bottom = 0.5
+offset_bottom = 120.875
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_4"]
+anchor_left = 0.5
+offset_left = -9.525
+anchor_top = 0.5
+offset_top = -10.055
+anchor_right = 0.5
+offset_right = 9.525
+anchor_bottom = 0.5
+offset_bottom = 10.055
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = "x5"
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.31764707, 0.3019608, 0.3019608, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_4"]
+anchor_left = 0.5
+offset_left = -29.525
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = -9.525
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="axis_5" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0"]
+anchor_left = 0.5
+offset_left = 132.501678
+anchor_top = 0.5
+offset_top = 100.765
+anchor_right = 0.5
+offset_right = 206.8317
+anchor_bottom = 0.5
+offset_bottom = 120.875
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_5"]
+anchor_left = 0.5
+offset_left = -35.165
+anchor_top = 0.5
+offset_top = -10.055
+anchor_right = 0.5
+offset_right = 35.165
+anchor_bottom = 0.5
+offset_bottom = 10.055
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = "08:00:20"
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.31764707, 0.3019608, 0.3019608, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_5"]
+anchor_left = 0.5
+offset_left = -55.165
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = -35.165
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="axis_6" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0"]
+anchor_left = 0.5
+offset_left = 268.235016
+anchor_top = 0.5
+offset_top = 100.765
+anchor_right = 0.5
+offset_right = 342.565033
+anchor_bottom = 0.5
+offset_bottom = 120.875
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_6"]
+anchor_left = 0.5
+offset_left = -35.165
+anchor_top = 0.5
+offset_top = -10.055
+anchor_right = 0.5
+offset_right = 35.165
+anchor_bottom = 0.5
+offset_bottom = 10.055
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = "08:00:24"
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.31764707, 0.3019608, 0.3019608, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_6"]
+anchor_left = 0.5
+offset_left = -55.165
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = -35.165
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="axis_7" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0"]
+anchor_left = 0.5
+offset_left = 403.968353
+anchor_top = 0.5
+offset_top = 100.765
+anchor_right = 0.5
+offset_right = 478.29837
+anchor_bottom = 0.5
+offset_bottom = 120.875
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_7"]
+anchor_left = 0.5
+offset_left = -35.165
+anchor_top = 0.5
+offset_top = -10.055
+anchor_right = 0.5
+offset_right = 35.165
+anchor_bottom = 0.5
+offset_bottom = 10.055
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = "08:00:28"
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.31764707, 0.3019608, 0.3019608, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/XAxis0/axis_7"]
+anchor_left = 0.5
+offset_left = -55.165
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = -35.165
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="serie_1" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="label" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/serie_1"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="title" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/serie_1"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="serie_2" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="label" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/serie_2"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="title" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/serie_2"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="painter_t" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Tooltip0" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="label" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0"]
+anchor_left = 0.5
+offset_left = -509
+anchor_top = 0.5
+offset_top = -93.82
+anchor_right = 0.5
+offset_right = 509
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="XAxis0" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/label"]
+anchor_left = 0.5
+offset_left = 0
+anchor_top = 0.5
+offset_top = 0
+anchor_right = 0.5
+offset_right = 0
+anchor_bottom = 0.5
+offset_bottom = 0
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/label/XAxis0"]
+anchor_left = 0.5
+offset_left = 2
+anchor_top = 0.5
+offset_top = 0
+anchor_right = 0.5
+offset_right = 2
+anchor_bottom = 0.5
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = ""
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/label/XAxis0"]
+anchor_left = 0.5
+offset_left = -10
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = 10
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="YAxis0" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/label"]
+anchor_left = 0
+offset_left = 509
+anchor_top = 0
+offset_top = 93.82
+anchor_right = 0
+offset_right = 509
+anchor_bottom = 0
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0, 0)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/label/YAxis0"]
+anchor_left = 0
+offset_left = 2
+anchor_top = 0
+offset_top = 0
+anchor_right = 0
+offset_right = 2
+anchor_bottom = 0
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0, 0)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = ""
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 0
+vertical_alignment = 0
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/label/YAxis0"]
+anchor_left = 0.5
+offset_left = -10
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = 10
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="view" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0"]
+anchor_left = 0
+offset_left = 509
+anchor_top = 0
+offset_top = 93.82
+anchor_right = 0
+offset_right = 529
+anchor_bottom = 0
+offset_bottom = 113.82
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0, 0)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image", "UnityEngine.UI.Outline", "UnityEngine.UI.VerticalLayoutGroup"]
+
+[node name="title" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0.5
+offset_top = 0
+anchor_right = 0
+offset_right = 0
+anchor_bottom = 0.5
+offset_bottom = 0
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view/title"]
+anchor_left = 0
+offset_left = 2
+anchor_top = 0.5
+offset_top = 0
+anchor_right = 0
+offset_right = 2
+anchor_bottom = 0.5
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = ""
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view/title"]
+anchor_left = 0.5
+offset_left = -10
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = 10
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="item0" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = -12.5
+anchor_right = 0
+offset_right = 0
+anchor_bottom = 0
+offset_bottom = 12.5
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="column0" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view/item0"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0.5
+offset_top = 0
+anchor_right = 0
+offset_right = 0
+anchor_bottom = 0.5
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view/item0/column0"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0.5
+offset_top = 0
+anchor_right = 0
+offset_right = 0
+anchor_bottom = 0.5
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = ""
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view/item0/column0"]
+anchor_left = 0.5
+offset_left = -10
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = 10
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="column1" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view/item0"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0.5
+offset_top = 0
+anchor_right = 0
+offset_right = 0
+anchor_bottom = 0.5
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view/item0/column1"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0.5
+offset_top = 0
+anchor_right = 0
+offset_right = 0
+anchor_bottom = 0.5
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = ""
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view/item0/column1"]
+anchor_left = 0.5
+offset_left = -10
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = 10
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="column2" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view/item0"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0.5
+offset_top = 0
+anchor_right = 0
+offset_right = 0
+anchor_bottom = 0.5
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view/item0/column2"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0.5
+offset_top = 0
+anchor_right = 0
+offset_right = 0
+anchor_bottom = 0.5
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = ""
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Tooltip0/view/item0/column2"]
+anchor_left = 0.5
+offset_left = -10
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = 10
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="debug" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 0
+anchor_right = 0
+offset_right = 100
+anchor_bottom = 0
+offset_bottom = 100
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0, 0)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="info" type="Control" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/debug"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 0
+anchor_right = 0
+offset_right = 0
+anchor_bottom = 0
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0, 0)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/debug/info"]
+anchor_left = 0
+offset_left = 2
+anchor_top = 0
+offset_top = 0
+anchor_right = 0
+offset_right = 2
+anchor_bottom = 0
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0, 0)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = ""
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 0
+vertical_alignment = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Icon" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer/debug/info"]
+anchor_left = 0.5
+offset_left = -10
+anchor_top = 0.5
+offset_top = -10
+anchor_right = 0.5
+offset_right = 10
+anchor_bottom = 0.5
+offset_bottom = 10
+rotation = 0
+scale = Vector2(0, 0)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="BG" type="TextureRect" parent="CanvasTemplate/Sub_Display/Static/ChartAnalyzer"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.0112521807, 0.9163786, 0.149169922, 0.101806641, 0.0112521807, 0.7770097, 0.149169922, 0.095703125, 0.0312560648, 0.7770097, 0.15437825, 0.095703125, 0.0312560648, 0.7770097, 0.15437825, 0.095703125, 0.0312560648, 0.9163786, 0.15437825, 0.101806641, 0.0112521807, 0.9163786, 0.149169922, 0.101806641, 0.0112521807, 0.7770097, 0.149169922, 0.095703125, 0.0112521807, 0.185825214, 0.149169922, 0.09309894, 0.0312560648, 0.185825214, 0.15437825, 0.09309894, 0.0312560648, 0.185825214, 0.15437825, 0.09309894, 0.0312560648, 0.7770097, 0.15437825, 0.095703125, 0.0112521807, 0.7770097, 0.149169922, 0.095703125, 0.0112521807, 0.185825214, 0.149169922, 0.09309894, 0.0112521807, 0.0390233025, 0.149169922, 0.08666992, 0.0312560648, 0.0390233025, 0.15437825, 0.08666992, 0.0312560648, 0.0390233025, 0.15437825, 0.08666992, 0.0312560648, 0.185825214, 0.15437825, 0.09309894, 0.0112521807, 0.185825214, 0.149169922, 0.09309894, 0.0312560648, 0.9163786, 0.15437825, 0.101806641, 0.0312560648, 0.7770097, 0.15437825, 0.095703125, 0.9687439, 0.7770097, 0.159342453, 0.095703125, 0.9687439, 0.7770097, 0.159342453, 0.095703125, 0.9687439, 0.9163786, 0.159342453, 0.101806641, 0.0312560648, 0.9163786, 0.15437825, 0.101806641, 0.0312560648, 0.7770097, 0.15437825, 0.095703125, 0.0312560648, 0.185825214, 0.15437825, 0.09309894, 0.9687439, 0.185825214, 0.159342453, 0.09309894, 0.9687439, 0.185825214, 0.159342453, 0.09309894, 0.9687439, 0.7770097, 0.159342453, 0.095703125, 0.0312560648, 0.7770097, 0.15437825, 0.095703125, 0.0312560648, 0.185825214, 0.15437825, 0.09309894, 0.0312560648, 0.0390233025, 0.15437825, 0.08666992, 0.9687439, 0.0390233025, 0.159342453, 0.08666992, 0.9687439, 0.0390233025, 0.159342453, 0.08666992, 0.9687439, 0.185825214, 0.159342453, 0.09309894, 0.0312560648, 0.185825214, 0.15437825, 0.09309894, 0.9687439, 0.9163786, 0.159342453, 0.101806641, 0.9687439, 0.7770097, 0.159342453, 0.095703125, 0.9896855, 0.7770097, 0.164794922, 0.095703125, 0.9896855, 0.7770097, 0.164794922, 0.095703125, 0.9896855, 0.9163786, 0.164794922, 0.101806641, 0.9687439, 0.9163786, 0.159342453, 0.101806641, 0.9687439, 0.7770097, 0.159342453, 0.095703125, 0.9687439, 0.185825214, 0.159342453, 0.09309894, 0.9896855, 0.185825214, 0.164794922, 0.09309894, 0.9896855, 0.185825214, 0.164794922, 0.09309894, 0.9896855, 0.7770097, 0.164794922, 0.095703125, 0.9687439, 0.7770097, 0.159342453, 0.095703125, 0.9687439, 0.185825214, 0.159342453, 0.09309894, 0.9687439, 0.0390233025, 0.159342453, 0.08666992, 0.9896855, 0.0390233025, 0.164794922, 0.08666992, 0.9896855, 0.0390233025, 0.164794922, 0.08666992, 0.9896855, 0.185825214, 0.164794922, 0.09309894, 0.9687439, 0.185825214, 0.159342453, 0.09309894)
+metadata/ui_legacy_atlas = ExtResource("3")
+metadata/ui_expanded = PackedVector4Array(0, 1, 0.146240234, 0.10546875, 0, 0.7770097, 0.146240234, 0.095703125, 0.0312560648, 0.7770097, 0.15437825, 0.095703125, 0.0312560648, 0.7770097, 0.15437825, 0.095703125, 0.0312560648, 1, 0.15437825, 0.10546875, 0, 1, 0.146240234, 0.10546875, 0, 0.7770097, 0.146240234, 0.095703125, 0, 0.185825214, 0.146240234, 0.09309894, 0.0312560648, 0.185825214, 0.15437825, 0.09309894, 0.0312560648, 0.185825214, 0.15437825, 0.09309894, 0.0312560648, 0.7770097, 0.15437825, 0.095703125, 0, 0.7770097, 0.146240234, 0.095703125, 0, 0.185825214, 0.146240234, 0.09309894, 0, -1.27596067e-07, 0.146240234, 0.08496094, 0.0312560648, -1.27596067e-07, 0.15437825, 0.08496094, 0.0312560648, -1.27596067e-07, 0.15437825, 0.08496094, 0.0312560648, 0.185825214, 0.15437825, 0.09309894, 0, 0.185825214, 0.146240234, 0.09309894, 0.0312560648, 1, 0.15437825, 0.10546875, 0.0312560648, 0.7770097, 0.15437825, 0.095703125, 0.9687439, 0.7770097, 0.159342453, 0.095703125, 0.9687439, 0.7770097, 0.159342453, 0.095703125, 0.9687439, 1, 0.159342453, 0.10546875, 0.0312560648, 1, 0.15437825, 0.10546875, 0.0312560648, 0.7770097, 0.15437825, 0.095703125, 0.0312560648, 0.185825214, 0.15437825, 0.09309894, 0.9687439, 0.185825214, 0.159342453, 0.09309894, 0.9687439, 0.185825214, 0.159342453, 0.09309894, 0.9687439, 0.7770097, 0.159342453, 0.095703125, 0.0312560648, 0.7770097, 0.15437825, 0.095703125, 0.0312560648, 0.185825214, 0.15437825, 0.09309894, 0.0312560648, -1.27596067e-07, 0.15437825, 0.08496094, 0.9687439, -1.27596067e-07, 0.159342453, 0.08496094, 0.9687439, -1.27596067e-07, 0.159342453, 0.08496094, 0.9687439, 0.185825214, 0.159342453, 0.09309894, 0.0312560648, 0.185825214, 0.15437825, 0.09309894, 0.9687439, 1, 0.159342453, 0.10546875, 0.9687439, 0.7770097, 0.159342453, 0.095703125, 1, 0.7770097, 0.167480469, 0.095703125, 1, 0.7770097, 0.167480469, 0.095703125, 1, 1, 0.167480469, 0.10546875, 0.9687439, 1, 0.159342453, 0.10546875, 0.9687439, 0.7770097, 0.159342453, 0.095703125, 0.9687439, 0.185825214, 0.159342453, 0.09309894, 1, 0.185825214, 0.167480469, 0.09309894, 1, 0.185825214, 0.167480469, 0.09309894, 1, 0.7770097, 0.167480469, 0.095703125, 0.9687439, 0.7770097, 0.159342453, 0.095703125, 0.9687439, 0.185825214, 0.159342453, 0.09309894, 0.9687439, -1.27596067e-07, 0.159342453, 0.08496094, 1, -1.27596067e-07, 0.167480469, 0.08496094, 1, -1.27596067e-07, 0.167480469, 0.08496094, 1, 0.185825214, 0.167480469, 0.09309894, 0.9687439, 0.185825214, 0.159342453, 0.09309894)
+metadata/ui_expanded_atlas = ExtResource("4")
+anchor_left = 0.5
+offset_left = -533.23
+anchor_top = 0.5
+offset_top = -85.5600052
+anchor_right = 0.5
+offset_right = 533.23
+anchor_bottom = 0.5
+offset_bottom = 93.82
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_1")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage"]
+
+[node name="BG" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 0
+anchor_right = 1
+offset_right = 0
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image", "MajdataPlay.LoadSubBg"]
+
+[node name="Dynamic" type="Control" parent="CanvasTemplate/Sub_Display"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -50
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 50
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas"]
+
+[node name="JudgmentDetail" type="TextureRect" parent="CanvasTemplate/Sub_Display/Dynamic"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.0373087935, 0.9420103, 0.149169922, 0.101806641, 0.0373087935, 0.8453608, 0.149169922, 0.095703125, 0.103635535, 0.8453608, 0.15437825, 0.095703125, 0.103635535, 0.8453608, 0.15437825, 0.095703125, 0.103635535, 0.9420103, 0.15437825, 0.101806641, 0.0373087935, 0.9420103, 0.149169922, 0.101806641, 0.0373087935, 0.8453608, 0.149169922, 0.095703125, 0.0373087935, 0.128865972, 0.149169922, 0.09309894, 0.103635535, 0.128865972, 0.15437825, 0.09309894, 0.103635535, 0.128865972, 0.15437825, 0.09309894, 0.103635535, 0.8453608, 0.15437825, 0.095703125, 0.0373087935, 0.8453608, 0.149169922, 0.095703125, 0.0373087935, 0.128865972, 0.149169922, 0.09309894, 0.0373087935, 0.0270618554, 0.149169922, 0.08666992, 0.103635535, 0.0270618554, 0.15437825, 0.08666992, 0.103635535, 0.0270618554, 0.15437825, 0.08666992, 0.103635535, 0.128865972, 0.15437825, 0.09309894, 0.0373087935, 0.128865972, 0.149169922, 0.09309894, 0.103635535, 0.9420103, 0.15437825, 0.101806641, 0.103635535, 0.8453608, 0.15437825, 0.095703125, 0.89636445, 0.8453608, 0.159342453, 0.095703125, 0.89636445, 0.8453608, 0.159342453, 0.095703125, 0.89636445, 0.9420103, 0.159342453, 0.101806641, 0.103635535, 0.9420103, 0.15437825, 0.101806641, 0.103635535, 0.8453608, 0.15437825, 0.095703125, 0.103635535, 0.128865972, 0.15437825, 0.09309894, 0.89636445, 0.128865972, 0.159342453, 0.09309894, 0.89636445, 0.128865972, 0.159342453, 0.09309894, 0.89636445, 0.8453608, 0.159342453, 0.095703125, 0.103635535, 0.8453608, 0.15437825, 0.095703125, 0.103635535, 0.128865972, 0.15437825, 0.09309894, 0.103635535, 0.0270618554, 0.15437825, 0.08666992, 0.89636445, 0.0270618554, 0.159342453, 0.08666992, 0.89636445, 0.0270618554, 0.159342453, 0.08666992, 0.89636445, 0.128865972, 0.159342453, 0.09309894, 0.103635535, 0.128865972, 0.15437825, 0.09309894, 0.89636445, 0.9420103, 0.159342453, 0.101806641, 0.89636445, 0.8453608, 0.159342453, 0.095703125, 0.9658003, 0.8453608, 0.164794922, 0.095703125, 0.9658003, 0.8453608, 0.164794922, 0.095703125, 0.9658003, 0.9420103, 0.164794922, 0.101806641, 0.89636445, 0.9420103, 0.159342453, 0.101806641, 0.89636445, 0.8453608, 0.159342453, 0.095703125, 0.89636445, 0.128865972, 0.159342453, 0.09309894, 0.9658003, 0.128865972, 0.164794922, 0.09309894, 0.9658003, 0.128865972, 0.164794922, 0.09309894, 0.9658003, 0.8453608, 0.164794922, 0.095703125, 0.89636445, 0.8453608, 0.159342453, 0.095703125, 0.89636445, 0.128865972, 0.159342453, 0.09309894, 0.89636445, 0.0270618554, 0.159342453, 0.08666992, 0.9658003, 0.0270618554, 0.164794922, 0.08666992, 0.9658003, 0.0270618554, 0.164794922, 0.08666992, 0.9658003, 0.128865972, 0.164794922, 0.09309894, 0.89636445, 0.128865972, 0.159342453, 0.09309894)
+metadata/ui_legacy_atlas = ExtResource("3")
+metadata/ui_expanded = PackedVector4Array(-3.16270565e-08, 1, 0.146240234, 0.10546875, -3.16270565e-08, 0.8453608, 0.146240234, 0.095703125, 0.103635535, 0.8453608, 0.15437825, 0.095703125, 0.103635535, 0.8453608, 0.15437825, 0.095703125, 0.103635535, 1, 0.15437825, 0.10546875, -3.16270565e-08, 1, 0.146240234, 0.10546875, -3.16270565e-08, 0.8453608, 0.146240234, 0.095703125, -3.16270565e-08, 0.128865972, 0.146240234, 0.09309894, 0.103635535, 0.128865972, 0.15437825, 0.09309894, 0.103635535, 0.128865972, 0.15437825, 0.09309894, 0.103635535, 0.8453608, 0.15437825, 0.095703125, -3.16270565e-08, 0.8453608, 0.146240234, 0.095703125, -3.16270565e-08, 0.128865972, 0.146240234, 0.09309894, -3.16270565e-08, -7.865355e-08, 0.146240234, 0.08496094, 0.103635535, -7.865355e-08, 0.15437825, 0.08496094, 0.103635535, -7.865355e-08, 0.15437825, 0.08496094, 0.103635535, 0.128865972, 0.15437825, 0.09309894, -3.16270565e-08, 0.128865972, 0.146240234, 0.09309894, 0.103635535, 1, 0.15437825, 0.10546875, 0.103635535, 0.8453608, 0.15437825, 0.095703125, 0.89636445, 0.8453608, 0.159342453, 0.095703125, 0.89636445, 0.8453608, 0.159342453, 0.095703125, 0.89636445, 1, 0.159342453, 0.10546875, 0.103635535, 1, 0.15437825, 0.10546875, 0.103635535, 0.8453608, 0.15437825, 0.095703125, 0.103635535, 0.128865972, 0.15437825, 0.09309894, 0.89636445, 0.128865972, 0.159342453, 0.09309894, 0.89636445, 0.128865972, 0.159342453, 0.09309894, 0.89636445, 0.8453608, 0.159342453, 0.095703125, 0.103635535, 0.8453608, 0.15437825, 0.095703125, 0.103635535, 0.128865972, 0.15437825, 0.09309894, 0.103635535, -7.865355e-08, 0.15437825, 0.08496094, 0.89636445, -7.865355e-08, 0.159342453, 0.08496094, 0.89636445, -7.865355e-08, 0.159342453, 0.08496094, 0.89636445, 0.128865972, 0.159342453, 0.09309894, 0.103635535, 0.128865972, 0.15437825, 0.09309894, 0.89636445, 1, 0.159342453, 0.10546875, 0.89636445, 0.8453608, 0.159342453, 0.095703125, 1, 0.8453608, 0.167480469, 0.095703125, 1, 0.8453608, 0.167480469, 0.095703125, 1, 1, 0.167480469, 0.10546875, 0.89636445, 1, 0.159342453, 0.10546875, 0.89636445, 0.8453608, 0.159342453, 0.095703125, 0.89636445, 0.128865972, 0.159342453, 0.09309894, 1, 0.128865972, 0.167480469, 0.09309894, 1, 0.128865972, 0.167480469, 0.09309894, 1, 0.8453608, 0.167480469, 0.095703125, 0.89636445, 0.8453608, 0.159342453, 0.095703125, 0.89636445, 0.128865972, 0.159342453, 0.09309894, 0.89636445, -7.865355e-08, 0.159342453, 0.08496094, 1, -7.865355e-08, 0.167480469, 0.08496094, 1, -7.865355e-08, 0.167480469, 0.08496094, 1, 0.128865972, 0.167480469, 0.09309894, 0.89636445, 0.128865972, 0.159342453, 0.09309894)
+metadata/ui_expanded_atlas = ExtResource("4")
+anchor_left = 0.5
+offset_left = 289.585022
+anchor_top = 0.5
+offset_top = -207
+anchor_right = 0.5
+offset_right = 530.815
+anchor_bottom = 0.5
+offset_bottom = -13
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_1")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage"]
+
+[node name="Borders" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail"]
+anchor_left = 0.5
+offset_left = -107.53949
+anchor_top = 0.5
+offset_top = -99
+anchor_right = 0.5
+offset_right = 107.540512
+anchor_bottom = 0.5
+offset_bottom = 81
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="GameObject" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Borders"]
+anchor_left = 0.5
+offset_left = -93.61
+anchor_top = 0.5
+offset_top = -41.718
+anchor_right = 0.5
+offset_right = 107.539993
+anchor_bottom = 0.5
+offset_bottom = -40.518
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 0.223529413)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="GameObject (1)" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Borders"]
+anchor_left = 0.5
+offset_left = -93.61
+anchor_top = 0.5
+offset_top = -10.3
+anchor_right = 0.5
+offset_right = 107.539993
+anchor_bottom = 0.5
+offset_bottom = -9.099999
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 0.223529413)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="GameObject (2)" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Borders"]
+anchor_left = 0.5
+offset_left = -93.61
+anchor_top = 0.5
+offset_top = 21.4
+anchor_right = 0.5
+offset_right = 107.539993
+anchor_bottom = 0.5
+offset_bottom = 22.6
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 0.223529413)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="GameObject (3)" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Borders"]
+anchor_left = 0.5
+offset_left = -93.61
+anchor_top = 0.5
+offset_top = 52.8000031
+anchor_right = 0.5
+offset_right = 107.539993
+anchor_bottom = 0.5
+offset_bottom = 54
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 0.223529413)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Critical" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail"]
+anchor_left = 0.5
+offset_left = -108.835
+anchor_top = 0.5
+offset_top = -85.5601044
+anchor_right = 0.5
+offset_right = 107.995
+anchor_bottom = 0.5
+offset_bottom = -53.6401062
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Critical"]
+anchor_left = 0.5
+offset_left = -93.095
+anchor_top = 0.5
+offset_top = -15.9599428
+anchor_right = 0.5
+offset_right = -26.0449982
+anchor_bottom = 0.5
+offset_bottom = 15.9600573
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "Critical\n"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.8980392, 0.443137258, 0.07058824, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Count" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Critical"]
+anchor_left = 0.5
+offset_left = -26.16
+anchor_top = 0.5
+offset_top = -15.9599428
+anchor_right = 0.5
+offset_right = 88.34
+anchor_bottom = 0.5
+offset_bottom = 15.9600573
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "0"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 2
+vertical_alignment = 1
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Perfect" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail"]
+anchor_left = 0.5
+offset_left = -108.835
+anchor_top = 0.5
+offset_top = -50.2601128
+anchor_right = 0.5
+offset_right = 107.995
+anchor_bottom = 0.5
+offset_bottom = -19.0401115
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Perfect"]
+anchor_left = 0.5
+offset_left = -93.0950241
+anchor_top = 0.5
+offset_top = -15.6099749
+anchor_right = 0.5
+offset_right = -26.0450211
+anchor_bottom = 0.5
+offset_bottom = 15.6100245
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "Perfect"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.8980392, 0.5647059, 0.07058824, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Count" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Perfect"]
+anchor_left = 0.5
+offset_left = -26.16
+anchor_top = 0.5
+offset_top = -15.6099749
+anchor_right = 0.5
+offset_right = 88.34
+anchor_bottom = 0.5
+offset_bottom = 15.6100245
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "0"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 2
+vertical_alignment = 1
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Great" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail"]
+anchor_left = 0.5
+offset_left = -108.835
+anchor_top = 0.5
+offset_top = -19.0401115
+anchor_right = 0.5
+offset_right = 107.995
+anchor_bottom = 0.5
+offset_bottom = 12.1798906
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Great"]
+anchor_left = 0.5
+offset_left = -93.095
+anchor_top = 0.5
+offset_top = -15.6100435
+anchor_right = 0.5
+offset_right = -26.0449982
+anchor_bottom = 0.5
+offset_bottom = 15.6099558
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "Great"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.75686276, 0.227450982, 0.56078434, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Count" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Great"]
+anchor_left = 0.5
+offset_left = -26.16
+anchor_top = 0.5
+offset_top = -15.6100435
+anchor_right = 0.5
+offset_right = 88.34
+anchor_bottom = 0.5
+offset_bottom = 15.6099558
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "0"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 2
+vertical_alignment = 1
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Good" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail"]
+anchor_left = 0.5
+offset_left = -108.835
+anchor_top = 0.5
+offset_top = 12.17989
+anchor_right = 0.5
+offset_right = 107.995
+anchor_bottom = 0.5
+offset_bottom = 44.199894
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Good"]
+anchor_left = 0.5
+offset_left = -93.0949554
+anchor_top = 0.5
+offset_top = -16.0100231
+anchor_right = 0.5
+offset_right = -26.0449486
+anchor_bottom = 0.5
+offset_bottom = 16.0099773
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "Good"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.635294139, 0.784313738, 0.1882353, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Count" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Good"]
+anchor_left = 0.5
+offset_left = -26.16
+anchor_top = 0.5
+offset_top = -16.0100231
+anchor_right = 0.5
+offset_right = 88.34
+anchor_bottom = 0.5
+offset_bottom = 16.0099773
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "0"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 2
+vertical_alignment = 1
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Miss" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail"]
+anchor_left = 0.5
+offset_left = -108.835
+anchor_top = 0.5
+offset_top = 44.1998863
+anchor_right = 0.5
+offset_right = 107.995
+anchor_bottom = 0.5
+offset_bottom = 75.03989
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Miss"]
+anchor_left = 0.5
+offset_left = -93.095
+anchor_top = 0.5
+offset_top = -14.6000195
+anchor_right = 0.5
+offset_right = -26.0449982
+anchor_bottom = 0.5
+offset_bottom = 14.5999813
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "Miss"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.239215687, 0.239215687, 0.239215687, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Count" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/JudgmentDetail/Miss"]
+anchor_left = 0.5
+offset_left = -26.16
+anchor_top = 0.5
+offset_top = -14.6000195
+anchor_right = 0.5
+offset_right = 88.34
+anchor_bottom = 0.5
+offset_bottom = 14.5999813
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "0"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 2
+vertical_alignment = 1
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="FastLateDetail" type="TextureRect" parent="CanvasTemplate/Sub_Display/Dynamic"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.0373072438, 0.876373649, 0.149169922, 0.101806641, 0.0373072438, 0.6703297, 0.149169922, 0.095703125, 0.103631236, 0.6703297, 0.15437825, 0.095703125, 0.103631236, 0.6703297, 0.15437825, 0.095703125, 0.103631236, 0.876373649, 0.15437825, 0.101806641, 0.0373072438, 0.876373649, 0.149169922, 0.101806641, 0.0373072438, 0.6703297, 0.149169922, 0.095703125, 0.0373072438, 0.2747253, 0.149169922, 0.09309894, 0.103631236, 0.2747253, 0.15437825, 0.09309894, 0.103631236, 0.2747253, 0.15437825, 0.09309894, 0.103631236, 0.6703297, 0.15437825, 0.095703125, 0.0373072438, 0.6703297, 0.149169922, 0.095703125, 0.0373072438, 0.2747253, 0.149169922, 0.09309894, 0.0373072438, 0.057692308, 0.149169922, 0.08666992, 0.103631236, 0.057692308, 0.15437825, 0.08666992, 0.103631236, 0.057692308, 0.15437825, 0.08666992, 0.103631236, 0.2747253, 0.15437825, 0.09309894, 0.0373072438, 0.2747253, 0.149169922, 0.09309894, 0.103631236, 0.876373649, 0.15437825, 0.101806641, 0.103631236, 0.6703297, 0.15437825, 0.095703125, 0.896368742, 0.6703297, 0.159342453, 0.095703125, 0.896368742, 0.6703297, 0.159342453, 0.095703125, 0.896368742, 0.876373649, 0.159342453, 0.101806641, 0.103631236, 0.876373649, 0.15437825, 0.101806641, 0.103631236, 0.6703297, 0.15437825, 0.095703125, 0.103631236, 0.2747253, 0.15437825, 0.09309894, 0.896368742, 0.2747253, 0.159342453, 0.09309894, 0.896368742, 0.2747253, 0.159342453, 0.09309894, 0.896368742, 0.6703297, 0.159342453, 0.095703125, 0.103631236, 0.6703297, 0.15437825, 0.095703125, 0.103631236, 0.2747253, 0.15437825, 0.09309894, 0.103631236, 0.057692308, 0.15437825, 0.08666992, 0.896368742, 0.057692308, 0.159342453, 0.08666992, 0.896368742, 0.057692308, 0.159342453, 0.08666992, 0.896368742, 0.2747253, 0.159342453, 0.09309894, 0.103631236, 0.2747253, 0.15437825, 0.09309894, 0.896368742, 0.876373649, 0.159342453, 0.101806641, 0.896368742, 0.6703297, 0.159342453, 0.095703125, 0.9658017, 0.6703297, 0.164794922, 0.095703125, 0.9658017, 0.6703297, 0.164794922, 0.095703125, 0.9658017, 0.876373649, 0.164794922, 0.101806641, 0.896368742, 0.876373649, 0.159342453, 0.101806641, 0.896368742, 0.6703297, 0.159342453, 0.095703125, 0.896368742, 0.2747253, 0.159342453, 0.09309894, 0.9658017, 0.2747253, 0.164794922, 0.09309894, 0.9658017, 0.2747253, 0.164794922, 0.09309894, 0.9658017, 0.6703297, 0.164794922, 0.095703125, 0.896368742, 0.6703297, 0.159342453, 0.095703125, 0.896368742, 0.2747253, 0.159342453, 0.09309894, 0.896368742, 0.057692308, 0.159342453, 0.08666992, 0.9658017, 0.057692308, 0.164794922, 0.08666992, 0.9658017, 0.057692308, 0.164794922, 0.08666992, 0.9658017, 0.2747253, 0.164794922, 0.09309894, 0.896368742, 0.2747253, 0.159342453, 0.09309894)
+metadata/ui_legacy_atlas = ExtResource("3")
+metadata/ui_expanded = PackedVector4Array(-3.1625742e-08, 0.99999994, 0.146240234, 0.10546875, -3.1625742e-08, 0.6703297, 0.146240234, 0.095703125, 0.103631236, 0.6703297, 0.15437825, 0.095703125, 0.103631236, 0.6703297, 0.15437825, 0.095703125, 0.103631236, 0.99999994, 0.15437825, 0.10546875, -3.1625742e-08, 0.99999994, 0.146240234, 0.10546875, -3.1625742e-08, 0.6703297, 0.146240234, 0.095703125, -3.1625742e-08, 0.2747253, 0.146240234, 0.09309894, 0.103631236, 0.2747253, 0.15437825, 0.09309894, 0.103631236, 0.2747253, 0.15437825, 0.09309894, 0.103631236, 0.6703297, 0.15437825, 0.095703125, -3.1625742e-08, 0.6703297, 0.146240234, 0.095703125, -3.1625742e-08, 0.2747253, 0.146240234, 0.09309894, -3.1625742e-08, -1.67679e-07, 0.146240234, 0.08496094, 0.103631236, -1.67679e-07, 0.15437825, 0.08496094, 0.103631236, -1.67679e-07, 0.15437825, 0.08496094, 0.103631236, 0.2747253, 0.15437825, 0.09309894, -3.1625742e-08, 0.2747253, 0.146240234, 0.09309894, 0.103631236, 0.99999994, 0.15437825, 0.10546875, 0.103631236, 0.6703297, 0.15437825, 0.095703125, 0.896368742, 0.6703297, 0.159342453, 0.095703125, 0.896368742, 0.6703297, 0.159342453, 0.095703125, 0.896368742, 0.99999994, 0.159342453, 0.10546875, 0.103631236, 0.99999994, 0.15437825, 0.10546875, 0.103631236, 0.6703297, 0.15437825, 0.095703125, 0.103631236, 0.2747253, 0.15437825, 0.09309894, 0.896368742, 0.2747253, 0.159342453, 0.09309894, 0.896368742, 0.2747253, 0.159342453, 0.09309894, 0.896368742, 0.6703297, 0.159342453, 0.095703125, 0.103631236, 0.6703297, 0.15437825, 0.095703125, 0.103631236, 0.2747253, 0.15437825, 0.09309894, 0.103631236, -1.67679e-07, 0.15437825, 0.08496094, 0.896368742, -1.67679e-07, 0.159342453, 0.08496094, 0.896368742, -1.67679e-07, 0.159342453, 0.08496094, 0.896368742, 0.2747253, 0.159342453, 0.09309894, 0.103631236, 0.2747253, 0.15437825, 0.09309894, 0.896368742, 0.99999994, 0.159342453, 0.10546875, 0.896368742, 0.6703297, 0.159342453, 0.095703125, 1, 0.6703297, 0.167480469, 0.095703125, 1, 0.6703297, 0.167480469, 0.095703125, 1, 0.99999994, 0.167480469, 0.10546875, 0.896368742, 0.99999994, 0.159342453, 0.10546875, 0.896368742, 0.6703297, 0.159342453, 0.095703125, 0.896368742, 0.2747253, 0.159342453, 0.09309894, 1, 0.2747253, 0.167480469, 0.09309894, 1, 0.2747253, 0.167480469, 0.09309894, 1, 0.6703297, 0.167480469, 0.095703125, 0.896368742, 0.6703297, 0.159342453, 0.095703125, 0.896368742, 0.2747253, 0.159342453, 0.09309894, 0.896368742, -1.67679e-07, 0.159342453, 0.08496094, 1, -1.67679e-07, 0.167480469, 0.08496094, 1, -1.67679e-07, 0.167480469, 0.08496094, 1, 0.2747253, 0.167480469, 0.09309894, 0.896368742, 0.2747253, 0.159342453, 0.09309894)
+metadata/ui_expanded_atlas = ExtResource("4")
+anchor_left = 0.5
+offset_left = 289.580017
+anchor_top = 0.5
+offset_top = -22.8
+anchor_right = 0.5
+offset_right = 530.82
+anchor_bottom = 0.5
+offset_bottom = 68.2
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_1")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage"]
+
+[node name="Fast" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/FastLateDetail"]
+anchor_left = 0.5
+offset_left = -108.36
+anchor_top = 0.5
+offset_top = -37.15
+anchor_right = 0.5
+offset_right = 107.520004
+anchor_bottom = 0.5
+offset_bottom = -2.64999962
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/FastLateDetail/Fast"]
+anchor_left = 0.5
+offset_left = -92.56999
+anchor_top = 0.5
+offset_top = -9.190001
+anchor_right = 0.5
+offset_right = -36.6099968
+anchor_bottom = 0.5
+offset_bottom = 17.755
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "Fast"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.223529413, 0.572549045, 0.945098042, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Count" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/FastLateDetail/Fast"]
+anchor_left = 0.5
+offset_left = -36.61
+anchor_top = 0.5
+offset_top = -9.190001
+anchor_right = 0.5
+offset_right = 89.21
+anchor_bottom = 0.5
+offset_bottom = 17.75
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "0"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 2
+vertical_alignment = 1
+self_modulate = Color(0.223529413, 0.572549045, 0.945098042, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Late" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/FastLateDetail"]
+anchor_left = 0.5
+offset_left = -108.36
+anchor_top = 0.5
+offset_top = -2.65007019
+anchor_right = 0.5
+offset_right = 108
+anchor_bottom = 0.5
+offset_bottom = 31.34993
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Text" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/FastLateDetail/Late"]
+anchor_left = 0.5
+offset_left = -92.805
+anchor_top = 0.5
+offset_top = -17.5001
+anchor_right = 0.5
+offset_right = -36.6149979
+anchor_bottom = 0.5
+offset_bottom = 9.1899
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "Late"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.8862745, 0.3529412, 0.3529412, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Count" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/FastLateDetail/Late"]
+anchor_left = 0.5
+offset_left = -36.78
+anchor_top = 0.5
+offset_top = -17.5001
+anchor_right = 0.5
+offset_right = 89.04
+anchor_bottom = 0.5
+offset_bottom = 9.1899
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "0"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 2
+vertical_alignment = 1
+self_modulate = Color(0.8862745, 0.3529412, 0.3529412, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="ObjectRate" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic"]
+anchor_left = 0.5
+offset_left = -275.78
+anchor_top = 0.5
+offset_top = -69.735
+anchor_right = 0.5
+offset_right = 99.3800049
+anchor_bottom = 0.5
+offset_bottom = 12.7350006
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "100.0000 %"
+theme_override_font_sizes/font_size = 64
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.298039228, 0.227450982, 0.215686277, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "TMPro.TextMeshProUGUI"]
+
+[node name="Time" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -34.5
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 65.5
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas", "MajdataPlay.Scenes.Game.TimeDisplayer"]
+
+[node name="Progress" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/Time"]
+anchor_left = 0.5
+offset_left = -491
+anchor_top = 0.5
+offset_top = 186.16
+anchor_right = 0.5
+offset_right = 491
+anchor_bottom = 0.5
+offset_bottom = 196.16
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.UI.Slider"]
+
+[node name="Background" type="ColorRect" parent="CanvasTemplate/Sub_Display/Dynamic/Time/Progress"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0.25
+offset_top = 0
+anchor_right = 1
+offset_right = 0
+anchor_bottom = 0.75
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 0.164705887)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="Fill Area" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/Time/Progress"]
+anchor_left = 0
+offset_left = 7.62939453e-06
+anchor_top = 0.25
+offset_top = 0
+anchor_right = 1
+offset_right = -7.62939453e-06
+anchor_bottom = 0.75
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Fill" type="ColorRect" parent="CanvasTemplate/Sub_Display/Dynamic/Time/Progress/Fill Area"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 0
+anchor_right = 0.5
+offset_right = 0
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0.5943396, 0.8244709, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="Image" type="ColorRect" parent="CanvasTemplate/Sub_Display/Dynamic/Time/Progress/Fill Area/Fill"]
+anchor_left = 1
+offset_left = -1.025
+anchor_top = 0.5
+offset_top = -133.839508
+anchor_right = 1
+offset_right = 1.025
+anchor_bottom = 0.5
+offset_bottom = 4.30750275
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="Handle Slide Area" type="Control" parent="CanvasTemplate/Sub_Display/Dynamic/Time/Progress"]
+anchor_left = 0
+offset_left = 10
+anchor_top = 0
+offset_top = 0
+anchor_right = 1
+offset_right = -10
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="TimeText" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/Time"]
+anchor_left = 0.5
+offset_left = -491
+anchor_top = 0.5
+offset_top = 64.57001
+anchor_right = 0.5
+offset_right = -291
+anchor_bottom = 0.5
+offset_bottom = 94.57001
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "1.2345"
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 0
+vertical_alignment = 0
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="RTimeText" type="Label" parent="CanvasTemplate/Sub_Display/Dynamic/Time"]
+anchor_left = 0.5
+offset_left = 291
+anchor_top = 0.5
+offset_top = 64.57001
+anchor_right = 0.5
+offset_right = 491
+anchor_bottom = 0.5
+offset_bottom = 94.57001
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(1, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "1.2345"
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 2
+vertical_alignment = 0
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Sub_Cover" type="ColorRect" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = -1470
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = -1080
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "UnityEngine.UI.Image"]
+
+[node name="ErrText" type="Label" parent="CanvasTemplate/Sub_Cover"]
+anchor_left = 0
+offset_left = 31
+anchor_top = 0
+offset_top = 21.3000031
+anchor_right = 1
+offset_right = -509
+anchor_bottom = 1
+offset_bottom = -113.3
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_4")
+clip_text = true
+text = "11111"
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 0
+vertical_alignment = 0
+self_modulate = Color(1, 0.372549027, 0.372549027, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Main_Display" type="Control" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = -1080
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas"]
+
+[node name="Background" type="Control" parent="CanvasTemplate/Main_Display"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -50
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 50
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas", "MajdataPlay.Scenes.Game.BGManager", "MajdataPlay.FFmpeg.FFmpegVideoPlayer"]
+
+[node name="Cover" type="TextureRect" parent="CanvasTemplate/Main_Display/Background"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 0.5
+offset_top = -540
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 0.5
+offset_bottom = 540
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="VideoRenderer" type="TextureRect" parent="CanvasTemplate/Main_Display/Background"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 0.5
+offset_top = -540
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 0.5
+offset_bottom = 540
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+flip_v = true
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="CenterInfoDisplayer" type="Label" parent="CanvasTemplate/Main_Display"]
+anchor_left = 0.5
+offset_left = -200
+anchor_top = 0.5
+offset_top = -200
+anchor_right = 0.5
+offset_right = 200
+anchor_bottom = 0.5
+offset_bottom = 200
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "123123"
+theme_override_font_sizes/font_size = 65
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.7921569, 0.243137255, 0.4862745, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "TMPro.TextMeshProUGUI"]
+
+[node name="Header" type="Label" parent="CanvasTemplate/Main_Display/CenterInfoDisplayer"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 83.4
+anchor_right = 1
+offset_right = 0
+anchor_bottom = 0
+offset_bottom = 191.200012
+rotation = 0
+scale = Vector2(0, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "COMBO"
+theme_override_font_sizes/font_size = 44
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.7921569, 0.243137255, 0.4862745, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Animator", "TMPro.TextMeshProUGUI"]
+
+[node name="SecondaryInfoDisplayer" type="Label" parent="CanvasTemplate/Main_Display"]
+anchor_left = 0.5
+offset_left = -200
+anchor_top = 0.5
+offset_top = -8
+anchor_right = 0.5
+offset_right = 200
+anchor_bottom = 0.5
+offset_bottom = 392
+rotation = 0
+scale = Vector2(0.7, 0.7)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "123123"
+theme_override_font_sizes/font_size = 65
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.7921569, 0.243137255, 0.4862745, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "TMPro.TextMeshProUGUI"]
+
+[node name="Header" type="Label" parent="CanvasTemplate/Main_Display/SecondaryInfoDisplayer"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 83.4
+anchor_right = 1
+offset_right = 0
+anchor_bottom = 0
+offset_bottom = 191.200012
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "COMBO"
+theme_override_font_sizes/font_size = 44
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.7921569, 0.243137255, 0.4862745, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Animator", "TMPro.TextMeshProUGUI"]
+
+[node name="JudgeTimingGauge" type="Control" parent="CanvasTemplate/Main_Display"]
+anchor_left = 0.5
+offset_left = -200
+anchor_top = 0.5
+offset_top = -8
+anchor_right = 0.5
+offset_right = 200
+anchor_bottom = 0.5
+offset_bottom = 392
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas"]
+
+[node name="Scales" type="Control" parent="CanvasTemplate/Main_Display/JudgeTimingGauge"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -50
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 50
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Line" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (1)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (2)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (3)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (4)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (5)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (6)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (7)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (8)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (9)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (10)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (11)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (12)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (13)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (14)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (15)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (16)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (17)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (18)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (19)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (20)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (21)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (22)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (23)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (24)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (25)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (26)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (27)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (28)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (29)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (30)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (31)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (32)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (33)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (34)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (35)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (36)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (37)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (38)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (39)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (40)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (41)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (42)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (43)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (44)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (45)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (46)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (47)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (48)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Line (49)" type="ColorRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Scales"]
+anchor_left = 0.5
+offset_left = -2.215
+anchor_top = 0.5
+offset_top = -35
+anchor_right = 0.5
+offset_right = 2.215
+anchor_bottom = 0.5
+offset_bottom = 35
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Gauges" type="Control" parent="CanvasTemplate/Main_Display/JudgeTimingGauge"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -50
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 50
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="FastGood" type="Control" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Gauges"]
+anchor_left = 0.5
+offset_left = -225
+anchor_top = 0.5
+offset_top = -6.815
+anchor_right = 0.5
+offset_right = -150
+anchor_bottom = 0.5
+offset_bottom = 6.815
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0.81761, 0.109014764, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="FastGreat" type="Control" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Gauges"]
+anchor_left = 0.5
+offset_left = -150
+anchor_top = 0.5
+offset_top = -6.815
+anchor_right = 0.5
+offset_right = -75
+anchor_bottom = 0.5
+offset_bottom = 6.815
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0.8930817, 0.306119055, 0.789093554, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="FastPerfect2500" type="Control" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Gauges"]
+anchor_left = 0.5
+offset_left = -75
+anchor_top = 0.5
+offset_top = -6.815
+anchor_right = 0.5
+offset_right = -50
+anchor_bottom = 0.5
+offset_bottom = 6.815
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0.9372549, 0.54714334, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="FastPerfect2550" type="Control" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Gauges"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -6.815
+anchor_right = 0.5
+offset_right = -25
+anchor_bottom = 0.5
+offset_bottom = 6.815
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 0.709803939, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Critical" type="Control" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Gauges"]
+anchor_left = 0.5
+offset_left = -25
+anchor_top = 0.5
+offset_top = -6.815
+anchor_right = 0.5
+offset_right = 25
+anchor_bottom = 0.5
+offset_bottom = 6.815
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 0.9074865, 0.0352941155, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="LatePerfect2550" type="Control" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Gauges"]
+anchor_left = 0.5
+offset_left = 25
+anchor_top = 0.5
+offset_top = -6.815
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 6.815
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(1, 0.709741354, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="LatePerfect2500" type="Control" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Gauges"]
+anchor_left = 0.5
+offset_left = 50
+anchor_top = 0.5
+offset_top = -6.815
+anchor_right = 0.5
+offset_right = 75
+anchor_bottom = 0.5
+offset_bottom = 6.815
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0.9372549, 0.549019635, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="LateGreat" type="Control" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Gauges"]
+anchor_left = 0.5
+offset_left = 75
+anchor_top = 0.5
+offset_top = -6.815
+anchor_right = 0.5
+offset_right = 150
+anchor_bottom = 0.5
+offset_bottom = 6.815
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0.894117653, 0.309803933, 0.7921569, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="LateGood" type="Control" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Gauges"]
+anchor_left = 0.5
+offset_left = 150
+anchor_top = 0.5
+offset_top = -6.815
+anchor_right = 0.5
+offset_right = 225
+anchor_bottom = 0.5
+offset_bottom = 6.815
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0.8156863, 0.109803922, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Gauge" type="TextureRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 0.5
+offset_top = -16.5
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 0.5
+offset_bottom = 16.5
+rotation = 0
+scale = Vector2(0.5227, 0.5227)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("5")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="Center" type="Control" parent="CanvasTemplate/Main_Display/JudgeTimingGauge/Gauge"]
+anchor_left = 0.5
+offset_left = -3.827
+anchor_top = 0.5
+offset_top = -16.5000057
+anchor_right = 0.5
+offset_right = 3.827
+anchor_bottom = 0.5
+offset_bottom = 16.4999943
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Cursor" type="TextureRect" parent="CanvasTemplate/Main_Display/JudgeTimingGauge"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = 5
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 55
+rotation = 0
+scale = Vector2(0.368371129, 0.368371129)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("6")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 0.5658259, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="TopInfoDisplayer" type="Control" parent="CanvasTemplate/Main_Display"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 1
+offset_top = -1920
+anchor_right = 0
+offset_right = 1080
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas", "MajdataPlay.Behaviours.UI.CanvasConfigurator", "MajdataPlay.ScreenPosCanvasLayoutApplier"]
+
+[node name="TopInfo_Judge" type="TextureRect" parent="CanvasTemplate/Main_Display/TopInfoDisplayer"]
+anchor_left = 0.5
+offset_left = -136.865
+anchor_top = 0.5
+offset_top = -125.625031
+anchor_right = 0.5
+offset_right = 136.865
+anchor_bottom = 0.5
+offset_bottom = -37.815033
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("7")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="P" type="Label" parent="CanvasTemplate/Main_Display/TopInfoDisplayer/TopInfo_Judge"]
+anchor_left = 0.5
+offset_left = -114.585
+anchor_top = 0.5
+offset_top = -27.8450127
+anchor_right = 0.5
+offset_right = -60.8149948
+anchor_bottom = 0.5
+offset_bottom = 22.4449883
+rotation = -0.184495732
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "8888"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.6901961, 0.627451, 0.333333343, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Gr" type="Label" parent="CanvasTemplate/Main_Display/TopInfoDisplayer/TopInfo_Judge"]
+anchor_left = 0.5
+offset_left = -56.385
+anchor_top = 0.5
+offset_top = -34.8449821
+anchor_right = 0.5
+offset_right = -2.61499786
+anchor_bottom = 0.5
+offset_bottom = 15.4450188
+rotation = -0.05070724
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "8888"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.5529412, 0.274509817, 0.419607848, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Gd" type="Label" parent="CanvasTemplate/Main_Display/TopInfoDisplayer/TopInfo_Judge"]
+anchor_left = 0.5
+offset_left = 2.61499786
+anchor_top = 0.5
+offset_top = -34.8449821
+anchor_right = 0.5
+offset_right = 56.385
+anchor_bottom = 0.5
+offset_bottom = 15.4450188
+rotation = -6.23248339
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "8888"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.3529412, 0.5921569, 0.3137255, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="M" type="Label" parent="CanvasTemplate/Main_Display/TopInfoDisplayer/TopInfo_Judge"]
+anchor_left = 0.5
+offset_left = 60.8149948
+anchor_top = 0.5
+offset_top = -27.8450127
+anchor_right = 0.5
+offset_right = 114.585
+anchor_bottom = 0.5
+offset_bottom = 22.4449883
+rotation = -6.0986867
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "8888"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.6, 0.6, 0.6, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="TopInfo_FastLate" type="TextureRect" parent="CanvasTemplate/Main_Display/TopInfoDisplayer"]
+anchor_left = 0.5
+offset_left = -136.865
+anchor_top = 0.5
+offset_top = -125.625031
+anchor_right = 0.5
+offset_right = 136.865
+anchor_bottom = 0.5
+offset_bottom = -37.815033
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("7")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="LateText" type="Label" parent="CanvasTemplate/Main_Display/TopInfoDisplayer/TopInfo_FastLate"]
+anchor_left = 0.5
+offset_left = -114.585
+anchor_top = 0.5
+offset_top = -27.8450127
+anchor_right = 0.5
+offset_right = -60.8149948
+anchor_bottom = 0.5
+offset_bottom = 22.4449883
+rotation = -0.184495732
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "LATE"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.5921569, 0.3137255, 0.466666669, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="L" type="Label" parent="CanvasTemplate/Main_Display/TopInfoDisplayer/TopInfo_FastLate"]
+anchor_left = 0.5
+offset_left = -56.3850021
+anchor_top = 0.5
+offset_top = -34.8449821
+anchor_right = 0.5
+offset_right = -2.61499977
+anchor_bottom = 0.5
+offset_bottom = 15.4450188
+rotation = -0.05070724
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "8888"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.5921569, 0.3137255, 0.466666669, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="F" type="Label" parent="CanvasTemplate/Main_Display/TopInfoDisplayer/TopInfo_FastLate"]
+anchor_left = 0.5
+offset_left = 2.61499977
+anchor_top = 0.5
+offset_top = -34.845
+anchor_right = 0.5
+offset_right = 56.3850021
+anchor_bottom = 0.5
+offset_bottom = 15.4450006
+rotation = -6.23248339
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "8888"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.333333343, 0.619607866, 0.6901961, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="FastText" type="Label" parent="CanvasTemplate/Main_Display/TopInfoDisplayer/TopInfo_FastLate"]
+anchor_left = 0.5
+offset_left = 60.8149948
+anchor_top = 0.5
+offset_top = -27.8450127
+anchor_right = 0.5
+offset_right = 114.585
+anchor_bottom = 0.5
+offset_bottom = 22.4449883
+rotation = -6.0986867
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "FAST"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.333333343, 0.619607866, 0.6901961, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="TopInfo_FastLateGauge" type="TextureRect" parent="CanvasTemplate/Main_Display/TopInfoDisplayer"]
+anchor_left = 0.5
+offset_left = -136.865
+anchor_top = 0.5
+offset_top = -125.625031
+anchor_right = 0.5
+offset_right = 136.865
+anchor_bottom = 0.5
+offset_bottom = -37.815033
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+texture = ExtResource("7")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="LateText" type="Label" parent="CanvasTemplate/Main_Display/TopInfoDisplayer/TopInfo_FastLateGauge"]
+anchor_left = 0.5
+offset_left = -114.585
+anchor_top = 0.5
+offset_top = -27.8450127
+anchor_right = 0.5
+offset_right = -60.8149948
+anchor_bottom = 0.5
+offset_bottom = 22.4449883
+rotation = -0.184495732
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_5")
+clip_text = true
+text = "LATE"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.333333343, 0.6207798, 0.6901961, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Text"]
+
+[node name="L" type="Label" parent="CanvasTemplate/Main_Display/TopInfoDisplayer/TopInfo_FastLateGauge"]
+anchor_left = 0.5
+offset_left = -56.3850021
+anchor_top = 0.5
+offset_top = -34.8449821
+anchor_right = 0.5
+offset_right = -2.61499977
+anchor_bottom = 0.5
+offset_bottom = 15.4450188
+rotation = -0.05070724
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_5")
+clip_text = true
+text = "8888"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.333333343, 0.6207798, 0.6901961, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Text"]
+
+[node name="F" type="Label" parent="CanvasTemplate/Main_Display/TopInfoDisplayer/TopInfo_FastLateGauge"]
+anchor_left = 0.5
+offset_left = 2.61499977
+anchor_top = 0.5
+offset_top = -34.845
+anchor_right = 0.5
+offset_right = 56.3850021
+anchor_bottom = 0.5
+offset_bottom = 15.4450006
+rotation = -6.23248339
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_5")
+clip_text = true
+text = "8888"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.5921569, 0.3137255, 0.46839574, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Text"]
+
+[node name="FastText" type="Label" parent="CanvasTemplate/Main_Display/TopInfoDisplayer/TopInfo_FastLateGauge"]
+anchor_left = 0.5
+offset_left = 60.8149948
+anchor_top = 0.5
+offset_top = -27.8450127
+anchor_right = 0.5
+offset_right = 114.585
+anchor_bottom = 0.5
+offset_bottom = 22.4449883
+rotation = -6.0986867
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_5")
+clip_text = true
+text = "FAST"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.5921569, 0.3137255, 0.46839574, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Text"]
+
+[node name="Sub_Cover_Bottom" type="ColorRect" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = 0
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "UnityEngine.UI.Image"]
+
+[node name="SlideTest" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.TestScenes.SlideTest.SlideTestManager"]
+
+[node name="Effects" type="Node3D" parent="."]
+position = Vector3(0, 0, -90)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform"]
+
+[node name="NoteEffects" type="Node3D" parent="Effects"]
+position = Vector3(0, 0, -5)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Controllers.NoteEffectManager", "MajdataPlay.Scenes.Game.Notes.Controllers.NoteEffectPool"]
+
+[node name="TapEffects" type="Node3D" parent="Effects/NoteEffects"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform"]
+
+[node name="TouchEffects" type="Node3D" parent="Effects/NoteEffects"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform"]
+
+[node name="TouchHoldEffects" type="Node3D" parent="Effects/NoteEffects"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform"]
+
+[node name="TouchFeedbackEffects" type="Node3D" parent="Effects/NoteEffects"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform"]
+
+[node name="FireworkEffect" type="Node3D" parent="Effects/NoteEffects"]
+position = Vector3(0, 0, -2)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.Animator", "MajdataPlay.Scenes.Game.FireworkDisplayer"]
+
+[node name="ColorBall" type="Node3D" parent="Effects/NoteEffects/FireworkEffect"]
+position = Vector3(0, 0, 2.4)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="ColorBallBig" type="Node3D" parent="Effects/NoteEffects/FireworkEffect"]
+position = Vector3(0, 0, 2.4)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="Firework" type="Node3D" parent="Effects/NoteEffects/FireworkEffect"]
+position = Vector3(0, 0, 2.4)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer"]
+
+[node name="AllPerfectEffect" type="Node3D" parent="Effects"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "MajdataPlay.FFmpeg.FFmpegVideoPlayer", "MajdataPlay.Behaviours.UI.LoadVideoFromSA"]
+
+[node name="FullComboEffect" type="Node3D" parent="Effects"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "MajdataPlay.FFmpeg.FFmpegVideoPlayer", "MajdataPlay.Behaviours.UI.LoadVideoFromSA"]
+
+[node name="GameOverEffect" type="Node3D" parent="Effects"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "MajdataPlay.FFmpeg.FFmpegVideoPlayer", "MajdataPlay.Behaviours.UI.LoadVideoFromSA"]
+
+[node name="Notes" type="Node3D" parent="."]
+position = Vector3(0, 0, -100)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Controllers.NoteManager", "MajdataPlay.Scenes.Game.Notes.Controllers.NotePoolManager"]
+
+[node name="TapPool" type="Node3D" parent="Notes"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Controllers.TapUpdater"]
+
+[node name="HoldPool" type="Node3D" parent="Notes"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Controllers.HoldUpdater"]
+
+[node name="SlideArrowPool" type="Node3D" parent="Notes"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform"]
+
+[node name="SlidePool" type="Node3D" parent="Notes"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Controllers.SlideUpdater", "MajdataPlay.Scenes.Game.Notes.Controllers.NoteComponentUpdater", "MajdataPlay.Scenes.Game.Notes.Controllers.SlideOKUpdater"]
+
+[node name="TouchPool" type="Node3D" parent="Notes"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Controllers.TouchUpdater"]
+
+[node name="TouchHoldPool" type="Node3D" parent="Notes"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Controllers.TouchHoldUpdater"]
+
+[node name="EachLines" type="Node3D" parent="Notes"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Controllers.EachLineUpdater"]
+
+[node name="TapLines" type="Node3D" parent="Notes"]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform"]
+
+[node name="NoteMask" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteMask"]
+
+[node name="MultTouchHandler" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Controllers.MultTouchHandler"]
+
+[node name="EventSystem" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.EventSystems.EventSystem", "UnityEngine.InputSystem.UI.InputSystemUIInputModule"]
+
+[node name="NoteLoader" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.NoteLoader"]
+
+[node name="ObjectCounter" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.ObjectCounter"]
+
+[node name="Outline" type="Node3D" parent="."]
+position = Vector3(0, 0, 2.8)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "MajdataPlay.Scenes.Game.OutlineLoader"]
+
+[node name="OutlineEffect" type="Node3D" parent="Outline"]
+position = Vector3(0, 0, 4.529953e-06)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.SpriteRenderer", "UnityEngine.Animator"]
+
+[node name="NoteAudioManager" type="Node3D" parent="."]
+position = Vector3(0, 0, -0)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform", "MajdataPlay.Scenes.Game.Notes.Controllers.NoteAudioManager"]

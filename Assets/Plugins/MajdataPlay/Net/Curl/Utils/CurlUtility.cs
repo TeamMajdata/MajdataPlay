@@ -10,12 +10,27 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
+#if !GODOT
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.Net.Curl.Utils
 {
     internal static class CurlUtility
     {
+#if GODOT
+#if GODOT_ANDROID || DEBUG
+        /// <summary>Private path populated by the Android activity's original system CA importer.</summary>
+        private static string _androidCAPath = string.Empty;
+
+        /// <summary>Sets the Android CA location on the host thread before the first network request.</summary>
+        /// <param name="directory">The application files directory returned by the Android host.</param>
+        internal static void BindAndroidCertificates(string directory)
+        {
+            _androidCAPath = Path.Combine(directory, "Runtime", "Networking", "ca.pem");
+        }
+#endif
+#else
         static string _androidCAPath = string.Empty;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -24,6 +39,7 @@ namespace MajdataPlay.Net.Curl.Utils
             _androidCAPath = Path.Combine(Application.persistentDataPath, "Runtime", "Networking", "ca.pem");
         }
 
+#endif
         /// <summary>Formats a header for both the outgoing request and its provisional diagnostic record.</summary>
         /// <param name="header">The field name and values exposed by the HTTP message.</param>
         /// <returns>Space-separated User-Agent products and comments, or a comma-separated list for other headers.</returns>
@@ -41,8 +57,7 @@ namespace MajdataPlay.Net.Curl.Utils
         /// <param name="curlEasy">The easy handle to configure.</param>
         public static void ApplySystemCA(CurlEasy curlEasy)
         {
-#if UNITY_ANDROID
-            var returnCode = default(CurlCode?);
+#if UNITY_ANDROID || GODOT_ANDROID
             if(FileSystem.File.Open(_androidCAPath).Exists)
             {
                 var code = LibCurl.Easy.SetOption(curlEasy.Handle, CurlOption.CaInfo, _androidCAPath);

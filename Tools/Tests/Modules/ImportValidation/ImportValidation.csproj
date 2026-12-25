@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>../../../../Temp/ImportValidation/obj/</BaseIntermediateOutputPath>
+    <OutputPath>../../../../Temp/ImportValidation/bin/</OutputPath>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RestoreSources>$(MSBuildThisFileDirectory)</RestoreSources>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../Assets/Plugins/MajdataPlay/IO/Storage/*.cs" Link="Production/%(Filename)%(Extension)" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Import/ChartImporter.cs" Link="Production/ChartImporter.cs" />
+    <Compile Include="../../../../Assets/Scripts/Utils/StorageDirectoryTransfer.cs" Link="Production/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

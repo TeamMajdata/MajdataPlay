@@ -1,6 +1,10 @@
 #if UNITY_STANDALONE
 using System;
+#if GODOT
+using Color = MajdataPlay.GodotPlayer.LedColor;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.IO

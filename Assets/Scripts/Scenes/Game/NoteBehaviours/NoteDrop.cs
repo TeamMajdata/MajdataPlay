@@ -1,16 +1,24 @@
+#if !GODOT
 using MajdataPlay.Editor;
+#endif
 using MajdataPlay.IO;
 using MajdataPlay.Numerics;
 using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Settings;
 using System;
 using System.Runtime.CompilerServices;
+#if !GODOT
 using UnityEngine;
+#endif
 using Random = System.Random;
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
+#if GODOT
+    internal abstract class NoteDrop : IStatefulNote
+#else
     internal abstract class NoteDrop : MajComponent, IStatefulNote
+#endif
     {
         public int StartPos
         {
@@ -120,6 +128,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get => _noteController;
         }
+#if GODOT
+        /// <summary>The break material referenced by RuntimeDatabase.Note.</summary>
+        protected const GodotPlayer.NoteMaterial BreakMaterial = GodotPlayer.NoteMaterial.Break;
+
+        /// <summary>The ordinary unlit note material.</summary>
+        protected const GodotPlayer.NoteMaterial DefaultMaterial = GodotPlayer.NoteMaterial.Default;
+
+        /// <summary>The material selected while a hold is pressed.</summary>
+        protected const GodotPlayer.NoteMaterial HoldShineMaterial = GodotPlayer.NoteMaterial.HoldShine;
+#else
         protected Material BreakMaterial
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -135,6 +153,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get => _holdShineMaterial;
         }
+#endif
         protected GameModInfo ModInfo
         {
             get;
@@ -157,12 +176,17 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
         protected SensorArea SensorPos;
 
-        protected ObjectCounter ObjectCounter;
-        protected NoteManager NoteManager;
-        protected NoteEffectManager EffectManager;
-        protected NoteAudioManager AudioEffMana;
-        protected UserSetting UserSettings;
-        protected Random Randomizer;
+        protected ObjectCounter ObjectCounter = null!;
+        protected NoteManager NoteManager = null!;
+        protected NoteEffectManager EffectManager = null!;
+#if GODOT
+        /// <summary>Gets the audio service once the loader has finished preparing the chart.</summary>
+        protected NoteAudioManager AudioEffMana => View.Sounds;
+#else
+        protected NoteAudioManager AudioEffMana = null!;
+#endif
+        protected UserSetting UserSettings = null!;
+        protected Random Randomizer = null!;
 
         protected bool USERSETTING_SLIDE_SKIPPING = false;
         protected float USERSETTING_JUDGE_OFFSET_SEC = 0f;
@@ -178,46 +202,71 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected const float FRAME_LENGTH_SEC = MajEnv.FRAME_LENGTH_SEC;
         protected const float FRAME_LENGTH_MSEC = MajEnv.FRAME_LENGTH_MSEC;
 
-        protected const float TAP_JUDGE_SEG_1ST_PERFECT_MSEC = 1 * FRAME_LENGTH_MSEC;
-        protected const float TAP_JUDGE_SEG_2ND_PERFECT_MSEC = 2 * FRAME_LENGTH_MSEC;
-        protected const float TAP_JUDGE_SEG_3RD_PERFECT_MSEC = 3 * FRAME_LENGTH_MSEC;
-        protected const float TAP_JUDGE_SEG_1ST_GREAT_MSEC = 4 * FRAME_LENGTH_MSEC;
-        protected const float TAP_JUDGE_SEG_2ND_GREAT_MSEC = 5 * FRAME_LENGTH_MSEC;
-        protected const float TAP_JUDGE_SEG_3RD_GREAT_MSEC = 6 * FRAME_LENGTH_MSEC;
-        protected const float TAP_JUDGE_GOOD_AREA_MSEC = 9 * FRAME_LENGTH_MSEC;
+        protected const float TAP_JUDGE_SEG_1ST_PERFECT_MSEC = NoteJudgment.TAP_JUDGE_SEG_1ST_PERFECT_MSEC;
+        protected const float TAP_JUDGE_SEG_2ND_PERFECT_MSEC = NoteJudgment.TAP_JUDGE_SEG_2ND_PERFECT_MSEC;
+        protected const float TAP_JUDGE_SEG_3RD_PERFECT_MSEC = NoteJudgment.TAP_JUDGE_SEG_3RD_PERFECT_MSEC;
+        protected const float TAP_JUDGE_SEG_1ST_GREAT_MSEC = NoteJudgment.TAP_JUDGE_SEG_1ST_GREAT_MSEC;
+        protected const float TAP_JUDGE_SEG_2ND_GREAT_MSEC = NoteJudgment.TAP_JUDGE_SEG_2ND_GREAT_MSEC;
+        protected const float TAP_JUDGE_SEG_3RD_GREAT_MSEC = NoteJudgment.TAP_JUDGE_SEG_3RD_GREAT_MSEC;
+        protected const float TAP_JUDGE_GOOD_AREA_MSEC = NoteJudgment.TAP_JUDGE_GOOD_AREA_MSEC;
 
-        protected const float TOUCH_JUDGE_SEG_1ST_PERFECT_MSEC = 9 * FRAME_LENGTH_MSEC;
-        protected const float TOUCH_JUDGE_SEG_2ND_PERFECT_MSEC = 10.5f * FRAME_LENGTH_MSEC;
-        protected const float TOUCH_JUDGE_SEG_3RD_PERFECT_MSEC = 12 * FRAME_LENGTH_MSEC;
-        protected const float TOUCH_JUDGE_SEG_1ST_GREAT_MSEC = 13 * FRAME_LENGTH_MSEC;
-        protected const float TOUCH_JUDGE_SEG_2ND_GREAT_MSEC = 14 * FRAME_LENGTH_MSEC;
-        protected const float TOUCH_JUDGE_SEG_3RD_GREAT_MSEC = 15 * FRAME_LENGTH_MSEC;
-        protected const float TOUCH_JUDGE_GOOD_AREA_MSEC = 18 * FRAME_LENGTH_MSEC;
+        protected const float TOUCH_JUDGE_SEG_1ST_PERFECT_MSEC = NoteJudgment.TOUCH_JUDGE_SEG_1ST_PERFECT_MSEC;
+        protected const float TOUCH_JUDGE_SEG_2ND_PERFECT_MSEC = NoteJudgment.TOUCH_JUDGE_SEG_2ND_PERFECT_MSEC;
+        protected const float TOUCH_JUDGE_SEG_3RD_PERFECT_MSEC = NoteJudgment.TOUCH_JUDGE_SEG_3RD_PERFECT_MSEC;
+        protected const float TOUCH_JUDGE_SEG_1ST_GREAT_MSEC = NoteJudgment.TOUCH_JUDGE_SEG_1ST_GREAT_MSEC;
+        protected const float TOUCH_JUDGE_SEG_2ND_GREAT_MSEC = NoteJudgment.TOUCH_JUDGE_SEG_2ND_GREAT_MSEC;
+        protected const float TOUCH_JUDGE_SEG_3RD_GREAT_MSEC = NoteJudgment.TOUCH_JUDGE_SEG_3RD_GREAT_MSEC;
+        protected const float TOUCH_JUDGE_GOOD_AREA_MSEC = NoteJudgment.TOUCH_JUDGE_GOOD_AREA_MSEC;
 
         protected const float TOUCH_DISPLAY_OFFSET_SEC = 0 * FRAME_LENGTH_SEC;
         protected const float TOUCH_HOLD_DISPLAY_OFFSET_SEC = 0 * FRAME_LENGTH_SEC;
 
-        protected const float HOLD_HEAD_IGNORE_LENGTH_SEC = 6 * FRAME_LENGTH_SEC;
-        protected const float HOLD_TAIL_IGNORE_LENGTH_SEC = 12 * FRAME_LENGTH_SEC;
-        protected const float TOUCH_HOLD_HEAD_IGNORE_LENGTH_SEC = 15 * FRAME_LENGTH_SEC;
-        protected const float TOUCH_HOLD_TAIL_IGNORE_LENGTH_SEC = 12 * FRAME_LENGTH_SEC;
-        protected const float DELUXE_HOLD_RELEASE_IGNORE_TIME_SEC = 2 * FRAME_LENGTH_SEC;
+        protected const float HOLD_HEAD_IGNORE_LENGTH_SEC = NoteJudgment.HOLD_HEAD_IGNORE_LENGTH_SEC;
+        protected const float HOLD_TAIL_IGNORE_LENGTH_SEC = NoteJudgment.HOLD_TAIL_IGNORE_LENGTH_SEC;
+        protected const float TOUCH_HOLD_HEAD_IGNORE_LENGTH_SEC = NoteJudgment.TOUCH_HOLD_HEAD_IGNORE_LENGTH_SEC;
+        protected const float TOUCH_HOLD_TAIL_IGNORE_LENGTH_SEC = NoteJudgment.TOUCH_HOLD_TAIL_IGNORE_LENGTH_SEC;
+        protected const float DELUXE_HOLD_RELEASE_IGNORE_TIME_SEC = NoteJudgment.DELUXE_HOLD_RELEASE_IGNORE_TIME_SEC;
         protected const float CLASSIC_HOLD_ALLOW_OVER_LENGTH_SEC = 20 * FRAME_LENGTH_SEC;
 
         protected const float TouchFanStartDistance = 0.30f;
         protected const float TouchFadeInRatio = TouchFanStartDistance / 0.4f;
+#if GODOT
+        /// <summary>View of this note in its original category pool.</summary>
+        internal GodotPlayer.PlayableNote View { get; private set; } = null!;
+
+        /// <summary>Gets the grade once the original note has judged its head.</summary>
+        internal JudgeGrade? HeadGrade => IsJudged ? JudgeResult : null;
+
+        /// <summary>Runs the source input, judgment and autoplay callbacks for this frame.</summary>
+        internal abstract void OnPreUpdate();
+
+        /// <summary>Connects a newly rented note to the original managers and the Godot clock.</summary>
+        /// <param name="owner">The chart's shared note controller.</param>
+        /// <param name="view">Presentation slot allocated by the pool.</param>
+        internal void Attach(GodotPlayer.NotePlayback owner, GodotPlayer.PlayableNote view)
+        {
+            _noteController = owner;
+            View = view;
+#else
         protected override void Awake()
         {
             base.Awake();
 
+#endif
             var gameInfo = Majdata<GameInfo>.Instance;
             UserSettings = MajEnv.UserSettings;
             Randomizer = new();
+#if GODOT
+            ObjectCounter = owner.Counter;
+            NoteManager = owner.Input;
+            EffectManager = Majdata<NoteEffectManager>.Instance!;
+#else
             ObjectCounter = Majdata<ObjectCounter>.Instance!;
             NoteManager = Majdata<NoteManager>.Instance!;
             EffectManager = Majdata<NoteEffectManager>.Instance!;
             AudioEffMana = Majdata<NoteAudioManager>.Instance!;
 
+#endif
             USERSETTING_SLIDE_SKIPPING = gameInfo?.ChartSettings.SlideSkipping ?? UserSettings.Game.SlideSkipping;
             USERSETTING_JUDGE_OFFSET_SEC = ((MajEnv.UserSettings?.Judge.JudgeOffset ?? 0) + (MajEnv.SystemSettings?.Debug.DisplayOffset ?? 0)) * ((MajEnv.UserSettings?.Judge.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1 : FRAME_LENGTH_SEC);
             USERSETTING_TOUCHPANEL_OFFSET_SEC = (MajEnv.UserSettings?.Judge.TouchPanelOffset ?? 0) * ((MajEnv.UserSettings?.Judge.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1 : FRAME_LENGTH_SEC);
@@ -229,24 +278,30 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             USERSETTING_SLIDE_JUDGE_MODE = MajEnv.UserSettings?.Judge.Mode ?? JudgeModeOption.Modern;
             USERSETTING_DJAUTO_POLICY = MajEnv.SystemSettings?.Common.DJAutoPolicy ?? DJAutoPolicyOption.Strict;
 
+#if !GODOT
             _noteController = Majdata<INoteController>.Instance!;
+#endif
             ModInfo = _noteController.ModInfo;
+#if !GODOT
             _breakMaterial = _noteController.BreakMaterial;
             _defaultMaterial = _noteController.DefaultMaterial;
             _holdShineMaterial = _noteController.HoldShineMaterial;
+#endif
             AutoplayMode = ModInfo.AutoPlay;
             AutoplayGrade = _noteController.AutoplayGrade;
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || GODOT_ANDROID || GODOT_IOS
             IsUseButtonRingForTouch = false;
 #else
             IsUseButtonRingForTouch = ModInfo.ButtonRingForTouch;
 #endif
         }
+#if !GODOT
         private void OnDestroy()
         {
             Active = false;
         }
         protected abstract void LoadSkin();
+#endif
         protected abstract void PlaySFX();
         protected abstract void PlayJudgeSFX(in NoteJudgeResult judgeResult);
         protected virtual void Judge(float currentSec)
@@ -257,25 +312,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
 
             var diffSec = currentSec - JudgeTimingWithOffset;
-            var isFast = diffSec < 0;
             JudgeDiff = diffSec * 1000;
-            var diffMSec = MathF.Abs(diffSec * 1000);
-            var result = diffMSec switch
-            {
-                <= TAP_JUDGE_SEG_1ST_PERFECT_MSEC => JudgeGrade.Perfect,
-                <= TAP_JUDGE_SEG_2ND_PERFECT_MSEC => isFast ? JudgeGrade.FastPerfect2nd : JudgeGrade.LatePerfect2nd,
-                <= TAP_JUDGE_SEG_3RD_PERFECT_MSEC => isFast ? JudgeGrade.FastPerfect3rd : JudgeGrade.LatePerfect3rd,
-                <= TAP_JUDGE_SEG_1ST_GREAT_MSEC => isFast ? JudgeGrade.FastGreat : JudgeGrade.LateGreat,
-                <= TAP_JUDGE_SEG_2ND_GREAT_MSEC => isFast ? JudgeGrade.FastGreat2nd : JudgeGrade.LateGreat2nd,
-                <= TAP_JUDGE_SEG_3RD_GREAT_MSEC => isFast ? JudgeGrade.FastGreat3rd : JudgeGrade.LateGreat3rd,
-                _ => isFast ? JudgeGrade.FastGood : JudgeGrade.LateGood
-            };
-
-            if (IsEX)
-            {
-                result = JudgeGrade.Perfect;
-            }
-
+            var result = NoteJudgment.Tap(diffSec, IsEX);
             ConvertJudgeGrade(ref result);
             JudgeResult = result;
             IsJudged = true;
@@ -290,23 +328,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             if (GetTimeSpanToArriveTiming() >= -0.016667f)
             {
-                var autoplayGrade = NoteController.AutoplayGrade;
-                if (((int)autoplayGrade).InRange(0, 14))
-                {
-                    JudgeResult = autoplayGrade;
-                }
-                else
-                {
-                    JudgeResult = (JudgeGrade)Randomizer.Next(0, 15);
-                }
-                ConvertJudgeGrade(ref JudgeResult);
+                JudgeResult = NoteJudgment.Autoplay(NoteController.AutoplayGrade, ModInfo.JudgeStyle, Randomizer, out var diff);
+                JudgeDiff = diff;
                 IsJudged = true;
-                JudgeDiff = JudgeResult switch
-                {
-                    < JudgeGrade.Perfect => 1,
-                    > JudgeGrade.Perfect => -1,
-                    _ => 0
-                };
             }
         }
 
@@ -333,166 +357,51 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void ConvertJudgeGrade(ref JudgeGrade grade)
         {
-            var judgeStyle = ModInfo.JudgeStyle;
-            switch (judgeStyle)
-            {
-                case JudgeStyleOption.MAJI:
-                    ConvertToMAJI(ref grade);
-                    break;
-                case JudgeStyleOption.GACHI:
-                    ConvertToGACHI(ref grade);
-                    break;
-                case JudgeStyleOption.GORI:
-                    ConvertToGORI(ref grade);
-                    break;
-                case JudgeStyleOption.DEFAULT:
-                default:
-                    return;
-            }
+            NoteJudgment.ConvertJudgeGrade(ModInfo.JudgeStyle, ref grade);
         }
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void ConvertToMAJI(ref JudgeGrade judgeType)
-        {
-            var isFast = (int)judgeType > 7;
-            switch (judgeType)
-            {
-                case JudgeGrade.LateGreat:
-                case JudgeGrade.LateGreat2nd:
-                case JudgeGrade.LateGreat3rd:
-                case JudgeGrade.FastGreat:
-                case JudgeGrade.FastGreat2nd:
-                case JudgeGrade.FastGreat3rd:
-                    if (isFast)
-                    {
-                        judgeType = JudgeGrade.FastGood;
-                    }
-                    else
-                    {
-                        judgeType = JudgeGrade.LateGood;
-                    }
-
-                    break;
-                case JudgeGrade.LatePerfect3rd:
-                case JudgeGrade.FastPerfect3rd:
-                    if (isFast)
-                    {
-                        judgeType = JudgeGrade.FastGreat;
-                    }
-                    else
-                    {
-                        judgeType = JudgeGrade.LateGreat;
-                    }
-
-                    break;
-                default:
-                    if (judgeType > JudgeGrade.Perfect)
-                    {
-                        judgeType = JudgeGrade.TooFast;
-                    }
-                    else if (judgeType < JudgeGrade.Perfect)
-                    {
-                        judgeType = JudgeGrade.Miss;
-                    }
-
-                    break;
-                case JudgeGrade.LatePerfect2nd:
-                case JudgeGrade.FastPerfect2nd:
-                case JudgeGrade.Perfect:
-                case JudgeGrade.Miss:
-                case JudgeGrade.TooFast:
-                    return;
-            }
-        }
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void ConvertToGACHI(ref JudgeGrade judgeType)
-        {
-            var isFast = (int)judgeType > 7;
-            switch (judgeType)
-            {
-                case JudgeGrade.LatePerfect3rd:
-                case JudgeGrade.FastPerfect3rd:
-                    if (isFast)
-                    {
-                        judgeType = JudgeGrade.FastGood;
-                    }
-                    else
-                    {
-                        judgeType = JudgeGrade.LateGood;
-                    }
-
-                    break;
-                case JudgeGrade.LatePerfect2nd:
-                case JudgeGrade.FastPerfect2nd:
-                    if (isFast)
-                    {
-                        judgeType = JudgeGrade.FastGreat;
-                    }
-                    else
-                    {
-                        judgeType = JudgeGrade.LateGreat;
-                    }
-
-                    break;
-                default:
-                    if (judgeType > JudgeGrade.Perfect)
-                    {
-                        judgeType = JudgeGrade.TooFast;
-                    }
-                    else if (judgeType < JudgeGrade.Perfect)
-                    {
-                        judgeType = JudgeGrade.Miss;
-                    }
-
-                    break;
-                case JudgeGrade.Perfect:
-                case JudgeGrade.Miss:
-                    return;
-            }
-        }
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void ConvertToGORI(ref JudgeGrade judgeType)
-        {
-            switch (judgeType)
-            {
-                case JudgeGrade.Perfect:
-                case JudgeGrade.Miss:
-                    return;
-                default:
-                    if (judgeType > JudgeGrade.Perfect)
-                    {
-                        judgeType = JudgeGrade.TooFast;
-                    }
-                    else if (judgeType < JudgeGrade.Perfect)
-                    {
-                        judgeType = JudgeGrade.Miss;
-                    }
-
-                    break;
-            }
-        }
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         private int _startPos = 1;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         private float _timing;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         private float _speed = 7;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         private int _sortOrder;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         private bool _isEach = false;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         private bool _isBreak = false;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         private bool _isEX = false;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         private bool _isMine = false;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         private NoteStatus _state = NoteStatus.Start;
 
+#if !GODOT
         private Material _breakMaterial;
         private Material _defaultMaterial;
         private Material _holdShineMaterial;
 
-        private INoteController _noteController;
+#endif
+        private INoteController _noteController = null!;
     }
 }

@@ -24,10 +24,14 @@ namespace MajdataPlay.Platform.Android.Storage
         }
 
         /// <summary>Registers the stateless content backend without loading Java or depending on picker initialization.</summary>
+#if GODOT_ANDROID
+        internal static void Register()
+#else
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Register()
+#endif
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
             MajdataPlay.IO.Storage.FileSystem.RegisterContentProvider(new AndroidDocumentFileSystem());
 #endif
         }

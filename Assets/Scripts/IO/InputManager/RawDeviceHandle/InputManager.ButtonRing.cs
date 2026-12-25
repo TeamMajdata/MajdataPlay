@@ -33,9 +33,9 @@ namespace MajdataPlay.IO
                 _device?.ReadButtonEdgeTicks(_firstOnTicks, _firstOffTicks);
 #if UNITY_STANDALONE
                 FilterTextInputKeys(_device is KeyboardButtonRingDevice);
-#elif UNITY_ANDROID
+#elif UNITY_ANDROID || GODOT_ANDROID
                 FilterTextInputKeys(_device is AndroidKeyboardButtonRingDevice);
-#elif UNITY_IOS
+#elif UNITY_IOS || GODOT_IOS
                 FilterTextInputKeys(_device is IOSKeyboardButtonRingDevice);
 #endif
             }

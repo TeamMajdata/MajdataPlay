@@ -810,7 +810,9 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             {
                 // The failure is logged through MajDebug, which may forward it to the Unity log asynchronously when its
                 // writer runs (after Play Mode was entered in the same Editor session); that error is expected here.
+#if !GODOT
                 LogAssert.ignoreFailingMessages = true;
+#endif
                 await SongStorage.InitAsync();
                 Action<SQLiteConnection> failing = _ => throw new InvalidOperationException("write failed");
 

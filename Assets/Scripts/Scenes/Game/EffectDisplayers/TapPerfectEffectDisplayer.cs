@@ -8,12 +8,27 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
+#if !GODOT
 using Unity.IL2CPP.CompilerServices;
 using UnityEditor;
 using UnityEngine;
-
+#endif
+#nullable enable
 namespace MajdataPlay.Scenes.Game
 {
+#if GODOT
+    /// <summary>Selects a clip exported from the original animator controller.</summary>
+    internal sealed class TapPerfectEffectDisplayer
+    {
+        /// <summary>Current Unity clip name, cleared before each judgment.</summary>
+        internal string? Clip { get; private set; }
+
+        /// <summary>Clears the last request before reusing the effect controller.</summary>
+        internal void Reset()
+        {
+            Clip = null;
+        }
+#else
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     internal sealed class TapPerfectEffectDisplayer : MajComponent
@@ -63,6 +78,7 @@ namespace MajdataPlay.Scenes.Game
         {
             SetActive(false);
         }
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void PlayEffect(in NoteJudgeResult judgeResult)
         {
@@ -86,9 +102,13 @@ namespace MajdataPlay.Scenes.Game
                 case JudgeGrade.LatePerfect2nd:
                 case JudgeGrade.FastPerfect2nd:
                 case JudgeGrade.Perfect:
+#if GODOT
+                    Clip = "tapEffect";
+#else
                     SetActive(true);
                     _expectedTrigger = TAP_PERFECT_ANIM_HASH;
                     _animRemainingTime = ANIM_LENGTH_SEC;
+#endif
                     break;
             }
         }
@@ -100,9 +120,13 @@ namespace MajdataPlay.Scenes.Game
             {
                 case JudgeGrade.LateGood:
                 case JudgeGrade.FastGood:
+#if GODOT
+                    Clip = "breakGdEffect";
+#else
                     SetActive(true);
                     _expectedTrigger = BREAK_GOOD_ANIM_HASH;
                     _animRemainingTime = ANIM_LENGTH_SEC;
+#endif
                     break;
                 case JudgeGrade.LateGreat:
                 case JudgeGrade.LateGreat2nd:
@@ -110,23 +134,32 @@ namespace MajdataPlay.Scenes.Game
                 case JudgeGrade.FastGreat3rd:
                 case JudgeGrade.FastGreat2nd:
                 case JudgeGrade.FastGreat:
+#if GODOT
+                    Clip = "breakGrEffect";
+#else
                     SetActive(true);
                     _expectedTrigger = BREAK_GREAT_ANIM_HASH;
                     _animRemainingTime = ANIM_LENGTH_SEC;
+#endif
                     break;
                 case JudgeGrade.LatePerfect3rd:
                 case JudgeGrade.FastPerfect3rd:
                 case JudgeGrade.LatePerfect2nd:
                 case JudgeGrade.FastPerfect2nd:
                 case JudgeGrade.Perfect:
+#if GODOT
+                    Clip = "breakEffect";
+#else
                     SetActive(true);
                     _expectedTrigger = BREAK_PERFECT_ANIM_HASH;
                     _animRemainingTime = ANIM_LENGTH_SEC;
+#endif
                     break;
                 default:
                     break;
             }
         }
+#if !GODOT
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override void SetActive(bool state)
         {
@@ -161,5 +194,6 @@ namespace MajdataPlay.Scenes.Game
                     break;
             }
         }
+#endif
     }
 }

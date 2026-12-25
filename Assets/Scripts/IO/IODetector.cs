@@ -53,7 +53,13 @@ namespace MajdataPlay.IO
             {
                 return;
             }
+#if GODOT
+            // Explicit named pipes never require HID or serial discovery.
+            var usePipes = MajEnv.SystemSettings.IO.Manufacturer == DeviceManufacturerOption.Pipe;
+            var hidDevices = usePipes ? Array.Empty<HidSharp.HidDevice>() : HidHelper.Devices;
+#else
             var hidDevices = HidHelper.Devices;
+#endif
 #if UNITY_STANDALONE_WIN
             // 独占触摸只走 WinUSB，只有绑定到 winusb.sys 的设备才可用
             var hasNovUsbDevice = HasWinUsbDevice(NOV_USB_VID, NOV_USB_PID) ||
@@ -64,7 +70,9 @@ namespace MajdataPlay.IO
 #if ENABLE_IL2CPP
             var serialPorts = "NotSupported";
 #else
+#if !GODOT
             var serialPorts = DeviceList.Local.GetSerialDevices();
+#endif
 #endif
 
             var ioSettings = MajEnv.SystemSettings.IO;
@@ -85,9 +93,11 @@ namespace MajdataPlay.IO
 
             MajDebug.LogInfo($"Nov USB device present: {hasNovUsbDevice}");
             MajDebug.LogInfo($"NPro USB device present: {hasNproUsbDevice}");
+#if !GODOT
             MajDebug.LogInfo($"All available HID devices:\n{string.Join('\n', hidDevices)}");
             MajDebug.LogInfo($"All available serial ports:\n{string.Join('\n', serialPorts)}");
 
+#endif
             try
             {
                 if (userButtonRingType is not null && buttonRingType == ButtonRingDeviceOption.Keyboard)

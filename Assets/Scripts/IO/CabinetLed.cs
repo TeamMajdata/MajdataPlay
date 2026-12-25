@@ -2,13 +2,20 @@ using MajdataPlay.Utils;
 using System;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+#if GODOT
+using Color = MajdataPlay.GodotPlayer.LedColor;
+using Mathf = MajdataPlay.GodotPlayer.LedMath;
+#else
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.IO
 {
+#if !GODOT
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
     internal static class CabinetLed
     {
         public static bool IsEnabled
@@ -32,8 +39,13 @@ namespace MajdataPlay.IO
         readonly static LedLinearUpdateFunction[] _ledLinearFuncs = new LedLinearUpdateFunction[9];
         readonly static LedSineUpdateFunction[] _ledSineFuncs = new LedSineUpdateFunction[9];
 
+#if GODOT
+        /// <summary>Initializes the original LED programs after loading cabinet settings.</summary>
+        internal static void Init()
+#else
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Init()
+#endif
         {
 #if UNITY_STANDALONE
             IsEnabled = MajEnv.SystemSettings.IO.OutputDevice.Led.Enable;
@@ -305,8 +317,10 @@ namespace MajdataPlay.IO
         }
         #endregion
 
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         class Led
         {
             public int Index { get; init; } = 0;

@@ -8,7 +8,11 @@ using MajdataPlay.Settings;
 using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.Notes.PlayMode.Support;
 using NUnit.Framework;
+#if GODOT
+using Quaternion = Godot.Quaternion;
+#else
 using UnityEngine;
+#endif
 using UnityEngine.TestTools;
 
 #nullable enable
@@ -85,12 +89,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects and lets Unity run their Start messages.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+        }
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
             _rig = new GameplayRig();
             yield return null;
         }
+#endif
 
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         [TearDown]
@@ -105,11 +117,19 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         [UnityTest]
         public IEnumerator Awake_ResolvesTypeInformation([ValueSource(nameof(TypeCases))] object[] testCase)
         {
+#if GODOT
+            var slide = _rig.SpawnNative((string)testCase[0]);
+#else
             var slide = _rig.SpawnSlide<SlideDrop>(_rig.CreateSlideTemplate((string)testCase[0]));
+#endif
             yield return null;
 
             Assert.That(slide.EndPos, Is.EqualTo((int)testCase[1]));
+#if GODOT
+            Assert.That(slide.View.Slide!.Result!.Shape, Is.EqualTo((SlideOKShape)testCase[2]));
+#else
             Assert.That(slide.transform.GetComponentInChildren<SlideOK>(true).Shape, Is.EqualTo((SlideOKShape)testCase[2]));
+#endif
             Assert.That(slide.SlideType, Is.EqualTo((string)testCase[0]));
         }
 
@@ -118,9 +138,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         [UnityTest]
         public IEnumerator Awake_RejectsUnknownSlideType()
         {
+#if GODOT
+            Assert.Throws<System.Collections.Generic.KeyNotFoundException>(() => _rig.SpawnNative("unknown"));
+#else
             LogAssert.Expect(LogType.Exception, new Regex("Slide table of \"unknown\" is not found"));
 
             _rig.SpawnSlide<SlideDrop>(_rig.CreateSlideTemplate("unknown"));
+#endif
             yield return null;
         }
 
@@ -129,14 +153,26 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         [UnityTest]
         public IEnumerator Awake_PreparesStarBarsAndResult()
         {
+#if GODOT
+            var slide = _rig.SpawnNative("line3");
+#else
             var slide = _rig.SpawnSlide<SlideDrop>(_rig.CreateSlideTemplate("line3"));
+#endif
             yield return null;
 
+#if GODOT
+            Assert.That(slide.View.Slide!.Star, Is.Not.Null);
+            Assert.That(slide.View.Slide!.StarScale, Is.Zero);
+            Assert.That(slide.View.Slide!.Star.enabled, Is.False);
+            Assert.That(slide.SlideLength, Is.EqualTo(14f), "The serialized line3 has thirteen bars and one judgment child");
+            Assert.That(slide.View.Slide!.Bars[0].enabled, Is.False);
+#else
             Assert.That(_rig.SlideStarCount, Is.EqualTo(1));
             Assert.That(_rig.SlideStar(0).localScale, Is.EqualTo(new Vector3(0f, 0f, 1f)));
             Assert.That(_rig.SlideStar(0).GetComponent<SpriteRenderer>().enabled, Is.False);
             Assert.That(slide.SlideLength, Is.EqualTo(13f));
             Assert.That(slide.transform.GetChild(0).GetComponent<SpriteRenderer>().enabled, Is.False);
+#endif
             Assert.That(slide.Active, Is.False);
             Assert.That(slide.State, Is.EqualTo(NoteStatus.Start));
         }
@@ -150,16 +186,29 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
 
             Assert.That(slide.State, Is.EqualTo(NoteStatus.Inited));
+#if GODOT
+            Assert.That(Godot.Mathf.PosMod(slide.RotationDegrees, 360f), Is.EqualTo(270f).Within(0.01f));
+#else
             Assert.That(slide.transform.rotation.eulerAngles.z, Is.EqualTo(270f).Within(0.01f));
+#endif
             Assert.That(slide.JudgeTimingWithOffset, Is.EqualTo(1f + (1f - Line3Const)).Within(1e-4f));
             Assert.That(PrivateMember.GetField<float>(slide, "LastWaitTimeSec"), Is.EqualTo(Line3Const).Within(1e-4f));
             Assert.That(PrivateMember.GetField<float>(slide, "FadeInTiming"), Is.EqualTo(0.5f - (3.926913f / 7.5f)).Within(1e-4f));
             Assert.That(PrivateMember.GetField<float>(slide, "FadeInCompletedTiming"), Is.EqualTo(0.45f).Within(1e-4f));
             Assert.That(slide.ArriveTiming, Is.EqualTo(2f));
+#if GODOT
+            Assert.That(slide.View.Slide!.Result, Is.Not.Null);
+#else
             Assert.That(slide.transform.GetComponentInChildren<SlideOK>(true), Is.Null);
+#endif
             Assert.That(slide.QueueRemaining, Is.EqualTo(3));
+#if GODOT
+            var resultSprite = slide.View.Slide!.Result!.Texture!;
+            Assert.That(resultSprite.ResourceName, Is.EqualTo("Just[4]"));
+#else
             var resultSprite = _rig.SlideParent.GetComponentInChildren<SlideOK>(true).GetComponent<SpriteRenderer>().sprite;
             Assert.That(resultSprite.name, Is.EqualTo("Just[4]"));
+#endif
 
             slide.Init();
             Assert.That(slide.State, Is.EqualTo(NoteStatus.Inited));
@@ -176,13 +225,26 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var slide = CreateSlide(startPos: 2, isMirror: true, isJustR: true);
             yield return null;
 
+#if GODOT
+            Assert.That(slide.View.Slide!.Bars[0].localScale.X, Is.LessThan(0f));
+            Assert.That(Godot.Mathf.PosMod(slide.RotationDegrees, 360f), Is.EqualTo(270f).Within(0.01f));
+#else
             Assert.That(slide.transform.localScale, Is.EqualTo(new Vector3(-1f, 1f, 1f)));
             Assert.That(slide.transform.rotation.eulerAngles.z, Is.EqualTo(270f).Within(0.01f));
+#endif
             Assert.That(slide.JudgeTimingWithOffset, Is.EqualTo(1f + (1f - 0.2106f)).Within(1e-4f));
             Assert.That(PrivateMember.GetField<float>(slide, "FadeInTiming"), Is.EqualTo(0.6f - (3.926913f / 7.5f)).Within(1e-4f));
+#if GODOT
+            var result = slide.View.Slide!.Result!;
+#else
             var result = _rig.SlideParent.GetComponentInChildren<SlideOK>(true);
+#endif
             Assert.That(result.IsClassic, Is.True);
+#if GODOT
+            Assert.That(result.Texture!.ResourceName, Is.EqualTo("Just[1]"));
+#else
             Assert.That(result.GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo("Just[1]"));
+#endif
         }
 
         /// <summary>Checks the frame based fade-in offset.</summary>
@@ -209,12 +271,21 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var slide = CreateSlide(isBreak: (bool)testCase[0], isEach: (bool)testCase[1], isMine: (bool)testCase[2]);
             yield return null;
 
+#if GODOT
+            var bar = slide.View.Slide!.Bars[0];
+            var star = slide.View.Slide!.Star;
+            Assert.That(bar.sprite!.ResourceName, Is.EqualTo((string)testCase[3]));
+            Assert.That(bar.color.A, Is.EqualTo(0f));
+            Assert.That(star.sprite!.ResourceName, Is.EqualTo((string)testCase[4]));
+            Assert.That(star.sharedMaterial == GodotPlayer.NoteMaterial.Break, Is.EqualTo((bool)testCase[5]));
+#else
             var bar = slide.transform.GetChild(0).GetComponent<SpriteRenderer>();
             var star = _rig.SlideStar(0).GetComponent<SpriteRenderer>();
             Assert.That(bar.sprite.name, Is.EqualTo((string)testCase[3]));
             Assert.That(bar.color.a, Is.EqualTo(0f));
             Assert.That(star.sprite.name, Is.EqualTo((string)testCase[4]));
             Assert.That(star.sharedMaterial == _rig.BreakMaterial, Is.EqualTo((bool)testCase[5]));
+#endif
         }
 
         /// <summary>Checks that the state captured for the slide inspector shows the prefab table and its arrows.</summary>
@@ -233,7 +304,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(info.Queues[0].Areas, Has.Length.EqualTo(3));
             Assert.That(info.Queues[0].Areas[1].Sensors, Is.EqualTo(new[] { SensorArea.A2, SensorArea.B2 }));
             Assert.That(info.Queues[0].Areas[1].IsSkippable, Is.False);
+#if GODOT
+            Assert.That(info.ArrowPositions, Has.Length.EqualTo(13), "The real line3 prefab contains thirteen bars");
+#else
             Assert.That(info.ArrowPositions, Has.Length.EqualTo(12));
+#endif
         }
 
         /// <summary>
@@ -257,9 +332,17 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Step(0.6f);
             _rig.Step(1.1f);
             _rig.Step(1f + (1f - Line3Const));
+#if GODOT
+            var star = slide.View.Slide!.Star;
+#else
             var star = PrivateMember.GetField<System.Memory<Transform?>>(slide, "StarTransforms").Span[0];
+#endif
             Assert.That(star, Is.Not.Null);
+#if GODOT
+            Assert.That(slide.DisplayPosition.DistanceTo(info.JudgeFrameStarPositions[0]), Is.LessThan(1e-4f), "The star is there at the judge timing");
+#else
             Assert.That(Vector2.Distance(star!.position, info.JudgeFrameStarPositions[0]), Is.LessThan(1e-4f), "The star is there at the judge timing");
+#endif
         }
 
         /// <summary>
@@ -323,8 +406,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator OnUpdate_AnimatesStar()
         {
             var slide = CreateSlide();
+#if GODOT
+            var star = slide.View.Slide!;
+            var starRenderer = star.Star;
+#else
             var star = _rig.SlideStar(0);
             var starRenderer = star.GetComponent<SpriteRenderer>();
+#endif
             yield return null;
 
             UpdateAt(slide, 0.4f);
@@ -334,19 +422,34 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             UpdateAt(slide, 0.75f);
             Assert.That(slide.State, Is.EqualTo(NoteStatus.Scaling));
             Assert.That(starRenderer.enabled, Is.True);
+#if GODOT
+            Assert.That(star.StarAlpha, Is.EqualTo(0.5f).Within(1e-4f));
+            Assert.That(star.StarScale, Is.EqualTo(1f).Within(1e-4f));
+#else
             Assert.That(starRenderer.color.a, Is.EqualTo(0.5f).Within(1e-4f));
             Assert.That(star.localScale.x, Is.EqualTo(1f).Within(1e-4f));
+#endif
 
             UpdateAt(slide, 1.5f);
             Assert.That(slide.State, Is.EqualTo(NoteStatus.Running));
+#if GODOT
+            Assert.That(star.StarScale, Is.EqualTo(1.5f));
+            Assert.That(star.StarAlpha, Is.EqualTo(1f));
+#else
             Assert.That(star.localScale.x, Is.EqualTo(1.5f));
             Assert.That(starRenderer.color.a, Is.EqualTo(1f));
+#endif
 
             UpdateAt(slide, 2.1f);
             Assert.That(slide.State, Is.EqualTo(NoteStatus.Arrived));
             var end = MajdataPlay.Scenes.Game.Utils.NoteHelper.GetTapPosition(3, 4.8f);
+#if GODOT
+            Assert.That(star.Star.localPosition.X, Is.EqualTo(end.X).Within(1e-3f));
+            Assert.That(star.Star.localPosition.Y, Is.EqualTo(end.Y).Within(1e-3f));
+#else
             Assert.That(star.position.x, Is.EqualTo(end.x).Within(1e-3f));
             Assert.That(star.position.y, Is.EqualTo(end.y).Within(1e-3f));
+#endif
         }
 
         /// <summary>Checks that classic slides grow the star from its normal size while fading in.</summary>
@@ -356,12 +459,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         {
             _rig.UserSettings.Judge.Mode = JudgeModeOption.Classic;
             var slide = CreateSlide();
+#if GODOT
+            var star = slide.View.Slide!;
+#else
             var star = _rig.SlideStar(0);
+#endif
             yield return null;
 
             UpdateAt(slide, 0.75f);
 
+#if GODOT
+            Assert.That(star.StarScale, Is.EqualTo(1.25f).Within(1e-4f));
+#else
             Assert.That(star.localScale.x, Is.EqualTo(1.25f).Within(1e-4f));
+#endif
         }
 
         /// <summary>Plays a whole slide by sliding over its sensors and checks the bars, sounds, judgment and result.</summary>
@@ -370,7 +481,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator Play_SlidingOverSensorsFinishesSlide()
         {
             var slide = CreateSlide();
+#if GODOT
+            var bars = slide.View.Slide!.Bars;
+#else
             var bars = slide.GetComponentsInChildren<SpriteRenderer>(true);
+#endif
             _rig.RegisterSlides((slide, 0.3f));
             yield return null;
 
@@ -378,14 +493,26 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(slide.Active, Is.False);
             _rig.Step(0.2f);
             Assert.That(slide.Active, Is.True);
+#if GODOT
+            Assert.That(bars[0].color.A, Is.EqualTo(0.5f).Within(1e-4f));
+#else
             Assert.That(bars[0].color.a, Is.EqualTo(0.5f).Within(1e-4f));
+#endif
             _rig.Step(0.6f);
+#if GODOT
+            Assert.That(bars[0].color.A, Is.EqualTo(1f));
+#else
             Assert.That(bars[0].color.a, Is.EqualTo(1f));
+#endif
 
             _rig.SetSensor(SensorArea.A1, SwitchStatus.Off, SwitchStatus.On);
             _rig.Step(1f);
             Assert.That(_rig.SoundRequests[GameplayRig.SfxSlide], Is.True);
+#if GODOT
+            Assert.That(bars[0].color.A, Is.EqualTo(1f));
+#else
             Assert.That(bars[0].color.a, Is.EqualTo(1f));
+#endif
 
             _rig.SetSensor(SensorArea.A1, SwitchStatus.On, SwitchStatus.Off);
             _rig.SetSensor(SensorArea.A2, SwitchStatus.Off, SwitchStatus.On);
@@ -407,9 +534,17 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             Assert.That(slide.State, Is.EqualTo(NoteStatus.End));
             Assert.That(_rig.Counter.JudgeStats.SlideCriticalCount, Is.EqualTo(1));
+#if GODOT
+            var result = slide.View.Slide!.Result!;
+#else
             var result = _rig.SlideParent.GetComponentInChildren<SlideOK>(true);
+#endif
             Assert.That(result.State, Is.EqualTo(NoteStatus.Running));
+#if GODOT
+            Assert.That(result.Texture!.ResourceName, Is.EqualTo("Just[10]"));
+#else
             Assert.That(result.GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo("Just[10]"));
+#endif
 
             for (var frame = 0; frame < 40; frame++)
             {
@@ -451,8 +586,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             UpdateAt(slide, 0.75f);
 
             var rotations = PrivateMember.GetField<MajdataPlay.Buffers.PooledList<Quaternion>>(slide, "StarRotations");
+#if GODOT
+            var expected = rotations[0] * new Quaternion(Godot.Vector3.Back, Godot.Mathf.Pi);
+            Assert.That(Godot.Mathf.RadToDeg(slide.DisplayRotation.AngleTo(expected)), Is.LessThan(0.01f));
+#else
             var expected = rotations[0] * Quaternion.Euler(0f, 0f, 180f);
             Assert.That(Quaternion.Angle(_rig.SlideStar(0).rotation, expected), Is.LessThan(0.01f));
+#endif
         }
 
         /// <summary>Checks that autoplay picks a valid random grade when the configured grade is invalid.</summary>
@@ -490,8 +630,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             Assert.That(slide.State, Is.EqualTo(NoteStatus.End));
             Assert.That(_rig.Counter.JudgeStats.SlideMissCount, Is.EqualTo(1));
+#if GODOT
+            var result = slide.View.Slide!.Result!;
+            Assert.That(result.Texture!.ResourceName, Is.EqualTo("Just[52]"));
+#else
             var result = _rig.SlideParent.GetComponentInChildren<SlideOK>(true);
             Assert.That(result.GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo("Just[52]"));
+#endif
         }
 
         /// <summary>Checks that autoplay hides the bars as the star travels and judges the slide at its end.</summary>
@@ -501,7 +646,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         {
             _rig.Controller.SetMods(AutoplayModeOption.Enable);
             var slide = CreateSlide();
+#if GODOT
+            var bars = slide.View.Slide!.Bars;
+#else
             var bars = slide.GetComponentsInChildren<SpriteRenderer>(true);
+#endif
             _rig.RegisterSlides((slide, 0.3f));
             yield return null;
 
@@ -610,7 +759,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
                                       bool isJustR = false,
                                       bool initialize = true)
         {
+#if GODOT
+            var slide = _rig.SpawnNative("line3");
+#else
             var slide = _rig.SpawnSlide<SlideDrop>(_rig.CreateSlideTemplate("line3"));
+#endif
             slide.StartPos = startPos;
             slide.Timing = 0.5f;
             slide.StartTiming = 1f;

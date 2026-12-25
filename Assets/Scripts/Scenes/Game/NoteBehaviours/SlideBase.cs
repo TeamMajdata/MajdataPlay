@@ -1,7 +1,9 @@
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Buffers;
 using MajdataPlay.Collections;
+#if !GODOT
 using MajdataPlay.Editor;
+#endif
 using MajdataPlay.Extensions;
 using MajdataPlay.IO;
 using MajdataPlay.Numerics;
@@ -15,14 +17,25 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+#if GODOT
+using Color = Godot.Color;
+using Material = MajdataPlay.GodotPlayer.NoteMaterial;
+using Mathf = Godot.Mathf;
+using Vector3 = Godot.Vector3;
+#else
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
+#if GODOT
+    internal abstract class SlideBase : NoteLongDrop, IDisposable
+#else
     internal abstract class SlideBase : NoteLongDrop
+#endif
     {
         const int SLIDE_BAR_MODE_SET_ALPHA = 1;
         const int SLIDE_BAR_MODE_SET_MATERIAL = 2;
@@ -123,6 +136,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get => _slideType;
+#if GODOT
+            protected set => _slideType = value;
+#endif
         }
         public float SlideLength
         {
@@ -152,24 +168,56 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             Memory<SlideArea>.Empty
         }; // 判定队列
 
+#if GODOT
+        /// <summary>Gets the renderer bound to the queued slide in this frame.</summary>
+        protected GodotPlayer.SlidePlayback Presentation => View.Slide!;
+
+        /// <summary>Gets whether the loader has activated this slide in the playfield.</summary>
+        internal bool Active { get; private set; }
+
+        /// <summary>Gets or sets the result attached to the final segment.</summary>
+        protected SlideOK? SlideOK
+        {
+            get => Presentation.Result;
+            set => Presentation.Result = value;
+        }
+
+        /// <summary>Gets the bar sprite slots in source traversal order.</summary>
+        protected PooledList<GodotPlayer.NoteSprite> SlideBarRenderers => Presentation.Bars;
+
+        /// <summary>Gets the components normally attached to the track's child transforms.</summary>
+        protected PooledList<GodotPlayer.NoteSprite> SlideBars => Presentation.Bars;
+
+        /// <summary>Executes the source autoplay, area and star updates after all pre-update judgments.</summary>
+        internal abstract void OnUpdate();
+
+        /// <summary>Returns the table and geometry buffers at scene exit.</summary>
+        public abstract void Dispose();
+#else
         /// <summary>
         /// Slide star prefab
         /// <para>Readonly</para>
         /// </summary>
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("_slideStarPrefab")]
+#endif
         protected GameObject SlideStarPrefab;
         /// <summary>
         /// Arrows
         /// </summary>
+#if !GODOT
         [ReadOnlyField]
         [SerializeField]
+#endif
         protected readonly PooledList<GameObject> SlideBars = new();
         /// <summary>
         /// Arrow Renderers
         /// </summary>
+#if !GODOT
         [ReadOnlyField]
         [SerializeField]
+#endif
         protected readonly PooledList<SpriteRenderer> SlideBarRenderers = new();
         protected readonly PooledList<Transform> SlideBarTransforms = new();
         /// <summary>
@@ -180,26 +228,45 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected readonly Memory<Transform?> StarTransforms = new Transform?[3];
 
         protected SlideOK? SlideOK;
+#endif
 
         protected float LastWaitTimeSec;
 
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         protected float FadeInTiming = 0f;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         protected float FadeInCutoffTiming = 0f;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         protected float FadeInCompletedTiming = 0f;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         protected float FadeInDurationTimeSec = 0.2f;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         protected float FadeInMaxAlpha = 0.5f; // 淡入时最大不透明度
 
         protected int JudgeQueueLength = 0;
         protected int AutoplayLastAreaIndex = 0;
+#if !GODOT
         [ReadOnlyField]
         [SerializeField]
+#endif
         protected float AutoplayProgress = 0f;
         protected float DJAutoplayProgress = 0;
+
+        /// <summary>Cached simulated touch callback for the source slide sampler.</summary>
+        private Action<Vector3, float>? _simulateContact;
+
+        /// <summary>Gets the callback that also records contacts in the Unity slide inspector.</summary>
+        protected Action<Vector3, float> SimulateContact => _simulateContact ??= SlideDJAutoSimulateSensorPress;
 
         protected int LastHiddenSlideBarIndex = 0;
         // Flags
@@ -207,9 +274,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         protected bool IsSoundPlayed = false;
         protected uint SlideBarFadeInFlag = 0;
 
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         private int _multiple = 1;
 
+        /// <summary>Gets the cached sensor reader for this note manager.</summary>
+        private Func<SensorArea, SwitchStatus> ReadSensor => _readSensor ??= area => NoteManager.GetSensorStatusInThisFrame(area);
+
+        /// <summary>Reuses the input callback across frames.</summary>
+        private Func<SensorArea, SwitchStatus>? _readSensor;
         private SlideArea?[] _lastTriggerAreas = new SlideArea?[3];
 
         /// <summary>
@@ -262,8 +336,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 queue = Memory<SlideArea>.Empty;
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected virtual SensorCheckResult SensorCheck()
         {
@@ -289,69 +365,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     continue;
                 }
                 
-                for (; !queueMemory.IsEmpty;)
-                {
-                    var queue = queueMemory.Span;
-                    ref var first = ref queue[0];
-                    ref SlideArea second = ref Unsafe.NullRef<SlideArea>();
-                    var fAreas = first.IncludedAreas;
-
-                    if (queue.Length >= 2)
-                    {
-                        second = ref queue[1];
-                    }
-
-                    for (var i = 0; i < fAreas.Length; i++)
-                    {
-                        var area = fAreas[i];
-                        var sensorState = NoteManager.GetSensorStatusInThisFrame(area);
-                        first.Check(area, sensorState);
-                    }
-
-                    // Check the second area
-
-                    if (!Unsafe.IsNullRef(ref second) && (first.IsSkippable || first.On))
-                    {
-                        var sAreas = second.IncludedAreas;
-
-                        for (var i = 0; i < sAreas.Length; i++)
-                        {
-                            var area = sAreas[i];
-                            var sensorState = NoteManager.GetSensorStatusInThisFrame(area);
-                            second.Check(area, sensorState);
-                        }
-
-                        if (second.IsFinished)
-                        {
-                            queueMemory = queueMemory.Slice(2);
-                            _lastTriggerAreas[x] = second;
-                            isAnyAreaTriggered = true;
-                            continue;
-                        }
-                        else if (second.On)
-                        {
-                            queueMemory = queueMemory.Slice(1);
-                            _lastTriggerAreas[x] = second;
-                            isAnyAreaTriggered = true;
-                            continue;
-                        }
-                    }
-
-                    // Finally check the first area
-
-                    if (first.IsFinished)
-                    {
-                        queueMemory = queueMemory.Slice(1);
-                        _lastTriggerAreas[x] = first;
-                        isAnyAreaTriggered = true;
-                    }
-                    else if (first.On)
-                    {
-                        _lastTriggerAreas[x] = first;
-                        isAnyAreaTriggered = true;
-                    }
-                    break;
-                }
+                var triggered = SlideTable.Advance(ref queueMemory, ReadSensor);
+                _lastTriggerAreas[x] = triggered;
+                isAnyAreaTriggered |= triggered.HasValue;
             }
             return new()
             {
@@ -360,7 +376,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             };
         }
 
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected sealed override void Judge(float currentSec)
         {
@@ -372,32 +390,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 return;
             }
-            var stayTimeMSec = LastWaitTimeSec * 1000; // 停留时间
-
             // By Minepig
             var diffSec = currentSec - JudgeTimingWithOffset;
             var isFast = diffSec < 0;
             var diffMSec = MathF.Abs(diffSec) * 1000;
             JudgeDiff = diffSec * 1000;
-            // input latency simulation
-            //var ext = MathF.Max(0.05f, MathF.Min(stayTime / 4, 0.36666667f));
-            var ext = MathF.Min(stayTimeMSec / 4, SLIDE_JUDGE_MAXIMUM_ALLOWED_EXT_LENGTH_MSEC);
-            var JUDGE_SEG_3RD_PERFECT_MSEC = SLIDE_JUDGE_SEG_BASE_3RD_PERFECT_MSEC + ext;
-            var JUDGE_SEG_1ST_PERFECT_MSEC = JUDGE_SEG_3RD_PERFECT_MSEC * 0.333333f;
-            var JUDGE_SEG_2ND_PERFECT_MSEC = JUDGE_SEG_3RD_PERFECT_MSEC * 0.666666f;
-
-            var result = diffMSec switch
-            {
-                _ when diffMSec <= JUDGE_SEG_1ST_PERFECT_MSEC => JudgeGrade.Perfect,
-                _ when diffMSec <= JUDGE_SEG_2ND_PERFECT_MSEC => isFast ? JudgeGrade.FastPerfect2nd : JudgeGrade.LatePerfect2nd,
-                _ when diffMSec <= JUDGE_SEG_3RD_PERFECT_MSEC => isFast ? JudgeGrade.FastPerfect3rd : JudgeGrade.LatePerfect3rd,
-                <= SLIDE_JUDGE_SEG_1ST_GREAT_MSEC => isFast ? JudgeGrade.FastGreat : JudgeGrade.LateGreat,
-                <= SLIDE_JUDGE_SEG_2ND_GREAT_MSEC => isFast ? JudgeGrade.FastGreat2nd : JudgeGrade.LateGreat2nd,
-                <= SLIDE_JUDGE_SEG_3RD_GREAT_MSEC => isFast ? JudgeGrade.FastGreat3rd : JudgeGrade.LateGreat3rd,
-                _ => isFast ? JudgeGrade.FastGood : JudgeGrade.LateGood
-            };
-
-            //MajDebug.Log($"Slide diff : {MathF.Round(diffMSec, 2)} ms");
+            var result = NoteJudgment.Slide(diffSec, LastWaitTimeSec);
             ConvertJudgeGrade(ref result);
             JudgeResult = result;
             IsJudged = true;
@@ -423,7 +421,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 }
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void JudgeClassic(float currentSec)
         {
@@ -436,37 +436,8 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 return;
             }
             var diffSec = currentSec - JudgeTimingWithOffset;
-            var isFast = diffSec < 0;
             JudgeDiff = diffSec * 1000;
-            var diffMSec = MathF.Abs(diffSec) * 1000;
-            var judge = JudgeGrade.Miss;
-            if (isFast)
-            {
-                judge = diffMSec switch
-                {
-                    <= SLIDE_JUDGE_CLASSIC_FAST_SEG_1ST_PERFECT_MSEC => JudgeGrade.Perfect,
-                    <= SLIDE_JUDGE_CLASSIC_FAST_SEG_2ND_PERFECT_MSEC => JudgeGrade.FastPerfect2nd,
-                    <= SLIDE_JUDGE_CLASSIC_FAST_SEG_3RD_PERFECT_MSEC => JudgeGrade.FastPerfect3rd,
-                    <= SLIDE_JUDGE_CLASSIC_FAST_SEG_1ST_GREAT_MSEC => JudgeGrade.FastGreat,
-                    <= SLIDE_JUDGE_CLASSIC_FAST_SEG_2ND_GREAT_MSEC => JudgeGrade.FastGreat2nd,
-                    <= SLIDE_JUDGE_CLASSIC_FAST_SEG_3RD_GREAT_MSEC => JudgeGrade.FastGreat3rd,
-                    _ => JudgeGrade.FastGood
-                };
-            }
-            else
-            {
-                judge = diffMSec switch
-                {
-                    <= SLIDE_JUDGE_CLASSIC_LATE_SEG_1ST_PERFECT_MSEC => JudgeGrade.Perfect,
-                    <= SLIDE_JUDGE_CLASSIC_LATE_SEG_2ND_PERFECT_MSEC => JudgeGrade.LatePerfect2nd,
-                    <= SLIDE_JUDGE_CLASSIC_LATE_SEG_3RD_PERFECT_MSEC => JudgeGrade.LatePerfect3rd,
-                    <= SLIDE_JUDGE_CLASSIC_LATE_SEG_1ST_GREAT_MSEC => JudgeGrade.LateGreat,
-                    <= SLIDE_JUDGE_CLASSIC_LATE_SEG_2ND_GREAT_MSEC => JudgeGrade.LateGreat2nd,
-                    <= SLIDE_JUDGE_CLASSIC_LATE_SEG_3RD_GREAT_MSEC => JudgeGrade.LateGreat3rd,
-                    _ => JudgeGrade.LateGood
-                };
-            }
-
+            var judge = NoteJudgment.ClassicSlide(diffSec);
             //MajDebug.Log($"Slide diff : {MathF.Round(diffMSec, 2)} ms");
             JudgeResult = judge;
             IsJudged = true;
@@ -488,8 +459,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 }
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void HideBar(int endIndex)
         {
@@ -507,7 +480,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 slideBarRenderer.enabled = false;
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         [MemberNotNullWhen(true, "SlideOK")]
         protected bool PlaySlideOK(in NoteJudgeResult result)
@@ -524,29 +499,37 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void HideAllBar() => HideBar(int.MaxValue);
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void SetSlideBarAlpha(float alpha)
         {
             SetSlideBarRender(alpha, null, SLIDE_BAR_MODE_SET_ALPHA);
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void SetSlideBarMaterial(Material material)
         {
             SetSlideBarRender(0, material, SLIDE_BAR_MODE_SET_MATERIAL);
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void SetSlideBarAlphaAndMaterial(float alpha, Material material)
         {
             SetSlideBarRender(alpha, material, SLIDE_BAR_MODE_SET_ALPHA_AND_MATERIAL);
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void SetSlideBarRender(float alpha, Material? material, int setMode)
         {
@@ -587,12 +570,20 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 }
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public sealed override void SetActive(bool state)
         {
             base.SetActive(state);
+#else
+        /// <summary>Applies the visibility of a source path to all of its converted sprite slots.</summary>
+        /// <param name="state">Whether the track and its stars may be drawn.</param>
+        internal void SetActive(bool state)
+        {
+            Active = state;
+#endif
             ref var slideBarRenderersRef = ref MemoryMarshal.GetReference(SlideBarRenderers.AsSpan());
             var count = SlideBarRenderers.Count;
             for (var i = 0; i < count; i++)
@@ -602,11 +593,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
             SetStarActive(state);
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void SetStarActive(bool state)
         {
+#if GODOT
+            Presentation.Star.enabled = state;
+#else
             var starRenderers = StarRenderers.Span;
             for (var i = 0; i < starRenderers.Length; i++)
             {
@@ -617,8 +613,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 }
                 starRenderer.enabled = state;
             }
+#endif
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected sealed override void PlaySFX()
         {
@@ -628,7 +627,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 IsSoundPlayed = true;
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected sealed override void PlayJudgeSFX(in NoteJudgeResult judgeResult)
         {
@@ -690,16 +691,26 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 {
                     SlideOK.PlayResult(result);
                 }
-
+#if GODOT
+                View.Complete(result);
+#endif
                 PlayJudgeSFX(result);
             }
+#if GODOT
+            else
+            {
+                View.HideSegment();
+            }
+#endif
         }
         /// <summary>
         /// Connection Slide
         /// <para>强制完成该Slide</para>
         /// </summary>
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void ForceFinish()
         {
@@ -739,6 +750,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                                                         CaptureAreas(initial.Span),
                                                         initial.Length - remaining.Length));
             }
+#if GODOT
+            var arrowPositions = Presentation.CaptureArrowPositions();
+#else
             var arrowPositions = new Vector3[SlideBarTransforms.Count];
             for (var i = 0; i < arrowPositions.Length; i++)
             {
@@ -748,10 +762,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     arrowPositions[i] = arrowTransform.position;
                 }
             }
+#endif
             var (tableName, tableConst, tableClassicConst) = GetJudgeTableInfo();
             // 星星的移动不含判定偏移，所以用不含偏移的判定时机求正解帧时星星的位置
             var hasJudgeTiming = !ConnectInfo.IsConnSlide || ConnectInfo.IsGroupPartEnd;
+#if GODOT
+            var judgeFrameProgress = Length <= 0f ? 1f : Math.Clamp((JudgeTiming - StartTiming) / Length, 0f, 1f);
+#else
             var judgeFrameProgress = Length <= 0f ? 1f : Mathf.Clamp01((JudgeTiming - StartTiming) / Length);
+#endif
 
             return new SlideDebugInfo()
             {
@@ -804,7 +823,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         /// <returns>The world position of each star, or an empty array before the path is built.</returns>
         internal Vector3[] CaptureStarPositionsAt(float progress)
         {
+#if GODOT
+            return GetStarPositionsAt(Math.Clamp(progress, 0f, 1f));
+#else
             return GetStarPositionsAt(Mathf.Clamp01(progress));
+#endif
         }
         /// <summary>Gets where the stars are once they have moved a share of the path, for the slide inspector.</summary>
         /// <param name="progress">How far along the path, from 0 to 1.</param>
@@ -842,6 +865,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
             return result;
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -862,6 +886,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 starRenderers[i] = null;
             }
         }
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void SlideBarFadeIn()
         {
@@ -879,7 +904,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 SlideBarFadeInFlag = 1;
                 var breakMaterial = BreakMaterial;
+#if GODOT
+                if (IsBreak)
+#else
                 if (IsBreak && breakMaterial is not null)
+#endif
                 {
                     SetSlideBarRender(1f, breakMaterial, SLIDE_BAR_MODE_SET_ALPHA_AND_MATERIAL);
                 }
@@ -901,77 +930,48 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 SetSlideBarRender(alpha, null, SLIDE_BAR_MODE_SET_ALPHA);
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected void SlideDJAutoSimulateSensorPress(Vector3 cubeRay, float rad)
         {
-            var positionSamples = InputManager.TouchPanelPositionSamples;
-            if (positionSamples.IsEmpty)
-            {
-                // 触摸位置采样表尚未生成，没有可以读取的传感器
-                RecordDJAutoTouch(cubeRay, rad, 0UL);
-                return;
-            }
-            var p = 0UL;
-            var pressedSensors = 0UL;
-            unsafe
-            {
-                fixed (ulong* samplePtr = &positionSamples.GetPinnableReference())
-                fixed (Vector4* circleSamplesPtr = &InputManager.UnitCircle.GetPinnableReference())
-                {
-                    MobileTouchPanelHelper.PositionHandle(cubeRay,
-                        rad,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        InputManager.FINGER_RADIUS_SEGMENT_LENGTH,
-                        InputManager.TOUCH_ANGLE_SMAPLE_COUNT,
-                        samplePtr,
-                        circleSamplesPtr,
-                        ref p);
-                }
-                for (var i = 0; i < (int)SensorArea.C; i++)
-                {
-                    if ((p & (1UL << (i + 12))) != 0)
-                    {
-                        NoteManager.SimulateSensorPress((SensorArea)i);
-                        pressedSensors |= 1UL << i;
-                    }
-                }
-                if ((p & (0b11 << (16 + 12))) != 0)
-                {
-                    NoteManager.SimulateSensorPress(SensorArea.C);
-                    pressedSensors |= 1UL << (int)SensorArea.C;
-                }
-                for (var i = 18; i < 34; i++)
-                {
-                    if ((p & (1UL << (i + 12))) != 0)
-                    {
-                        NoteManager.SimulateSensorPress((SensorArea)(i - 1));
-                        pressedSensors |= 1UL << (i - 1);
-                    }
-                }
-            }
+#if GODOT
+            var point = new Godot.Vector4(cubeRay.X, cubeRay.Y, cubeRay.Z, 0);
+            var pressedSensors = NoteManager.SimulateSlidePress(point, rad);
+#else
+            var pressedSensors = NoteManager.SimulateSlidePress(cubeRay, rad);
+#endif
             RecordDJAutoTouch(cubeRay, rad, pressedSensors);
         }
         /// <summary>
         /// Starts a new DJAuto run in the touch record of the slide inspector, dropping the touches of the previous run.
         /// Only the Editor records touches.
         /// </summary>
+#if GODOT
+        [System.Diagnostics.Conditional("TOOLS")]
+#else
         [System.Diagnostics.Conditional("UNITY_EDITOR")]
+#endif
         private protected void BeginDJAutoTouchRecord()
         {
             _djAutoTouches.Clear();
+#if GODOT
+            _djAutoTouchFrame = (int)Godot.Engine.GetProcessFrames();
+#else
             _djAutoTouchFrame = Time.frameCount;
+#endif
         }
         /// <summary>Adds a touch simulated by DJAuto to the touch record of the slide inspector. Only the Editor records touches.</summary>
         /// <param name="position">The world position of the touch centre.</param>
         /// <param name="radius">The touch radius passed to the touch panel sampling.</param>
         /// <param name="pressedSensors">The pressed sensors, one bit for each <see cref="SensorArea"/> value.</param>
+#if GODOT
+        [System.Diagnostics.Conditional("TOOLS")]
+#else
         [System.Diagnostics.Conditional("UNITY_EDITOR")]
+#endif
         private void RecordDJAutoTouch(Vector3 position, float radius, ulong pressedSensors)
         {
             _djAutoTouches.Add((position, radius, pressedSensors));
@@ -1006,15 +1006,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         }
         protected void JudgeGradeCorrection(ref JudgeGrade result)
         {
-            switch (result)
-            {
-                case JudgeGrade.LatePerfect3rd:
-                case JudgeGrade.LatePerfect2nd:
-                case JudgeGrade.FastPerfect2nd:
-                case JudgeGrade.FastPerfect3rd:
-                    result = JudgeGrade.Perfect;
-                    break;
-            }
+            NoteJudgment.CorrectSlideGrade(ref result);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected sealed override float GetRemainingTime() => GetRemainingTimeWithoutOffset();
@@ -1023,15 +1015,25 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected sealed override float GetTimeSpanToArriveTiming() => ThisFrameSec - ArriveTiming;
 
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         float _startTiming;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         bool _isJustR = false;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         int _endPos = 1;
+#if !GODOT
         [SerializeField]
+#endif
         string _slideType = string.Empty;
+#if !GODOT
         [ReadOnlyField, SerializeField]
+#endif
         float _slideLength = 0f;
 
         protected readonly ref struct SensorCheckResult

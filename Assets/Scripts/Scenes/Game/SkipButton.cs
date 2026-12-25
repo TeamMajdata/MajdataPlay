@@ -1,11 +1,17 @@
 using MajdataPlay.IO;
+#if !GODOT
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Scenes.Game
 {
     /// <summary>Recognizes the one-shot touch command on the end-of-track skip prompt.</summary>
+#if GODOT
+    internal sealed class SkipButton
+#else
     public class SkipButton : MonoBehaviour
+#endif
     {
         /// <summary>Scaled seconds before the visible prompt accepts a new press.</summary>
         private const double ActivationDelay = 1d;
@@ -19,6 +25,20 @@ namespace MajdataPlay.Scenes.Game
         /// <summary>Whether the current prompt has already requested the results screen.</summary>
         private bool _triggered;
 
+#if GODOT
+        /// <summary>Arms the converted prompt when the original game controller makes it visible.</summary>
+        internal SkipButton()
+        {
+            Awake();
+            OnEnable();
+        }
+
+        /// <summary>Gets the scaled player clock used for activation.</summary>
+        private static double Now => MajTimeline.Time.TotalSeconds;
+#else
+        /// <summary>Gets the scaled scene time in the Unity player.</summary>
+        private static double Now => Time.timeAsDouble;
+#endif
         private void Awake()
         {
             var offset = (int)MajEnv.SystemSettings.Rendering.GameplayScreenRotationAngle * 2;
@@ -28,7 +48,7 @@ namespace MajdataPlay.Scenes.Game
 
         private void OnEnable()
         {
-            _readyAt = Time.timeAsDouble + ActivationDelay;
+            _readyAt = Now + ActivationDelay;
             _triggered = false;
         }
 
@@ -42,7 +62,13 @@ namespace MajdataPlay.Scenes.Game
         /// <returns>True once per activation when the scene should finish the track.</returns>
         internal bool TryConsume(ref UiInputContext context)
         {
-            if (!isActiveAndEnabled || _triggered || Time.timeAsDouble < _readyAt)
+#if !GODOT
+            if (!isActiveAndEnabled)
+            {
+                return false;
+            }
+#endif
+            if (_triggered || Now < _readyAt)
             {
                 return false;
             }

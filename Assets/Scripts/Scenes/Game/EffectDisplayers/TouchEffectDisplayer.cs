@@ -4,11 +4,50 @@ using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Scenes.Game.Utils;
 using MajdataPlay.Utils;
 using System.Runtime.CompilerServices;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+using Sprite = Godot.Texture2D;
+#else
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
-
+#endif
+#nullable enable
 namespace MajdataPlay.Scenes.Game
 {
+#if GODOT
+    /// <summary>Uses the original judgment and timing rules with Godot texture targets.</summary>
+    internal sealed class TouchEffectDisplayer
+    {
+        /// <summary>Original Touch trigger selection.</summary>
+        private readonly TouchJudgeEffectDisplayer _judgeEffectDisplayer = new();
+
+        /// <summary>Clip chosen by the touch-specific controller.</summary>
+        internal string? Clip => _judgeEffectDisplayer.Clip;
+
+        /// <summary>Clears the previous touch request.</summary>
+        private void Reset()
+        {
+            _judgeEffectDisplayer.Reset();
+        }
+
+        /// <summary>Result label assigned by the original grade controller.</summary>
+        private readonly JudgeTextDisplayer _judgeTextDisplayer = new();
+
+        /// <summary>Timing displayed alongside the grade.</summary>
+        private readonly FastLateDisplayer _fastLateDisplayerA = new();
+
+        /// <summary>Timing displayed in place of the grade.</summary>
+        private readonly FastLateDisplayer _fastLateDisplayerB = new();
+
+        /// <summary>Matches the original distance check in Start.</summary>
+        private bool _isEnabled => MajEnv.UserSettings.Judge.InnerJudgeDistance != 0;
+
+        /// <summary>Selected grade texture or null when the grade was filtered.</summary>
+        internal Sprite? Label => _judgeTextDisplayer.Texture;
+
+        /// <summary>Timing texture from the active source displayer.</summary>
+        internal Sprite? Timing => _fastLateDisplayerA.Texture ?? _fastLateDisplayerB.Texture;
+#else
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     public sealed class TouchEffectDisplayer: MonoBehaviour
@@ -76,12 +115,16 @@ namespace MajdataPlay.Scenes.Game
             _fastLateDisplayerA.OnLateUpdate();
             _fastLateDisplayerB.OnLateUpdate();
         }
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Play(in NoteJudgeResult judgeResult)
         {
             _judgeTextDisplayer.Reset();
             _fastLateDisplayerA.Reset();
             _fastLateDisplayerB.Reset();
+#if GODOT
+            Reset();
+#endif
             PlayEffect(judgeResult);
             if (!_isEnabled)
             { 

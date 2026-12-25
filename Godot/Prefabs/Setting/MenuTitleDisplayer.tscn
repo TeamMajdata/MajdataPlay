@@ -1,0 +1,80 @@
+[gd_scene format=3]
+
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/AlimamaFangYuanTiVF-Thin-2.ttf" id="font_1"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/GenJyuuGothicX-Medium.ttf" id="font_2"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/NotoSansSymbols2/NotoSansSymbols2-Regular.ttf" id="font_3"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/rounded-x-mplus-1c-bold.ttf" id="font_4"]
+[ext_resource type="FontFile" path="res://Assets/TextMesh Pro/Fonts/LiberationSans.ttf" id="font_5"]
+
+[sub_resource type="FontVariation" id="font_set_1"]
+base_font = ExtResource("font_1")
+fallbacks = Array[Font]([ExtResource("font_3"), ExtResource("font_4"), ExtResource("font_2"), ExtResource("font_5")])
+
+
+[node name="MenuTitleDisplayer" type="ColorRect"]
+metadata/ui_shader = "Maj/UI/Rounded Rect"
+metadata/ui_alpha = true
+metadata/ui_parameters = { "corners": Vector4(40, 40, 40, 40) }
+metadata/backdrop = { "role": "Category", "queue": 2990, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 0.0, "_BackdropIsCategory": 1.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 1.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.0, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 40.0, "_RadiusTR": 40.0, "_RadiusBL": 40.0, "_RadiusBR": 40.0, "_FillSampleUV": Vector4(0.5, 0.5, 0, 0), "_GlassShape": Vector4(1, 1, 0, 0), "_GlassUvToLocal": Vector4(1, 1, 0, 0), "_LiquidGlassRect": Vector4(0, 0, 73.915, 38.4), "_LiquidGlassShape": Vector4(38.4, 0, 0, 0), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(38.4, 38.4, 38.4, 38.4), "_LiquidGlassOptics": Vector4(34.56, 41.4720039, 2.4, 1.4), "_LiquidGlassSpriteRect": Vector4(0, 0, 0, 0), "_LiquidGlassSpriteCorners": Vector4(0, 0, 0, 0), "_LiquidGlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-73.915, -38.4, 147.83, 76.8), "captureQueue": 2990 }
+metadata/selectedIconPosition = Vector2(0, -62)
+metadata/selectedIconScale = 2
+metadata/unselectedTitleInset = 4
+metadata/title_positions = PackedFloat32Array(-546, -382, -218, 0, 218, 382, 546)
+metadata/selected_background = Color(0.623529434, 0.6901961, 0.7372549, 1)
+metadata/selected_text = Color(1, 1, 1, 1)
+metadata/selectedWidth = 254.69
+metadata/selectedTitleInset = 49.345
+metadata/selectedFontSize = 32
+anchor_left = 0.5
+offset_left = -73.915
+anchor_top = 0.5
+offset_top = -38.4
+anchor_right = 0.5
+offset_right = 73.915
+anchor_bottom = 0.5
+offset_bottom = 38.4
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0.9058824, 0.9176471, 0.9176471, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Scenes.Setting.MenuTitleDisplayer", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="TitleViewport" type="Control" parent="."]
+anchor_left = 0.5
+offset_left = -69.915
+anchor_top = 0.5
+offset_top = -20
+anchor_right = 0.5
+offset_right = 69.915
+anchor_bottom = 0.5
+offset_bottom = 20
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+clip_contents = true
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.UI.RectMask2D"]
+
+[node name="Title" type="Label" parent="TitleViewport"]
+metadata/draw_queue = 2990
+anchor_left = 0.5
+offset_left = -69.915
+anchor_top = 0.5
+offset_top = -20
+anchor_right = 0.5
+offset_right = 69.915
+anchor_bottom = 0.5
+offset_bottom = 20
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "1111111111111111111"
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.360784322, 0.309803933, 0.286274523, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]

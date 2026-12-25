@@ -1,6 +1,8 @@
 using MajdataPlay.Buffers;
 using MajdataPlay.Diagnostics;
+#if !GODOT
 using MajdataPlay.Editor;
+#endif
 using MajdataPlay.Extensions;
 using MajdataPlay.IO;
 using MajdataPlay.Numerics;
@@ -14,13 +16,26 @@ using MajdataPlay.Utils;
 using System;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
+#if GODOT
+using Color = Godot.Color;
+using Material = MajdataPlay.GodotPlayer.NoteMaterial;
+using Mathf = Godot.Mathf;
+using NoteSprite = MajdataPlay.GodotPlayer.NoteSprite;
+using Sprite = Godot.Texture2D;
+using Vector3 = Godot.Vector3;
+#else
 using UnityEngine;
 using UnityEngine.Profiling;
 using UnityEngine.UI;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
+#if GODOT
+    internal sealed class TouchHoldDrop : NoteLongDrop, INoteQueueMember<TouchQueueInfo>, IPoolableNote<TouchHoldPoolingInfo, TouchQueueInfo>
+#else
     internal sealed class TouchHoldDrop : NoteLongDrop, INoteQueueMember<TouchQueueInfo>, IPoolableNote<TouchHoldPoolingInfo, TouchQueueInfo>, IMajComponent
+#endif
     {
         public TouchGroup? GroupInfo { get; private set; } = null;
         public TouchHoldGroup? BodyGroupInfo { get; private set; } = null;
@@ -29,6 +44,31 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         public char areaPosition;
         public bool isFirework;
 
+#if GODOT
+        /// <summary>Maps the source touch point to the corresponding canvas sprite.</summary>
+        private NoteSprite _pointRenderer => View.Body;
+
+        /// <summary>Maps the source touch border to the corresponding canvas sprite.</summary>
+        private NoteSprite _borderRenderer => View.End;
+
+        /// <summary>Maps the source touch transform to the corresponding canvas sprite.</summary>
+        private NoteSprite Transform => View.Body;
+
+        /// <summary>Gets the per-sensor outlines for the active chart.</summary>
+        private MultTouchHandler _multTouchHandler => View.TouchHandler;
+
+        /// <summary>Gets the four independently colored source sprite renderers.</summary>
+        private NoteSprite[] _fanRenderers => View.Fans;
+
+        /// <summary>Gets the local fan positions in the original child order.</summary>
+        private NoteSprite[] _fanTransforms => View.Fans;
+
+        /// <summary>Normal progress texture chosen at initialization.</summary>
+        private Sprite? board_On;
+
+        /// <summary>Progress texture for a released hold.</summary>
+        private Sprite? board_Off;
+#else
         Sprite board_On;
         Sprite board_Off;
 
@@ -36,12 +76,14 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         readonly Transform[] _fanTransforms = new Transform[4];
         readonly SpriteRenderer[] _fanRenderers = new SpriteRenderer[4];
 
+#endif
         ButtonZone? _buttonPos;
 
         float displayDuration;
         float moveDuration;
         float wholeDuration;
 
+#if !GODOT
         GameObject _pointObject;
         GameObject _borderObject;
         SpriteRenderer _pointRenderer;
@@ -49,17 +91,27 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         NotePoolManager _notePoolManager;
         MultTouchHandler _multTouchHandler;
         private MaterialPropertyBlock _borderMpb;
+#endif
 
         int _lastHoldState = HOLD_STATE_NONE;
         int _lastHeadState = HOLD_HEAD_STATE_NOT_JUDGED;
 
+#if !GODOT
         [ReadOnlyField]
         [SerializeField]
+#endif
         float _waitReleaseTimeSec = 0;
 
         Range<float> _bodyCheckRange;
         //readonly float _touchPanelOffset = MajEnv.UserSetting?.Judge.TouchPanelOffset ?? 0;
 
+#if GODOT
+        /// <summary>Determines the border sprite from the source body state.</summary>
+        internal bool Released => _lastHoldState == HOLD_STATE_RELEASED;
+
+        /// <summary>Uses the stable slot allocated by the active Godot note pool.</summary>
+        private int InstanceID => View.InstanceId;
+#else
         const int _fanSpriteSortOrder = 2;
         const int _borderSortOrder = 6;
         const int _pointBorderSortOrder = 1;
@@ -96,7 +148,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _pointObject.SetActive(true);
             _borderObject.SetActive(true);
 
+#if GODOT
+            Transform.localPosition = Vector3.zero;
+#else
             NoteHelper.Sorting.SetPosition(Transform, Vector3.zero);
+#endif
             SetFansColor(new Color(1f, 1f, 1f, 0f));
             SetFansPosition(TouchFanStartDistance);
 
@@ -112,6 +168,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             var scale = Transform.localScale;
             Transform.localScale = new Vector3(scale.x * USERSETTING_TOUCH_SCALE, scale.y * USERSETTING_TOUCH_SCALE, 1f);
         }
+#endif
         public void Init(TouchHoldPoolingInfo poolingInfo)
         {
             if (State >= NoteStatus.Inited && State < NoteStatus.End)
@@ -162,19 +219,31 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 _bodyCheckRange = new Range<float>(Timing + TOUCH_HOLD_HEAD_IGNORE_LENGTH_SEC, Timing + Length - TOUCH_HOLD_TAIL_IGNORE_LENGTH_SEC, ContainsType.Closed);
             }
 
-            wholeDuration = 3.209385682f * Mathf.Pow(Speed, -0.9549621752f);
+            wholeDuration = NoteLoader.GetTouchDuration(Speed);
             moveDuration = 0.8f * wholeDuration;
             displayDuration = 0.2f * wholeDuration;
 
+#if GODOT
+            View.ResetRenderers();
+            Transform.localScale = new Vector3(USERSETTING_TOUCH_SCALE, USERSETTING_TOUCH_SCALE, 1f);
+            SetFanActive(false);
+#endif
             LoadSkin();
 
             SetBorderProgress(0f);
             SetFansColor(new Color(1f, 1f, 1f, 0f));
+#if !GODOT
             SetActiveWithoutRenderer(true);
+#endif
 
+#if GODOT
+            Transform.localPosition = NoteHelper.GetTouchAreaPosition(SensorPos);
+#else
             NoteHelper.Sorting.SetPosition(Transform, NoteHelper.GetTouchAreaPosition(SensorPos));
+#endif
             SetFansPosition(TouchFanStartDistance);
 
+#if !GODOT
             for (var i = 0; i < 4; i++)
             {
                 NoteHelper.Sorting.Apply(_fanRenderers[i], NoteHelper.Sorting.NoteLayer.Touch, SortOrder - (_fanSpriteSortOrder + i));
@@ -184,6 +253,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _borderRenderer.SortingOrder = 0;
             NoteHelper.Sorting.SetLocalZPosition(_borderObject.transform, NoteHelper.Sorting.GetZIndex(NoteHelper.Sorting.NoteLayer.TouchHoldBorder, SortOrder - _borderSortOrder));
 
+#endif
             State = NoteStatus.Inited;
         }
         private void End()
@@ -199,8 +269,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             BodyGroupInfo?.Exit();
             if (!IsMine)
             {
-                if (_lastHoldState == HOLD_STATE_RELEASED ||
-                    (_lastHoldState == HOLD_STATE_NONE && JudgeResult == JudgeGrade.Miss))
+                if (NoteJudgment.CountLastRelease(_lastHoldState, JudgeResult))
                 {
                     PlayerReleaseTimeSec += MajTimeline.DeltaTime;
                 }
@@ -215,18 +284,24 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 IsEX = IsEX,
                 Diff = JudgeDiff,
             };
+#if !GODOT
             SetActive(false);
-
+#endif
             ObjectCounter.ReportResult(this, result);
+#if GODOT
+            View.Complete(result);
+#endif
             if (!IsJudged)
             {
                 NoteManager.NextTouch(QueueInfo);
             }
+#if !GODOT
             if (isFirework && !result.IsMissOrTooFast)
             {
                 EffectManager.PlayFireworkEffect(transform.position);
             }
 
+#endif
             PlayJudgeSFX(new NoteJudgeResult()
             {
                 Grade = JudgeResult,
@@ -238,12 +313,21 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _lastHoldState = HOLD_STATE_NONE;
             _lastHeadState = HOLD_HEAD_STATE_NOT_JUDGED;
             AudioEffMana.StopTouchHoldSound();
+#if !GODOT
             EffectManager.PlayTouchHoldJudgeResult(SensorPos, result);
+#endif
             EffectManager.ResetHoldEffect(SensorPos);
+#if !GODOT
             _notePoolManager.Collect(this);
+#endif
         }
 
+#if GODOT
+        /// <summary>Resolves the source skin on the current Godot sprite slots.</summary>
+        private void LoadSkin()
+#else
         protected override void LoadSkin()
+#endif
         {
             var skin = MajInstances.SkinManager.GetTouchHoldSkin();
 
@@ -297,7 +381,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
             
             board_On = skin.GetBorder(IsBreak, IsMine);
+#if GODOT
+            _borderRenderer.sprite = board_On;
+#else
             _borderRenderer.Sprite = board_On;
+#endif
             board_Off = skin.Off;
         }
         protected override void Judge(float currentSec)
@@ -317,27 +405,24 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 return;
             }
 
-            var result = diffMSec switch
-            {
-                <= TOUCH_JUDGE_SEG_1ST_PERFECT_MSEC => JudgeGrade.Perfect,
-                <= TOUCH_JUDGE_SEG_2ND_PERFECT_MSEC => JudgeGrade.LatePerfect2nd,
-                <= TOUCH_JUDGE_SEG_3RD_PERFECT_MSEC => JudgeGrade.LatePerfect3rd,
-                <= TOUCH_JUDGE_SEG_1ST_GREAT_MSEC => JudgeGrade.LateGreat,
-                <= TOUCH_JUDGE_SEG_2ND_GREAT_MSEC => JudgeGrade.LateGreat2nd,
-                <= TOUCH_JUDGE_SEG_3RD_GREAT_MSEC => JudgeGrade.LateGreat3rd,
-                _ => JudgeGrade.LateGood
-            };
-
+            var result = NoteJudgment.Touch(diffMSec);
             ConvertJudgeGrade(ref result);
             JudgeResult = result;
             IsJudged = true;
             BodyGroupInfo?.RegisterTrigger(InstanceID);
             _lastHeadState = HOLD_HEAD_STATE_JUDGED_AND_NOT_FEEDBACK;
         }
+#if GODOT
+        /// <inheritdoc/>
+        internal override void OnPreUpdate()
+#else
         [OnPreUpdate]
         internal void OnPreUpdate()
+#endif
         {
+#if !GODOT
             using (UnityProfiler.Create("TouchHoldDrop.OnPreUpdate"))
+#endif
             {
                 TooLateCheck();
                 HeadCheck();
@@ -349,10 +434,14 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 Autoplay();
             }
         }
+#if !GODOT
         [OnUpdate]
+#endif
         internal void OnUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create("TouchHoldDrop.OnUpdate"))
+#endif
             {
                 var timing = GetTimeSpanToArriveTiming();
 
@@ -370,15 +459,27 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                         return;
                     case NoteStatus.Scaling:
                         {
+#if GODOT
+                            var newColor = Godot.Colors.White;
+#else
                             var newColor = Color.white;
+#endif
                             if (-timing < moveDuration)
                             {
+#if GODOT
+                                SetFansColor(Godot.Colors.White);
+#else
                                 SetFansColor(Color.white);
+#endif
                                 State = NoteStatus.Running;
                                 goto case NoteStatus.Running;
                             }
                             var alpha = ((wholeDuration + timing) / displayDuration).Clamp(0, 1);
+#if GODOT
+                            newColor.A = alpha;
+#else
                             newColor.a = alpha;
+#endif
                             SetFansColor(newColor);
                         }
                         return;
@@ -417,12 +518,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         }
         private void RegisterGrade()
         {
-            if (GroupInfo is not null && !JudgeResult.IsMissOrTooFast())
-            {
-                GroupInfo.JudgeResult = JudgeResult;
-                GroupInfo.JudgeDiff = JudgeDiff;
-                GroupInfo.RegisterResult(JudgeResult);
-            }
+            GroupInfo?.RegisterHead(JudgeResult, JudgeDiff);
         }
         private void TooLateCheck()
         {
@@ -439,10 +535,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             {
                 if (GroupInfo is not null)
                 {
-                    if (GroupInfo.Percent > 0.5f && GroupInfo.JudgeResult != null)
+                    if (GroupInfo.SharedGrade is JudgeGrade grade)
                     {
                         IsJudged = true;
-                        JudgeResult = (JudgeGrade)GroupInfo.JudgeResult;
+                        JudgeResult = grade;
                         JudgeDiff = GroupInfo.JudgeDiff;
                         _lastHeadState = HOLD_HEAD_STATE_JUDGED_AND_NOT_FEEDBACK;
                         NoteManager.NextTouch(QueueInfo);
@@ -486,7 +582,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 return;
             }
 
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || GODOT_ANDROID || GODOT_IOS)
             if (IsUseButtonRingForTouch && _buttonPos is { } button)
             {
                 while (!IsJudged && NoteManager.TryUseButtonClickEvent(button, ThisFrameSec, out var buttonTime))
@@ -570,17 +666,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
             var on = NoteManager.CheckSensorStatusInThisFrame(SensorPos, SwitchStatus.On);
 
-            if(BodyGroupInfo is not null)
+            if (BodyGroupInfo is not null)
             {
-                if (on)
-                {
-                    BodyGroupInfo.RegisterTrigger(InstanceID);
-                }
-                else
-                {
-                    BodyGroupInfo.UnregisterTrigger(InstanceID);
-                }
-                on |= BodyGroupInfo.Percent > 0.5f;
+                on = BodyGroupInfo.UpdateTrigger(InstanceID, on);
             }
 
             if (on || IsAutoplay)
@@ -623,6 +711,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 End();
             }
         }
+#if !GODOT
         public override void SetActive(bool state)
         {
             if (Active == state)
@@ -642,6 +731,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             SetBorderActive(state);
             SetPointActive(state);
         }
+#endif
         private void SetFanActive(bool state)
         {
             for (var i = 0; i < _fanRenderers.Length; i++)
@@ -663,7 +753,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             for (var i = 0; i < 4; i++)
             {
                 var pos = (0.226f + distance) * GetAngle(i);
+#if !GODOT
                 pos.z = _fanTransforms[i].localPosition.z;
+#endif
                 _fanTransforms[i].localPosition = pos;
             }
         }
@@ -674,7 +766,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             if (_lastHoldState != HOLD_STATE_PRESSED)
             {
                 EffectManager.PlayHoldEffect(SensorPos, JudgeResult);
+#if GODOT
+                _borderRenderer.sprite = board_On;
+#else
                 _borderRenderer.Sprite = board_On;
+#endif
                 if (_lastHoldState < HOLD_STATE_RELEASED)
                 {
                     SetFansMaterial(DefaultMaterial);
@@ -686,7 +782,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             if (_lastHoldState != HOLD_STATE_RELEASED)
             {
                 EffectManager.ResetHoldEffect(SensorPos);
+#if GODOT
+                _borderRenderer.sprite = board_Off;
+#else
                 _borderRenderer.Sprite = board_Off;
+#endif
                 if (_lastHoldState < HOLD_STATE_RELEASED)
                 {
                     SetFansMaterial(DefaultMaterial);
@@ -695,8 +795,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         }
         private Vector3 GetAngle(int index)
         {
+#if GODOT
+            var angle = Mathf.Pi / 4 + index * (Mathf.Pi / 2);
+#else
             var angle = Mathf.PI / 4 + index * (Mathf.PI / 2);
+#endif
+#if GODOT
+            return new Vector3(Mathf.Sin(angle), Mathf.Cos(angle), 0f);
+#else
             return new Vector3(Mathf.Sin(angle), Mathf.Cos(angle));
+#endif
         }
         private void SetFansColor(Color color)
         {
@@ -713,9 +821,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void SetBorderProgress(float progress)
         {
+#if GODOT
+            View.Progress = progress;
+#else
             _borderRenderer.GetPropertyBlock(_borderMpb);
             _borderMpb.SetFloat(s_ProgressPropertyId, progress);
             _borderRenderer.SetPropertyBlock(_borderMpb);
+#endif
         }
         protected override void PlaySFX()
         {

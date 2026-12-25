@@ -207,7 +207,11 @@ namespace MajdataPlay.Tests.Game.IO
 
             Assert.That(ReadButtons(device), Is.All.False);
             Assert.That(ReadTouch(device), Is.All.False);
+#if GODOT
+            Assert.DoesNotThrow(() => device.WriteLeds(new Color[8], 128));
+#else
             Assert.DoesNotThrow(() => device.WriteLeds(new UnityEngine.Color[8], 128));
+#endif
         }
 
         /// <summary>Checks that the Dao polling interval is the fastest enabled capability.</summary>
@@ -290,6 +294,21 @@ namespace MajdataPlay.Tests.Game.IO
             _settings.SystemSettings.IO.InputDevice.ButtonRing.PollingRateMs = 5;
             var device = new KeyboardButtonRingDevice();
 
+#if GODOT
+            Assert.That(device.IsConnected, Is.True);
+            try
+            {
+                KeyboardHelper.SetKeyDown(KeyCode.B1, true);
+                device.Sample();
+                device.OnPreUpdate();
+                Assert.That(ReadButtons(device)[0], Is.True);
+            }
+            finally
+            {
+                KeyboardHelper.ReleaseAll();
+                device.Reset();
+            }
+#else
             Assert.That(PrivateMember.Invoke<bool>(device, "Connect", CancellationToken.None), Is.True);
             DeviceTestSupport.BindTokenAction(device, "Update")(CancellationToken.None);
             DeviceTestSupport.BindParser(device)(new byte[] { 1, 2, 3 });
@@ -297,9 +316,12 @@ namespace MajdataPlay.Tests.Game.IO
             PrivateMember.Invoke(device, "OnDisconnected");
             device.OnPreUpdate();
 
+#endif
             Assert.That(ReadButtons(device), Has.Length.EqualTo(12));
             Assert.That(device.IsButtonCurrentlyOn(0), Is.False);
+#if !GODOT
             Assert.That(PrivateMember.GetProperty<TimeSpan>(device, "PollingInterval"), Is.EqualTo(TimeSpan.FromMilliseconds(5)));
+#endif
         }
 
         /// <summary>Reads the button snapshot of a device.</summary>

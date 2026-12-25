@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Text;
 
+#nullable enable
 namespace MajdataPlay.Scenes.Game.Parsing
 {
     public static class SlideGeo
@@ -15,6 +16,33 @@ namespace MajdataPlay.Scenes.Game.Parsing
         public const double MainRadius = 4.80;
         public const double Epsilon = 0.0001;
         public const double EpsilonRad = 0.002;
+
+        /// <summary>Preserves the source Mono runtime's rounding when a slide ends on a segment boundary.</summary>
+        /// <param name="value">A two-dimensional point or displacement in the slide plane.</param>
+        /// <returns>The same scaled Euclidean length used by Unity's Complex.Magnitude.</returns>
+        /// <remarks>
+        /// The .NET 10 implementation can differ by one ULP. A different radius changes the comparison
+        /// between the next arrow and the accumulated length of a ForceAlign segment.
+        /// </remarks>
+        internal static double GetSlideMagnitude(this Complex value)
+        {
+#if GODOT
+            var larger = Math.Abs(value.Real);
+            var smaller = Math.Abs(value.Imaginary);
+            if (larger < smaller)
+            {
+                (larger, smaller) = (smaller, larger);
+            }
+            if (smaller == 0 || (double.IsPositiveInfinity(larger) && !double.IsNaN(smaller)))
+            {
+                return larger;
+            }
+            var ratio = smaller / larger;
+            return larger * Math.Sqrt(1.0 + ratio * ratio);
+#else
+            return value.Magnitude;
+#endif
+        }
 
         public static readonly double CenterRadius = MainRadius * Math.Cos(Math.PI * 3 / 8);
         public static readonly double GroupBRadius = CenterRadius / Math.Cos(Math.PI / 8);
@@ -108,7 +136,7 @@ namespace MajdataPlay.Scenes.Game.Parsing
         public static double CalcTangentAngle(Complex point, ComplexCircle circle, bool isCcw)
         {
             var hypot = point - circle.Center;
-            var deltaRad = Math.Acos(circle.Radius / hypot.Magnitude);
+            var deltaRad = Math.Acos(circle.Radius / hypot.GetSlideMagnitude());
             var tanRad = hypot.Phase + (isCcw ? deltaRad : -deltaRad);
             return Math.IEEERemainder(tanRad, Math.PI * 2.0);
         }

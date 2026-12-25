@@ -1,6 +1,14 @@
-﻿using ExCSS;
-using MajdataPlay.Diagnostics;
+﻿#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+#else
+using ExCSS;
 using MajdataPlay.Threading;
+using TMPro;
+using UnityEngine;
+using UnityEngine.Serialization;
+#endif
+using MajdataPlay.Diagnostics;
 using MajdataPlay.Utils;
 using MajSimai;
 using System;
@@ -9,12 +17,43 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using TMPro;
-using UnityEngine;
-using UnityEngine.Serialization;
 #nullable enable
 namespace MajdataPlay.Scenes.List
 {
+#if GODOT
+    /// <summary>Displays the original metadata fields and deferred timing information on the converted labels.</summary>
+    internal sealed class ChartMetadataDisplayer
+    {
+        /// <summary>The original online identifier, empty for local files.</summary>
+        private readonly SceneText _onlineIdDisplayer;
+
+        /// <summary>The displayed chart designer for the selected difficulty.</summary>
+        private readonly SceneText _charter;
+
+        /// <summary>The song title bound to the source marquee.</summary>
+        private readonly SceneText _title;
+
+        /// <summary>The song artist bound to the source marquee.</summary>
+        private readonly SceneText _artist;
+
+        /// <summary>The tempo or tempo range reported by ChartAnalyzer.</summary>
+        private readonly SceneText _bpmDisplayer;
+
+        /// <summary>The source chart duration label.</summary>
+        private readonly SceneText _durationDisplayer;
+
+        /// <summary>Binds the six original text fields.</summary>
+        /// <param name="panel">Converted ChartMetadataDisplayer root.</param>
+        internal ChartMetadataDisplayer(Control panel)
+        {
+            _onlineIdDisplayer = new SceneText(panel.GetNode<Label>("ID"));
+            _charter = new SceneText(panel.GetNode<Label>("Designer"));
+            _title = new SceneText(panel.GetNode<Label>("Title"));
+            _artist = new SceneText(panel.GetNode<Label>("Artist"));
+            _bpmDisplayer = new SceneText(panel.GetNode<Label>("InfoB/BPM/Text"));
+            _durationDisplayer = new SceneText(panel.GetNode<Label>("InfoB/Length/Text"));
+        }
+#else
     public class ChartMetadataDisplayer : MonoBehaviour
     {
         [SerializeField]
@@ -41,6 +80,7 @@ namespace MajdataPlay.Scenes.List
         [FormerlySerializedAs("durationDisplayer")]
         TextMeshProUGUI _durationDisplayer;
 
+#endif
         float _loadTimer = 0f;
         float _loadDelayTimer = 0f;
 
@@ -51,7 +91,12 @@ namespace MajdataPlay.Scenes.List
 
         const float LOAD_DEBOUNCE_INTERVAL_SEC = 0.4f;
 
+#if GODOT
+        /// <summary>Advances the source selection debounce and publishes a completed chart analysis.</summary>
+        internal void LateUpdate()
+#else
         void LateUpdate()
+#endif
         {
             if(_currentSongDetail is null)
             {
@@ -77,8 +122,13 @@ namespace MajdataPlay.Scenes.List
                     return;
                 }
                 _maidataLoadTask = _currentSongDetail.GetMaidataAsync(true, token: _cancellationToken).AsTask();
+#if GODOT
+                PlayerSession.Instance.TrackSelectionTask(_maidataLoadTask, _cancellationToken,
+                    $"[{nameof(ChartMetadataDisplayer)}]Load maidata");
+#else
                 _maidataLoadTask.Register($"[{nameof(ChartMetadataDisplayer)}]Load maidata");
                 ListManager.AllBackgroundTasks.Add(_maidataLoadTask);
+#endif
                 return;
             }
             else if (!_maidataLoadTask.IsCompleted)
@@ -106,9 +156,9 @@ namespace MajdataPlay.Scenes.List
                     }
                     _durationDisplayer.text = $"{(int)analyzeResult.Length.TotalMinutes}:{analyzeResult.Length.Seconds:00}";
                 }
-                else
+                else if (_maidataLoadTask.Exception is { } error)
                 {
-                    MajDebug.LogException(_maidataLoadTask.Exception);
+                    MajDebug.LogException(error);
                 }
             }
             finally
@@ -129,6 +179,10 @@ namespace MajdataPlay.Scenes.List
             {
                 _onlineIdDisplayer.text = string.Empty;
             }
+#if GODOT
+            // A completed task from the previous selection may still await its next host frame.
+            _maidataLoadTask = null;
+#endif
             _currentSongDetail = songDetail;
             _currentLevel = level;
             _title.text = songDetail.Title;

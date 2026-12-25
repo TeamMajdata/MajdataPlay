@@ -1,7 +1,12 @@
 using System;
+#if GODOT
+using Godot;
+using GamepadButton = Godot.JoyButton;
+#else
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
-#if UNITY_STANDALONE_WIN
+#endif
+#if UNITY_STANDALONE_WIN && !GODOT
 using MajdataPlay.Syscall.Win32;
 #endif
 #if (UNITY_IOS || UNITY_EDITOR_OSX) && !UNITY_STANDALONE_WIN
@@ -35,9 +40,31 @@ namespace MajdataPlay.IO
             return _buttonBindings[index];
         }
 
+#if GODOT
+        /// <summary>Physical keys published by Godot's event thread and read by the source device samplers.</summary>
+        private static volatile int s_pressedKeys;
+
+        /// <summary>Applies a real key transition after UI ownership and shortcut processing.</summary>
+        /// <param name="keyCode">Binding from the original button table.</param>
+        /// <param name="pressed">Current key state.</param>
+        internal static void SetKeyDown(KeyCode keyCode, bool pressed)
+        {
+            var bit = 1 << (int)keyCode;
+            s_pressedKeys = pressed ? s_pressedKeys | bit : s_pressedKeys & ~bit;
+        }
+
+        /// <summary>Releases all held bindings on a focus loss or scene transition.</summary>
+        internal static void ReleaseAll()
+        {
+            s_pressedKeys = 0;
+        }
+#endif
+
         internal static bool IsKeyDown(KeyCode keyCode)
         {
-#if UNITY_STANDALONE_WIN
+#if GODOT
+            return (s_pressedKeys & (1 << (int)keyCode)) != 0;
+#elif UNITY_STANDALONE_WIN
             var result = Win32API.GetAsyncKeyState((int)ToWinKeyCode(keyCode));
             return (result & 0x8000) != 0;
 #elif UNITY_STANDALONE
@@ -55,7 +82,7 @@ namespace MajdataPlay.IO
                 states[i] |= IsKeyDown(bindings[i]);
         }
 
-#if UNITY_STANDALONE_WIN
+#if UNITY_STANDALONE_WIN && !GODOT
         internal static Win32API.RawKey ToWinKeyCode(KeyCode keyCode)
         {
             return keyCode switch
@@ -89,10 +116,17 @@ namespace MajdataPlay.IO
                 KeyCode.B6 => Key.Z,
                 KeyCode.B7 => Key.A,
                 KeyCode.B8 => Key.Q,
+#if GODOT
+                KeyCode.Test => Key.Kp9,
+                KeyCode.SelectP1 => Key.KpMultiply,
+                KeyCode.Service => Key.Kp7,
+                KeyCode.SelectP2 => Key.Kp3,
+#else
                 KeyCode.Test => Key.Numpad9,
                 KeyCode.SelectP1 => Key.NumpadMultiply,
                 KeyCode.Service => Key.Numpad7,
                 KeyCode.SelectP2 => Key.Numpad3,
+#endif
                 _ => throw new ArgumentOutOfRangeException(nameof(keyCode)),
             };
         }
@@ -141,14 +175,25 @@ namespace MajdataPlay.IO
         }
 #endif
 
+        /// <summary>Maps the configured key to its physical gamepad control.</summary>
+        /// <param name="keyCode">Key from the shared cabinet bindings.</param>
+        /// <returns>The host's corresponding physical gamepad button.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The key has no cabinet binding.</exception>
         internal static GamepadButton ToGamepadButton(KeyCode keyCode)
         {
             return keyCode switch
             {
+#if GODOT
+                KeyCode.B1 => GamepadButton.Y,
+                KeyCode.B2 => GamepadButton.B,
+                KeyCode.B3 => GamepadButton.A,
+                KeyCode.B4 => GamepadButton.X,
+#else
                 KeyCode.B1 => GamepadButton.North,
                 KeyCode.B2 => GamepadButton.East,
                 KeyCode.B3 => GamepadButton.South,
                 KeyCode.B4 => GamepadButton.West,
+#endif
                 KeyCode.B5 => GamepadButton.DpadUp,
                 KeyCode.B6 => GamepadButton.DpadRight,
                 KeyCode.B7 => GamepadButton.DpadDown,

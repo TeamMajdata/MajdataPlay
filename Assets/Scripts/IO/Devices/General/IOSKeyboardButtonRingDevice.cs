@@ -1,8 +1,11 @@
-#if UNITY_IOS
+#if UNITY_IOS || GODOT_IOS
 using System;
 using MajdataPlay.Diagnostics;
+#if !GODOT
 using MajdataPlay.Platform.iOS;
+#endif
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     internal sealed class IOSKeyboardButtonRingDevice : IButtonRingDevice
@@ -18,9 +21,14 @@ namespace MajdataPlay.IO
             {
                 _buttonStates.AsSpan().Clear();
                 var bindings = KeyboardHelper.ButtonBindings.Slice(0, KeyboardHelper.GameButtonCount);
+#if !GODOT
                 var initializationAttempted = false;
+#endif
                 for (var i = 0; i < bindings.Length; i++)
                 {
+#if GODOT
+                    _buttonStates[i] = KeyboardHelper.IsKeyDown(bindings[i]);
+#else
                     var keyCode = KeyboardHelper.ToiOSGCKeyCode(bindings[i]);
                     var result = NativeKeyboard.IsPressed(keyCode, ref _buttonStates[i]);
                     if (result == ErrorCode.InvalidOperation && !initializationAttempted)
@@ -42,6 +50,7 @@ namespace MajdataPlay.IO
                         }
                         return;
                     }
+#endif
                 }
                 IsConnected = true;
                 _states.Publish(_buttonStates);

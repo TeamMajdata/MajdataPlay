@@ -8,7 +8,9 @@ using MajdataPlay.Tests.Game.Notes.PlayMode.Support;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+#if !GODOT
 using Object = UnityEngine.Object;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.Notes.PlayMode
@@ -24,6 +26,10 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>The isolation scope of the current test.</summary>
         private NoteTestEnvironment _environment = null!;
+#if GODOT
+        /// <summary>Owns the real note services for the standalone probe.</summary>
+        private GameplayRig _rig = null!;
+#endif
 
         /// <summary>The note controller the probes read during Awake.</summary>
         private FakeNoteController _controller = null!;
@@ -90,16 +96,26 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         [SetUp]
         public void SetUp()
         {
+#if GODOT
+            _rig = new GameplayRig();
+            _environment = _rig.Environment;
+            _controller = _rig.Controller;
+#else
             _environment = new NoteTestEnvironment();
             _controller = new FakeNoteController();
             Majdata<INoteController>.Instance = _controller;
+#endif
         }
 
         /// <summary>Destroys the probes and restores the global state.</summary>
         [TearDown]
         public void TearDown()
         {
+#if GODOT
+            _rig.Dispose();
+#else
             _environment.Dispose();
+#endif
         }
 
         /// <summary>Checks every tap judgment window boundary and the recorded offset.</summary>
@@ -263,8 +279,10 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(note.Mode, Is.EqualTo(AutoplayModeOption.Enable));
             Assert.That(note.Autoplaying, Is.True);
             Assert.That(note.ButtonRingForTouch, Is.True);
+#if !GODOT
             Assert.That(note.GameObject, Is.SameAs(note.gameObject));
             Assert.That(note.Transform, Is.SameAs(note.transform));
+#endif
         }
 
         /// <summary>Checks that frame based offsets are converted to seconds.</summary>
@@ -285,6 +303,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(note.Autoplaying, Is.False);
         }
 
+#if !GODOT
         /// <summary>Checks that destroying a note marks it inactive.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -316,6 +335,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(note.Tag, Is.EqualTo("Untagged"));
         }
 
+#endif
         /// <summary>Checks that autoplay does nothing while autoplay is disabled.</summary>
         [Test]
         public void Autoplay_DoesNothingWhenDisabled()
@@ -396,7 +416,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         /// <returns>The probe.</returns>
         private ProbeNoteDrop CreateNote()
         {
+#if GODOT
+            var note = _rig.Spawn<ProbeNoteDrop>();
+#else
             var note = _environment.Objects.Add<ProbeNoteDrop>();
+#endif
             note.Timing = AnswerTiming;
             note.AnswerTiming = AnswerTiming;
             return note;

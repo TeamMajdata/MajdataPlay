@@ -68,7 +68,7 @@ namespace MajdataPlay
         /// <summary>The flags every managed connection is opened with.</summary>
         private const SQLiteOpenFlags OpenFlags = SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.Create | SQLiteOpenFlags.FullMutex;
         /// <summary>The longest time, in milliseconds, application shutdown waits for queued writes.</summary>
-        private const int ShutdownTimeoutMs = 5000;
+        internal const int ShutdownTimeoutMs = 5000;
 
         /// <summary>Guards <see cref="s_runtime"/>.</summary>
         private static readonly object s_runtimeLock = new();

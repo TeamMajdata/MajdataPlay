@@ -21,6 +21,26 @@ namespace MajdataPlay.Scenes.Game.Parsing
         /// <summary>The slide code index of the judgment circle walked by &lt;, &gt; and ^ slides.</summary>
         private const int JudgmentCircle = 9;
 
+        /// <summary>Finds the end of one slide segment before the optional duration or next shape.</summary>
+        /// <param name="text">The slide text provided by MajSimai.</param>
+        /// <param name="index">The first shape character after the start key.</param>
+        /// <returns>The index immediately following the end key.</returns>
+        /// <exception cref="ArgumentException">A slide code segment has no valid end.</exception>
+        /// <exception cref="IndexOutOfRangeException">The segment is truncated.</exception>
+        internal static int FindSegmentEnd(string text, int index)
+        {
+            if (IsSlideCodeCommand(text[index]))
+            {
+                return FindSlideCodeEnd(text, index);
+            }
+            var shape = text[index++];
+            if (shape == 'V' || (text[index] == shape && index + 1 < text.Length))
+            {
+                index++;
+            }
+            return index + 1;
+        }
+
         /// <summary>
         /// Translates one simai slide segment, such as <c>1-4</c>, <c>8&gt;3</c>, <c>1pp6</c> or <c>2V46</c>, into slide code.
         /// A segment written as slide code, such as <c>3Q9K4</c>, is checked and returned without shorthand.
@@ -427,7 +447,7 @@ namespace MajdataPlay.Scenes.Game.Parsing
         /// <summary>Checks whether a key is on the upper half, where &gt; turns clockwise.</summary>
         /// <param name="key">The key.</param>
         /// <returns><see langword="true"/> for keys 7, 8, 1 and 2.</returns>
-        private static bool IsUpperHalf(int key)
+        internal static bool IsUpperHalf(int key)
         {
             return key == 7 || key == 8 || key == 1 || key == 2;
         }

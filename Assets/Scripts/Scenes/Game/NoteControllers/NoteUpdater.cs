@@ -1,6 +1,8 @@
 ﻿using MajdataPlay.Buffers;
 using MajdataPlay.Diagnostics;
+#if !GODOT
 using MajdataPlay.Editor;
+#endif
 using MajdataPlay.Scenes.Game.Notes.Behaviours;
 using System;
 using System.Collections.Generic;
@@ -8,11 +10,37 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
+#if !GODOT
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 
+#nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Controllers
 {
+#if GODOT
+    internal abstract class NoteUpdater<TNote> where TNote : IStateful<NoteStatus>
+    {
+        /// <summary>Collects the actual pool slots in their original instantiation order.</summary>
+        /// <param name="capacity">Maximum simultaneous instances of the source note type.</param>
+        /// <param name="factory">Attaches a newly constructed behaviour to its Godot view.</param>
+        /// <returns>The instance array also used to populate the pool's idle bucket.</returns>
+        internal TNote[] Init(int capacity, Func<TNote> factory)
+        {
+            NoteInstances = new TNote[capacity];
+            for (var i = 0; i < NoteInstances.Length; i++)
+            {
+                NoteInstances[i] = factory();
+            }
+            return NoteInstances;
+        }
+
+        /// <summary>Releases references to all slots of a retired pool.</summary>
+        internal void Clear()
+        {
+            NoteInstances = Array.Empty<TNote>();
+        }
+#else
     internal abstract class NoteUpdater<TNote> : MonoBehaviour where TNote : IStateful<NoteStatus>
     {
         [field: SerializeField, ReadOnlyField]
@@ -49,9 +77,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         [FormerlySerializedAs("noteListRoot")]
         Transform _noteListRoot;
 
+#endif
         protected TNote[] NoteInstances = Array.Empty<TNote>();
 
 
+#if !GODOT
         public virtual void Init()
         {
             var noteCount = _noteListRoot.childCount;
@@ -70,5 +100,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             }
             NoteInstances = noteInstances.ToArray();
         }
+#endif
     }
 }

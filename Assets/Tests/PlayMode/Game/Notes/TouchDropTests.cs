@@ -51,12 +51,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects and lets Unity run their Start messages.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+        }
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
             _rig = new GameplayRig();
             yield return null;
         }
+#endif
 
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         [TearDown]
@@ -65,6 +73,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Dispose();
         }
 
+#if !GODOT
         /// <summary>Checks that Awake hides the fans, point and border.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -81,6 +90,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(touch.transform.GetChild(1).GetComponent<SpriteRenderer>().color.a, Is.EqualTo(0f));
         }
 
+#endif
         /// <summary>Checks that Init places the touch on its sensor and copies the pooling information once.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -97,9 +107,15 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(touch.JudgeTimingWithOffset, Is.EqualTo(2f));
             Assert.That(touch.QueueInfo.SensorPos, Is.EqualTo(SensorArea.E3));
             Assert.That(touch.QueueInfo.Index, Is.EqualTo(2));
+#if GODOT
+            Assert.That(touch.View.Body.localPosition.X, Is.EqualTo(expected.X).Within(1e-4f));
+            Assert.That(touch.View.Body.localPosition.Y, Is.EqualTo(expected.Y).Within(1e-4f));
+            Assert.That(touch.IsInited && !touch.IsEnded, Is.True);
+#else
             Assert.That(touch.transform.position.x, Is.EqualTo(expected.x).Within(1e-4f));
             Assert.That(touch.transform.position.y, Is.EqualTo(expected.y).Within(1e-4f));
             Assert.That(touch.Active, Is.True);
+#endif
         }
 
         /// <summary>Checks the fan and point sprites and material picked for every touch variant.</summary>
@@ -116,12 +132,23 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             for (var i = 1; i <= 4; i++)
             {
+#if GODOT
+                var fan = touch.View.Fans[i - 1];
+                Assert.That(fan.sprite!.ResourceName, Is.EqualTo((string)testCase[3]));
+                Assert.That(fan.sharedMaterial, Is.EqualTo((bool)testCase[5] ? MajdataPlay.GodotPlayer.NoteMaterial.Break : MajdataPlay.GodotPlayer.NoteMaterial.Default));
+#else
                 var fan = touch.transform.GetChild(i).GetComponent<SpriteRenderer>();
                 Assert.That(fan.sprite.name, Is.EqualTo((string)testCase[3]));
                 Assert.That(fan.sharedMaterial, Is.SameAs((bool)testCase[5] ? _rig.BreakMaterial : _rig.DefaultMaterial));
+#endif
             }
+#if GODOT
+            Assert.That(touch.View.Body.sprite!.ResourceName, Is.EqualTo((string)testCase[4]));
+            Assert.That(touch.View.End.sprite!.ResourceName, Is.EqualTo("TouchJust"));
+#else
             Assert.That(touch.transform.GetChild(0).GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo((string)testCase[4]));
             Assert.That(touch.transform.GetChild(5).GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo("TouchJust"));
+#endif
         }
 
         /// <summary>Checks the fade-in, the inward fan movement and the arrival with the just border.</summary>
@@ -130,9 +157,15 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator OnUpdate_FadesInMovesAndArrives()
         {
             var touch = _rig.SpawnTouch(GameplayRig.TouchInfo(SensorArea.C, timing: 1f));
+#if GODOT
+            var fan = touch.View.Fans[0];
+            var point = touch.View.Body;
+            var just = touch.View.End;
+#else
             var fan = touch.transform.GetChild(3).GetComponent<SpriteRenderer>();
             var point = touch.transform.GetChild(0).GetComponent<SpriteRenderer>();
             var just = touch.transform.GetChild(5).GetComponent<SpriteRenderer>();
+#endif
             yield return null;
 
             UpdateAt(touch, 0.5f);
@@ -143,17 +176,30 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(touch.State, Is.EqualTo(NoteStatus.Scaling));
             Assert.That(fan.enabled, Is.True);
             Assert.That(point.enabled, Is.True);
+#if GODOT
+            Assert.That(fan.color.A, Is.InRange(0.6f, 0.85f));
+#else
             Assert.That(fan.color.a, Is.InRange(0.6f, 0.85f));
+#endif
 
             UpdateAt(touch, 0.7f);
             Assert.That(touch.State, Is.EqualTo(NoteStatus.Running));
+#if GODOT
+            Assert.That(fan.color.A, Is.EqualTo(1f));
+            Assert.That(fan.localPosition.Y, Is.EqualTo(0.226f + 0.2946f).Within(2e-3f));
+#else
             Assert.That(fan.color.a, Is.EqualTo(1f));
             Assert.That(fan.transform.localPosition.y, Is.EqualTo(0.226f + 0.2946f).Within(2e-3f));
+#endif
 
             UpdateAt(touch, 1f);
             Assert.That(touch.State, Is.EqualTo(NoteStatus.Arrived));
             Assert.That(just.enabled, Is.True);
+#if GODOT
+            Assert.That(fan.localPosition.Y, Is.EqualTo(0.226f).Within(1e-3f));
+#else
             Assert.That(fan.transform.localPosition.y, Is.EqualTo(0.226f).Within(1e-3f));
+#endif
 
             UpdateAt(touch, 1.1f);
             Assert.That(touch.State, Is.EqualTo(NoteStatus.Arrived));
@@ -171,9 +217,15 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             UpdateAt(first, 0.7f);
             UpdateAt(second, 0.7f);
 
+#if GODOT
+            var border = _rig.TouchHandler.Borders[(int)SensorArea.B2];
+            Assert.That(border.Two.enabled, Is.True);
+            Assert.That(border.Two.sprite!.ResourceName, Is.EqualTo("TouchBorder_Break[0]"));
+#else
             var border = _rig.TouchHandler.transform.GetChild((int)SensorArea.B2);
             Assert.That(border.GetChild(0).GetComponent<SpriteRenderer>().enabled, Is.True);
             Assert.That(border.GetChild(0).GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo("TouchBorder_Break[0]"));
+#endif
         }
 
         /// <summary>Checks the late-only touch judgment windows through sensor hits.</summary>
@@ -304,7 +356,9 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(_rig.SoundRequests[GameplayRig.SfxBreakJudge], Is.True);
             Assert.That(_rig.SoundRequests[GameplayRig.SfxFirework], Is.True);
             Assert.That(_rig.SoundRequests[GameplayRig.SfxTouch], Is.False);
+#if !GODOT
             Assert.That(_rig.Firework.Active, Is.True);
+#endif
             Assert.That(_rig.Counter.JudgeStats.BreakCriticalCount, Is.EqualTo(1));
         }
 
@@ -319,7 +373,9 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Step(1.4f);
 
             Assert.That(_rig.SoundRequests[GameplayRig.SfxFirework], Is.False);
+#if !GODOT
             Assert.That(_rig.Firework.Active, Is.False);
+#endif
         }
 
         /// <summary>Checks that the button ring judges outer touches when the modifier allows it.</summary>
@@ -374,6 +430,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(_rig.Counter.JudgeStats.TouchCriticalCount, Is.EqualTo(1));
         }
 
+#if !GODOT
         /// <summary>Checks that the touch judgment effect is played for the touch sensor.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -388,6 +445,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var effect = _rig.EffectPool.transform.GetChild(1).Find("TouchEffect_E7");
             Assert.That(effect.Find("JudgeEffect").GetComponent<TouchJudgeEffectDisplayer>().Active, Is.True);
         }
+#endif
 
         /// <summary>Gets the judged count of one grade class from the statistics.</summary>
         /// <param name="stats">The statistics.</param>
@@ -405,6 +463,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             };
         }
 
+
         /// <summary>Runs only the animation update of a touch at a given time.</summary>
         /// <param name="touch">The touch.</param>
         /// <param name="time">The chart time.</param>
@@ -413,5 +472,6 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Controller.ThisFrameSec = time;
             touch.OnUpdate();
         }
+
     }
 }

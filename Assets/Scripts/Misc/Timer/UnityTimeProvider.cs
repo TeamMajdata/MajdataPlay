@@ -3,8 +3,11 @@ using MajdataPlay.Utils;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+#if !GODOT
 using UnityEngine;
+#endif
 
+#nullable enable
 namespace MajdataPlay.Timer
 {
     public sealed class UnityTimeProvider : ITimeProvider
@@ -14,7 +17,11 @@ namespace MajdataPlay.Timer
 
         public void OnPreUpdate()
         {
+#if GODOT
+            Ticks = (long)Godot.Time.GetTicksUsec() * TimeSpan.TicksPerMicrosecond;
+#else
             Ticks = TimeSpan.FromSeconds(Time.unscaledTimeAsDouble).Ticks;
+#endif
         }
     }
 }

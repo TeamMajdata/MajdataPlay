@@ -11,12 +11,65 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
+#if !GODOT
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
 using UnityEngine.Profiling;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Controllers
 {
+#if GODOT
+    /// <summary>Runs the original one-shot requests using the samples owned by the Godot scene.</summary>
+    internal sealed class NoteAudioManager : IDisposable
+    {
+        /// <summary>Playback flags for this scene's update pass.</summary>
+        private readonly bool[] _noteSFXPlaybackRequests = new bool[SFX_NAMES.Length];
+
+        /// <summary>Original sound effects backed by the scene's audio players.</summary>
+        private readonly AudioSampleWrap[] _noteSFXs = new AudioSampleWrap[SFX_NAMES.Length];
+
+        /// <summary>Tracks the sustained sound for a held touch.</summary>
+        private bool _isTouchHoldRiserPlaying;
+
+        /// <summary>Gets the source time of the first scheduled clock sound.</summary>
+        public float FirstClockTiming { get; private set; }
+
+        /// <summary>Gets or sets the playback clock read by the shared answer schedule.</summary>
+        internal float ThisFrameSec { get; set; }
+
+        /// <summary>Remaining entries in the source answer schedule.</summary>
+        private Memory<AnswerSoundPoint> _answerTimingPoints;
+
+        /// <summary>Rented storage for the answer points.</summary>
+        private PooledArray<AnswerSoundPoint> _rentedArrayForAnswerSoundPoints;
+
+        /// <summary>Binds the existing hit sounds to the active engine's sample provider.</summary>
+        /// <param name="load">Resolves a source file name to a playable sample.</param>
+        internal NoteAudioManager(Func<string, AudioSampleWrap> load)
+        {
+            for (var i = 0; i < SFX_NAMES.Length; i++)
+            {
+                _noteSFXs[i] = load(SFX_NAMES.Span[i]);
+            }
+            ReadAnswerOffset();
+        }
+
+        /// <summary>Stops and releases the samples before the scene is freed.</summary>
+        public void Dispose()
+        {
+            Clear();
+            _rentedArrayForAnswerSoundPoints.Dispose();
+            _rentedArrayForAnswerSoundPoints = default;
+            if (AudioManager.UsesGodotMixer)
+            {
+                foreach (var sample in _noteSFXs)
+                {
+                    sample.Dispose();
+                }
+            }
+        }
+#else
     internal class NoteAudioManager : MonoBehaviour
     {
         public float FirstClockTiming { get; private set; }
@@ -28,6 +81,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
 
         Memory<AnswerSoundPoint> _answerTimingPoints = Memory<AnswerSoundPoint>.Empty;
         PooledArray<AnswerSoundPoint> _rentedArrayForAnswerSoundPoints = default;
+#endif
         AudioSampleWrap? _answerTrack;
         Task _scheduleTask = Task.CompletedTask;
         PendingAnswerTrack? _pendingAnswerTrack;
@@ -90,8 +144,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             }
         }
 
+#if !GODOT
         readonly static bool[] _noteSFXPlaybackRequests = new bool[16];
         readonly static AudioSampleWrap[] _noteSFXs = new AudioSampleWrap[16];
+#endif
         readonly AudioManager _audioManager = MajInstances.AudioManager;
         static readonly ReadOnlyMemory<string> SFX_NAMES = new string[16]
         {
@@ -131,6 +187,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         const int MISS = 15;
 
         float _answerOffsetSec = 0;
+#if !GODOT
 
         void Awake()
         {
@@ -148,6 +205,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                     _noteSFXs[i] = sfx;
                 }
             }
+            ReadAnswerOffset();
+        }
+#endif
+        /// <summary>Reads the source timing corrections applied to the answer track.</summary>
+        private void ReadAnswerOffset()
+        {
             var userSettings = MajEnv.UserSettings;
             var systemSettings = MajEnv.SystemSettings;
             if (userSettings.Judge.OffsetUnit == OffsetUnitOption.Second)
@@ -159,6 +222,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 _answerOffsetSec = (userSettings.Judge.AnswerOffset + systemSettings.Debug.DisplayOffset) * MajEnv.FRAME_LENGTH_SEC;
             }
         }
+#if !GODOT
         private void Start()
         {
             _noteController = Majdata<INoteController>.Instance!;
@@ -180,10 +244,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         }
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnPreUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create("NoteAudioManager.OnPreUpdate"))
+#endif
             {
                 for (var i = 0; i < _noteSFXPlaybackRequests.Length; i++)
                 {
@@ -191,12 +258,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 }
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnLateUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create("NoteAudioManager.OnLateUpdate"))
+#endif
             {
                 AnswerSFXUpdate();
                 for (var i = 0; i < _noteSFXPlaybackRequests.Length; i++)
@@ -315,8 +386,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 }
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void AnswerSFXUpdate()
         {
@@ -327,7 +400,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                     return;
                 }
                 var timingPoints = _answerTimingPoints.Span;
+#if GODOT
+                var thisFrameSec = ThisFrameSec;
+#else
                 var thisFrameSec = _noteController.ThisFrameSec;
+#endif
                 var offset = ANSWER_PLAYBACK_OFFSET_SEC;
                 var i = 0;
                 for (; i < timingPoints.Length; )
@@ -341,7 +418,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                         if (sfxInfo.IsClock)
                         {
                             _noteSFXPlaybackRequests[ANSWER_CLOCK] = true;
+#if !GODOT
                             _xxlbController.Stepping();
+#endif
                         }
                         else
                         {
@@ -363,8 +442,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 MajDebug.LogException(e);
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void PlayTapSound(in NoteJudgeResult judgeResult)
         {
@@ -421,8 +502,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                     break;
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void PlayBreakTapSound(in NoteJudgeResult judgeResult)
         {
@@ -949,6 +1032,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             track.CurrentSec = playbackSpeed > 0f ? musicSec / playbackSpeed : musicSec;
         }
 
+        /// <summary>Stops note sounds and discards pending requests when a round ends early.</summary>
         internal void Clear()
         {
             DisposeAnswerTrack();
@@ -963,24 +1047,30 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             }
             _isTouchHoldRiserPlaying = false;
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void PlayTouchSound()
         {
             _noteSFXPlaybackRequests[TOUCH] = true;
             //_audioManager.PlaySFX("touch.wav");
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void PlayHanabiSound()
         {
             _noteSFXPlaybackRequests[FIREWORK] = true;
             //_audioManager.PlaySFX("touch_hanabi.wav");
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void PlayTouchHoldSound()
         {
@@ -989,16 +1079,20 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             //if(!riser.IsPlaying)
             //    _audioManager.PlaySFX("touch_Hold_riser.wav");
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void StopTouchHoldSound()
         {
             _noteSFXPlaybackRequests[TOUCHHOLD] = false;
             //_audioManager.StopSFX("touch_Hold_riser.wav");
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void PlaySlideSound(bool isBreak)
         {
@@ -1013,8 +1107,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 //_audioManager.PlaySFX("slide.wav");
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
 
         public void PlayBreakSlideEndSound()

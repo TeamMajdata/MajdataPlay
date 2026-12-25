@@ -95,7 +95,12 @@ namespace MajdataPlay.Tests.Plugins.Threading
             var name = TaskTrackerIsolation.UniqueName("default-scene");
             var source = new TaskCompletionSource<int>();
 
+#if GODOT
+            // Select the plugin overload when the game and plugin fixtures run together.
+            source.Task.Register(name, sceneName: null);
+#else
             source.Task.Register(name);
+#endif
 
             Assert.That(TaskTrackerIsolation.Single(name).SceneName, Is.EqualTo(TaskTrackerIsolation.DescribeActiveScene()));
             source.SetResult(1);

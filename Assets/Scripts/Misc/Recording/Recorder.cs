@@ -1,12 +1,18 @@
 using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg;
 using MajdataPlay.IO;
+#if !GODOT
 using MajdataPlay.Runtime;
+#endif
 using MajdataPlay.Settings;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Recording
@@ -51,7 +57,12 @@ namespace MajdataPlay.Recording
                 return;
             }
             s_isInited = true;
-            if ((PlatformInfo.IsAndroid || PlatformInfo.IsIOS) && MajEnv.SystemSettings.Common.RecordMode == RecordModeOption.OBSTrigger)
+#if GODOT
+            var mobile = Godot.OS.HasFeature("mobile");
+#else
+            var mobile = PlatformInfo.IsAndroid || PlatformInfo.IsIOS;
+#endif
+            if (mobile && MajEnv.SystemSettings.Common.RecordMode == RecordModeOption.OBSTrigger)
             {
                 MajDebug.LogWarning(nameof(Recorder), "OBS Trigger recording is not supported on mobile platforms.");
                 return;
@@ -62,19 +73,30 @@ namespace MajdataPlay.Recording
                     s_recorder = new OBSRecorder();
                     break;
                 case RecordModeOption.FFmpeg:
+                    var audio = MajInstances.AudioManager.CreateAudioRecorder();
+#if GODOT
+                    var capturer = new PlayerCapture(PlayerSession.Instance.GetWindow(), audio);
+#else
                     var capturer = SceneSwitcher.MainCamera.GetComponent<FFmpegCameraCapturer>();
+#endif
                     var encodingSetting = MajEnv.SystemSettings.Encoding;
-                    s_recorder = new FFmpegRecorder(capturer, MajInstances.AudioManager.CreateAudioRecorder(),
+                    s_recorder = new FFmpegRecorder(capturer, audio,
                         encodingSetting.ContainerFormat, encodingSetting.AudioGain);
                     var options = capturer.Options;
+#if GODOT
+                    var viewport = PlayerSession.Instance.GetWindow().Size;
+                    options.Height = GetCaptureDimension(viewport.Y, encodingSetting.ResolutionScale);
+                    options.Width = GetCaptureDimension(viewport.X, encodingSetting.ResolutionScale);
+#else
                     options.Height = GetCaptureDimension(Screen.height, encodingSetting.ResolutionScale);
                     options.Width = GetCaptureDimension(Screen.width, encodingSetting.ResolutionScale);
+#endif
                     options.Format = encodingSetting.EncodingFormat;
                     options.FrameRate = encodingSetting.FrameRate;
                     options.RateControlMode = encodingSetting.RateControlMode;
                     options.BitRate = encodingSetting.BitRate;
                     options.MaximumBitRate = Math.Max(encodingSetting.BitRate, encodingSetting.MaximumBitRate);
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
                     Android.AndroidCapturePolicy.RequireHardware(options);
 #else
                     options.PreferredEncoderType = (VideoEncoderType)encodingSetting.PreferredEncoder;
@@ -163,6 +185,16 @@ namespace MajdataPlay.Recording
             }
             s_recorder.OnLateUpdate();
         }
+#if GODOT
+        /// <summary>Releases the current capture device after the last save has completed.</summary>
+        internal static void Shutdown()
+        {
+            s_recorder?.Dispose();
+            s_recorder = null;
+            GameManager.OnAppQuit -= OnApplicationQuit;
+            s_isInited = false;
+        }
+#endif
         internal static void OnSettingsChanged()
         {
             if (s_recorder is not null)

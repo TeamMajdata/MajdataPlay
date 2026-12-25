@@ -116,7 +116,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [Test]
         public void Resolve_DropsInvalidEntries()
         {
+#if !GODOT
             LogAssert.ignoreFailingMessages = true;
+#endif
             try
             {
                 Assert.That(Resolve(nameof(SelectionProbe.Invalid)).IsEmpty, Is.True);
@@ -124,7 +126,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             }
             finally
             {
+#if !GODOT
                 LogAssert.ignoreFailingMessages = false;
+#endif
             }
             Assert.That(Resolve(nameof(SelectionProbe.Plain)), Is.SameAs(SettingValueSelection.Empty));
             Assert.Throws<ArgumentNullException>(() => SettingValueSelection.Resolve(null!, "Name", null));

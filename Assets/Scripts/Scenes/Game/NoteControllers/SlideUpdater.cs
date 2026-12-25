@@ -11,11 +11,34 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+#else
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine.Profiling;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Controllers
 {
+#if GODOT
+    /// <summary>Activates the original sorted slide bindings on the Godot song clock.</summary>
+    internal sealed class SlideUpdater : IDisposable
+    {
+        /// <summary>Attaches this queue to the active song.</summary>
+        /// <param name="clock">The controller supplying the current chart time.</param>
+        internal SlideUpdater(INoteTimeProvider clock)
+        {
+            _noteTimeProvider = clock;
+        }
+
+        /// <summary>Returns the rented bindings when the chart or editor transport is retired.</summary>
+        public void Dispose()
+        {
+            Clear();
+            _slideBindings.Dispose();
+            _activatedSlides.Dispose();
+        }
+#else
     internal sealed class SlideUpdater : NoteUpdater<SlideBase>
     {
         const string UPDATER_NAME = "SlideUpdater";
@@ -24,6 +47,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         const string FIXED_UPDATE_METHOD_NAME = UPDATER_NAME + ".FixedUpdate";
         const string LATE_UPDATE_METHOD_NAME = UPDATER_NAME + ".LateUpdate";
 
+#endif
         ReadOnlyMemory<SlideQueueInfo> _queueInfos = ReadOnlyMemory<SlideQueueInfo>.Empty;
 
         readonly PooledList<SlideBinding> _slideBindings = new PooledList<SlideBinding>();
@@ -35,11 +59,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         INoteTimeProvider _noteTimeProvider;
         
 
+#if GODOT
+        /// <summary>Builds the sorted slide appearance bindings.</summary>
+        internal void Init()
+#else
         void Awake()
         {
             Majdata<SlideUpdater>.Instance = this;
         }
         public override void Init()
+#endif
         {
             for (var i = 0; i < _queueInfos.Length; i++)
             {
@@ -51,6 +80,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 });
             }
         }
+#if !GODOT
         void OnDestroy()
         {
             Majdata<SlideUpdater>.Free();
@@ -61,6 +91,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             _noteTimeProvider = Majdata<INoteController>.Instance!;
             Clear();
         }
+#endif
         void Clear()
         {
             _queueInfos = ReadOnlyMemory<SlideQueueInfo>.Empty;
@@ -80,19 +111,25 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             buffer.CopyTo(queueInfos.Span);
             _queueInfos = queueInfos;
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnFixedUpdate()
         {
 
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnLateUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create(LATE_UPDATE_METHOD_NAME))
+#endif
             {
                 var len = _activatedSlides.Count;
                 for (var i = 0; i < len; i++)
@@ -108,12 +145,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 }
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create(UPDATE_METHOD_NAME))
+#endif
             {
                 ref var activatedSlides = ref MemoryMarshal.GetReference(_activatedSlides.AsSpan());
                 var slideCount = _activatedSlides.Count;
@@ -128,12 +169,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 }
             }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnPreUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create(PRE_UPDATE_METHOD_NAME))
+#endif
             {
                 var thisFrameSec = _noteTimeProvider.ThisFrameSec;
                 if (_queueInfos.Length - _slideBindingCursor > 0)
@@ -145,6 +190,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                         var appearTiming = binding.AppearTiming;
                         if (thisFrameSec >= appearTiming)
                         {
+#if GODOT
+                            queueInfo.SlideObject.View.ActivateSlide();
+#endif
                             queueInfo.SlideObject.SetActive(true);
                             _activatedSlides.Add(binding);
                         }
@@ -171,6 +219,29 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         {
             public required float AppearTiming { get; init; }
             public required SlideQueueInfo QueueInfo { get; init; }
+#if GODOT
+            /// <summary>Retains the source slide record until it reaches the activation threshold.</summary>
+            /// <param name="queueInfo">The corresponding chart path.</param>
+            public SlideBinding(SlideQueueInfo queueInfo)
+            {
+                QueueInfo = queueInfo;
+            }
+
+            /// <summary>Gets the state of the original single or Wi-Fi controller.</summary>
+            public NoteStatus State => QueueInfo.SlideObject.State;
+
+            /// <summary>Runs the ordered timing and finish checks.</summary>
+            public void OnPreUpdate()
+            {
+                QueueInfo.SlideObject.OnPreUpdate();
+            }
+
+            /// <summary>Applies source sensor and autoplay changes after the input snapshot.</summary>
+            public void OnUpdate()
+            {
+                QueueInfo.SlideObject.OnUpdate();
+            }
+#else
             public NoteStatus State
             {
                 [Il2CppSetOption(Option.NullChecks, false)]
@@ -257,6 +328,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                         break;
                 }
             }
+#endif
         }
     }
 }

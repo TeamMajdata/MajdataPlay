@@ -9,7 +9,12 @@ using MajdataPlay.Settings;
 using MajdataPlay.Tests.Game.Notes.PlayMode.Doubles;
 using MajdataPlay.Tests.Game.Notes.PlayMode.Support;
 using NUnit.Framework;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+using SpriteRenderer = MajdataPlay.GodotPlayer.NoteSprite;
+#else
 using UnityEngine;
+#endif
 using UnityEngine.TestTools;
 
 #nullable enable
@@ -71,12 +76,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects and lets Unity run their Start messages.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+        }
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
             _rig = new GameplayRig();
             yield return null;
         }
+#endif
 
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         [TearDown]
@@ -254,22 +267,48 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             slide.RunSetSlideBarAlpha(0.5f);
             Assert.That(bars[1].enabled, Is.True);
+#if GODOT
+            Assert.That(bars[1].color.A, Is.EqualTo(0.5f));
+#else
             Assert.That(bars[1].color.a, Is.EqualTo(0.5f));
+#endif
 
             slide.RunSetSlideBarAlpha(0f);
             Assert.That(bars[1].enabled, Is.False);
 
+#if GODOT
+            slide.RunSetSlideBarMaterial(NoteMaterial.Break);
+            Assert.That(bars[2].sharedMaterial, Is.EqualTo(NoteMaterial.Break));
+#else
             slide.RunSetSlideBarMaterial(_rig.BreakMaterial);
             Assert.That(bars[2].sharedMaterial, Is.SameAs(_rig.BreakMaterial));
+#endif
 
+#if GODOT
+            slide.RunSetSlideBarAlphaAndMaterial(0.25f, NoteMaterial.HoldShine);
+#else
             slide.RunSetSlideBarAlphaAndMaterial(0.25f, _rig.HoldShineMaterial);
+#endif
             Assert.That(bars[0].enabled, Is.True);
+#if GODOT
+            Assert.That(bars[0].color.A, Is.EqualTo(0.25f));
+            Assert.That(bars[0].sharedMaterial, Is.EqualTo(NoteMaterial.HoldShine));
+#else
             Assert.That(bars[0].color.a, Is.EqualTo(0.25f));
             Assert.That(bars[0].sharedMaterial, Is.SameAs(_rig.HoldShineMaterial));
+#endif
 
+#if GODOT
+            slide.RunSetSlideBarAlphaAndMaterial(0f, NoteMaterial.Default);
+#else
             slide.RunSetSlideBarAlphaAndMaterial(0f, _rig.DefaultMaterial);
+#endif
             Assert.That(bars[0].enabled, Is.False);
+#if GODOT
+            Assert.That(bars[0].sharedMaterial, Is.EqualTo(NoteMaterial.Default));
+#else
             Assert.That(bars[0].sharedMaterial, Is.SameAs(_rig.DefaultMaterial));
+#endif
         }
 
         /// <summary>Checks every phase of the bar fade-in, ending with the break material.</summary>
@@ -289,22 +328,43 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             _rig.Controller.ThisFrameSec = 1.1f;
             slide.RunSlideBarFadeIn();
+#if GODOT
+            Assert.That(bars[0].color.A, Is.EqualTo(0.25f).Within(1e-4f));
+#else
             Assert.That(bars[0].color.a, Is.EqualTo(0.25f).Within(1e-4f));
+#endif
 
             _rig.Controller.ThisFrameSec = 1.3f;
             slide.RunSlideBarFadeIn();
+#if GODOT
+            Assert.That(bars[0].color.A, Is.EqualTo(0.5f).Within(1e-4f));
+#else
             Assert.That(bars[0].color.a, Is.EqualTo(0.5f).Within(1e-4f));
+#endif
             Assert.That(slide.FadeInFlag, Is.EqualTo(0u));
 
             _rig.Controller.ThisFrameSec = 1.6f;
             slide.RunSlideBarFadeIn();
+#if GODOT
+            Assert.That(bars[0].color.A, Is.EqualTo(1f));
+            Assert.That(bars[0].sharedMaterial, Is.EqualTo(NoteMaterial.Break));
+#else
             Assert.That(bars[0].color.a, Is.EqualTo(1f));
             Assert.That(bars[0].sharedMaterial, Is.SameAs(_rig.BreakMaterial));
+#endif
             Assert.That(slide.FadeInFlag, Is.EqualTo(1u));
 
+#if GODOT
+            bars[0].color = Godot.Colors.Transparent;
+#else
             bars[0].color = Color.clear;
+#endif
             slide.RunSlideBarFadeIn();
+#if GODOT
+            Assert.That(bars[0].color.A, Is.EqualTo(0f));
+#else
             Assert.That(bars[0].color.a, Is.EqualTo(0f));
+#endif
         }
 
         /// <summary>Checks that fading is skipped for hidden tracks, uninitialized slides and ends with a plain alpha.</summary>
@@ -329,11 +389,19 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             noTrack.RunSlideBarFadeIn();
             plain.RunSlideBarFadeIn();
 
+#if GODOT
+            Assert.That(uninitializedBars[0].color.A, Is.EqualTo(1f));
+#else
             Assert.That(uninitializedBars[0].color.a, Is.EqualTo(1f));
+#endif
             Assert.That(uninitialized.FadeInFlag, Is.EqualTo(0u));
             Assert.That(noTrack.FadeInFlag, Is.EqualTo(0u));
             Assert.That(plain.FadeInFlag, Is.EqualTo(1u));
+#if GODOT
+            Assert.That(plainBars[0].sharedMaterial, Is.Not.EqualTo(NoteMaterial.Break));
+#else
             Assert.That(plainBars[0].sharedMaterial, Is.Not.SameAs(_rig.BreakMaterial));
+#endif
             Assert.That(noTrackBars[0].enabled, Is.True);
         }
 
@@ -609,7 +677,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var slide = CreateSlide();
             Assert.That(slide.RunPlaySlideOK(JudgeGrade.Perfect), Is.False);
 
+#if GODOT
+            slide.SetSlideOK(_rig.SlideOKUpdater.Create(false));
+#else
             slide.SetSlideOK(NoteTemplates.AddSlideOK(slide.transform));
+#endif
             Assert.That(slide.RunPlaySlideOK(JudgeGrade.Perfect), Is.True);
 
             _rig.UserSettings.Judge.SlideJudgeType = JudgeDisplayOption.MissOnly;
@@ -617,6 +689,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(slide.RunPlaySlideOK(JudgeGrade.Miss), Is.True);
         }
 
+#if !GODOT
         /// <summary>Checks that stars follow the active state and can be forgotten.</summary>
         [Test]
         public void Stars_FollowActiveStateAndCanBeDestroyed()
@@ -639,6 +712,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(star.enabled, Is.False);
             Assert.That(slide.GetStar(1), Is.Null);
         }
+#endif
 
         /// <summary>Checks the timing, position and flag properties of slides.</summary>
         [Test]
@@ -679,9 +753,16 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         /// <summary>Creates a probe slide of the given type whose answer timing is two seconds.</summary>
         /// <typeparam name="T">The probe type.</typeparam>
         /// <returns>The probe.</returns>
+#if GODOT
+        private T CreateSlide<T>() where T : SlideBase, new()
+        {
+            var slide = _rig.SpawnSlide<T>();
+            slide.View.Slide!.Result = null;
+#else
         private T CreateSlide<T>() where T : SlideBase
         {
             var slide = _rig.Objects.Add<T>();
+#endif
             PrivateMember.SetField(slide, "JudgeTiming", AnswerTiming);
             slide.Timing = AnswerTiming;
             return slide;
@@ -696,7 +777,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var bars = new SpriteRenderer[count];
             for (var i = 0; i < count; i++)
             {
+#if GODOT
+                bars[i] = new SpriteRenderer { enabled = true };
+#else
                 bars[i] = NoteTemplates.RendererChild($"Bar{i}", slide.transform);
+#endif
                 slide.AddBar(bars[i]);
             }
             return bars;

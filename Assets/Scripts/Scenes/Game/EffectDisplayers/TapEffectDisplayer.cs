@@ -5,12 +5,60 @@ using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Scenes.Game.Utils;
 using MajdataPlay.Utils;
 using System.Runtime.CompilerServices;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+using Sprite = Godot.Texture2D;
+#else
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game
 {
+#if GODOT
+    /// <summary>Uses the original judgment and timing rules with Godot texture targets.</summary>
+    internal class TapEffectDisplayer
+    {
+        /// <summary>Original Perfect and break trigger selection.</summary>
+        private readonly TapPerfectEffectDisplayer _perfectDisplayer = new();
+
+        /// <summary>Original Great trigger selection.</summary>
+        private readonly TapGreatEffectDisplayer _greatDisplayer = new();
+
+        /// <summary>Original Good trigger selection.</summary>
+        private readonly TapGoodEffectDisplayer _goodDisplayer = new();
+
+        /// <summary>Clip chosen for the current hit, independent of the grade label.</summary>
+        internal string? Clip => _perfectDisplayer.Clip ?? _greatDisplayer.Clip ?? _goodDisplayer.Clip;
+
+        /// <summary>Clears all requests before reusing this controller.</summary>
+        private void Reset()
+        {
+            _perfectDisplayer.Reset();
+            _greatDisplayer.Reset();
+            _goodDisplayer.Reset();
+        }
+
+        /// <summary>Result label assigned by the original grade controller.</summary>
+        protected readonly JudgeTextDisplayer JudgeTextDisplayer = new();
+
+        /// <summary>Timing displayed alongside the grade.</summary>
+        private readonly FastLateDisplayer _fastLateDisplayerA = new();
+
+        /// <summary>Timing displayed in place of the grade.</summary>
+        private readonly FastLateDisplayer _fastLateDisplayerB = new();
+
+        /// <summary>Matches the original distance check in Start.</summary>
+        private bool _isEnabled => MajEnv.UserSettings.Judge.OuterJudgeDistance != 0 &&
+            (this is not TouchHoldEffectDisplayer || MajEnv.UserSettings.Judge.InnerJudgeDistance != 0);
+
+        /// <summary>Selected grade texture or null when the grade was filtered.</summary>
+        internal Sprite? Label => JudgeTextDisplayer.Texture;
+
+        /// <summary>Timing texture from the active source displayer.</summary>
+        internal Sprite? Timing => _fastLateDisplayerA.Texture ?? _fastLateDisplayerB.Texture;
+#else
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     internal class TapEffectDisplayer : MonoBehaviour
@@ -130,12 +178,16 @@ namespace MajdataPlay.Scenes.Game
             _fastLateDisplayerA.Reset();
             _fastLateDisplayerB.Reset();
         }
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Play(in NoteJudgeResult judgeResult)
         {
             JudgeTextDisplayer.Reset();
             _fastLateDisplayerA.Reset();
             _fastLateDisplayerB.Reset();
+#if GODOT
+            Reset();
+#endif
             PlayEffect(judgeResult);
             if (!_isEnabled)
             {

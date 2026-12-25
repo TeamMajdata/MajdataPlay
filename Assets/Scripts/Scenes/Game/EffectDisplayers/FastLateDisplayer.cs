@@ -8,11 +8,38 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+using Sprite = Godot.Texture2D;
+#else
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game
 {
+#if GODOT
+    /// <summary>Routes the source fast or late sprite to the same canvas as the grade.</summary>
+    internal sealed class FastLateDisplayer
+    {
+        /// <summary>Current timing sprite.</summary>
+        private JudgmentSprite textRenderer;
+
+        /// <summary>Fast texture from the active source skin.</summary>
+        private readonly Sprite? fastSprite = MajInstances.SkinManager.GetJudgeTextSkin().Fast;
+
+        /// <summary>Late texture from the active source skin.</summary>
+        private readonly Sprite? lateSprite = MajInstances.SkinManager.GetJudgeTextSkin().Late;
+
+        /// <summary>The selected sprite, if a timing marker is requested.</summary>
+        internal Sprite? Texture => textRenderer.sprite;
+
+        /// <summary>Clears the timing marker for the next judgment.</summary>
+        internal void Reset()
+        {
+            textRenderer.sprite = null;
+        }
+#else
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     internal sealed class FastLateDisplayer: MajComponent
@@ -84,6 +111,7 @@ namespace MajdataPlay.Scenes.Game
         {
             SetActive(false);
         }
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Play(in NoteJudgeResult judgeResult)
         {
@@ -92,7 +120,9 @@ namespace MajdataPlay.Scenes.Game
                 Reset();
                 return;
             }
+#if !GODOT
             SetActive(true);
+#endif
             if (judgeResult.IsFast)
             {
                 textRenderer.sprite = fastSprite;
@@ -101,6 +131,7 @@ namespace MajdataPlay.Scenes.Game
             {
                 textRenderer.sprite = lateSprite;
             }
+#if !GODOT
             if (judgeResult.IsBreak)
             {
                 _expectedTrigger = BREAK_ANIM_HASH;
@@ -110,7 +141,9 @@ namespace MajdataPlay.Scenes.Game
                 _expectedTrigger = PERFECT_ANIM_HASH;
             }
             _animRemainingTime = ANIM_LENGTH_SEC;
+#endif
         }
+#if !GODOT
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override void SetActive(bool state)
         {
@@ -147,5 +180,6 @@ namespace MajdataPlay.Scenes.Game
                     break;
             }
         }
+#endif
     }
 }

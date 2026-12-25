@@ -1,3 +1,12 @@
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+using MajdataPlay.Numerics;
+using MajdataPlay.Settings;
+using MajdataPlay.Settings.Runtime;
+using System;
+using System.Reflection;
+#else
 using LitMotion;
 using MajdataPlay.Editor;
 using MajdataPlay.Numerics;
@@ -9,25 +18,61 @@ using System.Reflection;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Setting
 {
+#if GODOT
+    /// <summary>Exposes the original menu state to the Godot prefab renderer.</summary>
+    internal sealed class Menu : IDisposable
+    {
+        /// <summary>Manager owning this category.</summary>
+        private readonly SettingManager _manager;
+
+        /// <summary>Original cursor position between the visible option slots.</summary>
+        private float _listCursorPos;
+
+        /// <summary>Gets the selected option index in the filtered list.</summary>
+        public int SelectedIndex { get; private set; }
+
+        /// <summary>Gets the category name used for localization and cursor restoration.</summary>
+        public string Name { get; }
+
+        /// <summary>Gets whether this menu is currently active.</summary>
+        private bool isActiveAndEnabled => ReferenceEquals(_manager.Current, this);
+
+        /// <summary>Binds the reflected option container without allocating a Unity object.</summary>
+        /// <param name="manager">Owner of the menu.</param>
+        /// <param name="name">Original category identifier.</param>
+        /// <param name="instance">Setting object bound to the menu.</param>
+        internal Menu(SettingManager manager, string name, object instance)
+        {
+            _manager = manager;
+            Name = name;
+            Instance = instance;
+        }
+
+#else
     public class Menu : MonoBehaviour
     {
+#endif
         private const float OPTION_MOVE_DURATION = 0.18f;
         private const int VISIBLE_OPTION_RADIUS = 1;
-        private const int RENDERING_ADVANCED_CLICK_COUNT = 10;
         // Three resting views plus one incoming/outgoing view during a slide.
         internal const int OPTION_POOL_CAPACITY = (VISIBLE_OPTION_RADIUS * 2) + 2;
-        private static readonly Vector3 s_unselectedOptionScale = Vector3.one * 0.6f;
+        private static readonly Vector3 s_unselectedOptionScale = new(0.6f, 0.6f, 0.6f);
         private static readonly Color s_selectedOptionColor = new(0.8823529f, 0.8078431f, 0.6392157f, 1f);
         private static readonly Color s_unselectedOptionColor = new(0.3607843f, 0.3098039f, 0.2862745f, 1f);
 
+#if !GODOT
         [field: SerializeField, ReadOnlyField]
         public string Name { get; set; } = string.Empty;
 
         [field: SerializeField, ReadOnlyField]
         public int SelectedIndex { get; private set; }
+#endif
+        private const int RENDERING_ADVANCED_CLICK_COUNT = 10;
+
         /// <summary>
         /// Option对象<para>e.g. UserSetting.Game</para>
         /// </summary>
@@ -41,6 +86,7 @@ namespace MajdataPlay.Scenes.Setting
         /// </summary>
         internal SettingVisibility Visibility { get; set; } = SettingVisibility.Always;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("optionPrefab")]
         private GameObject _optionPrefab = null!;
@@ -50,6 +96,7 @@ namespace MajdataPlay.Scenes.Setting
         [SerializeField, ReadOnlyField]
         private float _listCursorPos = 0;
 
+#endif
         private PropertyInfo[] _properties = Array.Empty<PropertyInfo>();
         private OptionData[] _optionData = Array.Empty<OptionData>();
         private SettingVisibility[] _optionVisibilities = Array.Empty<SettingVisibility>();
@@ -64,15 +111,22 @@ namespace MajdataPlay.Scenes.Setting
         private readonly Option?[] _visibleOptions = new Option?[OPTION_POOL_CAPACITY];
         private readonly int[] _visibleIndices = { -1, -1, -1, -1 };
 
+#if GODOT
+        /// <summary>Tracks the same OutQuad cursor motion as LitMotion.</summary>
+        private Tween? _optionAnim;
+#else
         private MotionHandle _optionAnim;
+#endif
         private bool _isInitialized = false;
         private bool _needsLayout;
 
         private readonly SettingConfig _settingConfig = MajEnv.RuntimeConfig?.Setting ?? new();
+#if !GODOT
         private void Awake()
         {
             _manager = FindAnyObjectByType<SettingManager>();
         }
+#endif
         public void Init()
         {
             if (_isInitialized)
@@ -93,16 +147,30 @@ namespace MajdataPlay.Scenes.Setting
             _displayedPropertyIndices = new int[_properties.Length];
             _renderingOptions = Instance as RenderingOptions;
             UpdateOptionVisibility(true);
+#if !GODOT
             _manager.InitializeOptionPool(_optionPrefab);
+#endif
             _isInitialized = true;
         }
+#if !GODOT
         private void OnEnable()
         {
             // Do not reparent pooled children while Unity is activating this hierarchy.
             _needsLayout = _isInitialized && FindVisibleOption(SelectedIndex) is null;
         }
+#endif
+#if GODOT
+        /// <summary>Refreshes visible model values and the conditional option window after input.</summary>
+        internal void LateUpdate()
+        {
+            foreach (var option in _visibleOptions)
+            {
+                option?.LateUpdate();
+            }
+#else
         private void LateUpdate()
         {
+#endif
             // Options edited during Update show or hide their dependent options before this frame renders.
             UpdateOptionVisibility();
             if (_needsLayout)
@@ -110,6 +178,7 @@ namespace MajdataPlay.Scenes.Setting
                 SnapDisplayerTo(SelectedIndex);
             }
         }
+#if !GODOT
         private void OnDisable()
         {
             ResetRenderingAdvancedInput();
@@ -120,6 +189,12 @@ namespace MajdataPlay.Scenes.Setting
         private void OnDestroy()
         {
             _optionAnim.TryCancel();
+#else
+        /// <summary>Releases the bound option enumerators.</summary>
+        public void Dispose()
+        {
+            ReleaseVisibleOptions();
+#endif
             foreach (var data in _optionData)
             {
                 data?.Dispose();
@@ -205,6 +280,7 @@ namespace MajdataPlay.Scenes.Setting
                 option?.RefreshEnumerator();
             }
         }
+#if !GODOT
         internal void CollectWarmupText(SettingFontWarmup warmup, IEnumerable<TMP_FontAsset> optionFonts, TMP_FontAsset descriptionFont)
         {
             foreach (var data in _optionData)
@@ -216,6 +292,7 @@ namespace MajdataPlay.Scenes.Setting
         /// Localizes the menu title for the current language.
         /// </summary>
         /// <returns>The translated title, or its primary key when no translation exists.</returns>
+#endif
         internal string GetLocalizedTitle()
         {
             TitleTranslation ??= SettingReflectionCache.GetMenuTranslation(null, Name);
@@ -245,6 +322,15 @@ namespace MajdataPlay.Scenes.Setting
             // Keep the selected view in the bounded window even after rapid repeated input.
             _listCursorPos = Mathf.Clamp(_listCursorPos, targetPos - 1, targetPos + 1);
             UpdateDisplayerPosition();
+#if GODOT
+            _optionAnim = _manager.OptionsRoot.CreateTween().SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+            _optionAnim.TweenMethod(Callable.From<float>(position =>
+            {
+                _listCursorPos = position;
+                UpdateDisplayerPosition();
+            }), _listCursorPos, targetPos, duration);
+            _optionAnim.Finished += CompleteOptionMove;
+#else
             _optionAnim = LMotion.Create(_listCursorPos, targetPos, duration)
                                      .WithScheduler(MotionScheduler.PostLateUpdate)
                                      .WithEase(Ease.OutQuad)
@@ -254,6 +340,7 @@ namespace MajdataPlay.Scenes.Setting
                                          menu._listCursorPos = x;
                                          menu.UpdateDisplayerPosition();
                                      });
+#endif
         }
         private void CompleteOptionMove()
         {
@@ -286,6 +373,10 @@ namespace MajdataPlay.Scenes.Setting
                 var distance = i - _listCursorPos;
                 var optionDisplayer = EnsureOption(i);
                 optionDisplayer.SetSelected(i == SelectedIndex);
+#if GODOT
+                optionDisplayer.Place(GetOptionTransformPosition(distance), GetOptionTransformScale(distance));
+                optionDisplayer.SetTextColor(GetOptionTextColor(distance));
+#else
                 optionDisplayer.transform.localPosition = GetOptionTransformPosition(distance);
                 optionDisplayer.transform.localScale = GetOptionTransformScale(distance);
                 optionDisplayer.SetTextColor(GetOptionTextColor(distance));
@@ -293,6 +384,7 @@ namespace MajdataPlay.Scenes.Setting
                 {
                     optionDisplayer.gameObject.SetActive(true);
                 }
+#endif
             }
         }
         private Option? FindVisibleOption(int index)
@@ -375,7 +467,11 @@ namespace MajdataPlay.Scenes.Setting
 
             var slot = Array.IndexOf(_visibleIndices, -1);
             var data = _optionData[_displayedPropertyIndices[index]];
+#if GODOT
+            option = _manager.RentOption();
+#else
             option = _manager.RentOption(transform);
+#endif
             _visibleIndices[slot] = index;
             _visibleOptions[slot] = option;
             option.Bind(_manager, data);
@@ -494,7 +590,11 @@ namespace MajdataPlay.Scenes.Setting
 
         private static Vector3 GetOptionTransformScale(float diff)
         {
+#if GODOT
+            return Vector3.One.Lerp(s_unselectedOptionScale, Mathf.Clamp(Mathf.Abs(diff), 0f, 1f));
+#else
             return Vector3.Lerp(Vector3.one, s_unselectedOptionScale, Mathf.Clamp01(Mathf.Abs(diff)));
+#endif
         }
         private static Vector3 GetOptionTransformPosition(float diff)
         {
@@ -502,7 +602,11 @@ namespace MajdataPlay.Scenes.Setting
         }
         private static Color GetOptionTextColor(float diff)
         {
+#if GODOT
+            return s_selectedOptionColor.Lerp(s_unselectedOptionColor, Mathf.Clamp(Mathf.Abs(diff), 0f, 1f));
+#else
             return Color.Lerp(s_selectedOptionColor, s_unselectedOptionColor, Mathf.Clamp01(Mathf.Abs(diff)));
+#endif
         }
     }
 }

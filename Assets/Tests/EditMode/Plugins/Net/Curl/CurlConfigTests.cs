@@ -9,7 +9,11 @@ using MajdataPlay.Net.Curl.Core.PInvoke;
 using MajdataPlay.Net.Curl.Diagnostics;
 using MajdataPlay.Net.Curl.Utils;
 using NUnit.Framework;
+#if GODOT
+using Godot;
+#else
 using UnityEngine;
+#endif
 
 namespace MajdataPlay.Tests.Plugins.Net.Curl
 {
@@ -285,11 +289,15 @@ namespace MajdataPlay.Tests.Plugins.Net.Curl
             Assert.That(new CurlHttpConfig { CheckCertificateRevocationList = true }.GetSslOptions(), Is.EqualTo(platform));
         }
 
-        /// <summary>Checks that the Windows Editor trusts the native certificate store.</summary>
+        /// <summary>Checks the platform-specific certificate store selection.</summary>
         [Test]
         public void GetPlatformSslOptions_UsesNativeCaOnWindows()
         {
+#if GODOT && !GODOT_WINDOWS
+            Assert.That(CurlUtility.GetPlatformSslOptions(), Is.EqualTo(CurlSslOption.None));
+#else
             Assert.That(CurlUtility.GetPlatformSslOptions(), Is.EqualTo(CurlSslOption.NativeCa));
+#endif
         }
 
         /// <summary>Checks that a success code produces no exception.</summary>
@@ -409,10 +417,17 @@ namespace MajdataPlay.Tests.Plugins.Net.Curl
             var previous = PrivateMember.GetStaticField<string>(typeof(CurlUtility), "_androidCAPath");
             try
             {
+#if GODOT
+                var data = ProjectSettings.GlobalizePath("user://");
+                CurlUtility.BindAndroidCertificates(data);
+                var path = PrivateMember.GetStaticField<string>(typeof(CurlUtility), "_androidCAPath");
+                Assert.That(path, Is.EqualTo(Path.Combine(data, "Runtime", "Networking", "ca.pem")));
+#else
                 PrivateMember.InvokeStatic(typeof(CurlUtility), "SBUnityNMSL");
 
                 var path = PrivateMember.GetStaticField<string>(typeof(CurlUtility), "_androidCAPath");
                 Assert.That(path, Is.EqualTo(Path.Combine(Application.persistentDataPath, "Runtime", "Networking", "ca.pem")));
+#endif
             }
             finally
             {

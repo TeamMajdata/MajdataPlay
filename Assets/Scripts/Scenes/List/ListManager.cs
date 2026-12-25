@@ -1,5 +1,11 @@
 using Cysharp.Threading.Tasks;
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+#else
 using LitMotion;
+using SceneTiming = Cysharp.Threading.Tasks.UniTask;
+#endif
 using MajdataPlay.Buffers;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
@@ -12,17 +18,49 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+#if !GODOT
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.List
 {
+#if GODOT
+    /// <summary>Routes the original list actions and transitions through a converted Godot scene.</summary>
+    internal sealed class ListManager : IUiInputRoot, IDisposable
+    {
+        /// <summary>Owner of the foreground animation and converted Unity controls.</summary>
+        private readonly ListScene _scene;
+
+        /// <summary>Attaches the original list controller to the active scene.</summary>
+        /// <param name="scene">The host providing the serialized view references.</param>
+        internal ListManager(ListScene scene)
+        {
+            _scene = scene;
+            _coverListManager = scene.Carousel;
+            _collectionListManager = PlayerSession.Instance.Catalog;
+            _userProfileDisplayer = scene.Profile;
+            _favoriteAdder = scene.Favorite;
+            Awake();
+            UiInputRouter.Register(this, scene);
+            Start();
+        }
+
+        /// <summary>Stops gesture dispatch and outstanding requests when the list is closed.</summary>
+        public void Dispose()
+        {
+            UiInputRouter.Unregister(this);
+            _quickSlideAnim.TryCancel();
+            OnDestroy();
+            _cts.Dispose();
+        }
+#else
     public class ListManager : MonoBehaviour, ISceneManager, IUiInputRoot
     {
+#endif
         /// <inheritdoc/>
         MajScenes IUiInputRoot.InputScene => MajScenes.List;
 
-        private const int MAX_ALLOWED_INACTIVE_TIME_MIN = 5;
         public CancellationToken CancellationToken
         {
             get
@@ -41,6 +79,19 @@ namespace MajdataPlay.Scenes.List
         private float _recommendRefreshTimer = 0f;
         private float _inactiveTimeSec = 0f;
 
+#if GODOT
+        /// <summary>The source song carousel using the converted sprite slots.</summary>
+        private readonly CoverListManager _coverListManager;
+
+        /// <summary>Session-owned collection controller.</summary>
+        private readonly CollectionListManager _collectionListManager;
+
+        /// <summary>Converted account view from the sub-display.</summary>
+        private readonly UserInfoDisplayer _userProfileDisplayer;
+
+        /// <summary>The favorite action bound to the centre cover.</summary>
+        private readonly FavoriteAdder _favoriteAdder;
+#else
         [SerializeField]
         [FormerlySerializedAs("coverListManager")]
         private CoverListManager _coverListManager;
@@ -70,16 +121,19 @@ namespace MajdataPlay.Scenes.List
             "no_touch_5.wav", "no_touch_6.wav", "no_touch_7.wav"
         };
 
-        // How often the List checks for recommendation feeds to fetch again (SongStorage refetches those older
-        // than 10 minutes), so the server's 30-minute impression window does not lapse while the player browses
-        private const float RECOMMEND_REFRESH_CHECK_SEC = 60f;
+#endif
         private const int QUICK_SLIDE_POSITION_INCREASE = 9;
         private const float QUICK_SLIDE_DURATION_SEC = 0.5f;
 
         private int _quickSlideRemaining = 0;
         private int _quickSlideDirection = 0;
+#if GODOT
+        /// <summary>Godot driver for the original linear quick-slide distance.</summary>
+        private Tween? _quickSlideAnim;
+#else
         private MotionHandle _quickSlideAnim;
 
+#endif
         private readonly ListConfig _listConfig = MajEnv.RuntimeConfig.List;
         private readonly CancellationTokenSource _cts = new();
         /// <summary>Ordered quick-slide candidates for this scene lifetime.</summary>
@@ -112,7 +166,9 @@ namespace MajdataPlay.Scenes.List
         private void Awake()
         {
             Majdata<ListManager>.Instance = this;
+#if !GODOT
             InputManager.TouchButtonRingEdge = 4.8f;
+#endif
             try
             {
                 // One linear pass. Removing by indices collected out of order shifted every later index and
@@ -133,15 +189,24 @@ namespace MajdataPlay.Scenes.List
         }
         private void Start()
         {
+#if GODOT
+            _collectionListManager.Init();
+            _scene.BindCollections(_collectionListManager);
+            _buttonGestures.SuppressSelectionUntilRelease();
+            _isInited = true;
+#else
             _coverListManager = Majdata<CoverListManager>.Instance!;
             _collectionListManager = Majdata<CollectionListManager>.Instance!;
             InitializeCoverListAsync().Forget();
+#endif
             var selectsfx = MajInstances.AudioManager.GetSFX("bgm_select.mp3");
             if (!selectsfx.IsPlaying)
             {
                 MajInstances.AudioManager.PlaySFX("bgm_select.mp3", true);
+#if !GODOT
                 var list = new string[] { "select_song.wav", "select_song_2.wav", "select_song_3.wav", "select_song_4.wav" };
                 MajInstances.AudioManager.PlaySFX(list[UnityEngine.Random.Range(0, list.Length)]);
+#endif
             }
             DisplayUserInfo();
         }
@@ -155,6 +220,7 @@ namespace MajdataPlay.Scenes.List
             _userProfileDisplayer.DisplayUserInfo(apiEndpoint);
         }
 
+#if !GODOT
         private async UniTaskVoid InitializeCoverListAsync()
         {
             try
@@ -188,6 +254,7 @@ namespace MajdataPlay.Scenes.List
             UiInputRouter.Unregister(this);
         }
 
+#endif
         /// <inheritdoc/>
         void IUiInputHandler.CancelInput()
         {
@@ -217,7 +284,9 @@ namespace MajdataPlay.Scenes.List
             _isExited = true;
             _cts.Cancel();
 
+#if !GODOT
             InputManager.TouchButtonRingEdge = 5.4f;
+#endif
             if (ReferenceEquals(Majdata<ListManager>.Instance, this))
             {
                 Majdata<ListManager>.Free();
@@ -225,34 +294,23 @@ namespace MajdataPlay.Scenes.List
             MajEnv.Online.CancelForegroundRequests();
             MajEnv.SharedHttpClient.CancelPendingRequests();
         }
+#if GODOT
+        /// <summary>Advances the original gesture motion and online timers on the Godot frame.</summary>
+        internal void Update()
+#else
         private void Update()
+#endif
         {
             if (_isExited || !_isInited)
             {
                 return;
             }
             var deltaTime = MajTimeline.UnscaledDeltaTime;
-            if (float.IsFinite(deltaTime) && deltaTime > 0f)
-            {
-                _recommendRefreshTimer += deltaTime;
-            }
-            if (_recommendRefreshTimer >= RECOMMEND_REFRESH_CHECK_SEC)
-            {
-                _recommendRefreshTimer = 0f;
-                _ = SongStorage.RefreshStaleRecommendAsync();
-            }
+            ListOnlineTiming.RefreshRecommendations(ref _recommendRefreshTimer, deltaTime);
             ApplyQuickSlideMotion();
-            if (_quickSlideRemaining == 0)
+            if (_quickSlideRemaining == 0 && ListOnlineTiming.ShouldLogout(ref _inactiveTimeSec, deltaTime, _isOnlineEnabled))
             {
-                if (float.IsFinite(deltaTime) && deltaTime > 0f)
-                {
-                    _inactiveTimeSec += deltaTime;
-                }
-                if (_isOnlineEnabled && TimeSpan.FromSeconds(_inactiveTimeSec) > TimeSpan.FromMinutes(MAX_ALLOWED_INACTIVE_TIME_MIN))
-                {
-                    EnterLogin();
-                    return;
-                }
+                EnterLogin();
             }
         }
 
@@ -289,9 +347,15 @@ namespace MajdataPlay.Scenes.List
             _quickSlideMotionTarget = _quickSlideRemaining * _quickSlideDirection;
             _quickSlideMotionDirection = _quickSlideDirection;
             _quickSlideMotionActive = true;
+#if GODOT
+            _quickSlideAnim = _scene.CreateTween();
+            _quickSlideAnim.TweenMethod(Callable.From<float>(value => _quickSlideProgress = value),
+                0f, _quickSlideMotionTarget, QUICK_SLIDE_DURATION_SEC);
+#else
             _quickSlideAnim = LMotion.Create(0f, _quickSlideMotionTarget, QUICK_SLIDE_DURATION_SEC)
                                      .WithEase(Ease.Linear)
                                      .Bind(x => _quickSlideProgress = x);
+#endif
         }
 
         /// <summary>Processes the published input frame for quick slides, sensors and buttons.</summary>
@@ -371,11 +435,13 @@ namespace MajdataPlay.Scenes.List
                 _collectionListManager.NextCollection();
                 return;
             }
+#if !GODOT
             if (context.TryConsume(_actions.TouchMascot, UiTrigger.Pressed))
             {
                 MajInstances.AudioManager.PlaySFX(s_touchVoices[UnityEngine.Random.Range(0, s_touchVoices.Length)]);
                 XxlbAnimation.instance.PlayTouchAnimation();
             }
+#endif
             if (context.TryConsume(_actions.Favorite, UiTrigger.Pressed))
             {
                 _favoriteAdder.SetState(true);
@@ -446,7 +512,9 @@ namespace MajdataPlay.Scenes.List
                 case ListButtonCommand.NextDifficulty:
                 case ListButtonCommand.PreviousDifficulty:
                     _collectionListManager.SlideDifficulty(command == ListButtonCommand.NextDifficulty ? 1 : -1);
+#if !GODOT
                     MajInstances.AudioManager.PlaySFX(s_difficultyVoices[(int)_listConfig.SelectedDiff]);
+#endif
                     break;
             }
         }
@@ -455,15 +523,17 @@ namespace MajdataPlay.Scenes.List
         {
             _cts.Cancel();
             MajInstances.AudioManager.StopSFX("bgm_select.mp3");
+#if !GODOT
             var list = new string[] { "track_start.wav", "track_start_2.wav", "track_start_3.wav" };
             MajInstances.AudioManager.PlaySFX(list[UnityEngine.Random.Range(0, list.Length)]);
+#endif
             var levels = new ChartLevel[]
             {
                 _listConfig.SelectedDiff
             };
             var charts = new ISongDetail[]
             {
-                _coverListManager.SelectedSong
+                _coverListManager.SelectedSong!
             };
             // A stale feed is served again first; posted before that, the impression would find no record to mark
             var recommendRefresh = SongStorage.RefreshStaleRecommendAsync();
@@ -482,7 +552,7 @@ namespace MajdataPlay.Scenes.List
             };
             var charts = new ISongDetail[]
             {
-                _coverListManager.SelectedSong
+                _coverListManager.SelectedSong!
             };
             // A stale feed is served again first; posted before that, the impression would find no record to mark
             var recommendRefresh = SongStorage.RefreshStaleRecommendAsync();
@@ -509,22 +579,36 @@ namespace MajdataPlay.Scenes.List
             _cts.Cancel();
             MajInstances.AudioManager.StopSFX("bgm_select.mp3");
             _isExited = true;
+#if GODOT
+            MajInstances.SceneSwitcher.LibraryTransition = RefreshListBackgroundAsync();
+#else
             RefreshListBackgroundAsync();
+#endif
         }
-        /// <summary>Refreshes local collections, online collections, and online favorites before returning to the list scene.</summary>
+#if GODOT
+        /// <summary>Runs the source scan while the persistent host displays the loading canvas.</summary>
+        /// <returns>Completion of local, online, recommendation and favorite refresh work.</returns>
+        private static async Task RefreshListBackgroundAsync()
+#else
         private static async void RefreshListBackgroundAsync()
+#endif
         {
             var sceneSwitcher = MajInstances.SceneSwitcher;
+#if GODOT
+            await sceneSwitcher.SwitchSceneAsync("Empty", false);
+#else
             await sceneSwitcher.FadeInAsync();
             sceneSwitcher.SwitchScene("Empty", false);
-            await UniTask.Delay(400);
+#endif
+            await SceneTiming.Delay(400);
             sceneSwitcher.SetLoadingText("MAJTEXT_WAITING_FOR_BACKGROUND_TASKS_SUSPEND".i18n());
-            await UniTask.Delay(100);
+            await SceneTiming.Delay(100);
             var bTasks = WaitForBackgroundTaskSuspendAsync();
             while (!bTasks.IsCompleted)
             {
-                await UniTask.Yield();
+                await SceneTiming.Yield();
             }
+            ObserveBackgroundFailure(bTasks);
             var progress = new Progress<string>();
             progress.ProgressChanged += (o, e) =>
             {
@@ -533,17 +617,21 @@ namespace MajdataPlay.Scenes.List
             var localRefreshTask = SongStorage.RefreshLocal(progress);
             while (!localRefreshTask.IsCompleted)
             {
-                await UniTask.Yield();
+                await SceneTiming.Yield();
             }
             var onlineRefreshTask = SongStorage.RefreshOnline(progress);
             while (!onlineRefreshTask.IsCompleted)
             {
-                await UniTask.Yield();
+                await SceneTiming.Yield();
             }
             var isListRefreshSuccessful = localRefreshTask.IsCompletedSuccessfully && onlineRefreshTask.IsCompletedSuccessfully;
             if (!isListRefreshSuccessful)
             {
+#if GODOT
+                sceneSwitcher.SetLoadingText("MAJTEXT_ERR_SCAN_CHARTS_FAILED".i18n(), Godot.Colors.Red);
+#else
                 sceneSwitcher.SetLoadingText("MAJTEXT_ERR_SCAN_CHARTS_FAILED".i18n(), Color.red);
+#endif
             }
             else
             {
@@ -554,24 +642,28 @@ namespace MajdataPlay.Scenes.List
             var recommendTask = SongStorage.RefreshRecommendAsync(progress);
             while (!recommendTask.IsCompleted)
             {
-                await UniTask.Yield();
+                await SceneTiming.Yield();
             }
 
             var onlineFavoritesTask = SongStorage.RefreshUserOnlineFavAsync(progress);
             while (!onlineFavoritesTask.IsCompleted)
             {
-                await UniTask.Yield();
+                await SceneTiming.Yield();
             }
             if (!onlineFavoritesTask.IsCompletedSuccessfully || !onlineFavoritesTask.Result)
             {
+#if GODOT
+                sceneSwitcher.SetLoadingText("MAJTEXT_ERR_SCAN_ONLINE_FAV_COLLECTION_FAILED".i18n(), Godot.Colors.Red);
+#else
                 sceneSwitcher.SetLoadingText("MAJTEXT_ERR_SCAN_ONLINE_FAV_COLLECTION_FAILED".i18n(), Color.red);
+#endif
             }
             else if (isListRefreshSuccessful)
             {
                 sceneSwitcher.SetLoadingText(string.Empty);
             }
 
-            await UniTask.Delay(3000);
+            await SceneTiming.Delay(3000);
             sceneSwitcher.SwitchScene("List", false);
         }
         private void EnterDan()
@@ -588,19 +680,10 @@ namespace MajdataPlay.Scenes.List
                 return;
             }
             MajInstances.AudioManager.StopSFX("bgm_select.mp3");
+#if !GODOT
             MajInstances.AudioManager.PlaySFX("challenge_mode.wav");
-            var levels = new ChartLevel[danInfo.SongLevels.Length];
-            for (int i = 0; i < levels.Length; i++)
-            {
-                levels[i] = (ChartLevel)danInfo.SongLevels[i];
-            }
-            var info = new GameInfo(GameMode.Dan, collection.ToArray(), levels)
-            {
-                MaxHP = danInfo.StartHP,
-                CurrentHP = danInfo.StartHP,
-                HPRecover = danInfo.RestoreHP,
-                DanInfo = danInfo
-            };
+#endif
+            var info = GameInfo.CreateCourse(collection.ToArray(), danInfo);
             Majdata<GameInfo>.Instance = info;
             _ = SongStorage.RefreshStaleRecommendAsync();
             _collectionListManager.SelectedCollection.Index = 0;
@@ -613,22 +696,38 @@ namespace MajdataPlay.Scenes.List
             _isExited = true;
             MajInstances.AudioManager.StopSFX("bgm_select.mp3");
             ScoreManager.UnloadOnlineScores();
+#if GODOT
+            MajInstances.SceneSwitcher.LibraryTransition = EnterLoginBackgroundAsync();
+#else
             EnterLoginBackgroundAsync().Forget();
+#endif
         }
 
         /// <summary>Drains player settings before scene teardown cancels foreground HTTP requests and logout retires the session.</summary>
         /// <returns>A task completing when the login scene is requested.</returns>
+#if GODOT
+        private static async Task EnterLoginBackgroundAsync()
+#else
         private static async UniTaskVoid EnterLoginBackgroundAsync()
+#endif
         {
             var token = MajEnv.GlobalCT;
             var sceneSwitcher = MajInstances.SceneSwitcher;
             await sceneSwitcher.FadeInAsync();
             await UserSettingSync.DetachAsync(token);
+#if GODOT
+            await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread, token);
+#else
             await UniTask.SwitchToMainThread(token);
+#endif
+#if GODOT
+            await sceneSwitcher.SwitchSceneAsync("Empty", false);
+#else
             sceneSwitcher.SwitchScene("Empty", false);
-            await UniTask.Delay(400, cancellationToken: token);
+#endif
+            await SceneTiming.Delay(400, cancellationToken: token);
             sceneSwitcher.SetLoadingText("MAJTEXT_WAITING_FOR_BACKGROUND_TASKS_SUSPEND".i18n());
-            await UniTask.Delay(100, cancellationToken: token);
+            await SceneTiming.Delay(100, cancellationToken: token);
             try
             {
                 await WaitForBackgroundTaskSuspendAsync();
@@ -641,14 +740,30 @@ namespace MajdataPlay.Scenes.List
             {
                 MajDebug.LogWarning("Network", $"[List] Background work ended before logout. Error={error.GetType().Name}");
             }
-            await UniTask.Delay(100, cancellationToken: token);
+            await SceneTiming.Delay(100, cancellationToken: token);
             sceneSwitcher.SetLoadingText("MAJTEXT_LOGGING_OUT".i18n() + "...");
             await MajEnv.Online.LogoutAllAsync(token);
+#if GODOT
+            await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread, token);
+#else
             await UniTask.SwitchToMainThread(token);
+#endif
             sceneSwitcher.SetLoadingText(string.Empty);
-            await UniTask.Delay(1000, cancellationToken: token);
+            await SceneTiming.Delay(1000, cancellationToken: token);
             sceneSwitcher.SwitchScene("Login");
         }
+        /// <summary>Reports a failed selection request after a transition has waited for its completion.</summary>
+        /// <param name="pending">The aggregate task for the retired selection.</param>
+        internal static void ObserveBackgroundFailure(Task pending)
+        {
+            if (pending.Exception is { } error)
+            {
+                MajDebug.LogWarning("Network", $"[List] Background request failed ({error.GetBaseException().GetType().Name}).");
+            }
+        }
+
+        /// <summary>Collects pending selection requests before the next scene starts.</summary>
+        /// <returns>The task covering the current selection, or a completed task if idle.</returns>
         public static Task WaitForBackgroundTaskSuspendAsync()
         {
             if (AllBackgroundTasks.Count == 0)

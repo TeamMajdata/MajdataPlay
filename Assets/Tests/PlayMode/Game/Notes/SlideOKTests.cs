@@ -8,7 +8,9 @@ using MajdataPlay.Tests.Game.Notes.PlayMode.Support;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+#if !GODOT
 using Object = UnityEngine.Object;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.Notes.PlayMode
@@ -44,6 +46,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects and lets Unity run their Start messages.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+        }
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
@@ -51,6 +60,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
         }
 
+#endif
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         [TearDown]
         public void TearDown()
@@ -58,6 +68,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             _rig.Dispose();
         }
 
+#if !GODOT
         /// <summary>Checks that Awake hides the result and that Start hands out increasing sorting orders.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -78,6 +89,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
             Assert.That(PrivateMember.GetStaticField<int>(typeof(SlideOK), "s_GlobalSortingOrder"), Is.EqualTo(0));
         }
+#endif
 
         /// <summary>Checks the sprite picked for every grade with a right-facing curved result.</summary>
         /// <param name="testCase">The grade and the expected judge offset.</param>
@@ -85,17 +97,30 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         [UnityTest]
         public IEnumerator PlayResult_PicksSpriteForGrade([ValueSource(nameof(GradeCases))] object[] testCase)
         {
+#if GODOT
+            var result = _rig.SlideOKUpdater.Create(false);
+#else
             var result = NoteTemplates.AddSlideOK(_rig.SlideParent);
+#endif
             yield return null;
             result.Shape = SlideOKShape.Curv;
             Assert.That(result.SetR(), Is.EqualTo((int)SlideOKShape.Curv));
 
             result.PlayResult(new NoteJudgeResult() { Grade = (JudgeGrade)testCase[0] });
 
+#if GODOT
+            Assert.That(result.Texture!.ResourceName, Is.EqualTo($"Just[{(int)testCase[1]}]"));
+#else
             Assert.That(result.GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo($"Just[{(int)testCase[1]}]"));
+#endif
             Assert.That(result.State, Is.EqualTo(NoteStatus.Running));
+#if GODOT
+            Assert.That(result.Texture, Is.Not.Null);
+            Assert.That(result.Elapsed, Is.Zero);
+#else
             Assert.That(result.GetComponent<SpriteRenderer>().enabled, Is.True);
             Assert.That(result.Active, Is.True);
+#endif
         }
 
         /// <summary>Checks the critical perfect sprite and the left-facing offset of a straight result.</summary>
@@ -104,17 +129,33 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator PlayResult_UsesCriticalPerfectWhenEnabled()
         {
             _rig.UserSettings.Judge.DisplayCriticalPerfect = true;
+#if GODOT
+            var result = _rig.SlideOKUpdater.Create(false);
+#else
             var result = NoteTemplates.AddSlideOK(_rig.SlideParent);
+#endif
             yield return null;
             result.Shape = SlideOKShape.Str;
             Assert.That(result.SetL(), Is.EqualTo((int)SlideOKShape.Str));
+#if GODOT
+            Assert.That(result.Texture!.ResourceName, Is.EqualTo("Just[4]"));
+#else
             Assert.That(result.GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo("Just[4]"));
+#endif
             result.PlayResult(new NoteJudgeResult() { Grade = JudgeGrade.FastGood });
+#if GODOT
+            Assert.That(result.Texture!.ResourceName, Is.EqualTo("Just[28]"));
+#else
             Assert.That(result.GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo("Just[28]"));
+#endif
 
             result.PlayResult(new NoteJudgeResult() { Grade = JudgeGrade.Perfect, IsBreak = true });
 
+#if GODOT
+            Assert.That(result.Texture!.ResourceName, Is.EqualTo("Just[4]"));
+#else
             Assert.That(result.GetComponent<SpriteRenderer>().sprite.name, Is.EqualTo("Just[4]"));
+#endif
         }
 
         /// <summary>Checks that classic and modern results are sorted with opposite tie-breaking.</summary>
@@ -122,8 +163,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         [UnityTest]
         public IEnumerator PlayResult_SortsByStyle()
         {
+#if GODOT
+            var modern = _rig.SlideOKUpdater.Create(false);
+            var classic = _rig.SlideOKUpdater.Create(false);
+#else
             var modern = NoteTemplates.AddSlideOK(_rig.SlideParent);
             var classic = NoteTemplates.AddSlideOK(_rig.SlideParent);
+#endif
             classic.IsClassic = true;
             yield return null;
 
@@ -134,8 +180,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var great = short.MinValue + (Stride * 2);
             var modernOrder = great + Stride - PrivateMember.GetField<int>(modern, "_sortingOrder");
             var classicOrder = great + PrivateMember.GetField<int>(classic, "_sortingOrder");
+#if GODOT
+            Assert.That(modern.Order, Is.EqualTo(modernOrder));
+            Assert.That(classic.Order, Is.EqualTo(classicOrder));
+#else
             Assert.That(modern.transform.localPosition.z, Is.EqualTo(NoteHelper.Sorting.GetZIndex(NoteHelper.Sorting.NoteLayer.SlideOK, modernOrder)).Within(1e-6f));
             Assert.That(classic.transform.localPosition.z, Is.EqualTo(NoteHelper.Sorting.GetZIndex(NoteHelper.Sorting.NoteLayer.SlideOK, classicOrder)).Within(1e-6f));
+#endif
         }
 
         /// <summary>Checks that a played result hides itself after half a second.</summary>
@@ -143,7 +194,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         [UnityTest]
         public IEnumerator OnUpdate_EndsAfterHalfASecond()
         {
+#if GODOT
+            var result = _rig.SlideOKUpdater.Create(false);
+#else
             var result = NoteTemplates.AddSlideOK(_rig.SlideParent);
+#endif
             yield return null;
             result.PlayResult(new NoteJudgeResult() { Grade = JudgeGrade.Perfect });
 
@@ -154,10 +209,16 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             result.OnUpdate();
 
             Assert.That(result.State, Is.EqualTo(NoteStatus.End));
+#if GODOT
+            Assert.That(result.Elapsed, Is.GreaterThan(0.5f));
+
+#else
             Assert.That(result.GetComponent<SpriteRenderer>().enabled, Is.False);
             Assert.That(result.gameObject.layer, Is.EqualTo(MajEnv.HIDDEN_LAYER));
+#endif
         }
 
+#if !GODOT
         /// <summary>Checks that showing or hiding an already shown or hidden result changes nothing.</summary>
         [Test]
         public void SetActive_IgnoresRepeatedState()
@@ -174,5 +235,6 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             Assert.That(renderer.enabled, Is.False);
         }
+#endif
     }
 }

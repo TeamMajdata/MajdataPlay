@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+#if !GODOT
 using MajdataPlay.Databases;
+#endif
 using MajdataPlay.Game.Notes;
 using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game;
@@ -11,8 +13,16 @@ using MajdataPlay.Scenes.Game.Notes.Skins;
 using MajdataPlay.Scenes.Game.Notes.Touch;
 using MajdataPlay.Settings;
 using MajdataPlay.Tests;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+using MajdataPlay.Scenes.Game.Notes;
+using MajdataPlay.Tests.Game.IO;
+using MajdataPlay.Tests.GodotValidation;
+using Sprite = Godot.Texture2D;
+#else
 using UnityEngine;
 using Object = UnityEngine.Object;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
@@ -94,6 +104,47 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <summary>Whether the current input frame has already been delivered.</summary>
         private bool _hasDeliveredInputFrame;
 
+#if GODOT
+        /// <summary>Creates the original note services against the Godot host without opening an output device.</summary>
+        public GameplayRig()
+        {
+            Environment = new NoteTestEnvironment();
+            try
+            {
+                ClearInput();
+                Controller = new FakeNoteController();
+                _scene = ConvertedFeedbackScene.Load(_field);
+                var feedback = _scene.GetNode("NoteEffects/TouchFeedbackEffects");
+                using var sourceTexture = feedback.GetMeta("feedback_texture");
+                var texture = sourceTexture.As<Sprite>();
+                Skin = TestSkinFactory.Create(_sprites, texture);
+                _sprites.Add(texture);
+                var skinManager = new SkinManager();
+                PrivateMember.SetField(skinManager, "_selectedSkin", Skin);
+                FillSkinCaches();
+                Majdata<SkinManager>.Instance = skinManager;
+                EffectManager = new NoteEffectManager(_scene);
+                _playback = new NotePlayback(_field, _audio, Controller.ModInfo, null);
+                PrivateMember.SetField(NoteManager, "_noteTimeProvider", Controller);
+                PrivateMember.SetField(SlideUpdater, "_noteTimeProvider", Controller);
+                var audio = new NoteAudioManager(name => new FakeAudioSample(name, SFXSampleType.Tap));
+                PrivateMember.SetProperty(_playback, nameof(NotePlayback.Sounds), audio);
+                Loader = new NoteLoader(_playback);
+                SetLoaderFlags(true);
+                EffectPool.Init(Loader);
+                EffectManager.HoldEffects = EffectPool;
+                Majdata<INoteController>.Instance = Controller;
+                Majdata<NoteManager>.Instance = NoteManager;
+                Majdata<NoteAudioManager>.Instance = NoteAudio;
+                Majdata<ObjectCounter>.Instance = Counter;
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+#else
         /// <summary>Creates the gameplay objects.</summary>
         /// <param name="initializePools">Whether to initialize the note pools with zero capacity right away.</param>
         /// <param name="initializeEffects">Whether to initialize the effect pool for every key and sensor right away.</param>
@@ -217,12 +268,15 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
                 throw;
             }
         }
+#endif
 
         /// <summary>Gets the isolation scope that owns all objects and restores global state.</summary>
         public NoteTestEnvironment Environment { get; }
 
+#if !GODOT
         /// <summary>Gets the object tracker of the test.</summary>
         public TestObjects Objects => Environment.Objects;
+#endif
 
         /// <summary>Gets the user settings installed for the test.</summary>
         public UserSetting UserSettings => Environment.UserSettings;
@@ -230,6 +284,76 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <summary>Gets the system settings installed for the test.</summary>
         public SystemSetting SystemSettings => Environment.SystemSettings;
 
+#if GODOT
+        /// <summary>Detached engine nodes used by the fixture.</summary>
+        private readonly Godot.Node _scene;
+
+        /// <summary>Playfield owner for the production note pools.</summary>
+        private readonly Playfield _field = new();
+
+        /// <summary>Audio owner, never attached to a hardware device.</summary>
+        private readonly Godot.AudioStreamPlayer _audio = new();
+
+        /// <summary>Game and View chart adapter.</summary>
+        private readonly NotePlayback _playback;
+
+        /// <summary>Named references to the existing feedback texture, disposed with each test.</summary>
+        private readonly List<Sprite> _sprites = new();
+
+        /// <summary>Gets the test's named skin as used by the original LoadSkin assertions.</summary>
+        internal CustomSkin Skin { get; }
+
+        /// <summary>Gets the original loader containing the fixture's per-type presence flags.</summary>
+        internal NoteLoader Loader { get; }
+
+        /// <summary>Gets the typed pool manager for the playfield.</summary>
+        internal NotePoolManager PoolManager => _playback.Pools;
+
+        /// <summary>Gets the stacked borders for this test's 33 sensors.</summary>
+        internal MultTouchHandler TouchHandler => _playback.TouchHandler;
+
+        /// <summary>Gets the original slide activation queue.</summary>
+        internal SlideUpdater SlideUpdater => _playback.Slides;
+
+        /// <summary>Gets the original result dispatcher under test.</summary>
+        internal SlideOKUpdater SlideOKUpdater => NoteManager._slideOKUpdater;
+
+        /// <summary>Gets the original Tap updater under test.</summary>
+        internal TapUpdater TapUpdater => NoteManager._tapUpdater;
+
+        /// <summary>Gets the original Hold updater under test.</summary>
+        internal HoldUpdater HoldUpdater => NoteManager._holdUpdater;
+
+        /// <summary>Gets the original Touch updater under test.</summary>
+        internal TouchUpdater TouchUpdater => NoteManager._touchUpdater;
+
+        /// <summary>Gets the original TouchHold updater under test.</summary>
+        internal TouchHoldUpdater TouchHoldUpdater => NoteManager._touchHoldUpdater;
+
+        /// <summary>Gets the original EachLine updater under test.</summary>
+        internal EachLineUpdater EachLineUpdater => NoteManager._eachLineUpdater;
+
+        /// <summary>Gets the source fixture's frame and timestamp provider.</summary>
+        public FakeNoteController Controller { get; }
+
+        /// <summary>Gets the same note controller used in the game.</summary>
+        public NoteManager NoteManager => _playback.Input;
+
+        /// <summary>Gets the real per-channel sound request queue.</summary>
+        public NoteAudioManager NoteAudio => _playback.Sounds;
+
+        /// <summary>Gets the score and combo counters.</summary>
+        public ObjectCounter Counter => _playback.Counter;
+
+        /// <summary>Gets the feedback controller bound to the converted viewport data.</summary>
+        public NoteEffectManager EffectManager { get; }
+
+        /// <summary>Gets the original effect pool with all fixture channels enabled.</summary>
+        public NoteEffectPool EffectPool { get; } = new();
+
+        /// <summary>Gets the per-instance sound flags after the current frame.</summary>
+        public bool[] SoundRequests => PrivateMember.GetField<bool[]>(NoteAudio, "_noteSFXPlaybackRequests");
+#else
         /// <summary>Gets the inactive root that holds every template.</summary>
         public Transform Templates { get; }
 
@@ -364,6 +488,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
 
         /// <summary>Gets the sound requests of the current frame.</summary>
         public bool[] SoundRequests => PrivateMember.GetStaticField<bool[]>(typeof(NoteAudioManager), "_noteSFXPlaybackRequests");
+#endif
 
         /// <summary>Runs one gameplay frame in the order used by the gameplay manager.</summary>
         /// <param name="sec">The chart time of the frame in seconds.</param>
@@ -388,6 +513,9 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         {
             PrepareInputFrame();
             _hasDeliveredInputFrame = true;
+#if GODOT
+            PrivateMember.SetProperty(_playback, nameof(NotePlayback.Seconds), Controller.ThisFrameSec);
+#endif
             NoteAudio.OnPreUpdate();
             NoteManager.OnPreUpdate(_clickFrame.AsReadOnly());
             PoolManager.OnPreUpdate();
@@ -499,6 +627,127 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             }
         }
 
+#if GODOT
+        /// <summary>Connects one original note to the test's timestamped input and real audio and score services.</summary>
+        /// <typeparam name="T">Note behaviour that the original test requested.</typeparam>
+        /// <returns>An attached note ready to accept the source pooling record.</returns>
+        internal T Spawn<T>() where T : NoteDrop, new()
+        {
+            PrivateMember.SetProperty(_playback, nameof(NotePlayback.Mods), Controller.ModInfo);
+            var note = _playback.CreateHead<T>();
+            PrivateMember.SetField(note, "_noteController", Controller);
+            PrivateMember.SetField(note, "AutoplayGrade", Controller.AutoplayGrade);
+            switch (note)
+            {
+                case TapDrop tap:
+                    Register(TapUpdater, tap);
+                    break;
+                case HoldDrop hold:
+                    Register(HoldUpdater, hold);
+                    break;
+                case TouchDrop touch:
+                    Register(TouchUpdater, touch);
+                    break;
+                case TouchHoldDrop touchHold:
+                    Register(TouchHoldUpdater, touchHold);
+                    break;
+            }
+            return note;
+        }
+
+        /// <summary>Adds a detached fixture instance to the array normally collected from the Unity hierarchy.</summary>
+        /// <typeparam name="T">The original note behaviour type.</typeparam>
+        /// <param name="updater">Typed frame dispatcher.</param>
+        /// <param name="note">The next instantiated note.</param>
+        private static void Register<T>(NoteUpdater<T> updater, T note) where T : IStateful<NoteStatus>
+        {
+            var notes = PrivateMember.GetField<T[]>(updater, "NoteInstances");
+            Array.Resize(ref notes, notes.Length + 1);
+            notes[^1] = note;
+            PrivateMember.SetField(updater, "NoteInstances", notes);
+        }
+
+        /// <summary>Attaches an original slide behaviour to the converted field used by this fixture.</summary>
+        /// <typeparam name="T">The concrete slide or probe from the test.</typeparam>
+        /// <returns>The slide linked to the fixture clock and original autoplay settings.</returns>
+        internal T SpawnSlide<T>() where T : SlideBase, new()
+        {
+            PrivateMember.SetProperty(_playback, nameof(NotePlayback.Mods), Controller.ModInfo);
+            var path = new MajSimai.SimaiNote { Type = MajSimai.SimaiNoteType.Slide, StartPosition = 1 };
+            var note = _playback.CreatePath<T>(new NoteLoader.FoldedSimaiNote(path, null, 1));
+            PrivateMember.SetField(note, "_noteController", Controller);
+            PrivateMember.SetField(note, "AutoplayGrade", Controller.AutoplayGrade);
+            return note;
+        }
+
+        /// <summary>Resolves a slide through the source index and actual converted View prefab positions.</summary>
+        /// <param name="shape">Native table name in the source slide lookup.</param>
+        /// <returns>The prepared controller, before the fixture assigns its chart timing.</returns>
+        /// <exception cref="KeyNotFoundException">The shape has no source prefab index.</exception>
+        internal SlideDrop SpawnNative(string shape)
+        {
+            var index = PrivateMember.GetStaticField<IReadOnlyDictionary<string, int>>(typeof(NoteLoader), "SLIDE_PREFAB_MAP")[shape];
+            var slide = SpawnSlide<SlideDrop>();
+            slide.Prepare(_playback.GetPrefab(index));
+            return slide;
+        }
+
+        /// <summary>Adds an original simultaneous-note guide to the typed late updater.</summary>
+        /// <param name="info">Guide placement and shared distance source.</param>
+        /// <returns>The current guide.</returns>
+        internal EachLineDrop SpawnEachLine(EachLinePoolingInfo info)
+        {
+            if (PoolManager.State == ComponentState.Idle)
+            {
+                SetLoaderFlags(false);
+                PoolManager.Init(Loader);
+            }
+            var line = new EachLineDrop(_playback);
+            Register(EachLineUpdater, line);
+            line.Init(info);
+            return line;
+        }
+
+        /// <summary>Initializes a Tap note in the detached playfield.</summary>
+        /// <param name="info">The original fixture's pool entry.</param>
+        /// <returns>The live note under test.</returns>
+        public TapDrop SpawnTap(TapPoolingInfo info)
+        {
+            var note = Spawn<TapDrop>();
+            note.Init(info);
+            return note;
+        }
+
+        /// <summary>Initializes a Hold note in the detached playfield.</summary>
+        /// <param name="info">The original fixture's pool entry.</param>
+        /// <returns>The live note under test.</returns>
+        public HoldDrop SpawnHold(HoldPoolingInfo info)
+        {
+            var note = Spawn<HoldDrop>();
+            note.Init(info);
+            return note;
+        }
+
+        /// <summary>Initializes a Touch note in the detached playfield.</summary>
+        /// <param name="info">The original fixture's pool entry.</param>
+        /// <returns>The live note under test.</returns>
+        public TouchDrop SpawnTouch(TouchPoolingInfo info)
+        {
+            var note = Spawn<TouchDrop>();
+            note.Init(info);
+            return note;
+        }
+
+        /// <summary>Initializes a TouchHold note in the detached playfield.</summary>
+        /// <param name="info">The original fixture's pool entry.</param>
+        /// <returns>The live note under test.</returns>
+        public TouchHoldDrop SpawnTouchHold(TouchHoldPoolingInfo info)
+        {
+            var note = Spawn<TouchHoldDrop>();
+            note.Init(info);
+            return note;
+        }
+#else
         /// <summary>Instantiates a template into an active parent, which runs its Awake.</summary>
         /// <typeparam name="T">The component to return.</typeparam>
         /// <param name="template">The template.</param>
@@ -617,6 +866,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             throw new ArgumentOutOfRangeException(nameof(index));
         }
 
+#endif
         /// <summary>Registers slides with the slide updater and the slide results with the slide result updater.</summary>
         /// <param name="slides">The slides with the time they become active.</param>
         public void RegisterSlides(params (SlideBase Slide, float AppearTiming)[] slides)
@@ -633,7 +883,9 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             }
             SlideUpdater.AddSlideQueueInfos(infos);
             SlideUpdater.Init();
+#if !GODOT
             SlideOKUpdater.Init();
+#endif
         }
 
         /// <summary>Creates tap pooling information.</summary>
@@ -812,9 +1064,24 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         public void Dispose()
         {
+#if GODOT
+            EffectPool.Dispose();
+            _playback?.Dispose();
+            EffectManager?.Dispose();
+            _scene?.Free();
+            foreach (var sprite in _sprites)
+            {
+                sprite.Dispose();
+            }
+            _field.Free();
+            _audio.Free();
             Environment.Dispose();
+#else
+            Environment.Dispose();
+#endif
         }
 
+#if !GODOT
         /// <summary>Creates a component on an inactive object so that none of its messages run.</summary>
         /// <typeparam name="T">The component type.</typeparam>
         /// <param name="name">The object name.</param>
@@ -837,6 +1104,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
             return updater;
         }
 
+#endif
         /// <summary>Fills the static sprite caches the skin manager normally fills when a skin loads.</summary>
         private void FillSkinCaches()
         {

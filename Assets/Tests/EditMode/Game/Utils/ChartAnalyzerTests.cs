@@ -2,7 +2,11 @@ using System;
 using MajdataPlay.Utils;
 using MajSimai;
 using NUnit.Framework;
+#if GODOT
+using Texture2D = Godot.Image;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.Utils
@@ -10,6 +14,7 @@ namespace MajdataPlay.Tests.Game.Utils
     /// <summary>Verifies chart length, BPM range and density graph analysis in <see cref="ChartAnalyzer"/>.</summary>
     public class ChartAnalyzerTests
     {
+#if !GODOT
         /// <summary>Tracks the textures created by the graph analysis.</summary>
         private TestObjects _objects = null!;
 
@@ -27,6 +32,7 @@ namespace MajdataPlay.Tests.Game.Utils
             _objects.Dispose();
         }
 
+#endif
         /// <summary>Checks that an empty chart produces the default result.</summary>
         [Test]
         public void AnalyzeMaidata_EmptyChart_ReturnsDefault()
@@ -91,10 +97,20 @@ namespace MajdataPlay.Tests.Game.Utils
             var chart = SimaiParser.ParseChart("(120){4}1,,,,,,,,,,,,,,,2,E".AsSpan());
 
             var result = ChartAnalyzer.AnalyzeMaidataWithGraph(chart, 100, 640);
+#if GODOT
+            using var textureSource = result.LineGraph!;
+            using var texture = textureSource.GetImage();
+#else
             var texture = (Texture2D)_objects.Track(result.LineGraph);
+#endif
 
+#if GODOT
+            Assert.That(texture.GetWidth(), Is.EqualTo(640));
+            Assert.That(texture.GetHeight(), Is.EqualTo(100));
+#else
             Assert.That(texture.width, Is.EqualTo(640));
             Assert.That(texture.height, Is.EqualTo(100));
+#endif
             Assert.That(result.Length.TotalSeconds, Is.EqualTo(7.5).Within(1e-6));
             Assert.That(MaxAlphaInColumn(texture, 5), Is.GreaterThan(0.5f), "first bar");
             Assert.That(MaxAlphaInColumn(texture, 635), Is.GreaterThan(0.5f), "last bar");
@@ -109,14 +125,28 @@ namespace MajdataPlay.Tests.Game.Utils
 
             var first = ChartAnalyzer.AnalyzeMaidataWithGraph(chart, 50, 320, 2f, 4f);
             var second = ChartAnalyzer.AnalyzeMaidataWithGraph(chart, 50, 320, 2f, 4f);
+#if GODOT
+            using var firstTextureSource = first.LineGraph!;
+            using var firstTexture = firstTextureSource.GetImage();
+#else
             var firstTexture = (Texture2D)_objects.Track(first.LineGraph);
+#endif
+#if GODOT
+            using var secondTextureSource = second.LineGraph!;
+            using var secondTexture = secondTextureSource.GetImage();
+#else
             var secondTexture = (Texture2D)_objects.Track(second.LineGraph);
+#endif
 
             Assert.That(first.MinBPM, Is.EqualTo(120f));
             Assert.That(first.Length.TotalSeconds, Is.EqualTo(4d));
             Assert.That(MaxAlphaInColumn(firstTexture, 2), Is.EqualTo(0f), "The offset leaves the beginning empty.");
             Assert.That(MaxAlphaInColumn(firstTexture, 162), Is.GreaterThan(0.5f), "The first notes start halfway through the graph.");
+#if GODOT
+            Assert.That(secondTexture.GetData(), Is.EqualTo(firstTexture.GetData()));
+#else
             Assert.That(secondTexture.GetPixels32(), Is.EqualTo(firstTexture.GetPixels32()));
+#endif
         }
 
         /// <summary>
@@ -133,11 +163,25 @@ namespace MajdataPlay.Tests.Game.Utils
         {
             var headedResult = ChartAnalyzer.AnalyzeMaidataWithGraph(SimaiParser.ParseChart(headed.AsSpan()), 100, 640);
             var headlessResult = ChartAnalyzer.AnalyzeMaidataWithGraph(SimaiParser.ParseChart(headless.AsSpan()), 100, 640);
+#if GODOT
+            using var headedTextureSource = headedResult.LineGraph!;
+            using var headedTexture = headedTextureSource.GetImage();
+#else
             var headedTexture = (Texture2D)_objects.Track(headedResult.LineGraph);
+#endif
+#if GODOT
+            using var headlessTextureSource = headlessResult.LineGraph!;
+            using var headlessTexture = headlessTextureSource.GetImage();
+#else
             var headlessTexture = (Texture2D)_objects.Track(headlessResult.LineGraph);
+#endif
 
             Assert.That(MaxAlphaInColumn(headedTexture, 5), Is.GreaterThan(0.5f), "The slide bar is drawn");
+#if GODOT
+            Assert.That(headedTexture.GetData(), Is.EqualTo(headlessTexture.GetData()));
+#else
             Assert.That(headedTexture.GetPixels32(), Is.EqualTo(headlessTexture.GetPixels32()));
+#endif
         }
 
         /// <summary>Finds the largest alpha value in one pixel column.</summary>
@@ -147,10 +191,17 @@ namespace MajdataPlay.Tests.Game.Utils
         private static float MaxAlphaInColumn(Texture2D texture, int x)
         {
             var max = 0f;
+#if GODOT
+            for (var y = 0; y < texture.GetHeight(); y++)
+            {
+                max = Math.Max(max, texture.GetPixel(x, y).A);
+            }
+#else
             for (var y = 0; y < texture.height; y++)
             {
                 max = Mathf.Max(max, texture.GetPixel(x, y).a);
             }
+#endif
             return max;
         }
     }

@@ -1,5 +1,7 @@
 using Cysharp.Text;
+#if !GODOT
 using Cysharp.Threading.Tasks;
+#endif
 using MajdataPlay.Collections;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Extensions;
@@ -14,18 +16,33 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+#if !GODOT
 using TMPro;
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
-
+#else
+using MajdataPlay.GodotPlayer;
+using Color = Godot.Color;
+using GameObject = Godot.Control;
+using Mathf = Godot.Mathf;
+using RawImage = MajdataPlay.GodotPlayer.SceneGauge;
+using RectTransform = MajdataPlay.GodotPlayer.SceneGauge;
+using TextMeshProUGUI = MajdataPlay.GodotPlayer.SceneText;
+using Vector2 = Godot.Vector2;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game
 {
+#if GODOT
+    /// <summary>Shares counters and HUD updates with the converted gameplay scene.</summary>
+    public class ObjectCounter : IDisposable
+#else
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     public class ObjectCounter : MonoBehaviour
+#endif
     {
         #region UIconsts
 
@@ -42,11 +59,15 @@ namespace MajdataPlay.Scenes.Game
         public Color EarlyDiffColor;
         public Color LateDiffColor;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("mainScreenInfoDisplayerColorPalette")]
+#endif
         private Color[] _mainScreenInfoDisplayerColorPalette = Array.Empty<Color>();
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("subScreenInfoDisplayerColorPalette")]
+#endif
         private Color[] _subScreenInfoDisplayerColorPalette = Array.Empty<Color>();
 
         private const string DX_ACC_RATE_STRING = "{0:F4}%";
@@ -179,128 +200,237 @@ namespace MajdataPlay.Scenes.Game
         #endregion
 
         #region UIrefs
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("criticalCountDisplayer")]
-        private TextMeshProUGUI _criticalCountDisplayer;
+#endif
+        private TextMeshProUGUI _criticalCountDisplayer = null!;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("perfectCountDisplayer")]
-        private TextMeshProUGUI _perfectCountDisplayer;
+#endif
+        private TextMeshProUGUI _perfectCountDisplayer = null!;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("greatCountDisplayer")]
-        private TextMeshProUGUI _greatCountDisplayer;
+#endif
+        private TextMeshProUGUI _greatCountDisplayer = null!;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("goodCountDisplayer")]
-        private TextMeshProUGUI _goodCountDisplayer;
+#endif
+        private TextMeshProUGUI _goodCountDisplayer = null!;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("missCountDisplayer")]
-        private TextMeshProUGUI _missCountDisplayer;
+#endif
+        private TextMeshProUGUI _missCountDisplayer = null!;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("fastCountDisplayer")]
-        private TextMeshProUGUI _fastCountDisplayer;
+#endif
+        private TextMeshProUGUI _fastCountDisplayer = null!;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("lateCountDisplayer")]
-        private TextMeshProUGUI _lateCountDisplayer;
+#endif
+        private TextMeshProUGUI _lateCountDisplayer = null!;
 
-        private TextMeshProUGUI _rate;
+#if !GODOT
+        private TextMeshProUGUI _rate = null!;
+#endif
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("centerInfoDisplayerHeader")]
-        private TextMeshProUGUI _centerInfoDisplayerHeader;
+#endif
+        private TextMeshProUGUI _centerInfoDisplayerHeader = null!;
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("centerInfoDisplayerText")]
-        private TextMeshProUGUI _centerInfoDisplayerText;
+#endif
+        private TextMeshProUGUI _centerInfoDisplayerText = null!;
 
-        private GameObject _centerInfoDisplayerObject;
-        private GameObject _centerInfoDisplayerHeaderObject;
+        private GameObject _centerInfoDisplayerObject = null!;
+        private GameObject _centerInfoDisplayerHeaderObject = null!;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("secondaryInfoDisplayerHeader")]
-        private TextMeshProUGUI _secondaryInfoDisplayerHeader;
+#endif
+        private TextMeshProUGUI _secondaryInfoDisplayerHeader = null!;
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("secondaryInfoDisplayerText")]
-        private TextMeshProUGUI _secondaryInfoDisplayerText;
+#endif
+        private TextMeshProUGUI _secondaryInfoDisplayerText = null!;
 
-        private GameObject _secondaryInfoDisplayerObject;
-        private GameObject _secondaryInfoDisplayerHeaderObject;
+        private GameObject _secondaryInfoDisplayerObject = null!;
+        private GameObject _secondaryInfoDisplayerHeaderObject = null!;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("subScreenInfoDisplayerText")]
-        private TextMeshProUGUI _subScreenInfoDisplayerText;
+#endif
+        private TextMeshProUGUI _subScreenInfoDisplayerText = null!;
 
-        private GameObject _subScreenInfoDisplayerObject;
+        private GameObject _subScreenInfoDisplayerObject = null!;
 
+#if !GODOT
         [SerializeField]
-        private GameObject _topInfoJudgeParent;
+#endif
+        private GameObject _topInfoJudgeParent = null!;
+#if !GODOT
         [SerializeField]
-        private TextMeshProUGUI _topInfoPerfect;
+#endif
+        private TextMeshProUGUI _topInfoPerfect = null!;
+#if !GODOT
         [SerializeField]
-        private TextMeshProUGUI _topInfoGreat;
+#endif
+        private TextMeshProUGUI _topInfoGreat = null!;
+#if !GODOT
         [SerializeField]
-        private TextMeshProUGUI _topInfoGood;
+#endif
+        private TextMeshProUGUI _topInfoGood = null!;
+#if !GODOT
         [SerializeField]
-        private TextMeshProUGUI _topInfoMiss;
+#endif
+        private TextMeshProUGUI _topInfoMiss = null!;
 
+#if !GODOT
         [SerializeField]
-        private GameObject _topInfoTimingParent;
+#endif
+        private GameObject _topInfoTimingParent = null!;
+#if !GODOT
         [SerializeField]
-        private TextMeshProUGUI _topInfoFast;
+#endif
+        private TextMeshProUGUI _topInfoFast = null!;
+#if !GODOT
         [SerializeField]
-        private TextMeshProUGUI _topInfoLate;
+#endif
+        private TextMeshProUGUI _topInfoLate = null!;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("judgeTimingGaugeParent")]
-        private GameObject _judgeTimingGaugeParent;
+#endif
+        private GameObject _judgeTimingGaugeParent = null!;
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("judgeTimingGaugeScaleParent")]
-        private GameObject _judgeTimingGaugeScaleParent;
+#endif
+        private GameObject _judgeTimingGaugeScaleParent = null!;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("judgeTimingGaugeCursor")]
-        private RectTransform _judgeTimingGaugeCursor;
+#endif
+        private RectTransform _judgeTimingGaugeCursor = null!;
 
+#if !GODOT
         private GameObject[] _judgeTimingGaugeScales = Array.Empty<GameObject>();
         private RectTransform[] _judgeTimingGaugeScaleTransforms = Array.Empty<RectTransform>();
+#endif
         private GaugeScaleBinding[] _gaugeScaleBindings = Array.Empty<GaugeScaleBinding>();
 
         #endregion
 
+#if !GODOT
         private float _judgeTimingGaugeAvg = 0f;
+#endif
         private int _gaugeScaleBindingCursor = 0;
         private int _judgeTimingGaugeScaleCount = 0;
         private bool _isOutlinePlayRequested = false;
+        private OutlineLoader _outline = null!;
         private bool _isJudgeTimingGaugeEnabled = false;
         private BGInfoOption _centerInfoDisplayOption = BGInfoOption.None;
         private BGInfoOption _secondaryInfoDisplayOption = BGInfoOption.None;
         private BGInfoOption _subScreenInfoDisplayOption = BGInfoOption.None;
 
+#if !GODOT
         private XxlbDanceRequest _xxlbDanceRequest = new();
 
         private GameInfo _gameInfo = Majdata<GameInfo>.Instance!;
-        private OutlineLoader _outline;
         private GamePlayManager _gpManager;
         private XxlbAnimationController _xxlbController;
 
+#endif
         private Utf16ValueStringBuilder _sb = ZString.CreateStringBuilder();
 
 
+#if GODOT
+        /// <summary>Personal best captured before the selected game starts.</summary>
+        private Accurate _best;
+
+        /// <summary>Gets whether this counter is attached to the gameplay HUD.</summary>
+        private bool _hasDisplay;
+
+        /// <summary>Resolves the source counter fields in the converted game canvas.</summary>
+        /// <param name="scene">The actual game root with the exported color palettes.</param>
+        /// <param name="history">Personal best for the selected chart.</param>
+        /// <param name="autoplay">Whether the source header should flag an assisted round.</param>
+        internal void BindDisplay(Godot.Node scene, in Accurate history, bool autoplay)
+        {
+            _best = history;
+            _hasDisplay = true;
+            _outline = scene.GetNode<Playfield>("Notes").Outline;
+            _mainScreenInfoDisplayerColorPalette = scene.GetMeta("mainScreenInfoDisplayerColorPalette").AsColorArray();
+            _subScreenInfoDisplayerColorPalette = scene.GetMeta("subScreenInfoDisplayerColorPalette").AsColorArray();
+            ComboColor = scene.GetMeta("comboColor").AsColor();
+            var main = scene.GetNode<GameObject>("CanvasTemplate/Main_Display");
+            var sub = scene.GetNode<GameObject>("CanvasTemplate/Sub_Display/Dynamic");
+            var judge = sub.GetNode<GameObject>("JudgmentDetail");
+            _criticalCountDisplayer = new(judge.GetNode<Godot.Label>("Critical/Count"));
+            _perfectCountDisplayer = new(judge.GetNode<Godot.Label>("Perfect/Count"));
+            _greatCountDisplayer = new(judge.GetNode<Godot.Label>("Great/Count"));
+            _goodCountDisplayer = new(judge.GetNode<Godot.Label>("Good/Count"));
+            _missCountDisplayer = new(judge.GetNode<Godot.Label>("Miss/Count"));
+            _fastCountDisplayer = new(sub.GetNode<Godot.Label>("FastLateDetail/Fast/Count"));
+            _lateCountDisplayer = new(sub.GetNode<Godot.Label>("FastLateDetail/Late/Count"));
+            _centerInfoDisplayerHeader = new(main.GetNode<Godot.Label>("CenterInfoDisplayer/Header"));
+            _centerInfoDisplayerText = new(main.GetNode<Godot.Label>("CenterInfoDisplayer"));
+            _secondaryInfoDisplayerHeader = new(main.GetNode<Godot.Label>("SecondaryInfoDisplayer/Header"));
+            _secondaryInfoDisplayerText = new(main.GetNode<Godot.Label>("SecondaryInfoDisplayer"));
+            _subScreenInfoDisplayerText = new(sub.GetNode<Godot.Label>("ObjectRate"));
+            _topInfoJudgeParent = main.GetNode<GameObject>("TopInfoDisplayer/TopInfo_Judge");
+            _topInfoTimingParent = main.GetNode<GameObject>("TopInfoDisplayer/TopInfo_FastLate");
+            _topInfoPerfect = new(_topInfoJudgeParent.GetNode<Godot.Label>("P"));
+            _topInfoGreat = new(_topInfoJudgeParent.GetNode<Godot.Label>("Gr"));
+            _topInfoGood = new(_topInfoJudgeParent.GetNode<Godot.Label>("Gd"));
+            _topInfoMiss = new(_topInfoJudgeParent.GetNode<Godot.Label>("M"));
+            _topInfoFast = new(_topInfoTimingParent.GetNode<Godot.Label>("F"));
+            _topInfoLate = new(_topInfoTimingParent.GetNode<Godot.Label>("L"));
+            _judgeTimingGaugeParent = main.GetNode<GameObject>("JudgeTimingGauge");
+            _judgeTimingGaugeScaleParent = _judgeTimingGaugeParent.GetNode<GameObject>("Scales");
+            _judgeTimingGaugeCursor = new(_judgeTimingGaugeParent.GetNode<GameObject>("Cursor"));
+            _judgeTimingGaugeScaleCount = _judgeTimingGaugeScaleParent.GetChildCount();
+            _gaugeScaleBindings = new GaugeScaleBinding[_judgeTimingGaugeScaleCount];
+            for (var i = 0; i < _judgeTimingGaugeScaleCount; i++)
+            {
+                var line = new SceneGauge(_judgeTimingGaugeScaleParent.GetChild<GameObject>(i)) { enabled = false };
+                _gaugeScaleBindings[i] = new GaugeScaleBinding(line, line);
+            }
+            _judgeTimingGaugeParent.SetActive(MajEnv.UserSettings.Judge.EnableJudgeTimingGauge);
+            InitializeDisplay();
+            StartDisplay(autoplay);
+        }
+
+        /// <summary>Returns the source counter's reusable formatter on scene exit.</summary>
+        public void Dispose()
+        {
+            _sb.Dispose();
+        }
+#else
         private void Awake()
         {
             Majdata<ObjectCounter>.Instance = this;
             _rate = GameObject.Find("ObjectRate").GetComponent<TextMeshProUGUI>();
-
-            _centerInfoDisplayerObject = _centerInfoDisplayerText.gameObject;
-            _centerInfoDisplayerHeaderObject = _centerInfoDisplayerHeader.gameObject;
-
-            _secondaryInfoDisplayerObject = _secondaryInfoDisplayerText.gameObject;
-            _secondaryInfoDisplayerHeaderObject = _secondaryInfoDisplayerHeader.gameObject;
-
-            _subScreenInfoDisplayerObject = _subScreenInfoDisplayerText.gameObject;
 
             _judgeTimingGaugeScaleCount = _judgeTimingGaugeScaleParent.transform.childCount;
             _judgeTimingGaugeScales = new GameObject[_judgeTimingGaugeScaleCount];
@@ -314,6 +444,20 @@ namespace MajdataPlay.Scenes.Game
                 scaleImage.enabled = false;
                 _gaugeScaleBindings[i] = new(_judgeTimingGaugeScaleTransforms[i], scaleImage);
             }
+
+            InitializeDisplay();
+        }
+#endif
+        /// <summary>Initializes all information panels after their source or converted fields are bound.</summary>
+        private void InitializeDisplay()
+        {
+            _centerInfoDisplayerObject = _centerInfoDisplayerText.gameObject;
+            _centerInfoDisplayerHeaderObject = _centerInfoDisplayerHeader.gameObject;
+
+            _secondaryInfoDisplayerObject = _secondaryInfoDisplayerText.gameObject;
+            _secondaryInfoDisplayerHeaderObject = _secondaryInfoDisplayerHeader.gameObject;
+
+            _subScreenInfoDisplayerObject = _subScreenInfoDisplayerText.gameObject;
 
             _breakFastLateDisplayOption = MajEnv.UserSettings.Judge.BreakFastLateType;
             _noteFastLateDisplayOption = MajEnv.UserSettings.Judge.FastLateType;
@@ -368,6 +512,7 @@ namespace MajdataPlay.Scenes.Game
                 _subScreenInfoDisplayerColorPalette,
                 _subScreenInfoDisplayOption);
         }
+#if !GODOT
         private void OnDestroy()
         {
             Majdata<ObjectCounter>.Free();
@@ -378,13 +523,19 @@ namespace MajdataPlay.Scenes.Game
             _outline = Majdata<OutlineLoader>.Instance!;
             _xxlbController = Majdata<XxlbAnimationController>.Instance!;
             _gpManager = Majdata<GamePlayManager>.Instance!;
-
+            StartDisplay(_gpManager != null && _gpManager.IsAutoplay);
+        }
+#endif
+        /// <summary>Sets the initial life and autoplay headers.</summary>
+        /// <param name="autoplay">Whether the current chart uses autoplay.</param>
+        private void StartDisplay(bool autoplay)
+        {
             if (MajEnv.Mode == RunningMode.View)
             {
                 return;
             }
 
-            if (_gameInfo.IsDanLifeEnabled)
+            if (_gameInfo?.IsDanLifeEnabled == true)
             {
                 SetInfoDisplayerActive(_centerInfoDisplayerObject, _centerInfoDisplayerHeaderObject, true);
                 _centerInfoDisplayerHeader.text = "LIFE";
@@ -392,14 +543,16 @@ namespace MajdataPlay.Scenes.Game
                 _centerInfoDisplayerText.text = _gameInfo.CurrentHP.ToString();
                 _centerInfoDisplayerText.color = ComboColor;
             }
-            else if (_gpManager.IsAutoplay)
+            else if (autoplay)
             {
                 _centerInfoDisplayerHeader.text = "AUTOPLAY";
             }
         }
         internal void OnPreUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create("ObjectCounter.OnPreUpdate"))
+#endif
             {
                 if (_isJudgeTimingGaugeEnabled)
                 {
@@ -415,15 +568,33 @@ namespace MajdataPlay.Scenes.Game
 
         internal void OnLateUpdate()
         {
+#if GODOT
+            if (!_hasDisplay)
+            {
+                // Editor preview has no HUD. Publish the shared accuracy once per frame after counting the chart.
+                if (_scoreDirty && TotalNoteBaseScore > 0)
+                {
+                    UpdateAccRate();
+                    _scoreDirty = false;
+                }
+                return;
+            }
+#endif
+#if !GODOT
             using (UnityProfiler.Create("ObjectCounter.OnLateUpdate"))
+#endif
             {
                 if (_scoreDirty)
                 {
+#if !GODOT
                     using (UnityProfiler.Create("ObjectCounter.UpdateAccRate"))
+#endif
                     {
                         UpdateAccRate();
                     }
+#if !GODOT
                     using (UnityProfiler.Create("ObjectCounter.UpdateOutput"))
+#endif
                     {
                         UpdateOutput();
                     }
@@ -444,11 +615,13 @@ namespace MajdataPlay.Scenes.Game
                         UpdateSubScreenInfoOutput();
                     }
                 }
+#if !GODOT
                 if (_xxlbDanceRequest.IsRequested)
                 {
                     _xxlbController.Dance(_xxlbDanceRequest.Grade);
                     _xxlbDanceRequest = new();
                 }
+#endif
                 if (_isOutlinePlayRequested)
                 {
                     _outline.Play();
@@ -598,7 +771,7 @@ namespace MajdataPlay.Scenes.Game
         /// Captures the counters, scores, combos, timing samples and display options of the counter for the object
         /// counter inspector.
         /// </summary>
-        /// <returns>A new snapshot; capturing allocates, so only editor tools call this.</returns>
+        /// <returns>A new snapshot for editor tools and development builds.</returns>
         internal ObjectCounterDebugInfo CaptureDebugInfo()
         {
             var isDanLifeEnabled = _gameInfo is not null && _gameInfo.IsDanLifeEnabled;
@@ -752,62 +925,114 @@ namespace MajdataPlay.Scenes.Game
                 _totalDXScore = NoteSum * 3;
                 _noteJudgeDiffList = new(NoteSum);
             });
+#if !GODOT
             await UniTask.SwitchToMainThread();
+#endif
             UpdateAccRate();
+#if GODOT
+            if (_hasDisplay)
+            {
+                UpdateOutput();
+            }
+#else
             UpdateOutput();
+#endif
         }
+#if GODOT
+        /// <summary>Gets the current consecutive hit count.</summary>
+        internal long Combo => _combo;
+
+        /// <summary>Owns course life and damage values for this game.</summary>
+        private readonly GameInfo? _gameInfo;
+
+        /// <summary>Gets whether the source force-game-over rule ended a course.</summary>
+        internal bool IsGameOver { get; private set; }
+
+        /// <summary>Applies the selected timing display policy to the active playback session.</summary>
+        /// <param name="gameInfo">The selected game, practice or course queue.</param>
+        internal ObjectCounter(GameInfo? gameInfo)
+        {
+            _gameInfo = gameInfo;
+            Clear();
+            _noteFastLateDisplayOption = MajEnv.UserSettings.Judge.FastLateType;
+            _breakFastLateDisplayOption = MajEnv.UserSettings.Judge.BreakFastLateType;
+        }
+
+        /// <summary>Submits one chart note from the Godot player.</summary>
+        /// <param name="noteType">The original Simai note kind.</param>
+        /// <param name="judgeResult">The completed judgment.</param>
+        /// <param name="multiple">Number of original notes represented by the source loader.</param>
+        internal void ReportResult(SimaiNoteType noteType, in NoteJudgeResult judgeResult, int multiple = 1)
+        {
+            ApplyJudgment(noteType, judgeResult, multiple);
+        }
+#endif
         internal void ReportResult<T>(T note, in NoteJudgeResult judgeResult, int multiple = 1) where T : NoteDrop
         {
-            var grade = judgeResult.Grade;
-            var isSlide = note is SlideBase;
-
-            if (!isSlide && !judgeResult.IsMissOrTooFast)
+            var noteType = note switch
             {
-                _lastJudgeDiff = judgeResult.Diff;
-                _diffTimer = 3;
-            }
+                TapDrop => SimaiNoteType.Tap,
+                HoldDrop => SimaiNoteType.Hold,
+                TouchDrop => SimaiNoteType.Touch,
+                TouchHoldDrop => SimaiNoteType.TouchHold,
+                SlideBase => SimaiNoteType.Slide,
+                _ => (SimaiNoteType)(-1)
+            };
+            ApplyJudgment(noteType, judgeResult, multiple);
+        }
 
+        /// <summary>Applies a completed judgment to the round's timing, combo and score records.</summary>
+        /// <param name="noteType">The unmodified Simai note kind.</param>
+        /// <param name="judgeResult">The grade, timing difference and note modifiers.</param>
+        /// <param name="multiple">The number of notes represented by the judgment.</param>
+        private void ApplyJudgment(SimaiNoteType noteType, in NoteJudgeResult judgeResult, int multiple)
+        {
+            var grade = judgeResult.Grade;
             if (!judgeResult.IsMissOrTooFast)
             {
-                _combo += multiple;
-                if (!judgeResult.IsMine)
+                if (noteType != SimaiNoteType.Slide)
                 {
-                    switch (note)
+                    _lastJudgeDiff = judgeResult.Diff;
+                    _diffTimer = 3;
+                }
+                _combo += multiple;
+                var recordTiming = noteType is SimaiNoteType.Tap or SimaiNoteType.Hold;
+                if (!judgeResult.IsMine && recordTiming)
+                {
+                    _noteJudgeDiffList.Add(judgeResult.Diff);
+                    _isOutlinePlayRequested = true;
+                    if (_isJudgeTimingGaugeEnabled)
                     {
-                        case TapDrop:
-                        case HoldDrop:
-                            _isOutlinePlayRequested = true;
-                            var diffMSec = judgeResult.Diff;
-                            _noteJudgeDiffList.Add(diffMSec);
-                            if (_isJudgeTimingGaugeEnabled)
-                            {
-                                ref var binding = ref _gaugeScaleBindings[_gaugeScaleBindingCursor++ % _judgeTimingGaugeScaleCount];
-                                binding.DiffMSec = diffMSec;
-                            }
-                            break;
+                        ref var binding = ref _gaugeScaleBindings[_gaugeScaleBindingCursor++ % _judgeTimingGaugeScaleCount];
+                        binding.DiffMSec = judgeResult.Diff;
                     }
                 }
             }
-
-            if (MajEnv.Mode == RunningMode.Play && _gameInfo.IsDanLifeEnabled)
+            if (MajEnv.Mode == RunningMode.Play && _gameInfo?.IsDanLifeEnabled == true)
             {
                 _gameInfo.OnNoteJudged(judgeResult.Grade, multiple);
                 if (_gameInfo.CurrentHP == 0 && _gameInfo.IsForceGameover)
                 {
+#if GODOT
+                    IsGameOver = true;
+#else
                     _gpManager.GameOver();
+#endif
                 }
             }
 
+#if !GODOT
             _xxlbDanceRequest = new()
             {
                 IsRequested = true,
                 Grade = grade,
             };
 
+#endif
             _scoreDirty = true;
             UpdateComboCount(grade, multiple);
-            UpdateJudgeCount(note, judgeResult, multiple);
-            UpdateNoteScoreCount(note, judgeResult, multiple);
+            UpdateJudgeCount(noteType, judgeResult, multiple);
+            UpdateNoteScoreCount(noteType, judgeResult, multiple);
             UpdateFastLateCount(judgeResult, multiple);
         }
 
@@ -822,7 +1047,7 @@ namespace MajdataPlay.Scenes.Game
         }
         private void UpdateCenterInfoOutput()
         {
-            if (MajEnv.Mode != RunningMode.View && _gameInfo.IsDanLifeEnabled)
+            if (MajEnv.Mode != RunningMode.View && _gameInfo?.IsDanLifeEnabled == true)
             {
                 _sb.Clear();
                 _sb.Append(_gameInfo.CurrentHP);
@@ -978,6 +1203,9 @@ namespace MajdataPlay.Scenes.Game
                                 header.text = LATE_STRING;
                             }
                         }
+#if GODOT
+                        var newColor = new Color(oldColor, _diffTimer.Clamp(0, 1));
+#else
                         var newColor = new Color()
                         {
                             r = oldColor.r,
@@ -985,6 +1213,7 @@ namespace MajdataPlay.Scenes.Game
                             b = oldColor.b,
                             a = _diffTimer.Clamp(0, 1)
                         };
+#endif
                         if (header is not null)
                         {
                             header.color = newColor;
@@ -1038,7 +1267,11 @@ namespace MajdataPlay.Scenes.Game
                     rate = _accRate[2] - 100;
                     break;
                 case BGInfoOption.MyBest:
+#if GODOT
+                    rate = _accRate[2] - _best.DX;
+#else
                     rate = _accRate[2] - (_gpManager.HistoryScore?.Acc.DX ?? 0);
+#endif
                     break;
                 default:
                     return;
@@ -1108,6 +1341,10 @@ namespace MajdataPlay.Scenes.Game
         }
         private void SetInfoDisplayerActive(GameObject displayerObject, GameObject? displayerHeaderObject, bool state)
         {
+#if GODOT
+            displayerObject.SetActive(state);
+            displayerHeaderObject?.SetActive(state);
+#else
             if (state)
             {
                 displayerObject.layer = MajEnv.DEFAULT_LAYER;
@@ -1124,6 +1361,7 @@ namespace MajdataPlay.Scenes.Game
                     displayerHeaderObject.layer = MajEnv.HIDDEN_LAYER;
                 }
             }
+#endif
         }
         private void SetInfoDisplayerInitText(TextMeshProUGUI text,
             TextMeshProUGUI? header,
@@ -1356,7 +1594,7 @@ namespace MajdataPlay.Scenes.Game
         }
 
         #region Counter update
-        private void UpdateJudgeCount<T>(T note, in NoteJudgeResult judgeResult, int multiple = 1) where T : NoteDrop
+        private void UpdateJudgeCount(SimaiNoteType note, in NoteJudgeResult judgeResult, int multiple = 1)
         {
             const int FIELD_CRITICAL_OFFSET = 0;
             const int FIELD_PERFECT_OFFSET = 1;
@@ -1378,27 +1616,27 @@ namespace MajdataPlay.Scenes.Game
             {
                 switch (note)
                 {
-                    case TapDrop:
+                    case SimaiNoteType.Tap:
                         _judgedTapCount[(int)grade] += multiple;
                         noteJudgeStats.TapJudgedCount += multiple;
                         fieldHeadRef = ref noteJudgeStats.TapCriticalCount;
                         break;
-                    case HoldDrop:
+                    case SimaiNoteType.Hold:
                         _judgedHoldCount[(int)grade] += multiple;
                         noteJudgeStats.HoldJudgedCount += multiple;
                         fieldHeadRef = ref noteJudgeStats.HoldCriticalCount;
                         break;
-                    case SlideBase:
+                    case SimaiNoteType.Slide:
                         _judgedSlideCount[(int)grade] += multiple;
                         noteJudgeStats.SlideJudgedCount += multiple;
                         fieldHeadRef = ref noteJudgeStats.SlideCriticalCount;
                         break;
-                    case TouchDrop:
+                    case SimaiNoteType.Touch:
                         _judgedTouchCount[(int)grade] += multiple;
                         noteJudgeStats.TouchJudgedCount += multiple;
                         fieldHeadRef = ref noteJudgeStats.TouchCriticalCount;
                         break;
-                    case TouchHoldDrop:
+                    case SimaiNoteType.TouchHold:
                         _judgedTouchHoldCount[(int)grade] += multiple;
                         noteJudgeStats.HoldJudgedCount += multiple;
                         fieldHeadRef = ref noteJudgeStats.HoldCriticalCount;
@@ -1490,21 +1728,21 @@ namespace MajdataPlay.Scenes.Game
                     break;
             }
         }
-        private void UpdateNoteScoreCount<T>(T note, in NoteJudgeResult judgeResult, int multiple = 1) where T : NoteDrop
+        private void UpdateNoteScoreCount(SimaiNoteType note, in NoteJudgeResult judgeResult, int multiple = 1)
         {
             var baseScore = 500;
 
             switch (note)
             {
-                case TapDrop:
-                case TouchDrop:
+                case SimaiNoteType.Tap:
+                case SimaiNoteType.Touch:
                     baseScore = 500 * multiple;
                     break;
-                case HoldDrop:
-                case TouchHoldDrop:
+                case SimaiNoteType.Hold:
+                case SimaiNoteType.TouchHold:
                     baseScore = 1000 * multiple;
                     break;
-                case SlideBase:
+                case SimaiNoteType.Slide:
                     baseScore = 1500 * multiple;
                     break;
             }
@@ -1671,11 +1909,13 @@ namespace MajdataPlay.Scenes.Game
             }
         }
         #endregion
+#if !GODOT
         private readonly struct XxlbDanceRequest
         {
             public bool IsRequested { get; init; }
             public JudgeGrade Grade { get; init; }
         }
+#endif
         [StructLayout(LayoutKind.Sequential)]
         public readonly struct AccurateStatistics
         {
@@ -1819,7 +2059,7 @@ namespace MajdataPlay.Scenes.Game
                             _isActive = true;
                         }
                         _fadeOutTimer = 0f;
-                        _scaleImage!.color = Color.white;
+                        _scaleImage!.color = new Color(1f, 1f, 1f, 1f);
                         _scaleTransform.SetAsLastSibling();
                         _scaleTransform.anchoredPosition = new Vector2(posX, 0);
                     }

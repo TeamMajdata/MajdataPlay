@@ -1,15 +1,24 @@
 using MajdataPlay.i18n;
 using System;
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+#else
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
 
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Setting
 {
     /// <summary>Animates one category body, its title and optional icon without creating runtime UI.</summary>
+#if GODOT
+    internal sealed class MenuTitleDisplayer
+#else
     public sealed class MenuTitleDisplayer : MonoBehaviour
+#endif
     {
         /// <summary>Separates adjacent unselected category titles outside the central selected interval.</summary>
         private const float UnselectedTitleSpacing = 164f;
@@ -26,6 +35,27 @@ namespace MajdataPlay.Scenes.Setting
         /// <summary>Moves overflowing selected titles in authored UI units per second.</summary>
         private const float TitleScrollSpeed = 36f;
 
+#if GODOT
+        /// <summary>Godot rectangles exported from this Unity tab.</summary>
+        private readonly TitleView _view;
+
+        /// <summary>Text binding used by the shared localization handler.</summary>
+        private readonly SceneText _titleDisplayer;
+
+        /// <summary>Resolves the tab's source body and scrolling title.</summary>
+        /// <param name="root">The original category or collection control.</param>
+        internal MenuTitleDisplayer(Control root)
+        {
+            _view = new TitleView(root);
+            _titleDisplayer = new SceneText(_view.Label);
+        }
+
+        /// <summary>Refreshes the bound title when the setting scene observes a revision.</summary>
+        internal void RefreshLanguage()
+        {
+            UpdateLocalizedText();
+        }
+#else
         /// <summary>Colors the same fixed-cap body throughout selection changes.</summary>
         [SerializeField]
         [FormerlySerializedAs("Background")]
@@ -116,18 +146,21 @@ namespace MajdataPlay.Scenes.Setting
         /// <summary>Retains the common unselected font size before animating selection.</summary>
         private float _unselectedFontSize;
 
+#endif
         /// <summary>Provides the setting title for the current language, when applicable.</summary>
         private Func<string>? _localizedTitleProvider;
 
         /// <summary>Avoids reassigning unchanged localized text.</summary>
         private string? _displayedTitle;
 
+#if !GODOT
         /// <summary>Applies title colors to its main and fallback renderers without recoloring glyph meshes.</summary>
         private SettingTextTint _textTint = null!;
 
         /// <summary>Tracks the language subscription across visibility and destruction.</summary>
         private bool _isLocalizationSubscribed;
 
+#endif
         /// <summary>Tracks whether the current collection actually displays its optional icon.</summary>
         private bool _hasIcon;
 
@@ -149,6 +182,16 @@ namespace MajdataPlay.Scenes.Setting
         /// <summary>The last selection blend applied to the body, title and icon.</summary>
         private float _lastSelectedAmount = float.NaN;
 
+#if GODOT
+        /// <summary>Advances the same pause and scroll logic for the active tab.</summary>
+        /// <param name="delta">Godot process delta in seconds.</param>
+        internal void Update(float delta)
+        {
+            if (!_view.Visible)
+            {
+                return;
+            }
+#else
         /// <summary>Gets the authored title font for prewarming localized glyphs.</summary>
         internal TMP_FontAsset Font => _titleDisplayer.font;
 
@@ -203,6 +246,8 @@ namespace MajdataPlay.Scenes.Setting
 
         private void Update()
         {
+            var delta = Time.unscaledDeltaTime;
+#endif
             if (_titleLayoutDirty)
             {
                 RefreshTitle();
@@ -213,12 +258,17 @@ namespace MajdataPlay.Scenes.Setting
             }
             if (_titleScrollPause > 0f)
             {
-                _titleScrollPause -= Time.unscaledDeltaTime;
+                _titleScrollPause -= delta;
                 return;
             }
             var target = _titleScrollTowardsEnd ? -_titleOverflowWidth : 0f;
-            _titleScrollOffset = Mathf.MoveTowards(_titleScrollOffset, target, TitleScrollSpeed * Time.unscaledDeltaTime);
+#if GODOT
+            _titleScrollOffset = Mathf.MoveToward(_titleScrollOffset, target, TitleScrollSpeed * delta);
+            _view.Label.Position = Vector2.Right * _titleScrollOffset;
+#else
+            _titleScrollOffset = Mathf.MoveTowards(_titleScrollOffset, target, TitleScrollSpeed * delta);
             _titleRectTransform.anchoredPosition = _titleOriginPosition + new Vector2(_titleScrollOffset, 0f);
+#endif
             if (_titleScrollOffset == target)
             {
                 _titleScrollTowardsEnd = !_titleScrollTowardsEnd;
@@ -250,10 +300,14 @@ namespace MajdataPlay.Scenes.Setting
         /// <summary>Fits short titles centrally and restarts clipped long titles at their beginning after content or layout changes.</summary>
         internal void RefreshTitle()
         {
+#if GODOT
+            _titleOverflowWidth = _view.GetOverflow();
+#else
             var titleWidth = _titleDisplayer.GetPreferredValues(_titleDisplayer.text, Mathf.Infinity, Mathf.Infinity).x;
             _titleOverflowWidth = Mathf.Max(0f, titleWidth - _titleViewport.rect.width);
             _titleDisplayer.horizontalAlignment = _titleOverflowWidth > 0f
                 ? HorizontalAlignmentOptions.Left : HorizontalAlignmentOptions.Center;
+#endif
             _titleLayoutDirty = false;
             ResetTitleScroll();
         }
@@ -271,7 +325,16 @@ namespace MajdataPlay.Scenes.Setting
         internal void SetDistance(float distance)
         {
             var absDistance = Mathf.Abs(distance);
-            var selectedAmount = 1f - Mathf.Clamp01(absDistance);
+            var selectedAmount = 1f - Mathf.Clamp(absDistance, 0f, 1f);
+#if GODOT
+            if (_lastSelectedAmount != selectedAmount)
+            {
+                _lastSelectedAmount = selectedAmount;
+                _view.SetSelection(selectedAmount, _hasIcon);
+                RefreshTitle();
+            }
+            _view.SetPosition(GetHorizontalPosition(distance, absDistance));
+#else
             _rectTransform.anchoredPosition = new Vector2(GetHorizontalPosition(distance, absDistance), 0f);
             if (_lastSelectedAmount == selectedAmount)
             {
@@ -289,16 +352,25 @@ namespace MajdataPlay.Scenes.Setting
                 _iconTransform.sizeDelta = _unselectedIconSize * Mathf.Lerp(1f, _selectedIconSizeMultiplier, selectedAmount);
             }
             RefreshTitle();
+#endif
         }
 
         /// <summary>Activates or hides this authored category without creating display objects.</summary>
         /// <param name="isVisible">Whether this category belongs to the current visible window.</param>
         internal void SetVisible(bool isVisible)
         {
+#if GODOT
+            if (_view.Visible != isVisible)
+            {
+                _view.SetVisible(isVisible);
+                ResetTitleScroll();
+            }
+#else
             if (gameObject.activeSelf != isVisible)
             {
                 gameObject.SetActive(isVisible);
             }
+#endif
         }
 
         /// <summary>Fades shared category arrows out before scrolling and back in as the selected title settles.</summary>
@@ -322,12 +394,16 @@ namespace MajdataPlay.Scenes.Setting
         /// <param name="selectedAmount">The zero-to-one selection blend.</param>
         private void ApplyTitleViewportLayout(float selectedAmount)
         {
+#if GODOT
+            _view.SetViewport(selectedAmount, _hasIcon);
+#else
             var unselectedPosition = _hasIcon ? _unselectedViewportPosition : Vector2.zero;
             _titleViewport.anchoredPosition = Vector2.Lerp(unselectedPosition, Vector2.zero, selectedAmount);
             var inset = Mathf.Lerp(_unselectedTitleInset, _selectedTitleInset, selectedAmount);
             var width = Mathf.Max(0f, _rectTransform.rect.width - 2f * inset);
             _titleViewport.sizeDelta = new Vector2(width, _titleViewport.sizeDelta.y);
             _titleRectTransform.sizeDelta = new Vector2(width, _titleRectTransform.sizeDelta.y);
+#endif
         }
 
         /// <summary>Restores the title's beginning and initial scrolling pause without changing typography or alignment.</summary>
@@ -336,12 +412,17 @@ namespace MajdataPlay.Scenes.Setting
             _titleScrollOffset = 0f;
             _titleScrollTowardsEnd = true;
             _titleScrollPause = TitleScrollPauseSeconds;
+#if GODOT
+            _view.Label.Position = Vector2.Zero;
+#else
             if (_titleRectTransform != null)
             {
                 _titleRectTransform.anchoredPosition = _titleOriginPosition;
             }
+#endif
         }
 
+#if !GODOT
         /// <summary>Stops receiving language changes after this category is hidden or destroyed.</summary>
         private void UnsubscribeLocalization()
         {
@@ -360,6 +441,7 @@ namespace MajdataPlay.Scenes.Setting
             UpdateLocalizedText();
         }
 
+#endif
         /// <summary>Publishes changed localized text, refreshes its layout and restarts scrolling at the beginning.</summary>
         private void UpdateLocalizedText()
         {

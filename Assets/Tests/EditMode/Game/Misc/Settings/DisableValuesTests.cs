@@ -194,7 +194,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
 
             // Android disables everything but Portable through the constants and Portable through the option.
             // That leaves nothing, so the rule is ignored as a whole.
+#if !GODOT
             LogAssert.ignoreFailingMessages = true;
+#endif
             try
             {
                 Assert.That(enumerator.Current, Is.EqualTo(PlatformBackend.DesktopOnly));
@@ -202,7 +204,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             }
             finally
             {
+#if !GODOT
                 LogAssert.ignoreFailingMessages = false;
+#endif
             }
 
             SettingDisabledValues.CurrentPlatform = SettingPlatform.Linux;
@@ -225,7 +229,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             var probe = new DisableProbe();
 
             Create<DefaultEnumEnumerator>(probe, nameof(DisableProbe.LockedBackend));
+#if !GODOT
             LogAssert.ignoreFailingMessages = true;
+#endif
             IOptionEnumerator empty;
             try
             {
@@ -233,7 +239,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             }
             finally
             {
+#if !GODOT
                 LogAssert.ignoreFailingMessages = false;
+#endif
             }
 
             Assert.That(probe.LockedBackend, Is.EqualTo(PlatformBackend.Retired));
@@ -300,7 +308,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [Test]
         public void Resolve_DropsInvalidEntries()
         {
+#if !GODOT
             LogAssert.ignoreFailingMessages = true;
+#endif
             try
             {
                 Assert.That(Resolve(nameof(DisableProbe.Invalid)).IsEmpty, Is.True);
@@ -308,7 +318,9 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             }
             finally
             {
+#if !GODOT
                 LogAssert.ignoreFailingMessages = false;
+#endif
             }
             Assert.That(Resolve(nameof(DisableProbe.Text)), Is.SameAs(SettingDisabledValues.None));
             Assert.That(SettingDisabledValues.None.IsDisabled(null), Is.False);

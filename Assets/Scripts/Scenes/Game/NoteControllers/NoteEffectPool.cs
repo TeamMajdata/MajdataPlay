@@ -5,17 +5,25 @@ using MajdataPlay.Scenes.Game.Utils;
 using MajdataPlay.Utils;
 using System;
 using System.Runtime.CompilerServices;
+#if !GODOT
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
 using UnityEngine.Profiling;
 using UnityEngine.Serialization;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Controllers
 {
+#if GODOT
+    /// <summary>Original hold and touch-hold slots projected onto the Godot playfield.</summary>
+    internal sealed class NoteEffectPool : IDisposable
+#else
     public sealed class NoteEffectPool : MonoBehaviour
+#endif
     {
         private bool _isInited = false;
 
+#if !GODOT
         [SerializeField]
         [FormerlySerializedAs("tapEffectPrefab")]
         private GameObject _tapEffectPrefab;
@@ -40,17 +48,26 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         private TouchHoldEffectDisplayer[] _touchHoldJudgeEffects = new TouchHoldEffectDisplayer[33];
         private TouchEffectDisplayer[] _touchJudgeEffects = new TouchEffectDisplayer[33];
 
+#endif
         private HoldEffectDisplayer[] _holdEffects = new HoldEffectDisplayer[8];
         private HoldEffectDisplayer[] _touchHoldEffects = new HoldEffectDisplayer[33];
 
+#if !GODOT
         private TouchFeedbackDisplayer[] _touchFeedbackEffects = new TouchFeedbackDisplayer[33];
 
         private PooledArray<TapEffectDisplayer> _rentedArrayForGeneratedTapEffectDisplayers = default;
+#endif
         private PooledArray<HoldEffectDisplayer> _rentedArrayForGeneratedHoldEffectDisplayers = default;
+#if !GODOT
         private PooledArray<TouchEffectDisplayer> _rentedArrayForGeneratedTouchEffectDisplayers = default;
 
         private ReadOnlyMemory<TapEffectDisplayer> _generatedTapEffectDisplayers = Array.Empty<TapEffectDisplayer>();
+#endif
         private ReadOnlyMemory<HoldEffectDisplayer> _generatedHoldEffectDisplayers = Array.Empty<HoldEffectDisplayer>();
+#if GODOT
+        /// <summary>Gets the displayers rented for the current chart.</summary>
+        internal ReadOnlySpan<HoldEffectDisplayer> Holding => _generatedHoldEffectDisplayers.Span;
+#else
         private ReadOnlyMemory<TouchEffectDisplayer> _generatedTouchEffectDisplayers = Array.Empty<TouchEffectDisplayer>();
 
         private GamePlayManager _gpManager;
@@ -65,9 +82,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         {
             _fireworkDisplayer = Majdata<FireworkDisplayer>.Instance!;
         }
+#endif
         internal void Reset()
         {
             // Keys and sensors the chart never uses have no effect displayer, so their slots are null.
+#if !GODOT
             foreach (var effect in _tapJudgeEffects)
             {
                 if (effect != null)
@@ -89,6 +108,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                     effect.Reset();
                 }
             }
+#endif
             foreach (var effect in _holdEffects)
             {
                 if (effect != null)
@@ -105,22 +125,39 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             }
         }
 
+#if GODOT
+        /// <summary>Releases the original hold pool at the chart boundary.</summary>
+        public void Dispose()
+        {
+            _isInited = false;
+            _generatedHoldEffectDisplayers = ReadOnlyMemory<HoldEffectDisplayer>.Empty;
+#else
         private void OnDestroy()
         {
             Majdata<NoteEffectPool>.Free();
             _rentedArrayForGeneratedTapEffectDisplayers.Dispose();
             _rentedArrayForGeneratedTouchEffectDisplayers.Dispose();
+#endif
             _rentedArrayForGeneratedHoldEffectDisplayers.Dispose();
         }
+#if GODOT
+        /// <summary>Allocates the same active sensor and ring slots as the source effect manager.</summary>
+        /// <param name="noteLoader">Source loader that prepared the current chart.</param>
+        internal void Init(NoteLoader noteLoader)
+#else
         internal void Init()
+#endif
         {
             if(_isInited)
             {
                 return;
             }
             _isInited = false;
+#if !GODOT
             using var generatedTapEffectDisplayers = new PooledList<TapEffectDisplayer>();
+#endif
             using var generatedHoldEffectDisplayers = new PooledList<HoldEffectDisplayer>();
+#if !GODOT
             using var generatedTouchEffectDisplayers = new PooledList<TouchEffectDisplayer>();
             var tapParent = transform.GetChild(0);
             var touchParent = transform.GetChild(1);
@@ -130,10 +167,14 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             _gpManager = Majdata<GamePlayManager>.Instance!;
             var noteLoader = Majdata<NoteLoader>.Instance!;
             var isHasTap = noteLoader.IsHasTap;
+#endif
             var isHasHold = noteLoader.IsHasHold;
+#if !GODOT
             var isHasTouch = noteLoader.IsHasTouch;
+#endif
             var isHasTouchHold = noteLoader.IsHasTouchHold;
             // Judge Effect
+#if !GODOT
             for (var i = 0; i < 8; i++)
             {
                 if (!isHasTap[i])
@@ -170,6 +211,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 _touchJudgeEffects[i] = displayer;    
                 generatedTouchEffectDisplayers.Add(displayer);
             }
+#endif
             // Hold Effect
             for (var i = 0; i < 8; i++)
             {
@@ -177,10 +219,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 {
                     continue;
                 }
+#if !GODOT
                 var obj = Instantiate(_holdEffectPrefab, tapParent);
                 obj.name = $"HoldEffect_{i + 1}";
+#endif
                 var position = NoteHelper.GetTapPosition(i + 1, 4.8f);
+#if GODOT
+                var displayer = new HoldEffectDisplayer();
+#else
                 var displayer = obj.GetComponent<HoldEffectDisplayer>();
+#endif
                 displayer.Position = position;
                 displayer.Reset();
                 _holdEffects[i] = displayer;
@@ -193,14 +241,21 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                     continue;
                 }
                 var sensorPos = (SensorArea)i;
+#if !GODOT
                 var obj = Instantiate(_holdEffectPrefab, touchHoldParent);
                 obj.name = $"TouchHold_HoldingEffect_{sensorPos}";
+#endif
                 var position = NoteHelper.GetTouchAreaPosition(sensorPos);
+#if GODOT
+                var displayer = new HoldEffectDisplayer();
+#else
                 var displayer = obj.GetComponent<HoldEffectDisplayer>();
+#endif
                 displayer.Position = position;
                 displayer.Reset();
                 _touchHoldEffects[i] = displayer;
 
+#if !GODOT
                 var obj4Hold = Instantiate(_touchHoldEffectPrefab, touchHoldParent);
                 var distance = NoteHelper.GetTouchAreaDistance(sensorPos.GetGroup());
                 var position2 = Vector3.zero;
@@ -214,9 +269,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 displayer4Hold.ResetAll();
                 _touchHoldJudgeEffects[i] = displayer4Hold;
                 generatedTapEffectDisplayers.Add(displayer4Hold);
+#endif
                 generatedHoldEffectDisplayers.Add(displayer);
             }
             // Touch Feedback Effect
+#if !GODOT
             for (var i = 0; i < 33; i++)
             {
                 var pos = (SensorArea)i;
@@ -238,50 +295,70 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 _touchFeedbackEffects[i] = displayer;
             }
             _rentedArrayForGeneratedTapEffectDisplayers = Pool<TapEffectDisplayer>.Rent(generatedTapEffectDisplayers.Count);
+#endif
             _rentedArrayForGeneratedHoldEffectDisplayers = Pool<HoldEffectDisplayer>.Rent(generatedHoldEffectDisplayers.Count);
+#if !GODOT
             _rentedArrayForGeneratedTouchEffectDisplayers = Pool<TouchEffectDisplayer>.Rent(generatedTouchEffectDisplayers.Count);
             generatedTapEffectDisplayers.CopyTo(_rentedArrayForGeneratedTapEffectDisplayers);
+#endif
             generatedHoldEffectDisplayers.CopyTo(_rentedArrayForGeneratedHoldEffectDisplayers);
+#if !GODOT
             generatedTouchEffectDisplayers.CopyTo(_rentedArrayForGeneratedTouchEffectDisplayers);
             _generatedTapEffectDisplayers = _rentedArrayForGeneratedTapEffectDisplayers.AsMemory(0, generatedTapEffectDisplayers.Count);
+#endif
             _generatedHoldEffectDisplayers = _rentedArrayForGeneratedHoldEffectDisplayers.AsMemory(0, generatedHoldEffectDisplayers.Count);
+#if !GODOT
             _generatedTouchEffectDisplayers = _rentedArrayForGeneratedTouchEffectDisplayers.AsMemory(0, generatedTouchEffectDisplayers.Count);
+#endif
 
             _isInited = true;
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnLateUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create("NoteEffectPool.OnLateUpdate"))
+#endif
             {
                 if (!_isInited)
                 {
                     return;
                 }
+#if !GODOT
                 var s1 = _generatedTapEffectDisplayers.Span;
+#endif
                 var s2 = _generatedHoldEffectDisplayers.Span;
+#if !GODOT
                 var s3 = _generatedTouchEffectDisplayers.Span;
                 var count1 = _generatedTapEffectDisplayers.Length;
+#endif
                 var count2 = _generatedHoldEffectDisplayers.Length;
+#if !GODOT
                 var count3 = _generatedTouchEffectDisplayers.Length;
 
                 for (var i = 0; i < count1; i++)
                 {
                     s1[i].OnLateUpdate();
                 }
+#endif
                 for (var i = 0; i < count2; i++)
                 {
                     s2[i].OnLateUpdate();
                 }
+#if !GODOT
                 for (var i = 0; i < count3; i++)
                 {
                     s3[i].OnLateUpdate();
                 }
                 _fireworkDisplayer.OnLateUpdate();
+#endif
             }
         }
+#if !GODOT
         /// <summary>
         /// Tap、Hold、Star
         /// </summary>
@@ -323,36 +400,44 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         }
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void PlayHoldEffect(in JudgeGrade judgeType, int keyIndex)
         {
             var displayer = _holdEffects[keyIndex - 1];
             displayer.Play(judgeType);
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void PlayHoldEffect(in JudgeGrade judgeType, SensorArea sensorPos)
         {
             var displayer = _touchHoldEffects[(int)sensorPos];
             displayer.Play(judgeType);
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void ResetHoldEffect(int keyIndex)
         {
             var displayer = _holdEffects[keyIndex - 1];
             displayer.Reset();
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void ResetHoldEffect(SensorArea sensorPos)
         {
             var displayer = _touchHoldEffects[(int)sensorPos];
             displayer.Reset();
         }
+#if !GODOT
         /// <summary>
         /// Tap、Hold、Star
         /// </summary>
@@ -389,5 +474,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             var effect = _touchFeedbackEffects[(int)sensorPos];
             effect.Reset();
         }
+#endif
     }
 }

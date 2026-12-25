@@ -6,13 +6,19 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
+#if GODOT
+using Vector3 = Godot.Vector3;
+using Mathf = System.MathF;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Utils
 {
     internal static class NoteHelper
     {
+#if !GODOT
         /// <summary>
         /// Converts the gameplay sprite stack to parent-relative Z coordinates.
         /// Smaller Z coordinates are drawn closer to the gameplay camera.
@@ -121,6 +127,7 @@ namespace MajdataPlay.Scenes.Game.Utils
             }
         }
 
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static SensorArea GetSensor(char areaPos, int startPos)
         {
@@ -155,30 +162,30 @@ namespace MajdataPlay.Scenes.Game.Utils
                     {
                         var distance = GetTouchAreaDistance(group);
                         var angle = -index * (Mathf.PI / 4) + Mathf.PI * 5 / 8;
-                        return new Vector3(Mathf.Cos(angle), Mathf.Sin(angle)) * distance;
+                        return new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * distance;
                     }
                 case SensorGroup.B:
                     {
                         var distance = GetTouchAreaDistance(group);
                         var angle = -index * (Mathf.PI / 4) + Mathf.PI * 5 / 8;
-                        return new Vector3(Mathf.Cos(angle), Mathf.Sin(angle)) * distance;
+                        return new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * distance;
                     }
                 case SensorGroup.C:
-                    return Vector3.zero;
+                    return default;
                 case SensorGroup.D:
                     {
                         var distance = GetTouchAreaDistance(group);
                         var angle = -index * (Mathf.PI / 4) + Mathf.PI * 6 / 8;
-                        return new Vector3(Mathf.Cos(angle), Mathf.Sin(angle)) * distance;
+                        return new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * distance;
                     }
                 case SensorGroup.E:
                     {
                         var distance = GetTouchAreaDistance(group);
                         var angle = -index * (Mathf.PI / 4) + Mathf.PI * 6 / 8;
-                        return new Vector3(Mathf.Cos(angle), Mathf.Sin(angle)) * distance;
+                        return new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * distance;
                     }
                 default:
-                    return Vector3.zero;
+                    return default;
 
             }
         }
@@ -212,6 +219,7 @@ namespace MajdataPlay.Scenes.Game.Utils
                     return 3.1f;
             }
         }
+#if !GODOT
         public static Quaternion GetTouchRoation(Vector3 position, SensorArea sensorPos)
         {
             if (sensorPos == SensorArea.C)
@@ -221,6 +229,7 @@ namespace MajdataPlay.Scenes.Game.Utils
 
             return Quaternion.Euler(new Vector3(0, 0, -deg));
         }
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector3 GetTapPosition(SensorArea area, float distance)
         {
@@ -240,14 +249,14 @@ namespace MajdataPlay.Scenes.Game.Utils
         {
             return new Vector3(
                 distance * Mathf.Cos((position * -2f + 5f) * 0.125f * Mathf.PI),
-                distance * Mathf.Sin((position * -2f + 5f) * 0.125f * Mathf.PI));
+                distance * Mathf.Sin((position * -2f + 5f) * 0.125f * Mathf.PI), 0f);
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector3 GetTapPosition(float position, float distance)
         {
             return new Vector3(
                 distance * Mathf.Cos((position * -2f + 5f) * 0.125f * Mathf.PI),
-                distance * Mathf.Sin((position * -2f + 5f) * 0.125f * Mathf.PI));
+                distance * Mathf.Sin((position * -2f + 5f) * 0.125f * Mathf.PI), 0f);
         }
         public static SlideOKShape GetSlideOKShapeFromSlideType(string slideType)
         {

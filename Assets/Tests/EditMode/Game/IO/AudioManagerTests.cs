@@ -26,9 +26,14 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>The value of the global mixer field before any mixer is created.</summary>
         private const int NoMixer = -114514;
 
+#if GODOT
+        /// <summary>Whether the headless host was overriding the configured BASS backend.</summary>
+        private bool _previousEngineOutput;
+#else
         /// <summary>The created objects.</summary>
         private TestObjects _objects = null!;
 
+#endif
         /// <summary>The installed default settings.</summary>
         private SettingsScope _settings = null!;
 
@@ -65,11 +70,20 @@ namespace MajdataPlay.Tests.Game.IO
         [SetUp]
         public void SetUp()
         {
+#if GODOT
+            _previousEngineOutput = PrivateMember.GetStaticField<bool>(typeof(AudioManager), "s_engineOutput");
+#else
             _objects = new TestObjects();
+#endif
             _settings = new SettingsScope();
             _temporary = new TemporaryDirectory();
             _savedMatrix = AudioManager.MixingMatrix;
+#if GODOT
+            _manager = new AudioManager(GodotPlayer.PlayerSession.Instance);
+            PrivateMember.SetStaticField(typeof(AudioManager), "s_engineOutput", false);
+#else
             _manager = _objects.Add<AudioManager>();
+#endif
             _samples = PrivateMember.GetField<List<AudioSampleWrap>>(_manager, "SFXSamples");
             _mixer = BassMix.CreateMixerStream(BassTestSupport.SampleRate, 2, BassFlags.MixerNonStop | BassFlags.Decode | BassFlags.Float);
         }
@@ -85,7 +99,11 @@ namespace MajdataPlay.Tests.Game.IO
             {
                 MajdataPlay.Majdata<AudioManager>.Free();
             }
+#if GODOT
+            PrivateMember.SetStaticField(typeof(AudioManager), "s_engineOutput", _previousEngineOutput);
+#else
             _objects.Dispose();
+#endif
             _temporary.Dispose();
             _settings.Dispose();
         }
@@ -364,8 +382,15 @@ namespace MajdataPlay.Tests.Game.IO
         public void CreateAudioRecorder_DependsOnTheBackend()
         {
             _settings.SystemSettings.Audio.Backend = SoundBackendOption.Unity;
+#if GODOT
+            using var engine = _manager.CreateAudioRecorder();
+            Assert.That(engine, Is.TypeOf<GodotPlayer.MixerCapture>());
+            Assert.That(engine.Channels, Is.EqualTo(2));
+            Assert.That(engine.SampleRate, Is.EqualTo((int)global::Godot.AudioServer.GetMixRate()));
+#else
             Assert.Throws<NotSupportedException>(() => _manager.CreateAudioRecorder());
 
+#endif
             _settings.SystemSettings.Audio.Backend = SoundBackendOption.Wasapi;
 #if UNITY_STANDALONE_WIN
             Assert.Throws<InvalidOperationException>(() => _manager.CreateAudioRecorder(), "no global mixer yet");
@@ -394,6 +419,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.DoesNotThrow(() => PrivateMember.Invoke(_manager, "OnAppPause", null, true));
         }
 
+#if !GODOT
         /// <summary>Checks that Awake registers the manager as the singleton.</summary>
         [Test]
         public void Awake_RegistersSingleton()
@@ -403,6 +429,7 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(MajdataPlay.Majdata<AudioManager>.Instance, Is.SameAs(_manager));
         }
 
+#endif
         /// <summary>Checks that destruction with a BASS backend disposes every sample and frees BASS.</summary>
         [Test]
         public void OnDestroy_BassBackend_DisposesSamplesAndFreesBass()
@@ -412,7 +439,11 @@ namespace MajdataPlay.Tests.Game.IO
             _settings.SystemSettings.Audio.Backend = SoundBackendOption.BassSimple;
             try
             {
+#if GODOT
+                PrivateMember.Invoke(_manager, "OnDestroy");
+#else
                 UnityMessages.Send(_manager, "OnDestroy");
+#endif
 
                 Assert.That(tap.Disposals, Is.EqualTo(1));
                 Assert.That(PrivateMember.GetStaticField<int>(typeof(AudioManager), "s_bassDeviceOutputStream"), Is.EqualTo(0));
@@ -435,7 +466,11 @@ namespace MajdataPlay.Tests.Game.IO
             var tap = AddSample("tap.wav", SFXSampleType.Tap);
             _settings.SystemSettings.Audio.Backend = SoundBackendOption.Unity;
 
+#if GODOT
+            PrivateMember.Invoke(_manager, "OnDestroy");
+#else
             UnityMessages.Send(_manager, "OnDestroy");
+#endif
 
             Assert.That(tap.Disposals, Is.EqualTo(0));
         }

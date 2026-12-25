@@ -61,11 +61,18 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Doubles
             return HoldClassicEndJudge(headGrade, offset);
         }
 
+#if GODOT
+        /// <summary>Probes call the source judgment functions directly and have no frame callback.</summary>
+        internal override void OnPreUpdate()
+        {
+        }
+#else
         /// <summary>Does nothing; the probe has no sprites.</summary>
         protected override void LoadSkin()
         {
         }
 
+#endif
         /// <summary>Does nothing; the probe has no sounds.</summary>
         protected override void PlaySFX()
         {

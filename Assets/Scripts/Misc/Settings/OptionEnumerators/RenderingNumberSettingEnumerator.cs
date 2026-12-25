@@ -53,7 +53,7 @@ public sealed class RenderingNumberSettingEnumerator : DefaultNumberEnumerator, 
     {
         get
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
             return false;
 #else
             return Name == nameof(RenderingOptions.SystemResolutionScaling);

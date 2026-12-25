@@ -547,14 +547,18 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 InsertLegacyScore("retry", ChartLevel.Master, 1400, 3, new DateTime(2020, 1, 1));
                 var song = new FakeSongDetail("retry");
                 Database!.Write(static connection => connection.Execute("CREATE TRIGGER RejectMigration BEFORE INSERT ON LevelScores BEGIN SELECT RAISE(ABORT, 'migration test failure'); END"));
+#if !GODOT
                 LogAssert.ignoreFailingMessages = true;
+#endif
                 try
                 {
                     await ScoreManager.MigrateLegacyScoresAsync(new[] { song });
                 }
                 finally
                 {
+#if !GODOT
                     LogAssert.ignoreFailingMessages = false;
+#endif
                 }
 
                 Assert.That(Database.Read(static connection => connection.ExecuteScalar<int>("SELECT COUNT(*) FROM MajScores")), Is.EqualTo(1));

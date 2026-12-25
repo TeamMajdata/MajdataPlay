@@ -13,12 +13,28 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+#if !GODOT
 using WebSocketSharp;
 using WebSocketSharp.Server;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Scenes.View
 {
+#if GODOT
+    /// <summary>Adapts the source Majdata editor protocol to the host's loopback WebSocket transport.</summary>
+    internal sealed class MajdataWsService
+    {
+        /// <summary>The connection that owns these replies.</summary>
+        private readonly Action<string> Send;
+
+        /// <summary>Attaches the source request dispatcher to a connection shared across view scene changes.</summary>
+        /// <param name="send">Transport for serialized responses.</param>
+        internal MajdataWsService(Action<string> send)
+        {
+            Send = send;
+        }
+#else
     internal class WsServer: MajComponent
     {
         WebSocketServer _webSocket;
@@ -55,9 +71,11 @@ namespace MajdataPlay.Scenes.View
     }
     public class MajdataWsService : WebSocketBehavior, IDisposable
     {
-        ViewManager? _viewManager => Majdata<ViewManager>.Instance;
-
         readonly CancellationTokenSource _cts = new();
+#endif
+        /// <summary>Gets the current editor scene, which can be absent while editing settings.</summary>
+        private ViewManager? _viewManager => Majdata<ViewManager>.Instance;
+
         readonly static JsonSerializerSettings JSON_READER_OPTIONS = new()
         {
             Converters =
@@ -65,6 +83,7 @@ namespace MajdataPlay.Scenes.View
                 new StringEnumConverter()
             }
         };
+#if !GODOT
         public MajdataWsService()
         {
             Task.Factory.StartNew(() =>
@@ -97,7 +116,10 @@ namespace MajdataPlay.Scenes.View
             }, TaskCreationOptions.LongRunning);
         }
 
-        private static string GetSummaryJson()
+#endif
+        /// <summary>Serializes the source editor's periodic state message.</summary>
+        /// <returns>A heartbeat with the active playback summary.</returns>
+        internal static string GetSummaryJson()
         {
             var rsp = new MajWsResponseBase()
             {
@@ -108,6 +130,19 @@ namespace MajdataPlay.Scenes.View
             return json;
         }
 
+#if GODOT
+        /// <summary>Dispatches a UTF-8 message received on the main thread.</summary>
+        /// <param name="json">The original Majdata request envelope.</param>
+        /// <returns>Completion of the request and associated reply.</returns>
+        internal async Task OnMessage(string json)
+        {
+            if (_viewManager == null)
+            {
+                return;
+            }
+            try
+            {
+#else
         public void Dispose()
         {
             _cts.Cancel();
@@ -130,6 +165,7 @@ namespace MajdataPlay.Scenes.View
                 {
                     return;
                 }
+#endif
                 if(!Serializer.Json.TryDeserialize<MajWsRequestBase?>(json, out var r,out var ee, JSON_READER_OPTIONS) || 
                     r is null)
                 {
@@ -223,6 +259,12 @@ namespace MajdataPlay.Scenes.View
                         break;
                 }
             }
+#if GODOT
+            catch (OperationCanceledException) when (_viewManager == null)
+            {
+                // Closing the canvas cancels requests without terminating the editor connection.
+            }
+#endif
             catch(Exception ex)
             {
                 Error(ex);

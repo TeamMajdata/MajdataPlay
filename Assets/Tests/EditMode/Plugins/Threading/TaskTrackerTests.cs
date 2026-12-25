@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Threading;
 using NUnit.Framework;
+#if !GODOT
 using UnityEngine.SceneManagement;
+#endif
 using UnityEngine.TestTools;
 using TaskTracker = MajdataPlay.Threading.TaskTracker;
 
@@ -299,12 +301,20 @@ namespace MajdataPlay.Tests.Plugins.Threading
             var source = new TaskCompletionSource<int>();
             TaskTracker.Register(source.Task, name, "S");
 
+#if GODOT
+            await Task.Delay(20);
+#else
             await UniTask.Delay(20, DelayType.Realtime);
+#endif
             var running = TaskTrackerIsolation.Single(name).Elapsed;
             source.SetResult(1);
             await UniTask.Yield();
             var completed = TaskTrackerIsolation.Single(name).Elapsed;
+#if GODOT
+            await Task.Delay(20);
+#else
             await UniTask.Delay(20, DelayType.Realtime);
+#endif
             var later = TaskTrackerIsolation.Single(name).Elapsed;
 
             Assert.That(running, Is.GreaterThan(TimeSpan.Zero));
@@ -572,6 +582,7 @@ namespace MajdataPlay.Tests.Plugins.Threading
             source.SetResult(1);
         }
 
+#if !GODOT
         /// <summary>Checks that editor initialization reads the switches from the editor preferences.</summary>
         [Test]
         public void InitializeEditor_ReadsPreferences()
@@ -584,6 +595,7 @@ namespace MajdataPlay.Tests.Plugins.Threading
             Assert.That(TaskTracker.EnableStackTrace, Is.EqualTo(UnityEditor.EditorPrefs.GetBool("MajdataPlay.TaskTracker.StackTrace", true)));
         }
 
+#endif
         /// <summary>Checks that tracking is supported in the Editor by default.</summary>
         [Test]
         public void IsTrackingSupported_IsTrueInEditor()
@@ -666,7 +678,11 @@ namespace MajdataPlay.Tests.Plugins.Threading
         {
             PrivateMember.SetStaticField(typeof(TaskTracker), "_activeScene", "stale");
 
+#if GODOT
+            TaskTracker.UpdateActiveScene();
+#else
             PrivateMember.InvokeStatic(typeof(TaskTracker), "OnActiveSceneChanged", default(Scene), default(Scene));
+#endif
 
             Assert.That(PrivateMember.GetStaticField<string>(typeof(TaskTracker), "_activeScene"), Is.EqualTo(TaskTrackerIsolation.DescribeActiveScene()));
         }

@@ -475,6 +475,23 @@ namespace MajdataPlay.Tests.Game.Misc.Recording
             Assert.That(recorder.IsConnected, Is.True);
         }
 
+        /// <summary>Checks that quit cannot reissue a completed or pending stop or use a closed connection.</summary>
+        [Test]
+        public void ObsRecorder_QuitAfterStopOrCloseDoesNotSendAgain()
+        {
+            var recorder = (OBSRecorder)FormatterServices.GetUninitializedObject(typeof(OBSRecorder));
+            recorder.IsConnected = true;
+            // An uninitialized recorder has no transport. A redundant send therefore fails the test.
+            Assert.DoesNotThrow(recorder.StopRecord);
+            recorder.IsRecording = true;
+            PrivateMember.SetField(recorder, "_stopPending", 1);
+            Assert.DoesNotThrow(recorder.StopRecord);
+            PrivateMember.Invoke(recorder, "OnClosed", null, null);
+            Assert.That(recorder.IsRecording, Is.False);
+            Assert.That(recorder.IsConnected, Is.False);
+            Assert.DoesNotThrow(recorder.StopRecord);
+        }
+
         /// <summary>Checks that a stopped OBS recording is moved into the output directory under the chart name.</summary>
         [Test]
         public void ObsRecorder_MovesFinishedRecording()

@@ -4,7 +4,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
+#if GODOT
+using Color = MajdataPlay.GodotPlayer.LedColor;
+using Mathf = MajdataPlay.GodotPlayer.LedMath;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.IO

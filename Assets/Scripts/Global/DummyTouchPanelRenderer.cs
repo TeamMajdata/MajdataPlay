@@ -5,12 +5,49 @@ using MajdataPlay.Utils;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer.Layout;
+using SensorRenderer = MajdataPlay.GodotPlayer.SensorMesh;
+#else
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 #nullable enable
 namespace MajdataPlay
 {
     /// <summary>Visualizes touch sensor states while retaining the original input colliders.</summary>
+#if GODOT
+    internal sealed class DummyTouchPanelRenderer
+    {
+        /// <summary>Area bounds in Unity world coordinates before the secondary display transform.</summary>
+        private readonly Rect2 _sourceBounds;
+
+        /// <summary>Binds all physical channels in the original collider order.</summary>
+        /// <param name="root">The converted IOManager from Init.</param>
+        internal DummyTouchPanelRenderer(Node2D root)
+        {
+            var bounds = new Rect2();
+            for (var i = 0; i < _sensorRenderers.Length; i++)
+            {
+                var child = root.GetChild<MeshInstance2D>(i);
+                _sensorRenderers[i] = new SensorRenderer(child);
+                foreach (var point in child.GetMeta("sensor_triangles").AsVector2Array())
+                {
+                    bounds = bounds.Expand(point);
+                }
+            }
+            _sourceBounds = bounds;
+            _hasSourceBounds = bounds.HasArea();
+        }
+
+        /// <summary>Applies current input colors and the resolved display transform each frame.</summary>
+        internal void Update()
+        {
+            OnPreUpdate();
+            LateUpdate();
+        }
+#else
     [DontDestroyOnLoad]
     [DefaultExecutionOrder(180)]
     internal sealed class DummyTouchPanelRenderer : MajComponent
@@ -26,21 +63,25 @@ namespace MajdataPlay
 
         /// <summary>Retains the collider lookup independently of visualization visibility and style.</summary>
         private readonly Dictionary<int, int> _instanceID2SensorIndexMappingTable = new();
+#endif
         /// <summary>Retains the renderer state for each of the thirty-four physical sensor areas.</summary>
         private readonly SensorRenderer?[] _sensorRenderers = new SensorRenderer?[34];
         /// <summary>Tracks the global visibility state to avoid redundant renderer writes.</summary>
         private bool _sensorsVisible;
+#if !GODOT
         /// <summary>Reuses vertex storage when the original sensor layout must be measured.</summary>
         private readonly List<Vector3> _sourceVertices = new();
         /// <summary>Contains the full input areas in world space, independently of the selected style.</summary>
         private Bounds _sourceBounds;
         /// <summary>Identifies the root transform used for the cached source bounds.</summary>
         private Matrix4x4 _sourceRootMatrix;
+#endif
         /// <summary>Indicates whether a complete source layout has been measured.</summary>
         private bool _hasSourceBounds;
         /// <summary>Leaves world positions unchanged on the main screen.</summary>
         private static readonly Vector4 s_identityDisplayTransform = new(1f, 1f, 0f, 0f);
 
+#if !GODOT
         protected override void Awake()
         {
             base.Awake();
@@ -59,6 +100,7 @@ namespace MajdataPlay
             }
         }
 
+#endif
         /// <summary>Applies visibility, selected geometry, opacity, and the current touch state.</summary>
         internal void OnPreUpdate()
         {
@@ -147,11 +189,12 @@ namespace MajdataPlay
         private bool TryGetSecondaryTransform(out Vector4 displayTransform)
         {
             displayTransform = s_identityDisplayTransform;
-            var edge = InputManager.SubScreenEdge;
+            var edge = ScreenTouchMapper.SubScreenEdge;
             if (!IsFinite(edge) || edge.z <= edge.x || edge.y <= edge.w)
             {
                 return false;
             }
+#if !GODOT
             var matrix = Transform.localToWorldMatrix;
             if (!_hasSourceBounds || matrix != _sourceRootMatrix)
             {
@@ -165,6 +208,7 @@ namespace MajdataPlay
                 _sourceRootMatrix = matrix;
                 _hasSourceBounds = initialized;
             }
+#endif
             if (!_hasSourceBounds || _sourceBounds.size.y <= 0.0001f)
             {
                 return false;
@@ -185,6 +229,7 @@ namespace MajdataPlay
             return xyFinite && float.IsFinite(value.z) && float.IsFinite(value.w);
         }
 
+#if !GODOT
         /// <summary>Conservatively transforms a local box without allocating corner arrays.</summary>
         /// <param name="bounds">The source local bounds.</param>
         /// <param name="matrix">The local-to-world matrix.</param>
@@ -366,5 +411,6 @@ namespace MajdataPlay
                 _hasColor = true;
             }
         }
+#endif
     }
 }

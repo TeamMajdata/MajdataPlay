@@ -15,7 +15,7 @@ namespace MajdataPlay.Settings
                 {
                     return new ApiEndpoint[]
                     {
-#if !UNITY_IOS
+#if !UNITY_IOS && !GODOT_IOS
                         new ApiEndpoint()
                         {
                             Name = "MajdataNET",

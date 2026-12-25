@@ -183,6 +183,50 @@ namespace MajdataPlay.Timer
             _initialized = true;
         }
 
+        /// <summary>Advances the shared clock while a virtual pre-roll or engine stream supplies its reference.</summary>
+        /// <param name="elapsedSeconds">Unscaled wall time at the input sample.</param>
+        /// <param name="fallbackTime">The current chart time before the output device has a reference.</param>
+        /// <param name="reference">The audible chart position or null while unavailable.</param>
+        /// <param name="hasPreRoll">Whether silent samples precede the music.</param>
+        /// <param name="previousSeconds">The previous frame's chart position.</param>
+        /// <returns>The continuous chart time in seconds.</returns>
+        internal double TickFromReference(double elapsedSeconds, float fallbackTime, double? reference,
+                                          bool hasPreRoll, float previousSeconds)
+        {
+            if (reference is double heardOutputSeconds)
+            {
+                if (!IsInitialized)
+                {
+                    if (hasPreRoll && Math.Abs(heardOutputSeconds - fallbackTime) < 0.5f)
+                    {
+                        // Nothing is playing yet, so the silent pre-roll can absorb the initial offset by
+                        // running the rate a little faster instead of stepping the time.
+                        Reset(elapsedSeconds, fallbackTime, heardOutputSeconds, 0);
+                    }
+                    else
+                    {
+                        // Keep the wall-clock value so the clock never steps backwards. The first
+                        // audible position can be behind it by the output latency. A short temporary
+                        // rate removes that phase error continuously.
+                        Reset(elapsedSeconds, fallbackTime, heardOutputSeconds, 2.0);
+                    }
+                }
+
+                // While the chart has not started, a stronger rate change removes any offset quickly. The
+                // pre-roll is silent, so the faster rate is inaudible and the chart starts settled.
+                SetPreRollAcquisition(hasPreRoll && previousSeconds < 0f);
+                return Tick(elapsedSeconds, heardOutputSeconds, true);
+            }
+            else if (IsInitialized)
+            {
+                return Tick(elapsedSeconds, 0, false);
+            }
+            else
+            {
+                return fallbackTime;
+            }
+        }
+
         /// <summary>Advances the chart through a non-pre-roll start and locks to the first advancing audio position.</summary>
         /// <param name="wallSeconds">The current timeline time.</param>
         /// <param name="fallbackSeconds">The chart time of the wall-clock lead-in.</param>

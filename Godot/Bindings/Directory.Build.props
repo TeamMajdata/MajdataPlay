@@ -1,0 +1,7 @@
+<Project>
+  <!-- Godot.NET.Sdk sets this on the player only. Mirror it for each referenced
+       class library so NuGet selects the Mono pack for both Android ABIs. -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('android-')) And '$(UseMonoRuntime)' == ''">
+    <UseMonoRuntime>true</UseMonoRuntime>
+  </PropertyGroup>
+</Project>

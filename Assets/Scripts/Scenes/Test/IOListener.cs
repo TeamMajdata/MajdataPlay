@@ -3,12 +3,19 @@ using MajdataPlay.Extensions;
 using MajdataPlay.IO;
 using MajdataPlay.Utils;
 using System;
+#if !GODOT
 using TMPro;
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Test
 {
+#if GODOT
+    /// <summary>Drives the original test page logic using the exported cabinet mesh and label objects.</summary>
+    internal sealed class IOListener
+#else
     internal class IOListener : MajComponent
+#endif
     {
         public static string NextScene { get; set; } = "List";
 
@@ -18,6 +25,40 @@ namespace MajdataPlay.Scenes.Test
         float _testBtnPressTime = 0f;
         TestPages _currentPage = TestPages.Sensor;
 
+#if GODOT
+        /// <summary>Converted service page groups in the original scene order.</summary>
+        private readonly Godot.Node2D[] _pages;
+
+        /// <summary>Projected meshes indexed by raw sensor number, preserving both center contacts.</summary>
+        private readonly Godot.Polygon2D[] _materials;
+
+        /// <summary>Source text mesh objects that show button states.</summary>
+        private readonly GodotPlayer.SceneText[] _btnStateTexts;
+
+        /// <summary>Binds the source groups to the service page controller.</summary>
+        /// <param name="objects">The original IOListener transform.</param>
+        internal IOListener(Godot.Node2D objects)
+        {
+            _pages = new Godot.Node2D[objects.GetChildCount()];
+            for (var i = 0; i < _pages.Length; i++)
+            {
+                _pages[i] = objects.GetChild<Godot.Node2D>(i);
+            }
+            _materials = new Godot.Polygon2D[_pages[0].GetChildCount()];
+            for (var i = 0; i < _materials.Length; i++)
+            {
+                _materials[i] = _pages[0].GetChild<Godot.Polygon2D>(i);
+            }
+            _btnStateTexts = new GodotPlayer.SceneText[_pages[3].GetChildCount()];
+            for (var i = 0; i < _btnStateTexts.Length; i++)
+            {
+                _btnStateTexts[i] = new GodotPlayer.SceneText(_pages[3].GetChild<Godot.Label>(i));
+            }
+        }
+
+        /// <summary>Applies one published input frame to the active service page.</summary>
+        internal void Update()
+#else
         GameObject _sensorParent;
         GameObject _sensorTextParent;
         GameObject _btnParent;
@@ -59,6 +100,7 @@ namespace MajdataPlay.Scenes.Test
             MajInstances.BackgroundVideo.Hide();
         }
         void Update()
+#endif
         {
             if (_exitFlag)
             {
@@ -92,6 +134,12 @@ namespace MajdataPlay.Scenes.Test
             {
                 nextPage = (TestPages)0;
             }
+#if GODOT
+            _pages[0].Visible = nextPage == TestPages.Sensor;
+            _pages[1].Visible = _pages[0].Visible;
+            _pages[2].Visible = !_pages[0].Visible;
+            _pages[3].Visible = _pages[2].Visible;
+#else
             switch(currentPage)
             {
                 case TestPages.Sensor:
@@ -109,6 +157,7 @@ namespace MajdataPlay.Scenes.Test
                     _btnStateTextParent.SetActive(false);
                     break;
             }
+#endif
             _currentPage = nextPage;
         }
         void SensorPageUpdate()
@@ -120,6 +169,9 @@ namespace MajdataPlay.Scenes.Test
                 {
                     continue;
                 }
+#if GODOT
+                _materials[i].Color = state ? Godot.Colors.Red : Godot.Colors.Blue;
+#else
                 switch (state)
                 {
                     case true:
@@ -129,6 +181,7 @@ namespace MajdataPlay.Scenes.Test
                         _materials[i].color = Color.blue;
                         break;
                 }
+#endif
             }
             if(InputManager.IsButtonPressedInThisFrame(ButtonZone.Test))
             {
@@ -177,10 +230,12 @@ namespace MajdataPlay.Scenes.Test
                 _testBtnPressTime = 0f;
             }
         }
+#if !GODOT
         void OnDestroy()
         {
             MajInstances.BackgroundVideo.Show();
         }
+#endif
         enum TestPages
         {
             Sensor,

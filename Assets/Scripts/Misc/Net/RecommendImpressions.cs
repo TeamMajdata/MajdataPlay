@@ -4,7 +4,9 @@ using MajdataPlay.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+#if !GODOT
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.Net
 {
@@ -178,7 +180,11 @@ namespace MajdataPlay.Net
             {
                 Session = session;
                 Generation = generation;
+#if GODOT
+                Tracker = new ImpressionTracker(() => MajTimeline.UnscaledTime.TotalSeconds, Send, () => FlushLaterAsync().Forget());
+#else
                 Tracker = new ImpressionTracker(() => Time.realtimeSinceStartupAsDouble, Send, () => FlushLaterAsync().Forget());
+#endif
             }
             private void Send(string[] chartHashes)
             {
@@ -191,7 +197,18 @@ namespace MajdataPlay.Net
             }
             private async UniTaskVoid FlushLaterAsync()
             {
+#if GODOT
+                try
+                {
+                    await Task.Delay(FlushDelayMs, MajEnv.GlobalCT);
+                }
+                catch (OperationCanceledException) when (MajEnv.GlobalCT.IsCancellationRequested)
+                {
+                    return;
+                }
+#else
                 await UniTask.Delay(FlushDelayMs, DelayType.Realtime);
+#endif
                 Tracker.Flush();
             }
         }

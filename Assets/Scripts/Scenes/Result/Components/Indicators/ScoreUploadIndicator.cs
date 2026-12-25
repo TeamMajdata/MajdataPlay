@@ -1,12 +1,54 @@
-﻿using LitMotion;
+﻿#if GODOT
+using Godot;
+using SVGImage = MajdataPlay.GodotPlayer.SceneImage;
+using MajdataPlay.GodotPlayer;
+#else
+using LitMotion;
 using TMPro;
 using Unity.VectorGraphics;
 using UnityEngine;
 using UnityEngine.Serialization;
 
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Result.Components.Indicators
 {
+#if GODOT
+    /// <summary>Displays score delivery progress using the converted Unity indicator controls.</summary>
+    internal sealed class ScoreUploadIndicator
+    {
+        /// <summary>The source status group enabled when submission starts.</summary>
+        private readonly Control gameObject;
+
+        /// <summary>Original animated upload artwork.</summary>
+        private readonly SceneImage _uploadingIconDisplayer;
+
+        /// <summary>Accepted score icon.</summary>
+        private readonly SceneImage _successIconDisplayer;
+
+        /// <summary>Upload error icon.</summary>
+        private readonly SceneImage _errorIconDisplayer;
+
+        /// <summary>Existing localized status text.</summary>
+        private readonly SceneText _textDisplayer;
+
+        /// <summary>The repeating opacity animation belonging to this indicator.</summary>
+        private Tween? _iconAnimHandle;
+
+        /// <summary>Attaches the existing upload indicator to the current result canvas.</summary>
+        /// <param name="root">Converted ScoreUpload panel.</param>
+        internal ScoreUploadIndicator(Control root)
+        {
+            gameObject = root;
+            var content = root.GetNode<Control>("Content");
+            _textDisplayer = new SceneText(content.GetNode<Label>("Text"));
+            _uploadingIconDisplayer = new SceneImage(content.GetNode<TextureRect>("Icons/Uploading"));
+            _successIconDisplayer = new SceneImage(content.GetNode<TextureRect>("Icons/Success"));
+            _errorIconDisplayer = new SceneImage(content.GetNode<TextureRect>("Icons/Error"));
+            root.TreeExiting += OnDestroy;
+            SetText(string.Empty);
+        }
+#else
     /// <summary>Displays the progress and outcome of an online score submission.</summary>
     public class ScoreUploadIndicator : MonoBehaviour
     {
@@ -33,17 +75,31 @@ namespace MajdataPlay.Scenes.Result.Components.Indicators
         /// <summary>Looping opacity animation owned by this indicator.</summary>
         private MotionHandle _iconAnimHandle;
 
+#endif
         /// <summary>Starts pulsing the upload icon while the request is in flight.</summary>
         public void SetUploading()
         {
             ShowIcon(_uploadingIconDisplayer);
-            _iconAnimHandle = LMotion.Create(0f, 1f, 0.8f)
+            const float Duration = 0.8f;
+#if GODOT
+            _iconAnimHandle = _uploadingIconDisplayer.gameObject.CreateTween()
+                .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut).SetLoops();
+            var fade = Callable.From<float>(SetUploadingAlpha);
+            _iconAnimHandle.TweenMethod(fade, 0f, 1f, Duration);
+            _iconAnimHandle.TweenMethod(fade, 1f, 0f, Duration);
+#else
+            _iconAnimHandle = LMotion.Create(0f, 1f, Duration)
                                      .WithEase(Ease.InOutSine)
                                      .WithLoops(-1, LoopType.Yoyo)
-                                     .Bind(x =>
-                                     {
-                                         _uploadingIconDisplayer.color = new Color(0.3098039f, 0.2470588f, 0.2156863f, x);
-                                     });
+                                     .Bind(SetUploadingAlpha);
+#endif
+        }
+
+        /// <summary>Applies one sample of the original upload tint.</summary>
+        /// <param name="alpha">Opacity at the current point of the repeating fade.</param>
+        private void SetUploadingAlpha(float alpha)
+        {
+            _uploadingIconDisplayer.color = new Color(0.3098039f, 0.2470588f, 0.2156863f, alpha);
         }
 
         private void OnDestroy()

@@ -527,6 +527,43 @@ namespace MajdataPlay.Rendering
             {
                 return themed;
             }
+            return ResolvePanelMaterial(themed, image, template);
+        }
+
+#if UNITY_EDITOR
+        /// <summary>Samples the same glass material on a preview-scene or prefab instance, including inactive tabs.</summary>
+        /// <param name="template">The active project's original PV glass material.</param>
+        /// <returns>A temporary copy of the resolved material for the scene exporter to dispose.</returns>
+        /// <exception cref="System.InvalidOperationException">The preview instance already has a live panel material.</exception>
+        internal Material ExportPanelMaterial(Material template)
+        {
+            if (_material != null || Application.isPlaying)
+            {
+                throw new System.InvalidOperationException("A glass panel may only be sampled on an idle preview instance.");
+            }
+            var previous = _image;
+            _image = GetComponent<QualityUiImage>();
+            try
+            {
+                var result = ResolvePanelMaterial(_image.SourceMaterial, _image, template);
+                ApplyLiquidGeometry();
+                return new Material(result) { hideFlags = HideFlags.HideAndDontSave };
+            }
+            finally
+            {
+                ReleaseMaterial();
+                _image = previous;
+            }
+        }
+#endif
+
+        /// <summary>Builds the authored panel material after resolving its source and active rendering style.</summary>
+        /// <param name="themed">Original image material selected for the current theme.</param>
+        /// <param name="image">Quality-aware source graphic.</param>
+        /// <param name="template">Project's glass shader template.</param>
+        /// <returns>The material configured with the source fill and shape properties.</returns>
+        private Material ResolvePanelMaterial(Material themed, QualityUiImage image, Material template)
+        {
             var sprite = image.overrideSprite;
             var roundedRect = sprite == null && themed.shader.name == "Maj/UI/Rounded Rect";
             if (sprite == null && !roundedRect)
@@ -636,6 +673,12 @@ namespace MajdataPlay.Rendering
             {
                 return;
             }
+            ApplyLiquidGeometry();
+        }
+
+        /// <summary>Computes the serialized optical geometry independently of the current preview style.</summary>
+        private void ApplyLiquidGeometry()
+        {
             var image = _image;
             var material = _material;
             if (image == null || material == null)

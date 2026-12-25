@@ -48,12 +48,20 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects and lets Unity run their Start messages.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+        }
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
             _rig = new GameplayRig();
             yield return null;
         }
+#endif
 
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         [TearDown]
@@ -196,7 +204,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public void TimestampedOuterTouch_UsesTheNextButtonClick()
         {
             _rig.Controller.SetMods(AutoplayModeOption.Disable, buttonRingForTouch: true);
+#if GODOT
+            PrivateMember.SetField(_rig.NoteManager, "_isUseButtonRingForTouch", _rig.Controller.ModInfo.ButtonRingForTouch);
+#else
             UnityMessages.Send(_rig.NoteManager, "Start");
+#endif
             const float noteTime = 1f;
             const float frameTime = noteTime - 0.145f;
             var touch = _rig.SpawnTouch(GameplayRig.TouchInfo(area: SensorArea.A1, timing: noteTime));

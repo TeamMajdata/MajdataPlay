@@ -1,0 +1,16 @@
+<Project>
+  <!-- Publish strips RuntimeIdentifier from transitive references. Use the explicit target from Godot. -->
+  <PropertyGroup Condition="'$(MajdataPlatform)' == ''">
+    <HostRid>$(RuntimeIdentifier)</HostRid>
+    <HostRid Condition="'$(HostRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</HostRid>
+    <MajdataPlatform Condition="$(HostRid.StartsWith('win-'))">windows</MajdataPlatform>
+    <MajdataPlatform Condition="$(HostRid.StartsWith('linux-'))">linuxbsd</MajdataPlatform>
+    <MajdataPlatform Condition="$(HostRid.StartsWith('osx-'))">macos</MajdataPlatform>
+    <MajdataPlatform Condition="$(HostRid.StartsWith('ios'))">ios</MajdataPlatform>
+    <MajdataPlatform Condition="$(HostRid.StartsWith('android-'))">android</MajdataPlatform>
+  </PropertyGroup>
+  <PropertyGroup>
+    <OutputPath>bin/$(Configuration)/$(MajdataPlatform)/</OutputPath>
+    <IntermediateOutputPath>obj/$(Configuration)/$(MajdataPlatform)/</IntermediateOutputPath>
+  </PropertyGroup>
+</Project>

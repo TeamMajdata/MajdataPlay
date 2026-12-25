@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
 using MajdataPlay.Diagnostics;
+#if GODOT
+using QualityUiImage = MajdataPlay.GodotPlayer.CanvasImage;
+#else
 using UnityEngine;
+#endif
 #nullable enable
 
 namespace MajdataPlay.Rendering
@@ -21,6 +25,7 @@ namespace MajdataPlay.Rendering
         private const string RoundedRectShaderName = "Maj/UI/Rounded Rect";
         /// <summary>Holds enabled images, including those instantiated from pooled prefabs.</summary>
         private static readonly List<QualityUiImage> s_images = new();
+#if !GODOT
         /// <summary>Caches one material variant per original material, retaining distinct List depth offsets.</summary>
         private static readonly Dictionary<Material, Material> s_alphaMaterials = new();
         /// <summary>Caches one shared non-blended variant per supported original UI material.</summary>
@@ -37,8 +42,13 @@ namespace MajdataPlay.Rendering
         private static Material? s_coverAlphaTemplate;
         /// <summary>Retains the mask-aware background cutoff template after its first use.</summary>
         private static Material? s_backgroundCutoffTemplate;
+#endif
         /// <summary>Stores the single effective UI artwork policy independently of MSAA.</summary>
         private static UiOutlineMode s_mode;
+#if GODOT
+        /// <summary>Gets the source policy currently applied to the converted images.</summary>
+        internal static UiOutlineMode Mode => s_mode;
+#else
         /// <summary>Prevents repeated missing-resource or incompatible-layout messages during Canvas rebuilds.</summary>
         private static bool s_reportedResourceError;
 
@@ -80,6 +90,7 @@ namespace MajdataPlay.Rendering
             variants.Clear();
         }
 
+#endif
         /// <summary>Applies the effective three-level UI policy and refreshes every registered renderer when it changes.</summary>
         /// <param name="mode">Whether no UI, only explicit background panels, or all quality-aware UI uses outlined alpha artwork.</param>
         internal static void Configure(UiOutlineMode mode)
@@ -89,7 +100,9 @@ namespace MajdataPlay.Rendering
                 return;
             }
             s_mode = mode;
+#if !GODOT
             s_verifiedSprites.Clear();
+#endif
             for (var index = s_images.Count - 1; index >= 0; index--)
             {
                 var image = s_images[index];
@@ -136,6 +149,16 @@ namespace MajdataPlay.Rendering
             s_images.Remove(image);
         }
 
+#if GODOT
+        /// <summary>Applies the same atlas eligibility to the source material serialized by Unity.</summary>
+        /// <param name="image">The exported quality-aware canvas image.</param>
+        /// <returns>Whether to use the verified expanded mesh and outlined texture.</returns>
+        internal static bool UsesOutline(QualityUiImage image)
+        {
+            return s_mode == UiOutlineMode.All ||
+                s_mode == UiOutlineMode.Performance && image.UsesAlphaCompositing;
+        }
+#else
         /// <summary>Resolves the current sprite, including Button SpriteSwap overrides, to matching outlined artwork.</summary>
         /// <param name="source">The original active sprite.</param>
         /// <param name="outlined">The matching outlined sprite when its texture can reuse the original UVs.</param>
@@ -493,5 +516,6 @@ namespace MajdataPlay.Rendering
             s_reportedResourceError = true;
             MajDebug.LogError(nameof(UiOutlineTheme), "Outlined UI resources are missing or their sprite layout differs from the base atlas. Keeping original UI artwork.");
         }
+#endif
     }
 }

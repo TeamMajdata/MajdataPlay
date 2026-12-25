@@ -1,12 +1,19 @@
 using System;
 using System.Runtime.CompilerServices;
+#if !GODOT
 using Unity.IL2CPP.CompilerServices;
+#endif
 
 #nullable enable
 namespace MajdataPlay
 {
     /// <summary>Tracks rolling average FPS and the average FPS of the slowest one percent of frames.</summary>
+#if GODOT
+    /// <summary>Computes frame samples for the persistent Godot display.</summary>
+    internal sealed class FPSMonitor
+#else
     internal sealed class FPSMonitor : MajComponent
+#endif
     {
         /// <summary>The number of recent frames used for average FPS.</summary>
         private const int AverageFpsSampleCount = 120;
@@ -58,6 +65,16 @@ namespace MajdataPlay
             }
         }
 
+#if GODOT
+        /// <summary>Starts sampling at the current unscaled frame.</summary>
+        internal FPSMonitor()
+        {
+            _lastUpdateTiming = MajTimeline.UnscaledTime;
+        }
+
+        /// <summary>Records one elapsed frame from the same timeline as the game.</summary>
+        internal void LateUpdate()
+#else
         protected override void Awake()
         {
             base.Awake();
@@ -67,6 +84,7 @@ namespace MajdataPlay
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         private void LateUpdate()
+#endif
         {
             var currentTime = MajTimeline.UnscaledTime;
             var delta = currentTime - _lastUpdateTiming;
@@ -124,8 +142,10 @@ namespace MajdataPlay
 
         /// <summary>Adds one frame duration to both rolling windows.</summary>
         /// <param name="frameTicks">The elapsed unscaled frame time in ticks.</param>
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void AddSample(in long frameTicks)
         {

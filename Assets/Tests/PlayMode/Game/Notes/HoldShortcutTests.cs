@@ -29,9 +29,14 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         private ulong _blocked;
 
         /// <summary>Installs a real note loop with both input alternatives enabled.</summary>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+#else
         /// <returns>The coroutine waiting for the scene services to start.</returns>
         [UnitySetUp]
         public IEnumerator SetUp()
+#endif
         {
             _input = new GamePlayInputFrames();
             _rig = new GameplayRig();
@@ -41,9 +46,15 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             settings.FastRetry = true;
             settings.FastPractice = true;
             settings.GameplaySubScreenClickBehavior = GameplaySubScreenClickBehaviorOption.TrackSkip_1_Sec_Delay;
+#if GODOT
+            _shortcuts = new FnController();
+#else
             _shortcuts = _rig.Objects.Add<FnController>();
+#endif
             _shortcuts.Init(useTouchChords: true);
+#if !GODOT
             yield return null;
+#endif
         }
 
         /// <summary>Releases the notes and restores input and settings.</summary>

@@ -56,6 +56,24 @@ namespace MajdataPlay.Tests.Game.GamePlay.Parsing
             Assert.That(SlideDataBuilder.SlideAreaLookup.ContainsKey(-1), Is.False);
         }
 
+        /// <summary>Checks the two arrow joints in the original Perfect-style three-arc fixture.</summary>
+        [Test]
+        public void BuildArrowData_RetainsBothJointsAcrossThreeArcs()
+        {
+            var path = SlideCodeParser.Parse("1Q9A2Q9A3Q9K4");
+            var arrows = SlideDataBuilder.BuildArrowData(path);
+            var conditional = SlideDataBuilder.IsLastArrowConditional(arrows[^2], arrows[^1]);
+            var drawn = arrows.Length - (conditional ? 3 : 2);
+
+            Assert.That(drawn, Is.EqualTo(23));
+            for (var index = 0; index < 2; index++)
+            {
+                var joint = path.AccumulatedLengths[index];
+                var nearJoint = arrows.Count(arrow => Math.Abs(arrow.PathLength - joint) < JointTolerance);
+                Assert.That(nearJoint, Is.EqualTo(1));
+            }
+        }
+
         /// <summary>Checks the arrows of a straight slide: evenly spaced, from start to end, with the end appended.</summary>
         [Test]
         public void BuildArrowData_SpacesArrowsEvenlyOnAStraightPath()

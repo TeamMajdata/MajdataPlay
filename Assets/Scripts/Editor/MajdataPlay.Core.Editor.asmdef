@@ -4,6 +4,8 @@
     "references": [
         "Live2D.Cubism",
         "MajdataPlay.Core",
+        "MajdataPlay.IO",
+        "UnityEngine.UI",
         "MajdataPlay.Runtime",
         "UniTask",
         "Unity.TextMeshPro"

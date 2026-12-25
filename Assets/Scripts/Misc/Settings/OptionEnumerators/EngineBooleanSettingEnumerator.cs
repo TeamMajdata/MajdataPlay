@@ -16,7 +16,11 @@ public sealed class EngineBooleanSettingEnumerator : DefaultBooleanEnumerator, I
         switch (Name)
         {
             case "VSync":
+#if GODOT
+                GameManager.ApplyRenderingSettings();
+#else
                 QualitySettings.vSyncCount = currentValue ? 1 : 0;
+#endif
                 break;
         }
         _lastValue = currentValue;

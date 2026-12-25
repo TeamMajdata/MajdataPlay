@@ -1,7 +1,11 @@
 using MajdataPlay.IO;
 using MajdataPlay.Settings;
 using System;
+#if GODOT
+using Vector3 = Godot.Vector3;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Slide

@@ -11,7 +11,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+#if !GODOT
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Net
@@ -788,7 +790,11 @@ namespace MajdataPlay.Net
                 await destination.WriteAsync(memory.Slice(0, read), token).ConfigureAwait(false);
                 transferred += read;
                 progress.TransferredBytes = transferred;
+#if GODOT
+                progress.Report(totalLength != 0 ? Math.Clamp((float)transferred / totalLength, 0f, 1f) : 0f);
+#else
                 progress.Report(totalLength != 0 ? Mathf.Clamp01((float)transferred / totalLength) : 0f);
+#endif
             }
             await destination.FlushAsync(token).ConfigureAwait(false);
         }

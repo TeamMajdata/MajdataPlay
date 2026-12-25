@@ -159,7 +159,11 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(screen.IsButtonCurrentlyOn(0), Is.False);
             Assert.That(screen.ButtonClickedCount.Length, Is.EqualTo(8));
             Assert.That(screen.SensorClickedCount.Length, Is.EqualTo(34));
+#if GODOT
+            Assert.That(screen.IsConnected, Is.EqualTo(global::Godot.DisplayServer.IsTouchscreenAvailable()));
+#else
             Assert.That(screen.IsConnected, Is.EqualTo(UnityEngine.InputSystem.Touchscreen.current != null));
+#endif
 
             mouse.OnPreUpdate();
             var mouseStates = new bool[35];
@@ -172,7 +176,11 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(mouse.IsButtonCurrentlyOn(3), Is.False);
             Assert.That(mouse.ButtonClickedCount.Length, Is.EqualTo(8));
             Assert.That(mouse.SensorClickedCount.Length, Is.EqualTo(34));
+#if GODOT
+            Assert.That(mouse.IsConnected, Is.EqualTo(global::Godot.OS.HasFeature("pc")));
+#else
             Assert.That(mouse.IsConnected, Is.EqualTo(UnityEngine.InputSystem.Mouse.current != null));
+#endif
         }
     }
 }

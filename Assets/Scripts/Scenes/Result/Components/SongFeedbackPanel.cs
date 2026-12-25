@@ -5,19 +5,86 @@ using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 using MajdataPlay.Net;
 using MajdataNet.Client.Models;
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+using System.Threading;
+#else
 using LitMotion;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Scenes.Result.Components
 {
+#if GODOT
+    internal sealed class SongFeedbackPanel : IDisposable, IUiInputHandler
+#else
     public sealed class SongFeedbackPanel : MonoBehaviour, IUiInputHandler
+#endif
     {
         /// <summary>Input actions owned by this view.</summary>
         private readonly FeedbackInputActions _actions = new();
 
+#if GODOT
+        /// <summary>Lifetime of the result scene and its interaction requests.</summary>
+        private readonly CancellationTokenSource _lifetime = new();
+
+        /// <summary>Mutually exclusive exported content panels.</summary>
+        private readonly Control _panel, _songResult, _scoreIndicators, _feedbackEntry;
+
+        /// <summary>Labels for switching, submitting and showing feedback state.</summary>
+        private readonly SceneText _feedbackEntryLabel, _backLabel, _nextLabel, _status;
+
+        /// <summary>Original confirmation button graphics.</summary>
+        private readonly Control _backIcon, _nextIcon;
+
+        /// <summary>Source controls for the current vote and the comment clear action.</summary>
+        private readonly Control _likeOutline, _dislikeOutline, _clearButton;
+
+        /// <summary>Native editor in the original TMP rectangle.</summary>
+        private readonly SceneField _commentInput;
+
+        /// <summary>Active panel transition.</summary>
+        private Tween? _fade;
+
+        /// <summary>Gets whether the feedback panel is active.</summary>
+        public bool IsOpen => _panel.Visible;
+
+        /// <summary>Gets whether this binding is still attached to Result.</summary>
+        private bool IsAlive => !_lifetime.IsCancellationRequested;
+
+        /// <summary>Connects the source UI actions to the original Unity rectangles.</summary>
+        /// <param name="display">Main display of the converted Result scene.</param>
+        internal SongFeedbackPanel(Control display)
+        {
+            _panel = display.GetNode<Control>("SongFeedback");
+            _songResult = display.GetNode<Control>("SongResult");
+            _scoreIndicators = display.GetNode<Control>("Indicators");
+            _feedbackEntry = _scoreIndicators.GetNode<Control>("FeedbackEntry");
+            _feedbackEntryLabel = new SceneText(_feedbackEntry.GetNode<Label>("Label"));
+            _backIcon = display.GetNode<Control>("Buttons/Button5/Image");
+            _nextIcon = display.GetNode<Control>("Buttons/Button4/Image");
+            _backLabel = new SceneText(display.GetNode<Label>("Buttons/Button5/BackLabel"));
+            _nextLabel = new SceneText(display.GetNode<Label>("Buttons/Button4/NextLabel"));
+            _status = new SceneText(_panel.GetNode<Label>("Status"));
+            _likeOutline = _panel.GetNode<Control>("Like/SelectionOutline");
+            _dislikeOutline = _panel.GetNode<Control>("Dislike/SelectionOutline");
+            _clearButton = _panel.GetNode<Control>("CommentInput/Image");
+            _commentInput = new SceneField(_panel.GetNode<Control>("CommentInput"), UpdateClearButton, "Image");
+            SceneControls.Bind(_panel.GetNode<Control>("Like/RoundedMask"), () => SelectVote(1), onPress: true);
+            SceneControls.Bind(_panel.GetNode<Control>("Dislike/RoundedMask"), () => SelectVote(-1), onPress: true);
+        }
+
+        /// <summary>Returns the token used by the ported result component.</summary>
+        /// <returns>The scene cancellation token.</returns>
+        private CancellationToken GetCancellationTokenOnDestroy()
+        {
+            return _lifetime.Token;
+        }
+#else
         [SerializeField] GameObject _panel = null!;
         [SerializeField] GameObject _songResult = null!;
         [SerializeField] GameObject _scoreIndicators = null!;
@@ -39,6 +106,9 @@ namespace MajdataPlay.Scenes.Result.Components
         [SerializeField] TMP_Text _nextLabel = null!;
 
         public bool IsOpen => _panel.activeSelf;
+        /// <summary>Gets whether Unity still owns the feedback panel.</summary>
+        private bool IsAlive => this != null;
+#endif
         /// <summary>Gets whether the panel may be shown: the player may send and the server answers the interaction API.</summary>
         public bool IsAvailable { get; private set; }
         public bool IsFirstPlay { get; private set; }
@@ -57,6 +127,7 @@ namespace MajdataPlay.Scenes.Result.Components
         /// vote even when it equals <see cref="_submittedVote"/>.
         /// </summary>
         bool _isVoteUnconfirmed;
+#if !GODOT
         MotionHandle _fade;
 
         void Awake()
@@ -115,6 +186,7 @@ namespace MajdataPlay.Scenes.Result.Components
             }
         }
 
+#endif
         /// <summary>
         /// Prepares the panel for a played chart and offers it only when the server provides the chart interaction
         /// API, which is found by reading the counts of the chart.
@@ -148,7 +220,7 @@ namespace MajdataPlay.Scenes.Result.Components
             // A server without GET maichart/{chartId}/interactsum has no votes or comments to show, so reading the
             // counts is also the check for the API; the counts are then reused when the panel opens.
             await LoadInteractionAsync();
-            if (this == null)
+            if (!IsAlive)
             {
                 return;
             }
@@ -174,6 +246,23 @@ namespace MajdataPlay.Scenes.Result.Components
             RefreshControls();
             try
             {
+#if GODOT
+                var duration = TRANSITION_DURATION_SEC / 2;
+                // The feedback canvas is disabled until halfway through this transition.
+                _fade = _panel.GetParent<Control>().CreateTween()
+                    .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+                _fade.TweenMethod(Callable.From<float>(SetScoreAlpha), 1f, 0f, duration);
+                _fade.TweenCallback(Callable.From(() =>
+                {
+                    SetVisible(true);
+                    _panel.Modulate = new Color(_panel.Modulate, 0);
+                }));
+                _fade.TweenProperty(_panel, "modulate:a", 1f, duration);
+                while (_fade.IsRunning())
+                {
+                    await PlayerSession.Instance.NextFrameAsync(token);
+                }
+#else
                 _fade = LMotion.Create(1f, 0f, TRANSITION_DURATION_SEC / 2)
                     .WithEase(Ease.InOutSine)
                     .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
@@ -187,12 +276,18 @@ namespace MajdataPlay.Scenes.Result.Components
                     .WithScheduler(MotionScheduler.UpdateIgnoreTimeScale)
                     .Bind(alpha => _feedbackCanvasGroup.alpha = alpha);
                 await _fade.ToUniTask(token);
+#endif
             }
             finally
             {
+#if GODOT
+                _fade?.Kill();
+                _fade = null;
+#else
                 _fade.TryCancel();
+#endif
                 IsBusy = false;
-                if (this != null) RefreshControls();
+                if (IsAlive) RefreshControls();
             }
         }
 
@@ -215,8 +310,13 @@ namespace MajdataPlay.Scenes.Result.Components
 
         void SetScoreAlpha(float alpha)
         {
+#if GODOT
+            _songResult.Modulate = new Color(_songResult.Modulate, alpha);
+            _scoreIndicators.Modulate = new Color(_scoreIndicators.Modulate, alpha);
+#else
             _scoreCanvasGroup.alpha = alpha;
             _scoreIndicatorsCanvasGroup.alpha = alpha;
+#endif
         }
 
         public void SetVisible(bool visible)
@@ -227,7 +327,11 @@ namespace MajdataPlay.Scenes.Result.Components
             _feedbackEntry.SetActive(!visible && IsAvailable && !IsFirstPlay);
             _feedbackEntryLabel.text = "MAJTEXT_FEEDBACK_OPEN".i18n();
             SetScoreAlpha(1);
+#if GODOT
+            _panel.Modulate = new Color(_panel.Modulate, 1);
+#else
             _feedbackCanvasGroup.alpha = 1;
+#endif
             _backIcon.SetActive(!visible);
             _backLabel.gameObject.SetActive(visible);
             _backLabel.text = "MAJTEXT_FEEDBACK_BACK".i18n();
@@ -255,7 +359,11 @@ namespace MajdataPlay.Scenes.Result.Components
             try
             {
                 var response = await _song!.Activity.GetSummaryAsync(token, forceRefresh: true);
+#if GODOT
+                await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread, token);
+#else
                 await UniTask.SwitchToMainThread(token);
+#endif
                 if (response is not InteractionSummary summary)
                 {
                     _status.text = "MAJTEXT_FEEDBACK_LOAD_FAILED".i18n();
@@ -270,15 +378,23 @@ namespace MajdataPlay.Scenes.Result.Components
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception e)
             {
+#if GODOT
+                await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread);
+#else
                 await UniTask.SwitchToMainThread();
-                if (this != null) _status.text = "MAJTEXT_FEEDBACK_LOAD_FAILED".i18n();
+#endif
+                if (IsAlive) _status.text = "MAJTEXT_FEEDBACK_LOAD_FAILED".i18n();
                 MajDebug.LogException(e);
             }
             finally
             {
+#if GODOT
+                await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread);
+#else
                 await UniTask.SwitchToMainThread();
+#endif
                 _loading = false;
-                if (this != null) RefreshControls();
+                if (IsAlive) RefreshControls();
             }
         }
 
@@ -327,7 +443,11 @@ namespace MajdataPlay.Scenes.Result.Components
                     // A failed response does not prove that the server rejected the vote, so it stays unconfirmed.
                     _isVoteUnconfirmed = true;
                     var response = await _song!.Activity.VoteAsync(vote, token);
+#if GODOT
+                    await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread, token);
+#else
                     await UniTask.SwitchToMainThread(token);
+#endif
                     if (!response.IsSuccess)
                     {
                         ShowFailure(response.StatusCode);
@@ -339,7 +459,11 @@ namespace MajdataPlay.Scenes.Result.Components
                 if (comment.Length != 0)
                 {
                     var response = await _song!.Activity.PostCommentAsync(comment, token);
+#if GODOT
+                    await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread, token);
+#else
                     await UniTask.SwitchToMainThread(token);
+#endif
                     if (!response.IsSuccess)
                     {
                         ShowFailure(response.StatusCode);
@@ -352,16 +476,24 @@ namespace MajdataPlay.Scenes.Result.Components
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
             catch (Exception e)
             {
+#if GODOT
+                await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread);
+#else
                 await UniTask.SwitchToMainThread();
-                if (this != null) ShowFailure(null);
+#endif
+                if (IsAlive) ShowFailure(null);
                 MajDebug.LogException(e);
                 return false;
             }
             finally
             {
+#if GODOT
+                await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread);
+#else
                 await UniTask.SwitchToMainThread();
+#endif
                 IsBusy = false;
-                if (this != null)
+                if (IsAlive)
                 {
                     RefreshControls();
                 }
@@ -377,10 +509,12 @@ namespace MajdataPlay.Scenes.Result.Components
         void RefreshControls()
         {
             var editable = _canSend && _loaded && !IsBusy && !_loading;
+#if !GODOT
             _feedbackCanvasGroup.interactable = editable;
             _feedbackCanvasGroup.blocksRaycasts = editable;
             _likeButton.interactable = editable;
             _dislikeButton.interactable = editable;
+#endif
             _commentInput.interactable = editable;
             _likeOutline.SetActive(_vote == 1);
             _dislikeOutline.SetActive(_vote == -1);
@@ -389,8 +523,12 @@ namespace MajdataPlay.Scenes.Result.Components
 
         void UpdateClearButton()
         {
+#if GODOT
+            _clearButton.SetActive(!string.IsNullOrEmpty(_commentInput.text));
+#else
             _clearButton.gameObject.SetActive(!string.IsNullOrEmpty(_commentInput.text));
             _clearButton.interactable = _commentInput.interactable;
+#endif
         }
 
         public void ClearComment()
@@ -402,10 +540,14 @@ namespace MajdataPlay.Scenes.Result.Components
 
         void FocusComment()
         {
+#if GODOT
+            _commentInput.Focus();
+#else
             if (!_commentInput.interactable || _commentInput.isFocused) return;
             _commentInput.Select();
             _commentInput.ActivateInputField();
             _commentInput.MoveTextEnd(false);
+#endif
         }
 
         private void OnDisable()
@@ -447,6 +589,16 @@ namespace MajdataPlay.Scenes.Result.Components
             }
         }
 
+#if GODOT
+        /// <summary>Cancels the transition and all requests when leaving the result scene.</summary>
+        public void Dispose()
+        {
+            _actions.CancelAll();
+            _lifetime.Cancel();
+            _fade?.Kill();
+            _lifetime.Dispose();
+        }
+#else
         void OnDestroy()
         {
             _fade.TryCancel();
@@ -455,5 +607,6 @@ namespace MajdataPlay.Scenes.Result.Components
                 _clearButton.onClick.RemoveListener(ClearComment);
             }
         }
+#endif
     }
 }

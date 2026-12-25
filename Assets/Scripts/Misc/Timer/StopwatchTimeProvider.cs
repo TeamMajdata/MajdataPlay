@@ -26,7 +26,12 @@ namespace MajdataPlay.Timer
         }
         public void OnPreUpdate()
         {
+#if GODOT
+            // MajTimeline expects TimeSpan ticks. Stopwatch frequency varies across CoreCLR targets.
+            _ticks = _stopwatch.Elapsed.Ticks;
+#else
             _ticks = _stopwatch.ElapsedTicks;
+#endif
         }
     }
 }

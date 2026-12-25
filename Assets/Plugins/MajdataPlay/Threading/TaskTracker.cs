@@ -5,8 +5,10 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
+#if !GODOT
 using UnityEngine;
 using UnityEngine.SceneManagement;
+#endif
 
 namespace MajdataPlay.Threading
 {
@@ -18,7 +20,7 @@ namespace MajdataPlay.Threading
     /// </summary>
     public static class TaskTracker
     {
-#if UNITY_EDITOR
+#if UNITY_EDITOR || (GODOT && TOOLS)
         /// <summary>
         /// Whether registrations are recorded. Always true in the Editor; tests may turn it off
         /// to exercise the player behavior. Constant false in players.
@@ -57,8 +59,13 @@ namespace MajdataPlay.Threading
             set => _enableStackTrace = value;
         }
 
+#if GODOT
+        /// <summary>Clears registered jobs and initializes the thread that owns the game scenes.</summary>
+        internal static void InitializeRuntime()
+#else
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void InitializeRuntime()
+#endif
         {
             lock (Gate)
             {
@@ -86,6 +93,20 @@ namespace MajdataPlay.Threading
         static void InitializeSceneTracking()
         {
             _mainThreadId = Thread.CurrentThread.ManagedThreadId;
+#if GODOT
+            UpdateActiveScene();
+        }
+
+        /// <summary>Gets or sets the host's scene path reader, called only from the main thread.</summary>
+#nullable enable
+        internal static Func<string>? ReadActiveScene { get; set; }
+#nullable restore
+
+        /// <summary>Publishes a main-thread scene snapshot to background device and request workers.</summary>
+        internal static void UpdateActiveScene()
+        {
+            var name = ReadActiveScene?.Invoke() ?? "No active scene";
+#else
             SceneManager.activeSceneChanged -= OnActiveSceneChanged;
             SceneManager.activeSceneChanged += OnActiveSceneChanged;
             UpdateActiveScene();
@@ -98,6 +119,7 @@ namespace MajdataPlay.Threading
             var scene = SceneManager.GetActiveScene();
             var name = !scene.IsValid() ? "No active scene" :
                 string.IsNullOrEmpty(scene.path) ? scene.name + " (unsaved)" : scene.path;
+#endif
             Volatile.Write(ref _activeScene, name);
         }
 

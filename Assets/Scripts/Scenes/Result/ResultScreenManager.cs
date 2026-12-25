@@ -1,3 +1,25 @@
+#if GODOT
+using Cysharp.Threading.Tasks;
+using Godot;
+using MajdataPlay.Diagnostics;
+using MajdataPlay.GodotPlayer;
+using MajdataPlay.IO;
+using MajdataPlay.Scenes.Game;
+using MajdataPlay.Scenes.List;
+using MajdataPlay.Scenes.Result.Components;
+using MajdataPlay.Collections;
+using MajdataPlay.Drawing;
+using MajdataPlay.Numerics;
+using SkiaSharp;
+using System;
+using System.Linq;
+using MajdataPlay.Settings;
+using MajdataPlay.Scenes.Result.Components.Indicators;
+using MajdataPlay.Recording;
+using System.Threading;
+using System.Threading.Tasks;
+using Texture = Godot.Texture2D;
+#else
 using MajdataPlay.IO;
 using TMPro;
 using UnityEngine;
@@ -31,17 +53,117 @@ using System.Globalization;
 using MajdataPlay.i18n;
 #endif
 
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Result
 {
+#if GODOT
+    internal sealed class ResultScreenManager : IUiInputRoot, IDisposable
+    {
+        /// <summary>Source favorite toggle bound to the converted results icon.</summary>
+        private readonly FavoriteAdder favoriteAdder;
+
+        /// <summary>Original feedback modal bound to its exported controls.</summary>
+        private readonly SongFeedbackPanel _feedbackPanel;
+
+        /// <summary>Converted confirmation control.</summary>
+        private readonly Control _confirmBtnAnim;
+
+        /// <summary>Round shared with the result scene.</summary>
+        private readonly GameInfo _gameInfo;
+
+        /// <summary>Host responsible for refreshing the favorite artwork.</summary>
+        private readonly ResultScene _scene;
+
+        /// <summary>Judgment colors serialized on the original result manager.</summary>
+        private readonly Color critColor, perfectColor, greatColor, goodColor;
+
+        /// <summary>Adapts Unity's serialized references and input registration to the converted scene.</summary>
+        /// <param name="scene">The converted result scene and its bound controls.</param>
+        internal ResultScreenManager(ResultScene scene)
+        {
+            _scene = scene;
+            _recordSaveIndicator = scene.RecordingStatus;
+            _gameInfo = PlayerSession.Instance.Round!;
+            favoriteAdder = scene.Favorite;
+            _feedbackPanel = scene.Feedback;
+            _confirmBtnAnim = scene.Confirmation;
+            _onlineInteractionSender = scene.Sender;
+            UiInputRouter.Register(this, scene);
+            SceneControls.Observe(_confirmBtnAnim, _actions.Advance);
+            SceneControls.Bind(_confirmBtnAnim, Advance);
+            SceneControls.Bind(scene.GetNode<Control>("CanvasTemplate/Main_Display/Buttons/Button5"), BackOrFavorite, onPress: true);
+            SceneControls.Bind(scene.GetNode<Control>("CanvasTemplate/Main_Display/Indicators/FeedbackEntry"), OpenFeedback);
+            critColor = scene.GetMeta(nameof(critColor)).AsColor();
+            perfectColor = scene.GetMeta(nameof(perfectColor)).AsColor();
+            greatColor = scene.GetMeta(nameof(greatColor)).AsColor();
+            goodColor = scene.GetMeta(nameof(goodColor)).AsColor();
+        }
+
+        /// <summary>Converted recording notice sharing the authored result status line.</summary>
+        private readonly RecordSaveIndicator _recordSaveIndicator;
+
+        /// <summary>The original uploader attached to the converted result status.</summary>
+        private readonly OnlineInteractionSender _onlineInteractionSender;
+
+        /// <summary>Starts the original save transaction and observes the confirmation delay.</summary>
+        /// <param name="result">The completed round stored in the original queue.</param>
+        /// <param name="token">Cancelled when the result scene closes.</param>
+        /// <returns>Completion of the original confirmation sequence.</returns>
+        internal Task WaitForCompletionAsync(GameResult result, CancellationToken token)
+        {
+            SaveScores(result);
+            return WaitForTaskAsync(token).AsTask();
+        }
+
+        /// <summary>Detaches input and the active modal before disposing the converted controls.</summary>
+        public void Dispose()
+        {
+            _isExited = true;
+            UiInputRouter.Unregister(this);
+            _feedbackScope?.Dispose();
+            _feedbackScope = null;
+        }
+#else
     public partial class ResultScreenManager : MajBehaviour, IUiInputRoot
     {
+#endif
+        /// <summary>Formats the result timing average using the player's offset unit.</summary>
+        /// <param name="diffs">Hit time differences in milliseconds from the original result.</param>
+        /// <returns>The signed average in seconds or frames, including its unit.</returns>
+        internal static string FormatAverage(ReadOnlyMemory<float> diffs)
+        {
+            if (MajEnv.UserSettings.Judge.OffsetUnit == OffsetUnitOption.Second)
+            {
+                if (diffs.IsEmpty)
+                {
+                    return $"0.000s";
+                }
+                else
+                {
+                    return $"{diffs.ToArray().Average() / 1000f:F3}s";
+                }
+            }
+            else
+            {
+                if (diffs.IsEmpty)
+                {
+                    return $"0.0f";
+                }
+                else
+                {
+                    return $"{diffs.ToArray().Average() / MajEnv.FRAME_LENGTH_MSEC:F1}f";
+                }
+            }
+        }
+
         /// <inheritdoc/>
         MajScenes IUiInputRoot.InputScene => MajScenes.Result;
 
         /// <summary>Input actions owned by this view.</summary>
         private readonly ResultInputActions _actions = new();
 
+#if !GODOT
         public bool IsDebug;
         public TextMeshProUGUI title;
         public TextMeshProUGUI artist;
@@ -114,6 +236,7 @@ namespace MajdataPlay.Scenes.Result
         [SerializeField]
         [FormerlySerializedAs("ConfirmButtonAnimation")]
         private ButtonAnimation _confirmBtnAnim = null!;
+#endif
 
         /// <summary>Whether the result screen can currently accept a confirmation.</summary>
         private bool CanAdvance => _isInited && _isAllTaskFinished && !_isExited && !_isAdvancePending;
@@ -128,12 +251,16 @@ namespace MajdataPlay.Scenes.Result
         /// <summary>Ownership of the feedback panel while opening, editing or submitting.</summary>
         private UiInputScope? _feedbackScope;
 
+#if !GODOT
         private GameInfo _gameInfo = Majdata<GameInfo>.Instance!;
-
+#endif
+        /// <summary>Original local transaction and any authenticated score submission.</summary>
         private Task _scoreSaveTask = Task.CompletedTask;
+
         private bool _isAllTaskFinished = false;
         private bool _isInited = false;
         private bool _isExited = false;
+#if !GODOT
 #if UNITY_EDITOR
         private bool _hasAchievementRollTarget = false;
         private bool _achievementRollIsClassic = false;
@@ -146,6 +273,7 @@ namespace MajdataPlay.Scenes.Result
         private Vector3 _clearMarkOriginalScale;
 
         private const string PERFECT_COUNT_TEXT_TEMPLATE = "<line-height=60%>{0}\n<size=24>(-{1})</size>";
+#endif
         public const float ACHIEVEMENT_ROLL_DURATION_SEC = 1.5f;
         public const float CLEAR_MARK_APPEAR_DURATION_SEC = 0.4f;
 #if UNITY_EDITOR
@@ -155,6 +283,13 @@ namespace MajdataPlay.Scenes.Result
         private const float JUDGE_TEXT_FADE_DURATION_SEC = ACHIEVEMENT_ROLL_DURATION_SEC / JUDGE_TEXT_ROW_COUNT;
         private const float CLEAR_MARK_START_SCALE_MULTIPLIER = 5f;
 
+#if GODOT
+        /// <summary>Gets the per-row fade duration from the source result animation.</summary>
+        internal static float RowFadeDuration => JUDGE_TEXT_FADE_DURATION_SEC;
+
+        /// <summary>Gets the source multiplier applied before the clear mark appears.</summary>
+        internal static float StartScale => CLEAR_MARK_START_SCALE_MULTIPLIER;
+#else
         private void OnEnable()
         {
             UiInputRouter.Register(this);
@@ -164,6 +299,7 @@ namespace MajdataPlay.Scenes.Result
         {
             UiInputRouter.Unregister(this);
         }
+#endif
 
         /// <inheritdoc/>
         void IUiInputHandler.CancelInput()
@@ -203,6 +339,7 @@ namespace MajdataPlay.Scenes.Result
             }
         }
 
+#if !GODOT
         protected override void Awake()
         {
             base.Awake();
@@ -249,38 +386,76 @@ namespace MajdataPlay.Scenes.Result
             }
 
 
+#else
+        /// <summary>Runs the original result presentation against the converted canvas and active profile.</summary>
+        /// <param name="userInfoDisplayer">The source account display mounted on this scene.</param>
+        /// <returns>The interaction request observed by the scene until it is disposed.</returns>
+        internal Task Present(UserInfoDisplayer userInfoDisplayer)
+        {
+            var main = _scene.GetNode<Control>("CanvasTemplate/Main_Display");
+            var sub = _scene.GetNode<Control>("CanvasTemplate/Sub_Display");
+            var output = main.GetNode<Control>("SongResult");
+            var counts = output.GetNode<Control>("JudgmentDetail/Count");
+            var info = main.GetNode<Control>("SongInfo");
+            var cover = info.GetNode<Control>("EmbeddedSongCoverDisplayer");
+            var title = new SceneText(info.GetNode<Label>("Title"));
+            var artist = new SceneText(info.GetNode<Label>("Artist"));
+            var designer = new SceneText(info.GetNode<Label>("Designer"));
+            var level = new SceneText(cover.GetNode<Label>("LevelCircle/Level"));
+            var omg = new SceneText(main.GetNode<Label>("Omg"));
+            var rank = new SceneText(output.GetNode<Label>("Rank"));
+            var clearText = new SceneText(output.GetNode<Label>("ClearMark"));
+            var accHistory = new SceneText(output.GetNode<Label>("Acc/History"));
+            var criticalCount = new SceneText(counts.GetNode<Label>("Critical"));
+            var perfectCount = new SceneText(counts.GetNode<Label>("Perfect"));
+            var greatCount = new SceneText(counts.GetNode<Label>("Great"));
+            var goodCount = new SceneText(counts.GetNode<Label>("Good"));
+            var missCount = new SceneText(counts.GetNode<Label>("Miss"));
+            var fastCount = new SceneText(sub.GetNode<Label>("FastLate/Fast"));
+            var lateCount = new SceneText(sub.GetNode<Label>("FastLate/Late"));
+            var avgJudgeTime = new SceneText(sub.GetNode<Label>("FastLate/Avg"));
+            var subMonitorManager = new ResultsSubDisplayManager(sub.GetNode<Control>("NoteResult"));
+            var dxScoreDisplayer = new DXScoreDisplayer(output.GetNode<Control>("DXScoreDisplayer"));
+#endif
             rank.text = "";
             var listConfig = MajEnv.RuntimeConfig.List;
             var result = _gameInfo.GetLastResult();
             var isClassic = MajEnv.UserSettings.Judge.Mode == JudgeModeOption.Classic;
 
+#if !GODOT
             CabinetLed.SetAllLight(Color.white);
 
+#endif
             var totalJudgeRecord = JudgeDetail.UnpackJudgeRecord(result.JudgeRecord.TotalJudgeInfo);
             var song = result.SongDetail;
             var historyResult = ScoreManager.GetScore(song, listConfig.SelectedDiff);
-            var score = song is OnlineSongDetail
-                ? MaiScore.CreateFromResult(result, result.Level)
-                : null;
+#if GODOT
+            var diffColor = _scene.GetMeta("difficulty_colors").AsColorArray()[(int)_gameInfo.CurrentLevel];
+            cover.GetNode<Control>("LevelCircle").SelfModulate = diffColor;
+            cover.GetNode<Control>("BG/LevelColor").SelfModulate = diffColor;
+            var interaction = PrepareInteractions(result).AsTask();
+#else
             var diffColor = RuntimeDatabase.DifficultyColors[(int)_gameInfo.CurrentLevel];
             _levelCircleDisplayer.color = diffColor;
             _levelBGDisplayer.color = diffColor;
-            _onlineInteractionSender.Init(song, score, result.Level);
-            _views.PushOverlay(_onlineInteractionSender);
-            favoriteAdder.SetSong(song);
-            _feedbackPanel.InitAsync(song, !_gameInfo.IsDanMode).Forget();
+            PrepareInteractions(result).Forget();
+#endif
             userInfoDisplayer.DisplayFromSong(song);
 
 
             if (result.Acc.DX < 97)
             {
                 omg.text = "您输了";
+#if !GODOT
                 xxlb.GetComponent<Animator>().SetTrigger("Bad");
+#endif
             }
             else
             {
                 omg.text = "您赢了";
+#if !GODOT
                 xxlb.GetComponent<Animator>().SetTrigger("Good");
+#endif
             }
 
             title.text = song.Title;
@@ -292,48 +467,42 @@ namespace MajdataPlay.Scenes.Result
             var historyAcc = isClassic ? historyResult.Acc.Classic : historyResult.Acc.DX;
             accHistory.text = $"{nowAcc - historyAcc:+0.0000;-0.0000;0}%";
 
+#if GODOT
+            dxScoreDisplayer.SetScore(result, ACHIEVEMENT_ROLL_DURATION_SEC);
+#else
             _dxScoreDisplayer.SetScore(result, ACHIEVEMENT_ROLL_DURATION_SEC);
+#endif
 
             criticalCount.text = $"{totalJudgeRecord.CriticalPerfect}";
             perfectCount.text = $"{totalJudgeRecord.Perfect}";
             greatCount.text = $"{totalJudgeRecord.Great}";
             goodCount.text = $"{totalJudgeRecord.Good}";
             missCount.text = $"{totalJudgeRecord.Miss}";
+#if !GODOT
             PlayResultAnimation(nowAcc, isClassic);
+#endif
 
             fastCount.text = $"{result.Fast}";
             lateCount.text = $"{result.Late}";
 
             subMonitorManager.SetJudgeDetail(result.JudgeRecord);
 
+#if GODOT
+            var graph = sub.GetNode<TextureRect>("NoteDiffGraph/Graph");
+            graph.Texture = DrawNoteJudgeDiffGraph(result.NoteJudgeDiffs.Span, (int)graph.Size.Y, (int)graph.Size.X);
+#else
             var rect = _noteJudgeDiffGraph.GetComponent<RectTransform>().rect;
             _noteJudgeDiffGraph.texture = DrawNoteJudgeDiffGraph(result.NoteJudgeDiffs.Span, (int)rect.height, (int)rect.width);
-            if (MajEnv.UserSettings.Judge.OffsetUnit == OffsetUnitOption.Second)
-            {
-                if (result.NoteJudgeDiffs.IsEmpty)
-                {
-                    avgJudgeTime.text = $"0.000s";
-                }
-                else
-                {
-                    avgJudgeTime.text = $"{result.NoteJudgeDiffs.ToArray().Average() / 1000f:F3}s";
-                }
-            }
-            else
-            {
-                if (result.NoteJudgeDiffs.IsEmpty)
-                {
-                    avgJudgeTime.text = $"0.0f";
-                }
-                else
-                {
-                    avgJudgeTime.text = $"{result.NoteJudgeDiffs.ToArray().Average() / MajEnv.FRAME_LENGTH_MSEC:F1}f";
-                }
-            }
+#endif
+            avgJudgeTime.text = FormatAverage(result.NoteJudgeDiffs);
 
-
+#if GODOT
+            cover.GetNode<TextureRect>("CoverImage").Texture = PlayerSession.Instance.Jacket(song);
+            rank.text = MaiScoreDisplayer.FormatRank(result.Acc.DX);
+#else
             LoadCover(song).Forget();
 
+#endif
             var breakJudgeInfo = JudgeDetail.UnpackJudgeRecord(result.JudgeRecord[ScoreNoteType.Break]);
 
 
@@ -363,27 +532,23 @@ namespace MajdataPlay.Scenes.Result
             {
                 clearText.text = "";
             }
+#if GODOT
+            _scene.AnimateResult(output, nowAcc, isClassic);
+#else
             PlayClearMarkAnimation();
+#endif
 
             MajInstances.AudioManager.PlaySFX("bgm_result.mp3", true);
+#if GODOT
+            return interaction;
+        }
+#else
             PlayVoice(result.Acc.DX,
                 song,
                 totalJudgeRecord.IsAllPerfect,
                 totalJudgeRecord.IsFullCombo,
                 gameObject.GetCancellationTokenOnDestroy()).Forget();
-            if (!MajInstances.GameManager.SystemSettings.Mod.IsAnyModActive())
-            {
-                var localScoreSaveTask = ScoreManager.SaveScore(result, result.Level);
-                if (song is OnlineSongDetail onlineSong && MajEnv.Online.HasSignInMethod(onlineSong.ServerInfo))
-                {
-                    var task = _onlineInteractionSender.SendScoreAsync();
-                    _scoreSaveTask = Task.WhenAll(localScoreSaveTask, task);
-                }
-                else
-                {
-                    _scoreSaveTask = localScoreSaveTask;
-                }
-            }
+            SaveScores(result);
             WaitForTaskAsync(destroyCancellationToken).Forget();
         }
         private void PlayResultAnimation(double targetAchievement, bool isClassic)
@@ -523,26 +688,78 @@ namespace MajdataPlay.Scenes.Result
             color.a = alpha;
             text.color = color;
         }
-        private static string FormatAchievement(double achievement, bool isClassic)
+#endif
+        /// <summary>Truncates the final percentage to the selected scoring system's precision.</summary>
+        /// <param name="achievement">The original achievement value.</param>
+        /// <param name="isClassic">Whether to use classic precision.</param>
+        /// <returns>The percentage shown on the result canvas.</returns>
+        internal static string FormatAchievement(double achievement, bool isClassic)
         {
             var precision = isClassic ? 100d : 10000d;
             var digits = isClassic ? 2 : 4;
             var truncatedAchievement = Math.Floor(achievement * precision) / precision;
             return $"{truncatedAchievement.ToString($"F{digits}")}%";
         }
+        /// <summary>Captures first-play feedback before this round increments the play count.</summary>
+        /// <param name="result">The original result for this chart and difficulty.</param>
+        /// <returns>Completion of the interaction availability request.</returns>
+        internal UniTask PrepareInteractions(GameResult result)
+        {
+            var song = result.SongDetail;
+            var score = song is OnlineSongDetail
+                ? MaiScore.CreateFromResult(result, result.Level)
+                : null;
+            _onlineInteractionSender.Init(song, score, result.Level);
+            _views.PushOverlay(_onlineInteractionSender);
+            favoriteAdder.SetSong(song);
+            return _feedbackPanel.InitAsync(song, !_gameInfo.IsDanMode);
+        }
+
+        /// <summary>Applies the original modifier and login checks to this round's score.</summary>
+        /// <param name="result">The round recorded by the game queue.</param>
+        private void SaveScores(GameResult result)
+        {
+            var song = result.SongDetail;
+            if (!MajEnv.SystemSettings.Mod.IsAnyModActive())
+            {
+                var localScoreSaveTask = ScoreManager.SaveScore(result, result.Level);
+                if (song is OnlineSongDetail onlineSong && MajEnv.Online.HasSignInMethod(onlineSong.ServerInfo))
+                {
+                    var task = _onlineInteractionSender.SendScoreAsync();
+                    _scoreSaveTask = Task.WhenAll(localScoreSaveTask, task);
+                }
+                else
+                {
+                    _scoreSaveTask = localScoreSaveTask;
+                }
+            }
+        }
+
         /// <summary>Reveals confirmation once the result delay, score save and recording have finished.</summary>
         /// <param name="token">Cancels the wait when the result screen is destroyed.</param>
         /// <returns>The wait for confirmation to become available.</returns>
         /// <exception cref="OperationCanceledException">The screen was destroyed during the wait.</exception>
         private async UniTask WaitForTaskAsync(CancellationToken token)
         {
+#if GODOT
+            await Task.Delay(3000, token);
+            _isInited = true;
+#if GODOT_PC
+            PlayerSession.Instance.Lights.InitializeResult();
+#endif
+#else
             await UniTask.Delay(3000, cancellationToken: token);
             _isInited = true;
             CabinetLed.SetButtonLight(Color.yellow, 4);
+#endif
             var scoreSave = _scoreSaveTask;
             if (Recorder.IsEnabled)
             {
+#if GODOT
+                await Task.Delay(3000, token);
+#else
                 await UniTask.Delay(3000, cancellationToken: token);
+#endif
             }
             // A synchronous stop can mean either a completed save or no recording at all.
             var isBuiltIn = MajEnv.SystemSettings.Common.RecordMode == RecordModeOption.FFmpeg;
@@ -556,7 +773,19 @@ namespace MajdataPlay.Scenes.Result
                     await ShowRecordingSaveAsync(recordingSave, token);
                 }
             }
+#if GODOT
+            while (!scoreSave.IsCompleted || !recordingSave.IsCompleted || !_scene.Sender.Pending.IsCompleted)
+            {
+                await PlayerSession.Instance.NextFrameAsync(token);
+            }
+            token.ThrowIfCancellationRequested();
+            if (scoreSave.Exception is { } failure)
+            {
+                MajDebug.LogWarning(nameof(ResultScreenManager), $"Score request failed ({failure.GetBaseException().GetType().Name}).");
+            }
+#else
             await UniTask.WaitUntil(() => scoreSave.IsCompleted && recordingSave.IsCompleted, cancellationToken: token);
+#endif
             if (recordingSave.IsFaulted && !isBuiltIn)
             {
                 MajDebug.LogException(recordingSave.Exception.GetBaseException());
@@ -567,7 +796,11 @@ namespace MajdataPlay.Scenes.Result
             }
             _isAllTaskFinished = true;
             _confirmBtnAnim.SetActive(CanAdvance);
+#if GODOT_PC
+            PlayerSession.Instance.Lights.ConfirmResult();
+#elif !GODOT
             CabinetLed.SetButtonLight(Color.green, 3);
+#endif
         }
 
         /// <summary>Updates the recording indicator until the save completes and preserves the failure notice.</summary>
@@ -577,27 +810,44 @@ namespace MajdataPlay.Scenes.Result
         /// <exception cref="OperationCanceledException">The result screen was destroyed.</exception>
         private async UniTask ShowRecordingSaveAsync(Task save, CancellationToken token)
         {
+#if GODOT
+            var start = MajTimeline.UnscaledTime;
+#else
             var start = Time.unscaledTime;
+#endif
             var displayed = -1;
             while (!save.IsCompleted)
             {
+#if GODOT
+                var elapsed = (int)(MajTimeline.UnscaledTime - start).TotalSeconds;
+#else
                 var elapsed = (int)(Time.unscaledTime - start);
+#endif
                 if (elapsed != displayed)
                 {
                     _recordSaveIndicator.SetSaving(elapsed);
                     displayed = elapsed;
                 }
+#if GODOT
+                await PlayerSession.Instance.NextFrameAsync(token);
+#else
                 await UniTask.Yield(PlayerLoopTiming.Update, token);
+#endif
             }
 
             var saved = save.IsCompletedSuccessfully && !Recorder.LastSaveFailed;
             _recordSaveIndicator.SetResult(saved);
             if (!saved)
             {
+#if GODOT
+                await Task.Delay(2500, token);
+#else
                 await UniTask.Delay(2500, ignoreTimeScale: true, cancellationToken: token);
+#endif
             }
         }
 
+#if !GODOT
         private async UniTask LoadCover(ISongDetail song)
         {
             var cover = await song.GetCoverAsync(true);
@@ -691,6 +941,7 @@ namespace MajdataPlay.Scenes.Result
             }
         }
 
+#endif
         public void BackOrFavorite()
         {
             var ready = _isInited && !_isExited && !_isAdvancePending;
@@ -706,6 +957,9 @@ namespace MajdataPlay.Scenes.Result
             else
             {
                 favoriteAdder.FavoratePressed();
+#if GODOT
+                _scene.ShowFavorite();
+#endif
             }
         }
 
@@ -764,7 +1018,13 @@ namespace MajdataPlay.Scenes.Result
             {
                 await _feedbackPanel.OpenAsync();
             }
+#if GODOT
+            catch (OperationCanceledException) when (_isExited)
+            {
+            }
+#else
             catch (OperationCanceledException) when (this == null) { }
+#endif
             finally
             {
                 if (this != null && !_feedbackPanel.IsOpen)
@@ -810,6 +1070,7 @@ namespace MajdataPlay.Scenes.Result
             MajInstances.AudioManager.StopSFX("bgm_result.mp3");
             MajInstances.SceneSwitcher.SwitchScene(_gameInfo.IsDanMode ? "Game" : "List", false);
         }
+#if !GODOT
         private void OnDestroy()
         {
             if (ReferenceEquals(Majdata<ResultScreenManager>.Instance, this))
@@ -828,7 +1089,13 @@ namespace MajdataPlay.Scenes.Result
             InputManager.TouchButtonRingEdge = 5.4f;
             DestroyImmediate(_noteJudgeDiffGraph.texture, true);
         }
-        private Texture DrawNoteJudgeDiffGraph(ReadOnlySpan<float> dataset,
+#endif
+        /// <summary>Renders the timing distribution in the original graph rectangle.</summary>
+        /// <param name="dataset">Signed judgment differences in milliseconds.</param>
+        /// <param name="height">Height of the converted display in pixels.</param>
+        /// <param name="width">Width of the converted display in pixels.</param>
+        /// <returns>The original timing histogram as a host texture.</returns>
+        internal Texture DrawNoteJudgeDiffGraph(ReadOnlySpan<float> dataset,
                                int height,
                                int width)
         {

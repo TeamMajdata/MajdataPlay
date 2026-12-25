@@ -1,3 +1,13 @@
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+using MajdataPlay.IO;
+using MajdataPlay.Settings;
+using MajdataPlay.Settings.Runtime;
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+#else
 using Cysharp.Threading.Tasks;
 using LitMotion;
 using MajdataPlay.Collections;
@@ -13,11 +23,17 @@ using System.Threading;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 #nullable enable
 
 namespace MajdataPlay.Scenes.Setting
 {
+#if GODOT
+    /// <summary>Runs the same setting models and input state machine without the Unity view pool.</summary>
+    internal sealed class SettingManager : IUiInputRoot, IDisposable
+#else
     public class SettingManager : MonoBehaviour, IUiInputRoot
+#endif
     {
         /// <inheritdoc/>
         MajScenes IUiInputRoot.InputScene => MajScenes.Setting;
@@ -54,6 +70,163 @@ namespace MajdataPlay.Scenes.Setting
 
         private SettingRoot? _setting;
 
+#if GODOT
+        /// <summary>Gets the active category.</summary>
+        internal Menu Current => _menus[Index];
+
+        /// <summary>Gets the number of revisions needing a new binding on the converted displayers.</summary>
+        internal int Revision { get; private set; }
+
+        /// <summary>The original title presenter for every source menu.</summary>
+        private MenuTitleDisplayer[] _menuTitleDisplayers = Array.Empty<MenuTitleDisplayer>();
+
+        /// <summary>The original navigation arrow opacity group.</summary>
+        private SceneGroup? _navigationArrows;
+
+        /// <summary>Interpolated category cursor.</summary>
+        private float _listCursorPos;
+
+        /// <summary>Target index after applying category visibility.</summary>
+        private int _listCursorTarget;
+
+        /// <summary>Animation driving the original progress and arrow calculations.</summary>
+        private Tween? _menuTitleDisplayerAnim;
+
+        /// <summary>Instantiates the same title prefab per category as SettingManager.Start.</summary>
+        /// <param name="parent">The original title container and navigation controls.</param>
+        internal void BindTitles(Control parent)
+        {
+            var prefab = GD.Load<PackedScene>("res://Prefabs/Setting/MenuTitleDisplayer.tscn");
+            _navigationArrows = new SceneGroup(parent.GetNode<Control>("CategoryNavigation"));
+            _menuTitleDisplayers = new MenuTitleDisplayer[_menus.Length];
+            for (var i = 0; i < _menus.Length; i++)
+            {
+                var instance = prefab.Instantiate<Control>();
+                instance.Name = $"Title{i}";
+                parent.AddChild(instance);
+                SceneControls.BindControls(instance);
+                var displayer = new MenuTitleDisplayer(instance);
+                displayer.Initialize(_menus[i].GetLocalizedTitle);
+                _menuTitleDisplayers[i] = displayer;
+            }
+            parent.MoveChild(_navigationArrows.Root, -1);
+            NormalizeMenuTitleCursor();
+        }
+
+        /// <summary>Updates the selected tab's marquee and refreshes translated titles after an edit.</summary>
+        /// <param name="delta">Frame interval in seconds.</param>
+        /// <param name="refresh">Whether an input command changed a setting.</param>
+        internal void UpdateTitles(float delta, bool refresh)
+        {
+            foreach (var title in _menuTitleDisplayers)
+            {
+                if (refresh)
+                {
+                    title.RefreshLanguage();
+                }
+                title.Update(delta);
+            }
+        }
+
+        /// <summary>Marks the converted controls for refresh after a navigation or edit.</summary>
+        internal void Invalidate()
+        {
+            Revision++;
+        }
+
+        /// <summary>The original menu models in configuration order.</summary>
+        private readonly Menu[] _menus;
+
+        /// <summary>Visibility snapshot of the bound menu categories.</summary>
+        private readonly bool[] _isMenuDisplayed;
+
+        /// <summary>Stops input handling during scene transitions.</summary>
+        private bool _isExited;
+
+        /// <summary>Indicates that every settings enumerator is initialized.</summary>
+        private bool _isInited;
+
+        /// <summary>Remembers the unit used by the stored timing offsets.</summary>
+        private OffsetUnitOption _lastOffsetUnit;
+
+        /// <summary>Selection repeat state shared with the cabinet bindings.</summary>
+        private InputRepeatState _optionInput;
+
+        /// <summary>Retains the category and option across visits.</summary>
+        private readonly SettingConfig _settingConfig = MajEnv.RuntimeConfig.Setting;
+
+        /// <summary>The source option pool, shared across all categories.</summary>
+        private readonly Stack<Option> _optionPool = new(Menu.OPTION_POOL_CAPACITY);
+
+        /// <summary>The active description from the source option presenter.</summary>
+        private string? _descriptionText;
+
+        /// <summary>Converted label retaining the original description bounds.</summary>
+        private readonly SceneText _descriptionTextDisplayer;
+
+        /// <summary>Parent for the small pool of converted option controls.</summary>
+        internal Control OptionsRoot { get; }
+
+        /// <summary>Binds the original chart and system categories to the current local selection.</summary>
+        /// <param name="song">Selected chart, when one exists.</param>
+        /// <param name="options">The exported setting menu's option container.</param>
+        /// <param name="description">The original settings description field.</param>
+        internal SettingManager(ISongDetail? song, Control options, Label description)
+        {
+            OptionsRoot = options;
+            _descriptionTextDisplayer = new SceneText(description);
+            var prefab = GD.Load<PackedScene>("res://Prefabs/Setting/Option.tscn");
+            for (var i = 0; i < Menu.OPTION_POOL_CAPACITY; i++)
+            {
+                var root = prefab.Instantiate<Control>();
+                root.Name = $"Option{i}";
+                options.AddChild(root);
+                root.Hide();
+                _optionPool.Push(new Option(root));
+            }
+            _lastOffsetUnit = Setting.User.Judge.OffsetUnit;
+            var menus = new List<Menu>();
+            if (song != null && !_settingConfig.IgnoreChartSettingPage)
+            {
+                menus.Add(new Menu(this, nameof(ChartSetting), ChartSettingStorage.GetSetting(song)));
+            }
+            foreach (var category in GetMenuMetadata(typeof(SettingRoot)))
+            {
+                menus.Add(new Menu(this, category.Name, category.GetInstance(Setting))
+                {
+                    TitleTranslation = category.TitleTranslation,
+                    Visibility = category.Visibility
+                });
+            }
+            _menus = menus.ToArray();
+            _isMenuDisplayed = new bool[_menus.Length];
+            foreach (var menu in _menus)
+            {
+                menu.Init();
+            }
+            RestoreSelectedMenu();
+            Current.ToOption(_settingConfig.SelectedOption);
+            _optionInput.SuppressUntilRelease();
+            _isInited = true;
+        }
+
+        /// <inheritdoc/>
+        void IUiInputHandler.CancelInput()
+        {
+            CancelInput();
+        }
+
+        /// <summary>Releases the original option enumerators when the scene closes.</summary>
+        public void Dispose()
+        {
+            CancelInput();
+            _menuTitleDisplayerAnim.TryCancel();
+            foreach (var menu in _menus)
+            {
+                menu.Dispose();
+            }
+        }
+#else
         [SerializeField]
         [FormerlySerializedAs("menuPrefab")]
         private GameObject _menuPrefab = null!;
@@ -196,6 +369,7 @@ namespace MajdataPlay.Scenes.Setting
             warmup.AddText(descriptionFont, $"MAJTEXT_SETTING_OFFSETUNIT_{OffsetUnitOption.Frame}".i18n());
             warmup.Warmup();
         }
+#endif
         private static MenuMetadata[] GetMenuMetadata(Type settingType)
         {
             if (s_menuMetadataCache.TryGetValue(settingType, out var cached))
@@ -358,6 +532,7 @@ namespace MajdataPlay.Scenes.Setting
             _menus[Index].SwitchOption(direction);
         }
 
+#if !GODOT
         /// <summary>Opens the prepared menu after three active frames, without affecting a disabled or destroyed scene.</summary>
         /// <returns>The scene-bound menu initialization operation.</returns>
         private async UniTask InitializeCurrentMenu()
@@ -393,6 +568,7 @@ namespace MajdataPlay.Scenes.Setting
             CabinetLed.SetButtonLight(Color.blue, 7);
         }
 
+#endif
         private void RestoreSelectedMenu()
         {
             var index = Array.FindIndex(_menus, x => x.Name == _settingConfig.SelectedMenu);
@@ -404,9 +580,11 @@ namespace MajdataPlay.Scenes.Setting
 
             Index = index;
             UpdateMenuVisibility();
+#if !GODOT
             var position = GetDisplayedMenuPosition(index);
             _listCursorPos = position;
             _listCursorTarget = position;
+#endif
         }
 
         internal void PreviousMenu()
@@ -463,6 +641,23 @@ namespace MajdataPlay.Scenes.Setting
             _descriptionText = text;
             _descriptionTextDisplayer.text = text.Replace('\n', ',');
         }
+#if GODOT
+        /// <summary>Provides one existing option when it enters Menu's visible window.</summary>
+        /// <returns>The next idle presenter.</returns>
+        internal Option RentOption()
+        {
+            return _optionPool.Pop();
+        }
+
+        /// <summary>Releases a scrolled-out option without destroying its source controls.</summary>
+        /// <param name="option">Bound presenter released by the menu.</param>
+        internal void ReturnOption(Option option)
+        {
+            option.Unbind();
+            option.Root.Hide();
+            _optionPool.Push(option);
+        }
+#else
         internal void InitializeOptionPool(GameObject prefab)
         {
             if (_optionPoolRoot != null)
@@ -497,8 +692,28 @@ namespace MajdataPlay.Scenes.Setting
             // Reparent only on rent, after that transition has finished.
             _optionPool.Push(option);
         }
+#endif
         private void UpdateMenu(int direction, bool animateTitle = true)
         {
+#if GODOT
+            foreach (var menu in _menus)
+            {
+                if (!ReferenceEquals(menu, Current))
+                {
+                    menu.ResetRenderingAdvancedInput();
+                    menu.ReleaseVisibleOptions();
+                }
+            }
+            if (direction > 0)
+            {
+                Current.ToHead();
+            }
+            else
+            {
+                Current.ToTail();
+            }
+            Invalidate();
+#else
             // Return the old category's views before the new category rents them.
             foreach (var (i, menu) in _menus.WithIndex())
             {
@@ -520,6 +735,7 @@ namespace MajdataPlay.Scenes.Setting
                 currentMenu.ToTail();
             }
             currentMenu.gameObject.SetActive(true);
+#endif
             var startPos = _listCursorPos;
             var initialArrowAlpha = _navigationArrows != null ? _navigationArrows.alpha : 1f;
             _menuTitleDisplayerAnim.TryCancel();
@@ -529,11 +745,25 @@ namespace MajdataPlay.Scenes.Setting
                 return;
             }
             var targetPos = _listCursorTarget;
+#if GODOT
+            if (_navigationArrows == null)
+            {
+                NormalizeMenuTitleCursor();
+                return;
+            }
+            _menuTitleDisplayerAnim = _navigationArrows.Root.CreateTween();
+            _menuTitleDisplayerAnim.TweenMethod(Callable.From<float>(progress =>
+            {
+                UpdateMenuTitlePresentation(progress, startPos, targetPos, initialArrowAlpha);
+            }), 0f, 1f, 0.25f);
+            _menuTitleDisplayerAnim.Finished += NormalizeMenuTitleCursor;
+#else
             _menuTitleDisplayerAnim = LMotion.Create(0f, 1f, 0.25f)
                                              .WithScheduler(MotionScheduler.PostLateUpdate)
                                              .WithEase(Ease.Linear)
                                              .WithOnComplete(NormalizeMenuTitleCursor)
                                              .Bind(progress => UpdateMenuTitlePresentation(progress, startPos, targetPos, initialArrowAlpha));
+#endif
         }
 
         /// <summary>Shares the List arrow fade clock while retaining the original OutQuad category motion.</summary>
@@ -543,7 +773,7 @@ namespace MajdataPlay.Scenes.Setting
         /// <param name="initialArrowAlpha">The arrow opacity at the start of this transition.</param>
         private void UpdateMenuTitlePresentation(float progress, float startPos, float targetPos, float initialArrowAlpha)
         {
-            progress = Mathf.Clamp01(progress);
+            progress = Mathf.Clamp(progress, 0f, 1f);
             _listCursorPos = Mathf.Lerp(startPos, targetPos, progress * (2f - progress));
             UpdateMenuTitleDisplayerPosition();
             SetNavigationAlpha(MenuTitleDisplayer.GetNavigationAlpha(progress, initialArrowAlpha));
@@ -662,6 +892,7 @@ namespace MajdataPlay.Scenes.Setting
             }
             return Convert.ToSingle(Math.Round(decimalValue / (decimal)MajEnv.FRAME_LENGTH_SEC, 1));
         }
+#if !GODOT
         private void OnEnable()
         {
             UiInputRouter.Register(this);
@@ -706,5 +937,6 @@ namespace MajdataPlay.Scenes.Setting
             GameManager.RequestSave(this);
             Recorder.OnSettingsChanged();
         }
+#endif
     }
 }

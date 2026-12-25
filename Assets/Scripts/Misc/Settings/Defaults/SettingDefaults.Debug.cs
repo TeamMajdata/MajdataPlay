@@ -18,7 +18,7 @@ namespace MajdataPlay.Settings
             /// <summary>Gets the default for judging a press at the time it happened instead of the frame time.</summary>
             public const bool InputTimestampJudge = true;
 
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || GODOT_MOBILE
             public const int TapPoolCapacity = 48;
 
             public const int HoldPoolCapacity = 48;
@@ -32,7 +32,7 @@ namespace MajdataPlay.Settings
 
             public const int TouchHoldPoolCapacity = 64;
 
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || GODOT_MOBILE
             public const int EachLinePoolCapacity = 24;
 #else
             public const int EachLinePoolCapacity = 48;

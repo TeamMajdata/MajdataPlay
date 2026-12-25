@@ -2,7 +2,11 @@ using System;
 using System.Collections.Generic;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes;
+#if GODOT
+using MajSimai;
+#else
 using MajdataPlay.Scenes.Game.Notes.Behaviours;
+#endif
 using MajdataPlay.Settings;
 using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.GamePlay.PlayMode.Support;
@@ -17,15 +21,34 @@ namespace MajdataPlay.Tests.Game.GamePlay.Counting
     /// </summary>
     public class ObjectCounterScoringTests
     {
+#if !GODOT
         /// <summary>Tracks objects created by a test.</summary>
         private TestObjects _objects = null!;
 
+#endif
         /// <summary>Restores the settings.</summary>
         private GamePlaySettingsScope _settings = null!;
 
         /// <summary>The counter under test.</summary>
         private ObjectCounter _counter = null!;
 
+#if GODOT
+        /// <summary>A tap note.</summary>
+        private const SimaiNoteType _tap = SimaiNoteType.Tap;
+
+        /// <summary>A hold note.</summary>
+        private const SimaiNoteType _hold = SimaiNoteType.Hold;
+
+        /// <summary>A touch note.</summary>
+        private const SimaiNoteType _touch = SimaiNoteType.Touch;
+
+        /// <summary>A touch hold note.</summary>
+        private const SimaiNoteType _touchHold = SimaiNoteType.TouchHold;
+
+        /// <summary>A slide note.</summary>
+        private const SimaiNoteType _slide = SimaiNoteType.Slide;
+
+#else
         /// <summary>A tap note.</summary>
         private TapDrop _tap = null!;
 
@@ -41,10 +64,15 @@ namespace MajdataPlay.Tests.Game.GamePlay.Counting
         /// <summary>A slide note.</summary>
         private SlideDrop _slide = null!;
 
+#endif
         /// <summary>Creates a cleared counter in a normal session and one note of every kind.</summary>
         [SetUp]
         public void SetUp()
         {
+#if GODOT
+            _settings = new GamePlaySettingsScope();
+            _counter = new ObjectCounter(new GameInfo(GameMode.Normal, null!, null!));
+#else
             _objects = new TestObjects();
             _settings = new GamePlaySettingsScope();
             _counter = _objects.Add<ObjectCounter>();
@@ -55,6 +83,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Counting
             _touch = _objects.Add<TouchDrop>();
             _touchHold = _objects.Add<TouchHoldDrop>();
             _slide = _objects.Add<SlideDrop>();
+#endif
         }
 
         /// <summary>Clears the shared judgement tables and destroys every object.</summary>
@@ -62,7 +91,11 @@ namespace MajdataPlay.Tests.Game.GamePlay.Counting
         public void TearDown()
         {
             _counter.Clear();
+#if GODOT
+            _counter.Dispose();
+#else
             _objects.Dispose();
+#endif
             _settings.Dispose();
         }
 
@@ -421,17 +454,25 @@ namespace MajdataPlay.Tests.Game.GamePlay.Counting
             };
             info.MaxHP = 5;
             info.CurrentHP = 5;
+#if !GODOT
             var manager = _objects.Add<GamePlayManager>();
             PrivateMember.SetProperty(manager, nameof(GamePlayManager.State), GamePlayStatus.Ended);
+#endif
             PrivateMember.SetField(_counter, "_gameInfo", info);
+#if !GODOT
             PrivateMember.SetField(_counter, "_gpManager", manager);
 
+#endif
             Report(0, JudgeGrade.LateGood);
             Assert.That(info.CurrentHP, Is.EqualTo(2));
 
             Report(0, JudgeGrade.Miss);
             Assert.That(info.CurrentHP, Is.EqualTo(0));
+#if GODOT
+            Assert.That(_counter.IsGameOver, Is.True);
+#else
             Assert.That(manager.State, Is.EqualTo(GamePlayStatus.Ended));
+#endif
         }
 
         /// <summary>Checks that dan life is not touched in view mode.</summary>

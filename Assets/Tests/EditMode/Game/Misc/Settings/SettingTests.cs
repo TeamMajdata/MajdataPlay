@@ -229,7 +229,11 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [TestCase("zh-TW")]
         public void SlidePathStyle_IsTranslatedInEveryBundledLanguage(string code)
         {
+#if GODOT
+            var language = Localization.Parse(MajEnv.ResourcesDirectory.FindFileAt("Langs/" + code + ".json")!.ReadAllText())!;
+#else
             var language = Localization.Parse(Resources.Load<TextAsset>("Langs/" + code).text)!;
+#endif
             var translations = language.GetTranslations();
 
             Assert.That(translations.ContainsKey("MAJSETTING_PROPERTY_SlidePathStyle"), Is.True, code);
@@ -248,7 +252,11 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [TestCase("zh-TW")]
         public void LoudnessNormalization_IsTranslatedInEveryBundledLanguage(string code)
         {
+#if GODOT
+            var language = Localization.Parse(MajEnv.ResourcesDirectory.FindFileAt("Langs/" + code + ".json")!.ReadAllText())!;
+#else
             var language = Localization.Parse(Resources.Load<TextAsset>("Langs/" + code).text)!;
+#endif
             var translations = language.GetTranslations();
 
             Assert.That(translations.ContainsKey("MAJSETTING_PROPERTY_LoudnessNormalization"), Is.True, code);
@@ -263,7 +271,11 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [TestCase("zh-TW")]
         public void TouchMenu_IsTranslatedInEveryBundledLanguage(string code)
         {
+#if GODOT
+            var language = Localization.Parse(MajEnv.ResourcesDirectory.FindFileAt("Langs/" + code + ".json")!.ReadAllText())!;
+#else
             var language = Localization.Parse(Resources.Load<TextAsset>("Langs/" + code).text)!;
+#endif
 
             Assert.That(language.GetTranslations().ContainsKey("MAJSETTING_CATEGORY_Touch"), Is.True, code);
         }

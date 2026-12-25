@@ -1,14 +1,93 @@
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+#else
 using LitMotion;
 using LitMotion.Extensions;
+#endif
 using MajdataPlay.IO;
 using System;
+#if !GODOT
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
 
+#endif
 #nullable enable
 namespace MajdataPlay.Behaviours.UI
 {
+#if GODOT
+    /// <summary>Applies the original frame observations and press behavior to a converted button.</summary>
+    internal sealed class ButtonAnimation : IDisposable
+    {
+        /// <summary>Original transform represented by its exported control.</summary>
+        private readonly Control _control;
+
+        /// <summary>Source sensor areas for this control.</summary>
+        private readonly SensorArea[] _bindSensor;
+
+        /// <summary>Source cabinet buttons for this control.</summary>
+        private readonly ButtonZone[] _bindButton;
+
+        /// <summary>Serialized hold duration, or zero for a click.</summary>
+        private readonly float _holdTriggerTime;
+
+        /// <summary>Original released, pressed and collapsed scales.</summary>
+        private readonly float _releasedScale, _pressedScale, _collapsedScale;
+
+        /// <summary>Duration of an uninterrupted transition.</summary>
+        private readonly float _animationDuration;
+
+        /// <summary>Optional radial image, resolved from the original GameObject reference.</summary>
+        private readonly SceneFill? _holdCircle;
+
+        /// <summary>Start and end of the hold gradient.</summary>
+        private readonly Color _startColor, _endColor;
+
+        /// <summary>Independent motion handles for radial progress, press feedback and visibility.</summary>
+        private Tween? _holdMotion, _scaleMotion, _visibilityMotion;
+
+        /// <summary>Visibility, feedback scale and source canvas alpha.</summary>
+        private float _visibility, _feedbackScale, _shownAlpha;
+
+        /// <summary>Whether this button currently accepts action feedback.</summary>
+        private bool Active { get; set; }
+
+        /// <summary>Reads the resolved prefab overrides once when the host binds a scene.</summary>
+        /// <param name="control">The exported button rectangle.</param>
+        /// <exception cref="NotSupportedException">The source button uses an unconverted scale curve.</exception>
+        internal ButtonAnimation(Control control)
+        {
+            _control = control;
+            _bindButton = Array.ConvertAll(control.GetMeta("bindButton").AsInt32Array(), value => (ButtonZone)value);
+            _bindSensor = Array.ConvertAll(control.GetMeta("bindSensor").AsInt32Array(), value => (SensorArea)value);
+            _holdTriggerTime = control.GetMeta("holdTriggerTime").AsSingle();
+            _releasedScale = control.GetMeta("releasedScale").AsSingle();
+            _pressedScale = control.GetMeta("pressedScale").AsSingle();
+            _collapsedScale = control.GetMeta("collapsedScale").AsSingle();
+            _animationDuration = control.GetMeta("animationDuration").AsSingle();
+            if (control.GetMeta("ease").AsString() != "OutQuad")
+            {
+                throw new NotSupportedException("Expected an OutQuad button transition.");
+            }
+            if (control.HasMeta("holdCircle"))
+            {
+                var path = control.GetMeta("holdCircle").AsString();
+                _holdCircle = new SceneFill(control.GetNode<TextureRect>(path));
+                _startColor = control.GetMeta("startColor").AsColor();
+                _endColor = control.GetMeta("endColor").AsColor();
+            }
+            _shownAlpha = control.Modulate.A;
+            _feedbackScale = _releasedScale;
+            Active = control.Visible;
+            ResetHoldState();
+            ApplyVisibility(0);
+            if (Active)
+            {
+                PlayVisibilityAnimation(true);
+            }
+        }
+#else
     /// <summary>
     /// Animates button presses and holds, and combines scale and opacity for transitions
     /// between the shown and hidden states driven by <see cref="SetActive(bool)"/>.
@@ -75,6 +154,7 @@ namespace MajdataPlay.Behaviours.UI
         [FormerlySerializedAs("EndColor")]
         private Color _endColor = Color.green;
 
+#endif
         /// <summary>The time in seconds the current hold has lasted.</summary>
         private float _holdTimer = 0f;
         /// <summary>Whether the current hold has already filled the ring.</summary>
@@ -89,6 +169,7 @@ namespace MajdataPlay.Behaviours.UI
         private UiFrameGate _inputGate;
         /// <summary>Whether the current hold started with a press observed after activation.</summary>
         private bool _isPressObserved;
+#if !GODOT
         /// <summary>The motion that fills the hold ring.</summary>
         private MotionHandle _holdMotion;
         /// <summary>The independent press or release animation.</summary>
@@ -182,6 +263,7 @@ namespace MajdataPlay.Behaviours.UI
             _holdCircle.color = _startColor;
         }
 
+#endif
         /// <summary>Uses a view's action for feedback, or restores the serialized fallback layout.</summary>
         /// <param name="action">The business action to observe, or null for independent feedback.</param>
         internal void Observe(UiActionBinding? action)
@@ -192,6 +274,27 @@ namespace MajdataPlay.Behaviours.UI
             ResetHoldState();
         }
 
+#if GODOT
+        /// <summary>Observes the published actions after the scene controller consumes them.</summary>
+        internal void LateUpdate()
+        {
+            if (!_control.IsVisibleInTree())
+            {
+                if (Active && !_control.Visible)
+                {
+                    Active = false;
+                    _inputBinding?.Cancel();
+                    ResetHoldState();
+                    _visibilityMotion.TryCancel();
+                    ApplyVisibility(0);
+                }
+                return;
+            }
+            if (!Active && _visibility <= 0)
+            {
+                SetActive(true);
+            }
+#else
         private void LateUpdate()
         {
             if (_waitingForReveal && !IsSceneCovered())
@@ -200,6 +303,7 @@ namespace MajdataPlay.Behaviours.UI
                 PlayVisibilityAnimation(true);
             }
 
+#endif
             var frame = InputManager.CurrentUiFrame;
             if (!Active || !_inputGate.TryEnter(frame))
             {
@@ -276,6 +380,9 @@ namespace MajdataPlay.Behaviours.UI
                 {
                     var circle = _holdCircle;
                     _holdMotion.TryCancel();
+#if GODOT
+                    _holdMotion = Animate(circle.fillAmount, 0f, 0.15f, UpdateCircle);
+#else
                     _holdMotion = LMotion
                         .Create(circle.fillAmount, 0f, 0.15f)
                         .WithEase(Ease.OutQuad)
@@ -284,6 +391,7 @@ namespace MajdataPlay.Behaviours.UI
                             circle.fillAmount = value;
                             circle.color = Color.Lerp(_startColor, _endColor, value);
                         });
+#endif
                 }
 
                 _holdCompleted = false;
@@ -306,9 +414,13 @@ namespace MajdataPlay.Behaviours.UI
                         _holdMotion.TryCancel();
                         _holdCircle.fillAmount = 1f;
                         _holdCircle.color = _endColor;
+#if GODOT
+                        _holdMotion = Animate(_endColor.A, 0f, 0.15f, FadeCircle);
+#else
                         _holdMotion = LMotion.Create(_endColor.a, 0f, 0.15f)
                             .WithEase(Ease.OutQuad)
                             .BindToColorA(_holdCircle);
+#endif
                     }
                     return;
                 }
@@ -317,6 +429,9 @@ namespace MajdataPlay.Behaviours.UI
                 {
                     var circle = _holdCircle;
                     _holdMotion.TryCancel();
+#if GODOT
+                    _holdMotion = Animate(circle.fillAmount, targetFill, 0.15f, UpdateCircle);
+#else
                     _holdMotion = LMotion
                         .Create(circle.fillAmount, targetFill, 0.15f)
                         .WithEase(Ease.OutQuad)
@@ -325,6 +440,7 @@ namespace MajdataPlay.Behaviours.UI
                             circle.fillAmount = value;
                             circle.color = Color.Lerp(_startColor, _endColor, value);
                         });
+#endif
                 }
             }
         }
@@ -338,6 +454,10 @@ namespace MajdataPlay.Behaviours.UI
         /// animation is still running cancels it and reverses from the current scale, so rapid toggling never snaps
         /// the button. Hiding is applied to the layer only after the retract animation finished.
         /// </remarks>
+#if GODOT
+        public void SetActive(bool state)
+        {
+#else
         public override void SetActive(bool state)
         {
             if (_canvasGroup == null || !isActiveAndEnabled)
@@ -349,6 +469,7 @@ namespace MajdataPlay.Behaviours.UI
                 }
                 return;
             }
+#endif
             SetActiveInternal(state, true, null);
         }
 
@@ -383,7 +504,9 @@ namespace MajdataPlay.Behaviours.UI
             // The Active flag drops at once so the retracted button stops reacting to input, but the layer is kept
             // visible until the animation ends, otherwise the retract would not be rendered.
             Active = false;
+#if !GODOT
             _waitingForReveal = false;
+#endif
             _inputBinding?.Cancel();
             if (resetHoldState)
             {
@@ -427,7 +550,15 @@ namespace MajdataPlay.Behaviours.UI
         private void ApplyShownState(bool state)
         {
             Active = state;
+#if GODOT
+            if (state && _control.ProcessMode == Node.ProcessModeEnum.Disabled)
+            {
+                _control.ProcessMode = Node.ProcessModeEnum.Inherit;
+            }
+            _control.Visible = state;
+#else
             gameObject.layer = state ? MajEnv.DEFAULT_LAYER : MajEnv.HIDDEN_LAYER;
+#endif
         }
 
         /// <summary>Traverses the same easing curves in either direction from the current position.</summary>
@@ -445,12 +576,16 @@ namespace MajdataPlay.Behaviours.UI
                 return;
             }
 
+#if GODOT
+            _visibilityMotion = Animate(_visibility, target, duration, ApplyVisibility, onComplete, false);
+#else
             var builder = LMotion.Create(_visibility, target, duration);
             if (onComplete is not null)
             {
                 builder = builder.WithOnComplete(onComplete);
             }
             _visibilityMotion = builder.Bind(this, static (value, button) => button.ApplyVisibility(value));
+#endif
         }
 
         /// <summary>Fades the whole button smoothly even when the scale easing overshoots.</summary>
@@ -458,18 +593,29 @@ namespace MajdataPlay.Behaviours.UI
         private void ApplyVisibility(float progress)
         {
             _visibility = progress;
+#if GODOT
+            var tint = _control.Modulate;
+            tint.A = _shownAlpha * Mathf.SmoothStep(0f, 1f, progress);
+            _control.Modulate = tint;
+#else
             if (_canvasGroup != null)
             {
                 _canvasGroup.alpha = Mathf.SmoothStep(0f, _shownAlpha, progress);
             }
+#endif
             ApplyScale();
         }
 
         /// <summary>Combines the current press feedback with the extend or retract transition.</summary>
         private void ApplyScale()
         {
+#if GODOT
+            var progress = 1f - (1f - _visibility) * (1f - _visibility);
+            _control.Scale = Vector2.One * Mathf.Lerp(_collapsedScale, _feedbackScale, progress);
+#else
             var progress = EaseUtility.Evaluate(_visibility, _easeType);
             transform.localScale = Vector3.one * Mathf.LerpUnclamped(_collapsedScale, _feedbackScale, progress);
+#endif
         }
 
         /// <summary>Starts the press animation, optionally releasing the button when it finishes.</summary>
@@ -499,6 +645,9 @@ namespace MajdataPlay.Behaviours.UI
                 return;
             }
 
+#if GODOT
+            _scaleMotion = Animate(_feedbackScale, target, _animationDuration, ApplyFeedback, onComplete);
+#else
             var builder = LMotion.Create(_feedbackScale, target, _animationDuration).WithEase(_easeType);
             if (onComplete is not null)
             {
@@ -509,7 +658,68 @@ namespace MajdataPlay.Behaviours.UI
                 button._feedbackScale = value;
                 button.ApplyScale();
             });
+#endif
         }
+
+#if GODOT
+        /// <summary>Runs the corresponding source motion on its bound Godot node.</summary>
+        /// <param name="from">Current visual value.</param>
+        /// <param name="to">Target visual value.</param>
+        /// <param name="duration">Motion time in seconds.</param>
+        /// <param name="apply">Setter for the animated property.</param>
+        /// <param name="complete">Runs after an uninterrupted motion.</param>
+        /// <param name="ease">Applies the original OutQuad transition when the setter does not ease internally.</param>
+        /// <returns>The node-owned tween to cancel on a competing transition.</returns>
+        private Tween Animate(float from, float to, float duration, Action<float> apply, Action? complete = null, bool ease = true)
+        {
+            var motion = _control.CreateTween();
+            var values = motion.TweenMethod(Callable.From(apply), from, to, duration);
+            if (ease)
+            {
+                values.SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+            }
+            if (complete != null)
+            {
+                motion.TweenCallback(Callable.From(complete));
+            }
+            return motion;
+        }
+
+        /// <summary>Composes source feedback and visibility without changing the anchors.</summary>
+        /// <param name="scale">Feedback scale at full visibility.</param>
+        private void ApplyFeedback(float scale)
+        {
+            _feedbackScale = scale;
+            ApplyScale();
+        }
+
+        /// <summary>Advances the radial progress and its original color interpolation.</summary>
+        /// <param name="value">Animated completion fraction.</param>
+        private void UpdateCircle(float value)
+        {
+            _holdCircle!.fillAmount = value;
+            _holdCircle.color = _startColor.Lerp(_endColor, value);
+        }
+
+        /// <summary>Fades the completed circle independently from the button.</summary>
+        /// <param name="alpha">Current fill opacity.</param>
+        private void FadeCircle(float alpha)
+        {
+            var tint = _endColor;
+            tint.A = alpha;
+            _holdCircle!.color = tint;
+        }
+
+        /// <summary>Disarms this binding when the scene is unloaded.</summary>
+        public void Dispose()
+        {
+            _inputBinding?.Cancel();
+            _observedAction = null;
+            _holdMotion.TryCancel();
+            _visibilityMotion.TryCancel();
+            CancelScaleMotion();
+        }
+#endif
 
 #if UNITY_EDITOR
         /// <summary>Whether the enabled/disabled preview is still advancing its state transitions.</summary>

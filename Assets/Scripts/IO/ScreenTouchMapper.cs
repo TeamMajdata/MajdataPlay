@@ -4,8 +4,12 @@ using System.Runtime.CompilerServices;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Settings;
 using MajdataPlay.UnsafeKit;
+#if GODOT
+using Godot;
+#else
 using UnityEngine;
 using UnityEngine.InputSystem.EnhancedTouch;
+#endif
 
 #nullable enable
 namespace MajdataPlay.IO
@@ -57,7 +61,9 @@ namespace MajdataPlay.IO
         public static bool UseOuterTouchAsSensor { get; set; }
         public static bool UseGameplayTouchEnhancementFeatures { get; set; } = false;
 
+#if !GODOT
         static IReadOnlyDictionary<int, int> _instanceID2SensorIndexMappingTable = new Dictionary<int, int>();
+#endif
         public static bool IsInitialized => _posData != null;
         public static ReadOnlySpan<Vector4> UnitCircle => _unitCircle.Span;
         public static ReadOnlySpan<ulong> TouchPanelPositionSamples => IsInitialized
@@ -71,28 +77,63 @@ namespace MajdataPlay.IO
         /// <summary>Left, top, right and bottom edges of the secondary screen.</summary>
         public static Vector4 SubScreenEdge { get; set; }
 
+#if GODOT
+        /// <summary>Loads the original sensor map from the exported Unity meshes.</summary>
+        /// <param name="root">IOManager of the converted Init scene.</param>
+        /// <summary>Loads the original cabinet input samples captured by the Unity scene exporter.</summary>
+        /// <param name="sensorRuns">Packed runs from the converted Init scene.</param>
+        /// <exception cref="InvalidOperationException">The exported samples are incomplete or invalid.</exception>
+        public static void Init(ReadOnlySpan<int> sensorRuns)
+#else
         public static void Init(IReadOnlyDictionary<int, int> instanceID2SensorIndexMappingTable)
+#endif
         {
             if (IsInitialized) return;
+#if !GODOT
             Input.multiTouchEnabled = true;
             EnhancedTouchSupport.Enable();
+#endif
             _posData = UnsafeHelper.Alloc<ulong>(1280 * 1280);
             new Span<ulong>(_posData, 1280 * 1280).Clear();
             var samples = new Vector4[TOUCH_ANGLE_SMAPLE_COUNT];
-            var step = 2f * Mathf.PI / TOUCH_ANGLE_SMAPLE_COUNT;
+            var step = 2f * MathF.PI / TOUCH_ANGLE_SMAPLE_COUNT;
 
             for (int i = 0; i < TOUCH_ANGLE_SMAPLE_COUNT; i++)
             {
                 var angle = step * i;
-                samples[i] = new Vector3(Mathf.Sin(angle), Mathf.Cos(angle));
+                samples[i] = new Vector4(Mathf.Sin(angle), Mathf.Cos(angle), 0, 0);
             }
 
             _unitCircle = samples;
+#if GODOT
+            try
+            {
+                SensorMap.Build(sensorRuns, new Span<ulong>(_posData, 1280 * 1280));
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+#else
             _instanceID2SensorIndexMappingTable = instanceID2SensorIndexMappingTable;
             _lastScreenHeight = Screen.height;
             _lastScreenWidth = Screen.width;
             MajDebug.LogDebug("[ScreenTouchMapper]Screen dimensions initialized");
             MajDebug.LogDebug("[ScreenTouchMapper]Start generating sensor map");
+            SampleSensors(Physics.defaultPhysicsScene, _instanceID2SensorIndexMappingTable, new Span<ulong>(_posData, 1280 * 1280));
+#endif
+            MajDebug.LogDebug($"[ScreenTouchMapper]Sensor map generate finished");
+            OnPreUpdate();
+        }
+
+#if !GODOT
+        /// <summary>Samples the touch colliders in the active game or the isolated scene exporter.</summary>
+        /// <param name="scene">Physics world containing the cabinet.</param>
+        /// <param name="mapping">Physical channel index for each authored collider.</param>
+        /// <param name="samples">Cleared 1280 by 1280 input grid, ordered by column.</param>
+        internal static void SampleSensors(PhysicsScene scene, IReadOnlyDictionary<int, int> mapping, Span<ulong> samples)
+        {
             for (var x = -540; x <= 540; x++)
             {
                 if ((x + 540) % 100 == 0)
@@ -102,13 +143,12 @@ namespace MajdataPlay.IO
                 for (var y = -540; y <= 540; y++)
                 {
                     var point = new Vector3(x / 100f, y / 100f, -10);
-                    var ray = new Ray(point, Vector3.forward);
-                    var ishit = Physics.Raycast(ray, out var hitInfom);
-                    ref var posData = ref _posData[((x + 540) * 1280) + y + 540];
+                    var ishit = scene.Raycast(point, Vector3.forward, out var hitInfom);
+                    ref var posData = ref samples[((x + 540) * 1280) + y + 540];
                     if (ishit)
                     {
                         var id = hitInfom.colliderInstanceID;
-                        if (_instanceID2SensorIndexMappingTable.TryGetValue(id, out var index))
+                        if (mapping.TryGetValue(id, out var index))
                         {
                             posData |= 1UL << (index + 12);
                         }
@@ -119,16 +159,21 @@ namespace MajdataPlay.IO
                     }
                 }
             }
-            MajDebug.LogDebug($"[ScreenTouchMapper]Sensor map generate finished");
-            OnPreUpdate();
         }
+#endif
 
         public static void OnPreUpdate()
         {
             var touchOptions = MajEnv.UserSettings.Touch;
             var renderingOptions = MajEnv.SystemSettings.Rendering;
+#if GODOT
+            var size = DisplayServer.WindowGetSize();
+            var height = size.Y;
+            var width = size.X;
+#else
             var height = Screen.height;
             var width = Screen.width;
+#endif
             var fingerRad = Override_TouchSimulationRadius ?? FingerRadius;
             var touchRadiusAdjust = touchOptions.TouchRadiusAdjust;
             var aExtraRad = Override_TouchAAreaExtraRadius ?? touchOptions.TouchAAreaExtraRadius;
@@ -180,21 +225,34 @@ namespace MajdataPlay.IO
             UnsafeHelper.Free(_posData);
             _posData = null;
             _unitCircle = ReadOnlyMemory<Vector4>.Empty;
+#if !GODOT
             EnhancedTouchSupport.Disable();
+#endif
         }
 
         /// <summary>Accumulates sensor and button states for one pointer and records its region flags.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void PositionToSensorState(Span<bool> sensorStates,
             Span<bool> buttonStates,
+#if GODOT
+            Vector4 cubeRay,
+#else
             Camera mainCamera,
             Vector3 position,
+#endif
             float touchRadius,
             ref ulong rawPositionData,
             ref bool isSensorOnly)
         {
             const ulong SENSOR_BIT_MASK = 0b0000_0000_0000_0000_0011_1111_1111_1111_1111_1111_1111_1111_1111_0000_0000_0000;
 
+#if GODOT
+            if (!IsInitialized)
+            {
+                return;
+            }
+            var useGameplayTouchEnhancementFeatures = UseGameplayTouchEnhancementFeatures;
+#else
             if (!IsInitialized || mainCamera == null)
                 return;
             var x = (int)position.x;
@@ -205,10 +263,16 @@ namespace MajdataPlay.IO
             }
             var useGameplayTouchEnhancementFeatures = UseGameplayTouchEnhancementFeatures;
             var cubeRay = mainCamera.ScreenToWorldPoint(position);
+#endif
             var versionBit = ((ulong)_version) << (12 + 34);
             var newP = 0UL;
+#if GODOT
+            var rayToCenter = new Vector2(cubeRay.X, cubeRay.Y);
+            var radToCenter = rayToCenter.Length();
+#else
             var rayToCenter = cubeRay - new Vector3(0, 0, -10);
             var radToCenter = rayToCenter.magnitude;
+#endif
             var subScreenEdge = SubScreenEdge;
             Span<bool> extraButtonStates = stackalloc bool[12];
             Span<bool> extraSensorStates = stackalloc bool[34];
@@ -216,8 +280,13 @@ namespace MajdataPlay.IO
             extraSensorStates.Clear();
             var isAnyExtraButtonTriggered = false;
             var isAnySensorTriggered = false;
+#if GODOT
+            var isInSubScreenRect = (cubeRay.X > subScreenEdge.X && cubeRay.X < subScreenEdge.Z) &&
+                                    (cubeRay.Y > subScreenEdge.W && cubeRay.Y < subScreenEdge.Y);
+#else
             var isInSubScreenRect = (cubeRay.x > subScreenEdge.x && cubeRay.x < subScreenEdge.z) &&
                                     (cubeRay.y > subScreenEdge.w && cubeRay.y < subScreenEdge.y);
+#endif
             if (isInSubScreenRect)
             {
                 //P1 Select
@@ -231,7 +300,11 @@ namespace MajdataPlay.IO
                 const float SENSOR_GROUP_D_DEG = 8f;
 
                 // out of the screen area to the button area
+#if GODOT
+                var degree = Mathf.RadToDeg(-Mathf.Atan2(rayToCenter.Y, rayToCenter.X)) + 180;
+#else
                 var degree = (-Mathf.Atan2(rayToCenter.y, rayToCenter.x) * Mathf.Rad2Deg) + 180;
+#endif
                 var pos = (int)(degree / 22.5f);
                 var degDiff = degree - (22.5f * pos);
 
@@ -361,7 +434,11 @@ namespace MajdataPlay.IO
             rawPositionData = newP;
             if (TouchRadiusFrame.Enabled)
             {
+#if GODOT
+                TouchRadiusFrame.Add(rayToCenter, userRad, newP, a_extraRad, b_extraRad, c_extraRad, d_extraRad, e_extraRad);
+#else
                 TouchRadiusFrame.Add(cubeRay, userRad, newP, a_extraRad, b_extraRad, c_extraRad, d_extraRad, e_extraRad);
+#endif
             }
         }
 

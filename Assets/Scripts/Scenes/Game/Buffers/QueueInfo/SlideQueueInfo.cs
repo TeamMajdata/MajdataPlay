@@ -10,6 +10,6 @@ namespace MajdataPlay.Scenes.Game.Buffers
     internal class SlideQueueInfo : NoteQueueInfo
     {
         public float AppearTiming { get; init; }
-        public SlideBase SlideObject { get; init; }
+        public SlideBase SlideObject { get; init; } = null!;
     }
 }

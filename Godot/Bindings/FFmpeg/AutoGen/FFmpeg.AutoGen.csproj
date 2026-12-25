@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Platform.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS8981;CS0108;CS0169</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Source>../../../../Assets/Plugins/MajdataPlay/FFmpeg/AutoGen/Runtime</Source>
+    <DefineConstants Condition="'$(MajdataPlatform)' == 'windows'">$(DefineConstants);UNITY_STANDALONE_WIN</DefineConstants>
+    <DefineConstants Condition="'$(MajdataPlatform)' == 'linuxbsd'">$(DefineConstants);UNITY_STANDALONE_LINUX</DefineConstants>
+    <DefineConstants Condition="'$(MajdataPlatform)' == 'macos'">$(DefineConstants);UNITY_STANDALONE_OSX</DefineConstants>
+    <DefineConstants Condition="'$(MajdataPlatform)' == 'android'">$(DefineConstants);UNITY_ANDROID</DefineConstants>
+    <DefineConstants Condition="'$(MajdataPlatform)' == 'ios'">$(DefineConstants);UNITY_IOS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Source)/**/*.cs" LinkBase="AutoGen" />
+  </ItemGroup>
+</Project>

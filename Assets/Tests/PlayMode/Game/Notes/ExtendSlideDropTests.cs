@@ -12,7 +12,11 @@ using MajdataPlay.Settings;
 using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.Notes.PlayMode.Support;
 using NUnit.Framework;
+#if GODOT
+using Vector3 = Godot.Vector3;
+#else
 using UnityEngine;
+#endif
 using UnityEngine.TestTools;
 
 #nullable enable
@@ -43,6 +47,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
         /// <summary>Builds the gameplay objects, which load the runtime database with the arrow prefab.</summary>
         /// <returns>The setup coroutine.</returns>
+#if GODOT
+        [SetUp]
+        public void SetUp()
+        {
+            _rig = new GameplayRig();
+        }
+#else
         [UnitySetUp]
         public IEnumerator SetUp()
         {
@@ -51,6 +62,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assume.That(_rig.Runtime, Is.Not.Null, "The runtime database with the slide arrow prefab is required.");
         }
 
+#endif
         /// <summary>Destroys the gameplay objects and restores the global state.</summary>
         [TearDown]
         public void TearDown()
@@ -77,10 +89,17 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var slide = Spawn();
             yield return null;
 
+#if GODOT
+            Assert.That(slide.View.Slide!.Star, Is.Not.Null);
+            Assert.That(slide.View.Slide!.StarScale, Is.Zero);
+            Assert.That(slide.View.Slide!.Bars.Count, Is.EqualTo(0));
+            Assert.That(slide.View.Slide!.Result!, Is.Not.Null);
+#else
             Assert.That(_rig.SlideStarCount, Is.EqualTo(1));
             Assert.That(_rig.SlideStar(0).localScale, Is.EqualTo(new Vector3(0f, 0f, 1f)));
             Assert.That(slide.transform.childCount, Is.EqualTo(0));
             Assert.That(_rig.SlideParent.GetComponentInChildren<SlideOK>(true), Is.Not.Null);
+#endif
         }
 
         /// <summary>Checks the arrows, judge queue, timings and slide result built from the metadata.</summary>
@@ -92,22 +111,37 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
 
             Assert.That(slide.State, Is.EqualTo(NoteStatus.Inited));
+#if GODOT
+            Assert.That(slide.View.Slide!.Bars.Count, Is.EqualTo(4));
+#else
             Assert.That(slide.transform.childCount, Is.EqualTo(4));
+#endif
             Assert.That(slide.SlideLength, Is.EqualTo(5f));
             Assert.That(slide.StartPos, Is.EqualTo(1));
             Assert.That(slide.EndPos, Is.EqualTo(3));
             Assert.That(slide.QueueRemaining, Is.EqualTo(3));
             Assert.That(slide.JudgeTimingWithOffset, Is.EqualTo(1f + (1f - SlideConst)).Within(1e-4f));
             Assert.That(PrivateMember.GetField<float>(slide, "LastWaitTimeSec"), Is.EqualTo(SlideConst).Within(1e-4f));
+#if GODOT
+            var arrow = slide.View.Slide!.Bars[0];
+            Assert.That(arrow.sprite!.ResourceName, Is.EqualTo("Slide"));
+#else
             var arrow = slide.transform.GetChild(0).GetComponent<SpriteRenderer>();
             Assert.That(arrow.sprite.name, Is.EqualTo("Slide"));
+#endif
             Assert.That(arrow.enabled, Is.False);
             var queue = PrivateMember.GetField<Memory<SlideArea>[]>(slide, "JudgeQueues")[0].ToArray();
             Assert.That(queue[1].IsSkippable, Is.False);
             Assert.That(queue[0].IsSkippable, Is.True);
+#if GODOT
+            var result = slide.View.Slide!.Result!;
+            Assert.That(result.Position.X, Is.EqualTo(0.5f).Within(1e-4f));
+            Assert.That(-Godot.Mathf.RadToDeg(result.Angle), Is.EqualTo(30f).Within(0.01f));
+#else
             var result = _rig.SlideParent.GetComponentInChildren<SlideOK>(true);
             Assert.That(result.transform.position.x, Is.EqualTo(0.5f).Within(1e-4f));
             Assert.That(result.transform.rotation.eulerAngles.z, Is.EqualTo(30f).Within(0.01f));
+#endif
         }
 
         /// <summary>Checks that a conditional last arrow is left out and a two-area queue makes its first area mandatory.</summary>
@@ -123,7 +157,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var slide = CreateSlide(areas, SlideOkType.StraightL, conditionalLastArrow: true);
             yield return null;
 
+#if GODOT
+            Assert.That(slide.View.Slide!.Bars.Count, Is.EqualTo(3));
+#else
             Assert.That(slide.transform.childCount, Is.EqualTo(3));
+#endif
             var queue = PrivateMember.GetField<Memory<SlideArea>[]>(slide, "JudgeQueues")[0].ToArray();
             Assert.That(queue.Length, Is.EqualTo(2));
             Assert.That(queue[0].IsSkippable, Is.False);
@@ -188,7 +226,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var slide = CreateSlide(ThreeAreas(), SlideOkType.StraightL, conditionalLastArrow: false, predefinedTable: table);
             yield return null;
 
+#if GODOT
+            slide.Dispose();
+#else
             UnityEngine.Object.Destroy(slide.gameObject);
+#endif
             yield return null;
 
             Assert.Throws<ObjectDisposedException>(() => _ = table.JudgeQueue);
@@ -269,7 +311,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             }
             var info = slide.CaptureDebugInfo();
 
+#if GODOT
+            Assert.That(info.DJAutoTouchFrame, Is.EqualTo((int)Godot.Engine.GetProcessFrames()));
+#else
             Assert.That(info.DJAutoTouchFrame, Is.EqualTo(Time.frameCount));
+#endif
             Assert.That(info.DJAutoplayProgress, Is.EqualTo(0.5f).Within(0.01f));
             Assert.That(info.DJAutoTouches, Is.Not.Empty);
             var start = NoteHelper.GetTapPosition(1, 4.8f);
@@ -280,10 +326,18 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
                 Assert.That(touch.Radius, Is.EqualTo(0.3f));
                 Assert.That(touch.SampledRadius, Is.EqualTo(0.375f).Within(1e-6f), "0.3 rounds up to three rings of 0.125");
                 var offset = touch.Position - start;
+#if GODOT
+                var along = offset.Dot(path) / path.LengthSquared();
+#else
                 var along = Vector3.Dot(offset, path) / path.sqrMagnitude;
+#endif
                 // DJAuto 在进度越过当前进度后还会再按一次，然后才把进度截断，所以最后一个触摸最多超前一帧的进度
                 Assert.That(along, Is.InRange(0f, info.DJAutoplayProgress + (1f / 60f)));
+#if GODOT
+                Assert.That(touch.Position.DistanceTo(start + (path * along)), Is.LessThan(1e-4f), "The touch lies on the path");
+#else
                 Assert.That(Vector3.Distance(touch.Position, start + (path * along)), Is.LessThan(1e-4f), "The touch lies on the path");
+#endif
             }
         }
 
@@ -338,15 +392,28 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(info.JudgeFrameStarPositions, Has.Length.EqualTo(1));
             var start = NoteHelper.GetTapPosition(1, 4.8f);
             var end = NoteHelper.GetTapPosition(3, 4.8f);
+#if GODOT
+            var expected = start.Lerp(end, 1f - SlideConst);
+            Assert.That(info.JudgeFrameStarPositions[0].DistanceTo(expected), Is.LessThan(1e-4f));
+#else
             var expected = Vector3.Lerp(start, end, 1f - SlideConst);
             Assert.That(Vector2.Distance(info.JudgeFrameStarPositions[0], expected), Is.LessThan(1e-4f));
+#endif
 
             _rig.Step(0.6f);
             _rig.Step(1.1f);
             _rig.Step(1f + (1f - SlideConst));
+#if GODOT
+            var star = slide.View.Slide!.Star;
+#else
             var star = PrivateMember.GetField<Memory<Transform?>>(slide, "StarTransforms").Span[0];
+#endif
             Assert.That(star, Is.Not.Null);
+#if GODOT
+            Assert.That(slide.DisplayPosition.DistanceTo(info.JudgeFrameStarPositions[0]), Is.LessThan(1e-4f), "The star is there at the judge timing");
+#else
             Assert.That(Vector2.Distance(star!.position, info.JudgeFrameStarPositions[0]), Is.LessThan(1e-4f), "The star is there at the judge timing");
+#endif
         }
 
         /// <summary>
@@ -366,8 +433,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             // 6 个等距 pose 去掉倒数第二个后剩 5 个星星点：0.8 的进度落在 pose 3 与 pose 5 之间的 20% 处
             var start = NoteHelper.GetTapPosition(1, 4.8f);
             var end = NoteHelper.GetTapPosition(3, 4.8f);
+#if GODOT
+            var expected = start.Lerp(end, (3f + (0.2f * 2f)) / 5f);
+            Assert.That(info.JudgeFrameStarPositions[0].DistanceTo(expected), Is.LessThan(1e-4f));
+#else
             var expected = Vector3.Lerp(start, end, (3f + (0.2f * 2f)) / 5f);
             Assert.That(Vector2.Distance(info.JudgeFrameStarPositions[0], expected), Is.LessThan(1e-4f));
+#endif
         }
 
         /// <summary>
@@ -384,8 +456,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var arrowPoses = new SlidePose[6];
             for (var i = 0; i < arrowPoses.Length; i++)
             {
+#if GODOT
+                var position = start.Lerp(end, i / 5f);
+                arrowPoses[i] = new SlidePose(position.X, position.Y, -90f, i);
+#else
                 var position = Vector3.Lerp(start, end, i / 5f);
                 arrowPoses[i] = new SlidePose(position.x, position.y, -90f, i);
+#endif
             }
             // 星星在第 2、3 个箭头之间多经过一个没有箭头的连接点
             var joint = new SlidePose(0f, 0f, -90f, 2.5f);
@@ -409,10 +486,18 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
 
             var info = slide.CaptureDebugInfo();
 
+#if GODOT
+            Assert.That(slide.View.Slide!.Bars.Count, Is.EqualTo(4), "The joint is not an arrow");
+#else
             Assert.That(slide.transform.childCount, Is.EqualTo(4), "The joint is not an arrow");
+#endif
             Assert.That(PrivateMember.GetField<MajdataPlay.Buffers.PooledList<Vector3>>(slide, "StarPositions"), Has.Count.EqualTo(7));
             // 7 个星星点、0.5 的进度正好落在第 4 个点，也就是连接点
+#if GODOT
+            Assert.That(info.JudgeFrameStarPositions[0].Length(), Is.LessThan(1e-4f));
+#else
             Assert.That(Vector2.Distance(info.JudgeFrameStarPositions[0], Vector2.zero), Is.LessThan(1e-4f));
+#endif
         }
 
         /// <summary>Checks that the captured state names the predefined table and its constants.</summary>
@@ -441,7 +526,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var slide = CreateSlide(ThreeAreas(), (SlideOkType)testCase[0], conditionalLastArrow: false);
             yield return null;
 
+#if GODOT
+            var result = slide.View.Slide!.Result!;
+#else
             var result = _rig.SlideParent.GetComponentInChildren<SlideOK>(true);
+#endif
             Assert.That(slide.IsJustR, Is.EqualTo((bool)testCase[1]));
             Assert.That(result.Shape, Is.EqualTo((SlideOKShape)testCase[2]));
         }
@@ -458,7 +547,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Press(1f, SensorArea.A1);
             Assert.That(_rig.SoundRequests[GameplayRig.SfxSlide], Is.True);
             Press(1.3f, SensorArea.B2);
+#if GODOT
+            Assert.That(slide.View.Slide!.Bars[1].enabled, Is.False);
+#else
             Assert.That(slide.transform.GetChild(1).GetComponent<SpriteRenderer>().enabled, Is.False);
+#endif
             Press(1.6f, SensorArea.A3);
             Assert.That(slide.IsFinished, Is.True);
 
@@ -477,7 +570,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         public IEnumerator End_HidesStar()
         {
             var slide = CreateSlide(ThreeAreas(), SlideOkType.StraightL, conditionalLastArrow: false);
+#if GODOT
+            var star = slide.View.Slide!.Star;
+#else
             var star = _rig.SlideStar(0).GetComponent<SpriteRenderer>();
+#endif
             yield return null;
 
             Assert.That(star.enabled, Is.False);
@@ -490,7 +587,11 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
         /// <returns>The slide.</returns>
         private ExtendSlideDrop Spawn()
         {
+#if GODOT
+            return _rig.SpawnSlide<ExtendSlideDrop>();
+#else
             return _rig.SpawnSlide<ExtendSlideDrop>(NoteTemplates.ExtendSlide(_rig.Templates, _rig.StarTemplate));
+#endif
         }
 
         /// <summary>Spawns, configures and initializes an extend slide from generated metadata.</summary>
@@ -510,8 +611,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             var poses = new SlidePose[6];
             for (var i = 0; i < poses.Length; i++)
             {
+#if GODOT
+                var position = start.Lerp(end, i / 5f);
+                poses[i] = new SlidePose(position.X, position.Y, -90f, i);
+#else
                 var position = Vector3.Lerp(start, end, i / 5f);
                 poses[i] = new SlidePose(position.x, position.y, -90f, i);
+#endif
             }
             slide.Metadata = new ExtendSlideMetadata(areas,
                                                      SlideConst,

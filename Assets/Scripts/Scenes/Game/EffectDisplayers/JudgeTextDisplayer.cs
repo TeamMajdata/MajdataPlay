@@ -7,11 +7,41 @@ using MajdataPlay.Scenes.Game.Utils;
 using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+using Sprite = Godot.Texture2D;
+#else
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game
 {
+#if GODOT
+    /// <summary>Selects original atlas entries for the Godot judgment draw list.</summary>
+    internal sealed class JudgeTextDisplayer
+    {
+        /// <summary>Current grade sprite assigned by the shared skin selectors.</summary>
+        private JudgmentSprite textRenderer;
+
+        /// <summary>Bound source judgment atlas.</summary>
+        private readonly JudgeTextSkin _skin = MajInstances.SkinManager.GetJudgeTextSkin();
+
+        /// <summary>Whether the source settings request break scores.</summary>
+        private readonly bool _displayBreakScore = MajEnv.UserSettings.Judge.DisplayBreakScore;
+
+        /// <summary>Whether to show a separate critical-perfect texture.</summary>
+        private readonly bool _displayCriticalPerfect = MajEnv.UserSettings.Judge.DisplayCriticalPerfect;
+
+        /// <summary>Texture selected by the original grade and class-C rules.</summary>
+        internal Sprite? Texture => textRenderer.sprite;
+
+        /// <summary>Clears the previous output before evaluating the next result.</summary>
+        internal void Reset()
+        {
+            textRenderer.sprite = null;
+        }
+#else
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     internal sealed class JudgeTextDisplayer: MajComponent
@@ -62,31 +92,7 @@ namespace MajdataPlay.Scenes.Game
             _displayBreakScore = MajEnv.UserSettings.Judge.DisplayBreakScore;
             _displayCriticalPerfect = MajEnv.UserSettings.Judge.DisplayCriticalPerfect;
             _animator.enabled = false;
-            Sprite breakSprite;
-
-            if (_displayCriticalPerfect)
-            {
-                if (_displayBreakScore)
-                {
-                    breakSprite = _skin.Break_2600_Shine;
-                }
-                else
-                {
-                    breakSprite = _skin.CP_Shine;
-                }
-            }
-            else
-            {
-                if (_displayBreakScore)
-                {
-                    breakSprite = _skin.Break_2600_Shine;
-                }
-                else
-                {
-                    breakSprite = _skin.P_Shine;
-                }
-            }
-            breakRenderer.sprite = breakSprite;
+            breakRenderer.sprite = GetShine();
             _children = Transform.GetChildren()
                                  .Select(x => x.gameObject)
                                  .ToArray();
@@ -113,10 +119,44 @@ namespace MajdataPlay.Scenes.Game
         {
             SetActive(false);
         }
+#endif
+        /// <summary>Selects the original shine layer for the active score and critical-perfect settings.</summary>
+        /// <returns>The corresponding skin texture, if provided by this skin.</returns>
+        internal Sprite? GetShine()
+        {
+            Sprite? breakSprite;
+
+            if (_displayCriticalPerfect)
+            {
+                if (_displayBreakScore)
+                {
+                    breakSprite = _skin.Break_2600_Shine;
+                }
+                else
+                {
+                    breakSprite = _skin.CP_Shine;
+                }
+            }
+            else
+            {
+                if (_displayBreakScore)
+                {
+                    breakSprite = _skin.Break_2600_Shine;
+                }
+                else
+                {
+                    breakSprite = _skin.P_Shine;
+                }
+            }
+            return breakSprite;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Play(in NoteJudgeResult judgeResult, bool isClassC = false)
         {
+#if !GODOT
             SetActive(true);
+#endif
             var isBreak = judgeResult.IsBreak;
             var result = judgeResult.Grade;
 
@@ -129,6 +169,7 @@ namespace MajdataPlay.Scenes.Game
                 LoadTapSkin(judgeResult, isClassC);
             }
             
+#if !GODOT
             if (isBreak && result == JudgeGrade.Perfect)
             {
                 _expectedTrigger = BREAK_ANIM_HASH;
@@ -138,6 +179,7 @@ namespace MajdataPlay.Scenes.Game
                 _expectedTrigger = PERFECT_ANIM_HASH;
             }
             _animRemainingTime = ANIM_LENGTH_SEC;
+#endif
         }
         void LoadTapSkin(in NoteJudgeResult judgeResult,bool isClassC = false)
         {
@@ -268,6 +310,7 @@ namespace MajdataPlay.Scenes.Game
                     break;
             }
         }
+#if !GODOT
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override void SetActive(bool state)
         {
@@ -302,5 +345,6 @@ namespace MajdataPlay.Scenes.Game
                     break;
             }
         }
+#endif
     }
 }

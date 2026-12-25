@@ -20,7 +20,7 @@ namespace MajdataPlay.IO
         private long _cursorFrame = -1;
         private bool _disposed;
 
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || GODOT_ANDROID || UNITY_EDITOR || (GODOT && DEBUG)
         /// <summary>Enables mixer timing only for a debug trace, decided before the first read.</summary>
         private readonly bool _traceReads = MajDebug.MinLogLevel == LogLevel.Debug;
         /// <summary>Monotonic start of the first music read, published after both timings are ready.</summary>
@@ -87,7 +87,7 @@ namespace MajdataPlay.IO
                 }
 
                 var info = Bass.ChannelGetInfo(decode);
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
                 if (MajDebug.MinLogLevel == LogLevel.Debug)
                 {
                     MajDebug.LogDebug("Audio", $"[SyncTrace] reader type={info.ChannelType} plugin={info.Plugin}");
@@ -163,7 +163,7 @@ namespace MajdataPlay.IO
             }
             var byteCount = frames * FrameBytes;
 
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || GODOT_ANDROID || UNITY_EDITOR || (GODOT && DEBUG)
             var start = _traceReads ? InputClock.Now : 0;
 #endif
             if (_cursorFrame != startFrame)
@@ -176,7 +176,7 @@ namespace MajdataPlay.IO
                 _cursorFrame = startFrame;
             }
 
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || GODOT_ANDROID || UNITY_EDITOR || (GODOT && DEBUG)
             var decodeStart = _traceReads ? InputClock.Now : 0;
 #endif
             // The decoder only borrows the destination for the synchronous call.
@@ -193,7 +193,7 @@ namespace MajdataPlay.IO
                     total += read;
                 }
             }
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || GODOT_ANDROID || UNITY_EDITOR || (GODOT && DEBUG)
             if (_traceReads)
             {
                 // One writer per reader. Never format or enqueue a log on the mixer thread.

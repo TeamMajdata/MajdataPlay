@@ -1,6 +1,10 @@
 #nullable enable
 using MajdataPlay.Diagnostics;
 using MajdataPlay.FFmpeg;
+#if GODOT
+using FFmpegCameraCapturer = MajdataPlay.GodotPlayer.PlayerCapture;
+using UnityProfiler = MajdataPlay.FFmpeg.Internal.FFmpegProfilerScope;
+#endif
 using MajdataPlay.IO;
 using MajdataPlay.IO.Storage;
 using System;
@@ -235,7 +239,11 @@ namespace MajdataPlay.Recording
                     return !_surface.Healthy;
                 }
 #endif
+#if GODOT
+                return !_capturer.IsRecording;
+#else
                 return _capturer == null || _capturer.State == CameraCaptureState.Error || _capturer.State == CameraCaptureState.Stopped;
+#endif
             }
         }
 
@@ -336,7 +344,7 @@ namespace MajdataPlay.Recording
         /// <param name="capturer">The capturer that began recording.</param>
         private void OnCaptureStarted(FFmpegCameraCapturer capturer)
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
             // Started runs synchronously on the main thread before the first camera callback.
             Android.AndroidCapturePolicy.RequireOpenedHardware(capturer.EncoderType, capturer.EncoderName, capturer.Options.Format);
 #endif

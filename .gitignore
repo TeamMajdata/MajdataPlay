@@ -111,12 +111,21 @@ out.log
 /Tools/CSharp/**/obj/
 # CMake build trees of the Vulkan pacing layer are always local.
 /Tools/Native/VulkanPacing/.build/
+!/Tools/Tests/Modules/GodotPlayerValidation/GodotPlayerValidation.csproj
+/Tools/Tests/Modules/GodotPlayerValidation/bin/
+/Tools/Tests/Modules/GodotPlayerValidation/obj/
+/Tools/Tests/Modules/GodotPlayerValidation/.work/
+!/Tools/Tests/Modules/GodotSharedValidation/GodotSharedValidation.csproj
+/Tools/Tests/Modules/GodotSharedValidation/.godot/
+/Tools/Tests/Modules/GodotSharedValidation/bin/
+/Tools/Tests/Modules/GodotSharedValidation/obj/
 !/Tools/Tests/Modules/AndroidJavaGeneratorValidation/AndroidJavaGeneratorValidation.csproj
 /Assets/Plugins/MajdataPlay/Platform/Android/MajdataPlay.SourceGenerators.AndroidJava.dll.meta
 
 # Independent storage validation harness (not a Unity-generated project).
 !/Tools/Tests/Modules/FileSystemValidation/FileSystemValidation.csproj
 !/Tools/Tests/Modules/ChartStorageValidation/ChartStorageValidation.csproj
+!/Tools/Tests/Modules/ImportValidation/ImportValidation.csproj
 !/Tools/Tests/Modules/ResourceStorageValidation/ResourceStorageValidation.csproj
 
 # Independent libcurl HTTP handler validation harness; builds into Temp/CurlValidation.
@@ -174,3 +183,15 @@ out.log
 /Tools/CSharp/AndroidJavaWrapperGenerator/.work/
 /Runtime
 machine_description.json.bak
+
+# Standalone Godot .NET port
+!/Godot/MajdataPlay.csproj
+!/Godot/MajdataPlay.sln
+/Godot/.godot/
+/Godot/Majdata.mobile
+/Godot/Majdata.mobile.import
+!/Godot/Bindings/**/*.csproj
+/Godot/**/bin/
+/Godot/**/obj/
+/Tools/Godot/__pycache__/
+/Tools/Tests/Modules/GodotPlayerValidation/__pycache__/

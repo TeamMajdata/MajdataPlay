@@ -167,11 +167,7 @@ namespace MajdataPlay
             MajInstances.RuntimeInfoDisplayer.Init();
             MajInstances.AudioManager.Init();
             Localization.Init();
-#if UNITY_STANDALONE_WIN
-            _timer = BuiltInTimeProvider.Winapi;
-#else
-            _timer = BuiltInTimeProvider.Stopwatch;
-#endif
+            _timer = MajTimeline.PlayerTimeProvider;
             MajTimeline.TimeProvider = _builtInTimeProviders.Span[(int)_timer];
 #if UNITY_STANDALONE
             Screen.sleepTimeout = SleepTimeout.NeverSleep;

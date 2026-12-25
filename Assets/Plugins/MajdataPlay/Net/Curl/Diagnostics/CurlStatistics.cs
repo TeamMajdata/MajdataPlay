@@ -23,7 +23,7 @@ namespace MajdataPlay.Net.Curl.Diagnostics
         /// </summary>
         public const int MaxDisposedHandlers = 16;
 
-#if UNITY_EDITOR
+#if UNITY_EDITOR || (GODOT && TOOLS)
         /// <summary>
         /// Connection tracking is on by default in the Editor, where the Curl Debugger shows it.
         /// </summary>

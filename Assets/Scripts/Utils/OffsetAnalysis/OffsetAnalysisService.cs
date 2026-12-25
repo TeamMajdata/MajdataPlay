@@ -28,7 +28,11 @@ namespace MajdataPlay.Utils.OffsetAnalysis
             ISongDetail detail,
             int levelIndex,
             ChartSetting chartSetting,
+#if GODOT
+            IPcmSource? sample,
+#else
             AudioSampleWrap? sample,
+#endif
             CancellationToken token = default)
         {
             if (chartSetting.OffsetAutoAnalyzed)

@@ -1,0 +1,43 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="MajdataPlay"
+config/version="2.1.5"
+run/main_scene="res://Scenes/Init.tscn"
+config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
+config/icon="res://Assets/Sprites/icon_0002.png"
+
+[autoload]
+
+PlayerSession="*res://Runtime/PlayerSession.cs"
+
+[display]
+
+window/size/viewport_width=1080
+window/size/viewport_height=1920
+window/size/window_width_override=540
+window/size/window_height_override=960
+window/stretch/mode="canvas_items"
+window/handheld/orientation=1
+
+[dotnet]
+
+project/assembly_name="MajdataPlay"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/majdata_android/plugin.cfg")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true

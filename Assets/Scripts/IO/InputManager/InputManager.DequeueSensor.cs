@@ -1,4 +1,8 @@
+#if GODOT
+using ZString = System.String;
+#else
 using Cysharp.Text;
+#endif
 using MajdataPlay.Collections;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Extensions;
@@ -8,9 +12,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+#if !GODOT
 using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.Profiling;
+#endif
 #nullable enable
 namespace MajdataPlay.IO
 {
@@ -22,7 +28,9 @@ namespace MajdataPlay.IO
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void UpdateSensorState(Span<SwitchStatus> newStates, Span<long> newTicks)
         {
+#if !GODOT
             Profiler.BeginSample("InputManager.OnPreUpdate.UpdateSensorState");
+#endif
             var sensors = _sensors.Span;
             var now = MajTimeline.UnscaledTime;
             var sensorStates = _sensorStates.Span;
@@ -87,7 +95,9 @@ namespace MajdataPlay.IO
                 sensor.PushEvent(msg);
                 PushEvent(msg);
             }
+#if !GODOT
             Profiler.EndSample();
+#endif
         }
         static void SetSensorState(SensorArea type,SwitchStatus nState)
         {

@@ -22,6 +22,17 @@ namespace MajdataPlay.ResourceUpdate
         /// <summary>The open APK directory, or null until the first archive read succeeds in opening it.</summary>
         private ArchiveDirectoryReader? _archive;
 
+#if GODOT
+        /// <summary>Reads the extracted PCK stream with the original indexed archive reader.</summary>
+        /// <param name="archive">The reader whose ownership transfers to this instance.</param>
+        internal PackagedResourceReader(ArchiveDirectoryReader archive)
+        {
+            _rootLocation = archive.Location;
+            _isArchive = true;
+            _archive = archive;
+        }
+#endif
+
         /// <summary>Initializes a reader without touching storage.</summary>
         /// <param name="rootLocation">The packaged root captured on the Unity main thread.</param>
         public PackagedResourceReader(string rootLocation)

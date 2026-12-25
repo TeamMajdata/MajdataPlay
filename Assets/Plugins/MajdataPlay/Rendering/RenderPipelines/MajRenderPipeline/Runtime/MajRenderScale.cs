@@ -1,4 +1,9 @@
+#nullable enable
+#if GODOT
+using Godot;
+#else
 using UnityEngine;
+#endif
 
 namespace MajdataPlay.Rendering
 {
@@ -14,7 +19,23 @@ namespace MajdataPlay.Rendering
             get
             {
                 // 首次准备相机附件时查询；Asset 的 OnValidate 只执行纯数值 Clamp。
-                if (_maxTextureSize == 0) _maxTextureSize = Mathf.Max(1, SystemInfo.maxTextureSize);
+                if (_maxTextureSize == 0)
+                {
+#if GODOT
+                    var renderer = RenderingServer.GetRenderingDevice();
+                    if (renderer == null)
+                    {
+                        _maxTextureSize = (int)Image.MaxWidth;
+                    }
+                    else
+                    {
+                        var limit = renderer.LimitGet(RenderingDevice.Limit.MaxTextureSize2D);
+                        _maxTextureSize = Mathf.Max(1, checked((int)limit));
+                    }
+#else
+                    _maxTextureSize = Mathf.Max(1, SystemInfo.maxTextureSize);
+#endif
+                }
                 return _maxTextureSize;
             }
         }
@@ -46,6 +67,7 @@ namespace MajdataPlay.Rendering
             return Mathf.Clamp((int)(outputSize * effectiveScale), 1, MaxTextureSize);
         }
 
+#if !GODOT
         internal static FilterMode AutoFilter(int width, int height, float effectiveScale)
         {
             // 超采样是缩小而非整数倍放大，必须滤波，不能退成 Point 丢掉额外样本。
@@ -62,11 +84,16 @@ namespace MajdataPlay.Rendering
                 ? FilterMode.Point : FilterMode.Bilinear;
         }
 
+#endif
         internal static Vector4 MipBias(int sceneWidth, int outputWidth)
         {
             // 原尺寸及超采样不施加负偏置，避免为了更细的附件额外放大全局纹理带宽。
             if (sceneWidth >= outputWidth) return new Vector4(0f, 1f, 0f, 0f);
+#if GODOT
+            var bias = Mathf.Min(System.MathF.Log2((float)sceneWidth / Mathf.Max(1, outputWidth)), 0f);
+#else
             float bias = Mathf.Min(Mathf.Log((float)sceneWidth / Mathf.Max(1, outputWidth), 2f), 0f);
+#endif
             return new Vector4(bias, Mathf.Pow(2f, bias), 0f, 0f);
         }
     }

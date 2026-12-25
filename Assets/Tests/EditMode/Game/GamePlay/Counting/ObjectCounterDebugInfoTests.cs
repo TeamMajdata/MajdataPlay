@@ -1,9 +1,15 @@
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes;
+#if GODOT
+using MajSimai;
+#else
 using MajdataPlay.Scenes.Game.Notes.Behaviours;
+#endif
 using MajdataPlay.Settings;
 using MajdataPlay.Tests.Game.GamePlay.PlayMode.Support;
+#if !GODOT
 using MajdataPlay.Tests.Game.Notes.PlayMode.Doubles;
+#endif
 using NUnit.Framework;
 
 #nullable enable
@@ -15,15 +21,28 @@ namespace MajdataPlay.Tests.Game.GamePlay.Counting
     /// </summary>
     public class ObjectCounterDebugInfoTests
     {
+#if !GODOT
         /// <summary>Tracks objects created by a test.</summary>
         private TestObjects _objects = null!;
 
+#endif
         /// <summary>Restores the settings.</summary>
         private GamePlaySettingsScope _settings = null!;
 
         /// <summary>The counter under test.</summary>
         private ObjectCounter _counter = null!;
 
+#if GODOT
+        /// <summary>A tap note.</summary>
+        private const SimaiNoteType _tap = SimaiNoteType.Tap;
+
+        /// <summary>A hold note.</summary>
+        private const SimaiNoteType _hold = SimaiNoteType.Hold;
+
+        /// <summary>A touch hold note.</summary>
+        private const SimaiNoteType _touchHold = SimaiNoteType.TouchHold;
+
+#else
         /// <summary>A tap note.</summary>
         private TapDrop _tap = null!;
 
@@ -33,10 +52,15 @@ namespace MajdataPlay.Tests.Game.GamePlay.Counting
         /// <summary>A touch hold note.</summary>
         private TouchHoldDrop _touchHold = null!;
 
+#endif
         /// <summary>Creates a cleared counter in a normal session and the notes the tests report.</summary>
         [SetUp]
         public void SetUp()
         {
+#if GODOT
+            _settings = new GamePlaySettingsScope();
+            _counter = new ObjectCounter(new GameInfo(GameMode.Normal, null!, null!));
+#else
             _objects = new TestObjects();
             _settings = new GamePlaySettingsScope();
             _counter = _objects.Add<ObjectCounter>();
@@ -45,6 +69,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Counting
             _tap = _objects.Add<TapDrop>();
             _hold = _objects.Add<HoldDrop>();
             _touchHold = _objects.Add<TouchHoldDrop>();
+#endif
         }
 
         /// <summary>Clears the shared judgement tables and destroys every object.</summary>
@@ -52,7 +77,11 @@ namespace MajdataPlay.Tests.Game.GamePlay.Counting
         public void TearDown()
         {
             _counter.Clear();
+#if GODOT
+            _counter.Dispose();
+#else
             _objects.Dispose();
+#endif
             _settings.Dispose();
         }
 
@@ -214,7 +243,11 @@ namespace MajdataPlay.Tests.Game.GamePlay.Counting
         public void FindInconsistencies_ReportsAJudgmentOfAnUnknownNoteKind()
         {
             PrivateMember.SetProperty(_counter, nameof(ObjectCounter.NoteSum), 1);
+#if GODOT
+            var unknown = (SimaiNoteType)(-1);
+#else
             var unknown = _objects.Add<ProbeNoteDrop>();
+#endif
             _counter.ReportResult(unknown, new NoteJudgeResult { Grade = JudgeGrade.Perfect });
 
             var problems = _counter.CaptureDebugInfo().FindInconsistencies();

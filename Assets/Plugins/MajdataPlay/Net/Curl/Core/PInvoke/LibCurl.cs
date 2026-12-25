@@ -15,8 +15,10 @@ namespace MajdataPlay.Net.Curl.Core.PInvoke
 {
     internal class LibCurl
     {
-#if UNITY_IOS && !UNITY_EDITOR
+#if (UNITY_IOS && !UNITY_EDITOR) || GODOT_IOS
         const string DLL_NAME = "__Internal";
+#elif GODOT
+        internal const string DLL_NAME = "majdata_curl";
 #else
         const string DLL_NAME = "libcurl";
 #endif

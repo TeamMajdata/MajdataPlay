@@ -7,15 +7,28 @@ using MajdataPlay.Utils;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+#if !GODOT
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Buffers
 {
+#if !GODOT
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
     internal sealed class EachLinePool : NotePool<EachLinePoolingInfo, NoteQueueInfo>
     {
+#if GODOT
+        /// <summary>Reuses each-line bindings in the converted canvas layer.</summary>
+        /// <param name="slots">Source guides registered in their late updater.</param>
+        /// <param name="infos">Original each-line records.</param>
+        internal EachLinePool(EachLineDrop[] slots, EachLinePoolingInfo[] infos)
+            : base(slots, infos)
+        {
+        }
+#else
         public EachLinePool(GameObject prefab, Transform parent, EachLinePoolingInfo[] noteInfos, int capacity) : base(prefab, parent, noteInfos, capacity)
         {
 
@@ -25,6 +38,7 @@ namespace MajdataPlay.Scenes.Game.Buffers
 
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#endif
         public override void OnPreUpdate(float currentSec)
         {
             ThrowIfDisposed();

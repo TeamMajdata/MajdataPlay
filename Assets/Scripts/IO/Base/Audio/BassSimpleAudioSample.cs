@@ -20,7 +20,7 @@ namespace MajdataPlay.IO
 
         private float _volume = 1f;
 
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || GODOT_ANDROID || UNITY_EDITOR || (GODOT && DEBUG)
         /// <summary>Gets the rendered position on the playing handle, or NaN when unavailable.</summary>
         internal double RenderedSeconds
         {

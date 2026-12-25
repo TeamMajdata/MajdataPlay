@@ -2,11 +2,16 @@
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
+#if GODOT
+using Vector2 = System.Numerics.Vector2;
+using Mathf = System.Math;
+#else
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Mathematics;
 using UnityEngine;
+#endif
 
 namespace MajdataPlay.Numerics
 {
@@ -20,16 +25,28 @@ namespace MajdataPlay.Numerics
         {
             bool isInsidePolygon = false;
             int num = polygon.Length;
+#if GODOT
+            var x = localInputPoint.X;
+            var y = localInputPoint.Y;
+            var prevX = polygon[num - 1].X;
+            var prevY = polygon[num - 1].Y;
+#else
             float x = localInputPoint.x;
             float y = localInputPoint.y;
             Vector2 prevVertex = polygon[num - 1];
             float prevX = prevVertex.x;
             float prevY = prevVertex.y;
+#endif
             for (int i = 0; i < polygon.Length; i++)
             {
                 Vector2 currentVertex = polygon[i];
+#if GODOT
+                var currentX = currentVertex.X;
+                var currentY = currentVertex.Y;
+#else
                 float currentX = currentVertex.x;
                 float currentY = currentVertex.y;
+#endif
 
 
                 // 判断点是否在边的左右交替
@@ -90,7 +107,11 @@ namespace MajdataPlay.Numerics
         private static float DistanceFromPointToSegment(Vector2 point, Vector2 segmentStart, Vector2 segmentEnd)
         {
             Vector2 segment = segmentEnd - segmentStart;
+#if GODOT
+            var segmentLengthSquared = segment.LengthSquared();
+#else
             float segmentLengthSquared = segment.sqrMagnitude;
+#endif
 
             if (segmentLengthSquared == 0f)
             {

@@ -1,8 +1,12 @@
 using MajdataPlay.Diagnostics;
 using System;
 using System.Collections.Generic;
+#if GODOT
+using Godot;
+#else
 using UnityEngine;
 using UnityEngine.Profiling;
+#endif
 
 #nullable enable
 namespace MajdataPlay.IO
@@ -76,7 +80,9 @@ namespace MajdataPlay.IO
             Span<SwitchStatus> sensorStates,
             Span<long> sensorPressTicks)
         {
+#if !GODOT
             using (UnityProfiler.Create("InputManager.UpdatePointerInput"))
+#endif
             {
                 var screen = GameDeviceManager.ScreenTouchPanel;
                 var mouse = GameDeviceManager.MouseTouchPanel;
@@ -135,7 +141,7 @@ namespace MajdataPlay.IO
             for (var i = 0; i < InputClickFrame.ButtonCount; i++)
             {
                 var clicks = s_clickFrame.GetButtonBuffer(i);
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || GODOT_ANDROID || GODOT_IOS)
                 if (_btnStatusInThisFrame[i] != SwitchStatus.On)
                 {
                     continue;
@@ -144,7 +150,7 @@ namespace MajdataPlay.IO
                 CopyPointerClickTicks(screen.GetButtonClicks(i), mouse.GetButtonClicks(i), clicks);
                 if (_btnStatusInPreviousFrame[i] == SwitchStatus.Off)
                 {
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || GODOT_ANDROID || GODOT_IOS
                     if (ButtonRing.IsOn(i) || ButtonRing.IsHadOn(i))
                     {
                         var ticks = ButtonRing.GetPressTicks(i);
@@ -164,7 +170,7 @@ namespace MajdataPlay.IO
             const int TouchPanelCenter = (int)SensorArea.C;
             for (var i = 0; i < InputClickFrame.SensorCount; i++)
             {
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || GODOT_ANDROID || GODOT_IOS)
                 if (_sensorStatusInThisFrame[i] != SwitchStatus.On)
                 {
                     continue;
@@ -182,7 +188,7 @@ namespace MajdataPlay.IO
                     CopyPointerClickTicks(screen.GetSensorClicks(physicalIndex), mouse.GetSensorClicks(physicalIndex), clicks);
                 }
 
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || GODOT_ANDROID || GODOT_IOS)
                 if (_sensorStatusInPreviousFrame[i] == SwitchStatus.Off && clicks.Count == 0)
                 {
                     clicks.Add(sensorPressTicks[i]);

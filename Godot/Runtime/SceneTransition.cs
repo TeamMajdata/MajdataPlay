@@ -1,0 +1,173 @@
+#nullable enable
+using Godot;
+using MajdataPlay.IO;
+using MajdataPlay.Scenes.Game.Notes.Skins;
+using System.Threading.Tasks;
+
+namespace MajdataPlay.GodotPlayer
+{
+    /// <summary>Maps SceneSwitcher's LitMotion tracks to the persistent Init canvas and its converted shader.</summary>
+    internal sealed class SceneTransition
+    {
+        /// <summary>The overlay originally serialized below GlobalCanvas.</summary>
+        private readonly Control _canvas;
+
+        /// <summary>The loading splash supplied by the selected skin.</summary>
+        private readonly TextureRect _main;
+
+        /// <summary>The top-screen image that fades on a delayed track.</summary>
+        private readonly TextureRect _overlay;
+
+        /// <summary>The rotating decoration below the main mask.</summary>
+        private readonly TextureRect _spinner;
+
+        /// <summary>The message shown while a scene is covered.</summary>
+        private readonly Label _message;
+
+        /// <summary>The original triangular transition material.</summary>
+        private readonly ShaderMaterial _material;
+
+        /// <summary>Duration of the open and close tracks, respectively.</summary>
+        private readonly Vector2 _duration;
+
+        /// <summary>Initial closing and final opening image scales.</summary>
+        private readonly Vector2 _scales;
+
+        /// <summary>Delay before the upper image starts fading.</summary>
+        private readonly float _overlayDelay;
+
+        /// <summary>Length of the loading message opacity track.</summary>
+        private readonly float _messageDuration;
+
+#if GODOT_PC
+        /// <summary>Button-ring color while loading.</summary>
+        private readonly Color _light;
+#endif
+
+        /// <summary>Original scene-load grace period in milliseconds.</summary>
+        internal int RevealDelay { get; }
+
+        /// <summary>Current shader coverage, also retained when a motion reverses.</summary>
+        private float _progress;
+
+        /// <summary>Direction of the active motion.</summary>
+        private bool _closing;
+
+        /// <summary>Parallel Godot animation tracks, stopped together on reversal.</summary>
+        private Tween? _motion;
+
+        /// <summary>Completes the waiters for a running or interrupted motion.</summary>
+        private TaskCompletionSource? _completion;
+
+        /// <summary>Resolves the source controls and applies SceneSwitcher's serialized parameters.</summary>
+        /// <param name="root">The converted Init scene before its global canvas is retained.</param>
+        internal SceneTransition(Node root)
+        {
+            _canvas = root.GetNode<Control>("GlobalCanvas");
+            _main = _canvas.GetNode<TextureRect>("Main_Display/Image/Image");
+            _overlay = _canvas.GetNode<TextureRect>("Sub_Display/OverlayBG");
+            _message = _canvas.GetNode<Label>("Main_Display/Text (TMP)");
+            _spinner = _canvas.GetNode<TextureRect>("Main_Display/Image/LoadingPrefab");
+            _material = (ShaderMaterial)_main.Material;
+            _main.GetParent<Control>().Size = Vector2.One * root.GetMeta("coveredMaskSize").AsSingle();
+            _material.SetShaderParameter("_MajSceneTriangleColumns", Mathf.Clamp(root.GetMeta("triangleColumns").AsSingle(), 6f, 24f));
+            _material.SetShaderParameter("_MajSceneTriangleFadeSpan", Mathf.Clamp(root.GetMeta("triangleFadeSpan").AsSingle(), 0.2f, 0.4f));
+            _material.SetShaderParameter("_MajSceneTriangleGridRotation", root.GetMeta("triangleGridRotation").AsSingle());
+            _material.SetShaderParameter("_MajSceneTriangleSpinDegrees", root.GetMeta("triangleSpinDegrees").AsSingle());
+            _duration = new Vector2(root.GetMeta("openDuration").AsSingle(), root.GetMeta("closeDuration").AsSingle());
+            _scales = new Vector2(root.GetMeta("CLOSE_CONTENT_START_SCALE").AsSingle(), root.GetMeta("OPEN_CONTENT_END_SCALE").AsSingle());
+            _overlayDelay = root.GetMeta("OVERLAY_IMAGE_DELAY_SEC").AsSingle();
+            _messageDuration = root.GetMeta("LOADING_TEXT_FADE_DURATION_SEC").AsSingle();
+            RevealDelay = root.GetMeta("AUTO_FADE_OUT_DELAY_MS").AsInt32();
+#if GODOT_PC
+            _light = root.GetMeta("loadingLightColor").AsColor();
+#endif
+            var rotation = _spinner.CreateTween().SetLoops();
+            rotation.TweenProperty(_spinner, "rotation_degrees", 360f, 360f / root.GetMeta("spinnerSpeed").AsSingle()).From(0f);
+            _main.Hide();
+            _closing = true;
+            _material.SetShaderParameter("_MajSceneTriangleClosing", 1f);
+            SetProgress(1f);
+        }
+
+        /// <summary>Uses only the active skin's own images. The reserved default splash is excluded.</summary>
+        /// <param name="skin">The original player's selected skin.</param>
+        internal void ApplySkin(CustomSkin skin)
+        {
+            _main.Texture = skin.LoadingSplash;
+            _main.Visible = _main.Texture != null && _progress > 0f;
+            _overlay.Texture = skin.SubDisplay;
+            _overlay.SelfModulate = skin.SubDisplay == null ? Colors.Black : Colors.White;
+        }
+
+        /// <summary>Schedules the original close or reveal animations, sharing concurrent waits in one direction.</summary>
+        /// <param name="closing">Whether to cover the outgoing scene.</param>
+        /// <returns>A task that finishes when the motion completes or changes direction.</returns>
+        internal Task PlayAsync(bool closing)
+        {
+            if (closing == _closing)
+            {
+                return _completion?.Task ?? Task.CompletedTask;
+            }
+            _motion?.Kill();
+            _completion?.TrySetResult();
+            _closing = closing;
+            var target = closing ? 1f : 0f;
+            _canvas.Show();
+            _main.Visible = _main.Texture != null;
+            _message.Show();
+            _material.SetShaderParameter("_MajSceneTriangleClosing", target);
+            if (closing && _progress <= 0.001f)
+            {
+                _main.Scale = Vector2.One * _scales.X;
+            }
+            if (Mathf.IsEqualApprox(_progress, target))
+            {
+                Finish();
+                return Task.CompletedTask;
+            }
+            _completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var duration = closing ? _duration.Y : _duration.X;
+            _motion = _canvas.CreateTween().SetParallel().SetTrans(Tween.TransitionType.Quint).SetEase(Tween.EaseType.Out);
+            _motion.TweenMethod(Callable.From<float>(SetProgress), _progress, target, duration);
+            _motion.TweenProperty(_overlay, "modulate:a", target, Mathf.Max(0.01f, duration - _overlayDelay)).SetDelay(_overlayDelay);
+            _motion.TweenProperty(_main, "scale", Vector2.One * (closing ? 1f : _scales.Y), duration);
+            var delay = closing ? Mathf.Max(0f, duration - _messageDuration) : 0f;
+            _motion.TweenProperty(_message, "modulate:a", target, _messageDuration).SetDelay(delay);
+            _motion.Finished += Finish;
+            return _completion.Task;
+        }
+
+        /// <summary>Sets the shader and decoration alpha at the same point in the mask motion.</summary>
+        /// <param name="progress">Interpolated coverage in the unit interval.</param>
+        private void SetProgress(float progress)
+        {
+            _progress = Mathf.Clamp(progress, 0f, 1f);
+            _material.SetShaderParameter("_MajSceneTransitionProgress", _progress);
+            _spinner.Modulate = new Color(Colors.White, Mathf.SmoothStep(0f, 1f, _progress));
+        }
+
+        /// <summary>Applies SceneSwitcher's terminal state and releases any callers awaiting the transition.</summary>
+        private void Finish()
+        {
+            var alpha = _closing ? 1f : 0f;
+            SetProgress(alpha);
+            _overlay.Modulate = new Color(Colors.White, alpha);
+            _message.Modulate = new Color(Colors.White, alpha);
+            _message.Visible = _closing;
+            _main.Scale = Vector2.One * (_closing ? 1f : _scales.Y);
+            _main.Visible = _closing && _main.Texture != null;
+            _canvas.Visible = _closing;
+#if GODOT_PC
+            if (_closing)
+            {
+                CabinetLed.SetAllLight(_light);
+                CabinetLed.SetCabinetLight(0.5f);
+            }
+#endif
+            _motion = null;
+            _completion?.TrySetResult();
+            _completion = null;
+        }
+    }
+}

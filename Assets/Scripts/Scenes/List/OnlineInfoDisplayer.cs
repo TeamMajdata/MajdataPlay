@@ -1,17 +1,62 @@
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Net;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+using Godot;
+#endif
 using MajdataNet.Client.Models;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+#if !GODOT
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.List
 {
+#if GODOT
+    internal sealed class OnlineInfoDisplayer
+    {
+        /// <summary>The exported interaction container.</summary>
+        private readonly Control GameObject;
+
+        /// <summary>Server counters in the order shown by the source scene.</summary>
+        private readonly SceneText _likeCountDisplayer, _playCountDisplayer, _commentCountDisplayer;
+
+        /// <summary>The current live comment and author.</summary>
+        private readonly SceneText _commentTextDisplayer;
+
+        /// <summary>Panel shown during comment rotation.</summary>
+        private readonly Control _commentBox;
+
+        /// <summary>The icon reflecting the current vote.</summary>
+        private readonly SceneImage _thumbUpImage;
+
+        /// <summary>Vote colors serialized by the original component.</summary>
+        private readonly Color _thumbUpGoldColor, _thumbUpGreenColor, _thumbUpNormalColor;
+
+        /// <summary>Connects the original activity fetcher to the exported hierarchy.</summary>
+        /// <param name="root">The interaction and comment container.</param>
+        internal OnlineInfoDisplayer(Control root)
+        {
+            GameObject = root;
+            var counts = root.GetNode<Control>("OnlineInteraction");
+            _likeCountDisplayer = new SceneText(counts.GetNode<Label>("Thumb/Text"));
+            _playCountDisplayer = new SceneText(counts.GetNode<Label>("Play/Text"));
+            _commentCountDisplayer = new SceneText(counts.GetNode<Label>("Comment/Text"));
+            _commentBox = root.GetNode<Control>("CommentBox");
+            _commentTextDisplayer = new SceneText(_commentBox.GetNode<Label>("Comment"));
+            _thumbUpImage = new SceneImage(counts.GetNode<TextureRect>("Thumb"));
+            _thumbUpGoldColor = root.GetMeta("thumbUpGoldColor").AsColor();
+            _thumbUpGreenColor = root.GetMeta("thumbUpGreenColor").AsColor();
+            _thumbUpNormalColor = root.GetMeta("thumbUpNormalColor").AsColor();
+            root.Hide();
+        }
+#else
     public class OnlineInfoDisplayer : MajComponent
     {
         [SerializeField]
@@ -51,6 +96,7 @@ namespace MajdataPlay.Scenes.List
         Color _thumbUpNormalColor;
 
 
+#endif
         /// <summary>Shows the online counts and comments of a song, or hides the displayer for a local song.</summary>
         /// <param name="songDetail">The selected song.</param>
         /// <param name="loadDelayMS">The delay before the requests, so quickly skipped songs send none.</param>
@@ -67,7 +113,12 @@ namespace MajdataPlay.Scenes.List
             _playCountDisplayer.text = "--";
             _commentCountDisplayer.text = "--";
             _commentBox.SetActive(false);
+#if GODOT
+            var operation = RefreshContentAsync((OnlineSongDetail)songDetail, loadDelayMS, token);
+            PlayerSession.Instance.TrackSelectionTask(operation.AsTask(), token);
+#else
             _ = RefreshContentAsync((OnlineSongDetail)songDetail, loadDelayMS, token);
+#endif
         }
         /// <summary>
         /// Shows the score, plays and comment count of a song, then rotates its live top-level comments in the
@@ -84,7 +135,11 @@ namespace MajdataPlay.Scenes.List
             await Task.Delay(loadDelayMS, token);
             var summary = await RequestAsync(() => detail.Activity.GetSummaryAsync(token), token);
 
+#if GODOT
+            await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread, token);
+#else
             await UniTask.SwitchToMainThread(token);
+#endif
             if (summary is not InteractionSummary counts)
             {
                 return;
@@ -111,7 +166,11 @@ namespace MajdataPlay.Scenes.List
                 return;
             }
             var page = await RequestAsync(() => detail.Activity.GetCommentsAsync(token: token), token);
+#if GODOT
+            await UniTask.SwitchToSynchronizationContext(PlayerSession.MainThread, token);
+#else
             await UniTask.SwitchToMainThread(token);
+#endif
             if (page is not CommentPage comments)
             {
                 return;
@@ -126,7 +185,11 @@ namespace MajdataPlay.Scenes.List
                 }
                 var text = comment.Author + $"{"MAJTEXT_SAY".i18n()}\n" + comment.Body + "\n";
                 _commentTextDisplayer.text = text;
+#if GODOT
+                await Task.Delay(5000, token);
+#else
                 await UniTask.Delay(5000, cancellationToken: token);
+#endif
                 token.ThrowIfCancellationRequested();
             }
             _commentBox.SetActive(false);

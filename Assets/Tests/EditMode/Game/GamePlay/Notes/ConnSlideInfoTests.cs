@@ -2,7 +2,12 @@ using System;
 using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Scenes.Game.Notes.Slide;
 using NUnit.Framework;
+#if GODOT
+using GameObject = Godot.Node;
+using Quaternion = Godot.Quaternion;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.GamePlay.Notes
@@ -103,7 +108,11 @@ namespace MajdataPlay.Tests.Game.GamePlay.Notes
             public int QueueRemaining { get; set; }
 
             /// <summary>Gets the final star angle.</summary>
+#if GODOT
+            public Quaternion FinalStarAngle => Quaternion.Identity;
+#else
             public Quaternion FinalStarAngle => Quaternion.identity;
+#endif
 
             /// <summary>Gets the note state.</summary>
             public NoteStatus State { get; set; }

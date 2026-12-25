@@ -1,0 +1,899 @@
+#nullable enable
+using Cysharp.Threading.Tasks;
+using Godot;
+using MajdataPlay.Extensions;
+using MajdataPlay.IO;
+using MajdataPlay.Net;
+using MajdataPlay.Recording;
+using MajdataPlay.Scenes.Game;
+using MajdataPlay.Scenes.List;
+using MajdataPlay.Settings;
+using MajdataPlay.Utils;
+using MajdataPlay.Numerics;
+using MajdataPlay.Timer;
+using MajdataPlay.Utils.OffsetAnalysis;
+using MajOffset;
+using MajSimai;
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace MajdataPlay.GodotPlayer
+{
+    /// <summary>Runs the selected chart against the audio device clock and the shared MajdataPlay counter.</summary>
+    public sealed partial class GameScene : Node
+    {
+        /// <summary>Routes manual start, note reservations and gameplay shortcuts through the source root.</summary>
+        private readonly GamePlayManager _manager = new();
+
+        /// <summary>The Unity song details container.</summary>
+        private const string Info = "CanvasTemplate/Sub_Display/Static/ChartInfo";
+
+        /// <summary>The original secondary display's score controls.</summary>
+        private const string Hud = "CanvasTemplate/Sub_Display/Dynamic";
+
+        /// <summary>Source notes shared with the local chart editor transport.</summary>
+        private NotePlayback _playback = null!;
+
+        /// <summary>The recorder component on the original secondary canvas.</summary>
+        private RecorderStatusDisplayer _recorder = null!;
+
+        /// <summary>Gets the original counters of the active queue entry.</summary>
+        internal ObjectCounter Counter => _playback.Counter;
+
+        /// <summary>Gets the current audio clock in chart seconds.</summary>
+        public float Seconds { get; private set; }
+
+        /// <summary>Gets the effective player and course modifiers.</summary>
+        internal GameModInfo Mods { get; private set; }
+
+        /// <summary>The queue owning this chart, its practice range and completed scores.</summary>
+        private GameInfo _round = null!;
+
+        /// <summary>The original file position where playback starts.</summary>
+        private float _start;
+
+        /// <summary>Device and per-chart audio timing correction.</summary>
+        private float _audioOffset;
+
+        /// <summary>Device display timing applied after the speed transformation.</summary>
+        private float _displayOffset;
+
+        /// <summary>Gets the playable duration in chart seconds for both audio backends.</summary>
+        internal float AudioLength => _duration;
+
+        /// <summary>Gets whether the source controller has requested an exit or a practice restart.</summary>
+        internal bool IsLeaving => _finishing;
+
+        /// <summary>Gets the source control that appears after the final note of a long track.</summary>
+        internal Control SkipControl { get; private set; } = null!;
+
+        /// <summary>Current exit fade and effect delay.</summary>
+        private Task? _exitTask;
+
+        /// <summary>Prevents recording results twice during a transition.</summary>
+        private bool _finishing;
+
+        /// <summary>Cancels pending chart reads and BASS decoding on scene exit.</summary>
+        private readonly CancellationTokenSource _lifetime = new();
+
+        /// <summary>Drives gameplay from the Godot mixer rather than the rendering rate.</summary>
+        private AudioStreamPlayer _player = null!;
+
+        /// <summary>Gets the source timestamp of the presented movie frame, or minus one while unavailable.</summary>
+        public double VideoPosition => _movie?.PresentationTime ?? -1;
+
+        /// <summary>Owns the background movie worker until the song is unloaded.</summary>
+        private VideoSurface? _movie;
+
+        /// <summary>The active game-over, full combo or all-perfect movie.</summary>
+        private VideoSurface? _effect;
+
+        /// <summary>Effect time independent of the original song transport after stopping.</summary>
+        private double _effectTime;
+
+        /// <summary>Draws the live notes in the original playfield.</summary>
+        private Playfield _field = null!;
+
+        /// <summary>Observed task for chart and track preparation.</summary>
+        private Task<byte[]?>? _load;
+
+        /// <summary>The source mask must finish opening before either audio clock starts.</summary>
+        private Task? _opening;
+
+        /// <summary>Borrowed audio sample from the shared song cache, optionally wrapped by a per-play pre-roll.</summary>
+        private AudioSampleWrap? _music;
+
+        /// <summary>The configured lead-in, extended by the native pre-roll when available.</summary>
+        private float _leadIn;
+
+        /// <summary>Gets the source chart time presented by the active audio backend.</summary>
+        public double MusicPosition => _music?.CurrentSec ?? _player.GetPlaybackPosition();
+
+        /// <summary>Gets whether the current track has started on its owning audio device.</summary>
+        public bool IsMusicPlaying => _music?.IsPlaying ?? _player.Playing;
+
+        /// <summary>Gets the independent answer stream's source position, or NaN when playing frame-driven sounds.</summary>
+        public double AnswerPosition => _playback.Sounds?.AnswerTrack?.CurrentSec ?? double.NaN;
+
+        /// <summary>Gets whether a BASS music channel has a valid native reference.</summary>
+        public bool HasNativeAudio => _music != null;
+
+        /// <summary>Gets whether a scheduled answer track accompanies this play.</summary>
+        public bool HasAnswerTrack => _playback.Sounds?.AnswerTrack != null;
+
+
+        /// <summary>Audio position corresponding to the last buffer queued by Godot.</summary>
+        private float _latency;
+
+        /// <summary>Gets the converted ErrText label shared by loading messages and playback diagnostics.</summary>
+        internal Label StatusLabel => _status;
+
+        /// <summary>Gets the source background player's time, including the zero cursor of a still background.</summary>
+        internal double BackgroundTime => _movie?.PresentationTime ?? 0;
+
+        /// <summary>Timestamp of the mixer start on the source unscaled timeline.</summary>
+        private double? _startedAt;
+
+        /// <summary>Timestamp where the count-in gives way to the track.</summary>
+        private double _startAt;
+
+        /// <summary>Whether audio is mixed without an independent hardware device clock.</summary>
+        private bool _virtualMixer;
+
+        /// <summary>Previous mixer sample for detecting explicit transport seeks.</summary>
+        private double? _lastHeard;
+
+        /// <summary>Playback end reported by the audio mixer.</summary>
+        private bool _ended;
+
+        /// <summary>The duration of the decoded track in seconds.</summary>
+        private float _duration;
+
+        /// <summary>The last whole second sent to the command-line playback trace.</summary>
+        private int _lastSecond = -1;
+
+        /// <summary>Original chart time and progress formatter.</summary>
+        private TimeDisplayer _time = null!;
+
+        /// <summary>Original sub-display metadata controller.</summary>
+        private ChartInfoDisplayer _chartInfo = null!;
+
+        /// <summary>The converted chart error display.</summary>
+        private Label _status = null!;
+
+        /// <summary>Progress of the active original online chart transfer.</summary>
+        private readonly NetProgress _download = new();
+
+        /// <summary>Localized loading label for the active resource.</summary>
+        private string? _downloadLabel;
+
+        /// <summary>Previous fraction shown on the source label and cabinet LEDs.</summary>
+        private float _downloadFraction;
+
+        /// <summary>Begins loading the selected chart, keeping all Godot object access on the main thread.</summary>
+        public override void _Ready()
+        {
+            var session = PlayerSession.Instance;
+            session.Enter(this);
+            if (session.Round?.Current is not ISongDetail song)
+            {
+                SetProcess(false);
+                Callable.From(() => session.Switch(MajScenes.Title)).CallDeferred();
+                return;
+            }
+            MajInstances.AudioManager.StopSFX("bgm_select.mp3");
+            _round = session.Round;
+            var history = ScoreManager.GetScore(song, MajEnv.RuntimeConfig.List.SelectedDiff).Acc;
+            var user = MajEnv.UserSettings;
+            var system = MajEnv.SystemSettings;
+            Mods = new GameModInfo(system.Mod, user.Game);
+            if (_round.IsDanMode)
+            {
+                Mods = GameplayChart.WithDanSettings(Mods, _round.DanInfo!);
+            }
+            (_audioOffset, _displayOffset) = GameplayChart.GetOffsets(user, system, _round.ChartSettings);
+            _player = GetNode<AudioStreamPlayer>("NoteAudioManager");
+            _player.Finished += OnTrackEnded;
+            _player.VolumeLinear = Math.Clamp(user.Volume.Track + _round.ChartSettings.TrackVolumeOffset, 0, 2);
+            _field = GetNode<Playfield>("Notes");
+            _time = new TimeDisplayer(GetNode<Control>(Hud + "/Time"));
+            _status = GetNode<Label>("CanvasTemplate/Sub_Cover/ErrText");
+            _playback = new NotePlayback(_field, _player, Mods, _round);
+            _manager.Initialize(this, _round, _playback, history);
+            UiInputRouter.Register(_manager, this);
+            ShowLoading(session.Text("MAJTEXT_LOADING_CHART"));
+            _status.Show();
+            ChartDisplay.HidePreview(GetNode<Control>("CanvasTemplate/Sub_Display/Static/ChartAnalyzer"));
+            var indicators = GetNode<Control>("CanvasTemplate/Sub_Display/Static/Indicators");
+#if GODOT_PC
+            indicators.GetNode<Control>("Pause").Hide();
+#endif
+            _recorder = new RecorderStatusDisplayer(indicators.GetNode<TextureRect>("RecorderStateDisplayer"));
+            GetNode<Control>("CanvasTemplate/Sub_Display/Static/BG").Hide();
+            SkipControl = GetNode<Control>("CanvasTemplate/Main_Display/SkipBtn");
+            SkipControl.Hide();
+            var level = (int)_round.CurrentLevel;
+            _chartInfo = new ChartInfoDisplayer(GetNode<Control>(Info));
+            _chartInfo.SetMetadata(song, _round.CurrentLevel);
+            var color = GetMeta("difficulty_colors").AsColorArray()[level];
+            GetNode<Control>(Info + "/EmbeddedSongCoverDisplayer/LevelCircle").SelfModulate = color;
+            GetNode<Control>(Info + "/EmbeddedSongCoverDisplayer/BG/LevelColor").SelfModulate = color;
+            ShowJacket(session.Jacket(song));
+            Counter.BindDisplay(this, history, Mods.AutoPlay != AutoplayModeOption.Disable);
+            _load = PrepareAsync(song, level, _lifetime.Token);
+        }
+
+        /// <summary>Applies the same existing jacket to the loading card and the dimmed background.</summary>
+        /// <param name="cover">A mounted, cached or freshly received original cover.</param>
+        private void ShowJacket(Texture2D? cover)
+        {
+            _chartInfo.SetCover(cover);
+            var background = GetNode<TextureRect>("CanvasTemplate/Main_Display/Background/Cover");
+            background.Texture = cover;
+            var brightness = 1 - MajEnv.UserSettings.Game.BackgroundDim;
+            background.SelfModulate = new Color(brightness, brightness, brightness);
+            if (cover != null)
+            {
+                background.Scale = new Vector2(1, (float)cover.GetHeight() / cover.GetWidth());
+            }
+        }
+
+        /// <summary>Shares the original chart progress and manual-start prompt with the persistent overlay.</summary>
+        /// <param name="message">Localized loading or error message.</param>
+        private void ShowLoading(string message)
+        {
+            _status.Text = message;
+            PlayerSession.Instance.SetLoadingText(message);
+        }
+
+        /// <summary>Resets progress as GamePlayManager advances to another resource.</summary>
+        /// <param name="key">Original localized download label key.</param>
+        private void BeginDownload(string key)
+        {
+            _download.Reset();
+            _downloadFraction = 0;
+            _downloadLabel = PlayerSession.Instance.Text(key) + "...";
+            ShowLoading(_downloadLabel);
+        }
+
+        /// <summary>Samples the source transfer without touching scene controls from a network thread.</summary>
+        private void DisplayDownload()
+        {
+            if (_downloadLabel == null)
+            {
+                return;
+            }
+            var percent = Math.Clamp(_download.Percent, 0, 1);
+            if (_downloadFraction == percent)
+            {
+                return;
+            }
+#if GODOT_PC
+            PlayerSession.Instance.Lights.Loading(percent, _downloadFraction);
+#endif
+            _downloadFraction = percent;
+            ShowLoading($"{_downloadLabel}\n{percent * 100:F2}%");
+        }
+
+        /// <summary>Loads an online round in the source manager's track, chart, image and movie order.</summary>
+        /// <param name="song">Selected entry in the original online chart cache.</param>
+        /// <param name="token">Cancelled when leaving the gameplay scene.</param>
+        /// <returns>The parsed Simai file, also used by the chart analyzer.</returns>
+        /// <exception cref="OperationCanceledException">The player left during preparation.</exception>
+        /// <exception cref="HttpException">A requested resource could not be retrieved.</exception>
+        private async Task<SimaiFile> LoadOnlineAsync(OnlineSongDetail song, CancellationToken token)
+        {
+            BeginDownload("MAJTEXT_DOWNLOADING_AUDIO_TRACK");
+            if (AudioManager.UsesGodotMixer)
+            {
+                await song.GetTrackPathAsync(_download, token);
+            }
+            else
+            {
+                await song.GetAudioTrackAsync(_download, token).AsTask();
+            }
+            token.ThrowIfCancellationRequested();
+            BeginDownload("MAJTEXT_DOWNLOADING_MAIDATA");
+            var file = await song.GetMaidataAsync(false, _download, token);
+            token.ThrowIfCancellationRequested();
+            BeginDownload("MAJTEXT_DOWNLOADING_PICTURE");
+            await song.GetCoverPathAsync(true, _download, token);
+            token.ThrowIfCancellationRequested();
+            ShowJacket(PlayerSession.Instance.Jacket(song));
+            if (!_round.ChartSettings.DisableVideoBG && !MajEnv.UserSettings.Game.SkipVideoDownload)
+            {
+                BeginDownload("MAJTEXT_DOWNLOADING_VIDEO");
+                await song.GetVideoPathAsync(_download, token);
+                token.ThrowIfCancellationRequested();
+            }
+            _downloadLabel = null;
+            ShowLoading(PlayerSession.Instance.Text("MAJTEXT_LOADING_CHART"));
+            return file;
+        }
+
+        /// <summary>Loads an independent set of timings so a retry cannot accumulate the chart offset.</summary>
+        /// <param name="song">The selected local chart directory.</param>
+        /// <param name="level">The selected MajSimai chart slot.</param>
+        /// <param name="token">The scene lifetime token.</param>
+        /// <returns>The decoded track, ready for the Godot mixer.</returns>
+        /// <exception cref="OperationCanceledException">The scene was closed.</exception>
+        /// <exception cref="InvalidOperationException">The selected slot has no playable notes or audio.</exception>
+        private async Task<byte[]?> PrepareAsync(ISongDetail song, int level, CancellationToken token)
+        {
+            var file = song is OnlineSongDetail online
+                ? await LoadOnlineAsync(online, token)
+                : await song.GetMaidataAsync(token: token);
+            token.ThrowIfCancellationRequested();
+            var content = file.Charts[level].Fumen;
+            var mirror = MajEnv.UserSettings.Game.Mirror;
+            if (mirror != MirrorOption.Off)
+            {
+                content = SimaiMirror.NoteMirrorHandle(content, mirror);
+            }
+            var chart = await SimaiParser.ParseChartAsync(song.Levels[level], song.Designers[level], content);
+            token.ThrowIfCancellationRequested();
+            if (chart.NoteTimings.Length == 0)
+            {
+                throw new InvalidOperationException("The selected chart is empty.");
+            }
+            var showVideo = MajEnv.UserSettings.Game.BackgroundDim < 1 && !_round.ChartSettings.DisableVideoBG;
+            var skipDownload = MajEnv.UserSettings.Game.SkipVideoDownload && song is OnlineSongDetail { IsVideoLoaded: false };
+            var video = showVideo && !skipDownload ? song.VideoPath : string.Empty;
+            if (!string.IsNullOrEmpty(video))
+            {
+                var background = GetNode<Control>("CanvasTemplate/Main_Display/Background");
+                _movie = new VideoSurface(background, video);
+                var seek = file.Commands.FirstOrDefault(x => x.Prefix == "mv_seek");
+                var wait = file.Commands.FirstOrDefault(x => x.Prefix == "mv_wait");
+                _movie.SetTiming(seek.Value, wait.Value);
+            }
+            if (_round.IsPracticeMode && _round.TimeRange is Range<double> range)
+            {
+                chart = chart.Clamp(new Range<double>(range.Start - file.Offset, range.End - file.Offset));
+                _start = (float)Math.Max(0, range.Start - 3);
+            }
+            if (!AudioManager.UsesGodotMixer)
+            {
+                var sample = await song.GetAudioTrackAsync(token: token).AsTask();
+                token.ThrowIfCancellationRequested();
+                if (sample.IsEmpty)
+                {
+                    throw new InvalidOperationException("The native player could not open the selected track.");
+                }
+                _music = sample;
+                _music.SetVolume(_player.VolumeLinear);
+                _music.Speed = Mods.PlaybackSpeed;
+                _music.IsLoop = false;
+                _music.CurrentSec = 0;
+            }
+            if (MajEnv.UserSettings.Judge.AutoAdjustAudioOffset)
+            {
+                var source = _music as IPcmSource ?? new TrackDecoder(song.TrackPath);
+                var analysis = await OffsetAnalysisService.AnalyzeAndStoreAsync(song, level, _round.ChartSettings, source, token).AsTask();
+                token.ThrowIfCancellationRequested();
+                if (analysis != null && analysis.Confidence != OffsetConfidence.Unreliable)
+                {
+                    _audioOffset += (float)(analysis.DeltaMilliseconds / 1000);
+                }
+            }
+            chart = GameplayChart.ApplyModifiers(chart, Mods, file.Offset + _audioOffset, _displayOffset);
+            byte[]? pcm = null;
+            if (_music == null)
+            {
+                pcm = await Task.Run(() => TrackDecoder.Decode(song.TrackPath, token, Mods.PlaybackSpeed), token);
+                token.ThrowIfCancellationRequested();
+                _duration = pcm.Length / (4f * TrackDecoder.SampleRate);
+            }
+            else
+            {
+                _duration = (float)(_music.Length.TotalSeconds / Mods.PlaybackSpeed);
+            }
+            var graph = GetNode<TextureRect>("CanvasTemplate/Sub_Display/Static/ChartAnalyzer/Graph");
+            ChartDisplay.Bind(graph, chart, _audioOffset, _duration);
+            var clock = file.Commands.FirstOrDefault(x => x.Prefix == "clock_count");
+            var count = int.TryParse(clock.Value, out var clocks) ? clocks : 4;
+            await _playback.LoadAsync(chart, _round.IsPracticeMode ? 0 : count, token, _music);
+            token.ThrowIfCancellationRequested();
+            var sounds = _playback.Sounds;
+            _leadIn = GameplayChart.GetLeadIn(MajEnv.UserSettings.Game.LeadInTime,
+                sounds.FirstClockTiming, _playback.FirstNoteAppearTiming);
+            var preRoll = 0f;
+            if (_music != null && !_round.IsPracticeMode && Mods.PlaybackSpeed == 1f)
+            {
+                var sample = AudioManager.TryCreatePreRollMusic(_music, _leadIn + GameplayChart.PreRollMargin);
+                if (sample is PreRollAudioSample wrapped)
+                {
+                    _music = wrapped;
+                    _music.SetVolume(_player.VolumeLinear);
+                    preRoll = (float)wrapped.PreRollSeconds;
+                    _leadIn = preRoll;
+                }
+            }
+            await sounds.BuildAnswerTrack(preRoll);
+            token.ThrowIfCancellationRequested();
+            var pending = ListManager.WaitForBackgroundTaskSuspendAsync();
+            if (!pending.IsCompleted)
+            {
+                ShowLoading(PlayerSession.Instance.Text("MAJTEXT_WAITING_FOR_BACKGROUND_TASKS_SUSPEND") + "...");
+                while (!pending.IsCompleted)
+                {
+                    await PlayerSession.Instance.NextFrameAsync(token);
+                }
+                GC.Collect();
+                await Task.Delay(2000, token);
+            }
+            ListManager.ObserveBackgroundFailure(pending);
+            token.ThrowIfCancellationRequested();
+            if (Recorder.IsEnabled)
+            {
+                ShowLoading(PlayerSession.Instance.Text("MAJTEXT_WAITING_FOR_RECORDER") + "...");
+                var filename = $"{song.Title}_{song.Designers[level]}";
+#if GODOT_ANDROID
+                try
+                {
+                    await Recorder.StartRecordAsync(filename);
+                }
+                catch (Exception error) when (MajEnv.SystemSettings.Common.RecordMode == RecordModeOption.FFmpeg)
+                {
+                    var output = Recording.Android.AndroidCapturePolicy.IsOutputUnavailable(error);
+                    if (!output && !Recording.Android.AndroidCapturePolicy.IsHardwareUnavailable(error))
+                    {
+                        throw;
+                    }
+                    var key = output ? "MAJTEXT_RECORDING_SAVE_FAILED" : "MAJTEXT_ERR_HARDWARE_RECORDING";
+                    ShowLoading(PlayerSession.Instance.Text(key));
+                    Diagnostics.MajDebug.LogWarning(nameof(Recorder), $"{_status.Text} ({error.GetType().Name})");
+                    await Task.Delay(1500, token);
+                }
+#else
+                await Recorder.StartRecordAsync(filename);
+#endif
+                token.ThrowIfCancellationRequested();
+            }
+            return pcm;
+        }
+
+        /// <summary>Starts real mixer playback after the loaders complete successfully.</summary>
+        /// <param name="pcm">Engine mixer PCM or null when the shared BASS service owns playback.</param>
+        private void Play(byte[]? pcm)
+        {
+            if (pcm != null)
+            {
+                _player.Stream = TrackDecoder.CreateStream(pcm);
+                _duration = (float)_player.Stream.GetLength();
+                _latency = (float)AudioServer.GetOutputLatency();
+                _virtualMixer = AudioServer.GetDriverName() == "Dummy";
+            }
+            Seconds = -_leadIn;
+            var now = MajTimeline.UnscaledTime.TotalSeconds;
+            _startAt = now + _leadIn;
+            if (_music is PreRollAudioSample)
+            {
+                StartNativeMusic(now, -_leadIn);
+            }
+#if GODOT_PC
+            PlayerSession.Instance.Lights.Prepared(true);
+#endif
+            _status.Text = string.Empty;
+            Counter.OnLateUpdate();
+            if (pcm != null)
+            {
+                GD.Print($"[Game] {Counter.NoteSum} notes, {_duration:F3}s, {pcm.Length / 4} stereo frames, {AudioServer.GetDriverName()}");
+            }
+            else
+            {
+                GD.Print($"[Game] {Counter.NoteSum} notes, {_duration:F3}s, {_music!.GetType().Name}, answer={HasAnswerTrack}");
+            }
+        }
+
+        /// <summary>Starts the original music and answer channels from the same source sample time.</summary>
+        /// <param name="now">The paired monotonic time at the play request.</param>
+        /// <param name="sourcePosition">Original track position, including any negative pre-roll.</param>
+        private void StartNativeMusic(double now, double sourcePosition)
+        {
+            _startedAt = now;
+            _manager.BindNativeMusic(_music!, _playback.Sounds, now, _start / Mods.PlaybackSpeed);
+            _music!.CurrentSec = sourcePosition;
+            _music.Play();
+            _playback.Sounds.SeekAnswerTrack(sourcePosition, Mods.PlaybackSpeed);
+            _playback.Sounds.PlayAnswerTrack();
+        }
+
+        /// <summary>Uses the original continuous clock to follow the native device's audible position.</summary>
+        /// <param name="now">The same unscaled time as the input frame.</param>
+        private void AdvanceNativeMusic(double now)
+        {
+            var music = _music!;
+            var speed = Mods.PlaybackSpeed;
+            if (!_startedAt.HasValue)
+            {
+                StartNativeMusic(now, _start);
+                _startAt = now - _start / speed;
+                if (_round.IsPracticeMode)
+                {
+                    music.SetVolume(0);
+                    CreateTween().TweenMethod(Callable.From<float>(music.SetVolume), 0f, _player.VolumeLinear, 3);
+                }
+            }
+            Seconds = _manager.AudioTimeUpdate(now, (float)(now - _startAt), out var available);
+            if (Seconds >= 0 && !music.IsPlaying && !available)
+            {
+                OnTrackEnded();
+            }
+        }
+
+        /// <summary>Stops all synchronized playback channels before a scene change or retry.</summary>
+        private void StopMusic()
+        {
+            _player?.Stop();
+            _music?.Stop();
+            _playback?.Sounds?.StopAnswerTrack();
+        }
+
+        /// <summary>Uses the audio clock until the last buffer, then allows outstanding judgment windows to expire.</summary>
+        private void OnTrackEnded()
+        {
+            _ended = true;
+            GD.Print($"[Game] Audio finished at {Seconds:F3}s");
+        }
+
+        /// <summary>Publishes a paired time sample and updates only the chart's live window.</summary>
+        /// <param name="delta">Elapsed seconds since the last rendered frame.</param>
+        public override void _Process(double delta)
+        {
+            _recorder.OnLateUpdate();
+            if (_effect != null)
+            {
+                _effect.Display(_effectTime);
+                _effectTime += delta;
+            }
+            if (_finishing)
+            {
+                // The source starts its result delay at the chart duration. The native device
+                // may still be draining the final buffer, without a Godot Finished signal.
+                if (_manager.State == GamePlayStatus.WaitForEnd && !_ended && _music != null)
+                {
+                    AdvanceNativeMusic(MajTimeline.UnscaledTime.TotalSeconds);
+                }
+                if (_exitTask?.Exception is { } failure)
+                {
+                    GD.PushError($"[Game] Transition failed. {failure.GetBaseException().Message}");
+                    _exitTask = null;
+                    PlayerSession.Instance.Switch(MajScenes.List);
+                }
+                return;
+            }
+            if (_load != null)
+            {
+                if (!_load.IsCompleted)
+                {
+                    DisplayDownload();
+                    return;
+                }
+                if (_opening == null && _load.IsCompletedSuccessfully && MajEnv.UserSettings.Game.ManualStartGame)
+                {
+                    if (!_manager.WaitingForManualStart)
+                    {
+                        _manager.WaitingForManualStart = true;
+                        ShowLoading(PlayerSession.Instance.Text("MAJTEXT_GAME_PRESS_4TH_BUTTON_TO_CONTINUE") + "...");
+                    }
+                    UiInputRouter.Dispatch(InputManager.CurrentUiFrame);
+                    if (_manager.WaitingForManualStart)
+                    {
+                        return;
+                    }
+                }
+                try
+                {
+                    var pcm = _load.GetAwaiter().GetResult();
+                    if (_opening == null)
+                    {
+                        PlayerSession.Instance.SetLoadingText(string.Empty);
+                        _opening = PlayerSession.Instance.FadeOutAsync();
+                    }
+                    if (!_opening.IsCompleted)
+                    {
+                        return;
+                    }
+                    _opening.GetAwaiter().GetResult();
+                    Play(pcm);
+                    _manager.State = GamePlayStatus.Running;
+                }
+                catch (Exception error)
+                {
+                    GD.PushWarning($"[Game] Could not prepare the selected song ({error.GetType().Name}).");
+#if GODOT_PC
+                    PlayerSession.Instance.Lights.Prepared(false);
+#endif
+                    ShowLoading(PlayerSession.Instance.Text("MAJTEXT_ERR_LOAD_CHART_FAILED"));
+                    ScheduleExit(MajScenes.List, 1000, 500);
+                }
+                _load = null;
+                return;
+            }
+            var now = MajTimeline.UnscaledTime.TotalSeconds;
+            if (_ended)
+            {
+                Seconds += (float)delta;
+            }
+            else if (!_startedAt.HasValue && now < _startAt)
+            {
+                Seconds = (float)(now - _startAt);
+            }
+            else if (_music != null)
+            {
+                AdvanceNativeMusic(now);
+            }
+            else
+            {
+                var initial = _start / Mods.PlaybackSpeed;
+                if (!_startedAt.HasValue)
+                {
+                    _player.Play(initial);
+                    _startedAt = now;
+                }
+                var heard = _player.GetPlaybackPosition() + AudioServer.GetTimeSinceLastMix() - _latency;
+                var fallback = now - _startedAt.Value + initial;
+                // A virtual mixer can produce samples much slower than real time under load.
+                // In that case its sample cursor is the only advancing playback reference.
+                if (_virtualMixer)
+                {
+                    // Interpolation inside a simulated mix can overshoot the next published sample.
+                    // Keep the wall input monotonic so that interval is never integrated twice.
+                    heard = Math.Max(_lastHeard ?? initial, heard);
+                }
+                var clockTime = _virtualMixer ? _startedAt.Value + heard - initial : now;
+                if (_lastHeard.HasValue && heard - _lastHeard.Value - delta > 1)
+                {
+                    // The source clock rejects discontinuities. A Godot transport seek starts a new clock segment.
+                    _manager.Clock.Reset(clockTime, heard, heard);
+                }
+                _lastHeard = heard;
+                Seconds = (float)_manager.Clock.TickFromPlaybackStart(clockTime, fallback, initial, _startedAt, heard);
+                _manager.UpdateHostDiagnostics((float)(heard - Seconds), _latency, Seconds);
+            }
+            _movie?.Display(Seconds * Mods.PlaybackSpeed);
+            _time.OnPreUpdate(Seconds, _duration);
+            _playback.Update(Seconds, _duration);
+            if (_lastSecond != (int)Seconds)
+            {
+                _lastSecond = (int)Seconds;
+                if (OS.IsStdOutVerbose())
+                {
+                    GD.Print(FormattableString.Invariant($"[AudioClock] {Seconds:R}"));
+                }
+            }
+            if (!Counter.IsGameOver)
+            {
+                UiInputRouter.Dispatch(InputManager.CurrentUiFrame);
+            }
+            if (!_finishing)
+            {
+                _manager.OnLateUpdate();
+            }
+        }
+
+        /// <summary>Starts the result transition requested by the original end-of-track logic.</summary>
+        /// <param name="delayMilliseconds">Time to display the current field or combo animation.</param>
+        internal void FinishTrack(int delayMilliseconds)
+        {
+            ScheduleExit(MajScenes.Result, delayMilliseconds);
+        }
+
+        /// <summary>Applies the scene and transport changes requested by the source FnController.</summary>
+        /// <param name="action">Recognized gameplay command.</param>
+        /// <param name="enforced">Whether the configured rank or combo target was lost.</param>
+        internal void PerformShortcut(FnController.FnAction action, bool enforced)
+        {
+            var session = PlayerSession.Instance;
+            var target = MajScenes.List;
+            var delay = 0;
+            switch (action)
+            {
+                case FnController.FnAction.FastPractice:
+                    var length = _duration * Mods.PlaybackSpeed;
+                    var range = GameplayChart.GetFastPracticeRange(Seconds, Mods.PlaybackSpeed, length);
+                    session.Round = _round.CreatePractice(range);
+                    target = MajScenes.Practice;
+                    break;
+                case FnController.FnAction.TrackSkip:
+                case FnController.FnAction.QuickTrackSkip:
+                    if (_round.IsPracticeMode)
+                    {
+                        session.Round = _round.CreatePractice(_round.TimeRange);
+                        target = MajScenes.Practice;
+                        delay = action == FnController.FnAction.QuickTrackSkip ? 500 : 2000;
+                    }
+                    break;
+                case FnController.FnAction.FastRetry:
+                    target = MajScenes.Game;
+                    delay = 400;
+                    break;
+                default:
+                    return;
+            }
+            StopMusic();
+            _playback.Sounds.Clear();
+            if (enforced)
+            {
+                PlayGameOver();
+            }
+            GD.Print($"[Game] {action} enforced={enforced}");
+            ScheduleExit(target, enforced ? 5000 : 0, delay);
+        }
+
+        /// <summary>Starts the source movie when Unity would activate its LoadVideoFromSA object.</summary>
+        /// <param name="name">Serialized effect name.</param>
+        private void PlayEffect(string name)
+        {
+            _effect?.Dispose();
+            _effectTime = 0;
+            _effect = VideoSurface.PlayEffect(GetNode<TextureRect>("Effects/" + name));
+        }
+
+        /// <summary>Resizes a playing movie after the user changes the output display.</summary>
+        internal void RefreshEffect()
+        {
+            _effect?.PositionEffect();
+        }
+
+        /// <summary>Begins the same game-over effect and sample as the Unity gameplay controller.</summary>
+        private void PlayGameOver()
+        {
+            PlayEffect("GameOverEffect");
+            MajInstances.AudioManager.PlaySFX("GameOver.wav");
+        }
+
+        /// <summary>Stops judgment and owns the transition through the next scene.</summary>
+        /// <param name="target">The scene chosen by the gameplay controller.</param>
+        /// <param name="before">Effect time in milliseconds before closing the canvas.</param>
+        /// <param name="after">Wait in milliseconds with the canvas closed.</param>
+        private void ScheduleExit(MajScenes target, int before, int after = 0)
+        {
+            _finishing = true;
+            _exitTask = ExitAsync(target, before, after);
+        }
+
+        /// <summary>Waits for the original effect and fade durations before leaving the round.</summary>
+        /// <param name="target">Destination scene.</param>
+        /// <param name="before">Delay before the fade in milliseconds.</param>
+        /// <param name="after">Delay after the fade in milliseconds.</param>
+        /// <returns>The transition task observed by the process loop.</returns>
+        private async Task ExitAsync(MajScenes target, int before, int after)
+        {
+            var token = _lifetime.Token;
+            var session = PlayerSession.Instance;
+            await Task.Delay(before, token);
+            await session.FadeInAsync();
+            await Task.Delay(after, token);
+            token.ThrowIfCancellationRequested();
+            session.Switch(target);
+        }
+
+        /// <summary>Checks the original statistics just before the game controller snapshots this stage.</summary>
+        [System.Diagnostics.Conditional("DEBUG")]
+        internal void ValidateJudgments()
+        {
+#if DEBUG
+            var snapshot = Counter.CaptureDebugInfo();
+            foreach (var problem in snapshot.FindInconsistencies())
+            {
+                GD.PushError($"[ObjectCounter] {problem}");
+            }
+            if (OS.IsStdOutVerbose())
+            {
+                GD.Print($"[ObjectCounter] Judged {snapshot.JudgeStats.TotalJudgedCount}/{snapshot.NoteSum} DX={snapshot.DXScore}/{snapshot.TotalDXScore}");
+            }
+#endif
+        }
+
+        /// <summary>Plays the original game-over effect and returns to the course summary.</summary>
+        internal void EndCourse()
+        {
+            StopMusic();
+            _playback.Sounds.Clear();
+            PlayGameOver();
+            ScheduleExit(MajScenes.TotalResult, 5000);
+        }
+
+        /// <summary>Fades out both playback channels before advancing the original practice queue.</summary>
+        /// <param name="delayMilliseconds">Delay selected by the shared controller for this combo state.</param>
+        internal void AdvancePractice(int delayMilliseconds)
+        {
+            var session = PlayerSession.Instance;
+            _finishing = true;
+            var transition = CreateTween();
+            transition.TweenInterval(delayMilliseconds / 1000.0);
+            if (_music == null)
+            {
+                transition.TweenProperty(_player, "volume_linear", 0f, 1);
+            }
+            else
+            {
+                transition.TweenMethod(Callable.From<float>(_music.SetVolume), _player.VolumeLinear, 0f, 1);
+            }
+            transition.TweenCallback(Callable.From(StopMusic));
+            transition.TweenInterval(0.2);
+            transition.TweenCallback(Callable.From(() =>
+            {
+                session.Switch(_round.NextRound() ? MajScenes.Game : MajScenes.Result);
+            }));
+        }
+
+        /// <summary>Activates the converted combo effect with its original sound and light program.</summary>
+        /// <param name="result">The source score calculated after the final note.</param>
+        internal void PlayComboEffect(GameResult result)
+        {
+            if (result.ComboState == ComboState.None)
+            {
+                return;
+            }
+#if GODOT_PC
+            PlayerSession.Instance.Lights.Combo(result.ComboState);
+#endif
+            switch (result.ComboState)
+            {
+                case ComboState.APPlus:
+                case ComboState.AP:
+                    PlayEffect("AllPerfectEffect");
+                    MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
+                    break;
+                case ComboState.FCPlus:
+                case ComboState.FC:
+                    PlayEffect("FullComboEffect");
+                    MajInstances.AudioManager.PlaySFX("bgm_explosion.mp3");
+                    break;
+            }
+        }
+
+        /// <summary>Allows the player to cancel loading or leave a round.</summary>
+        /// <param name="input">The Godot input event.</param>
+        public override void _UnhandledInput(InputEvent input)
+        {
+            if (input is InputEventKey { Keycode: Key.Escape, Pressed: true, Echo: false })
+            {
+                _finishing = true;
+                _lifetime.Cancel();
+                StopMusic();
+                _playback?.Sounds?.Clear();
+                var session = PlayerSession.Instance;
+                if (_round?.IsPracticeMode == true)
+                {
+                    session.Round = _round.CreatePractice(_round.TimeRange);
+                    session.Switch(MajScenes.Practice);
+                    return;
+                }
+                session.Switch(MajScenes.List);
+            }
+        }
+
+        /// <summary>Stops the mixer and returns rented note buffers on every exit path.</summary>
+        public override void _ExitTree()
+        {
+            _manager.State = GamePlayStatus.Ended;
+            UiInputRouter.Unregister(_manager);
+            _time?.Dispose();
+            _lifetime.Cancel();
+            _lifetime.Dispose();
+            _effect?.Dispose();
+            _movie?.Dispose();
+            StopMusic();
+            _playback?.Dispose();
+            if (_music is PreRollAudioSample preRoll)
+            {
+                preRoll.Dispose();
+            }
+            _music = null;
+            if (_player != null)
+            {
+                _player.Finished -= OnTrackEnded;
+                var stream = _player.Stream;
+                _player.Stop();
+                _player.Stream = null;
+                stream?.Dispose();
+            }
+        }
+    }
+}

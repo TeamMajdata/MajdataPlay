@@ -1,0 +1,900 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Runtime/LoginScene.cs" id="scene"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/Ribbon/newui@3x.png" id="1"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/Ribbon/newui-outlined@3x.png" id="2"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/Ribbon/icons.png" id="3"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/loading.png" id="4"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/error_512dp.png" id="5"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/List/round_add_white_48dp.png" id="6"]
+[ext_resource type="Script" path="res://Runtime/FittedLabel.cs" id="text_fit"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/AlimamaFangYuanTiVF-Thin-2.ttf" id="font_1"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/GenJyuuGothicX-Medium.ttf" id="font_2"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/Jua-Regular.ttf" id="font_3"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/NotoSansSymbols2/NotoSansSymbols2-Regular.ttf" id="font_4"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/SourceHanSans-Medium.ttc" id="font_5"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/rounded-x-mplus-1c-bold.ttf" id="font_6"]
+[ext_resource type="FontFile" path="res://Assets/TextMesh Pro/Fonts/LiberationSans.ttf" id="font_7"]
+
+[sub_resource type="FontVariation" id="font_set_1"]
+base_font = ExtResource("font_1")
+fallbacks = Array[Font]([ExtResource("font_4"), ExtResource("font_6"), ExtResource("font_2"), ExtResource("font_7")])
+
+[sub_resource type="FontVariation" id="font_set_2"]
+base_font = ExtResource("font_3")
+fallbacks = Array[Font]([ExtResource("font_4"), ExtResource("font_2"), ExtResource("font_5"), ExtResource("font_7")])
+
+[sub_resource type="FontVariation" id="font_set_3"]
+base_font = ExtResource("font_2")
+fallbacks = Array[Font]([ExtResource("font_4"), ExtResource("font_5"), ExtResource("font_7")])
+
+[sub_resource type="AtlasTexture" id="atlas_1"]
+atlas = ExtResource("1")
+region = Rect2(2359.66675, 135.6665, 1598, 1604)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_2"]
+atlas = ExtResource("1")
+region = Rect2(69, 1920.6665, 1052, 613.6667)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_3"]
+atlas = ExtResource("3")
+region = Rect2(401.165527, 3.16430664, 127.571693, 129.208328)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_4"]
+atlas = ExtResource("1")
+region = Rect2(598.6667, 59.333252, 89.66667, 85.3333359)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_5"]
+atlas = ExtResource("1")
+region = Rect2(710, 58.333252, 75, 83.66667)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_6"]
+atlas = ExtResource("1")
+region = Rect2(1275, 3495.66675, 416.333344, 5.33333349)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_7"]
+atlas = ExtResource("1")
+region = Rect2(109, 1398.66675, 490, 497.333344)
+filter_clip = true
+
+[node name="Login" type="Node"]
+script = ExtResource("scene")
+metadata/errorColor = Color(1, 0.23137255, 0.23137255, 1)
+metadata/succeedColor = Color(0.39607844, 0.972549, 0, 1)
+
+[node name="Main Camera" type="Camera3D" parent="."]
+position = Vector3(0, 4.2, 10)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+projection = 1
+size = 19.2
+fov = 60.0
+near = 0.3
+far = 1000.0
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.Camera", "UnityEngine.AudioListener", "MajdataPlay.ScreenPosCameraMover", "MajdataPlay.Behaviours.UI.PreviewOnlyCamera"]
+
+[node name="CanvasTemplate" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas", "UnityEngine.UI.CanvasScaler", "UnityEngine.UI.GraphicRaycaster", "MajdataPlay.Behaviours.UI.CanvasConfigurator", "MajdataPlay.ScreenPosCanvasLayoutApplier", "UnityEngine.EventSystems.EventSystem", "UnityEngine.InputSystem.UI.InputSystemUIInputModule"]
+
+[node name="Sub_Display" type="Control" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 0.5
+offset_top = -960
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 0.5
+offset_bottom = -510
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas"]
+
+[node name="Sub_Cover" type="ColorRect" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = -1470
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = -1080
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "UnityEngine.UI.Image"]
+
+[node name="Main_Display" type="Control" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = -1080
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "UnityEngine.UI.GraphicRaycaster"]
+
+[node name="Components" type="Control" parent="CanvasTemplate/Main_Display"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 0
+anchor_right = 1
+offset_right = 0
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Ring" type="TextureRect" parent="CanvasTemplate/Main_Display/Components"]
+metadata/draw_queue = 2899
+metadata/ui_shader = "Maj/UI/Default"
+metadata/ui_alpha = true
+metadata/ui_legacy = PackedVector4Array(0.00105490722, 0.999156, 0.5786947, 0.421468019, 0.00105490722, -0.000316487654, 0.5786947, 0.0359293222, 1.0003165, -0.000316487654, 0.964152038, 0.0359293222, 1.0003165, -0.000316487654, 0.964152038, 0.0359293222, 1.0003165, 0.999156, 0.964152038, 0.421468019, 0.00105490722, 0.999156, 0.5786947, 0.421468019)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(-0.00569619751, 1.007595, 0.5760905, 0.424723268, -0.00569619751, -0.00759496866, 0.5760905, 0.0331217051, 1.00569618, -0.00759496866, 0.966227233, 0.0331217051, 1.00569618, -0.00759496866, 0.966227233, 0.0331217051, 1.00569618, 1.007595, 0.966227233, 0.424723268, -0.00569619751, 1.007595, 0.5760905, 0.424723268)
+metadata/ui_expanded_atlas = ExtResource("2")
+anchor_left = 0.5
+offset_left = -394.333344
+anchor_top = 0.5
+offset_top = -394.333344
+anchor_right = 0.5
+offset_right = 394.333344
+anchor_bottom = 0.5
+offset_bottom = 394.333344
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_1")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage"]
+
+[node name="Window" type="TextureRect" parent="CanvasTemplate/Main_Display/Components"]
+metadata/ui_shader = "Maj/UI/Default"
+metadata/ui_alpha = true
+metadata/ui_legacy = PackedVector4Array(0, 1, 0.01977539, 0.6147461, 0, 0, 0.01977539, 0.4729004, 1, 0, 0.270751953, 0.4729004, 1, 0, 0.270751953, 0.4729004, 1, 1, 0.270751953, 0.6147461, 0, 1, 0.01977539, 0.6147461)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(-0.0116731478, 1.02811229, 0.0168457031, 0.6187337, -0.0116731478, -0.028112743, 0.0168457031, 0.468912721, 1.01167309, -0.028112743, 0.273681641, 0.468912721, 1.01167309, -0.028112743, 0.273681641, 0.468912721, 1.01167309, 1.02811229, 0.273681641, 0.6187337, -0.0116731478, 1.02811229, 0.0168457031, 0.6187337)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Board", "queue": 2900, "liquidOnly": false, "clipBoard": true, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 0.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 1.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 1.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.0, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.145263672, 0.4561768, 0, 0), "_GlassShape": Vector4(514, 290.5, 26.145, 1), "_GlassUvToLocal": Vector4(4096, 4096, -595, -1868.5), "_LiquidGlassRect": Vector4(0, 0, 526, 302.5), "_LiquidGlassShape": Vector4(36.3, 0, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(36.3, 36.3, 36.3, 36.3), "_LiquidGlassOptics": Vector4(121, 145.200012, 0, 0), "_LiquidGlassSpriteRect": Vector4(0, 0, 514, 290.5), "_LiquidGlassSpriteCorners": Vector4(69.72, 69.72, 69.72, 69.72), "_LiquidGlassUvToLocal": Vector4(4096, 4096, -595, -1868.5), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-526, -302.5, 1052, 605), "_LiquidContourUV": Vector4(0.9922179, 1.98623061, 0.7308668, -0.764226556), "_LiquidContourClamp": Vector4(0.7501221, 0.000244140625, 0.9998779, 0.283447266), "_LiquidContourDecode": Vector2(369.865417, -291.003479), "captureQueue": 2900 }
+anchor_left = 0.5
+offset_left = -526
+anchor_top = 0.5
+offset_top = -302.5
+anchor_right = 0.5
+offset_right = 526
+anchor_bottom = 0.5
+offset_bottom = 302.5
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_2")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="InternetIcon" type="TextureRect" parent="CanvasTemplate/Main_Display/Components"]
+anchor_left = 0.5
+offset_left = -29.18
+anchor_top = 0.5
+offset_top = -369.455
+anchor_right = 0.5
+offset_right = 29.18
+anchor_bottom = 0.5
+offset_bottom = -310.345
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_3")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(0.360784322, 0.5529412, 0.75686276, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="QRTitle" type="TextureRect" parent="CanvasTemplate/Main_Display/Components"]
+metadata/ui_shader = "Maj/UI/Default"
+metadata/ui_alpha = true
+metadata/ui_legacy = PackedVector4Array(0.0122888805, 0.967318654, 0.149495453, 0.03116858, 0.0122888805, 0.5, 0.149495453, 0.0249023438, 0.12288785, 0.5, 0.155354828, 0.0249023438, 0.12288785, 0.5, 0.155354828, 0.0249023438, 0.12288785, 0.967318654, 0.155354828, 0.03116858, 0.0122888805, 0.967318654, 0.149495453, 0.03116858, 0.0122888805, 0.5, 0.149495453, 0.0249023438, 0.0122888805, -0.0130719207, 0.149495453, 0.0180664063, 0.12288785, -0.0130719207, 0.155354828, 0.0180664063, 0.12288785, -0.0130719207, 0.155354828, 0.0180664063, 0.12288785, 0.5, 0.155354828, 0.0249023438, 0.0122888805, 0.5, 0.149495453, 0.0249023438, 0.12288785, 0.967318654, 0.155354828, 0.03116858, 0.12288785, 0.5, 0.155354828, 0.0249023438, 0.8771122, 0.5, 0.158854172, 0.0249023438, 0.8771122, 0.5, 0.158854172, 0.0249023438, 0.8771122, 0.967318654, 0.158854172, 0.03116858, 0.12288785, 0.967318654, 0.155354828, 0.03116858, 0.12288785, 0.5, 0.155354828, 0.0249023438, 0.12288785, -0.0130719207, 0.155354828, 0.0180664063, 0.8771122, -0.0130719207, 0.158854172, 0.0180664063, 0.8771122, -0.0130719207, 0.158854172, 0.0180664063, 0.8771122, 0.5, 0.158854172, 0.0249023438, 0.12288785, 0.5, 0.155354828, 0.0249023438, 0.8771122, 0.967318654, 0.158854172, 0.03116858, 0.8771122, 0.5, 0.158854172, 0.0249023438, 1.00307214, 0.5, 0.165527344, 0.0249023438, 1.00307214, 0.5, 0.165527344, 0.0249023438, 1.00307214, 0.967318654, 0.165527344, 0.03116858, 0.8771122, 0.967318654, 0.158854172, 0.03116858, 0.8771122, 0.5, 0.158854172, 0.0249023438, 0.8771122, -0.0130719207, 0.158854172, 0.0180664063, 1.00307214, -0.0130719207, 0.165527344, 0.0180664063, 1.00307214, -0.0130719207, 0.165527344, 0.0180664063, 1.00307214, 0.5, 0.165527344, 0.0249023438, 0.8771122, 0.5, 0.158854172, 0.0249023438)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(-0.0506911725, 1.27684331, 0.146158859, 0.03531897, -0.0506911725, 0.5, 0.146158859, 0.0249023438, 0.12288785, 0.5, 0.155354828, 0.0249023438, 0.12288785, 0.5, 0.155354828, 0.0249023438, 0.12288785, 1.27684331, 0.155354828, 0.03531897, -0.0506911725, 1.27684331, 0.146158859, 0.03531897, -0.0506911725, 0.5, 0.146158859, 0.0249023438, -0.0506911725, -0.281825334, 0.146158859, 0.0144856572, 0.12288785, -0.281825334, 0.155354828, 0.0144856572, 0.12288785, -0.281825334, 0.155354828, 0.0144856572, 0.12288785, 0.5, 0.155354828, 0.0249023438, -0.0506911725, 0.5, 0.146158859, 0.0249023438, 0.12288785, 1.27684331, 0.155354828, 0.03531897, 0.12288785, 0.5, 0.155354828, 0.0249023438, 0.8771122, 0.5, 0.158854172, 0.0249023438, 0.8771122, 0.5, 0.158854172, 0.0249023438, 0.8771122, 1.27684331, 0.158854172, 0.03531897, 0.12288785, 1.27684331, 0.155354828, 0.03531897, 0.12288785, 0.5, 0.155354828, 0.0249023438, 0.12288785, -0.281825334, 0.155354828, 0.0144856572, 0.8771122, -0.281825334, 0.158854172, 0.0144856572, 0.8771122, -0.281825334, 0.158854172, 0.0144856572, 0.8771122, 0.5, 0.158854172, 0.0249023438, 0.12288785, 0.5, 0.155354828, 0.0249023438, 0.8771122, 1.27684331, 0.158854172, 0.03531897, 0.8771122, 0.5, 0.158854172, 0.0249023438, 1.05069137, 0.5, 0.16805014, 0.0249023438, 1.05069137, 0.5, 0.16805014, 0.0249023438, 1.05069137, 1.27684331, 0.16805014, 0.03531897, 0.8771122, 1.27684331, 0.158854172, 0.03531897, 0.8771122, 0.5, 0.158854172, 0.0249023438, 0.8771122, -0.281825334, 0.158854172, 0.0144856572, 1.05069137, -0.281825334, 0.16805014, 0.0144856572, 1.05069137, -0.281825334, 0.16805014, 0.0144856572, 1.05069137, 0.5, 0.16805014, 0.0249023438, 0.8771122, 0.5, 0.158854172, 0.0249023438)
+metadata/ui_expanded_atlas = ExtResource("2")
+anchor_left = 0.5
+offset_left = -367.7
+anchor_top = 0.5
+offset_top = -163.3
+anchor_right = 0.5
+offset_right = -150.700012
+anchor_bottom = 0.5
+offset_bottom = -112.3
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_4")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage"]
+
+[node name="Text (TMP)" type="Label" parent="CanvasTemplate/Main_Display/Components/QRTitle"]
+anchor_left = 0
+offset_left = 20
+anchor_top = 0
+offset_top = 5
+anchor_right = 1
+offset_right = -20
+anchor_bottom = 1
+offset_bottom = -5
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "QR Scan"
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.309803933, 0.34117648, 0.388235331, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="QRContainer" type="TextureRect" parent="CanvasTemplate/Main_Display/Components"]
+metadata/ui_shader = "Maj/UI/Default"
+metadata/ui_alpha = true
+metadata/ui_legacy = PackedVector4Array(0.00614444027, 0.996159554, 0.149495453, 0.03116858, 0.00614444027, 0.93702, 0.149495453, 0.0249023438, 0.06144391, 0.93702, 0.155354828, 0.0249023438, 0.06144391, 0.93702, 0.155354828, 0.0249023438, 0.06144391, 0.996159554, 0.155354828, 0.03116858, 0.00614444027, 0.996159554, 0.149495453, 0.03116858, 0.00614444027, 0.93702, 0.149495453, 0.0249023438, 0.00614444027, 0.0629800558, 0.149495453, 0.0249023438, 0.06144391, 0.0629800558, 0.155354828, 0.0249023438, 0.06144391, 0.0629800558, 0.155354828, 0.0249023438, 0.06144391, 0.93702, 0.155354828, 0.0249023438, 0.00614444027, 0.93702, 0.149495453, 0.0249023438, 0.00614444027, 0.0629800558, 0.149495453, 0.0249023438, 0.00614444027, -0.00153607491, 0.149495453, 0.0180664063, 0.06144391, -0.00153607491, 0.155354828, 0.0180664063, 0.06144391, -0.00153607491, 0.155354828, 0.0180664063, 0.06144391, 0.0629800558, 0.155354828, 0.0249023438, 0.00614444027, 0.0629800558, 0.149495453, 0.0249023438, 0.06144391, 0.996159554, 0.155354828, 0.03116858, 0.06144391, 0.93702, 0.155354828, 0.0249023438, 0.9385561, 0.93702, 0.158854172, 0.0249023438, 0.9385561, 0.93702, 0.158854172, 0.0249023438, 0.9385561, 0.996159554, 0.158854172, 0.03116858, 0.06144391, 0.996159554, 0.155354828, 0.03116858, 0.06144391, 0.93702, 0.155354828, 0.0249023438, 0.06144391, 0.0629800558, 0.155354828, 0.0249023438, 0.9385561, 0.0629800558, 0.158854172, 0.0249023438, 0.9385561, 0.0629800558, 0.158854172, 0.0249023438, 0.9385561, 0.93702, 0.158854172, 0.0249023438, 0.06144391, 0.93702, 0.155354828, 0.0249023438, 0.06144391, 0.0629800558, 0.155354828, 0.0249023438, 0.06144391, -0.00153607491, 0.155354828, 0.0180664063, 0.9385561, -0.00153607491, 0.158854172, 0.0180664063, 0.9385561, -0.00153607491, 0.158854172, 0.0180664063, 0.9385561, 0.0629800558, 0.158854172, 0.0249023438, 0.06144391, 0.0629800558, 0.155354828, 0.0249023438, 0.9385561, 0.996159554, 0.158854172, 0.03116858, 0.9385561, 0.93702, 0.158854172, 0.0249023438, 1.00153613, 0.93702, 0.165527344, 0.0249023438, 1.00153613, 0.93702, 0.165527344, 0.0249023438, 1.00153613, 0.996159554, 0.165527344, 0.03116858, 0.9385561, 0.996159554, 0.158854172, 0.03116858, 0.9385561, 0.93702, 0.158854172, 0.0249023438, 0.9385561, 0.0629800558, 0.158854172, 0.0249023438, 1.00153613, 0.0629800558, 0.165527344, 0.0249023438, 1.00153613, 0.0629800558, 0.165527344, 0.0249023438, 1.00153613, 0.93702, 0.165527344, 0.0249023438, 0.9385561, 0.93702, 0.158854172, 0.0249023438, 0.9385561, 0.0629800558, 0.158854172, 0.0249023438, 0.9385561, -0.00153607491, 0.158854172, 0.0180664063, 1.00153613, -0.00153607491, 0.165527344, 0.0180664063, 1.00153613, -0.00153607491, 0.165527344, 0.0180664063, 1.00153613, 0.0629800558, 0.165527344, 0.0249023438, 0.9385561, 0.0629800558, 0.158854172, 0.0249023438)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(-0.0253455862, 1.03533018, 0.146158859, 0.03531897, -0.0253455862, 0.93702, 0.146158859, 0.0249023438, 0.06144391, 0.93702, 0.155354828, 0.0249023438, 0.06144391, 0.93702, 0.155354828, 0.0249023438, 0.06144391, 1.03533018, 0.155354828, 0.03531897, -0.0253455862, 1.03533018, 0.146158859, 0.03531897, -0.0253455862, 0.93702, 0.146158859, 0.0249023438, -0.0253455862, 0.0629800558, 0.146158859, 0.0249023438, 0.06144391, 0.0629800558, 0.155354828, 0.0249023438, 0.06144391, 0.0629800558, 0.155354828, 0.0249023438, 0.06144391, 0.93702, 0.155354828, 0.0249023438, -0.0253455862, 0.93702, 0.146158859, 0.0249023438, -0.0253455862, 0.0629800558, 0.146158859, 0.0249023438, -0.0253455862, -0.0353304259, 0.146158859, 0.0144856572, 0.06144391, -0.0353304259, 0.155354828, 0.0144856572, 0.06144391, -0.0353304259, 0.155354828, 0.0144856572, 0.06144391, 0.0629800558, 0.155354828, 0.0249023438, -0.0253455862, 0.0629800558, 0.146158859, 0.0249023438, 0.06144391, 1.03533018, 0.155354828, 0.03531897, 0.06144391, 0.93702, 0.155354828, 0.0249023438, 0.9385561, 0.93702, 0.158854172, 0.0249023438, 0.9385561, 0.93702, 0.158854172, 0.0249023438, 0.9385561, 1.03533018, 0.158854172, 0.03531897, 0.06144391, 1.03533018, 0.155354828, 0.03531897, 0.06144391, 0.93702, 0.155354828, 0.0249023438, 0.06144391, 0.0629800558, 0.155354828, 0.0249023438, 0.9385561, 0.0629800558, 0.158854172, 0.0249023438, 0.9385561, 0.0629800558, 0.158854172, 0.0249023438, 0.9385561, 0.93702, 0.158854172, 0.0249023438, 0.06144391, 0.93702, 0.155354828, 0.0249023438, 0.06144391, 0.0629800558, 0.155354828, 0.0249023438, 0.06144391, -0.0353304259, 0.155354828, 0.0144856572, 0.9385561, -0.0353304259, 0.158854172, 0.0144856572, 0.9385561, -0.0353304259, 0.158854172, 0.0144856572, 0.9385561, 0.0629800558, 0.158854172, 0.0249023438, 0.06144391, 0.0629800558, 0.155354828, 0.0249023438, 0.9385561, 1.03533018, 0.158854172, 0.03531897, 0.9385561, 0.93702, 0.158854172, 0.0249023438, 1.02534568, 0.93702, 0.16805014, 0.0249023438, 1.02534568, 0.93702, 0.16805014, 0.0249023438, 1.02534568, 1.03533018, 0.16805014, 0.03531897, 0.9385561, 1.03533018, 0.158854172, 0.03531897, 0.9385561, 0.93702, 0.158854172, 0.0249023438, 0.9385561, 0.0629800558, 0.158854172, 0.0249023438, 1.02534568, 0.0629800558, 0.16805014, 0.0249023438, 1.02534568, 0.0629800558, 0.16805014, 0.0249023438, 1.02534568, 0.93702, 0.16805014, 0.0249023438, 0.9385561, 0.93702, 0.158854172, 0.0249023438, 0.9385561, 0.0629800558, 0.158854172, 0.0249023438, 0.9385561, -0.0353304259, 0.158854172, 0.0144856572, 1.02534568, -0.0353304259, 0.16805014, 0.0144856572, 1.02534568, -0.0353304259, 0.16805014, 0.0144856572, 1.02534568, 0.0629800558, 0.16805014, 0.0249023438, 0.9385561, 0.0629800558, 0.158854172, 0.0249023438)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/bindButton = PackedInt32Array()
+metadata/bindSensor = PackedInt32Array(5, 13, 31)
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 1.03
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = -365.49
+anchor_top = 0.5
+offset_top = -59.5
+anchor_right = 0.5
+offset_right = -148.48999
+anchor_bottom = 0.5
+offset_bottom = 157.5
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_4")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="QRCode" type="TextureRect" parent="CanvasTemplate/Main_Display/Components/QRContainer"]
+anchor_left = 0
+offset_left = 20
+anchor_top = 0
+offset_top = 20
+anchor_right = 1
+offset_right = -20
+anchor_bottom = 1
+offset_bottom = -20
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage"]
+
+[node name="Loading" type="TextureRect" parent="CanvasTemplate/Main_Display/Components/QRContainer/QRCode"]
+anchor_left = 0.5
+offset_left = -40
+anchor_top = 0.5
+offset_top = -40
+anchor_right = 0.5
+offset_right = 40
+anchor_bottom = 0.5
+offset_bottom = 40
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("4")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(0.309803933, 0.34117648, 0.388235331, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="Error" type="TextureRect" parent="CanvasTemplate/Main_Display/Components/QRContainer/QRCode"]
+anchor_left = 0.5
+offset_left = -25
+anchor_top = 0.5
+offset_top = -25
+anchor_right = 0.5
+offset_right = 25
+anchor_bottom = 0.5
+offset_bottom = 25
+rotation = 0
+scale = Vector2(1.877069, 1.877069)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+texture = ExtResource("5")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(0.360784322, 0.5529412, 0.75686276, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="Title" type="Label" parent="CanvasTemplate/Main_Display/Components"]
+anchor_left = 0.5
+offset_left = -16.5950012
+anchor_top = 0.5
+offset_top = -168.85
+anchor_right = 0.5
+offset_right = 379.395
+anchor_bottom = 0.5
+offset_bottom = -109.350006
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "Login to {SITE_NAME}"
+theme_override_font_sizes/font_size = 38
+horizontal_alignment = 0
+vertical_alignment = 2
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="UserNameTitle" type="Label" parent="CanvasTemplate/Main_Display/Components"]
+anchor_left = 0.5
+offset_left = -0.5999985
+anchor_top = 0.5
+offset_top = -81.4999847
+anchor_right = 0.5
+offset_right = 199.4
+anchor_bottom = 0.5
+offset_bottom = -47.4999847
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = "Account"
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.882352948, 0.807843149, 0.6392157, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Username input" type="TextureRect" parent="CanvasTemplate/Main_Display/Components"]
+metadata/ui_shader = "Maj/UI/Default"
+metadata/ui_alpha = true
+metadata/ui_legacy = PackedVector4Array(0.00666671759, 0.9875, 0.1768392, 0.0305175781, 0.00666671759, 0.7916667, 0.1768392, 0.0266926885, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.9875, 0.180257171, 0.0305175781, 0.00666671759, 0.9875, 0.1768392, 0.0305175781, 0.00666671759, 0.7916667, 0.1768392, 0.0266926885, 0.00666671759, 0.2083333, 0.1768392, 0.0222167969, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.00666671759, 0.7916667, 0.1768392, 0.0266926885, 0.00666671759, 0.2083333, 0.1768392, 0.0222167969, 0.00666671759, 0.008333301, 0.1768392, 0.0183105469, 0.04166668, 0.008333301, 0.180257171, 0.0183105469, 0.04166668, 0.008333301, 0.180257171, 0.0183105469, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.00666671759, 0.2083333, 0.1768392, 0.0222167969, 0.04166668, 0.9875, 0.180257171, 0.0305175781, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.9875, 0.184733078, 0.0305175781, 0.04166668, 0.9875, 0.180257171, 0.0305175781, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.04166668, 0.008333301, 0.180257171, 0.0183105469, 0.9583334, 0.008333301, 0.184733078, 0.0183105469, 0.9583334, 0.008333301, 0.184733078, 0.0183105469, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.9583334, 0.9875, 0.184733078, 0.0305175781, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 1.00166667, 0.7916667, 0.188964844, 0.0266926885, 1.00166667, 0.7916667, 0.188964844, 0.0266926885, 1.00166667, 0.9875, 0.188964844, 0.0305175781, 0.9583334, 0.9875, 0.184733078, 0.0305175781, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 1.00166667, 0.2083333, 0.188964844, 0.0222167969, 1.00166667, 0.2083333, 0.188964844, 0.0222167969, 1.00166667, 0.7916667, 0.188964844, 0.0266926885, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.9583334, 0.008333301, 0.184733078, 0.0183105469, 1.00166667, 0.008333301, 0.188964844, 0.0183105469, 1.00166667, 0.008333301, 0.188964844, 0.0183105469, 1.00166667, 0.2083333, 0.188964844, 0.0222167969, 0.9583334, 0.2083333, 0.184733078, 0.0222167969)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(-0.02916668, 1.19999886, 0.173339844, 0.03466797, -0.02916668, 0.7916667, 0.173339844, 0.0266926885, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 1.19999886, 0.180257171, 0.03466797, -0.02916668, 1.19999886, 0.173339844, 0.03466797, -0.02916668, 0.7916667, 0.173339844, 0.0266926885, -0.02916668, 0.2083333, 0.173339844, 0.0222167969, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, -0.02916668, 0.7916667, 0.173339844, 0.0266926885, -0.02916668, 0.2083333, 0.173339844, 0.0222167969, -0.02916668, -0.200001046, 0.173339844, 0.0142415166, 0.04166668, -0.200001046, 0.180257171, 0.0142415166, 0.04166668, -0.200001046, 0.180257171, 0.0142415166, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, -0.02916668, 0.2083333, 0.173339844, 0.0222167969, 0.04166668, 1.19999886, 0.180257171, 0.03466797, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 1.19999886, 0.184733078, 0.03466797, 0.04166668, 1.19999886, 0.180257171, 0.03466797, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.04166668, -0.200001046, 0.180257171, 0.0142415166, 0.9583334, -0.200001046, 0.184733078, 0.0142415166, 0.9583334, -0.200001046, 0.184733078, 0.0142415166, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.9583334, 1.19999886, 0.184733078, 0.03466797, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 1.0291667, 0.7916667, 0.191650391, 0.0266926885, 1.0291667, 0.7916667, 0.191650391, 0.0266926885, 1.0291667, 1.19999886, 0.191650391, 0.03466797, 0.9583334, 1.19999886, 0.184733078, 0.03466797, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 1.0291667, 0.2083333, 0.191650391, 0.0222167969, 1.0291667, 0.2083333, 0.191650391, 0.0222167969, 1.0291667, 0.7916667, 0.191650391, 0.0266926885, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.9583334, -0.200001046, 0.184733078, 0.0142415166, 1.0291667, -0.200001046, 0.191650391, 0.0142415166, 1.0291667, -0.200001046, 0.191650391, 0.0142415166, 1.0291667, 0.2083333, 0.191650391, 0.0222167969, 0.9583334, 0.2083333, 0.184733078, 0.0222167969)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Category", "queue": 3000, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 0.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 1.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.0, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.182495117, 0.9755453, 0, 0), "_GlassShape": Vector4(0, 0, 0, 0), "_GlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidGlassRect": Vector4(-7.62939453e-06, 1.90734863e-06, 198.666656, 38.66667), "_LiquidGlassShape": Vector4(16.666666, 0, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(16.666666, 16.666666, 16.666666, 16.666666), "_LiquidGlassOptics": Vector4(16, 19.2, 0, 0), "_LiquidGlassSpriteRect": Vector4(0, 0, 24.5, 24.5), "_LiquidGlassSpriteCorners": Vector4(16.6666679, 16.6666679, 16.6666679, 16.6666679), "_LiquidGlassUvToLocal": Vector4(4096.002, 4096, -747.500366, -3995.83325), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-200, -40, 400, 80), "_LiquidContourUV": Vector4(1.00645208, 2.01290321, 0.2760442, -1.28789687), "_LiquidContourClamp": Vector4(0.45300293, 0.6623535, 0.466430664, 0.689209), "_LiquidContourDecode": Vector2(34.90011, -24.0032043), "captureQueue": 2990 }
+metadata/bindButton = PackedInt32Array()
+metadata/bindSensor = PackedInt32Array(9, 16, 27)
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 1.03
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = -19.6999817
+anchor_top = 0.5
+offset_top = -47.5
+anchor_right = 0.5
+offset_right = 380.300018
+anchor_bottom = 0.5
+offset_bottom = 32.5
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_5")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "TMPro.TMP_InputField", "MajdataPlay.Behaviours.UI.ButtonAnimation", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Clear_button" type="TextureRect" parent="CanvasTemplate/Main_Display/Components/Username input"]
+metadata/bindButton = PackedInt32Array()
+metadata/bindSensor = PackedInt32Array(19)
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 0.9
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = 150
+anchor_top = 0.5
+offset_top = -15
+anchor_right = 0.5
+offset_right = 180
+anchor_bottom = 0.5
+offset_bottom = 15
+rotation = -0.785398066
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("6")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(0.882352948, 0.807843149, 0.6392157, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="Placeholder" type="Label" parent="CanvasTemplate/Main_Display/Components/Username input"]
+anchor_left = 0
+offset_left = 20
+anchor_top = 0
+offset_top = 15
+anchor_right = 1
+offset_right = -20
+anchor_bottom = 1
+offset_bottom = -15
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "Username or email..."
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 0
+vertical_alignment = 0
+self_modulate = Color(0.882352948, 0.807843149, 0.6392157, 0.4509804)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Text Area" type="Control" parent="CanvasTemplate/Main_Display/Components/Username input"]
+anchor_left = 0
+offset_left = 20
+anchor_top = 0
+offset_top = 15
+anchor_right = 1
+offset_right = -20
+anchor_bottom = 1
+offset_bottom = -15
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+clip_contents = true
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.UI.RectMask2D"]
+
+[node name="Text (Legacy)" type="LineEdit" parent="CanvasTemplate/Main_Display/Components/Username input/Text Area"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 0
+anchor_right = 1
+offset_right = 0
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 0
+theme_override_fonts/font = SubResource("font_set_1")
+flat = true
+select_all_on_focus = false
+theme_override_font_sizes/font_size = 24
+self_modulate = Color(0.9921569, 0.9058824, 0.8078432, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="PasswordTitle" type="Label" parent="CanvasTemplate/Main_Display/Components"]
+anchor_left = 0.5
+offset_left = -0.6000061
+anchor_top = 0.5
+offset_top = 49.0449829
+anchor_right = 0.5
+offset_right = 199.4
+anchor_bottom = 0.5
+offset_bottom = 83.04498
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_2")
+clip_text = true
+text = "Password"
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 0
+vertical_alignment = 1
+self_modulate = Color(0.882352948, 0.807843149, 0.6392157, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Password input" type="TextureRect" parent="CanvasTemplate/Main_Display/Components"]
+metadata/ui_shader = "Maj/UI/Default"
+metadata/ui_alpha = true
+metadata/ui_legacy = PackedVector4Array(0.00666671759, 0.9875, 0.1768392, 0.0305175781, 0.00666671759, 0.7916667, 0.1768392, 0.0266926885, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.9875, 0.180257171, 0.0305175781, 0.00666671759, 0.9875, 0.1768392, 0.0305175781, 0.00666671759, 0.7916667, 0.1768392, 0.0266926885, 0.00666671759, 0.2083333, 0.1768392, 0.0222167969, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.00666671759, 0.7916667, 0.1768392, 0.0266926885, 0.00666671759, 0.2083333, 0.1768392, 0.0222167969, 0.00666671759, 0.008333301, 0.1768392, 0.0183105469, 0.04166668, 0.008333301, 0.180257171, 0.0183105469, 0.04166668, 0.008333301, 0.180257171, 0.0183105469, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.00666671759, 0.2083333, 0.1768392, 0.0222167969, 0.04166668, 0.9875, 0.180257171, 0.0305175781, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.9875, 0.184733078, 0.0305175781, 0.04166668, 0.9875, 0.180257171, 0.0305175781, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.04166668, 0.008333301, 0.180257171, 0.0183105469, 0.9583334, 0.008333301, 0.184733078, 0.0183105469, 0.9583334, 0.008333301, 0.184733078, 0.0183105469, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.9583334, 0.9875, 0.184733078, 0.0305175781, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 1.00166667, 0.7916667, 0.188964844, 0.0266926885, 1.00166667, 0.7916667, 0.188964844, 0.0266926885, 1.00166667, 0.9875, 0.188964844, 0.0305175781, 0.9583334, 0.9875, 0.184733078, 0.0305175781, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 1.00166667, 0.2083333, 0.188964844, 0.0222167969, 1.00166667, 0.2083333, 0.188964844, 0.0222167969, 1.00166667, 0.7916667, 0.188964844, 0.0266926885, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.9583334, 0.008333301, 0.184733078, 0.0183105469, 1.00166667, 0.008333301, 0.188964844, 0.0183105469, 1.00166667, 0.008333301, 0.188964844, 0.0183105469, 1.00166667, 0.2083333, 0.188964844, 0.0222167969, 0.9583334, 0.2083333, 0.184733078, 0.0222167969)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(-0.02916668, 1.19999886, 0.173339844, 0.03466797, -0.02916668, 0.7916667, 0.173339844, 0.0266926885, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 1.19999886, 0.180257171, 0.03466797, -0.02916668, 1.19999886, 0.173339844, 0.03466797, -0.02916668, 0.7916667, 0.173339844, 0.0266926885, -0.02916668, 0.2083333, 0.173339844, 0.0222167969, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, -0.02916668, 0.7916667, 0.173339844, 0.0266926885, -0.02916668, 0.2083333, 0.173339844, 0.0222167969, -0.02916668, -0.200001046, 0.173339844, 0.0142415166, 0.04166668, -0.200001046, 0.180257171, 0.0142415166, 0.04166668, -0.200001046, 0.180257171, 0.0142415166, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, -0.02916668, 0.2083333, 0.173339844, 0.0222167969, 0.04166668, 1.19999886, 0.180257171, 0.03466797, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 1.19999886, 0.184733078, 0.03466797, 0.04166668, 1.19999886, 0.180257171, 0.03466797, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.04166668, 0.7916667, 0.180257171, 0.0266926885, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.04166668, -0.200001046, 0.180257171, 0.0142415166, 0.9583334, -0.200001046, 0.184733078, 0.0142415166, 0.9583334, -0.200001046, 0.184733078, 0.0142415166, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.04166668, 0.2083333, 0.180257171, 0.0222167969, 0.9583334, 1.19999886, 0.184733078, 0.03466797, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 1.0291667, 0.7916667, 0.191650391, 0.0266926885, 1.0291667, 0.7916667, 0.191650391, 0.0266926885, 1.0291667, 1.19999886, 0.191650391, 0.03466797, 0.9583334, 1.19999886, 0.184733078, 0.03466797, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 1.0291667, 0.2083333, 0.191650391, 0.0222167969, 1.0291667, 0.2083333, 0.191650391, 0.0222167969, 1.0291667, 0.7916667, 0.191650391, 0.0266926885, 0.9583334, 0.7916667, 0.184733078, 0.0266926885, 0.9583334, 0.2083333, 0.184733078, 0.0222167969, 0.9583334, -0.200001046, 0.184733078, 0.0142415166, 1.0291667, -0.200001046, 0.191650391, 0.0142415166, 1.0291667, -0.200001046, 0.191650391, 0.0142415166, 1.0291667, 0.2083333, 0.191650391, 0.0222167969, 0.9583334, 0.2083333, 0.184733078, 0.0222167969)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Category", "queue": 3000, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 0.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 1.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.0, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.182495117, 0.9755453, 0, 0), "_GlassShape": Vector4(0, 0, 0, 0), "_GlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidGlassRect": Vector4(-7.62939453e-06, 1.90734863e-06, 198.666656, 38.66667), "_LiquidGlassShape": Vector4(16.666666, 0, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(16.666666, 16.666666, 16.666666, 16.666666), "_LiquidGlassOptics": Vector4(16, 19.2, 0, 0), "_LiquidGlassSpriteRect": Vector4(0, 0, 24.5, 24.5), "_LiquidGlassSpriteCorners": Vector4(16.6666679, 16.6666679, 16.6666679, 16.6666679), "_LiquidGlassUvToLocal": Vector4(4096.002, 4096, -747.500366, -3995.83325), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-200, -40, 400, 80), "_LiquidContourUV": Vector4(1.00645208, 2.01290321, 0.2760442, -1.28789687), "_LiquidContourClamp": Vector4(0.45300293, 0.6623535, 0.466430664, 0.689209), "_LiquidContourDecode": Vector2(34.90011, -24.0032043), "captureQueue": 2990 }
+metadata/bindButton = PackedInt32Array()
+metadata/bindSensor = PackedInt32Array(10, 11, 28)
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 1.03
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = -19.6999817
+anchor_top = 0.5
+offset_top = 83.045
+anchor_right = 0.5
+offset_right = 380.300018
+anchor_bottom = 0.5
+offset_bottom = 163.045
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_5")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "TMPro.TMP_InputField", "MajdataPlay.Behaviours.UI.ButtonAnimation", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Clear_button" type="TextureRect" parent="CanvasTemplate/Main_Display/Components/Password input"]
+metadata/bindButton = PackedInt32Array()
+metadata/bindSensor = PackedInt32Array(2)
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 0.9
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = 150
+anchor_top = 0.5
+offset_top = -15
+anchor_right = 0.5
+offset_right = 180
+anchor_bottom = 0.5
+offset_bottom = 15
+rotation = -0.785398066
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("6")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(0.882352948, 0.807843149, 0.6392157, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="Placeholder" type="Label" parent="CanvasTemplate/Main_Display/Components/Password input"]
+anchor_left = 0
+offset_left = 20
+anchor_top = 0
+offset_top = 15
+anchor_right = 1
+offset_right = -20
+anchor_bottom = 1
+offset_bottom = -15
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_3")
+clip_text = true
+text = "Your Password..."
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 0
+vertical_alignment = 0
+self_modulate = Color(0.882352948, 0.807843149, 0.6392157, 0.4509804)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Text Area" type="Control" parent="CanvasTemplate/Main_Display/Components/Password input"]
+anchor_left = 0
+offset_left = 20
+anchor_top = 0
+offset_top = 15
+anchor_right = 1
+offset_right = -20
+anchor_bottom = 1
+offset_bottom = -15
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+clip_contents = true
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.UI.RectMask2D"]
+
+[node name="Text (Legacy)" type="LineEdit" parent="CanvasTemplate/Main_Display/Components/Password input/Text Area"]
+anchor_left = 0
+offset_left = 0
+anchor_top = 0
+offset_top = 0
+anchor_right = 1
+offset_right = 0
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 0
+theme_override_fonts/font = SubResource("font_set_1")
+flat = true
+select_all_on_focus = false
+secret = true
+context_menu_enabled = false
+virtual_keyboard_type = 6
+theme_override_font_sizes/font_size = 24
+self_modulate = Color(0.9921569, 0.9058824, 0.8078432, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Sep" type="TextureRect" parent="CanvasTemplate/Main_Display/Components"]
+metadata/ui_shader = "Maj/UI/Default"
+metadata/ui_alpha = true
+metadata/ui_legacy = PackedVector4Array(0, 1, 0.3112793, 0.8547363, 0, 0, 0.3112793, 0.853434265, 1, 0, 0.4129232, 0.853434265, 1, 0, 0.4129232, 0.853434265, 1, 1, 0.4129232, 0.8547363, 0, 1, 0.3112793, 0.8547363)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(0, 1, 0.3112793, 0.8547363, 0, 0, 0.3112793, 0.853434265, 1, 0, 0.4129232, 0.853434265, 1, 0, 0.4129232, 0.853434265, 1, 1, 0.4129232, 0.8547363, 0, 1, 0.3112793, 0.8547363)
+metadata/ui_expanded_atlas = ExtResource("2")
+anchor_left = 0.5
+offset_left = -296.6667
+anchor_top = 0.5
+offset_top = -2.66666675
+anchor_right = 0.5
+offset_right = 119.666672
+anchor_bottom = 0.5
+offset_bottom = 2.66666675
+rotation = -1.57079637
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_6")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage"]
+
+[node name="Loading" type="TextureRect" parent="CanvasTemplate/Main_Display/Components"]
+anchor_left = 0.5
+offset_left = -22.5
+anchor_top = 0.5
+offset_top = 317.5
+anchor_right = 0.5
+offset_right = 22.5
+anchor_bottom = 0.5
+offset_bottom = 362.5
+rotation = 0
+scale = Vector2(1.8, 1.8)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("4")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(0.360784322, 0.5529412, 0.75686276, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Animator", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="Hint Text" type="Label" parent="CanvasTemplate/Main_Display/Components"]
+anchor_left = 0.5
+offset_left = -3.54501343
+anchor_top = 0.5
+offset_top = 176.4
+anchor_right = 0.5
+offset_right = 386.345
+anchor_bottom = 0.5
+offset_bottom = 241.6
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+script = ExtResource("text_fit")
+metadata/size_range = Vector2(18, 24)
+clip_text = true
+text = "登录失败成功ojbk \n114514，哈基米南北绿豆"
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 0
+vertical_alignment = 0
+self_modulate = Color(1, 0.2295596, 0.2295596, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Button5" type="TextureRect" parent="CanvasTemplate/Main_Display/Components"]
+metadata/ui_shader = "Maj/UI/Default"
+metadata/ui_alpha = true
+metadata/ui_legacy = PackedVector4Array(0.00142758572, 0.9982152, 0.029622402, 0.4589436, 0.00142758572, -0.00142752065, 0.029622402, 0.345052063, 1.00142753, -0.00142752065, 0.143554688, 0.345052063, 1.00142753, -0.00142752065, 0.143554688, 0.345052063, 1.00142753, 0.9982152, 0.143554688, 0.4589436, 0.00142758572, 0.9982152, 0.029622402, 0.4589436)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(-0.0250010528, 1.03285885, 0.0266113281, 0.462890625, -0.0250010528, -0.032855764, 0.0266113281, 0.341471374, 1.024999, -0.032855764, 0.146240234, 0.341471374, 1.024999, -0.032855764, 0.146240234, 0.341471374, 1.024999, 1.03285885, 0.146240234, 0.462890625, -0.0250010528, 1.03285885, 0.0266113281, 0.462890625)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Peripheral", "queue": 3500, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 1.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.22, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.08642578, 0.597819, 0, 0), "_GlassShape": Vector4(0, 0, 0, 0), "_GlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidGlassRect": Vector4(0, 0, 117.333313, 117.333313), "_LiquidGlassShape": Vector4(117.333313, 1, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(117.333313, 117.333313, 117.333313, 117.333313), "_LiquidGlassOptics": Vector4(46.9333267, 56.3199959, 0, 0), "_LiquidGlassSpriteRect": Vector4(0, 0, 233.333344, 233.333344), "_LiquidGlassSpriteCorners": Vector4(233.333344, 233.333344, 233.333344, 233.333344), "_LiquidGlassUvToLocal": Vector4(4096.00049, 4096.001, -354.000031, -2448.66724), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-117.333313, -117.333313, 234.666626, 234.666626), "_LiquidContourUV": Vector4(1.0007143, 2.00142884, -0.0289923958, -0.649373055), "_LiquidContourClamp": Vector4(0.000122070313, 0.432373047, 0.114868164, 0.661865234), "_LiquidContourDecode": Vector2(332.102966, -233.333344), "captureQueue": 3500 }
+metadata/bindButton = PackedInt32Array(4)
+metadata/bindSensor = PackedInt32Array(4)
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 0.9
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = -325.1333
+anchor_top = 0.5
+offset_top = 379.3667
+anchor_right = 0.5
+offset_right = -90.46669
+anchor_bottom = 0.5
+offset_bottom = 614.0333
+rotation = -5.89048624
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_7")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Behaviours.UI.ButtonAnimation", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Text (TMP)" type="Label" parent="CanvasTemplate/Main_Display/Components/Button5"]
+metadata/draw_queue = 3501
+anchor_left = 0.5
+offset_left = -100
+anchor_top = 0.5
+offset_top = -77
+anchor_right = 0.5
+offset_right = 100
+anchor_bottom = 0.5
+offset_bottom = -27
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "GUEST"
+theme_override_font_sizes/font_size = 36
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.882352948, 0.807843149, 0.6392157, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Button4" type="TextureRect" parent="CanvasTemplate/Main_Display/Components"]
+metadata/ui_shader = "Maj/UI/Default"
+metadata/ui_alpha = true
+metadata/ui_legacy = PackedVector4Array(0.00142758572, 0.9982152, 0.029622402, 0.4589436, 0.00142758572, -0.00142752065, 0.029622402, 0.345052063, 1.00142753, -0.00142752065, 0.143554688, 0.345052063, 1.00142753, -0.00142752065, 0.143554688, 0.345052063, 1.00142753, 0.9982152, 0.143554688, 0.4589436, 0.00142758572, 0.9982152, 0.029622402, 0.4589436)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(-0.0250010528, 1.03285885, 0.0266113281, 0.462890625, -0.0250010528, -0.032855764, 0.0266113281, 0.341471374, 1.024999, -0.032855764, 0.146240234, 0.341471374, 1.024999, -0.032855764, 0.146240234, 0.341471374, 1.024999, 1.03285885, 0.146240234, 0.462890625, -0.0250010528, 1.03285885, 0.0266113281, 0.462890625)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Peripheral", "queue": 3500, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 1.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.22, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.08642578, 0.597819, 0, 0), "_GlassShape": Vector4(0, 0, 0, 0), "_GlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidGlassRect": Vector4(0, 0, 117.333313, 117.333313), "_LiquidGlassShape": Vector4(117.333313, 1, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(117.333313, 117.333313, 117.333313, 117.333313), "_LiquidGlassOptics": Vector4(46.9333267, 56.3199959, 0, 0), "_LiquidGlassSpriteRect": Vector4(0, 0, 233.333344, 233.333344), "_LiquidGlassSpriteCorners": Vector4(233.333344, 233.333344, 233.333344, 233.333344), "_LiquidGlassUvToLocal": Vector4(4096.00049, 4096.001, -354.000031, -2448.66724), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-117.333313, -117.333313, 234.666626, 234.666626), "_LiquidContourUV": Vector4(1.0007143, 2.00142884, -0.0289923958, -0.649373055), "_LiquidContourClamp": Vector4(0.000122070313, 0.432373047, 0.114868164, 0.661865234), "_LiquidContourDecode": Vector2(332.102966, -233.333344), "captureQueue": 3500 }
+metadata/bindButton = PackedInt32Array(3)
+metadata/bindSensor = PackedInt32Array(3)
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 0.9
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = 89.366684
+anchor_top = 0.5
+offset_top = 379.066681
+anchor_right = 0.5
+offset_right = 324.033325
+anchor_bottom = 0.5
+offset_bottom = 613.7333
+rotation = -0.392699033
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_7")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Behaviours.UI.ButtonAnimation", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Text (TMP)" type="Label" parent="CanvasTemplate/Main_Display/Components/Button4"]
+metadata/draw_queue = 3501
+anchor_left = 0.5
+offset_left = -100
+anchor_top = 0.5
+offset_top = -77
+anchor_right = 0.5
+offset_right = 100
+anchor_bottom = 0.5
+offset_bottom = -27
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "LOGIN"
+theme_override_font_sizes/font_size = 36
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.882352948, 0.807843149, 0.6392157, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI"]
+
+[node name="Ref" type="Control" parent="CanvasTemplate/Main_Display/Components"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 0.5
+offset_top = -540
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 0.5
+offset_bottom = 540
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+self_modulate = Color(1, 1, 1, 0.321568638)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="Sub_Cover_Bottom" type="ColorRect" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = 0
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "UnityEngine.UI.Image"]
+
+[node name="LoginManager" type="Control" parent="."]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = 490
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 590
+rotation = 0
+scale = Vector2(0.0100000007, 0.0100000007)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "MajdataPlay.Scenes.Login.LoginManager", "UnityEngine.EventSystems.EventSystem"]
+
+[node name="DEBUG----------" type="Node3D" parent="."]
+position = Vector3(2.304089, 0.6719799, 0.0590259023)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+metadata/unity_components = ["UnityEngine.Transform"]

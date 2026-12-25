@@ -1,0 +1,1099 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Runtime/SettingScene.cs" id="scene"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/Ribbon/newui@3x.png" id="1"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/Ribbon/newui-outlined@3x.png" id="2"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/Ribbon/icons.png" id="3"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/1080Circle_Rev.png" id="4"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/UI/Icon/Lucide icons/check.svg" id="5"]
+[ext_resource type="Texture2D" path="res://Assets/Sprites/UI/Icon/Lucide icons/undo-2.svg" id="6"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/GenJyuuGothicX-Medium.ttf" id="font_1"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/Jua-Regular.ttf" id="font_2"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/NotoSansSymbols2/NotoSansSymbols2-Regular.ttf" id="font_3"]
+[ext_resource type="FontFile" path="res://Assets/Fonts/General/SourceHanSans-Medium.ttc" id="font_4"]
+[ext_resource type="FontFile" path="res://Assets/TextMesh Pro/Fonts/LiberationSans.ttf" id="font_5"]
+
+[sub_resource type="FontVariation" id="font_set_1"]
+base_font = ExtResource("font_2")
+fallbacks = Array[Font]([ExtResource("font_3"), ExtResource("font_1"), ExtResource("font_4"), ExtResource("font_5")])
+
+[sub_resource type="AtlasTexture" id="atlas_1"]
+atlas = ExtResource("1")
+region = Rect2(2359.66675, 135.6665, 1598, 1604)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_2"]
+atlas = ExtResource("1")
+region = Rect2(1258.66675, 1572.6665, 1048.66675, 611.1667)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_3"]
+atlas = ExtResource("1")
+region = Rect2(1275.5, 1150.5, 1016, 409)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_4"]
+atlas = ExtResource("1")
+region = Rect2(1212.33337, 753.1665, 502.833344, 352.1667)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_5"]
+atlas = ExtResource("3")
+region = Rect2(1500.8125, 14.7667236, 110.175552, 106.003571)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_6"]
+atlas = ExtResource("3")
+region = Rect2(1659.48633, 14.7667236, 109.6484, 106.003571)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_7"]
+atlas = ExtResource("1")
+region = Rect2(1824, 960, 163, 105)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_8"]
+atlas = ExtResource("1")
+region = Rect2(1824, 778, 163, 105)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_9"]
+atlas = ExtResource("1")
+region = Rect2(109, 1398.66675, 490, 497.333344)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_10"]
+atlas = ExtResource("1")
+region = Rect2(660, 1398.66675, 490, 497.333344)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="atlas_11"]
+atlas = ExtResource("3")
+region = Rect2(2815.53882, 145.029785, 134.951874, 135.009521)
+filter_clip = true
+
+[node name="Setting" type="Node"]
+script = ExtResource("scene")
+
+[node name="Main Camera" type="Camera3D" parent="."]
+position = Vector3(0, 4.2, 10)
+quaternion = Quaternion(-0, -0, 0, 1)
+scale = Vector3(1, 1, 1)
+projection = 1
+size = 19.2
+fov = 60.0
+near = 0.3
+far = 1000.0
+metadata/unity_components = ["UnityEngine.Transform", "UnityEngine.Camera", "UnityEngine.AudioListener", "MajdataPlay.ScreenPosCameraMover", "MajdataPlay.Behaviours.UI.PreviewOnlyCamera"]
+
+[node name="CanvasTemplate" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas", "UnityEngine.UI.CanvasScaler", "UnityEngine.UI.GraphicRaycaster", "MajdataPlay.Behaviours.UI.CanvasConfigurator", "MajdataPlay.ScreenPosCanvasLayoutApplier"]
+
+[node name="Sub_Display" type="Control" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 0.5
+offset_top = -960
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 0.5
+offset_bottom = -510
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas"]
+
+[node name="Sub_Cover" type="ColorRect" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = -1470
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = -1080
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "UnityEngine.UI.Image"]
+
+[node name="Main_Display" type="Control" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = -1080
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas"]
+
+[node name="Manager" type="Control" parent="CanvasTemplate/Main_Display"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -50
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 50
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "MajdataPlay.Scenes.Setting.SettingManager"]
+
+[node name="BG" type="Control" parent="CanvasTemplate/Main_Display"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -50
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 50
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="RingLine" type="TextureRect" parent="CanvasTemplate/Main_Display/BG"]
+metadata/draw_queue = 2899
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.0010549142, 0.999156058, 0.5786947, 0.421468019, 0.0010549142, -0.0003165131, 0.5786947, 0.0359293222, 1.0003165, -0.0003165131, 0.964152038, 0.0359293222, 1.0003165, -0.0003165131, 0.964152038, 0.0359293222, 1.0003165, 0.999156058, 0.964152038, 0.421468019, 0.0010549142, 0.999156058, 0.5786947, 0.421468019)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(-0.00569618726, 1.007595, 0.5760905, 0.424723268, -0.00569618726, -0.00759499427, 0.5760905, 0.0331217051, 1.0056963, -0.00759499427, 0.966227233, 0.0331217051, 1.0056963, -0.00759499427, 0.966227233, 0.0331217051, 1.0056963, 1.007595, 0.966227233, 0.424723268, -0.00569618726, 1.007595, 0.5760905, 0.424723268)
+metadata/ui_expanded_atlas = ExtResource("2")
+anchor_left = 0.5
+offset_left = -393
+anchor_top = 0.5
+offset_top = -393
+anchor_right = 0.5
+offset_right = 393
+anchor_bottom = 0.5
+offset_bottom = 393
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_1")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage"]
+
+[node name="RingCircle" type="TextureRect" parent="CanvasTemplate/Main_Display/BG"]
+metadata/ui_shader = "Maj/UI/Default"
+metadata/ui_alpha = true
+metadata/ui_legacy = PackedVector4Array(0, 0.9922623, 0.3095703, 0.529602051, 0, 0.006891231, 0.3095703, 0.387390137, 1, 0.006891231, 0.561035156, 0.387390137, 1, 0.006891231, 0.561035156, 0.387390137, 1, 0.9922623, 0.561035156, 0.529602051, 0, 0.9922623, 0.3095703, 0.529602051)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(-0.009061405, 1.01693165, 0.3072917, 0.5331624, -0.009061405, -0.0169327557, 0.3072917, 0.383951783, 1.00906169, -0.0169327557, 0.563313842, 0.383951783, 1.00906169, -0.0169327557, 0.563313842, 0.383951783, 1.00906169, 1.01693165, 0.563313842, 0.5331624, -0.009061405, 1.01693165, 0.3072917, 0.5331624)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Board", "queue": 2900, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 0.5019608, "_ReferenceOpacity": 0.85, "_TintStrength": 0.4, "_FrostStrength": 0.08, "_LiquidTintStrength": 0.0, "_LiquidArtworkBlend": 0.4233333, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 0.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 1.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 1.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.0, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.435302764, 0.5414429, 0, 0), "_GlassShape": Vector4(515, 291.25, 26.2125015, 1), "_GlassUvToLocal": Vector4(4096, 4096, -1783, -2217.75), "_LiquidGlassRect": Vector4(0, 0, 514, 290.684479), "_LiquidGlassShape": Vector4(34.8821373, 0, 1, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(34.8821373, 34.8821373, 34.8821373, 34.8821373), "_LiquidGlassOptics": Vector4(232.547592, 279.057129, 18.16778, 10.5978718), "_LiquidGlassSpriteRect": Vector4(0, 0, 515, 291.25), "_LiquidGlassSpriteCorners": Vector4(69.9, 69.9, 69.9, 69.9), "_LiquidGlassUvToLocal": Vector4(4096, 4096, -1783, -2217.75), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-514, -295, 1028, 590), "_LiquidContourUV": Vector4(0.990291238, 1.9845494, 0.193923518, -0.932430267), "_LiquidContourClamp": Vector4(0.5001221, 0.000244140625, 0.7498779, 0.283935547), "_LiquidContourDecode": Vector2(593.00116, -514.2867), "captureQueue": 2900 }
+anchor_left = 0.5
+offset_left = -514
+anchor_top = 0.5
+offset_top = -295
+anchor_right = 0.5
+offset_right = 514
+anchor_bottom = 0.5
+offset_bottom = 295
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_2")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(1, 1, 1, 0.85)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="RingCircle (1)" type="TextureRect" parent="CanvasTemplate/Main_Display/BG"]
+metadata/ui_shader = "Maj/UI/Default"
+metadata/ui_alpha = true
+metadata/ui_legacy = PackedVector4Array(0.00131234783, 0.9986877, 0.313964844, 0.377197266, 0.00131234783, -0.00131237635, 0.313964844, 0.2841797, 0.99969, -0.00131237635, 0.5571289, 0.2841797, 0.99969, -0.00131237635, 0.5571289, 0.2841797, 0.99969, 0.9986877, 0.5571289, 0.377197266, 0.00131234783, 0.9986877, 0.313964844, 0.377197266)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(-0.00921272, 1.03674543, 0.311401367, 0.3807373, -0.00921272, -0.03674545, 0.311401367, 0.2808838, 1.00921273, -0.03674545, 0.559448242, 0.2808838, 1.00921273, -0.03674545, 0.559448242, 0.2808838, 1.00921273, 1.03674543, 0.559448242, 0.3807373, -0.00921272, 1.03674543, 0.311401367, 0.3807373)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/tint_atlas = ExtResource("1")
+metadata/backdrop = { "role": "Board", "queue": 2900, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 0.4980392, "_ReferenceOpacity": 0.85, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 0.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 1.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 1.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.0, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.4354248, 0.669189453, 0, 0), "_GlassShape": Vector4(498, 190.5, 17.145, 1), "_GlassUvToLocal": Vector4(4096, 4096, -1783.5, -2741), "_LiquidGlassRect": Vector4(0, 0, 496.6929, 190), "_LiquidGlassShape": Vector4(22.8, 0, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(22.8, 22.8, 22.8, 22.8), "_LiquidGlassOptics": Vector4(76, 91.2000046, 11.875, 6.927083), "_LiquidGlassSpriteRect": Vector4(0, 0, 498, 190.5), "_LiquidGlassSpriteCorners": Vector4(45.7199974, 45.7199974, 45.7199974, 45.7199974), "_LiquidGlassUvToLocal": Vector4(4096, 4096, -1783.5, -2741), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0.435302764, 0.5414429, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0.14), "rect": Vector4(-497.5, -190, 995, 380), "_LiquidContourUV": Vector4(1, 2, -0.08337402, -0.812255859), "_LiquidContourClamp": Vector4(0.230102539, 0.432373047, 0.473999023, 0.619873047), "_LiquidContourDecode": Vector2(211.559158, -190.5), "captureQueue": 2900 }
+anchor_left = 0.5
+offset_left = -497.5
+anchor_top = 0.5
+offset_top = -190
+anchor_right = 0.5
+offset_right = 497.5
+anchor_bottom = 0.5
+offset_bottom = 190
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_3")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(1, 1, 1, 0.85)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="OptionBG" type="TextureRect" parent="CanvasTemplate/Main_Display/BG"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.0005229976, 0.999218762, 0.2991333, 0.2658081, 0.0005229976, -0.0007813074, 0.2991333, 0.187805176, 1.000523, -0.0007813074, 0.415710449, 0.187805176, 1.000523, -0.0007813074, 0.415710449, 0.187805176, 1.000523, 0.999218762, 0.415710449, 0.2658081, 0.0005229976, 0.999218762, 0.2991333, 0.2658081)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(-0.026527524, 1.05112255, 0.295979828, 0.269856751, -0.026527524, -0.0511209145, 0.295979828, 0.183878541, 1.02652669, -0.0511209145, 0.418741882, 0.183878541, 1.02652669, -0.0511209145, 0.418741882, 0.183878541, 1.02652669, 1.05112255, 0.418741882, 0.269856751, -0.026527524, 1.05112255, 0.295979828, 0.269856751)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/tint_atlas = ExtResource("1")
+metadata/backdrop = { "role": "Category", "queue": 2000, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 0.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 1.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 1.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.0, "_LiquidGlassClipSmoothness": 3.55, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.35736084, 0.7731323, 0, 0), "_GlassShape": Vector4(238.75, 159.75, 14.3775005, 1), "_GlassUvToLocal": Vector4(4096, 4096, -1463.75, -3166.75), "_LiquidGlassRect": Vector4(0, -0.249603271, 223.5, 159.2504), "_LiquidGlassShape": Vector4(19.14, 0, 1, 1), "_LiquidGlassCircle": Vector4(-0.289778352, 6.34691763, 238.5784, 235.715454), "_LiquidGlassCorners": Vector4(19.14, 19.14, 19.14, 19.14), "_LiquidGlassOptics": Vector4(63.8, 76.5600052, 9.96875, 5.81510448), "_LiquidGlassSpriteRect": Vector4(0, -0.25, 238.75, 159.5), "_LiquidGlassSpriteCorners": Vector4(38.28, 38.28, 38.28, 38.28), "_LiquidGlassUvToLocal": Vector4(4096, 4096, -1463.75, -3166.75), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0.435302764, 0.5414429, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0.14), "rect": Vector4(-223.5, -159.5, 447, 319), "_LiquidContourUV": Vector4(1.00104713, 2.00313, 0.425223947, -1.037454), "_LiquidContourClamp": Vector4(0.724243164, 0.432373047, 0.8416748, 0.5900879), "_LiquidContourDecode": Vector2(290.21463, -235.271255), "captureQueue": 2990 }
+anchor_left = 0.5
+offset_left = -223.5
+anchor_top = 0.5
+offset_top = -159.5
+anchor_right = 0.5
+offset_right = 223.5
+anchor_bottom = 0.5
+offset_bottom = 159.5
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_4")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="MenuList" type="Control" parent="CanvasTemplate/Main_Display"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -269.999939
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = -169.999954
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas"]
+
+[node name="TitleDisplayers" type="Control" parent="CanvasTemplate/Main_Display/MenuList"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -71.00008
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 28.9999237
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas"]
+
+[node name="CategoryNavigation" type="Control" parent="CanvasTemplate/Main_Display/MenuList/TitleDisplayers"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -50
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 50
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasGroup"]
+
+[node name="L" type="TextureRect" parent="CanvasTemplate/Main_Display/MenuList/TitleDisplayers/CategoryNavigation"]
+metadata/bindButton = PackedInt32Array()
+metadata/bindSensor = PackedInt32Array(15)
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 1.4
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = -112
+anchor_top = 0.5
+offset_top = -16
+anchor_right = 0.5
+offset_right = -80
+anchor_bottom = 0.5
+offset_bottom = 16
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_5")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="R" type="TextureRect" parent="CanvasTemplate/Main_Display/MenuList/TitleDisplayers/CategoryNavigation"]
+metadata/bindButton = PackedInt32Array()
+metadata/bindSensor = PackedInt32Array(8)
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 1.4
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = 80
+anchor_top = 0.5
+offset_top = -16
+anchor_right = 0.5
+offset_right = 112
+anchor_bottom = 0.5
+offset_bottom = 16
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_6")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="Menus" type="Control" parent="CanvasTemplate/Main_Display/MenuList"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -70
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 30
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas"]
+
+[node name="Buttons" type="Control" parent="CanvasTemplate/Main_Display/MenuList"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -50
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 50
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas"]
+
+[node name="Left" type="TextureRect" parent="CanvasTemplate/Main_Display/MenuList/Buttons"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.06748466, 0.847619057, 0.447998047, 0.256103516, 0.06748466, 0.06666666, 0.447998047, 0.236083984, 0.9263804, 0.06666666, 0.482177734, 0.236083984, 0.9263804, 0.06666666, 0.482177734, 0.236083984, 0.9263804, 0.847619057, 0.482177734, 0.256103516, 0.06748466, 0.847619057, 0.447998047, 0.256103516)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(0, 1, 0.4453125, 0.260009766, 0, 0, 0.4453125, 0.234375, 1, 0, 0.485107422, 0.234375, 1, 0, 0.485107422, 0.234375, 1, 1, 0.485107422, 0.260009766, 0, 1, 0.4453125, 0.260009766)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Peripheral", "queue": 3500, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 1.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 1.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.0, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.45526123, 0.7528076, 0, 0), "_GlassShape": Vector4(81.5, 52.5, 4.72500038, 1), "_GlassUvToLocal": Vector4(4096, 4096, -1905.5, -3083.5), "_LiquidGlassRect": Vector4(0, -3.81469727e-06, 81.215, 52.6649971), "_LiquidGlassShape": Vector4(52.665, 0, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(52.665, 52.665, 52.665, 52.665), "_LiquidGlassOptics": Vector4(35.5488739, 42.65865, 3.29156256, 1.92007816), "_LiquidGlassSpriteRect": Vector4(0, 0, 81.5, 52.5), "_LiquidGlassSpriteCorners": Vector4(52.5, 52.5, 52.5, 52.5), "_LiquidGlassUvToLocal": Vector4(4096, 4096, -1905.5, -3083.5), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-81.215, -52.665, 162.43, 105.33), "_LiquidContourUV": Vector4(1, 2, -0.0725097656, -0.816894531), "_LiquidContourClamp": Vector4(0.372436523, 0.6623535, 0.412963867, 0.7150879), "_LiquidContourDecode": Vector2(76.36753, -52.5), "captureQueue": 3500 }
+metadata/bindButton = PackedInt32Array()
+metadata/bindSensor = PackedInt32Array(12, 30, 13)
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 1.2
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = -253.215
+anchor_top = 0.5
+offset_top = 353.335
+anchor_right = 0.5
+offset_right = -90.785
+anchor_bottom = 0.5
+offset_bottom = 458.665
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_7")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Behaviours.UI.ButtonAnimation", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Right" type="TextureRect" parent="CanvasTemplate/Main_Display/MenuList/Buttons"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.06748466, 0.847619057, 0.447998047, 0.211669922, 0.06748466, 0.06666666, 0.447998047, 0.191650391, 0.9263804, 0.06666666, 0.482177734, 0.191650391, 0.9263804, 0.06666666, 0.482177734, 0.191650391, 0.9263804, 0.847619057, 0.482177734, 0.211669922, 0.06748466, 0.847619057, 0.447998047, 0.211669922)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(0, 1, 0.4453125, 0.215576172, 0, 0, 0.4453125, 0.1899414, 1, 0, 0.485107422, 0.1899414, 1, 0, 0.485107422, 0.1899414, 1, 1, 0.485107422, 0.215576172, 0, 1, 0.4453125, 0.215576172)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Peripheral", "queue": 3500, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 1.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 1.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.0, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.45526123, 0.7972412, 0, 0), "_GlassShape": Vector4(81.5, 52.5, 4.72500038, 1), "_GlassUvToLocal": Vector4(4096, 4096, -1905.5, -3265.5), "_LiquidGlassRect": Vector4(0, -3.81469727e-06, 81.215, 52.6649971), "_LiquidGlassShape": Vector4(52.665, 0, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(52.665, 52.665, 52.665, 52.665), "_LiquidGlassOptics": Vector4(35.5488739, 42.65865, 3.29156256, 1.92007816), "_LiquidGlassSpriteRect": Vector4(0, 0, 81.5, 52.5), "_LiquidGlassSpriteCorners": Vector4(52.5, 52.5, 52.5, 52.5), "_LiquidGlassUvToLocal": Vector4(4096, 4096, -1905.5, -3265.5), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-81.215, -52.665, 162.43, 105.33), "_LiquidContourUV": Vector4(1, 2, -0.11328125, -0.9057617), "_LiquidContourClamp": Vector4(0.331665039, 0.6623535, 0.372192383, 0.7150879), "_LiquidContourDecode": Vector2(76.36753, -52.5), "captureQueue": 3500 }
+metadata/bindButton = PackedInt32Array()
+metadata/bindSensor = PackedInt32Array(11, 28, 10)
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 1.2
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = 99.785
+anchor_top = 0.5
+offset_top = 353.335
+anchor_right = 0.5
+offset_right = 262.215
+anchor_bottom = 0.5
+offset_bottom = 458.665
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_8")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Behaviours.UI.ButtonAnimation", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Description" type="Label" parent="CanvasTemplate/Main_Display"]
+metadata/marquee = Vector3(1, 60, 0.25)
+anchor_left = 0.5
+offset_left = -395.464
+anchor_top = 0.5
+offset_top = 209.935
+anchor_right = 0.5
+offset_right = 403.716
+anchor_bottom = 0.5
+offset_bottom = 284.065
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+theme_override_fonts/font = SubResource("font_set_1")
+clip_text = true
+text = "this is a description"
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 1
+vertical_alignment = 1
+self_modulate = Color(0.239215687, 0.239215687, 0.239215687, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "TMPro.TextMeshProUGUI", "MajdataPlay.Misc.Base.TMPMarqueeText", "UnityEngine.Canvas"]
+
+[node name="CircleMask" type="TextureRect" parent="CanvasTemplate/Main_Display"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = -1080
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("4")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image"]
+
+[node name="Buttons" type="Control" parent="CanvasTemplate/Main_Display"]
+anchor_left = 0.5
+offset_left = -50
+anchor_top = 0.5
+offset_top = -50
+anchor_right = 0.5
+offset_right = 50
+anchor_bottom = 0.5
+offset_bottom = 50
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform"]
+
+[node name="Button1" type="TextureRect" parent="CanvasTemplate/Main_Display/Buttons"]
+metadata/draw_queue = 3501
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.0912980437, 0.9982152, 0.029622402, 0.4589436, 0.0912980437, -0.00142752624, 0.029622402, 0.345052063, 0.911042452, -0.00142752624, 0.143554688, 0.345052063, 0.911042452, -0.00142752624, 0.143554688, 0.345052063, 0.911042452, 0.9982152, 0.143554688, 0.4589436, 0.0912980437, 0.9982152, 0.029622402, 0.4589436)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(0.06963333, 1.03285873, 0.0266113281, 0.462890625, 0.06963333, -0.03285577, 0.0266113281, 0.341471374, 0.930365, -0.03285577, 0.146240234, 0.341471374, 0.930365, -0.03285577, 0.146240234, 0.341471374, 0.930365, 1.03285873, 0.146240234, 0.462890625, 0.06963333, 1.03285873, 0.0266113281, 0.462890625)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/bindButton = PackedInt32Array(0)
+metadata/bindSensor = PackedInt32Array(0)
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 0.9
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = 78.1358643
+anchor_top = 0.5
+offset_top = -646.759155
+anchor_right = 0.5
+offset_right = 361.455872
+anchor_bottom = 0.5
+offset_bottom = -414.509155
+rotation = -5.89048624
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_9")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(1, 1, 1, 0)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="BG" type="TextureRect" parent="CanvasTemplate/Main_Display/Buttons/Button1"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.0912980437, 0.9982152, 0.16414389, 0.4589436, 0.0912980437, -0.00142752624, 0.16414389, 0.345052063, 0.911042452, -0.00142752624, 0.278076172, 0.345052063, 0.911042452, -0.00142752624, 0.278076172, 0.345052063, 0.911042452, 0.9982152, 0.278076172, 0.4589436, 0.0912980437, 0.9982152, 0.16414389, 0.4589436)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(0.0696333051, 1.03285873, 0.161132813, 0.462890625, 0.0696333051, -0.03285577, 0.161132813, 0.341471374, 0.930364966, -0.03285577, 0.280761719, 0.341471374, 0.930364966, -0.03285577, 0.280761719, 0.341471374, 0.930364966, 1.03285873, 0.280761719, 0.462890625, 0.0696333051, 1.03285873, 0.161132813, 0.462890625)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Peripheral", "queue": 3500, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 1.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.22, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.220947266, 0.597819, 0, 0), "_GlassShape": Vector4(0, 0, 0, 0), "_GlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidGlassRect": Vector4(0, 0, 116.125, 116.125), "_LiquidGlassShape": Vector4(116.125, 1, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(116.125, 116.125, 116.125, 116.125), "_LiquidGlassOptics": Vector4(46.45, 55.74, 7.2578125, 4.23372364), "_LiquidGlassSpriteRect": Vector4(0, 0, 233.333344, 233.333344), "_LiquidGlassSpriteCorners": Vector4(233.333344, 233.333344, 233.333344, 233.333344), "_LiquidGlassUvToLocal": Vector4(4096.00049, 4096.001, -905.000061, -2448.66724), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-141.66, -116.125, 283.32, 232.25), "_LiquidContourUV": Vector4(1.0007143, 2.00142884, -0.0486197248, -0.649373055), "_LiquidContourClamp": Vector4(0.115112305, 0.432373047, 0.2298584, 0.661865234), "_LiquidContourDecode": Vector2(332.102966, -233.333344), "captureQueue": 3500 }
+anchor_left = 0.5
+offset_left = -141.66
+anchor_top = 0.5
+offset_top = -116.125
+anchor_right = 0.5
+offset_right = 141.66
+anchor_bottom = 0.5
+offset_bottom = 116.125
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_10")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="SettingsCalibrationIcon" type="TextureRect" parent="CanvasTemplate/Main_Display/Buttons/Button1"]
+metadata/draw_queue = 3501
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+anchor_left = 0.5
+offset_left = -25
+anchor_top = 0.5
+offset_top = 45
+anchor_right = 0.5
+offset_right = 25
+anchor_bottom = 0.5
+offset_bottom = 95
+rotation = -0.392699122
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_11")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(0.309803933, 0.34117648, 0.3882353, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage"]
+
+[node name="Button2" type="Control" parent="CanvasTemplate/Main_Display/Buttons"]
+metadata/bindButton = PackedInt32Array(1)
+metadata/bindSensor = PackedInt32Array()
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 0.9
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = 389.4261
+anchor_top = 0.5
+offset_top = -336.311432
+anchor_right = 0.5
+offset_right = 673.0761
+anchor_bottom = 0.5
+offset_bottom = -103.791435
+rotation = -5.105088
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="BG" type="TextureRect" parent="CanvasTemplate/Main_Display/Buttons/Button2"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.0898763, 0.9982152, 0.16414389, 0.4589436, 0.0898763, -0.00142751646, 0.16414389, 0.345052063, 0.9124723, -0.00142751646, 0.278076172, 0.345052063, 0.9124723, -0.00142751646, 0.278076172, 0.345052063, 0.9124723, 0.9982152, 0.278076172, 0.4589436, 0.0898763, 0.9982152, 0.16414389, 0.4589436)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(0.06813618, 1.03285873, 0.161132813, 0.462890625, 0.06813618, -0.0328557566, 0.161132813, 0.341471374, 0.931862056, -0.0328557566, 0.280761719, 0.341471374, 0.931862056, -0.0328557566, 0.280761719, 0.341471374, 0.931862056, 1.03285873, 0.280761719, 0.462890625, 0.06813618, 1.03285873, 0.161132813, 0.462890625)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Peripheral", "queue": 3500, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 1.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.22, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.220947266, 0.597819, 0, 0), "_GlassShape": Vector4(0, 0, 0, 0), "_GlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidGlassRect": Vector4(0, 0, 116.385, 116.385), "_LiquidGlassShape": Vector4(116.385, 1, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(116.385, 116.385, 116.385, 116.385), "_LiquidGlassOptics": Vector4(46.554, 55.8648033, 7.274063, 4.243203), "_LiquidGlassSpriteRect": Vector4(0, 0, 233.333344, 233.333344), "_LiquidGlassSpriteCorners": Vector4(233.333344, 233.333344, 233.333344, 233.333344), "_LiquidGlassUvToLocal": Vector4(4096.00049, 4096.001, -905.000061, -2448.66724), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-141.485, -116.385, 282.97, 232.77), "_LiquidContourUV": Vector4(1.0007143, 2.00142884, -0.0486197248, -0.649373055), "_LiquidContourClamp": Vector4(0.115112305, 0.432373047, 0.2298584, 0.661865234), "_LiquidContourDecode": Vector2(332.102966, -233.333344), "captureQueue": 3500 }
+anchor_left = 0
+offset_left = 0.339996338
+anchor_top = 0
+offset_top = -0.125
+anchor_right = 1
+offset_right = -0.339996338
+anchor_bottom = 1
+offset_bottom = 0.125
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_10")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Image" type="Control" parent="CanvasTemplate/Main_Display/Buttons/Button2"]
+metadata/draw_queue = 3501
+anchor_left = 0.5
+offset_left = -20
+anchor_top = 0.5
+offset_top = 50
+anchor_right = 0.5
+offset_right = 20
+anchor_bottom = 0.5
+offset_bottom = 90
+rotation = -1.17278671
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0.858823538, 0.7529412, 0.521568656, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "Unity.VectorGraphics.SVGImage"]
+
+[node name="Button3" type="Control" parent="CanvasTemplate/Main_Display/Buttons"]
+metadata/bindButton = PackedInt32Array(2)
+metadata/bindSensor = PackedInt32Array()
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 0.9
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = 391.419983
+anchor_top = 0.5
+offset_top = 104.322639
+anchor_right = 0.5
+offset_right = 676.519958
+anchor_bottom = 0.5
+offset_bottom = 338.032654
+rotation = -4.31968975
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="BG" type="TextureRect" parent="CanvasTemplate/Main_Display/Buttons/Button3"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.0905075744, 0.9982152, 0.029622402, 0.4589436, 0.0905075744, -0.00142753485, 0.029622402, 0.345052063, 0.911837459, -0.00142753485, 0.143554688, 0.345052063, 0.911837459, -0.00142753485, 0.143554688, 0.345052063, 0.911837459, 0.9982152, 0.143554688, 0.4589436, 0.0905075744, 0.9982152, 0.029622402, 0.4589436)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(0.06880094, 1.03285873, 0.0266113281, 0.462890625, 0.06880094, -0.032855764, 0.0266113281, 0.341471374, 0.9311974, -0.032855764, 0.146240234, 0.341471374, 0.9311974, -0.032855764, 0.146240234, 0.341471374, 0.9311974, 1.03285873, 0.146240234, 0.462890625, 0.06880094, 1.03285873, 0.0266113281, 0.462890625)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Peripheral", "queue": 3500, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 1.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.22, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.08642578, 0.597819, 0, 0), "_GlassShape": Vector4(0, 0, 0, 0), "_GlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidGlassRect": Vector4(0, 0, 115.98, 115.98), "_LiquidGlassShape": Vector4(115.98, 1, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(115.98, 115.98, 115.98, 115.98), "_LiquidGlassOptics": Vector4(46.3920021, 55.6704063, 7.24874973, 4.22843742), "_LiquidGlassSpriteRect": Vector4(0, 0, 233.333344, 233.333344), "_LiquidGlassSpriteCorners": Vector4(233.333344, 233.333344, 233.333344, 233.333344), "_LiquidGlassUvToLocal": Vector4(4096.00049, 4096.001, -354.000031, -2448.66724), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-141.21, -115.98, 282.42, 231.96), "_LiquidContourUV": Vector4(1.0007143, 2.00142884, -0.0289923958, -0.649373055), "_LiquidContourClamp": Vector4(0.000122070313, 0.432373047, 0.114868164, 0.661865234), "_LiquidContourDecode": Vector2(332.102966, -233.333344), "captureQueue": 3500 }
+anchor_left = 0
+offset_left = 1.33999634
+anchor_top = 0
+offset_top = 0.875
+anchor_right = 1
+offset_right = -1.33999634
+anchor_bottom = 1
+offset_bottom = -0.875
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_9")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Image" type="Control" parent="CanvasTemplate/Main_Display/Buttons/Button3"]
+metadata/draw_queue = 3501
+anchor_left = 0.5
+offset_left = -20
+anchor_top = 0.5
+offset_top = 50
+anchor_right = 0.5
+offset_right = 20
+anchor_bottom = 0.5
+offset_bottom = 90
+rotation = -1.9648782
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0.858823538, 0.7529412, 0.521568656, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "Unity.VectorGraphics.SVGImage"]
+
+[node name="Button4" type="Control" parent="CanvasTemplate/Main_Display/Buttons"]
+metadata/bindButton = PackedInt32Array(3)
+metadata/bindSensor = PackedInt32Array()
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 0.9
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = 79.5636
+anchor_top = 0.5
+offset_top = 422.076538
+anchor_right = 0.5
+offset_right = 368.0536
+anchor_bottom = 0.5
+offset_bottom = 658.5665
+rotation = -3.53429174
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="BG" type="TextureRect" parent="CanvasTemplate/Main_Display/Buttons/Button4"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.09114286, 0.9982152, 0.029622402, 0.4589436, 0.09114286, -0.0014275366, 0.029622402, 0.345052063, 0.9111985, -0.0014275366, 0.143554688, 0.345052063, 0.9111985, -0.0014275366, 0.143554688, 0.345052063, 0.9111985, 0.9982152, 0.143554688, 0.4589436, 0.09114286, 0.9982152, 0.029622402, 0.4589436)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(0.0694699138, 1.03285873, 0.0266113281, 0.462890625, 0.0694699138, -0.032855764, 0.0266113281, 0.341471374, 0.9305284, -0.032855764, 0.146240234, 0.341471374, 0.9305284, -0.032855764, 0.146240234, 0.341471374, 0.9305284, 1.03285873, 0.146240234, 0.462890625, 0.0694699138, 1.03285873, 0.0266113281, 0.462890625)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Peripheral", "queue": 3500, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 1.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.22, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.08642578, 0.597819, 0, 0), "_GlassShape": Vector4(0, 0, 0, 0), "_GlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidGlassRect": Vector4(0, 0, 116.37, 116.37), "_LiquidGlassShape": Vector4(116.37, 1, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(116.37, 116.37, 116.37, 116.37), "_LiquidGlassOptics": Vector4(46.548, 55.8576, 7.273125, 4.242656), "_LiquidGlassSpriteRect": Vector4(0, 0, 233.333344, 233.333344), "_LiquidGlassSpriteCorners": Vector4(233.333344, 233.333344, 233.333344, 233.333344), "_LiquidGlassUvToLocal": Vector4(4096.00049, 4096.001, -354.000031, -2448.66724), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-141.905, -116.37, 283.81, 232.74), "_LiquidContourUV": Vector4(1.0007143, 2.00142884, -0.0289923958, -0.649373055), "_LiquidContourClamp": Vector4(0.000122070313, 0.432373047, 0.114868164, 0.661865234), "_LiquidContourDecode": Vector2(332.102966, -233.333344), "captureQueue": 3500 }
+anchor_left = 0
+offset_left = 2.33999634
+anchor_top = 0
+offset_top = 1.875
+anchor_right = 1
+offset_right = -2.33999634
+anchor_bottom = 1
+offset_bottom = -1.875
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_9")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Image" type="TextureRect" parent="CanvasTemplate/Main_Display/Buttons/Button4"]
+metadata/draw_queue = 3501
+anchor_left = 0.5
+offset_left = -20
+anchor_top = 0.5
+offset_top = 50
+anchor_right = 0.5
+offset_right = 20
+anchor_bottom = 0.5
+offset_bottom = 90
+rotation = -3.14159274
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("5")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(0.858823538, 0.7529412, 0.521568656, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "Unity.VectorGraphics.SVGImage"]
+
+[node name="Button5" type="Control" parent="CanvasTemplate/Main_Display/Buttons"]
+metadata/bindButton = PackedInt32Array(4)
+metadata/bindSensor = PackedInt32Array()
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 0.9
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = -365.163269
+anchor_top = 0.5
+offset_top = 418.757019
+anchor_right = 0.5
+offset_right = -78.93324
+anchor_bottom = 0.5
+offset_bottom = 653.387
+rotation = -2.7488935
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="BG" type="TextureRect" parent="CanvasTemplate/Main_Display/Buttons/Button5"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.09052183, 0.9982152, 0.16414389, 0.4589436, 0.09052183, -0.00142753019, 0.16414389, 0.345052063, 0.9118231, -0.00142753019, 0.278076172, 0.345052063, 0.9118231, -0.00142753019, 0.278076172, 0.345052063, 0.9118231, 0.9982152, 0.278076172, 0.4589436, 0.09052183, 0.9982152, 0.16414389, 0.4589436)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(0.0688159242, 1.03285873, 0.161132813, 0.462890625, 0.0688159242, -0.0328557678, 0.161132813, 0.341471374, 0.9311823, -0.0328557678, 0.280761719, 0.341471374, 0.9311823, -0.0328557678, 0.280761719, 0.341471374, 0.9311823, 1.03285873, 0.280761719, 0.462890625, 0.0688159242, 1.03285873, 0.161132813, 0.462890625)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Peripheral", "queue": 3500, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 1.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.22, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.220947266, 0.597819, 0, 0), "_GlassShape": Vector4(0, 0, 0, 0), "_GlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidGlassRect": Vector4(0, 0, 116.44, 116.44), "_LiquidGlassShape": Vector4(116.44, 1, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(116.44, 116.44, 116.44, 116.44), "_LiquidGlassOptics": Vector4(46.576, 55.8912, 7.2775, 4.24520874), "_LiquidGlassSpriteRect": Vector4(0, 0, 233.333344, 233.333344), "_LiquidGlassSpriteCorners": Vector4(233.333344, 233.333344, 233.333344, 233.333344), "_LiquidGlassUvToLocal": Vector4(4096.00049, 4096.001, -905.000061, -2448.66724), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-141.775009, -116.44, 283.550018, 232.88), "_LiquidContourUV": Vector4(1.0007143, 2.00142884, -0.0486197248, -0.649373055), "_LiquidContourClamp": Vector4(0.115112305, 0.432373047, 0.2298584, 0.661865234), "_LiquidContourDecode": Vector2(332.102966, -233.333344), "captureQueue": 3500 }
+anchor_left = 0
+offset_left = 1.33999634
+anchor_top = 0
+offset_top = 0.875
+anchor_right = 1
+offset_right = -1.33999634
+anchor_bottom = 1
+offset_bottom = -0.875
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_10")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Image" type="TextureRect" parent="CanvasTemplate/Main_Display/Buttons/Button5"]
+metadata/draw_queue = 3501
+anchor_left = 0.5
+offset_left = -20
+anchor_top = 0.5
+offset_top = 50
+anchor_right = 0.5
+offset_right = 20
+anchor_bottom = 0.5
+offset_bottom = 90
+rotation = -3.14159274
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = ExtResource("6")
+expand_mode = 1
+stretch_mode = 0
+self_modulate = Color(0.858823538, 0.7529412, 0.521568656, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "Unity.VectorGraphics.SVGImage"]
+
+[node name="Button6" type="Control" parent="CanvasTemplate/Main_Display/Buttons"]
+metadata/bindButton = PackedInt32Array(5)
+metadata/bindSensor = PackedInt32Array()
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 0.9
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = -669.2501
+anchor_top = 0.5
+offset_top = 103.202171
+anchor_right = 0.5
+offset_right = -387.2201
+anchor_bottom = 0.5
+offset_bottom = 334.402161
+rotation = -1.96349537
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+metadata/unity_components = ["UnityEngine.RectTransform", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="BG" type="TextureRect" parent="CanvasTemplate/Main_Display/Buttons/Button6"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.09274896, 0.9982152, 0.029622402, 0.4589436, 0.09274896, -0.001427516, 0.029622402, 0.345052063, 0.9095832, -0.001427516, 0.143554688, 0.345052063, 0.9095832, -0.001427516, 0.143554688, 0.345052063, 0.9095832, 0.9982152, 0.143554688, 0.4589436, 0.09274896, 0.9982152, 0.029622402, 0.4589436)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(0.07116115, 1.03285885, 0.0266113281, 0.462890625, 0.07116115, -0.03285574, 0.0266113281, 0.341471374, 0.9288372, -0.03285574, 0.146240234, 0.341471374, 0.9288372, -0.03285574, 0.146240234, 0.341471374, 0.9288372, 1.03285885, 0.146240234, 0.462890625, 0.07116115, 1.03285885, 0.0266113281, 0.462890625)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Peripheral", "queue": 3500, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 1.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.22, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.08642578, 0.597819, 0, 0), "_GlassShape": Vector4(0, 0, 0, 0), "_GlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidGlassRect": Vector4(0, 0, 115.725, 115.725), "_LiquidGlassShape": Vector4(115.725, 1, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(115.725, 115.725, 115.725, 115.725), "_LiquidGlassOptics": Vector4(46.29, 55.5480042, 7.232813, 4.21914053), "_LiquidGlassSpriteRect": Vector4(0, 0, 233.333344, 233.333344), "_LiquidGlassSpriteCorners": Vector4(233.333344, 233.333344, 233.333344, 233.333344), "_LiquidGlassUvToLocal": Vector4(4096.00049, 4096.001, -354.000031, -2448.66724), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-141.675, -115.725, 283.35, 231.45), "_LiquidContourUV": Vector4(1.0007143, 2.00142884, -0.0289923958, -0.649373055), "_LiquidContourClamp": Vector4(0.000122070313, 0.432373047, 0.114868164, 0.661865234), "_LiquidContourDecode": Vector2(332.102966, -233.333344), "captureQueue": 3500 }
+anchor_left = 0
+offset_left = -0.660003662
+anchor_top = 0
+offset_top = -0.125
+anchor_right = 1
+offset_right = 0.660003662
+anchor_bottom = 1
+offset_bottom = 0.125
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_9")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Image" type="Control" parent="CanvasTemplate/Main_Display/Buttons/Button6"]
+metadata/draw_queue = 3501
+anchor_left = 0.5
+offset_left = -20
+anchor_top = 0.5
+offset_top = 50
+anchor_right = 0.5
+offset_right = 20
+anchor_bottom = 0.5
+offset_bottom = 90
+rotation = -4.313373
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0.858823538, 0.7529412, 0.521568656, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "Unity.VectorGraphics.SVGImage"]
+
+[node name="Button7" type="Control" parent="CanvasTemplate/Main_Display/Buttons"]
+metadata/bindButton = PackedInt32Array(6)
+metadata/bindSensor = PackedInt32Array()
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 0.9
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = -670.3862
+anchor_top = 0.5
+offset_top = -334.966278
+anchor_right = 0.5
+offset_right = -387.8662
+anchor_bottom = 0.5
+offset_bottom = -103.376282
+rotation = -1.17809713
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="BG" type="TextureRect" parent="CanvasTemplate/Main_Display/Buttons/Button7"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.09276695, 0.9982152, 0.16414389, 0.4589436, 0.09276695, -0.00142751692, 0.16414389, 0.345052063, 0.9095651, -0.00142751692, 0.278076172, 0.345052063, 0.9095651, -0.00142751692, 0.278076172, 0.345052063, 0.9095651, 0.9982152, 0.278076172, 0.4589436, 0.09276695, 0.9982152, 0.16414389, 0.4589436)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(0.07118007, 1.03285873, 0.161132813, 0.462890625, 0.07118007, -0.03285576, 0.161132813, 0.341471374, 0.928818166, -0.03285576, 0.280761719, 0.341471374, 0.928818166, -0.03285576, 0.280761719, 0.341471374, 0.928818166, 1.03285873, 0.280761719, 0.462890625, 0.07118007, 1.03285873, 0.161132813, 0.462890625)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Peripheral", "queue": 3500, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 1.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.22, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.220947266, 0.597819, 0, 0), "_GlassShape": Vector4(0, 0, 0, 0), "_GlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidGlassRect": Vector4(0, 0, 115.92, 115.92), "_LiquidGlassShape": Vector4(115.92, 1, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(115.92, 115.92, 115.92, 115.92), "_LiquidGlassOptics": Vector4(46.368, 55.6416, 7.245, 4.22624969), "_LiquidGlassSpriteRect": Vector4(0, 0, 233.333344, 233.333344), "_LiquidGlassSpriteCorners": Vector4(233.333344, 233.333344, 233.333344, 233.333344), "_LiquidGlassUvToLocal": Vector4(4096.00049, 4096.001, -905.000061, -2448.66724), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-141.92, -115.92, 283.84, 231.84), "_LiquidContourUV": Vector4(1.0007143, 2.00142884, -0.0486197248, -0.649373055), "_LiquidContourClamp": Vector4(0.115112305, 0.432373047, 0.2298584, 0.661865234), "_LiquidContourDecode": Vector2(332.102966, -233.333344), "captureQueue": 3500 }
+anchor_left = 0
+offset_left = -0.660003662
+anchor_top = 0
+offset_top = -0.125
+anchor_right = 1
+offset_right = 0.660003662
+anchor_bottom = 1
+offset_bottom = 0.125
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_10")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Image" type="Control" parent="CanvasTemplate/Main_Display/Buttons/Button7"]
+metadata/draw_queue = 3501
+anchor_left = 0.5
+offset_left = -20
+anchor_top = 0.5
+offset_top = 50
+anchor_right = 0.5
+offset_right = 20
+anchor_bottom = 0.5
+offset_bottom = 90
+rotation = -5.10052872
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0.858823538, 0.7529412, 0.521568656, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "Unity.VectorGraphics.SVGImage"]
+
+[node name="Button8" type="Control" parent="CanvasTemplate/Main_Display/Buttons"]
+metadata/bindButton = PackedInt32Array(7)
+metadata/bindSensor = PackedInt32Array()
+metadata/holdTriggerTime = 0
+metadata/releasedScale = 1
+metadata/pressedScale = 0.9
+metadata/collapsedScale = 0
+metadata/animationDuration = 0.1
+metadata/ease = "OutQuad"
+anchor_left = 0.5
+offset_left = -361.161072
+anchor_top = 0.5
+offset_top = -646.2301
+anchor_right = 0.5
+offset_right = -78.0710754
+anchor_bottom = 0.5
+offset_bottom = -414.170074
+rotation = -0.392699033
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+visible = false
+process_mode = 4
+metadata/unity_components = ["UnityEngine.RectTransform", "MajdataPlay.Behaviours.UI.ButtonAnimation"]
+
+[node name="BG" type="TextureRect" parent="CanvasTemplate/Main_Display/Buttons/Button8"]
+metadata/ui_shader = "Maj/Common/Opaque"
+metadata/ui_alpha = false
+metadata/ui_parameters = { "_Cutoff": 0.5 }
+metadata/ui_legacy = PackedVector4Array(0.08987516, 0.9982152, 0.16414389, 0.4589436, 0.08987516, -0.00142751879, 0.16414389, 0.345052063, 0.91247344, -0.00142751879, 0.278076172, 0.345052063, 0.91247344, -0.00142751879, 0.278076172, 0.345052063, 0.91247344, 0.9982152, 0.278076172, 0.4589436, 0.08987516, 0.9982152, 0.16414389, 0.4589436)
+metadata/ui_legacy_atlas = ExtResource("1")
+metadata/ui_expanded = PackedVector4Array(0.06813499, 1.03285873, 0.161132813, 0.462890625, 0.06813499, -0.0328557566, 0.161132813, 0.341471374, 0.931863248, -0.0328557566, 0.280761719, 0.341471374, 0.931863248, -0.0328557566, 0.280761719, 0.341471374, 0.931863248, 1.03285873, 0.280761719, 0.462890625, 0.06813499, 1.03285873, 0.161132813, 0.462890625)
+metadata/ui_expanded_atlas = ExtResource("2")
+metadata/backdrop = { "role": "Peripheral", "queue": 3500, "liquidOnly": false, "clipBoard": false, "reusePanel": false, "_FillAlpha": 1.0, "_ReferenceOpacity": 1.0, "_TintStrength": 1.0, "_FrostStrength": 0.0, "_LiquidTintStrength": 0.9, "_LiquidArtworkBlend": 0.25, "_GaussianButtonTintStrength": 0.65, "_BackdropIsButton": 1.0, "_BackdropIsCategory": 0.0, "_BackdropIsNativeControl": 0.0, "_BackdropUsesPanelBlur": 0.0, "_BackdropIsRoundedRect": 0.0, "_BackdropIsPanel": 0.0, "_GlassRefraction": 0.008, "_GlassHighlight": 0.045, "_LiquidRefractionTail": 0.22, "_LiquidGlassClipSmoothness": 0.0, "_RadiusTL": 0.0, "_RadiusTR": 0.0, "_RadiusBL": 0.0, "_RadiusBR": 0.0, "_FillSampleUV": Vector4(0.220947266, 0.597819, 0, 0), "_GlassShape": Vector4(0, 0, 0, 0), "_GlassUvToLocal": Vector4(0, 0, 0, 0), "_LiquidGlassRect": Vector4(0, 0, 116.155, 116.155), "_LiquidGlassShape": Vector4(116.155, 1, 0, 1), "_LiquidGlassCircle": Vector4(0, 0, 0, 0), "_LiquidGlassCorners": Vector4(116.155, 116.155, 116.155, 116.155), "_LiquidGlassOptics": Vector4(46.462, 55.754406, 7.25968742, 4.234818), "_LiquidGlassSpriteRect": Vector4(0, 0, 233.333344, 233.333344), "_LiquidGlassSpriteCorners": Vector4(233.333344, 233.333344, 233.333344, 233.333344), "_LiquidGlassUvToLocal": Vector4(4096.00049, 4096.001, -905.000061, -2448.66724), "_LiquidArtworkProtection": Vector4(0, 0, 0, 0), "_LiquidTintSourceUV": Vector4(0, 0, 0, 0), "_LiquidTintSourceColor": Vector4(1, 1, 1, 0), "rect": Vector4(-141.205, -116.155, 282.41, 232.31), "_LiquidContourUV": Vector4(1.0007143, 2.00142884, -0.0486197248, -0.649373055), "_LiquidContourClamp": Vector4(0.115112305, 0.432373047, 0.2298584, 0.661865234), "_LiquidContourDecode": Vector2(332.102966, -233.333344), "captureQueue": 3500 }
+anchor_left = 0
+offset_left = 0.339996338
+anchor_top = 0
+offset_top = -0.125
+anchor_right = 1
+offset_right = -0.339996338
+anchor_bottom = 1
+offset_bottom = 0.125
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+texture = SubResource("atlas_10")
+expand_mode = 1
+stretch_mode = 5
+self_modulate = Color(1, 1, 1, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage", "MajdataPlay.Rendering.UiBackdropPanel"]
+
+[node name="Sub_Cover_Bottom" type="ColorRect" parent="CanvasTemplate"]
+anchor_left = 0.5
+offset_left = -540
+anchor_top = 1
+offset_top = 0
+anchor_right = 0.5
+offset_right = 540
+anchor_bottom = 1
+offset_bottom = 0
+rotation = 0
+scale = Vector2(1, 1)
+pivot_offset_ratio = Vector2(0.5, 0.5)
+mouse_filter = 2
+self_modulate = Color(0, 0, 0, 1)
+metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.Canvas", "UnityEngine.UI.Image"]

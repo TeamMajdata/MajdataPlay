@@ -2,7 +2,11 @@
 using System;
 using System.Linq;
 using MajdataPlay.Numerics;
+#if GODOT
+using Vector2 = System.Numerics.Vector2;
+#else
 using UnityEngine;
+#endif
 
 namespace MajdataPlay.IO;
 
@@ -246,14 +250,24 @@ public class TouchSensorMapper
     public ulong ParseTouchPoint(float x, float y)
     {
         var canvasPoint = new Vector2(MapCoordinate(x, _minX, _maxX, 0, 1440), MapCoordinate(y, _minY, _maxY, 0, 1440));
+#if GODOT
+        var xOutside = canvasPoint.X < 0 || canvasPoint.X > 1440;
+        var yOutside = canvasPoint.Y < 0 || canvasPoint.Y > 1440;
+        if (xOutside || yOutside)
+#else
         if (canvasPoint.x < 0 || canvasPoint.x > 1440 || canvasPoint.y < 0 || canvasPoint.y > 1440)
+#endif
         {
             return 0;
         }
 
         if (_flip)
         {
+#if GODOT
+            canvasPoint = new Vector2(canvasPoint.Y, canvasPoint.X);
+#else
             canvasPoint = new Vector2(canvasPoint.y, canvasPoint.x);
+#endif
         }
 
         ulong res = 0;

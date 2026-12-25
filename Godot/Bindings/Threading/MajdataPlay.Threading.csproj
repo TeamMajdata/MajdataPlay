@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Keep the plugin extensions separate from the scene-aware game overloads. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);GODOT</DefineConstants>
+    <DefineConstants Condition="'$(Configuration)' == 'Debug'">$(DefineConstants);TOOLS</DefineConstants>
+    <Source>../../../Assets/Plugins/MajdataPlay/Threading</Source>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../UniTask/UniTask.csproj" />
+    <InternalsVisibleTo Include="MajdataPlay" />
+    <InternalsVisibleTo Include="MajdataPlay.Tests.Godot" Condition="'$(Configuration)' == 'Debug'" />
+    <Compile Include="$(Source)/*.cs;$(Source)/Extensions/*.cs" Exclude="$(Source)/AssemblyInfo.cs" LinkBase="Shared" />
+  </ItemGroup>
+</Project>

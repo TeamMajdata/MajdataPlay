@@ -88,7 +88,7 @@ namespace MajdataPlay.Settings
             set => _fpsLimit = Math.Max(-1, value);
         }
 
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+#if (UNITY_ANDROID || UNITY_IOS || GODOT_MOBILE) && !UNITY_EDITOR
         [HideInSettingUI]
 #endif
         [OptionEnumerator(typeof(EngineBooleanSettingEnumerator))]
@@ -268,7 +268,11 @@ namespace MajdataPlay.Settings
         [ReadOnlyOption]
         [ShowInSettingUIWhen(nameof(CompatibilityMode), false)]
         [ShowInSettingUIWhen(nameof(RenderQuality), RenderingQualityOption.Custom)]
+#if GODOT && !GODOT_ANDROID
+        public MajSystemScalingStatus SystemScalingStatus => MajSystemScalingStatus.Unsupported;
+#else
         public MajSystemScalingStatus SystemScalingStatus => MajAndroidDisplayResolution.Status;
+#endif
 
         [JsonIgnore]
         [ReadOnlyOption]

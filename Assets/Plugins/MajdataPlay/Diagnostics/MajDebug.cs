@@ -8,6 +8,10 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
+#if GODOT
+using HideInCallstack = System.Diagnostics.StackTraceHiddenAttribute;
+using ILogger = UnityEngine.Debug;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Diagnostics
@@ -75,8 +79,24 @@ namespace MajdataPlay.Diagnostics
             }
         }
 
+#if GODOT
+        /// <summary>Worker joined before the host releases its user storage.</summary>
+        private static Task? s_writeback;
+
+        /// <summary>Flushes the active profile and joins the original logger worker.</summary>
+        internal static void Shutdown()
+        {
+            FlushLog();
+            s_cancellationTokenSource.Cancel();
+            s_writeback?.GetAwaiter().GetResult();
+        }
+
+        /// <summary>Initializes the existing log queue at the start of the Godot session.</summary>
+        internal static void Init()
+#else
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Init()
+#endif
         {
             s_unityLogger = UnityEngine.Debug.unityLogger;
 
@@ -86,6 +106,9 @@ namespace MajdataPlay.Diagnostics
                 args.SetObserved();
             };
 
+#if GODOT
+            s_writeback = StartLogWritebackTask();
+#else
             Application.quitting += () =>
             {
                 s_cancellationTokenSource.Cancel();
@@ -108,6 +131,7 @@ namespace MajdataPlay.Diagnostics
                 };
                 s_logQueue.Enqueue(log);
             };
+#endif
         }
 
         [HideInCallstack]
@@ -187,9 +211,11 @@ namespace MajdataPlay.Diagnostics
             return new StackTrace(3, true).ToString();
         }
 
-        private static void StartLogWritebackTask()
+        /// <summary>Starts the existing background writer for all registered loggers.</summary>
+        /// <returns>The worker task, completed after flushing and closing the writer.</returns>
+        private static Task StartLogWritebackTask()
         {
-            Task.Factory.StartNew(() =>
+            return Task.Factory.StartNew(() =>
             {
                 var currentThread = Thread.CurrentThread;
                 currentThread.Priority = System.Threading.ThreadPriority.Lowest;

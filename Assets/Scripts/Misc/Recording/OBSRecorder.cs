@@ -3,6 +3,7 @@ using MajdataPlay.IO.Storage;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Utils;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using WebSocketSharp;
 
@@ -14,8 +15,28 @@ namespace MajdataPlay.Recording
         private bool _disposed = false;
         string _name = "";
         string _obsOutPath = "";
-        public bool IsConnected { get; set; } = false;
-        public bool IsRecording { get; set; } = false;
+        /// <summary>Connection state published by the websocket callback thread.</summary>
+        private volatile bool _connected;
+
+        /// <summary>Last acknowledged recording state.</summary>
+        private volatile bool _recording;
+
+        /// <summary>Prevents a second stop while navigation and shutdown share the same recording.</summary>
+        private int _stopPending;
+
+        /// <inheritdoc/>
+        public bool IsConnected
+        {
+            get => _connected;
+            set => _connected = value;
+        }
+
+        /// <inheritdoc/>
+        public bool IsRecording
+        {
+            get => _recording;
+            set => _recording = value;
+        }
 
         private const string StartRecordMessage = @"{
                     ""op"": 6,
@@ -45,6 +66,7 @@ namespace MajdataPlay.Recording
         public void Init()
         {
             _webSocket.OnMessage += OnMessageReceived;
+            _webSocket.OnClose += OnClosed;
             try
             {
                 Connect();
@@ -68,7 +90,8 @@ namespace MajdataPlay.Recording
             if (disposing)
             {
                 Disconnect();
-                _webSocket = null;
+                _webSocket.OnMessage -= OnMessageReceived;
+                _webSocket.OnClose -= OnClosed;
             }
 
             _disposed = true;
@@ -81,7 +104,23 @@ namespace MajdataPlay.Recording
         private void Disconnect()
         {
             _webSocket.Close();
+            ResetConnection();
+        }
+
+        /// <summary>Retires the acknowledged state when OBS closes the transport between scenes.</summary>
+        /// <param name="sender">The websocket that was closed.</param>
+        /// <param name="e">Close details supplied by the transport.</param>
+        private void OnClosed(object? sender, CloseEventArgs e)
+        {
+            ResetConnection();
+        }
+
+        /// <summary>Invalidates a disconnected recording before any further quit callbacks.</summary>
+        private void ResetConnection()
+        {
             IsConnected = false;
+            IsRecording = false;
+            Interlocked.Exchange(ref _stopPending, 0);
         }
 
         public void StartRecord() => _webSocket.Send(StartRecordMessage);
@@ -102,7 +141,26 @@ namespace MajdataPlay.Recording
 
             await Task.Run(StartRecord);
         }
-        public void StopRecord() => _webSocket.Send(StopRecordMessage);
+        /// <summary>Requests one stop for an acknowledged recording, even when quitting during a save.</summary>
+        public void StopRecord()
+        {
+            if (!IsConnected || !IsRecording)
+            {
+                return;
+            }
+            if (Interlocked.Exchange(ref _stopPending, 1) != 0)
+            {
+                return;
+            }
+            try
+            {
+                _webSocket.Send(StopRecordMessage);
+            }
+            catch (InvalidOperationException) when (_webSocket.ReadyState != WebSocketState.Open)
+            {
+                ResetConnection();
+            }
+        }
         public async Task StopRecordAsync()
         {
             if (!IsConnected || !IsRecording) return;
@@ -123,7 +181,11 @@ namespace MajdataPlay.Recording
             try
             {
                 var message = Serializer.Json.Deserialize<ReceivedMessage>(e.Data);
+#if GODOT
+                MajDebug.LogDebug("OBS", $"Received operation {message?.op}");
+#else
                 MajDebug.LogInfo("[OBS] Received: " + e.Data);
+#endif
                 switch (message.op)
                 {
                     case 2: // Identified
@@ -151,12 +213,17 @@ namespace MajdataPlay.Recording
                                 {
                                     IsRecording = false;
                                     _obsOutPath = message.d.responseData.outputPath;
+#if GODOT
+                                    MajDebug.LogInfo("OBS", "Recording saved.");
+#else
                                     MajDebug.LogInfo("[OBS] Record Saved To " + message.d.responseData.outputPath);
+#endif
                                 }
                                 else
                                 {
                                     MajDebug.LogInfo("[OBS] Stop Record Failed.");
                                 }
+                                Interlocked.Exchange(ref _stopPending, 0);
                             }
                             break;
                         }

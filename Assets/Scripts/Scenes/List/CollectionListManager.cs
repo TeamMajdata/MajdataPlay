@@ -1,18 +1,32 @@
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+#else
 using LitMotion;
+#endif
 using MajdataPlay.Collections;
+#if !GODOT
 using MajdataPlay.Editor;
+#endif
 using MajdataPlay.Scenes.List.Models;
 using MajdataPlay.Scenes.Setting;
 using MajdataPlay.Settings.Runtime;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+#if !GODOT
 using UnityEngine;
 using UnityEngine.Serialization;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.List
 {
+#if GODOT
+    /// <summary>Hosts the original collection views, rank sorting and pooled tab displayers.</summary>
+    internal sealed class CollectionListManager
+#else
     public class CollectionListManager : MonoBehaviour
+#endif
     {
         /// <summary>Defines the collection scroll and navigation-arrow transition duration in seconds.</summary>
         private const float CollectionTransitionDurationSeconds = 0.25f;
@@ -22,6 +36,22 @@ namespace MajdataPlay.Scenes.List
 
         public SongCollection SelectedCollection => _currentCollection;
 
+#if GODOT
+        /// <summary>Converted binding that follows the source collection and level selections.</summary>
+        private ListScene? _scene;
+
+        /// <summary>Position of the original interpolated collection cursor.</summary>
+        private float _listCursorPos;
+
+        /// <summary>Independent opacity group of the converted arrows.</summary>
+        private SceneGroup? _navigationArrows;
+
+        /// <summary>Selected chart slot in the current list.</summary>
+        private int _selectedDifficulty;
+
+        /// <summary>Selected folder or course in the current list.</summary>
+        private int _listDesiredPos;
+#else
         [SerializeField]
         [FormerlySerializedAs("centerCoverDisplayer")]
         CenterCoverDisplayer _centerCoverDisplayer;
@@ -47,6 +77,7 @@ namespace MajdataPlay.Scenes.List
         [SerializeField, ReadOnlyField]
         float _listCursorPos = 0;
 
+#endif
         /// <summary>Reuses one harmless selection while storage has no published collections.</summary>
         private readonly SongCollection _emptyCollection = SongCollection.Empty("Empty");
 
@@ -65,10 +96,57 @@ namespace MajdataPlay.Scenes.List
         SongCollection[] _reMasterSortedCollections = Array.Empty<SongCollection>();
         SongCollection[] _utageSortedCollections = Array.Empty<SongCollection>();
 
+#if GODOT
+        /// <summary>Linear driver for the shared collection and arrow interpolations.</summary>
+        private Tween? _scrollMotion;
+#else
         MotionHandle _scrollMotion;
 
+#endif
         readonly ListConfig _listConfig = MajEnv.RuntimeConfig?.List ?? new();
 
+#if GODOT
+        /// <summary>Binds each serialized collection tab to the original moving window.</summary>
+        /// <param name="root">CollectionList from the converted List canvas.</param>
+        /// <param name="scene">The owner of the live song carousel.</param>
+        internal void Bind(Control root, ListScene scene)
+        {
+            _scene = scene;
+            var container = root.GetNode<Control>("Collections");
+            _navigationArrows = new SceneGroup(root.GetNode<Control>("Navigation"));
+            _collectionDisplayers = new CollectionDisplayer[container.GetChildCount()];
+            _collectionDisplayerIndices = new int[_collectionDisplayers.Length];
+            Array.Fill(_collectionDisplayerIndices, -1);
+            for (var i = 0; i < _collectionDisplayers.Length; i++)
+            {
+                var tab = new CollectionDisplayer(container.GetChild<Control>(i));
+                _collectionDisplayers[i] = tab;
+                tab.SetActive(false);
+            }
+            NormalizeListCursor();
+        }
+
+        /// <summary>Releases scene controls while preserving the selected collection for the next scene.</summary>
+        internal void Unbind()
+        {
+            _scene = null;
+            _scrollMotion.TryCancel();
+            _scrollMotion = null;
+            _navigationArrows = null;
+            _collectionDisplayers = Array.Empty<CollectionDisplayer>();
+            _collectionDisplayerIndices = Array.Empty<int>();
+        }
+
+        /// <summary>Advances only the selected category's overflowing title.</summary>
+        /// <param name="delta">Godot frame interval in seconds.</param>
+        internal void UpdateTitles(float delta)
+        {
+            foreach (var tab in _collectionDisplayers)
+            {
+                tab.Update(delta);
+            }
+        }
+#else
         void Awake()
         {
             _currentCollection = _emptyCollection;
@@ -117,8 +195,10 @@ namespace MajdataPlay.Scenes.List
         {
             _scrollMotion.TryCancel();
         }
+#endif
         internal void Init()
         {
+#if !GODOT
             _scrollMotion.TryCancel();
             // A refreshed snapshot can reuse the same indices for different collections.
             Array.Fill(_collectionDisplayerIndices, -1);
@@ -126,6 +206,7 @@ namespace MajdataPlay.Scenes.List
             {
                 displayer.SetActive(false);
             }
+#endif
             InitCollectionStorage();
             RestoreContextFromConfiguration();
         }
@@ -135,7 +216,11 @@ namespace MajdataPlay.Scenes.List
             {
                 return;
             }
+#if GODOT
+            var song = _currentCollection.IsEmpty ? null : _currentCollection.Current;
+#else
             var song = _coverListManager.SelectedSong;
+#endif
             if (song is null)
             {
                 return;
@@ -164,9 +249,11 @@ namespace MajdataPlay.Scenes.List
             {
                 _listDesiredPos = 0;
                 _currentCollection = _emptyCollection;
+#if !GODOT
                 _scrollMotion.TryCancel();
                 _coverListManager.SetCollection(_currentCollection, false);
                 NormalizeListCursor();
+#endif
                 return;
             }
             var oldDesiredPos = _listDesiredPos;
@@ -180,7 +267,9 @@ namespace MajdataPlay.Scenes.List
                 return;
             }
 
+#if !GODOT
             _coverListManager.SetCollection(_currentCollection, false);
+#endif
             if (disableAnimation || crossesBoundary)
             {
                 _scrollMotion.TryCancel();
@@ -198,9 +287,13 @@ namespace MajdataPlay.Scenes.List
             _listConfig.SelectedDiff = chartLevel;
             UpdateSelectedSongCollection();
 
+#if GODOT
+            _scene?.Refresh();
+#else
             _centerCoverDisplayer.SetDifficulty(_selectedDifficulty);
             _coverListManager.SetDifficulty(_selectedDifficulty);
             _coverListManager.SetCollection(_currentCollection, true);
+#endif
         }
 
         
@@ -216,6 +309,13 @@ namespace MajdataPlay.Scenes.List
         {
             var targetPosition = _listDesiredPos + delta;
             SlideListTo(targetPosition, false, false);
+#if GODOT
+            if (!_currentCollection.IsEmpty)
+            {
+                _currentCollection.Index = delta > 0 ? 0 : _currentCollection.Count - 1;
+            }
+            _scene?.Refresh();
+#else
             if (delta > 0)
             {
                 _coverListManager.SlideListToHead();
@@ -224,6 +324,7 @@ namespace MajdataPlay.Scenes.List
             {
                 _coverListManager.SlideListToTail();
             }
+#endif
         }
 
         void DisplayerMoveTo(float targetPos, float duration)
@@ -231,11 +332,25 @@ namespace MajdataPlay.Scenes.List
             var startPos = _listCursorPos;
             var initialArrowAlpha = _navigationArrows != null ? _navigationArrows.alpha : 1f;
             _scrollMotion.TryCancel();
+#if GODOT
+            if (_navigationArrows == null)
+            {
+                NormalizeListCursor();
+                return;
+            }
+            _scrollMotion = _navigationArrows.Root.CreateTween();
+            _scrollMotion.TweenMethod(Callable.From<float>(progress =>
+            {
+                UpdateScrollPresentation(progress, startPos, targetPos, initialArrowAlpha);
+            }), 0f, 1f, duration);
+            _scrollMotion.Finished += NormalizeListCursor;
+#else
             _scrollMotion = LMotion.Create(0f, 1f, duration)
                                    .WithScheduler(MotionScheduler.PostLateUpdate)
                                    .WithEase(Ease.Linear)
                                    .WithOnComplete(NormalizeListCursor)
                                    .Bind(progress => UpdateScrollPresentation(progress, startPos, targetPos, initialArrowAlpha));
+#endif
         }
 
         /// <summary>Uses one transition clock for the original OutQuad scroll and the arrow fade-out/pause/fade-in.</summary>
@@ -245,7 +360,7 @@ namespace MajdataPlay.Scenes.List
         /// <param name="initialArrowAlpha">The current arrow opacity, retained when a rapid selection interrupts a fade.</param>
         private void UpdateScrollPresentation(float progress, float startPos, float targetPos, float initialArrowAlpha)
         {
-            progress = Mathf.Clamp01(progress);
+            progress = Mathf.Clamp(progress, 0f, 1f);
             var scrollProgress = progress * (2f - progress);
             _listCursorPos = Mathf.Lerp(startPos, targetPos, scrollProgress);
             UpdateDisplayerPosition();
@@ -556,13 +671,24 @@ namespace MajdataPlay.Scenes.List
                 }
                 if (string.IsNullOrEmpty(selectedSongId))
                 {
+#if GODOT
+                    if (!_currentCollection.IsEmpty)
+                    {
+                        _currentCollection.Index = 0;
+                    }
+#else
                     _coverListManager.SlideListToHead();
+#endif
                 }
                 else
                 {
                     // A missing song still moves the cursor to the first song, as an unmatched cursor always has.
                     var selectedSong = SongStorage.FindSongById(_collections[index], selectedSongId);
+#if GODOT
+                    _currentCollection.SetCursor(selectedSong?.Hash ?? string.Empty);
+#else
                     _coverListManager.SetCursor(selectedSong?.Hash ?? string.Empty, true, true);
+#endif
                 }
             }
             finally

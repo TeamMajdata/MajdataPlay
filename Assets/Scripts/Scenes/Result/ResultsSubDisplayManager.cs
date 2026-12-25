@@ -1,40 +1,85 @@
 using MajdataPlay.Collections;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes;
+#if GODOT
+using Godot;
+using TextMeshProUGUI = MajdataPlay.GodotPlayer.SceneText;
+#else
 using TMPro;
 using UnityEngine;
+#endif
 
+#nullable enable
 namespace MajdataPlay
 {
+#if GODOT
+    /// <summary>Publishes the original five-by-five judgment table to the converted sub-display.</summary>
+    internal sealed class ResultsSubDisplayManager
+#else
     public class ResultsSubDisplayManager : MonoBehaviour
+#endif
     {
-        public TextMeshProUGUI Note_Critical;
-        public TextMeshProUGUI Hold_Critical;
-        public TextMeshProUGUI Slide_Critical;
-        public TextMeshProUGUI Touch_Critical;
-        public TextMeshProUGUI Break_Critical;
-        public TextMeshProUGUI Note_Perfect;
-        public TextMeshProUGUI Hold_Perfect;
-        public TextMeshProUGUI Slide_Perfect;
-        public TextMeshProUGUI Touch_Perfect;
-        public TextMeshProUGUI Break_Perfect;
-        public TextMeshProUGUI Note_Great;
-        public TextMeshProUGUI Hold_Great;
-        public TextMeshProUGUI Slide_Great;
-        public TextMeshProUGUI Touch_Great;
-        public TextMeshProUGUI Break_Great;
-        public TextMeshProUGUI Note_Good;
-        public TextMeshProUGUI Hold_Good;
-        public TextMeshProUGUI Slide_Good;
-        public TextMeshProUGUI Touch_Good;
-        public TextMeshProUGUI Break_Good;
-        public TextMeshProUGUI Note_Miss;
-        public TextMeshProUGUI Hold_Miss;
-        public TextMeshProUGUI Slide_Miss;
-        public TextMeshProUGUI Touch_Miss;
-        public TextMeshProUGUI Break_Miss;
+        public TextMeshProUGUI Note_Critical = null!;
+        public TextMeshProUGUI Hold_Critical = null!;
+        public TextMeshProUGUI Slide_Critical = null!;
+        public TextMeshProUGUI Touch_Critical = null!;
+        public TextMeshProUGUI Break_Critical = null!;
+        public TextMeshProUGUI Note_Perfect = null!;
+        public TextMeshProUGUI Hold_Perfect = null!;
+        public TextMeshProUGUI Slide_Perfect = null!;
+        public TextMeshProUGUI Touch_Perfect = null!;
+        public TextMeshProUGUI Break_Perfect = null!;
+        public TextMeshProUGUI Note_Great = null!;
+        public TextMeshProUGUI Hold_Great = null!;
+        public TextMeshProUGUI Slide_Great = null!;
+        public TextMeshProUGUI Touch_Great = null!;
+        public TextMeshProUGUI Break_Great = null!;
+        public TextMeshProUGUI Note_Good = null!;
+        public TextMeshProUGUI Hold_Good = null!;
+        public TextMeshProUGUI Slide_Good = null!;
+        public TextMeshProUGUI Touch_Good = null!;
+        public TextMeshProUGUI Break_Good = null!;
+        public TextMeshProUGUI Note_Miss = null!;
+        public TextMeshProUGUI Hold_Miss = null!;
+        public TextMeshProUGUI Slide_Miss = null!;
+        public TextMeshProUGUI Touch_Miss = null!;
+        public TextMeshProUGUI Break_Miss = null!;
 
 
+#if GODOT
+        /// <summary>Resolves all serialized result labels by their original field names.</summary>
+        /// <param name="table">The exported NoteResult control.</param>
+        internal ResultsSubDisplayManager(Control table)
+        {
+            Note_Critical = new TextMeshProUGUI(table.GetNode<Label>(nameof(Note_Critical)));
+            Hold_Critical = new TextMeshProUGUI(table.GetNode<Label>(nameof(Hold_Critical)));
+            Slide_Critical = new TextMeshProUGUI(table.GetNode<Label>(nameof(Slide_Critical)));
+            Touch_Critical = new TextMeshProUGUI(table.GetNode<Label>(nameof(Touch_Critical)));
+            Break_Critical = new TextMeshProUGUI(table.GetNode<Label>(nameof(Break_Critical)));
+            Note_Perfect = new TextMeshProUGUI(table.GetNode<Label>(nameof(Note_Perfect)));
+            Hold_Perfect = new TextMeshProUGUI(table.GetNode<Label>(nameof(Hold_Perfect)));
+            Slide_Perfect = new TextMeshProUGUI(table.GetNode<Label>(nameof(Slide_Perfect)));
+            Touch_Perfect = new TextMeshProUGUI(table.GetNode<Label>(nameof(Touch_Perfect)));
+            Break_Perfect = new TextMeshProUGUI(table.GetNode<Label>(nameof(Break_Perfect)));
+            Note_Great = new TextMeshProUGUI(table.GetNode<Label>(nameof(Note_Great)));
+            Hold_Great = new TextMeshProUGUI(table.GetNode<Label>(nameof(Hold_Great)));
+            Slide_Great = new TextMeshProUGUI(table.GetNode<Label>(nameof(Slide_Great)));
+            Touch_Great = new TextMeshProUGUI(table.GetNode<Label>(nameof(Touch_Great)));
+            Break_Great = new TextMeshProUGUI(table.GetNode<Label>(nameof(Break_Great)));
+            Note_Good = new TextMeshProUGUI(table.GetNode<Label>(nameof(Note_Good)));
+            Hold_Good = new TextMeshProUGUI(table.GetNode<Label>(nameof(Hold_Good)));
+            Slide_Good = new TextMeshProUGUI(table.GetNode<Label>(nameof(Slide_Good)));
+            Touch_Good = new TextMeshProUGUI(table.GetNode<Label>(nameof(Touch_Good)));
+            Break_Good = new TextMeshProUGUI(table.GetNode<Label>(nameof(Break_Good)));
+            Note_Miss = new TextMeshProUGUI(table.GetNode<Label>(nameof(Note_Miss)));
+            Hold_Miss = new TextMeshProUGUI(table.GetNode<Label>(nameof(Hold_Miss)));
+            Slide_Miss = new TextMeshProUGUI(table.GetNode<Label>(nameof(Slide_Miss)));
+            Touch_Miss = new TextMeshProUGUI(table.GetNode<Label>(nameof(Touch_Miss)));
+            Break_Miss = new TextMeshProUGUI(table.GetNode<Label>(nameof(Break_Miss)));
+        }
+#endif
+        /// <summary>Displays the per-note judgments, splitting both noncritical break Perfect values.</summary>
+        /// <param name="details">The completed round's judgment record.</param>
         public void SetJudgeDetail(JudgeDetail details)
         {
             var HoldJudgeInfo = JudgeDetail.UnpackJudgeRecord(details[ScoreNoteType.Hold]);
@@ -83,6 +128,7 @@ namespace MajdataPlay
 
         }
         // Start is called once before the first execution of Update after the MonoBehaviour is created
+#if !GODOT
         void Start()
         {
 
@@ -93,5 +139,6 @@ namespace MajdataPlay
         {
 
         }
+#endif
     }
 }

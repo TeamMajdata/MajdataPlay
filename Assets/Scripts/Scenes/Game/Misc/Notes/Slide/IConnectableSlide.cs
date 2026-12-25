@@ -3,14 +3,20 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+#if GODOT
+using Quaternion = Godot.Quaternion;
+#else
 using UnityEngine;
+#endif
 
 namespace MajdataPlay.Scenes.Game.Notes.Slide
 {
     public interface IConnectableSlide : IStatefulNote
     {
         ConnSlideInfo ConnectInfo { get; }
+#if !GODOT
         GameObject GameObject { get; }
+#endif
         bool IsEnded { get; }
         /// <summary>
         /// If all judgment areas have been completed, return True, otherwise False

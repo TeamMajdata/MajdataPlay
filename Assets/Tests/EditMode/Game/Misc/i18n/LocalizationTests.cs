@@ -120,13 +120,21 @@ namespace MajdataPlay.Tests.Game.Misc.i18n
         [Test]
         public void BundledLanguages_ShareEnglishKeys()
         {
+#if GODOT
+            var english = Localization.Parse(MajEnv.ResourcesDirectory.FindFileAt("Langs/en-US" + ".json")!.ReadAllText())!;
+#else
             var english = Localization.Parse(Resources.Load<TextAsset>("Langs/en-US").text)!;
+#endif
             var keys = english.GetTranslations().Keys.ToArray();
 
             Assert.That(keys, Is.Not.Empty);
             foreach (var code in new[] { "ja-JP", "zh-CN", "zh-TW" })
             {
+#if GODOT
+                var language = Localization.Parse(MajEnv.ResourcesDirectory.FindFileAt("Langs/" + code + ".json")!.ReadAllText())!;
+#else
                 var language = Localization.Parse(Resources.Load<TextAsset>("Langs/" + code).text)!;
+#endif
                 Assert.That(language.Code, Is.EqualTo(code));
                 Assert.That(language.GetTranslations().ContainsKey("MAJTEXT_ONLINE_USERNAME_OR_PASSWORD_UNSET"), Is.True, code);
             }
@@ -313,6 +321,7 @@ namespace MajdataPlay.Tests.Game.Misc.i18n
             Assert.That("MISSING".Tryi18n(out _), Is.False);
         }
 
+#if !GODOT
         /// <summary>Checks the locale and language code of every system language.</summary>
         [Test]
         public void SystemLanguageExtensions_MapEveryLanguage()
@@ -335,5 +344,6 @@ namespace MajdataPlay.Tests.Game.Misc.i18n
             Assert.That(SystemLanguage.Unknown.ToLanguageCode(), Is.EqualTo("en"));
             Assert.That(((SystemLanguage)999).ToLocale(), Is.EqualTo("en-US"));
         }
+#endif
     }
 }

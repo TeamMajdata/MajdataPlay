@@ -1,0 +1,488 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <Nullable>enable</Nullable>
+    <LangVersion>preview</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AppleMinOSVersion Condition="'$(GodotTargetPlatform)' == 'ios'">15.0</AppleMinOSVersion>
+    <DesktopHost Condition="'$(GodotTargetPlatform)' == 'macos' Or '$(GodotTargetPlatform)' == 'linuxbsd' Or '$(GodotTargetPlatform)' == 'windows'">true</DesktopHost>
+    <DefineConstants Condition="'$(DesktopHost)' == 'true'">$(DefineConstants);UNITY_STANDALONE</DefineConstants>
+    <DefineConstants Condition="'$(GodotTargetPlatform)' == 'windows'">$(DefineConstants);UNITY_STANDALONE_WIN</DefineConstants>
+    <DefineConstants Condition="'$(GodotTargetPlatform)' == 'linuxbsd'">$(DefineConstants);UNITY_STANDALONE_LINUX</DefineConstants>
+    <!-- The original plugin ships x86 and x64 desktop DLLs. Keep Windows on ARM on the platform transport. -->
+    <UseSystemHttp Condition="'$(RuntimeIdentifier)' == 'win-arm64' Or ('$(RuntimeIdentifier)' == '' And '$(NETCoreSdkRuntimeIdentifier)' == 'win-arm64' And '$(GodotTargetPlatform)' == 'windows')">true</UseSystemHttp>
+    <DefineConstants Condition="'$(UseSystemHttp)' == 'true'">$(DefineConstants);GODOT_SYSTEM_HTTP</DefineConstants>
+    <Scripts>../Assets/Scripts</Scripts>
+    <Plugins>../Assets/Plugins/MajdataPlay</Plugins>
+    <Game>$(Scripts)/Scenes/Game</Game>
+    <Misc>$(Scripts)/Misc</Misc>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <InternalsVisibleTo Include="MajdataPlay.Tests.Godot" />
+  </ItemGroup>
+
+  <!-- iOS device libraries must be linked to the .NET NativeAOT framework.
+       Simulator builds cannot load the device-only FFmpeg and Skia binaries. -->
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'ios-arm64'">
+    <DirectPInvoke Include="__Internal;bassmix;libSkiaSharp" />
+    <NativeLibrary Include="$(Plugins)/FFmpeg/Native/iOS/*.a" />
+    <NativeLibrary Include="$(Plugins)/Net/Curl/Plugins/iOS/libcurl.a" />
+    <LinkerArg Include="-framework SystemConfiguration -lz" />
+    <NativeLibrary Include="../Assets/Plugins/Un4seen.Bass/iOS/*.xcframework/ios-arm64_armv7_armv7s/*.framework/bass*" />
+    <NativeLibrary Include="../ThirdParty/SkiaForUnity/Library/ios/libSkiaSharp.framework/libSkiaSharp" />
+    <LinkerArg Include="-framework VideoToolbox -framework AudioToolbox -framework CoreMedia -framework CoreVideo" />
+    <LinkerArg Include="-framework CoreFoundation -framework Foundation -framework UIKit -framework Metal -framework Security" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GodotTargetPlatform)' == 'ios'">
+    <Compile Include="$(Plugins)/Platform/iOS/IOSNativeSettings.cs" LinkBase="Shared/Platform/iOS" />
+    <Compile Include="$(Plugins)/Platform/iOS/PInvoke/NativeSettingsPInvoke.cs" LinkBase="Shared/Platform/iOS" />
+  </ItemGroup>
+  <Target Name="LinkAppleBridges" BeforeTargets="SetupOSSpecificProps" Condition="'$(RuntimeIdentifier)' == 'ios-arm64'">
+    <Exec Command="xcrun --sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=$(AppleMinOSVersion) -fobjc-arc -c ../Assets/Plugins/iOS/SettingsBridge.mm -o &quot;$(IntermediateOutputPath)SettingsBridge.o&quot;" />
+    <Exec Command="xcrun --sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=$(AppleMinOSVersion) -fobjc-arc -c ../Tools/Native/GodotIOS/ChartInbox.mm -o &quot;$(IntermediateOutputPath)ChartInbox.o&quot;" />
+    <ItemGroup>
+      <NativeLibrary Include="$(IntermediateOutputPath)ChartInbox.o" />
+      <NativeLibrary Include="$(IntermediateOutputPath)SettingsBridge.o" />
+    </ItemGroup>
+  </Target>
+  <Target Name="LinkAppleSQLite" BeforeTargets="SetupOSSpecificProps" Condition="'$(GodotTargetPlatform)' == 'ios'">
+    <ItemGroup>
+      <DirectPInvoke Include="e_sqlite3" />
+      <NativeLibrary Include="@(NativeCopyLocalItems)" Condition="'%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)' == 'e_sqlite3.a'" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup Condition="'$(GodotTargetPlatform)' == 'android'">
+    <Compile Remove="Runtime/PreserveAttribute.cs" />
+    <ProjectReference Include="Bindings/Android/Core/UnityEngine.CoreModule.csproj" />
+    <ProjectReference Include="Bindings/Android/Jni/UnityEngine.AndroidJNIModule.csproj" AdditionalProperties="MajdataPlatform=$(GodotTargetPlatform)" />
+    <Reference Include="$(Plugins)/Platform/Android/MajdataPlay.Platform.Android.Runtime.dll" />
+    <Compile Include="$(Plugins)/Platform/Android/Storage/*.cs" LinkBase="Shared/Platform/Android/Storage" />
+    <Compile Include="$(Plugins)/Platform/Android/AndroidRuntime.cs" LinkBase="Shared/Platform/Android" />
+    <Compile Include="$(Plugins)/Rendering/RenderPipelines/MajRenderPipeline/Runtime/MajAndroidDisplayResolution.cs" LinkBase="Shared/Rendering" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/Android/AndroidBassCapture.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Misc)/Recording/AndroidMediaCodecEncoderQuery.cs" LinkBase="Shared/Recording" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(GodotTargetPlatform)' == 'android'">
+    <AndroidAbi Condition="'$(RuntimeIdentifier)' == 'android-arm64'">arm64-v8a</AndroidAbi>
+    <AndroidAbi Condition="'$(RuntimeIdentifier)' == 'android-arm'">armeabi-v7a</AndroidAbi>
+    <NdkRoot>$(ANDROID_NDK_ROOT)</NdkRoot>
+    <NdkRoot Condition="'$(NdkRoot)' == ''">$(ANDROID_NDK_HOME)</NdkRoot>
+    <NdkHost Condition="$([MSBuild]::IsOSPlatform('OSX'))">darwin-x86_64</NdkHost>
+    <NdkHost Condition="$([MSBuild]::IsOSPlatform('Linux'))">linux-x86_64</NdkHost>
+    <NdkHost Condition="$([MSBuild]::IsOSPlatform('Windows'))">windows-x86_64</NdkHost>
+    <NdkTarget Condition="'$(AndroidAbi)' == 'arm64-v8a'">aarch64-linux-android24</NdkTarget>
+    <NdkTarget Condition="'$(AndroidAbi)' == 'armeabi-v7a'">armv7a-linux-androideabi24</NdkTarget>
+    <AndroidBridge>$(MSBuildProjectDirectory)/.godot/mono/temp/obj/$(Configuration)/$(AndroidAbi)/libmajdata_android.so</AndroidBridge>
+  </PropertyGroup>
+  <Target Name="BuildAndroidHost" BeforeTargets="PrepareForBuild" Condition="'$(AndroidAbi)' != ''"
+          Inputs="../Tools/Native/GodotAndroid/JavaVM.c;$(MSBuildProjectFullPath)" Outputs="$(AndroidBridge)">
+    <Error Condition="'$(NdkRoot)' == ''" Text="Set ANDROID_NDK_ROOT to an installed Android NDK for the Java VM bridge." />
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(AndroidBridge)'))" />
+    <Exec Command="&quot;$(NdkRoot)/toolchains/llvm/prebuilt/$(NdkHost)/bin/clang&quot; --target=$(NdkTarget) -std=c11 -O2 -fPIC -shared -Wall -Werror -Wl,-z,max-page-size=16384,-soname,libmajdata_android.so ../Tools/Native/GodotAndroid/JavaVM.c -o &quot;$(AndroidBridge)&quot;" />
+  </Target>
+  <ItemGroup Condition="'$(AndroidAbi)' != ''">
+    <Content Include="$(Plugins)/Platform/Android/Native/$(AndroidAbi)/libMajBassCapture.so" Link="libMajBassCapture.so" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(AndroidBridge)" Link="libmajdata_android.so" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../Assets/Plugins/Un4seen.Bass/Android/$(AndroidAbi)/*.so"
+             Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(Plugins)/Net/Curl/Plugins/Android/$(AndroidAbi)/libcurl.so" Link="libmajdata_curl.so" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(Plugins)/FFmpeg/Native/Android/$(AndroidAbi)/*.so"
+             Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../ThirdParty/SkiaForUnity/Library/$(AndroidAbi)/libSkiaSharp.so"
+             Link="libSkiaSharp.so" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(DesktopHost)' == 'true'">
+    <Compile Include="$(Misc)/Rendering/VulkanLowLatencyVSync.cs" LinkBase="Shared/Rendering" />
+    <Compile Include="$(Misc)/Rendering/VSyncFramePacer.cs" LinkBase="Shared/Rendering" />
+    <Compile Include="$(Misc)/Rendering/PacingFailureWindow.cs" LinkBase="Shared/Rendering" />
+    <Compile Include="$(Misc)/Rendering/DriverLowLatencyPacer.cs" LinkBase="Shared/Rendering" />
+    <Compile Include="$(Misc)/Rendering/PresentWaitPacer.cs" LinkBase="Shared/Rendering" />
+    <Compile Include="$(Plugins)/Platform/Win32/Threading/HighResolutionWaitableTimer.cs" LinkBase="Shared/Platform/Win32" Condition="'$(GodotTargetPlatform)' == 'windows'" />
+    <Compile Include="$(Plugins)/Syscall/Win32/Win32API.Timer.cs" LinkBase="Shared/Syscall/Win32" Condition="'$(GodotTargetPlatform)' == 'windows'" />
+    <ProjectReference Include="Bindings/HidSharp/HidSharp.csproj" />
+    <Compile Include="$(Plugins)/Buffers/SpanBuffer.cs" LinkBase="Shared/Buffers" />
+    <Compile Include="$(Scripts)/Global/DummyLedRenderer.cs" LinkBase="Shared/Global" />
+    <Compile Include="$(Scripts)/IO/CabinetLed.cs" LinkBase="Shared/IO" />
+    <Compile Include="$(Scripts)/IO/IODetector.cs" LinkBase="Shared/IO" />
+    <Compile Include="$(Scripts)/IO/HidHelper.cs" LinkBase="Shared/IO" />
+    <Compile Include="$(Scripts)/IO/Base/Extensions/SerialPortExtensions.cs" LinkBase="Shared/IO" />
+    <Compile Include="$(Scripts)/IO/Base/Extensions/HidDeviceExtensions.cs" LinkBase="Shared/IO" />
+    <Compile Include="$(Scripts)/IO/Base/ILedUpdateFunction.cs" LinkBase="Shared/IO" />
+    <Compile Include="$(Scripts)/IO/Base/DeviceFilter.cs" LinkBase="Shared/IO" />
+    <Compile Include="$(Scripts)/IO/Base/PipePacket.cs" LinkBase="Shared/IO" />
+    <Compile Include="$(Scripts)/IO/Base/Devices/*.cs" Exclude="$(Scripts)/IO/Base/Devices/InputStateBuffer.cs" LinkBase="Shared/IO" />
+    <Compile Include="$(Plugins)/Numerics/PolygonRaycasting.cs" Condition="'$(GodotTargetPlatform)' == 'windows'" LinkBase="Shared/Numerics" />
+    <Compile Include="$(Scripts)/IO/Devices/Nov/*.cs" LinkBase="Shared/IO/Nov" />
+    <Compile Include="$(Scripts)/IO/Devices/NPro/*.cs" LinkBase="Shared/IO/NPro" />
+    <Compile Include="$(Scripts)/IO/Devices/Dao/*.cs" LinkBase="Shared/IO/Dao" />
+    <Compile Include="$(Scripts)/IO/Devices/Rosen/*.cs" LinkBase="Shared/IO/Rosen" />
+    <Compile Include="$(Scripts)/IO/Devices/Pipe/*.cs" LinkBase="Shared/IO/Pipe" />
+    <Compile Include="$(Scripts)/IO/Devices/Yuan/*.cs" LinkBase="Shared/IO/Yuan" />
+    <Reference Include="../Assets/Packages/DiscordRichPresence.1.2.1.24/lib/net45/DiscordRPC.dll" />
+    <Compile Include="$(Scripts)/Global/DiscordManager.cs" LinkBase="Shared/Global" />
+    <Compile Include="$(Scripts)/IO/OutputManager/**/*.cs" LinkBase="Shared/IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="Bindings/**" />
+    <TrimmerRootAssembly Include="MajdataPlay" />
+    <Compile Include="$(Misc)/Base/MajCache.cs" LinkBase="Shared/Base" />
+    <Compile Include="$(Misc)/Base/Extensions/ObjectExtensions.cs" LinkBase="Shared/Base" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/AudioTrackNotFoundException.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/Utils/Reflection.cs" LinkBase="Shared/Utils" />
+    <Compile Include="$(Game)/Misc/Notes/Slide/ConnSlideInfo.cs" LinkBase="Shared/Slide" />
+    <Compile Include="$(Game)/Misc/Notes/Slide/IConnectableSlide.cs" LinkBase="Shared/Slide" />
+    <Compile Include="$(Game)/Misc/Notes/Interfaces/INote.cs" LinkBase="Shared/Slide" />
+    <Compile Include="$(Game)/Misc/Notes/Attributes/NoteComponentAttribute.cs" LinkBase="Shared/Slide" />
+    <Compile Include="$(Plugins)/Buffers/ElementNotMatchException.cs" LinkBase="Shared/Buffers" />
+    <Compile Include="$(Plugins)/Collections/ArrayHelper.cs" LinkBase="Shared/Collections" />
+    <Compile Include="$(Plugins)/Collections/ValueEnumerator.cs" LinkBase="Shared/Collections" />
+    <Compile Include="$(Plugins)/Collections/ValueEnumerable.cs" LinkBase="Shared/Collections" />
+    <Compile Include="$(Plugins)/Collections/Extensions/ListExtensions.cs" LinkBase="Shared/Collections" />
+    <!-- The original non-Windows wrappers use Int64. Android ARMv7 C long is 32-bit. -->
+    <Compile Include="$(Plugins)/UnsafeKit/CLong.cs" LinkBase="Shared/UnsafeKit" Condition="'$(RuntimeIdentifier)' != 'android-arm'" />
+    <Compile Include="$(Plugins)/UnsafeKit/CULong.cs" LinkBase="Shared/UnsafeKit" Condition="'$(RuntimeIdentifier)' != 'android-arm'" />
+    <Compile Include="$(Plugins)/UnsafeKit/ValueRef.cs" LinkBase="Shared/UnsafeKit" />
+    <Compile Include="$(Plugins)/UnsafeKit/ReadOnlyValueRef.cs" LinkBase="Shared/UnsafeKit" />
+    <Compile Include="$(Plugins)/UnsafeKit/RefDisposable.cs" LinkBase="Shared/UnsafeKit" />
+    <Compile Include="$(Misc)/Base/MajTimeline.cs" LinkBase="Shared/Base" />
+    <Compile Include="$(Scripts)/Global/GameUpdater.cs" LinkBase="Shared/Global" />
+    <Compile Include="$(Scripts)/Global/FPSMonitor.cs" LinkBase="Shared/Global" />
+    <Compile Include="$(Scripts)/Global/RuntimeInfoDisplayer.cs" LinkBase="Shared/Global" />
+    <Compile Include="$(Scripts)/Global/VersionChecker.cs" LinkBase="Shared/Global" />
+    <Compile Include="$(Misc)/Diagnostics/FrameTimingDiagnostics.cs" LinkBase="Shared/Diagnostics" />
+    <Compile Include="$(Misc)/Diagnostics/FrameLatencyStatistics.cs" LinkBase="Shared/Diagnostics" />
+    <Reference Include="../Assets/Packages/TeamMajdata.MajOffset.0.1.0/lib/netstandard2.1/MajOffset.dll" />
+    <Compile Include="$(Scripts)/Utils/OffsetAnalysis/OffsetAnalysisService.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/IPcmSource.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Misc)/Timer/AudioSyncTrace.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Misc)/Base/ChartScanProgress.cs" LinkBase="Shared/Storage" />
+    <Compile Include="$(Game)/Misc/Base/GameInputEventArgs.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Plugins)/UnsafeKit/Ref.cs" LinkBase="Shared/UnsafeKit" />
+    <Compile Include="$(Plugins)/UnsafeKit/ReadOnlyRef.cs" LinkBase="Shared/UnsafeKit" />
+    <Compile Include="$(Misc)/Timer/AudioLockedGameClock.cs" LinkBase="Shared/Timer" />
+    <Compile Include="$(Misc)/Timer/MajTimer.cs" LinkBase="Shared/Timer" />
+    <Compile Include="$(Misc)/Timer/ITimeProvider.cs" LinkBase="Shared/Timer" />
+    <Compile Include="$(Misc)/Timer/BuiltInTimeProvider.cs" LinkBase="Shared/Timer" />
+    <Compile Include="$(Misc)/Timer/StopwatchTimeProvider.cs" LinkBase="Shared/Timer" />
+    <Compile Include="$(Misc)/Timer/WinapiTimeProvider.cs" LinkBase="Shared/Timer" />
+    <Compile Include="$(Misc)/Timer/UnityTimeProvider.cs" LinkBase="Shared/Timer" />
+    <Compile Include="$(Misc)/Base/Majdata.cs" LinkBase="Shared/Base" />
+    <Compile Include="$(Misc)/Base/MajInstances.cs" LinkBase="Shared/Base" />
+    <ProjectReference Include="Bindings/ManagedBass.csproj" AdditionalProperties="MajdataPlatform=$(GodotTargetPlatform)" />
+    <ProjectReference Include="Bindings/UniTask/UniTask.csproj" />
+    <ProjectReference Include="Bindings/Threading/MajdataPlay.Threading.csproj" />
+    <Compile Include="$(Misc)/Threading/Extensions/*.cs" LinkBase="Shared/Threading" />
+    <ProjectReference Include="Bindings/ZString/ZString.csproj" />
+    <ProjectReference Include="Bindings/MajRadar/MajRadar.csproj" />
+    <Compile Include="$(Scripts)/Scenes/List/MajRadarDisplayer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Utils/ChartRadar/*.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Misc)/Caches/CachedRadarAnalyzeResult.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Misc)/Caches/CachedMaidataAnalyzeResult.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Misc)/Base/Cache.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Plugins)/Collections/LruCache.cs" LinkBase="Shared/Collections" />
+    <Reference Include="../Assets/Packages/Microsoft.Extensions.Primitives.3.0.3/lib/netstandard2.0/Microsoft.Extensions.Primitives.dll" />
+    <Reference Include="../Assets/Packages/Semver.3.0.0/lib/netstandard2.1/Semver.dll" />
+    <Reference Include="../Assets/Packages/WebSocketSharp-netstandard.1.0.1/lib/net45/websocket-sharp.dll" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/IAudioRecorder.cs" LinkBase="Shared/Recording" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/AudioSampleRingBuffer.cs" LinkBase="Shared/Recording" />
+    <Compile Include="$(Misc)/Recording/IRecorder.cs" LinkBase="Shared/Recording" />
+    <Compile Include="$(Misc)/Recording/Recorder.cs" LinkBase="Shared/Recording" />
+    <Compile Include="$(Misc)/Recording/OBSRecorder.cs" LinkBase="Shared/Recording" />
+    <Compile Include="$(Misc)/Recording/Exceptions/OBSRecorderException.cs" LinkBase="Shared/Recording" />
+    <Compile Include="$(Misc)/ScreenPos/ScreenPosCanvasLayout.cs" LinkBase="Shared/ScreenPos" />
+    <Compile Include="$(Misc)/ScreenPos/ScreenPosCanvasLayoutInput.cs" LinkBase="Shared/ScreenPos" />
+    <Compile Include="$(Misc)/Recording/FFmpegRecorder.cs" LinkBase="Shared/Recording" />
+    <Compile Include="$(Misc)/Recording/FileSystemFFmpegOutputFileOpener.cs" LinkBase="Shared/Recording" />
+    <Compile Include="$(Misc)/Recording/Android/AndroidCapturePolicy.cs" LinkBase="Shared/Recording" />
+    <Compile Include="$(Misc)/Recording/Android/SurfaceOutputException.cs" LinkBase="Shared/Recording" />
+    <Compile Include="$(Misc)/Import/ChartImporter.cs" LinkBase="Shared/Import" />
+    <Compile Include="$(Scripts)/Utils/StorageDirectoryTransfer.cs" LinkBase="Shared/Import" />
+    <Compile Include="$(Misc)/Net/*.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Plugins)/Net/Exceptions/HttpException.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Plugins)/Net/Enums/*.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Plugins)/Net/HttpErrorCode.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Plugins)/Net/ImpressionTracker.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Plugins)/Net/HttpRange.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Plugins)/Net/Models/MajnetSongDetail.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Plugins)/Net/UriExtensions.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Plugins)/Collections/TtlCache.cs" LinkBase="Shared/Collections" />
+    <Compile Include="$(Misc)/Collections/MyFavoriteSongCollection.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Misc)/Collections/OnlineSongCollection.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Misc)/Base/DataFormats/OnlineSongDetail.cs" LinkBase="Shared/Charts" />
+    <ProjectReference Include="Bindings/FFmpeg/AutoGen/FFmpeg.AutoGen.csproj" AdditionalProperties="MajdataPlatform=$(GodotTargetPlatform)" />
+    <ProjectReference Include="Bindings/FFmpeg/MajFFmpeg.csproj" AdditionalProperties="MajdataPlatform=$(GodotTargetPlatform)" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" Condition="$(RuntimeIdentifier.StartsWith('linux')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Linux')))" />
+    <Compile Include="$(Scripts)/Utils/ChartAnalyzer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Utils/HashHelper.cs" LinkBase="Shared/Utils" />
+    <Compile Include="$(Scripts)/Utils/ObjectIdHelper.cs" LinkBase="Shared/Utils" />
+    <Compile Include="$(Scripts)/Utils/SimaiMirror.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Misc)/Base/MaidataAnalyzeResult.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Utils/BassHelper.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/Utils/BassTrackPcm.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/Base/Extensions/ErrorsExtensions.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/UI/UiAction*.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/UI/UiClickDelay.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/UI/UiHoldState.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/UI/UiTrigger.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/UI/UiInputContext.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/UI/UiInputSource.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/UI/UiInputStack.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/UI/UiInputScope.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/UI/UiFrameGate.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/UI/UiInputRouter.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/UI/UiNavigationGate.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Misc)/Behaviours/UI/ButtonAnimation.cs" LinkBase="Shared/UI" />
+    <Compile Include="$(Scripts)/IO/UI/UiInputFrame.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/Scenes/List/PreviewSoundPlayer.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/InvalidAudioTrackException.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/Scenes/List/QuickSlideRecognizer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/Game/TimeDisplayer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/Game/ChartInfoDisplayer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/Game/ChartVisualDisplayer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/List/CenterCoverDisplayer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/List/ChartMetadataDisplayer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/List/CoverListManager.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/List/Models/CollectionDisplayer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/Setting/MenuTitleDisplayer.cs" LinkBase="Shared/Settings" />
+    <Compile Include="$(Scripts)/Scenes/List/Models/SongCoverDisplayer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/List/MaiScoreDisplayer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/List/CollectionListManager.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/List/FavoriteAdder.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/List/Online*Displayer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/List/UserInfoDisplayer.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Scripts)/Scenes/List/ListManager.cs" LinkBase="Shared/Actions" />
+    <Compile Include="$(Scripts)/Scenes/List/ListOnlineTiming.cs" LinkBase="Shared/Actions" />
+    <Compile Include="$(Scripts)/Scenes/List/ListButton*.cs" LinkBase="Shared/Actions" />
+    <Compile Include="$(Scripts)/Scenes/List/ListInputActions.cs" LinkBase="Shared/Actions" />
+    <Reference Include="../Assets/Packages/QRCoder.1.7.0/lib/net40/QRCoder.dll" />
+    <Compile Include="$(Scripts)/IO/UI/UiCommandMailbox.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/UI/UiLoginCommandFlags.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/Scenes/Login/LoginManager.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Scripts)/Scenes/Title/TitleManager.cs" LinkBase="Shared/Scenes" />
+    <Compile Include="$(Scripts)/Scenes/Login/LoginInputActions.cs" LinkBase="Shared/Actions" />
+    <Compile Include="$(Scripts)/Scenes/Result/Components/DXScoreDisplayer.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Scripts)/Scenes/Result/Components/FeedbackInputActions.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Scripts)/Scenes/Result/Components/SongFeedbackPanel.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Scripts)/Scenes/Result/Components/OnlineInteractionSender.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Scripts)/Scenes/TotalResult/TotalResultManager.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Scripts)/Scenes/TotalResult/DanSongCoverDisplayer.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Scripts)/Scenes/Result/ResultsSubDisplayManager.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Scripts)/Scenes/Result/Components/Indicators/*.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Scripts)/Scenes/Result/ResultScreenManager.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Scripts)/Scenes/Result/ResultInputActions.cs" LinkBase="Shared/Actions" />
+    <Compile Include="$(Scripts)/IO/Base/InputState.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Base/InputRepeatState.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Plugins)/UnsafeKit/UnsafeHelper.cs" LinkBase="Shared/UnsafeKit" />
+    <Compile Include="$(Scripts)/IO/InputManager/**/*.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/UI/UiInputFrameClock.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/Global/TouchRadiusOverlay.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/TouchRadiusFrame.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Base/IEventPublisher.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Base/InputEventArgs.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Base/Extensions/ButtonZoneExtensions.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Devices/GameDeviceManager.cs" LinkBase="Shared/IO" />
+    <Compile Include="$(Scripts)/Global/DummyTouchPanelRenderer.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/ScreenTouchMapper.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Devices/General/KeyboardButtonRingDevice.cs" Condition="'$(DesktopHost)' == 'true'" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Devices/General/AndroidKeyboardButtonRingDevice.cs" Condition="'$(GodotTargetPlatform)' == 'android'" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Devices/General/IOSKeyboardButtonRingDevice.cs" Condition="'$(GodotTargetPlatform)' == 'ios'" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Devices/General/GamepadButtonRingDevice.cs" Condition="'$(DesktopHost)' != 'true'" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Devices/General/ScreenTouchPanelDevice.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Devices/General/MouseTouchPanelDevice.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Devices/General/PointerInputState.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Base/Devices/I*.cs" Exclude="$(Scripts)/IO/Base/Devices/IODevice.cs;$(Scripts)/IO/Base/Devices/InputStateBuffer.cs" Condition="'$(DesktopHost)' != 'true'" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Base/Devices/InputStateBuffer.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/KeyboardHelper.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Base/KeyCode.cs" LinkBase="Shared/Input" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+    <Reference Include="../Assets/Packages/Lingfeng-bbben.MajSimai.3.0.1/lib/netstandard2.1/MajSimai.dll" />
+    <Reference Include="../Assets/Packages/TeamMajdata.MajdataNet.Client.1.0.0/lib/netstandard2.1/MajdataNet.Client.dll" />
+    <PackageReference Include="sqlite-net-base" Version="1.9.172" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="Nito.AsyncEx.Coordination" Version="5.1.2" />
+    <Compile Include="$(Plugins)/IO/Storage/*.cs" LinkBase="Shared/Storage" />
+    <Compile Include="$(Misc)/ResourceUpdate/Mobile*.cs" LinkBase="Shared/ResourceUpdate" />
+    <Compile Include="$(Misc)/ResourceUpdate/ResourceFiles.cs" LinkBase="Shared/ResourceUpdate" />
+    <Compile Include="$(Misc)/Base/ProgressReporter.cs" LinkBase="Shared/ResourceUpdate" />
+    <Compile Include="$(Misc)/ResourceUpdate/FrameBudget.cs" LinkBase="Shared/ResourceUpdate" />
+    <Compile Include="$(Misc)/ResourceUpdate/DesktopResourceChecker.cs" LinkBase="Shared/ResourceUpdate" Condition="'$(DesktopHost)' == 'true'" />
+    <Compile Include="$(Misc)/ResourceUpdate/ResourceManifestLoader.cs" LinkBase="Shared/ResourceUpdate" />
+    <Compile Include="$(Misc)/ResourceUpdate/PackagedResource*.cs" LinkBase="Shared/ResourceUpdate" />
+    <Compile Include="$(Plugins)/Net/INetProgress.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Plugins)/Net/NetProgress.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Plugins)/Numerics/Range.cs" LinkBase="Shared/Numerics" />
+    <Compile Include="$(Plugins)/Numerics/Enums/*.cs" LinkBase="Shared/Numerics" />
+    <Compile Include="$(Plugins)/Numerics/Extensions/NumericsExtensions.cs" LinkBase="Shared/Numerics" />
+    <Compile Include="$(Plugins)/Collections/SpanWithIndex*.cs" LinkBase="Shared/Collections" />
+    <Compile Include="$(Plugins)/Collections/Extensions/*SpanExtensions.cs" LinkBase="Shared/Collections" />
+    <Compile Include="$(Plugins)/Buffers/Pool.cs" LinkBase="Shared/Buffers" />
+    <Compile Include="$(Plugins)/Buffers/PooledArray.cs" LinkBase="Shared/Buffers" />
+    <Compile Include="$(Plugins)/Buffers/PooledList.cs" LinkBase="Shared/Buffers" />
+    <Compile Include="$(Plugins)/Buffers/PooledDisposable.cs" LinkBase="Shared/Buffers" />
+    <Compile Include="$(Plugins)/Buffers/Pools/SharedArrayPool.cs" LinkBase="Shared/Buffers" />
+    <Compile Include="$(Plugins)/Runtime/GCCallbackRegistration.cs" LinkBase="Shared/Runtime" />
+    <Compile Include="$(Scripts)/Utils/ThrowHelper.cs" LinkBase="Shared/Utils" />
+    <Compile Include="$(Scripts)/IO/Base/Extensions/SensorAreaExtensions.cs" LinkBase="Shared/Utils" />
+    <Compile Include="$(Scripts)/IO/Base/Enums/*.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Base/InputClock.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/IO/Base/RuntimeClockCalibration.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Misc)/Base/MajEnv.cs" LinkBase="Shared/Base" />
+    <Compile Include="$(Misc)/Base/Enums/*.cs" LinkBase="Shared/Base" />
+    <Compile Include="$(Misc)/Base/DirectoryIdentity.cs" LinkBase="Shared/Base" />
+    <Compile Include="$(Misc)/Base/SongStorage.cs" LinkBase="Shared/Base" />
+    <Compile Include="$(Misc)/Base/Interfaces/ISongDetail.cs" LinkBase="Shared/Songs" />
+    <Compile Include="$(Misc)/Base/DataFormats/SongDetail.cs" LinkBase="Shared/Songs" />
+    <Compile Include="$(Misc)/Base/DataFormats/DanInfo.cs" LinkBase="Shared/Songs" />
+    <Compile Include="$(Misc)/Collections/SongCollection*.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Misc)/Extensions/SongDetailExtensions.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Misc)/Extensions/Simai*.cs" LinkBase="Shared/Charts" />
+    <Compile Include="$(Misc)/Settings/**/*.cs" LinkBase="Shared/Settings" />
+    <Compile Include="$(Misc)/Base/ChartSettingStorage.cs" LinkBase="Shared/Settings" />
+    <Compile Include="$(Misc)/Base/Extensions/StringExtensions.cs" LinkBase="Shared/Localization" />
+    <Compile Include="$(Misc)/Base/Extensions/TypeExtensions.cs" LinkBase="Shared/Settings" />
+    <Compile Include="$(Misc)/Base/TMPMarqueeText.cs" LinkBase="Shared/UI" />
+    <Compile Include="$(Misc)/Rendering/UiBackdropStyle.cs" LinkBase="Shared/Rendering" />
+    <Compile Include="$(Misc)/Rendering/UiOutlineTheme.cs" LinkBase="Shared/Rendering" />
+    <Compile Include="$(Misc)/Rendering/UiOutlineMode.cs" LinkBase="Shared/Rendering" />
+    <Compile Include="$(Misc)/i18n/*.cs" Exclude="$(Misc)/i18n/LocalizeTMP.cs" LinkBase="Shared/Localization" />
+    <Compile Include="$(Plugins)/Net/Curl/**/*.cs" LinkBase="Shared/Net/Curl" Condition="'$(UseSystemHttp)' != 'true'" />
+    <Compile Include="$(Plugins)/Net/Handlers/CurlHttpMessageHandler.cs" LinkBase="Shared/Net" Condition="'$(UseSystemHttp)' != 'true'" />
+    <Compile Include="$(Plugins)/Net/ApiEndpoint.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Plugins)/Net/Models/MachineInfo.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(Plugins)/Utils/Serializer.cs" LinkBase="Shared/Utils" />
+    <Compile Include="$(Plugins)/Diagnostics/MajDebug.cs" LinkBase="Shared/Diagnostics" />
+    <Compile Include="$(Plugins)/Diagnostics/IMajLogger.cs" LinkBase="Shared/Diagnostics" />
+    <Compile Include="$(Misc)/Diagnostics/MajDebugFFmpegLogSink.cs" LinkBase="Shared/Diagnostics" />
+    <Compile Include="$(Misc)/Diagnostics/MajDebugSimaiLogger.cs" LinkBase="Shared/Diagnostics" />
+    <Compile Include="$(Plugins)/Diagnostics/Enums/LogLevel.cs" LinkBase="Shared/Diagnostics" />
+    <Compile Include="$(Plugins)/Rendering/RenderPipelines/MajRenderPipeline/Runtime/MajRenderDiagnostics.cs" LinkBase="Shared/Rendering" />
+    <Compile Include="$(Plugins)/Rendering/RenderPipelines/MajRenderPipeline/Runtime/MajRenderScale.cs" LinkBase="Shared/Rendering" />
+    <Compile Include="$(Scripts)/IO/UI/IUiInput*.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/Scenes/View/Types/*.cs" LinkBase="Shared/View" />
+    <Compile Include="$(Scripts)/Scenes/View/SettingButton.cs" LinkBase="Shared/View" />
+    <Compile Include="$(Scripts)/Scenes/View/ViewManager.cs" LinkBase="Shared/View" />
+    <Compile Include="$(Scripts)/Scenes/View/WsServer.cs" LinkBase="Shared/View" />
+    <Compile Include="$(Scripts)/Scenes/Test/IOListener.cs" LinkBase="Shared/Input" />
+    <Compile Include="$(Scripts)/Scenes/Calibrator/CalibratorManager.cs" LinkBase="Shared/Settings" />
+    <Compile Include="$(Scripts)/Scenes/Setting/SettingManager.cs" LinkBase="Shared/Settings" />
+    <Compile Include="$(Scripts)/Scenes/Setting/Menu.cs" LinkBase="Shared/Settings" />
+    <Compile Include="$(Scripts)/Scenes/Setting/Option.cs" LinkBase="Shared/Settings" />
+    <Compile Include="$(Scripts)/Scenes/Setting/OptionData.cs" LinkBase="Shared/Settings" />
+    <Compile Include="$(Scripts)/Scenes/Setting/SettingInputActions.cs" LinkBase="Shared/Actions" />
+    <Compile Include="$(Scripts)/Scenes/SortFind/SortFindManager.cs" LinkBase="Shared/Actions" />
+    <Compile Include="$(Scripts)/Scenes/SortFind/SortFindInputActions.cs" LinkBase="Shared/Actions" />
+    <Compile Include="$(Scripts)/Scenes/Practice/PracticeManager.cs" LinkBase="Shared/Practice" />
+    <Compile Include="$(Scripts)/Scenes/Practice/PracticeInputActions.cs" LinkBase="Shared/Actions" />
+    <Compile Include="$(Game)/Misc/Base/GameMode.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Base/GameModInfo.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Base/Exceptions/EmptyChartException.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Base/GameInfo.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Misc)/Base/MajDatabase*.cs" LinkBase="Shared/Storage" />
+    <Compile Include="$(Misc)/Base/ScoreManager.cs" LinkBase="Shared/Storage" />
+    <Compile Include="$(Misc)/Base/DataFormats/*MaiScore.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Misc)/Base/DataFormats/SongScores.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Misc)/Base/DataFormats/Accurate.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Misc)/Base/DataFormats/GameResult.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Misc)/Base/DataFormats/DXScoreRank.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Misc)/Collections/*Judge*.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Misc)/Json/JsonConverters/Judge*Converter.cs" LinkBase="Shared/Results" />
+    <Compile Include="$(Plugins)/Collections/Extensions/IEnumerableExtensions.cs" LinkBase="Shared/Collections" />
+    <Compile Include="$(Misc)/Base/Interfaces/IStateful.cs" LinkBase="Shared/Notes" />
+    <Compile Include="$(Game)/Misc/Notes/Interfaces/IStatefulNote.cs" LinkBase="Shared/Notes" />
+    <Compile Include="$(Game)/Misc/Notes/Touch/*Group*.cs" LinkBase="Shared/Touch" />
+    <Compile Include="$(Game)/NoteLoader.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/NoteAudioManager.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/ISoundProvider.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/IPausableSoundProvider.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/AudioManager.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/AudioLevel.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/LoudnessMeter.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/Bass*.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/PreRoll*.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/IPcmFrameReader.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/VirtualWavFileProcedures.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Misc)/Diagnostics/Extensions/ErrorsExtensions.cs" LinkBase="Shared/Diagnostics" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/AudioSampleWrap.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Game)/EffectDisplayers/TapPerfectEffectDisplayer.cs" LinkBase="Shared/Effects" />
+    <Compile Include="$(Game)/EffectDisplayers/TapGreatEffectDisplayer.cs" LinkBase="Shared/Effects" />
+    <Compile Include="$(Game)/EffectDisplayers/TapGoodEffectDisplayer.cs" LinkBase="Shared/Effects" />
+    <Compile Include="$(Game)/EffectDisplayers/TouchJudgeEffectDisplayer.cs" LinkBase="Shared/Effects" />
+    <Compile Include="$(Game)/EffectDisplayers/JudgeTextDisplayer.cs" LinkBase="Shared/Effects" />
+    <Compile Include="$(Game)/EffectDisplayers/FastLateDisplayer.cs" LinkBase="Shared/Effects" />
+    <Compile Include="$(Game)/EffectDisplayers/TapEffectDisplayer.cs" LinkBase="Shared/Effects" />
+    <Compile Include="$(Game)/EffectDisplayers/TouchEffectDisplayer.cs" LinkBase="Shared/Effects" />
+    <Compile Include="$(Game)/EffectDisplayers/TouchHoldEffectDisplayer.cs" LinkBase="Shared/Effects" />
+    <Compile Include="$(Game)/NoteControllers/NoteEffectPool.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/EffectDisplayers/HoldEffectDisplayer.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/NoteEffectManager.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/RecorderStatusDisplayer.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/FnController.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/SkipButton.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/MultTouchHandler.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/TouchBorder.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/NoteManager.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Scripts)/Global/Managers/SkinManager.cs" LinkBase="Shared/Skins" />
+    <Compile Include="$(Game)/Misc/Notes/EachLineBinding.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Notes/Interfaces/IEachLine*.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Notes/Interfaces/IDistanceProvider.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Notes/Skins/*.cs" LinkBase="Shared/Skins" />
+    <Compile Include="$(Game)/OutlineLoader.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/GamePlayManager.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Base/GamePlayStatus.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/ObjectCounter.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Base/ObjectCounterDebugInfo.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Base/Interfaces/INoteController.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Base/Interfaces/INoteTimeProvider.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Plugins)/Buffers/IObjectPool.cs" LinkBase="Shared/Buffers" />
+    <Compile Include="$(Game)/Buffers/**/*.cs" Exclude="$(Game)/Buffers/NoteComponentInfo.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/NotePoolManager.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/NoteUpdater.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/TapUpdater.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/HoldUpdater.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/TouchUpdater.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/TouchHoldUpdater.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/EachLineUpdater.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/SlideOKUpdater.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteControllers/SlideUpdater.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/NoteDrop.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/TapDrop.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/NoteLongDrop.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/HoldDrop.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/TouchDrop.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/TouchHoldDrop.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/SlideBase.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/SingleSlideBase.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/ExtendSlideDrop.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/WifiDrop.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/SlideDrop.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/NoteBehaviours/EachLineDrop.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/MusicTimeMap.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Base/Enums/*.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Base/Extensions/JudgeGradeExtensions.cs" LinkBase="Shared/Game" />
+    <Compile Include="$(Game)/Misc/Notes/Enums/*.cs" LinkBase="Shared/Notes" />
+    <Compile Include="$(Game)/Misc/Notes/NoteJudg*.cs" LinkBase="Shared/Notes" />
+    <Compile Include="$(Game)/Utils/NoteHelper.cs" LinkBase="Shared/Notes" />
+    <Compile Include="$(Game)/Misc/Parsing/**/*.cs" LinkBase="Shared/Parsing" />
+    <Compile Include="$(Game)/Utils/ExtendSlideHelper.cs" LinkBase="Shared/Parsing" />
+    <Compile Include="$(Game)/Utils/SlideTables.cs" LinkBase="Shared/Parsing" />
+    <Compile Include="$(Game)/Misc/Notes/Slide/WifiTable.cs" LinkBase="Shared/Parsing" />
+    <Compile Include="$(Game)/Misc/Notes/Slide/AreaPolicy.cs" LinkBase="Shared/Slide" />
+    <Compile Include="$(Game)/Misc/Notes/Slide/SlideArea.cs" LinkBase="Shared/Slide" />
+    <Compile Include="$(Game)/Misc/Notes/Slide/SlideAutoplay.cs" LinkBase="Shared/Slide" />
+    <Compile Include="$(Game)/Misc/Notes/Slide/SlideDebugInfo.cs" LinkBase="Shared/Slide" />
+    <Compile Include="$(Game)/Misc/Notes/Slide/SlideTable.cs" LinkBase="Shared/Slide" />
+    <Compile Include="$(Game)/NoteBehaviours/SlideOK.cs" LinkBase="Shared/Slide" />
+    <Compile Include="$(Game)/Misc/Notes/Slide/SlideOKShape.cs" LinkBase="Shared/Slide" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/AnswerTrack*.cs" LinkBase="Shared/Audio" />
+    <Compile Include="$(Scripts)/IO/Base/Audio/IWavPcmSource.cs" LinkBase="Shared/Audio" />
+  </ItemGroup>
+</Project>

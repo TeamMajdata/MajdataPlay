@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+
+config/name="MajdataPlay Shared Validation"
+config/features=PackedStringArray("4.8", "C#")
+
+[dotnet]
+
+project/assembly_name="MajdataPlay.Tests.Godot"

@@ -1,24 +1,75 @@
 using Cysharp.Threading.Tasks;
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer;
+#else
 using LitMotion;
+#endif
 using MajdataPlay.Buffers;
 using MajdataPlay.Caches;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Scenes.List;
+#if !GODOT
 using MajdataPlay.Threading;
+#endif
 using MajdataPlay.Utils.ChartRadar;
 using MajSimai;
 using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+#if !GODOT
 using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
 
+#endif
 #nullable enable
 namespace MajdataPlay
 {
+#if GODOT
+    /// <summary>Runs the original radar selection, analysis and cache against the host UI.</summary>
+    internal sealed class MajRadarDisplayer : IDisposable
+    {
+        /// <summary>Source panel holding the radar graph and its estimate.</summary>
+        private readonly Control _panel;
+
+        /// <summary>Canvas conversion of the source material.</summary>
+        private readonly ShaderMaterial _material;
+
+        /// <summary>The source color assigned to each dominant axis.</summary>
+        private readonly Color[] _fills;
+
+        /// <summary>The corresponding source outline palette.</summary>
+        private readonly Color[] _outlines;
+
+        /// <summary>Existing fitted constant label.</summary>
+        private readonly Label _estimate;
+
+        /// <summary>Original half-second score animation, cancelled with its difficulty.</summary>
+        private Tween? _motion;
+
+        /// <summary>Binds the exported axis colors, chart surface and fitted constant label.</summary>
+        /// <param name="panel">The original MajRadar panel.</param>
+        internal MajRadarDisplayer(Control panel)
+        {
+            _panel = panel;
+            _estimate = _panel.GetNode<Label>("RadarEsti");
+            _fills = _panel.GetMeta("radarFillColors").AsColorArray();
+            _outlines = _panel.GetMeta("radarOutlineColors").AsColorArray();
+            _material = new ShaderMaterial { Shader = GD.Load<Shader>("res://Runtime/MajRadar.gdshader") };
+            _material.SetShaderParameter("_OutlineWidth", _panel.GetMeta("outlineWidth"));
+            _panel.GetNode<Control>("Radar").Material = _material;
+        }
+
+        /// <summary>Releases per-panel material state and outstanding score motions.</summary>
+        public void Dispose()
+        {
+            _motion.TryCancel();
+            _material.Dispose();
+        }
+#else
     public class MajRadarDisplayer : MonoBehaviour
     {
         [SerializeField]
@@ -42,6 +93,7 @@ namespace MajdataPlay
         private MotionHandle _fillColorHandle;
         private MotionHandle _outlineColorHandle;
         private MotionHandle _estiHandle;
+#endif
         private float _loadTimer = 0f;
         private float _loadDelayTimer = 0f;
 
@@ -52,19 +104,18 @@ namespace MajdataPlay
 
         private const float LoadDebounceIntervalSec = 0.4f;
 
-
-
-
+#if !GODOT
         private void Awake()
         {
             _radarMaterial = (_radarRawImage.material = new(_radarRawImage.material));
         }
 
+#endif
         /// <summary>Observes a single analysis and shares its completion with the scene transition.</summary>
         /// <param name="chart">The chart selected after the debounce interval.</param>
         /// <param name="token">Cancels analysis when the selection changes.</param>
         /// <returns>A task that finishes after the result or failure has been handled.</returns>
-        private async Task AnalyzeSelectionAsync(SimaiChart chart, CancellationToken token)
+        internal async Task AnalyzeSelectionAsync(SimaiChart chart, CancellationToken token)
         {
             try
             {
@@ -137,6 +188,7 @@ namespace MajdataPlay
             }
         }
 
+#if !GODOT
         public void SetRadar(IList<float> scores, float esti)
         {
             if (_radarMaterial == null)
@@ -219,7 +271,54 @@ namespace MajdataPlay
             _outlineColorHandle.TryCancel();
             _estiHandle.TryCancel();
         }
-        private void LateUpdate()
+#else
+        /// <summary>Connects the source score and color transitions to Godot's tween step.</summary>
+        /// <param name="scores">Normalized values in the chart dimension order.</param>
+        /// <param name="estimate">The estimated chart constant.</param>
+        private void SetRadar(IList<float> scores, float estimate)
+        {
+            _motion.TryCancel();
+            _panel.Show();
+            _motion = _panel.CreateTween().SetParallel();
+            var maximum = 0;
+            for (var i = 0; i < _fills.Length; i++)
+            {
+                if (scores[i] > scores[maximum])
+                {
+                    maximum = i;
+                }
+                var axis = "_V" + i;
+                _motion.TweenMethod(Callable.From<float>(value => _material.SetShaderParameter(axis, value)),
+                    0f, scores[i], 0.5).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+            }
+            FadeColor("_FillColor", _fills[maximum]);
+            FadeColor("_OutlineColor", _outlines[maximum]);
+            if (estimate > 0)
+            {
+                float.TryParse(_estimate.Text, out var start);
+                _motion.TweenMethod(Callable.From<float>(value => _estimate.Text = value.ToString("F2")),
+                    start, estimate, 0.5).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+            }
+            else
+            {
+                _estimate.Text = string.Empty;
+            }
+        }
+
+        /// <summary>Applies the half-second linear transition from the currently displayed shader color.</summary>
+        /// <param name="parameter">The fill or outline property.</param>
+        /// <param name="target">The exported target axis color.</param>
+        private void FadeColor(string parameter, Color target)
+        {
+            var value = _material.GetShaderParameter(parameter);
+            var start = value.VariantType == Variant.Type.Color ? value.AsColor() : target;
+            _motion!.TweenMethod(Callable.From<Color>(color => _material.SetShaderParameter(parameter, color)),
+                start, target, 0.5);
+        }
+#endif
+
+        /// <summary>Advances the selection debounce and delivers a current analysis to the panel.</summary>
+        internal void LateUpdate()
         {
             if (_currentSongDetail is null)
             {
@@ -245,8 +344,13 @@ namespace MajdataPlay
                     return;
                 }
                 _maidataLoadTask = _currentSongDetail.GetMaidataAsync(true, token: _cancellationToken).AsTask();
+#if GODOT
+                PlayerSession.Instance.TrackSelectionTask(_maidataLoadTask, _cancellationToken,
+                    $"[{nameof(MajRadarDisplayer)}]Load maidata");
+#else
                 _maidataLoadTask.Register($"[{nameof(MajRadarDisplayer)}]Load maidata");
                 ListManager.AllBackgroundTasks.Add(_maidataLoadTask);
+#endif
                 return;
             }
             else if (!_maidataLoadTask.IsCompleted)
@@ -259,8 +363,17 @@ namespace MajdataPlay
                 {
                     var simaiFile = _maidataLoadTask.Result;
                     var simaiChart = simaiFile.Charts[(int)_currentLevel];
+#if GODOT
+                    if (!simaiChart.IsEmpty)
+                    {
+                        var analysis = AnalyzeSelectionAsync(simaiChart, _cancellationToken);
+                        PlayerSession.Instance.TrackSelectionTask(analysis, _cancellationToken,
+                            $"[{nameof(MajRadarDisplayer)}]Chart analyze");
+                    }
+#else
                     ListManager.AllBackgroundTasks.Add(AnalyzeSelectionAsync(simaiChart, _cancellationToken)
                         .Register($"[{nameof(MajRadarDisplayer)}]Chart analyze"));
+#endif
                 }
                 else if (_maidataLoadTask.Exception is { } error)
                 {
@@ -277,6 +390,9 @@ namespace MajdataPlay
 
         public void SetRadarFromSongDetail(ISongDetail songDetail, ChartLevel level, int loadDelayMS = 0, CancellationToken token = default)
         {
+#if GODOT
+            _maidataLoadTask = null;
+#endif
             _currentSongDetail = songDetail;
             _currentLevel = level;
             SetRadar(new PooledList<float> { 0, 0, 0, 0, 0, 0, 0 }, 0);

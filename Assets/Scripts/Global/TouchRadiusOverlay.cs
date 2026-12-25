@@ -1,13 +1,74 @@
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 using System;
+#if GODOT
+using Godot;
+#else
 using UnityEngine;
 using UnityEngine.Rendering;
+#endif
 
 #nullable enable
 namespace MajdataPlay
 {
     /// <summary>Draws all mapped contacts as one batch of antialiased, texture-free quads.</summary>
+#if GODOT
+    internal sealed class TouchRadiusOverlay
+    {
+        /// <summary>The original A through D signed radii in draw order.</summary>
+        private readonly Vector4[] _groups = new Vector4[TouchRadiusFrame.Capacity];
+
+        /// <summary>Projected world-space contact batch.</summary>
+        private readonly MultiMeshInstance2D _renderer;
+
+        /// <summary>One unit quad per possible input sample.</summary>
+        private readonly MultiMesh _mesh;
+
+        /// <summary>Shader translated from the original TouchRadius fragment pass.</summary>
+        private readonly ShaderMaterial _material;
+
+        /// <summary>Binds the original input samples to a single canvas batch.</summary>
+        /// <param name="parent">Persistent application host.</param>
+        internal TouchRadiusOverlay(Node parent)
+        {
+            _mesh = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform2D,
+                UseCustomData = true,
+                Mesh = new QuadMesh { Size = Vector2.One * 2 },
+                InstanceCount = TouchRadiusFrame.Capacity,
+                VisibleInstanceCount = 0
+            };
+            _material = new ShaderMaterial
+            {
+                Shader = GD.Load<Shader>("res://Runtime/TouchRadius.gdshader")
+            };
+            _renderer = new MultiMeshInstance2D
+            {
+                Name = nameof(TouchRadiusOverlay),
+                Multimesh = _mesh,
+                Material = _material,
+                ZIndex = (int)RenderingServer.CanvasItemZMax
+            };
+            parent.AddChild(_renderer);
+        }
+
+        /// <summary>Projects contacts with the same transform as the sensor overlay.</summary>
+        /// <param name="transform">The primary input-plane transform.</param>
+        internal void Place(Transform2D transform)
+        {
+            _renderer.Transform = transform;
+        }
+
+        /// <summary>Clears the visible batch without releasing its storage.</summary>
+        internal void Hide()
+        {
+            if (_renderer.Visible)
+            {
+                _renderer.Hide();
+            }
+        }
+#else
     internal sealed class TouchRadiusOverlay : MonoBehaviour
     {
         /// <summary>Playfield positions of the quad corners.</summary>
@@ -71,6 +132,8 @@ namespace MajdataPlay
             }
         }
 
+#endif
+
         /// <summary>Uses the radius sign to indicate hits without an extra vertex channel.</summary>
         /// <param name="group">Sampling result for one sensor group.</param>
         /// <returns>The reach, negated for a hit.</returns>
@@ -83,10 +146,12 @@ namespace MajdataPlay
         /// <param name="samples">Nonempty contact span from the current input frame.</param>
         internal void Draw(ReadOnlySpan<TouchRadiusFrame.Sample> samples)
         {
+#if !GODOT
             if (_mesh == null || _renderer == null)
             {
                 return;
             }
+#endif
             for (var i = 0; i < samples.Length; i++)
             {
                 ref readonly var sample = ref samples[i];
@@ -99,6 +164,12 @@ namespace MajdataPlay
                 var groupE = SignedRadius(sample.E);
                 var buttonWeight = sample.IsButton ? 1f : 0f;
                 var sensorWeight = sample.IsSensor ? 1f : 0f;
+#if GODOT
+                var transform = new Transform2D(Vector2.Right * extent, Vector2.Down * extent, sample.Position);
+                _mesh.SetInstanceTransform2D(i, transform);
+                _mesh.SetInstanceCustomData(i, new Color(extent, sample.Radius, groupE, buttonWeight + 2 * sensorWeight));
+                _groups[i] = groups;
+#else
                 var target = new Vector2(buttonWeight, sensorWeight);
                 for (var corner = 0; corner < 4; corner++)
                 {
@@ -110,8 +181,14 @@ namespace MajdataPlay
                     _groups[vertex] = groups;
                     _targets[vertex] = target;
                 }
+#endif
             }
-
+#if GODOT
+            _mesh.VisibleInstanceCount = samples.Length;
+            _material.SetShaderParameter("sensor_groups", _groups);
+            _renderer.Show();
+        }
+#else
             var vertexCount = samples.Length * 4;
             var resized = _mesh.vertexCount != vertexCount;
             if (resized)
@@ -150,5 +227,6 @@ namespace MajdataPlay
             Destroy(_mesh);
             Destroy(_material);
         }
+#endif
     }
 }

@@ -5,8 +5,10 @@ using MajdataPlay.Drawing;
 using MajdataPlay.IO;
 using System;
 using System.Threading;
+#if !GODOT
 using UnityEngine;
 using Object = UnityEngine.Object;
+#endif
 #nullable enable
 namespace MajdataPlay
 {
@@ -37,6 +39,12 @@ namespace MajdataPlay
         public const int MaidataAnalyzeCapacity = 256;
 
         /// <summary>Gets the cache for textures the caller created and hands over; evicted textures are destroyed.</summary>
+#if GODOT
+        public static LruCache<string, Godot.Texture2D> Texture { get; } = new(TextureCapacity);
+
+        /// <summary>Gets the original sprite cache for the Godot jacket renderer.</summary>
+        public static LruCache<string, Godot.Texture2D> Sprite { get; } = new(SpriteCapacity);
+#else
         public static LruCache<string, Texture2D> Texture { get; } = new(TextureCapacity, ReleaseTexture);
 
         /// <summary>
@@ -52,6 +60,7 @@ namespace MajdataPlay
         public static LruCache<string, UnityEngine.Sprite> LargeSprite { get; } = new(LargeSpriteCapacity, ReleaseSprite);
 
         /// <summary>Gets the cache for loaded music and preview samples; evicted samples are disposed.</summary>
+#endif
         public static LruCache<string, AudioSampleWrap> AudioSample { get; } = new(AudioSampleCapacity, ReleaseAudioSample);
 
         public static LruCache<string, CachedRadarAnalyzeResult> MaidataRadar { get; } = new(MaidataRadarCapacity);
@@ -70,6 +79,7 @@ namespace MajdataPlay
         /// <summary>Destroys an evicted texture on the main thread.</summary>
         /// <param name="key">The key the texture was stored under.</param>
         /// <param name="texture">The evicted texture.</param>
+#if !GODOT
         private static void ReleaseTexture(string key, Texture2D texture)
         {
             RunOnMainThread(() => DestroyObject(texture));
@@ -96,6 +106,7 @@ namespace MajdataPlay
         /// <summary>Disposes an evicted audio sample.</summary>
         /// <param name="key">The key the sample was stored under.</param>
         /// <param name="sample">The evicted sample.</param>
+#endif
         private static void ReleaseAudioSample(string key, AudioSampleWrap sample)
         {
             // Every backend's Dispose may be called from any thread.
@@ -104,6 +115,7 @@ namespace MajdataPlay
 
         /// <summary>Runs an action now when called on the main thread, otherwise queues it for the main thread.</summary>
         /// <param name="action">The action that touches Unity objects.</param>
+#if !GODOT
         private static void RunOnMainThread(Action action)
         {
             if (PlayerLoopHelper.IsMainThread)
@@ -134,5 +146,6 @@ namespace MajdataPlay
                 Object.DestroyImmediate(obj, true);
             }
         }
+#endif
     }
 }

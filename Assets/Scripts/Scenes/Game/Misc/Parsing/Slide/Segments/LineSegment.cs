@@ -26,12 +26,12 @@ namespace MajdataPlay.Scenes.Game.Parsing.Slide.Segments
         public override Complex GetTangentAt(double t)
         {
             var v = EndPoint - StartPoint;
-            return v / v.Magnitude;
+            return v / v.GetSlideMagnitude();
         }
 
         public override double GetSegmentLength()
         {
-            return (EndPoint - StartPoint).Magnitude;
+            return (EndPoint - StartPoint).GetSlideMagnitude();
         }
     }
 }

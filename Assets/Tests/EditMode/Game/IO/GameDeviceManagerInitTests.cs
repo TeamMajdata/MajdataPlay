@@ -82,7 +82,44 @@ namespace MajdataPlay.Tests.Game.IO
 
             Assert.That(GameDeviceManager.ButtonRing, Is.TypeOf<KeyboardButtonRingDevice>());
             Assert.That(Devices, Does.Contain(GameDeviceManager.ButtonRing));
+#if GODOT
+            // Godot samples input events synchronously, including a tap completed between two rendered frames.
+            var device = GameDeviceManager.ButtonRing!;
+            var input = new GodotInput();
+            using var key = new Godot.InputEventKey { PhysicalKeycode = Godot.Key.W, Pressed = true };
+            try
+            {
+                var before = InputClock.Now;
+                input.KeyEvent(key, MajScenes.Game);
+                Assert.That(device.IsButtonCurrentlyOn(0), Is.True);
+                key.Pressed = false;
+                input.KeyEvent(key, MajScenes.Game);
+                var after = InputClock.Now;
+                Assert.That(device.IsButtonCurrentlyOn(0), Is.False);
+
+                device.OnPreUpdate();
+                var states = new bool[12];
+                var presses = new bool[12];
+                var releases = new bool[12];
+                var pressedAt = new long[12];
+                var releasedAt = new long[12];
+                device.ReadButtons(states, presses, releases);
+                device.ReadButtonEdgeTicks(pressedAt, releasedAt);
+                Assert.That(states[0], Is.False);
+                Assert.That(presses[0] && releases[0], Is.True);
+                Assert.That(pressedAt[0], Is.InRange(before, after));
+                Assert.That(releasedAt[0], Is.InRange(pressedAt[0], after));
+                device.OnPreUpdate();
+                device.ReadButtons(states, presses, releases);
+                Assert.That(presses[0] || releases[0], Is.False);
+            }
+            finally
+            {
+                input.Reset();
+            }
+#else
             Assert.That(PrivateMember.GetField<System.Threading.Thread?>(GameDeviceManager.ButtonRing!, "_daemon"), Is.Not.Null);
+#endif
         }
 
 #if UNITY_STANDALONE_WIN

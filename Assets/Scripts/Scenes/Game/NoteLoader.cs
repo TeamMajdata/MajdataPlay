@@ -1,6 +1,21 @@
-﻿using Cysharp.Text;
+﻿#nullable enable
+#if GODOT
+using Mathf = Godot.Mathf;
+using MajdataPlay.Scenes.Game.Notes.Behaviours;
+#else
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Databases;
+using MajdataPlay.Scenes.Game.Notes.Behaviours;
+using System.Buffers;
+using System.ComponentModel;
+using UnityEngine;
+#endif
+using Cysharp.Text;
+using MajdataPlay.Scenes.Game.Notes.Controllers;
+using MajdataPlay.Scenes.Game.Notes.Slide;
+using MajdataPlay.Scenes.Game.Notes.Slide.Utils;
+using MajdataPlay.Scenes.Game.Parsing;
+using MajdataPlay.Scenes.Game.Parsing.Slide;
 using MajdataPlay.Buffers;
 using MajdataPlay.Collections;
 using MajdataPlay.Diagnostics;
@@ -10,34 +25,29 @@ using MajdataPlay.IO;
 using MajdataPlay.Numerics;
 using MajdataPlay.Scenes.Game.Buffers;
 using MajdataPlay.Scenes.Game.Notes;
-using MajdataPlay.Scenes.Game.Notes.Behaviours;
-using MajdataPlay.Scenes.Game.Notes.Controllers;
-using MajdataPlay.Scenes.Game.Notes.Slide;
-using MajdataPlay.Scenes.Game.Notes.Slide.Utils;
 using MajdataPlay.Scenes.Game.Notes.Touch;
-using MajdataPlay.Scenes.Game.Parsing;
-using MajdataPlay.Scenes.Game.Parsing.Slide;
 using MajdataPlay.Scenes.Game.Utils;
 using MajdataPlay.Settings;
 using MajSimai;
 using System;
-using System.Buffers;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using UnityEngine;
 
 namespace MajdataPlay.Scenes.Game
 {
-#nullable enable
+#if GODOT
+    /// <summary>Builds the original note queues and pooling metadata for the Godot playfield.</summary>
+    internal sealed class NoteLoader
+    {
+#else
     public class NoteLoader : MonoBehaviour
     {
+#endif
         public double Progress { get; set; } = 0;
-        public float NoteSpeed { get; set; } = 7f;
-        public int ChartRotation { get; set; } = 0;
+
         /// <summary>
         /// Gets or sets whether simai slides other than wifi are translated into slide code and built as extend slides.
         /// When <see langword="false"/> they are built natively from the slide prefabs, a chain becoming connected
@@ -51,11 +61,6 @@ namespace MajdataPlay.Scenes.Game
         /// set it from <see cref="DisplayOptions.SlidePathStyle"/>; the slide test scene switches it to compare styles.
         /// </summary>
         internal SlidePathStyle SlidePathStyle { get; set; } = SlidePathStyle.Classic;
-        public float TouchSpeed
-        {
-            get => _touchSpeed;
-            set => _touchSpeed = Math.Abs(value);
-        }
         public long NoteCount { get; private set; } = 0;
 
         public ReadOnlySpan<bool> IsHasTap
@@ -88,6 +93,7 @@ namespace MajdataPlay.Scenes.Game
         }
 
 
+#if !GODOT
         public GameObject tapPrefab;
         public GameObject holdPrefab;
         public GameObject starPrefab;
@@ -102,34 +108,49 @@ namespace MajdataPlay.Scenes.Game
         public RuntimeAnimatorController BreakShine;
         public RuntimeAnimatorController JudgeBreakShine;
         public RuntimeAnimatorController HoldShine;
+#endif
 
         bool _isSlideNoHead = false;
         bool _isSlideNoTrack = false;
 
-        float _touchSpeed = 7.5f;
-        long _noteCount = 0;
         int _slideLayer = -1;
+        long _noteCount = 0;
+        int _slideIndex = 0;
+        NoteManager _noteManager;
+        SlideUpdater _slideUpdater;
+        ObjectCounter _objectCounter;
+        NotePoolManager _poolManager;
+
+#if GODOT
+        /// <summary>Owns this chart's pending paths independently of a prior editor preview.</summary>
+        private readonly List<SlideQueueInfo> _slideQueueInfos = new();
+
+        /// <summary>Receives the earliest appearance found by the original note factories.</summary>
+        private readonly GodotPlayer.NotePlayback _gpManager;
+#else
+        readonly static List<SlideQueueInfo> _slideQueueInfos = new();
+        GamePlayManager? _gpManager;
+#endif
+
+        /// <summary>Gets or sets the ring note travel speed for the current chart.</summary>
+        public float NoteSpeed { get; set; } = 7f;
+
+        /// <summary>Gets or sets the absolute speed used by the touch note factories.</summary>
+        public float TouchSpeed
+        {
+            get => _touchSpeed;
+            set => _touchSpeed = Math.Abs(value);
+        }
+
+        float _touchSpeed = 7.5f;
         int _noteSortOrder = short.MaxValue;
         int _touchSortOrder = short.MaxValue;
-        int _slideIndex = 0;
-
-        NoteManager _noteManager;
-
         readonly static bool[] _isHasTap = new bool[8];
         readonly static bool[] _isHasHold = new bool[8];
         readonly static bool[] _isHasTouch = new bool[33];
         readonly static bool[] _isHasTouchHold = new bool[33];
-
-        readonly static List<SlideQueueInfo> _slideQueueInfos = new();
         readonly static Dictionary<int, int> _noteIndex = new();
         readonly static Dictionary<SensorArea, int> _touchIndex = new();
-
-        SlideUpdater _slideUpdater;
-        GamePlayManager? _gpManager;
-        ObjectCounter _objectCounter;
-        NotePoolManager _poolManager;
-
-        readonly static bool USERSETTING_NOTE_FOLDING = MajEnv.SystemSettings?.Common.NoteFolding ?? true;
 
         readonly static IReadOnlyDictionary<SimaiNoteType, int> NOTE_LAYER_COUNT = new Dictionary<SimaiNoteType, int>()
         {
@@ -231,23 +252,181 @@ namespace MajdataPlay.Scenes.Game
             { SensorArea.C, new SensorArea[]{ SensorArea.B1, SensorArea.B2, SensorArea.B3, SensorArea.B4, SensorArea.B5, SensorArea.B6, SensorArea.B7, SensorArea.B8} },
         };
 
+        /// <summary>Gets or sets the chart and physical screen rotation in ring positions.</summary>
+        public int ChartRotation { get; set; } = 0;
+
+        readonly static bool USERSETTING_NOTE_FOLDING = MajEnv.SystemSettings?.Common.NoteFolding ?? true;
         IReadOnlyDictionary<int, int> _buttonRingMappingTable;
         IReadOnlyDictionary<SensorArea, SensorArea> _touchPanelMappingTable;
-        NoteLoader()
+        /// <summary>Initializes the random mapping shared by all members of a timing group.</summary>
+#if GODOT
+        /// <param name="playback">The note transport being loaded for this scene.</param>
+        internal NoteLoader(GodotPlayer.NotePlayback playback)
         {
+            _gpManager = playback;
+            _isSlideNoHead = playback.Mods.SlideNoHead;
+            _isSlideNoTrack = playback.Mods.SlideNoTrack;
+            _slideUpdater = playback.Slides;
+            _poolManager = playback.Pools;
+            _objectCounter = playback.Counter;
+            _noteManager = playback.Input;
+            ResetPresence();
+            ResetQueueIndices();
+#else
+        internal NoteLoader()
+        {
+#endif
             (_buttonRingMappingTable, _touchPanelMappingTable) = NoteCreateHelper.GenerateMappingTable();
         }
 
+        /// <summary>Regenerates S-RANDOM positions outside the lifetime of all active holds.</summary>
+        /// <param name="timing">The current chart timing in seconds.</param>
+        /// <param name="lifetime">The span that must retain the current mapping.</param>
+        internal void BeginRandomTiming(double timing, ref Range<double> lifetime)
+        {
+            if (!lifetime.InRange(timing))
+            {
+                (_buttonRingMappingTable, _touchPanelMappingTable) = NoteCreateHelper.GenerateMappingTable();
+                lifetime = new Range<double>(timing, timing, ContainsType.RightOpen);
+            }
+        }
+
+        /// <summary>Preserves an S-RANDOM permutation until the end of a hold or touch hold.</summary>
+        /// <param name="endTiming">The source hold tail in chart seconds.</param>
+        /// <param name="lifetime">The mapping validity interval to extend.</param>
+        internal static void ExtendRandomTiming(double endTiming, ref Range<double> lifetime)
+        {
+            if (!lifetime.InRange(endTiming))
+            {
+                lifetime = new Range<double>(lifetime.Start, endTiming, ContainsType.RightOpen);
+            }
+        }
+
+        /// <summary>Finds the first visible moment of a ring note using its original distance and scale.</summary>
+        /// <param name="noteTiming">Judgment time of the note.</param>
+        /// <param name="speed">Signed speed after the timing point's scroll multiplier.</param>
+        /// <param name="scaleRate">The configured appearance rate.</param>
+        /// <returns>The original appearance with a minimum of 150 ms lead.</returns>
+        internal static float GetRingAppearance(float noteTiming, float speed, float scaleRate)
+        {
+            var appearDiff = (-(1 - (scaleRate * 1.225f)) - (4.8f * scaleRate)) / (Math.Abs(speed) * scaleRate);
+            return Math.Min(noteTiming + appearDiff, noteTiming - 0.15f);
+        }
+
+        /// <summary>Includes the guide's fade-in when determining a star's first visible moment.</summary>
+        /// <param name="noteTiming">Start time of the slide.</param>
+        /// <param name="speed">The effective note speed.</param>
+        /// <returns>The slide guide's fade-in time.</returns>
+        internal static float GetSlideFadeIn(float noteTiming, float speed)
+        {
+            return (-3.926913f / speed) + MajEnv.UserSettings.Game.SlideFadeInOffset + noteTiming;
+        }
+
+        /// <summary>Gets the head rotation from the source slide duration and guide bar count.</summary>
+        /// <param name="totalLen">Slide duration in seconds.</param>
+        /// <param name="totalSlideLen">The number of intervals between the guide arrows.</param>
+        /// <returns>Rotation in degrees per second.</returns>
+        internal static float GetStarRotateSpeed(float totalLen, float totalSlideLen)
+        {
+            var speed = (totalSlideLen * 0.47f) / (totalLen * 1000);
+            var ratio = speed / 0.0034803742562305f;
+            return Math.Max(-(68.54838709677419f) * ratio, -1080);
+        }
+
+        /// <summary>Chooses the original shortest arc sprite between adjacent simultaneous ring notes.</summary>
+        /// <param name="first">First mapped ring lane.</param>
+        /// <param name="second">Next mapped ring lane.</param>
+        /// <returns>The start lane and curve index, or a zero length for coincident lanes.</returns>
+        internal static (int Start, int Length) GetEachLineArc(int first, int second)
+        {
+            var startPos = first;
+            var endPos = second - first;
+            if (endPos == 0)
+            {
+                return (startPos, 0);
+            }
+            endPos = endPos < 0 ? endPos + 8 : endPos;
+            endPos = endPos > 8 ? endPos - 8 : endPos;
+            endPos++;
+
+            if (endPos > 4)
+            {
+                startPos = second;
+                endPos = first;
+                endPos = endPos - startPos;
+                endPos = endPos < 0 ? endPos + 8 : endPos;
+                endPos = endPos > 8 ? endPos - 8 : endPos;
+                endPos++;
+            }
+
+            var startPosition = startPos;
+            var curvLength = endPos - 1;
+            return (startPosition, curvLength);
+        }
+
+        /// <summary>Applies the chart rotation and the current ring random mapping.</summary>
+        /// <param name="startPos">The chart's unrotated one-based lane.</param>
+        /// <returns>The mapped one-based lane.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The lane is outside the button ring.</exception>
+        internal int MapButton(int startPos)
+        {
+            startPos = NoteCreateHelper.Rotation(startPos, ChartRotation);
+            NoteCreateHelper.SetNewPositionIfRequested(ref startPos, _buttonRingMappingTable);
+            return startPos;
+        }
+
+        /// <summary>Maps a rotated touch position with the ring-consistent touch random table.</summary>
+        /// <param name="area">The source touch group.</param>
+        /// <param name="position">The rotated index inside the group.</param>
+        /// <returns>The physical location to render and judge.</returns>
+        internal SensorArea MapTouch(char area, int position)
+        {
+            var sensorPos = NoteHelper.GetSensor(area, position);
+            NoteCreateHelper.SetNewPositionIfRequested(ref sensorPos, _touchPanelMappingTable);
+            return sensorPos;
+        }
+
+        /// <summary>Clears the loaded sensor and ring usage flags for the current chart.</summary>
+        private static void ResetPresence()
+        {
+            Array.Clear(_isHasTap, 0, _isHasTap.Length);
+            Array.Clear(_isHasHold, 0, _isHasHold.Length);
+            Array.Clear(_isHasTouch, 0, _isHasTouch.Length);
+            Array.Clear(_isHasTouchHold, 0, _isHasTouchHold.Length);
+        }
+
+        /// <summary>Starts the per-button and per-sensor queues in the original one-based ring order.</summary>
+        private static void ResetQueueIndices()
+        {
+            _noteIndex.Clear();
+            _touchIndex.Clear();
+
+            for (int i = 1; i < 9; i++)
+            {
+                _noteIndex.Add(i, 0);
+            }
+            for (int i = 0; i < 33; i++)
+            {
+                _touchIndex.Add((SensorArea)i, 0);
+            }
+        }
+
+        /// <summary>Returns the movement time shared by the touch loader and both touch renderers.</summary>
+        /// <param name="speed">Absolute touch speed after chart speed scaling.</param>
+        /// <returns>The original fan appearance duration in seconds.</returns>
+        internal static float GetTouchDuration(float speed)
+        {
+            return 3.209385682f * Mathf.Pow(speed, -0.9549621752f);
+        }
+
+#if !GODOT
         void Awake()
         {
             Majdata<NoteLoader>.Instance = this;
 
             SlideDataBuilder.InitializeSlideAreaLookup();
 
-            Array.Clear(_isHasTap, 0, _isHasTap.Length);
-            Array.Clear(_isHasHold, 0, _isHasHold.Length);
-            Array.Clear(_isHasTouch, 0, _isHasTouch.Length);
-            Array.Clear(_isHasTouchHold, 0, _isHasTouchHold.Length);
+            ResetPresence();
         }
         void OnDestroy()
         {
@@ -266,6 +445,8 @@ namespace MajdataPlay.Scenes.Game
             _isSlideNoHead = Majdata<INoteController>.Instance?.ModInfo.SlideNoHead ?? false;
             _isSlideNoTrack = Majdata<INoteController>.Instance?.ModInfo.SlideNoTrack ?? false;
         }
+#endif
+        /// <summary>Resets the source queues and note presence flags before unloading a chart.</summary>
         internal void Clear()
         {
             _noteManager.ResetCounter();
@@ -273,30 +454,28 @@ namespace MajdataPlay.Scenes.Game
             _touchIndex.Clear();
             _slideQueueInfos.Clear();
 
-            Array.Clear(_isHasTap, 0, _isHasTap.Length);
-            Array.Clear(_isHasHold, 0, _isHasHold.Length);
-            Array.Clear(_isHasTouch, 0, _isHasTouch.Length);
-            Array.Clear(_isHasTouchHold, 0, _isHasTouchHold.Length);
+            ResetPresence();
         }
+
+        /// <summary>Loads the original note pools, touch groups, guides and ordered slide paths.</summary>
+        /// <param name="maiChart">The parsed chart after the user's modifiers.</param>
+        /// <param name="token">Cancels work owned by the departing scene.</param>
+        /// <returns>The asynchronous initialization of this chart.</returns>
+        /// <exception cref="OperationCanceledException">The current chart was closed.</exception>
+        /// <exception cref="InvalidSimaiSyntaxException">A chart note or path could not be loaded.</exception>
+#if GODOT
+        internal async Task LoadNotesIntoPoolAsync(SimaiChart maiChart, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+#else
         internal async UniTask LoadNotesIntoPoolAsync(SimaiChart maiChart, CancellationToken token = default)
         {
             await UniTask.SwitchToMainThread(token);
-
+#endif
             List<Task> touchTasks = new();
 
             _noteManager.ResetCounter();
-            _noteIndex.Clear();
-            _touchIndex.Clear();
-
-            for (int i = 1; i < 9; i++)
-            {
-                _noteIndex.Add(i, 0);
-            }
-            for (int i = 0; i < 33; i++)
-            {
-                _touchIndex.Add((SensorArea)i, 0);
-            }
-
+            ResetQueueIndices();
 
             await _objectCounter.CountNoteSumAsync(maiChart);
 
@@ -306,26 +485,20 @@ namespace MajdataPlay.Scenes.Game
                       _objectCounter.BreakSum +
                       _objectCounter.SlideSum;
 
-            if (maiChart.NoteTimings.Length != 0)
+            try
             {
-
-                var lastNoteTime = maiChart.NoteTimings[^1].Timing;
                 var randomMappingTableLifeTime = new Range<double>(double.MinValue, double.MinValue, ContainsType.Closed);
                 var isSRandomEnabled = MajEnv.UserSettings.Game.Random == RandomModeOption.S_RANDOM;
                 for (var i = 0; i < maiChart.NoteTimings.Length; i++)
                 {
                     var timing = maiChart.NoteTimings[i];
-                    PooledList<NotePoolingInfo?> eachNotes = new();
-                    PooledList<ITouchGroupInfoProvider> touchGroupMembers = new();
-                    PooledList<ITouchHoldGroupInfoProvider> touchHoldGroupMembers = new();
+                    using var eachNotes = new PooledList<NotePoolingInfo?>();
+                    var touchGroupMembers = new PooledList<ITouchGroupInfoProvider>();
+                    var touchHoldGroupMembers = new PooledList<ITouchHoldGroupInfoProvider>();
                     var foldedNotes = NoteCreateHelper.NoteFolding(timing.Notes);
                     if (isSRandomEnabled)
                     {
-                        if (!randomMappingTableLifeTime.InRange(timing.Timing))
-                        {
-                            (_buttonRingMappingTable, _touchPanelMappingTable) = NoteCreateHelper.GenerateMappingTable();
-                            randomMappingTableLifeTime = new Range<double>(timing.Timing, timing.Timing, ContainsType.RightOpen);
-                        }
+                        BeginRandomTiming(timing.Timing, ref randomMappingTableLifeTime);
                     }
                     // 星星头（带 RelatedNotes 的 Tap）不在 foldedNotes 中，由它的第一条星星生成
                     foreach (var foldedNote in foldedNotes)
@@ -352,10 +525,7 @@ namespace MajdataPlay.Scenes.Game
                                         if (isSRandomEnabled)
                                         {
                                             var endTiming = timing.Timing + note.HoldTime;
-                                            if (!randomMappingTableLifeTime.InRange(endTiming))
-                                            {
-                                                randomMappingTableLifeTime = new Range<double>(randomMappingTableLifeTime.Start, endTiming, ContainsType.RightOpen);
-                                            }
+                                            ExtendRandomTiming(endTiming, ref randomMappingTableLifeTime);
                                         }
                                     }
                                     break;
@@ -364,10 +534,7 @@ namespace MajdataPlay.Scenes.Game
                                     if (isSRandomEnabled)
                                     {
                                         var endTiming = timing.Timing + note.HoldTime;
-                                        if (!randomMappingTableLifeTime.InRange(endTiming))
-                                        {
-                                            randomMappingTableLifeTime = new Range<double>(randomMappingTableLifeTime.Start, endTiming, ContainsType.RightOpen);
-                                        }
+                                        ExtendRandomTiming(endTiming, ref randomMappingTableLifeTime);
                                     }
                                     break;
                                 case SimaiNoteType.Touch:
@@ -389,7 +556,14 @@ namespace MajdataPlay.Scenes.Game
                             Progress = (double)_noteCount / NoteCount;
                             if (_noteCount % 100 == 0)
                             {
+#if GODOT
+                                for (var frame = 0; frame < 3; frame++)
+                                {
+                                    await GodotPlayer.PlayerSession.Instance.NextFrameAsync(token);
+                                }
+#else
                                 await UniTask.DelayFrame(3);
+#endif
                             }
                         }
                         catch (InvalidSimaiSyntaxException)
@@ -405,11 +579,19 @@ namespace MajdataPlay.Scenes.Game
                     token.ThrowIfCancellationRequested();
                     if (touchGroupMembers.Count != 0)
                     {
-                        touchTasks.Add(AllocTouchGroup(touchGroupMembers));
+                        touchTasks.Add(CompleteGroupsAsync(AllocTouchGroup(touchGroupMembers, token), touchGroupMembers));
+                    }
+                    else
+                    {
+                        touchGroupMembers.Dispose();
                     }
                     if (touchHoldGroupMembers.Count != 0)
                     {
-                        touchTasks.Add(AllocTouchHoldGroup(touchHoldGroupMembers));
+                        touchTasks.Add(CompleteGroupsAsync(AllocTouchHoldGroup(touchHoldGroupMembers, token), touchHoldGroupMembers));
+                    }
+                    else
+                    {
+                        touchHoldGroupMembers.Dispose();
                     }
                     var eachNoteCount = 0;
                     for (var x = 0; x < eachNotes.Count; x++)
@@ -443,22 +625,40 @@ namespace MajdataPlay.Scenes.Game
                     }
                 }
 
-                var allTask = Task.WhenAll(touchTasks);
-                while (!allTask.IsCompleted)
-                {
-                    token.ThrowIfCancellationRequested();
-                    await UniTask.Yield();
-                    if (allTask.IsFaulted)
-                    {
-                        throw allTask.Exception.GetBaseException();
-                    }
-                }
+            }
+            finally
+            {
+                await Task.WhenAll(touchTasks);
             }
             token.ThrowIfCancellationRequested();
             _slideUpdater.AddSlideQueueInfos(_slideQueueInfos);
+#if GODOT
+            _slideUpdater.Init();
+            _poolManager.Init(this);
+#else
             _poolManager.Init();
+#endif
         }
-        EachLinePoolingInfo? CreateEachLine(SimaiTimingPoint timing, NotePoolingInfo noteA, NotePoolingInfo noteB)
+
+        /// <summary>Returns pooled sensor membership only after the worker has finished reading it.</summary>
+        /// <param name="allocation">The original group assignment task.</param>
+        /// <param name="members">The pooled input owned by that task.</param>
+        /// <returns>The completion of group assignment and buffer release.</returns>
+        /// <exception cref="OperationCanceledException">The active load was canceled.</exception>
+        private static async Task CompleteGroupsAsync(Task allocation, IDisposable members)
+        {
+            using (members)
+            {
+                await allocation.ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Links two simultaneous notes with the original each-line distance binding.</summary>
+        /// <param name="timing">Timing point shared by the endpoints.</param>
+        /// <param name="noteA">First ring note.</param>
+        /// <param name="noteB">Second ring note.</param>
+        /// <returns>The arc and endpoints, or null when there is no drawable connection.</returns>
+        internal EachLinePoolingInfo? CreateEachLine(SimaiTimingPoint timing, NotePoolingInfo noteA, NotePoolingInfo noteB)
         {
             static void SetNoteBinding(NotePoolingInfo note, EachLineBinding binding)
             {
@@ -485,10 +685,8 @@ namespace MajdataPlay.Scenes.Game
             }
             try
             {
-                var startPos = noteA.StartPos;
-                var endPos = noteB.StartPos;
-                endPos = endPos - startPos;
-                if (endPos == 0)
+                var (startPosition, curvLength) = GetEachLineArc(noteA.StartPos, noteB.StartPos);
+                if (curvLength == 0)
                 {
                     return null;
                 }
@@ -499,23 +697,6 @@ namespace MajdataPlay.Scenes.Game
                 var scaleRate = MajEnv.UserSettings.Game.NoteAppearRate;
                 var appearDiff = (-(1 - (scaleRate * 1.225f)) - (4.8f * scaleRate)) / (speed * scaleRate);
                 var appearTiming = time + appearDiff;
-
-                endPos = endPos < 0 ? endPos + 8 : endPos;
-                endPos = endPos > 8 ? endPos - 8 : endPos;
-                endPos++;
-
-                if (endPos > 4)
-                {
-                    startPos = noteB.StartPos;
-                    endPos = noteA.StartPos;
-                    endPos = endPos - startPos;
-                    endPos = endPos < 0 ? endPos + 8 : endPos;
-                    endPos = endPos > 8 ? endPos - 8 : endPos;
-                    endPos++;
-                }
-
-                var startPosition = startPos;
-                var curvLength = endPos - 1;
 
                 SetNoteBinding(noteA, binding);
                 SetNoteBinding(noteB, binding);
@@ -538,7 +719,13 @@ namespace MajdataPlay.Scenes.Game
                 return null;
             }
         }
-        TapPoolingInfo CreateTap(in SimaiNote note, in SimaiTimingPoint timing)
+
+        /// <summary>Maps a ring tap to its queue and records its appearance timing.</summary>
+        /// <param name="note">The source note in chart order.</param>
+        /// <param name="timing">Its timing point and simultaneous notes.</param>
+        /// <returns>The pooling data for rendering and judgment.</returns>
+        /// <exception cref="InvalidSimaiSyntaxException">The source note cannot be mapped to a valid queue.</exception>
+        internal TapPoolingInfo CreateTap(in SimaiNote note, in SimaiTimingPoint timing)
         {
             try
             {
@@ -546,8 +733,7 @@ namespace MajdataPlay.Scenes.Game
                 var noteTiming = (float)timing.Timing;
                 var speed = NoteSpeed * timing.HSpeed;
                 var scaleRate = MajEnv.UserSettings.Game.NoteAppearRate;
-                var appearDiff = (-(1 - (scaleRate * 1.225f)) - (4.8f * scaleRate)) / (Math.Abs(speed) * scaleRate);
-                var appearTiming = Math.Min(noteTiming + appearDiff, noteTiming - 0.15f);
+                var appearTiming = GetRingAppearance(noteTiming, speed, scaleRate);
                 var sortOrder = _noteSortOrder;
                 var isMine = note.IsMine;
                 var isEach = NoteCreateHelper.IsEachNote(note, timing.Notes);
@@ -556,11 +742,13 @@ namespace MajdataPlay.Scenes.Game
                     _gpManager.FirstNoteAppearTiming = Mathf.Min(_gpManager.FirstNoteAppearTiming, appearTiming);
                 }
                 _noteSortOrder -= NOTE_LAYER_COUNT[note.Type];
-                startPos = NoteCreateHelper.Rotation(startPos, ChartRotation);
-                NoteCreateHelper.SetNewPositionIfRequested(ref startPos, _buttonRingMappingTable);
+                startPos = MapButton(startPos);
                 _isHasTap[startPos - 1] = true;
                 return new()
                 {
+#if GODOT
+                    Source = note,
+#endif
                     StartPos = startPos,
                     Timing = noteTiming,
                     AppearTiming = appearTiming,
@@ -590,7 +778,13 @@ namespace MajdataPlay.Scenes.Game
                                                       BuildSyntaxErrorMessage(line, column, note.RawContent));
             }
         }
-        HoldPoolingInfo CreateHold(in SimaiNote note, in SimaiTimingPoint timing)
+
+        /// <summary>Maps a ring hold to its queue and records its appearance timing.</summary>
+        /// <param name="note">The source note in chart order.</param>
+        /// <param name="timing">Its timing point and simultaneous notes.</param>
+        /// <returns>The pooling data for rendering and judgment.</returns>
+        /// <exception cref="InvalidSimaiSyntaxException">The source note cannot be mapped to a valid queue.</exception>
+        internal HoldPoolingInfo CreateHold(in SimaiNote note, in SimaiTimingPoint timing)
         {
             try
             {
@@ -598,8 +792,7 @@ namespace MajdataPlay.Scenes.Game
                 var noteTiming = (float)timing.Timing;
                 var speed = Math.Abs(NoteSpeed * timing.HSpeed);
                 var scaleRate = MajEnv.UserSettings.Game.NoteAppearRate;
-                var appearDiff = (-(1 - (scaleRate * 1.225f)) - (4.8f * scaleRate)) / (speed * scaleRate);
-                var appearTiming = Math.Min(noteTiming + appearDiff, noteTiming - 0.15f);
+                var appearTiming = GetRingAppearance(noteTiming, speed, scaleRate);
                 var sortOrder = _noteSortOrder;
                 var isMine = note.IsMine;
                 var isEach = NoteCreateHelper.IsEachNote(note, timing.Notes);
@@ -608,12 +801,14 @@ namespace MajdataPlay.Scenes.Game
                     _gpManager.FirstNoteAppearTiming = Mathf.Min(_gpManager.FirstNoteAppearTiming, appearTiming);
                 }
                 _noteSortOrder -= NOTE_LAYER_COUNT[note.Type];
-                startPos = NoteCreateHelper.Rotation(startPos, ChartRotation);
-                NoteCreateHelper.SetNewPositionIfRequested(ref startPos, _buttonRingMappingTable);
+                startPos = MapButton(startPos);
                 _isHasHold[startPos - 1] = true;
                 _isHasTap[startPos - 1] = true;
                 return new()
                 {
+#if GODOT
+                    Source = note,
+#endif
                     StartPos = startPos,
                     Timing = noteTiming,
                     LastFor = (float)note.HoldTime,
@@ -653,16 +848,15 @@ namespace MajdataPlay.Scenes.Game
         /// <param name="timing">The timing point of the slide.</param>
         /// <returns>The pooling info of the star.</returns>
         /// <exception cref="InvalidSimaiSyntaxException">Thrown when the star cannot be created.</exception>
-        TapPoolingInfo CreateStar(int startPos, SimaiNote head, double slideTime, string rawContent, in SimaiTimingPoint timing)
+        internal TapPoolingInfo CreateStar(int startPos, SimaiNote head, double slideTime, string rawContent, in SimaiTimingPoint timing)
         {
             try
             {
                 var noteTiming = (float)timing.Timing;
                 var speed = NoteSpeed * timing.HSpeed;
                 var scaleRate = MajEnv.UserSettings.Game.NoteAppearRate;
-                var slideFadeInTiming = (-3.926913f / speed) + MajEnv.UserSettings.Game.SlideFadeInOffset + (float)timing.Timing;
-                var appearDiff = (-(1 - (scaleRate * 1.225f)) - (4.8f * scaleRate)) / (Math.Abs(speed) * scaleRate);
-                var appearTiming = Math.Min(noteTiming + appearDiff, noteTiming - 0.15f);
+                var slideFadeInTiming = GetSlideFadeIn(noteTiming, speed);
+                var appearTiming = GetRingAppearance(noteTiming, speed, scaleRate);
                 var sortOrder = _noteSortOrder;
                 var isMine = head.IsMine;
                 var isEach = NoteCreateHelper.IsEachNote(head, SimaiNoteType.Tap, timing.Notes);
@@ -687,6 +881,9 @@ namespace MajdataPlay.Scenes.Game
 
                 return new()
                 {
+#if GODOT
+                    Source = head,
+#endif
                     StartPos = startPos,
                     Timing = noteTiming,
                     AppearTiming = appearTiming,
@@ -713,15 +910,21 @@ namespace MajdataPlay.Scenes.Game
                                                       BuildSyntaxErrorMessage(line, column, rawContent));
             }
         }
-        TouchPoolingInfo CreateTouch(in SimaiNote note,
-                                     in SimaiTimingPoint timing,
-                                     in IList<ITouchGroupInfoProvider> members)
+
+        /// <summary>Maps a touch to its queue and records its appearance timing.</summary>
+        /// <param name="note">The source note in chart order.</param>
+        /// <param name="timing">Its timing point and simultaneous notes.</param>
+        /// <param name="members">Receives the new note for grouping with simultaneous touches.</param>
+        /// <returns>The pooling data for rendering and judgment.</returns>
+        /// <exception cref="InvalidSimaiSyntaxException">The source note cannot be mapped to a valid queue.</exception>
+        internal TouchPoolingInfo CreateTouch(in SimaiNote note,
+                                              in SimaiTimingPoint timing,
+                                              in IList<ITouchGroupInfoProvider> members)
         {
             try
             {
                 note.StartPosition = NoteCreateHelper.Rotation(note.StartPosition, ChartRotation);
-                var sensorPos = NoteHelper.GetSensor(note.TouchArea, note.StartPosition);
-                NoteCreateHelper.SetNewPositionIfRequested(ref sensorPos, _touchPanelMappingTable);
+                var sensorPos = MapTouch(note.TouchArea, note.StartPosition);
                 var queueInfo = new TouchQueueInfo()
                 {
                     SensorPos = sensorPos,
@@ -736,7 +939,7 @@ namespace MajdataPlay.Scenes.Game
                 var speed = TouchSpeed * Math.Abs(timing.HSpeed);
                 var isFirework = note.IsHanabi;
                 var noteSortOrder = _touchSortOrder;
-                var moveDuration = 3.209385682f * Mathf.Pow(speed, -0.9549621752f);
+                var moveDuration = GetTouchDuration(speed);
                 var appearTiming = Math.Min(noteTiming - moveDuration, noteTiming - 0.15f);
                 if (appearTiming < -5f && _gpManager is not null)
                 {
@@ -750,6 +953,9 @@ namespace MajdataPlay.Scenes.Game
                     Timing = noteTiming,
                     AppearTiming = appearTiming,
                     AreaPos = areaPosition,
+#if GODOT
+                    Source = note,
+#endif
                     StartPos = startPosition,
                     Speed = speed,
                     IsFirework = isFirework,
@@ -777,16 +983,23 @@ namespace MajdataPlay.Scenes.Game
                                                       BuildSyntaxErrorMessage(line, column, note.RawContent));
             }
         }
-        TouchHoldPoolingInfo CreateTouchHold(in SimaiNote note,
-                                             in SimaiTimingPoint timing,
-                                             in IList<ITouchGroupInfoProvider> touchGroupMembers,
-                                             in IList<ITouchHoldGroupInfoProvider> touchHoldGroupMembers)
+
+        /// <summary>Maps a touch hold to its queue and records its appearance timing.</summary>
+        /// <param name="note">The source note in chart order.</param>
+        /// <param name="timing">Its timing point and simultaneous notes.</param>
+        /// <param name="touchGroupMembers">Receives notes eligible for the simultaneous touch group.</param>
+        /// <param name="touchHoldGroupMembers">Receives notes eligible for the simultaneous hold group.</param>
+        /// <returns>The pooling data for rendering and judgment.</returns>
+        /// <exception cref="InvalidSimaiSyntaxException">The source note cannot be mapped to a valid queue.</exception>
+        internal TouchHoldPoolingInfo CreateTouchHold(in SimaiNote note,
+                                                      in SimaiTimingPoint timing,
+                                                      in IList<ITouchGroupInfoProvider> touchGroupMembers,
+                                                      in IList<ITouchHoldGroupInfoProvider> touchHoldGroupMembers)
         {
             try
             {
                 note.StartPosition = NoteCreateHelper.Rotation(note.StartPosition, ChartRotation);
-                var sensorPos = NoteHelper.GetSensor(note.TouchArea, note.StartPosition);
-                NoteCreateHelper.SetNewPositionIfRequested(ref sensorPos, _touchPanelMappingTable);
+                var sensorPos = MapTouch(note.TouchArea, note.StartPosition);
                 var queueInfo = new TouchQueueInfo()
                 {
                     SensorPos = sensorPos,
@@ -801,7 +1014,7 @@ namespace MajdataPlay.Scenes.Game
                 var isBreak = note.IsBreak;
                 var isMine = note.IsMine;
                 var isEach = NoteCreateHelper.IsEachNote(note, timing.Notes);
-                var moveDuration = 3.209385682f * Mathf.Pow(speed, -0.9549621752f);
+                var moveDuration = GetTouchDuration(speed);
                 var appearTiming = Math.Min(noteTiming - moveDuration, noteTiming - 0.15f);
                 var noteSortOrder = _touchSortOrder;
                 if (appearTiming < -5f && _gpManager is not null)
@@ -817,6 +1030,9 @@ namespace MajdataPlay.Scenes.Game
                     Timing = noteTiming,
                     AppearTiming = appearTiming,
                     AreaPos = areaPosition,
+#if GODOT
+                    Source = note,
+#endif
                     StartPos = startPosition,
                     Speed = speed,
                     IsFirework = isFirework,
@@ -846,7 +1062,12 @@ namespace MajdataPlay.Scenes.Game
                                                       BuildSyntaxErrorMessage(line, column, note.RawContent));
             }
         }
-        Task AllocTouchGroup(IList<ITouchGroupInfoProvider> members, CancellationToken token = default)
+        /// <summary>Assigns connected touch sensors to their shared head judgment.</summary>
+        /// <param name="members">Simultaneous touch and touch hold heads.</param>
+        /// <param name="token">Cancellation requested by the chart loader.</param>
+        /// <returns>A task completing after the members receive their groups.</returns>
+        /// <exception cref="OperationCanceledException">Chart loading was cancelled.</exception>
+        internal Task AllocTouchGroup(IList<ITouchGroupInfoProvider> members, CancellationToken token = default)
         {
             return Task.Run(() =>
             {
@@ -907,7 +1128,12 @@ namespace MajdataPlay.Scenes.Game
                 }
             });
         }
-        Task AllocTouchHoldGroup(IList<ITouchHoldGroupInfoProvider> members, CancellationToken token = default)
+        /// <summary>Assigns connected touch hold sensors to their shared body state.</summary>
+        /// <param name="members">Simultaneous touch holds.</param>
+        /// <param name="token">Cancellation requested by the chart loader.</param>
+        /// <returns>A task completing after the members receive their groups.</returns>
+        /// <exception cref="OperationCanceledException">Chart loading was cancelled.</exception>
+        internal Task AllocTouchHoldGroup(IList<ITouchHoldGroupInfoProvider> members, CancellationToken token = default)
         {
             return Task.Run(() =>
             {
@@ -1018,54 +1244,17 @@ namespace MajdataPlay.Scenes.Game
                         var slidePart = new SubSlideNote();
                         slidePart.StartPosition = latestStartIndex;
                         var slideTypeChar = string.Empty;
-                        if (SimaiSlideTranslator.IsSlideCodeCommand(noteContent[ptr]))
+                        var shapeStart = ptr;
+                        var isCode = SimaiSlideTranslator.IsSlideCodeCommand(noteContent[ptr]);
+                        hasSlideCodeSegment |= isCode;
+                        if (!isCode)
                         {
-                            // slide code 段，例如 1^2^3Q9K4 中的 Q9K4：从上一段的终点开始，到 K 后面的终点键位为止
-                            var segmentEnd = SimaiSlideTranslator.FindSlideCodeEnd(noteContent, ptr);
-                            sb.Append(latestStartIndex);
-                            sb.Append(noteContent.AsSpan(ptr, segmentEnd - ptr));
-                            latestStartIndex = charIntParse(noteContent[segmentEnd - 1]);
-                            ptr = segmentEnd;
-                            hasSlideCodeSegment = true;
+                            slideTypeChar = noteContent[ptr].ToString();
                         }
-                        else
-                        {
-                            // 读取到字符
-                            slideTypeChar = noteContent[ptr++].ToString();
-                            if (slideTypeChar == "V")
-                            {
-                                // 转折星星
-                                var middlePos = noteContent[ptr++];
-                                var endPos = noteContent[ptr++];
-                                sb.Append(latestStartIndex);
-                                sb.Append(slideTypeChar);
-                                sb.Append(middlePos);
-                                sb.Append(endPos);
-
-                                //slidePart.RawContent = sb.ToString();
-                                latestStartIndex = charIntParse(endPos);
-                            }
-                            else
-                            {
-                                // 其他普通星星
-                                // 额外检查pp和qq
-                                if (noteContent[ptr] == slideTypeChar[0])
-                                {
-                                    if (ptr + 1 < noteContent.Length)
-                                    {
-                                        slideTypeChar += noteContent[ptr++];
-                                    }
-                                }
-                                var endPos = noteContent[ptr++];
-
-                                sb.Append(latestStartIndex);
-                                sb.Append(slideTypeChar);
-                                sb.Append(endPos);
-
-                                //slidePart.RawContent = sb.ToString();
-                                latestStartIndex = charIntParse(endPos);
-                            }
-                        }
+                        ptr = SimaiSlideTranslator.FindSegmentEnd(noteContent, ptr);
+                        sb.Append(latestStartIndex);
+                        sb.Append(noteContent.AsSpan(shapeStart, ptr - shapeStart));
+                        latestStartIndex = charIntParse(noteContent[ptr - 1]);
 
                         var shapeText = sb.ToString(); // 不含时长的形状，例如 1-4
                         if (noteContent[ptr] == '[')// 如果指定了速度
@@ -1172,10 +1361,12 @@ namespace MajdataPlay.Scenes.Game
                     CreateNativeSlideGroup(timing, note, preprocessSubSlides, eachNotes);
                 }
             }
+#if !GODOT
             catch (UnityException)
             {
                 throw;
             }
+#endif
             catch (Exception e)
             {
                 MajDebug.LogException(e);
@@ -1187,16 +1378,15 @@ namespace MajdataPlay.Scenes.Game
                                                       BuildSyntaxErrorMessage(line, column, note.RawContent));
             }
         }
-        void UpdateStarRotateSpeed<T>(CreateSlideResult<T> result, float totalLen, float totalSlideLen) where T : SlideBase
+        void UpdateStarRotateSpeed<T>(CreateSlideResult<T> result, float totalLen, float totalSlideLen)
+            where T : SlideBase
         {
-            var speed = (totalSlideLen * 0.47f) / (totalLen * 1000);
-            var ratio = speed / 0.0034803742562305f;
-
+            var rotateSpeed = GetStarRotateSpeed(totalLen, totalSlideLen);
             foreach (var starInfo in result.StarInfos)
             {
                 if (starInfo is not null)
                 {
-                    starInfo.RotateSpeed = Math.Max(-(68.54838709677419f) * ratio, -1080);
+                    starInfo.RotateSpeed = rotateSpeed;
                 }
             }
         }
@@ -1204,7 +1394,7 @@ namespace MajdataPlay.Scenes.Game
         {
             var speed = NoteSpeed * timing.HSpeed;
             var scaleRate = MajEnv.UserSettings.Game.NoteAppearRate;
-            var slideFadeInTiming = Math.Max((-3.926913f / speed) + MajEnv.UserSettings.Game.SlideFadeInOffset + (float)timing.Timing, -5f);
+            var slideFadeInTiming = Math.Max(GetSlideFadeIn((float)timing.Timing, speed), -5f);
             var appearDiff = (-(1 - (scaleRate * 1.225f)) - (4.8f * scaleRate)) / (Math.Abs(speed) * scaleRate);
             var appearTiming = (float)timing.Timing + appearDiff;
             _slideQueueInfos.Add(new()
@@ -1232,7 +1422,11 @@ namespace MajdataPlay.Scenes.Game
             var sumBarCount = 0;
             foreach (var subSlideNote in subSlideNotes)
             {
+#if GODOT
+                var barCount = _gpManager.GetPrefab(GetSlidePrefabIndex(subSlideNote.RawContent)).ChildCount;
+#else
                 var barCount = slidePrefab[GetSlidePrefabIndex(subSlideNote.RawContent)].transform.childCount;
+#endif
                 subBarCount.Add(barCount);
                 sumBarCount += barCount;
             }
@@ -1342,12 +1536,19 @@ namespace MajdataPlay.Scenes.Game
                 slideShape = slideShape.Substring(1);
             }
             var slideIndex = SLIDE_PREFAB_MAP[slideShape];
+#if GODOT
+            var sliCompo = _gpManager.CreatePath<SlideDrop>(note.Origin);
+            sliCompo.Prepare(_gpManager.GetPrefab(slideIndex));
+#else
             var slide = Instantiate(slidePrefab[slideIndex], notes.transform.GetChild(3));
             var sliCompo = slide.GetComponent<SlideDrop>();
+#endif
             var isJustR = NoteCreateHelper.DetectJustType(note.RawContent, out int endPos);
             var startPos = note.StartPosition;
 
+#if !GODOT
             slide.SetActive(true);
+#endif
             if (extraRotation is null)
             {
                 startPos = NoteCreateHelper.Rotation(startPos, ChartRotation);
@@ -1411,7 +1612,11 @@ namespace MajdataPlay.Scenes.Game
             sliCompo.IsSlideNoHead = _isSlideNoHead;
             sliCompo.IsSlideNoTrack = _isSlideNoTrack;
             sliCompo.Multiple = multiple;
+#if GODOT
+            var slideBarCount = sliCompo.View.Slide!.Bars.Count;
+#else
             var slideBarCount = slide.transform.childCount - 1;
+#endif
             if (MajEnv.UserSettings.Judge.SlideSortOrder == JudgeModeOption.Classic)
             {
                 _slideLayer += slideBarCount;
@@ -1442,15 +1647,21 @@ namespace MajdataPlay.Scenes.Game
             endPos = endPos > 8 ? endPos - 8 : endPos;
             endPos++;
 
+#if !GODOT
             var slideWifi = Instantiate(slidePrefab[SLIDE_PREFAB_MAP["wifi"]], notes.transform.GetChild(3));
             var WifiCompo = slideWifi.GetComponent<WifiDrop>();
+#endif
             var isJustR = NoteCreateHelper.DetectJustType(note.RawContent, out endPos);
 
             startPos = NoteCreateHelper.Rotation(startPos, ChartRotation);
             endPos = NoteCreateHelper.Rotation(endPos, ChartRotation);
             NoteCreateHelper.SetSlideNewPositionIfRequested(ref startPos, ref endPos, _buttonRingMappingTable);
+#if GODOT
+            var WifiCompo = _gpManager.CreatePath<WifiDrop>(note.Origin);
+#else
             slideWifi.SetActive(true);
 
+#endif
             TapPoolingInfo?[] starInfos = new TapPoolingInfo?[multiple];
             if (note.Head is SimaiNote head)
             {
@@ -1499,7 +1710,11 @@ namespace MajdataPlay.Scenes.Game
             //    centerStar,
             //    leftStar
             //};
+#if GODOT
+            var slideBarCount = WifiCompo.View.Slide!.Bars.Count;
+#else
             var slideBarCount = slideWifi.transform.childCount - 1;
+#endif
             if (MajEnv.UserSettings.Judge.SlideSortOrder == JudgeModeOption.Classic)
             {
                 _slideLayer += slideBarCount;
@@ -1565,7 +1780,7 @@ namespace MajdataPlay.Scenes.Game
             // 谱面旋转和随机模式让整条星星绕圆心旋转
             var rotation = GetSlideRotation(slideCode[0] - '0');
             var rotatedCode = SlideCodeShape.Rotate(slideCode, rotation);
-            var slideMetadata = CreateSlideMetadata(rotatedCode, simaiSegments, rotation);
+            var slideMetadata = ExtendSlideHelper.CreateSlideMetadata(rotatedCode, simaiSegments, rotation, SlidePathStyle);
             // 解析完毕后按形状查询预定义表；没有预定义表时 ExtendSlideDrop 使用 slide code 算法生成的判定表
             var predefinedTable = SlideTables.FindTableBySlideCode(rotatedCode);
             var judgeAreas = slideMetadata.JudgeAreaQueue;
@@ -1574,8 +1789,12 @@ namespace MajdataPlay.Scenes.Game
             var multiple = note.Count;
             var isMine = note.IsMineSlide;
             var isEach = NoteCreateHelper.IsEachNote(note.Note, timing.Notes);
+#if GODOT
+            var extendSlide = _gpManager.CreatePath<ExtendSlideDrop>(note);
+#else
             var extendSlideObject = Instantiate(slidePrefab[SLIDE_PREFAB_MAP["Ex"]], notes.transform.GetChild(3));
             var extendSlide = extendSlideObject.GetComponent<ExtendSlideDrop>();
+#endif
             var starInfos = new TapPoolingInfo?[multiple];
 
             if (note.Head is SimaiNote head)
@@ -1653,40 +1872,12 @@ namespace MajdataPlay.Scenes.Game
             AddSlideToQueue(timing, extendSlide);
         }
         /// <summary>
-        /// Parses a rotated slide code into extend slide metadata; a simai connection slide places its arrows in the
-        /// style of <see cref="SlidePathStyle"/>.
-        /// </summary>
-        /// <param name="rotatedCode">The slide code of the whole slide, already rotated with the chart.</param>
-        /// <param name="simaiSegments">
-        /// The simai segments the slide code was translated from, or <see langword="null"/> when it was written as slide code.
-        /// </param>
-        /// <param name="rotation">The clockwise rotation in keys that turned the slide code into <paramref name="rotatedCode"/>.</param>
-        /// <returns>The metadata of the slide.</returns>
-        /// <exception cref="ArgumentException">Thrown when a slide code or a simai segment is invalid.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when <see cref="SlidePathStyle"/> is not a defined style.</exception>
-        private ExtendSlideMetadata CreateSlideMetadata(string rotatedCode, IReadOnlyList<string>? simaiSegments, int rotation)
-        {
-            var slidePath = SlideCodeParser.Parse(rotatedCode);
-            if (simaiSegments is null || simaiSegments.Count < 2)
-            {
-                return ExtendSlideHelper.CreateSlideEntry(slidePath);
-            }
-            // 每一段单独解析，以便按单独的 slide 放箭头
-            var segmentPaths = new ParametricSlidePath[simaiSegments.Count];
-            for (var i = 0; i < simaiSegments.Count; i++)
-            {
-                var segmentCode = SlideCodeShape.Rotate(SimaiSlideTranslator.Translate(simaiSegments[i]), rotation);
-                segmentPaths[i] = SlideCodeParser.Parse(segmentCode);
-            }
-            return ExtendSlideHelper.CreateConnSlideEntry(slidePath, segmentPaths, SlidePathStyle);
-        }
-        /// <summary>
         /// Gets the clockwise rotation, in keys, that chart rotation and random mode apply to a slide starting at a key.
         /// </summary>
         /// <param name="startPos">The start key written in the chart.</param>
         /// <returns>The rotation in keys; it may exceed one turn.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="startPos"/> is not between 1 and 8.</exception>
-        private int GetSlideRotation(int startPos)
+        internal int GetSlideRotation(int startPos)
         {
             var rotatedStartPos = NoteCreateHelper.Rotation(startPos, ChartRotation);
             var newStartPos = rotatedStartPos;
@@ -1704,7 +1895,11 @@ namespace MajdataPlay.Scenes.Game
         {
             return $"(at L{line}:C{column})";
         }
+#if GODOT
+        internal static class NoteCreateHelper
+#else
         static class NoteCreateHelper
+#endif
         {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public static SensorArea Rotation(SensorArea sensorIndex, int diff)
@@ -2556,7 +2751,7 @@ namespace MajdataPlay.Scenes.Game
             {
                 return !(left == right);
             }
-            public override bool Equals(object obj)
+            public override bool Equals(object? obj)
             {
                 if (obj is not FoldingSimaiNote obj2)
                 {
@@ -2574,7 +2769,7 @@ namespace MajdataPlay.Scenes.Game
         /// into it; any other note carries no head and a count of 1. Slide heads are never built as notes of their own.
         /// The legacy properties give the MajSimai 2.x view of a slide that the slide factories use.
         /// </summary>
-        readonly struct FoldedSimaiNote
+        internal readonly struct FoldedSimaiNote
         {
             /// <summary>
             /// Gets the note; for a slide, the slide path.
@@ -2698,7 +2893,8 @@ namespace MajdataPlay.Scenes.Game
                 get => Origin.IsMineSlide;
             }
         }
-        readonly struct CreateSlideResult<T> where T : SlideBase
+        readonly struct CreateSlideResult<T>
+            where T : SlideBase
         {
             public T SlideInstance { get; init; }
             public TapPoolingInfo?[] StarInfos { get; init; }

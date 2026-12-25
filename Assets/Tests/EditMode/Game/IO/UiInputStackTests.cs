@@ -2,8 +2,10 @@ using System;
 using MajdataPlay.IO;
 using MajdataPlay.Scenes.Setting;
 using NUnit.Framework;
+#if !GODOT
 using UnityEngine.TestTools.Constraints;
 using Is = UnityEngine.TestTools.Constraints.Is;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.IO
@@ -334,11 +336,21 @@ namespace MajdataPlay.Tests.Game.IO
                 }
             };
             process();
+#if GODOT
+            var baseline = GC.GetAllocatedBytesForCurrentThread();
+            GC.KeepAlive(new byte[64]);
+            Assert.That(GC.GetAllocatedBytesForCurrentThread(), Is.GreaterThan(baseline));
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            process();
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.That(allocated, Is.Zero);
+#else
             Assert.That(() =>
             {
                 GC.KeepAlive(new byte[64]);
             }, Is.AllocatingGCMemory());
             Assert.That(process, Is.Not.AllocatingGCMemory());
+#endif
             Assert.That(view.Actions, Is.EqualTo(128));
         }
 

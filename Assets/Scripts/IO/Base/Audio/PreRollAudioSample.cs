@@ -86,7 +86,7 @@ namespace MajdataPlay.IO
         /// <summary>Gets the length of the prepended silence in seconds.</summary>
         internal double PreRollSeconds => _preRollSeconds;
 
-#if UNITY_ANDROID || UNITY_EDITOR
+#if UNITY_ANDROID || GODOT_ANDROID || UNITY_EDITOR || (GODOT && DEBUG)
         /// <summary>Gets the rendered position in chart seconds for BassSimple diagnostics.</summary>
         internal double RenderedSeconds => _playback is BassSimpleAudioSample bass
             ? bass.RenderedSeconds - _preRollSeconds

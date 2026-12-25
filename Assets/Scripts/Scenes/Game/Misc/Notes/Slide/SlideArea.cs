@@ -6,12 +6,16 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+#if !GODOT
 using Unity.IL2CPP.CompilerServices;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Slide
 {
+#if !GODOT
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
     public struct SlideArea: IDisposable
     {
         public bool On

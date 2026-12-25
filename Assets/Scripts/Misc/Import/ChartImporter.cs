@@ -1,11 +1,14 @@
-﻿#if UNITY_ANDROID && !UNITY_EDITOR
+﻿#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
 #define ANDROID_RUNTIME
 #endif
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Utils;
-#if UNITY_ANDROID
+#if GODOT_ANDROID
+using AndroidRuntime = MajdataPlay.GodotPlayer.Platform.Android.AndroidRuntime;
+#endif
+#if UNITY_ANDROID || GODOT_ANDROID
 using MajdataPlay.Platform.Android;
 using MajdataPlay.Platform.Android.Runtime;
 using MajdataPlay.Platform.Android.Runtime.Bindings.Android.Content;
@@ -18,7 +21,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Threading.Tasks;
+#if GODOT
+using SceneSwitcher = MajdataPlay.GodotPlayer.PlayerSession;
+using SceneTiming = MajdataPlay.GodotPlayer.SceneTiming;
+#else
+using SceneTiming = Cysharp.Threading.Tasks.UniTask;
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Import
@@ -27,7 +36,12 @@ namespace MajdataPlay.Import
     {
         /// <summary>Retains the collection handle receiving charts without an explicit collection.</summary>
         private static StorageDirectory s_importRoot = null!;
-        private static ValueTask s_importTask = UniTask.CompletedTask;
+        private static ValueTask s_importTask;
+
+#if GODOT
+        /// <summary>Gets whether the importer currently owns the loading scene.</summary>
+        internal static bool IsImporting => !s_importTask.IsCompleted;
+#endif
         private static readonly ConcurrentQueue<PendingImport> s_pendingImportTasks = new ConcurrentQueue<PendingImport>();
 
         /// <summary>Describes one queued import source and whether consuming it may delete the source.</summary>
@@ -77,9 +91,10 @@ namespace MajdataPlay.Import
         private static ShortcutImportKind s_pendingShortcut = ShortcutImportKind.None;
 
         /// <summary>Tracks the running shortcut picker so a second picker is never shown concurrently.</summary>
-        private static ValueTask s_pickerTask = UniTask.CompletedTask;
+        private static ValueTask s_pickerTask;
 #endif
 
+#if !GODOT
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Init()
         {
@@ -88,16 +103,22 @@ namespace MajdataPlay.Import
 #endif
         }
 
+#endif
         /// <summary>Processes queued imports and any pending startup shortcut.</summary>
         /// <returns>An operation that completes after the startup import flow.</returns>
         public static async ValueTask OnStartAsync()
         {
 #if ANDROID_RUNTIME
+#if GODOT_ANDROID
+            AndroidRuntime.OnNewIntent += OnNewIntent;
+            AndroidRuntime.StartListening();
+#else
             var intent = AndroidRuntime.CurrentActivity.GetIntent();
             if (intent != null)
             {
                 OnNewIntent(null, intent);
             }
+#endif
             if (s_pendingShortcut != ShortcutImportKind.None)
             {
                 // A launcher shortcut must pick its source before the import can start.
@@ -111,6 +132,18 @@ namespace MajdataPlay.Import
                 await s_importTask;
             }
         }
+#if GODOT_IOS
+        /// <summary>Queues a copy created by the native URL delegate inside the private iOS inbox.</summary>
+        /// <param name="path">The inbox copy, never the original document provider URL.</param>
+        internal static void AddInboxCopy(string path)
+        {
+            if (FileSystem.GetEntry(path) is { IsDirectory: false } entry)
+            {
+                s_pendingImportTasks.Enqueue(new PendingImport(entry, deleteSourceAfterImport: true));
+            }
+        }
+#endif
+
         public static void AddImportTask(string tempFilePath)
         {
             var entry = FileSystem.GetEntry(tempFilePath);
@@ -128,6 +161,13 @@ namespace MajdataPlay.Import
                 // A shortcut arrived while the player was already running; reuse this instance instead of a new activity.
                 s_pickerTask = ShowShortcutPickerAsync();
                 return;
+            }
+#endif
+#if GODOT
+            if (s_importTask.IsFaulted)
+            {
+                MajDebug.LogException(s_importTask.AsTask().Exception!);
+                s_importTask = default;
             }
 #endif
             if (SceneSwitcher.CurrentScene == MajScenes.Empty ||
@@ -158,10 +198,10 @@ namespace MajdataPlay.Import
                 while (SceneSwitcher.CurrentScene == MajScenes.Title)
                 {
                     nextScene = MajScenes.Login;
-                    await UniTask.Yield();
+                    await SceneTiming.Yield();
                 }
                 await MajInstances.SceneSwitcher.SwitchSceneAsync("Empty", false);
-                await UniTask.Delay(300);
+                await SceneTiming.Delay(300);
             }
             s_importRoot = MajEnv.ChartDirectory.CreateDirectory("Import");
             while (s_pendingImportTasks.TryDequeue(out var pending))
@@ -194,17 +234,21 @@ namespace MajdataPlay.Import
             var task = SongStorage.RefreshLocal(progress);
             while (!task.IsCompleted)
             {
-                await UniTask.Yield();
+                await SceneTiming.Yield();
             }
             if (!task.IsCompletedSuccessfully)
             {
+#if GODOT
+                MajInstances.SceneSwitcher.SetLoadingText("MAJTEXT_ERR_SCAN_CHARTS_FAILED".i18n(), Godot.Colors.Red);
+#else
                 MajInstances.SceneSwitcher.SetLoadingText("MAJTEXT_ERR_SCAN_CHARTS_FAILED".i18n(), Color.red);
+#endif
             }
             else
             {
                 MajInstances.SceneSwitcher.SetLoadingText(string.Empty);
             }
-            await UniTask.Delay(3000);
+            await SceneTiming.Delay(3000);
             if (nextScene is MajScenes scene)
             {
                 await MajInstances.SceneSwitcher.SwitchSceneAsync(scene.ToString());
@@ -243,11 +287,19 @@ namespace MajdataPlay.Import
             finally
             {
                 TryDeleteDirectory(outputDirectory);
-#if UNITY_ANDROID
+#if UNITY_ANDROID || GODOT_IOS
                 if (deleteSourceAfterImport)
                 {
                     // Only a consumed temporary file is deleted; a document the user picked must survive.
                     TryDeleteFile(entry.Location);
+#if GODOT_IOS
+                    // The bridge creates a separate empty staging directory for each incoming URL.
+                    var parent = Path.GetDirectoryName(entry.Location);
+                    if (parent != null)
+                    {
+                        FileSystem.Directory.Open(parent).Delete(recursive: false);
+                    }
+#endif
                 }
 #endif
             }
@@ -320,7 +372,7 @@ namespace MajdataPlay.Import
             var destinationDirectory = CreateUniqueDirectory(destinationRoot, name);
             MajInstances.SceneSwitcher.SetLoadingText($"Importing...\n{name}");
             StorageDirectoryTransfer.Copy(source, destinationDirectory);
-            await UniTask.Yield();
+            await SceneTiming.Yield();
         }
 
         /// <summary>Collects the immediate chart children of a collection directory.</summary>
@@ -453,7 +505,7 @@ namespace MajdataPlay.Import
                 extractedSize += archiveEntry.Length;
                 var percentage = totalSize == 0 ? 100d : extractedSize * 100 / (double)totalSize;
                 MajInstances.SceneSwitcher.SetLoadingText($"Extracting...\n{percentage:F2}%");
-                await UniTask.Yield();
+                await SceneTiming.Yield();
             }
         }
 
@@ -507,6 +559,17 @@ namespace MajdataPlay.Import
                 s_pendingShortcut = ShortcutImportKind.Folder;
                 return;
             }
+#if GODOT_ANDROID
+            if (action == Intent.ActionView)
+            {
+                var location = intent.GetDataString();
+                if (!string.IsNullOrEmpty(location))
+                {
+                    AddImportTask(location);
+                }
+                return;
+            }
+#endif
             if (action == Intent.ActionSendMultiple)
             {
                 using var uriClass = JavaUri.Class;

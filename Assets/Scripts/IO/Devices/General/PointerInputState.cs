@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+#if GODOT
+using Godot;
+#else
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.IO
@@ -79,18 +83,31 @@ namespace MajdataPlay.IO
             _seenPointers.Clear();
         }
 
+#if GODOT
+        /// <summary>Accumulates a Godot pointer projected into the exported cabinet plane.</summary>
+        /// <param name="id">The engine's contact identifier.</param>
+        /// <param name="position">Unity world point on the input plane.</param>
+        /// <param name="radius">The contact radius reported by the input device.</param>
+        /// <param name="ended">Whether this was the final event for the contact.</param>
+        /// <param name="pressTicks">Timestamp in the source input clock.</param>
+        public void AddPointer(int id, Vector4 position, float radius, bool ended, long pressTicks)
+#else
         public void AddPointer(int id, Vector3 position, float radius, bool ended, Camera camera)
         {
             AddPointer(id, position, radius, ended, camera, 0);
         }
 
         public void AddPointer(int id, Vector3 position, float radius, bool ended, Camera camera, long pressTicks)
+#endif
         {
             _seenPointers.Add(id);
             _positions.TryGetValue(id, out var previous);
             var current = 0UL;
             var sensorOnly = (previous & (1UL << 63)) != 0;
-            ScreenTouchMapper.PositionToSensorState(_sensorStates, _buttonStates, camera,
+            ScreenTouchMapper.PositionToSensorState(_sensorStates, _buttonStates,
+#if !GODOT
+                camera,
+#endif
                 position, radius, ref current, ref sensorOnly);
             CountClicks(previous, current, ScreenTouchMapper.UseOuterTouchAsSensor || sensorOnly, new Click(id, pressTicks));
 

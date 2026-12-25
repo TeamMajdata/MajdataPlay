@@ -10,12 +10,23 @@ using MajdataPlay.Settings;
 using MajdataPlay.Utils;
 using System;
 using System.Runtime.CompilerServices;
+#if GODOT
+using Mathf = Godot.Mathf;
+using NoteSprite = MajdataPlay.GodotPlayer.NoteSprite;
+using Vector2 = Godot.Vector2;
+using Vector3 = Godot.Vector3;
+#else
 using UnityEngine;
 using UnityEngine.Profiling;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
+#if GODOT
+    internal sealed class TapDrop : NoteDrop, IDistanceProvider, INoteQueueMember<TapQueueInfo>, IPoolableNote<TapPoolingInfo, TapQueueInfo>
+#else
     internal sealed class TapDrop : NoteDrop, IDistanceProvider, INoteQueueMember<TapQueueInfo>, IPoolableNote<TapPoolingInfo, TapQueueInfo>, IMajComponent
+#endif
     {
         public TapQueueInfo QueueInfo { get; set; } = TapQueueInfo.Default;
         public float RotateSpeed { get; set; } = 0f;
@@ -23,10 +34,31 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         public bool IsStar { get; set; } = false;
         public float Distance { get; set; } = -100;
 
+#if !GODOT
         [SerializeField]
         GameObject _tapLinePrefab;
 
+#endif
         EachLineBinding? _eachLineBinding;
+#if GODOT
+        /// <summary>Maps the source ring renderer to the corresponding canvas sprite.</summary>
+        private NoteSprite _thisRenderer => View.Body;
+
+        /// <summary>Maps the source note transform to the corresponding canvas sprite.</summary>
+        private NoteSprite Transform => View.Body;
+
+        /// <summary>Maps the source EX renderer to the corresponding canvas sprite.</summary>
+        private NoteSprite _exRenderer => View.Overlay;
+
+        /// <summary>Maps the source guide renderer to the corresponding canvas sprite.</summary>
+        private NoteSprite _tapLineRenderer => View.Guide;
+
+        /// <summary>Maps the source guide transform to the corresponding canvas sprite.</summary>
+        private NoteSprite _tapLineTransform => View.Guide;
+
+        /// <summary>Reads the same setting that the original Awake callback captures.</summary>
+        private readonly bool _isStarRotation = MajEnv.UserSettings.Game.StarRotation;
+#else
 
         Transform _tapLineTransform;
         GameObject _tapLineObject;
@@ -40,11 +72,16 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
         bool _isStarRotation = false;
 
+#endif
         ButtonZone? _buttonPos;
 
         Vector3 _innerPos = NoteHelper.GetTapPosition(1, 1.225f);
         Vector3 _outerPos = NoteHelper.GetTapPosition(1, 4.8f);
 
+#if GODOT
+        /// <summary>Controls the initial scaling interval of the current chart.</summary>
+        private readonly float _noteAppearRate = MajEnv.UserSettings.Game.NoteAppearRate;
+#else
         float _noteAppearRate = 0.265f;
         //readonly float _touchPanelOffset = MajEnv.UserSetting?.Judge.TouchPanelOffset ?? 0;
 
@@ -71,6 +108,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             SetActiveWithRenderer(false);
         }
+#endif
         public void Init(TapPoolingInfo poolingInfo)
         {
             if (State >= NoteStatus.Inited && State < NoteStatus.End)
@@ -110,6 +148,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 JudgableRange = new(JudgeTimingWithOffset - (TAP_JUDGE_GOOD_AREA_MSEC / 1000), JudgeTimingWithOffset + (TAP_JUDGE_GOOD_AREA_MSEC / 1000), ContainsType.Closed);
             }
 
+#if GODOT
+            View.ResetRenderers();
+#else
             Transform.rotation = Quaternion.Euler(0, 0, -22.5f + (-45f * (StartPos - 1)));
             Transform.localScale = new Vector3(0f, 0f, 1f);
 
@@ -118,9 +159,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             NoteHelper.Sorting.Apply(_exRenderer, NoteHelper.Sorting.NoteLayer.Tap, SortOrder - TAP_EX_SORT_ORDER, parentZIndex: Transform.localPosition.z);
             NoteHelper.Sorting.Apply(_tapLineRenderer, NoteHelper.Sorting.NoteLayer.TapLines);
 
+#endif
             LoadSkin();
+#if !GODOT
             SetActiveWithoutRenderer(true);
 
+#endif
             State = NoteStatus.Inited;
         }
         private void End()
@@ -136,7 +180,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 _eachLineBinding.Unbind(this);
                 _eachLineBinding = null;
             }
+#if !GODOT
             SetActive(false);
+#endif
             var result = new NoteJudgeResult()
             {
                 Grade = JudgeResult,
@@ -150,7 +196,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             //MajDebug.LogDebug($"Note index: {QueueInfo.Index}");
             NoteManager.NextNote(QueueInfo);
             ObjectCounter.ReportResult(this, result);
+#if GODOT
+            View.Complete(result);
+#else
             _notePoolManager.Collect(this);
+#endif
         }
         protected override void PlaySFX()
         {
@@ -167,10 +217,17 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         {
             AudioEffMana.PlayTapSound(judgeResult);
         }
+#if GODOT
+        /// <inheritdoc/>
+        internal override void OnPreUpdate()
+#else
         [OnPreUpdate]
         internal void OnPreUpdate()
+#endif
         {
+#if !GODOT
             using (UnityProfiler.Create("TapDrop.OnPreUpdate"))
+#endif
             {
                 TooLateCheck();
                 Check();
@@ -178,10 +235,14 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 Autoplay();
             }
         }
+#if !GODOT
         [OnUpdate]
+#endif
         internal void OnUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create("TapDrop.OnUpdate"))
+#endif
             {
                 var timing = GetTimeSpanToArriveTiming();
                 var distance = timing * Speed + 4.8f;
@@ -193,7 +254,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     case NoteStatus.Inited:
                         if (destScale >= 0f)
                         {
+#if GODOT
+                            Transform.localPosition = _innerPos;
+#else
                             NoteHelper.Sorting.SetPosition(Transform, _innerPos);
+#endif
                             _tapLineTransform.localScale = new Vector3(1.225f / 4.8f, 1.225f / 4.8f, 1f);
                             SetNoteRendererActive(true);
                             SetExRendererActive(true);
@@ -223,7 +288,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                     case NoteStatus.Running:
                         {
                             Distance = distance;
+#if GODOT
+                            Transform.localPosition = _outerPos * (distance / 4.8f);
+#else
                             NoteHelper.Sorting.SetPosition(Transform, _outerPos * (distance / 4.8f));
+#endif
                             var lineScale = Mathf.Abs(distance / 4.8f);
                             _tapLineTransform.localScale = new Vector3(lineScale, lineScale, 1f);
                         }
@@ -235,7 +304,11 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 {
                     if (NoteController.IsStart && _isStarRotation)
                     {
+#if GODOT
+                        View.Spin += RotateSpeed * MajTimeline.DeltaTime;
+#else
                         Transform.Rotate(0f, 0f, RotateSpeed * MajTimeline.DeltaTime);
+#endif
                     }
                 }
             }
@@ -277,16 +350,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
             var isBtnFirst = AutoplayMode == AutoplayModeOption.DJAuto_ButtonRing_First;
 
-            if (isBtnFirst)
-            {
-                _ = NoteManager.SimulateButtonClick(_buttonPos) ||
-                    (USERSETTING_DJAUTO_POLICY == DJAutoPolicyOption.Permissive && NoteManager.SimulateSensorClick(SensorPos));
-            }
-            else
-            {
-                _ = NoteManager.SimulateSensorClick(SensorPos) ||
-                    (USERSETTING_DJAUTO_POLICY == DJAutoPolicyOption.Permissive && NoteManager.SimulateButtonClick(_buttonPos));
-            }
+            NoteManager.SimulateRingClick(_buttonPos, SensorPos, isBtnFirst, USERSETTING_DJAUTO_POLICY);
         }
         
         private void TooLateCheck()
@@ -363,7 +427,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 End();
             }
         }
+#if GODOT
+        /// <summary>Resolves the source skin on the current Godot sprite slots.</summary>
+        private void LoadSkin()
+#else
         protected override void LoadSkin()
+#endif
         {
             if (IsStar)
             {
@@ -374,6 +443,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 LoadTapSkin();
             }
         }
+#if !GODOT
         public override void SetActive(bool state)
         {
             if (Active == state)
@@ -393,6 +463,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             SetExRendererActive(state);
             SetTapLineActive(state);
         }
+#endif
         private void SetNoteRendererActive(bool state)
         {
             _thisRenderer.enabled = state;

@@ -50,7 +50,11 @@ namespace MajdataPlay.ResourceUpdate
         /// <exception cref="System.OperationCanceledException">The token was cancelled.</exception>
         private async ValueTask YieldAsync(CancellationToken cancellationToken)
         {
+#if GODOT
+            await GodotPlayer.PlayerSession.Instance.NextFrameAsync(cancellationToken);
+#else
             await UniTask.Yield(PlayerLoopTiming.Update, cancellationToken);
+#endif
             _stopwatch.Restart();
         }
     }

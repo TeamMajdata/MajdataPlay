@@ -5,8 +5,10 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using MajdataPlay.Diagnostics;
+#if !GODOT
 using MajdataPlay.Platform.iOS.PInvoke;
 using UnityEngine;
+#endif
 
 namespace MajdataPlay.Platform.iOS
 {

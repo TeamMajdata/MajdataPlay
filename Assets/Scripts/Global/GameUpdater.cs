@@ -1,15 +1,21 @@
+#if GODOT
+using SceneSwitcher = MajdataPlay.GodotPlayer.PlayerSession;
+#else
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.IO;
 using MajdataPlay.UnsafeKit;
 using MajdataPlay.Utils;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
+#if !GODOT
 using UnityEngine;
 using UnityEngine.Profiling;
+#endif
 using System.Threading;
 using MajdataPlay.Net;
 using MajdataPlay.Diagnostics;
@@ -17,6 +23,11 @@ using MajdataPlay.Diagnostics;
 #nullable enable
 namespace MajdataPlay
 {
+#if GODOT
+    /// <summary>Runs the shared heartbeat policy from Godot's session update.</summary>
+    internal sealed class GameUpdater : IDisposable
+    {
+#else
     [DontDestroyOnLoad]
     internal class GameUpdater :  MajComponent
     {
@@ -26,11 +37,13 @@ namespace MajdataPlay
         /// <summary>Owns a single dynamic mesh for all screen and mouse contacts.</summary>
         private TouchRadiusOverlay? _touchRadiusOverlay;
 
+#endif
         MajScenes _lastScene = MajScenes.Init;
         MajScenes _currentScene = MajScenes.Init;
         Task _onlineHeartbeatTask = Task.CompletedTask;
         CancellationTokenSource _heartbeatCts = new();
         TimeSpan _lastExecuteHeartbeatTime = TimeSpan.Zero;
+#if !GODOT
         protected override void Awake()
         {
             base.Awake();
@@ -104,6 +117,10 @@ namespace MajdataPlay
         /// <param name="gameplayInput">The frame captured before note judgment.</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void OnUpdate(in UiInputFrame gameplayInput)
+#else
+        /// <summary>Retains Unity's scene change cancellation and periodic account refresh.</summary>
+        internal void TickHeartbeat()
+#endif
         {
             try
             {
@@ -130,6 +147,7 @@ namespace MajdataPlay
                     }
                 }
 
+#if !GODOT
                 switch (SceneSwitcher.CurrentScene)
                 {
                     case MajScenes.Game:
@@ -140,6 +158,7 @@ namespace MajdataPlay
                         }
                         break;
                 }
+#endif
             }
             catch(Exception e)
             {
@@ -147,6 +166,14 @@ namespace MajdataPlay
             }
         }
         /// <summary>Creates the overlay only after a visible contact and reuses it across scenes.</summary>
+#if GODOT
+        /// <summary>Stops a refresh before disposing the session's network clients.</summary>
+        public void Dispose()
+        {
+            _heartbeatCts.Cancel();
+            _heartbeatCts.Dispose();
+        }
+#else
         private void UpdateTouchRadii()
         {
             var samples = TouchRadiusFrame.Samples;
@@ -194,5 +221,6 @@ namespace MajdataPlay
                 Profiler.EndSample();
             }
         }
+#endif
     }
 }

@@ -3,7 +3,7 @@ using MajdataPlay.FFmpeg;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
 using System.Runtime.ExceptionServices;
 using AndroidBuild = MajdataPlay.Platform.Android.Runtime.Bindings.Android.Os.Build;
 using JavaInteger = MajdataPlay.Platform.Android.Runtime.Bindings.Java.Lang.Integer;
@@ -54,7 +54,7 @@ namespace MajdataPlay.Recording
         public IReadOnlyList<MediaCodecEncoderCandidate> GetCandidates(string mimeType, int width, int height, int frameRate,
             int bitRate, bool constantBitRate)
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
             List<MediaCodecEncoderCandidate>? candidates = null;
             ExceptionDispatchInfo? failure = null;
             AndroidJNI.InvokeAttached(() =>
@@ -76,7 +76,7 @@ namespace MajdataPlay.Recording
 #endif
         }
 
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || GODOT_ANDROID) && !UNITY_EDITOR
         /// <summary>Reads candidates on a JVM-attached thread.</summary>
         /// <param name="mimeType">The MediaCodec MIME type to match.</param>
         /// <param name="width">The coded width FFmpeg will configure.</param>

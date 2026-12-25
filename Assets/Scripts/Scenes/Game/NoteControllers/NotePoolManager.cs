@@ -9,22 +9,41 @@ using MajdataPlay.Utils;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+#if !GODOT
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
 using UnityEngine.Profiling;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Controllers
 {
+#if GODOT
+    /// <summary>Connects the original note pools to the Godot playfield.</summary>
+    internal sealed class NotePoolManager : IDisposable
+    {
+        /// <summary>Receives notes activated by the shared timing points.</summary>
+        private readonly GodotPlayer.NotePlayback _playback;
+
+        /// <summary>Connects the pool to the current song clock.</summary>
+        /// <param name="playback">Owner of every active note view.</param>
+        internal NotePoolManager(GodotPlayer.NotePlayback playback)
+        {
+            _playback = playback;
+            _noteTimeProvider = playback;
+        }
+#else
     internal class NotePoolManager : MonoBehaviour
     {
+#endif
         public ComponentState State { get; private set; } = ComponentState.Idle;
 
-        NotePool<TapPoolingInfo, TapQueueInfo> tapPool;
-        NotePool<HoldPoolingInfo, TapQueueInfo> holdPool;
-        NotePool<TouchPoolingInfo, TouchQueueInfo> touchPool;
-        NotePool<TouchHoldPoolingInfo, TouchQueueInfo> touchHoldPool;
-        EachLinePool eachLinePool;
+        NotePool<TapPoolingInfo, TapQueueInfo> tapPool = null!;
+        NotePool<HoldPoolingInfo, TapQueueInfo> holdPool = null!;
+        NotePool<TouchPoolingInfo, TouchQueueInfo> touchPool = null!;
+        NotePool<TouchHoldPoolingInfo, TouchQueueInfo> touchHoldPool = null!;
+        EachLinePool eachLinePool = null!;
 
+#if !GODOT
         /// <summary>Keeps the chart's border resources alive between uses by pooled notes.</summary>
         private readonly List<(Sprite Sprite, RawSpriteResources.MeshEntry? Mesh, RawSpriteResources.MaterialEntry? Material)> _touchHoldBorders = new();
 
@@ -39,12 +58,19 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         [SerializeField]
         GameObject eachLinePrefab;
 
+#endif
         INoteTimeProvider _noteTimeProvider;
         PooledList<TapPoolingInfo> _tapInfos = new();
         PooledList<HoldPoolingInfo> _holdInfos = new();
         PooledList<TouchPoolingInfo> _touchInfos = new();
         PooledList<TouchHoldPoolingInfo> _touchHoldInfos = new();
         PooledList<EachLinePoolingInfo> _eachLineInfos = new();
+#if GODOT
+        /// <summary>Creates the configured per-category pools when the shared loader completes.</summary>
+        /// <param name="noteLoader">Loader providing the chart presence flags.</param>
+        internal void Init(NoteLoader noteLoader)
+        {
+#else
         void Awake()
         {
             Majdata<NotePoolManager>.Instance = this;
@@ -52,6 +78,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         public void Init()
         {
             var noteLoader = Majdata<NoteLoader>.Instance!;
+#endif
             var debugOptions = MajEnv.SystemSettings.Debug;
             var isHadTap = false;
             var isHadHold = false;
@@ -76,6 +103,19 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             var touchHoldPoolCapacity = isHadTouchHold ? debugOptions.TouchHoldPoolCapacity : 0;
             var eachLinePoolCapacity = isHadEachLine ? debugOptions.EachLinePoolCapacity : 0;
 
+#if GODOT
+            var manager = _playback.Input;
+            var tapSlots = manager._tapUpdater.Init(Math.Max(tapPoolCapacity, 0), _playback.CreateHead<TapDrop>);
+            tapPool = new(tapSlots, _tapInfos.ToArray());
+            var holdSlots = manager._holdUpdater.Init(Math.Max(holdPoolCapacity, 0), _playback.CreateHead<HoldDrop>);
+            holdPool = new(holdSlots, _holdInfos.ToArray());
+            var touchSlots = manager._touchUpdater.Init(Math.Max(touchPoolCapacity, 0), _playback.CreateHead<TouchDrop>);
+            touchPool = new(touchSlots, _touchInfos.ToArray());
+            var touchHoldSlots = manager._touchHoldUpdater.Init(Math.Max(touchHoldPoolCapacity, 0), _playback.CreateHead<TouchHoldDrop>);
+            touchHoldPool = new(touchHoldSlots, _touchHoldInfos.ToArray());
+            var eachLineSlots = manager._eachLineUpdater.Init(Math.Max(eachLinePoolCapacity, 0), () => new EachLineDrop(_playback));
+            eachLinePool = new(eachLineSlots, _eachLineInfos.ToArray());
+#else
             var tapParent = transform.GetChild(0);
             var holdParent = transform.GetChild(1);
             var touchParent = transform.GetChild(4);
@@ -92,8 +132,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             }
             touchHoldPool = new(touchHoldPrefab, touchHoldParent, _touchHoldInfos.ToArray(), Math.Max(touchHoldPoolCapacity, 0));
             eachLinePool = new(eachLinePrefab, eachLineParent, _eachLineInfos.ToArray(), Math.Max(eachLinePoolCapacity, 0));
+#endif
             State = ComponentState.Running;
         }
+#if !GODOT
         /// <summary>Builds shared resources before the first TouchHold enables its border.</summary>
         /// <param name="border">The prefab renderer defining the mesh and material settings.</param>
         /// <param name="skin">The selected skin for this chart.</param>
@@ -150,10 +192,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             _noteTimeProvider = Majdata<INoteController>.Instance!;
         }
         [Il2CppSetOption(Option.NullChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void OnPreUpdate()
         {
+#if !GODOT
             using (UnityProfiler.Create("NotePoolManager.PreUpdate"))
+#endif
             {
                 switch (State)
                 {
@@ -191,7 +236,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         {
             _eachLineInfos.Add(eachLineInfo);
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Collect<TNote>(TNote endNote)
         {
@@ -214,7 +261,12 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                     break;
             }
         }
+#if GODOT
+        /// <summary>Returns timing tables and pooled storage when the host leaves this chart.</summary>
+        public void Dispose()
+#else
         void OnDestroy()
+#endif
         {
             _tapInfos.Dispose();
             _holdInfos.Dispose();
@@ -226,19 +278,43 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             holdPool?.Dispose();
             touchPool?.Dispose();
             touchHoldPool?.Dispose();
+#if !GODOT
             ReleaseTouchHoldBorders();
+#endif
             eachLinePool?.Dispose();
+#if GODOT
+            ReleaseSlots();
+#else
             Majdata<NotePoolManager>.Free();
+#endif
         }
+#if GODOT
+        /// <summary>Removes the callbacks previously attached to the five reusable pools.</summary>
+        private void ReleaseSlots()
+        {
+            var manager = _playback.Input;
+            manager._tapUpdater.Clear();
+            manager._holdUpdater.Clear();
+            manager._touchUpdater.Clear();
+            manager._touchHoldUpdater.Clear();
+            manager._eachLineUpdater.Clear();
+            State = ComponentState.Idle;
+        }
+#endif
         internal void Clear()
         {
             tapPool?.Dispose();
             holdPool?.Dispose();
             touchPool?.Dispose();
             touchHoldPool?.Dispose();
+#if !GODOT
             ReleaseTouchHoldBorders();
+#endif
             eachLinePool?.Dispose();
 
+#if GODOT
+            ReleaseSlots();
+#else
             for (var i = 0; i < transform.childCount; i++)
             {
                 var child = transform.GetChild(i);
@@ -250,6 +326,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
                 }
             }
 
+#endif
             _tapInfos.Clear();
             _holdInfos.Clear();
             _touchInfos.Clear();

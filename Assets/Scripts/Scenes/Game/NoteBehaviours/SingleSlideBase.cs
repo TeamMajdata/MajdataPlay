@@ -1,49 +1,105 @@
 ﻿using MajdataPlay.Buffers;
 using MajdataPlay.Diagnostics;
+#if !GODOT
 using MajdataPlay.Editor;
+#endif
 using MajdataPlay.Numerics;
 using MajdataPlay.Scenes.Game.Notes.Slide;
 using MajdataPlay.Scenes.Game.Utils;
 using MajdataPlay.Settings;
 using System;
 using System.Runtime.CompilerServices;
+#if GODOT
+using Color = Godot.Color;
+using Material = MajdataPlay.GodotPlayer.NoteMaterial;
+using Quaternion = Godot.Quaternion;
+using Vector3 = Godot.Vector3;
+#else
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 {
     internal abstract class SingleSlideBase : SlideBase
     {
+#if !GODOT
         [field: SerializeField]
         [field: ReadOnlyField]
+#endif
         public bool IsMirror { get; set; }
 
         protected PooledList<Vector3> StarPositions = new();
+#if GODOT
+        /// <summary>Gets the star center from the source path at the current frame's progress.</summary>
+        internal Vector3 DisplayPosition => Presentation.Star.localPosition;
+
+        /// <summary>Gets the interpolated star rotation in Unity's Y-up plane.</summary>
+        internal Quaternion DisplayRotation { get; private set; } = Quaternion.Identity;
+
+        /// <summary>Converts the Z rotation and the source star sprite's 18 degree alignment.</summary>
+        /// <param name="degrees">Rotation of the corresponding slide arrow.</param>
+        /// <returns>The quaternion applied to this point of the star path.</returns>
+        protected static Quaternion StarAngle(float degrees)
+        {
+            return new Quaternion(Vector3.Back, Godot.Mathf.DegToRad(degrees + 18f));
+        }
+#endif
         protected PooledList<Quaternion> StarRotations = new();
-
+#if !GODOT
         protected SpriteRenderer StarRenderer;
+#endif
 
+#if GODOT
+        /// <summary>Table assigned by the loader before the source update callbacks run.</summary>
+        protected SlideTable Table = null!;
+#else
         protected SlideTable Table;
+#endif
 
         protected float DJAutoplayRatio = 1;
 
-        protected static readonly Quaternion s_Z180Rotation = Quaternion.Euler(0f, 0f, 180f);
+        /// <summary>Reuses the slide's original position sampler between frames.</summary>
+        private System.Func<float, Vector3>? _positionAtProgress;
 
+#if GODOT
+        /// <summary>Original half turn used by mirrored slide stars.</summary>
+        protected static readonly Quaternion s_Z180Rotation = new(Vector3.Back, Godot.Mathf.Pi);
+#else
+        protected static readonly Quaternion s_Z180Rotation = Quaternion.Euler(0f, 0f, 180f);
+#endif
+
+#if GODOT
+        /// <inheritdoc/>
+        internal override void OnPreUpdate()
+#else
         [OnPreUpdate]
         internal void OnPreUpdate()
+#endif
         {
+#if !GODOT
             using (UnityProfiler.Create("SlideDrop.OnPreUpdate"))
+#endif
             {
                 SlideBarFadeIn();
                 SlideCheck();
             }
         }
+#if GODOT
+        /// <inheritdoc/>
+        internal override void OnUpdate()
+#else
         [OnUpdate]
         internal void OnUpdate()
+#endif
         {
+#if !GODOT
             using (UnityProfiler.Create("SlideDrop.OnUpdate"))
+#endif
             {
+#if !GODOT
                 var starTransform = StarTransforms.Span[0];
+#endif
 
                 AutoplayUpdate();
                 SensorCheck();
@@ -60,9 +116,13 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                                 SetStarActive(true);
                             }
 
+#if GODOT
+                            Presentation.Star.localPosition = StarPositions[0];
+#else
                             StarRenderer.color = new Color(1, 1, 1, 0);
                             starTransform.localScale = new Vector3(0, 0, 1);
                             NoteHelper.Sorting.SetPosition(starTransform, StarPositions[0]);
+#endif
                             ApplyStarRotation(StarRotations[0]);
                             State = NoteStatus.Scaling;
                             goto case NoteStatus.Scaling;
@@ -72,6 +132,9 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                         var timing = ThisFrameSec - StartTiming;
                         if (timing > 0f)
                         {
+#if GODOT
+                            Presentation.ShowStar(1f, 1.5f);
+#else
                             StarRenderer.color = new Color(1, 1, 1, 1);
                             if (!IsSlideNoHead)
                             {
@@ -79,6 +142,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                             }
                             SetStarActive(true);
 
+#endif
                             State = NoteStatus.Running;
                             goto case NoteStatus.Running;
                         }
@@ -93,37 +157,63 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                         // 只有当它是一个起点Slide（而非Slide Group中的子部分）的时候，才会有开始的星星渐入动画
                         var alpha = (1f - -timing / (StartTiming - Timing)).Clamp(0, 1);
 
+#if !GODOT
                         StarRenderer.color = new Color(1, 1, 1, alpha);
+#endif
                         if (IsClassic)
                         {
                             var scale = 1 + alpha / 2;
+#if GODOT
+                            Presentation.ShowStar(alpha, scale);
+#else
                             starTransform.localScale = new Vector3(scale, scale, scale);
+#endif
                         }
                         else
                         {
+#if GODOT
+                            Presentation.ShowStar(alpha, alpha + 0.5f);
+#else
                             starTransform.localScale = new Vector3(alpha + 0.5f, alpha + 0.5f, alpha + 0.5f);
+#endif
                         }
                         break;
                     case NoteStatus.Running:
                         var remaingTimeWithoutOffset = GetRemainingTimeWithoutOffset();
                         if (remaingTimeWithoutOffset == 0)
                         {
+#if GODOT
+                            Presentation.Progress = 1;
+                            Presentation.Star.localPosition = StarPositions[StarPositions.Count - 1];
+#else
                             NoteHelper.Sorting.SetPosition(starTransform, StarPositions[StarPositions.Count - 1]);
+#endif
                             ApplyStarRotation(StarRotations[StarRotations.Count - 1]);
                             if (ConnectInfo.IsConnSlide && !ConnectInfo.IsGroupPartEnd)
                             {
+#if GODOT
+                                SetStarActive(false);
+#else
                                 DestroyStars();
+#endif
                             }
                             State = NoteStatus.Arrived;
                             goto case NoteStatus.Arrived;
                         }
                         var process = ((Length - remaingTimeWithoutOffset) / Length).Clamp(0, 1);
+#if GODOT
+                        Presentation.Progress = process;
+#endif
                         var indexProcess = (StarPositions.Count - 1) * process;
                         var index = (int)indexProcess;
                         var pos = indexProcess - index;
 
                         var a = StarPositions[index];
                         var b = StarPositions[index + 1];
+#if GODOT
+                        Presentation.Star.localPosition = a.Lerp(b, pos);
+                        var newRotation = StarRotations[index].Slerp(StarRotations[index + 1], pos);
+#else
                         var newPosition = Vector3.LerpUnclamped(a, b, pos);
                         var newRotation = Quaternion.SlerpUnclamped(
                             StarRotations[index],
@@ -131,6 +221,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                             pos
                         );
                         NoteHelper.Sorting.SetPosition(starTransform, newPosition);
+#endif
                         ApplyStarRotation(newRotation);
                         break;
                     case NoteStatus.Arrived:
@@ -350,8 +441,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
         }
         protected virtual void DJAutoplay()
         {
-            const float DJAUTO_SIMULATE_RAD = 0.3f;
-            const float DJAUTO_MAX_PROGRESS_PER_FRAME = 0.2f;
             BeginDJAutoTouchRecord();
             if (IsFinished)
             {
@@ -359,30 +448,22 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
             var currentProgress = ((Length - GetRemainingTimeWithoutOffset()) / Length).Clamp(0, 1);
             // 单步超过每帧上限时一步也走不了，之后差距只会越来越大，所以单步不能超过上限
-            var step = Mathf.Min((currentProgress - DJAutoplayProgress) / (8 * DJAutoplayRatio), DJAUTO_MAX_PROGRESS_PER_FRAME);
-            var delta = 0f;
-            for (; ; )
-            {
-                var cubeRay = GetPositionFromProgress(DJAutoplayProgress);
-                SlideDJAutoSimulateSensorPress(cubeRay, DJAUTO_SIMULATE_RAD);
-
-                if (delta > DJAUTO_MAX_PROGRESS_PER_FRAME ||
-                   delta + step > DJAUTO_MAX_PROGRESS_PER_FRAME ||
-                   DJAutoplayProgress >= currentProgress)
-                {
-                    break;
-                }
-                delta += step;
-                DJAutoplayProgress += step;
-            }
-            DJAutoplayProgress = DJAutoplayProgress.Clamp(0, currentProgress);
+            SlideAutoplay.Advance(ref DJAutoplayProgress, currentProgress, DJAutoplayRatio,
+                _positionAtProgress ??= GetPositionFromProgress, SimulateContact);
         }
 
+#if GODOT
+        /// <summary>Applies the original slide skin to the converted bar and star slots.</summary>
+        protected virtual void LoadSkin()
+#else
         protected override void LoadSkin()
+#endif
         {
             var barRenderers = SlideBarRenderers;
             var skin = MajInstances.SkinManager.GetSlideSkin();
+#if !GODOT
             var star = Stars.Span[0]!;
+#endif
             var barSprite = skin.Normal;
             var starSprite = skin.Star.Normal;
             Material? breakMaterial = null;
@@ -416,13 +497,19 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             foreach (var renderer in barRenderers)
             {
                 renderer.color = new Color(1f, 1f, 1f, 0f);
+#if !GODOT
                 NoteHelper.Sorting.Apply(renderer, NoteHelper.Sorting.NoteLayer.Slides, SortOrder--);
+#endif
 
                 renderer.sprite = barSprite;
             }
 
+#if GODOT
+            var starRenderer = Presentation.Star;
+#else
             var starRenderer = star.GetComponent<SpriteRenderer>();
             NoteHelper.Sorting.Apply(starRenderer, NoteHelper.Sorting.NoteLayer.SlideStars);
+#endif
             starRenderer.sprite = starSprite;
             if (breakMaterial is not null)
             {
@@ -439,9 +526,10 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             }
         }
 
-
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected Vector3 GetPositionFromProgress(float progress)
         {
@@ -461,6 +549,15 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
             return newPos;
         }
+#if GODOT
+        /// <summary>Converts the interpolated source star rotation to the clockwise canvas angle.</summary>
+        /// <param name="newRotation">Quaternion from the original star sampler.</param>
+        protected void ApplyStarRotation(in Quaternion newRotation)
+        {
+            DisplayRotation = IsMirror ? newRotation * s_Z180Rotation : newRotation;
+            Presentation.Star.CanvasAngle = -2f * MathF.Atan2(DisplayRotation.Z, DisplayRotation.W);
+        }
+#else
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -482,5 +579,6 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 starTransform.rotation = newRotation;
             }
         }
+#endif
     }
 }

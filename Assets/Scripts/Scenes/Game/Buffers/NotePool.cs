@@ -9,13 +9,17 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.CompilerServices;
+#if !GODOT
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
+#endif
 #nullable enable
 namespace MajdataPlay.Scenes.Game.Buffers
 {
+#if !GODOT
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
     internal class NotePool<TInfo, TMember> : INotePool<TInfo, TMember>, IDisposable
         where TInfo : NotePoolingInfo where TMember : NoteQueueInfo
     {
@@ -23,7 +27,9 @@ namespace MajdataPlay.Scenes.Game.Buffers
         public bool IsStatic { get; } = true;
 
         protected bool _isDisposed = false;
+#if !GODOT
         protected readonly Transform _parent;
+#endif
         protected Memory<TimingPoint<TInfo>> _timingPoints = Memory<TimingPoint<TInfo>>.Empty;
         protected Bucket _storage;
 
@@ -36,6 +42,18 @@ namespace MajdataPlay.Scenes.Game.Buffers
         {
             Dispose();
         }
+#if GODOT
+        /// <summary>Fills the original idle bucket with the slots registered in the source updater.</summary>
+        /// <param name="instances">Controller instances in their original creation order.</param>
+        /// <param name="noteInfos">Unmodified chart entries ordered below by appearance.</param>
+        internal NotePool(IPoolableNote<TInfo, TMember>[] instances, TInfo[] noteInfos)
+        {
+            var capacity = instances.Length;
+            Capacity = capacity;
+            var slots = new IPoolableNote<TInfo, TMember>?[capacity];
+            Array.Copy(instances, slots, capacity);
+            _storage = new Bucket(slots, capacity);
+#else
         public NotePool(GameObject prefab, Transform parent, TInfo[] noteInfos, int capacity)
         {
             Capacity = capacity;
@@ -54,6 +72,7 @@ namespace MajdataPlay.Scenes.Game.Buffers
             }
             _storage = new Bucket(rentedArray, capacity);
 
+#endif
             using var orderedTimingPoints = new PooledList<IGrouping<float, TInfo>>(noteInfos.GroupBy(x => x.AppearTiming)
                                                                                              .OrderBy(x => x.Key));
             _rentedArrayForTimingPoints = Pool<TimingPoint<TInfo>>.Rent(orderedTimingPoints.Count, true);
@@ -77,10 +96,12 @@ namespace MajdataPlay.Scenes.Game.Buffers
                 cacheList.Clear();
             }
         }
+#if !GODOT
         public NotePool(GameObject prefab, Transform parent, TInfo[] noteInfos) : this(prefab, parent, noteInfos, 64)
         {
 
         }
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public virtual void OnPreUpdate(float currentSec)
         {
@@ -168,6 +189,9 @@ namespace MajdataPlay.Scenes.Game.Buffers
         {
             info.Instance = element as NoteDrop;
             element.Init(info);
+#if GODOT
+            info.Instance?.View.Bind(info);
+#endif
         }
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public virtual void Collect(in IPoolableNote<TInfo, TMember> endNote)
@@ -191,6 +215,7 @@ namespace MajdataPlay.Scenes.Game.Buffers
             _rentedArrayForNotePoolingInfos.Dispose();
             _rentedArrayForNotePoolingInfos = default;
             
+#if !GODOT
             var childCount = _parent.childCount;
             for (var i = 0; i < childCount; i++)
             {
@@ -204,6 +229,7 @@ namespace MajdataPlay.Scenes.Game.Buffers
                     MajDebug.LogWarning($"Cannot destroy note:\n{e}");
                 }
             }
+#endif
         }
         protected void ThrowIfDisposed()
         {
@@ -217,8 +243,10 @@ namespace MajdataPlay.Scenes.Game.Buffers
             public float Timing { get; init; }
             public Memory<T> Infos { get; set; }
         }
+#if !GODOT
         [Il2CppSetOption(Option.NullChecks, false)]
         [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
+#endif
         protected struct Bucket: IDisposable
         {
             public int Size

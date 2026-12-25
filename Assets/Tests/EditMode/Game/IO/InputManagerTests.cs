@@ -3,9 +3,13 @@ using System.Collections.Generic;
 using System.Reflection;
 using MajdataPlay.IO;
 using NUnit.Framework;
+#if GODOT
+using Godot;
+#else
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.IO
@@ -22,6 +26,10 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>The installed default settings.</summary>
         private SettingsScope _settings = null!;
 
+#if GODOT
+        /// <summary>Text field in the real player viewport for the current test.</summary>
+        private LineEdit? _input;
+#else
         /// <summary>The Unity objects created by the current test.</summary>
         private TestObjects _objects = null!;
 
@@ -31,6 +39,7 @@ namespace MajdataPlay.Tests.Game.IO
         /// <summary>The event system manually enabled for synchronous EditMode checks, if any.</summary>
         private EventSystem? _manuallyEnabledEventSystem;
 
+#endif
         /// <summary>The events received through subscriptions.</summary>
         private readonly List<InputEventArgs> _events = new();
 
@@ -40,9 +49,11 @@ namespace MajdataPlay.Tests.Game.IO
         {
             _settings = new SettingsScope();
             _scope = new InputManagerScope();
+#if !GODOT
             _objects = new TestObjects();
             _originalEventSystem = EventSystem.current;
             _manuallyEnabledEventSystem = null;
+#endif
             _events.Clear();
         }
 
@@ -50,6 +61,10 @@ namespace MajdataPlay.Tests.Game.IO
         [TearDown]
         public void TearDown()
         {
+#if GODOT
+            _input?.Free();
+            _input = null;
+#else
             var eventSystems = PrivateMember.GetStaticField<List<EventSystem>>(typeof(EventSystem), "m_EventSystems");
             if (_manuallyEnabledEventSystem != null && eventSystems.Contains(_manuallyEnabledEventSystem))
             {
@@ -60,6 +75,7 @@ namespace MajdataPlay.Tests.Game.IO
             {
                 EventSystem.current = _originalEventSystem;
             }
+#endif
             _scope.Dispose();
             _settings.Dispose();
         }
@@ -404,7 +420,11 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(PrivateMember.InvokeStatic<bool>(type, "IsOn", 0), Is.False);
             Assert.That(PrivateMember.InvokeStatic<bool>(type, "IsHadOn", 0), Is.False);
             Assert.That(PrivateMember.InvokeStatic<bool>(type, "IsHadOff", 0), Is.True);
+#if GODOT
+            input.ReleaseFocus();
+#else
             input.DeactivateInputField();
+#endif
             Assert.That(InputManager.SuppressKeyboardGameButtons, Is.False);
 
             ReadKeyboardButtons();
@@ -473,7 +493,11 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(PrivateMember.InvokeStatic<bool>(type, "IsHadOn", 2), Is.False);
             Assert.That(PrivateMember.InvokeStatic<bool>(type, "IsHadOff", 2), Is.True);
 
+#if GODOT
+            input.ReleaseFocus();
+#else
             input.DeactivateInputField();
+#endif
             _scope.Device.ButtonHadOn[2] = false;
             ReadKeyboardButtons();
             _scope.Device.ButtonHadOn[2] = true;
@@ -574,6 +598,17 @@ namespace MajdataPlay.Tests.Game.IO
 
         /// <summary>Creates and selects an active text field with its focused state set for synchronous EditMode checks.</summary>
         /// <returns>The focused input field.</returns>
+#if GODOT
+        private LineEdit FocusTextInput()
+        {
+            _input = new LineEdit();
+            var tree = (SceneTree)Engine.GetMainLoop();
+            tree.Root.AddChild(_input);
+            _input.GrabFocus();
+            Assert.That(InputManager.SuppressKeyboardGameButtons, Is.True);
+            return _input;
+        }
+#else
         private TMP_InputField FocusTextInput()
         {
             var eventSystem = _objects.Add<EventSystem>();
@@ -594,6 +629,7 @@ namespace MajdataPlay.Tests.Game.IO
             return input;
         }
 
+#endif
         /// <summary>Reads the scripted snapshot and applies the keyboard filter without a native keyboard reader.</summary>
         private static void ReadKeyboardButtons()
         {

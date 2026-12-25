@@ -1,5 +1,7 @@
 using System;
+#if !GODOT
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.IO
@@ -47,7 +49,9 @@ namespace MajdataPlay.IO
             }
             _captured &= ~context.Frame.PressedSources;
             var before = context.Consumed;
+#if !GODOT
             if (_handler is not MonoBehaviour component || (component != null && component.isActiveAndEnabled))
+#endif
             {
                 _handler.HandleInput(ref context);
             }
@@ -62,7 +66,9 @@ namespace MajdataPlay.IO
         internal void CancelInput()
         {
             _captured = 0;
+#if !GODOT
             if (_handler is not MonoBehaviour component || component != null)
+#endif
             {
                 _handler.CancelInput();
             }

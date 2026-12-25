@@ -38,7 +38,12 @@ namespace MajdataPlay.ResourceUpdate
         /// <exception cref="IOException">The extracted resources cannot be queried.</exception>
         public static bool MoveBundledAssets()
         {
+#if GODOT
+            // Local exports omit the development chart library.
+            var preserved = MajEnv.AssetsDirectory.FindDirectoryAt(BundledChartsRelativePath) != null && MoveCharts();
+#else
             var preserved = MoveCharts();
+#endif
             preserved |= MoveSkin();
             ClearPendingMovesMarkerIfCompleted();
             return preserved;

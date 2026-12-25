@@ -49,7 +49,7 @@ namespace MajdataPlay.Settings
             public const bool Topmost = false;
 #endif
 
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || GODOT_MOBILE
             public const bool MainScreenTransform = true;
 #else
             public const bool MainScreenTransform = false;

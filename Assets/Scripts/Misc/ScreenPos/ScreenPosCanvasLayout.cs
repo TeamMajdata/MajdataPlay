@@ -1,5 +1,11 @@
 #nullable enable
+#if GODOT
+using Godot;
+using MajdataPlay.GodotPlayer.Layout;
+using Rect = Godot.Rect2;
+#else
 using UnityEngine;
+#endif
 
 namespace MajdataPlay
 {

@@ -1,0 +1,232 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>MajdataPlay.Tests.Godot</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);GODOT;UNITY_STANDALONE</DefineConstants>
+    <DefineConstants Condition="'$(GodotTargetPlatform)' == 'windows'">$(DefineConstants);UNITY_STANDALONE_WIN</DefineConstants>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <IsPackable>false</IsPackable>
+    <TestRoot>../../../../Assets/Tests</TestRoot>
+    <GameTests>$(TestRoot)/EditMode/Game</GameTests>
+    <Player>../../../../Godot/.godot/mono/temp/bin/Debug</Player>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Nito.AsyncEx.Context" Version="5.1.2" />
+    <PackageReference Include="System.IO.Ports" Version="10.0.0" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" Condition="$([MSBuild]::IsOSPlatform('Linux'))" />
+    <PackageReference Include="NUnit" Version="4.3.2" />
+    <Reference Include="$(Player)/*.dll" Exclude="$(Player)/GodotSharp*.dll;$(Player)/System.IO.Ports.dll" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(TestRoot)/Shared/PrivateMember.cs" LinkBase="Shared" />
+    <Compile Include="$(TestRoot)/Shared/TemporaryDirectory.cs" LinkBase="Shared" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/GamePlay/Support/GamePlaySettingsScope.cs" LinkBase="Shared" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/GamePlay/Support/GamePlayFakeSongDetail.cs" LinkBase="Shared" />
+    <Compile Include="$(GameTests)/Misc/Support/FakeSongDetail.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Buffers/PoolingInfoTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Loading/NoteLoaderTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Counting/ObjectCounterScoringTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Counting/ObjectCounterDebugInfoTests.cs" LinkBase="Game" />
+    <Compile Include="CoroutineCommand.cs" />
+    <Compile Include="UnityTestAttribute.cs" />
+    <Compile Include="TestTasks.cs" />
+    <Compile Include="$(GameTests)/Misc/Base/SongStorageTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Base/ScoreManagerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Base/MajDatabaseTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Collections/SongCollectionTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Collections/SongCollectionScannerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Net/ApiEndpointContextTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Net/ApiReturnCodeTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Net/ObjectStoreTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Net/OnlineChartCacheTests.cs" LinkBase="Game" />
+    <Compile Include="$(TestRoot)/PlayMode/Plugins/Net/NetAsyncAssert.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Net/Curl/**/*.cs" LinkBase="Shared/Net/Curl" Condition="'$(NETCoreSdkRuntimeIdentifier)' != 'win-arm64'" />
+    <Compile Include="$(TestRoot)/PlayMode/Plugins/Net/LoopbackHttpServer.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(TestRoot)/PlayMode/Plugins/Net/ReceivedRequest.cs" LinkBase="Shared/Net" />
+    <Compile Include="$(GameTests)/Misc/Net/OnlineSessionTransportTests.cs" LinkBase="Game" Condition="'$(NETCoreSdkRuntimeIdentifier)' != 'win-arm64'" />
+    <Compile Include="$(GameTests)/Misc/Net/OnlineTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/ChartSettingStorageTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/UserSettingSyncTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/UiInputStackTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/DisableValuesTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/SettingTranslationTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/SettingValueSelectionTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/SettingVisibilityTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/SettingTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/i18n/LocalizationTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Utils/ChartRadarServiceTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Utils/ChartAnalyzerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Utils/HashHelperTests.cs" LinkBase="Game" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/GamePlay/Support/GamePlayInputFrames.cs" LinkBase="Shared" />
+    <Compile Include="$(GameTests)/GamePlay/Manager/FnControllerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Rendering/DriverLowLatencyPacerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Rendering/VSyncFramePacerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Rendering/PacingFailureWindowTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Rendering/PresentWaitPacerTests.cs" LinkBase="Game" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/IO/Storage/*.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Net/HttpExceptionTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Runtime/GCCallbackRegistrationTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Numerics/RangeTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Numerics/NumericsExtensionsTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Utils/SerializerJsonTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Buffers/ElementNotMatchExceptionTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Buffers/PoolTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Buffers/PooledArrayTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Buffers/PooledDisposableTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Buffers/PooledListTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Buffers/SharedArrayPoolTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Buffers/SpanBufferTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Collections/EnumerableWrapperTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Collections/IEnumerableExtensionsTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Collections/ListExtensionsTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Collections/LruCacheTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Collections/ReadOnlySpanExtensionsTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Collections/SpanExtensionsTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Collections/TtlCacheTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/UnsafeKit/RefTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/UnsafeKit/ValueRefTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/UnsafeKit/CLongTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/UnsafeKit/RefDisposableTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/UnsafeKit/UnsafeHelperTests.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(GameTests)/Misc/Base/MajCacheTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Utils/ReflectionTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Notes/ConnSlideInfoTests.cs" LinkBase="Game" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Buffers/RecordingArrayPool.cs" LinkBase="Shared/Plugins" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/IO/AsyncAssert.cs" LinkBase="Shared/Plugins" />
+    <Using Include="MajdataPlay.UnsafeKit.CLong" Alias="CLong" />
+    <Using Include="MajdataPlay.UnsafeKit.CULong" Alias="CULong" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Threading/TaskTrackerIsolation.cs" LinkBase="Shared/Plugins/Threading" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Threading/SemaphoreSlimExtensionsTests.cs" LinkBase="Shared/Plugins/Threading" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Threading/TaskRegistrationExtensionsTests.cs" LinkBase="Shared/Plugins/Threading" />
+    <Compile Include="$(TestRoot)/EditMode/Plugins/Threading/TaskTrackerTests.cs" LinkBase="Shared/Plugins/Threading" />
+    <Compile Include="$(GameTests)/Misc/Threading/TaskRegistrationTests.cs" LinkBase="Game" />
+    <Using Include="MajdataPlay.GodotPlayer.LedColor" Alias="Color" />
+    <Using Include="System.MathF" Alias="Mathf" />
+    <Compile Include="$(GameTests)/IO/IODeviceTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/FakeInputDevice.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/InputManagerScope.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/CabinetLedTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/OutputManagerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/DisconnectedTransportTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/TouchPanelDeviceTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/LedDeviceTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/ButtonRingDeviceTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/NproProtocolTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/PipeTransportTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/BassAudioRecorderTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/BassAudioSampleTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/BassHttpFileSourceTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/BassTestSupport.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/AudioManagerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/IOValueTypesTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/SerialPortExtensionsTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/InputManagerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/WinUsbIoTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/ExclusiveTouchTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/ScreenTouchMapperTests.cs" LinkBase="Game" />
+    <Compile Include="ConvertedFeedbackScene.cs" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/Support/SingletonSlot.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/Support/StaticArraySnapshot.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/Support/FakeNoteController.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/Support/NoteTestEnvironment.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/Support/GameplayRig.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/TapDropTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/NoteManagerTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/HoldDropTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/TouchDropTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/TouchHoldDropTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/JudgeDiffQuantizationTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/Doubles/ProbeNoteDrop.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/Doubles/ProbeLongDrop.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/NoteDropTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/NoteLongDropTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/HoldShortcutTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/Support/TestSkinFactory.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/Doubles/FakeDistanceProvider.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/MultTouchHandlerTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/EachLineDropTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/NotePoolManagerTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/Doubles/ProbeConnectableSlide.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/Doubles/ProbeSlide.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/SlideBaseTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/WifiDropTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/SlideOKTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/ExtendSlideDropTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/SlideDropTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/NoteLoaderSlideTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="$(TestRoot)/PlayMode/Game/Notes/NoteUpdaterTests.cs" LinkBase="Game/Notes" />
+    <Compile Include="Application.cs" />
+    <Compile Include="TestHost.cs" />
+    <Compile Include="$(GameTests)/GamePlay/Base/GameInfoTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Base/GameModInfoTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Loading/NoteCreateHelperTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Notes/NoteValueTypesTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Notes/SlideAreaTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Notes/TouchGroupTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Parsing/ParametricSlidePathTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Parsing/SimaiSlideTranslatorTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Parsing/SlideCodeParserTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Parsing/SlideCodeShapeTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Parsing/SlideDataBuilderTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Parsing/SlideGeoTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Parsing/SlidePathConstructorTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Parsing/SlideSegmentTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Utils/ExtendSlideHelperTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/GamePlay/Utils/SlideTablesTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/AudioLevelTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/AudioSampleRingBufferTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/DeviceTestSupport.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/FakeAudioSample.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/FakeIODevice.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/GameDeviceManagerInitTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/InputStateBufferTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/InputStateTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/LoudnessMeterTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/PipePacketTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/PreRollAudioTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/RuntimeClockCalibrationTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/IO/SensorAreaExtensionsTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Base/DataFormatTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Base/DirectoryIdentityTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Base/MajdataSingletonTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Base/ProgressReporterTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Base/ScoreValueTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Collections/JudgeRecordTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Collections/MyFavoriteSongCollectionTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Diagnostics/MajDebugFFmpegLogSinkTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Diagnostics/MajDebugSimaiLoggerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Extensions/SimaiNoteExtensionsTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Extensions/SimaiProcessExtensionsTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Json/JudgeConverterTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Recording/FileSystemFFmpegOutputFileOpenerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/ResourceUpdate/ResourceManifestTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/NumberFoldingTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/OptionEnumeratorTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/RenderingOptionsTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/SettingContractResolverTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/SettingDefaultsTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/SettingMigrationTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/SettingReflectionCacheTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Settings/TranslationAttributeTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Support/ChartFixture.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Support/MajEnvScope.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Support/StubHttpScope.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Timer/AudioLockedGameClockTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Timer/MusicTimeMapTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Scenes/ListScene/ListButtonGesturesTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Scenes/ListScene/QuickSlideRecognizerTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Utils/DelegatingFileSystem.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Utils/SimaiMirrorSlideCodeTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Utils/SimaiMirrorTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Utils/StorageDirectoryTransferTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Utils/ThrowHelperTests.cs" LinkBase="Game" />
+  </ItemGroup>
+  <Target Name="CheckPlayer" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(Player)/MajdataPlay.dll')" Text="Build Godot/MajdataPlay.csproj in Debug before running the shared tests." />
+  </Target>
+</Project>

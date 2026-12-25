@@ -19,15 +19,55 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using MajdataPlay.Settings;
+#if GODOT
+using MajdataPlay.GodotPlayer;
+#else
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using WebSocketSharp;
+#endif
 using MajdataPlay.Diagnostics;
 #nullable enable
 namespace MajdataPlay.Scenes.View
 {
+#if GODOT
+    /// <summary>Hosts the original preview transport for a converted View scene.</summary>
+    internal sealed class ViewManager : IDisposable
+    {
+        /// <summary>Scene providing launch media, note controls and the converted video surface.</summary>
+        private readonly ViewScene _scene;
+
+        /// <summary>Gets the editor channel retained across visits to Settings.</summary>
+        private AudioSampleWrap? _audioSample => _scene.Host.Track;
+
+        /// <summary>Gets the note and answer channels of the current preview.</summary>
+        private NoteAudioManager _noteAudioManager => _scene.Sounds;
+
+        /// <summary>Attaches the editor protocol to the current scene.</summary>
+        /// <param name="scene">The preview canvas and its media host.</param>
+        internal ViewManager(ViewScene scene)
+        {
+            _scene = scene;
+            _state = _audioSample == null ? ViewStatus.Idle : ViewStatus.Loaded;
+            _thisFrameSec = 0;
+            _errMsg = string.Empty;
+            Majdata<ViewManager>.Instance = this;
+        }
+
+        /// <summary>Releases the live controls while retaining previously loaded media.</summary>
+        public void Dispose()
+        {
+            if (ReferenceEquals(Majdata<ViewManager>.Instance, this))
+            {
+                Majdata<ViewManager>.Free();
+                _thisFrameSec = 0;
+                _state = _audioSample == null ? ViewStatus.Idle : ViewStatus.Loaded;
+            }
+        }
+#else
     internal class ViewManager: MajComponent, INoteController
     {
+#endif
         public static ViewSummary Summary
         {
             get
@@ -41,6 +81,7 @@ namespace MajdataPlay.Scenes.View
             }
         }
         public float AudioLength { get; private set; } = 0f;
+#if !GODOT
         public bool IsStart 
         { 
             get
@@ -74,10 +115,13 @@ namespace MajdataPlay.Scenes.View
         }
         public float ThisFixedUpdateSec => _thisFrameSec;
         public float AudioTimeNoOffset => _audioTimeNoOffset;
+#endif
         public float Offset { get; set; } = 0f;
 
+#if !GODOT
         public GameObject LoadingIndicator;
 
+#endif
         float _timerStartAt = 0f;
 
         static ViewStatus _state = ViewStatus.Idle;
@@ -87,6 +131,7 @@ namespace MajdataPlay.Scenes.View
 
         float _playbackSpeed = 1f;
 
+#if !GODOT
         /// <summary>Stores the view media cache initialized when the component awakens.</summary>
         private StorageDirectory _cacheDirectory = null!;
 
@@ -104,11 +149,13 @@ namespace MajdataPlay.Scenes.View
         TimeDisplayer _timeDisplayer;
         ChartVisualDisplayer _chartAnalyzer;
 
+#endif
         SimaiChart? _chart;
         
 
         static MajTimer _timer = MajTimeline.CreateTimer();
         
+#if !GODOT
         protected override void Awake()
         {
             base.Awake();
@@ -156,7 +203,13 @@ namespace MajdataPlay.Scenes.View
                 _bgManager.SetBackgroundPic(_bgCover);
             }
         }
+#endif
+#if GODOT
+        /// <summary>Advances the editor timeline on the host scene's render frame.</summary>
+        internal void Update()
+#else
         void Update()
+#endif
         {
             switch (_state)
             {
@@ -168,18 +221,28 @@ namespace MajdataPlay.Scenes.View
                     {
                         _audioTimeNoOffset = (float)_audioSample.CurrentSec * _playbackSpeed;
                         if (!_audioSample.IsPlaying)
+                        {
                             StopAsync().Forget();
+                        }
                     }
 
+#if GODOT
+                    if (_state == ViewStatus.Playing)
+                    {
+                        _scene.Display(_thisFrameSec, AudioLength);
+                    }
+#else
                     _timeDisplayer.OnPreUpdate();
                     _noteAudioManager.OnPreUpdate();
                     _noteManager.OnPreUpdate();
                     _notePoolManager.OnPreUpdate();
                     
                     _noteManager.OnUpdate();
+#endif
                     break;
             }
         }
+#if !GODOT
         void LateUpdate()
         {
             switch (_state)
@@ -206,6 +269,21 @@ namespace MajdataPlay.Scenes.View
                     break;
             }
         }
+#endif
+        /// <summary>Yields to the active scene loop before updating a preview channel.</summary>
+        /// <returns>The next editor frame in the owning engine.</returns>
+#if GODOT
+        private Task YieldFrameAsync()
+        {
+            return PlayerSession.Instance.NextFrameAsync(_scene.Lifetime);
+        }
+#else
+        private static YieldAwaitable YieldFrameAsync()
+        {
+            return UniTask.Yield();
+        }
+#endif
+
         internal async UniTask<bool> PlayAsync()
         {
             return await PlayAsync(_playbackSpeed);
@@ -223,13 +301,20 @@ namespace MajdataPlay.Scenes.View
             try
             {
                 while (_state is ViewStatus.Busy)
-                    await UniTask.Yield();
+                {
+                    await YieldFrameAsync();
+                }
                 _state = ViewStatus.Busy;
                 var viewSpeed = speed > 0f ? speed : 1f;
                 _playbackSpeed = viewSpeed;
+#if !GODOT
                 await UniTask.SwitchToMainThread();
-                await UniTask.Yield();
+#endif
+                await YieldFrameAsync();
                 await _noteAudioManager.GenerateAnswerSFX(_chart!, _audioSample!, viewSpeed, 1f / viewSpeed, false, 0);
+#if GODOT
+                _scene.Lifetime.ThrowIfCancellationRequested();
+#endif
                 _timerStartAt = _timer.UnscaledElapsedSecondsAsFloat - (float)_audioSample!.CurrentSec;
                 _state = ViewStatus.Playing;
                 _audioTimeNoOffset = (float)_audioSample!.CurrentSec;
@@ -237,10 +322,18 @@ namespace MajdataPlay.Scenes.View
                 _noteAudioManager.SeekAnswerTrack(_audioSample.CurrentSec, viewSpeed);
                 _audioSample.Play();
                 _noteAudioManager.PlayAnswerTrack();
+#if !GODOT
                 _bgManager.PlayVideo(_audioTimeNoOffset, viewSpeed);
                 await UniTask.SwitchToThreadPool();
+#endif
                 return true;
             }
+#if GODOT
+            catch (OperationCanceledException) when (_scene.Lifetime.IsCancellationRequested)
+            {
+                throw;
+            }
+#endif
             catch (Exception ex)
             {
                 MajDebug.LogException(ex);
@@ -260,17 +353,29 @@ namespace MajdataPlay.Scenes.View
             try
             {
                 while (_state is ViewStatus.Busy)
-                    await UniTask.Yield();
+                {
+                    await YieldFrameAsync();
+                }
                 _state = ViewStatus.Busy;
-                await UniTask.Yield();
+                await YieldFrameAsync();
                 _audioSample!.Pause();
                 _noteAudioManager.PauseAnswerTrack();
+#if GODOT
+                _scene.PauseVideo();
+#else
                 _bgManager.PauseVideo();
+#endif
                 _thisFrameSec = (float)_audioSample.CurrentSec;
                 _state = ViewStatus.Paused;
                 return true;
             }
-            catch(Exception ex) 
+#if GODOT
+            catch (OperationCanceledException) when (_scene.Lifetime.IsCancellationRequested)
+            {
+                throw;
+            }
+#endif
+            catch (Exception ex)
             {
                     MajDebug.LogException(ex);
                     _state = ViewStatus.Error;
@@ -290,25 +395,39 @@ namespace MajdataPlay.Scenes.View
             try
             {
                 while (_state is ViewStatus.Busy)
-                    await UniTask.Yield();
+                {
+                    await YieldFrameAsync();
+                }
                 _state = ViewStatus.Busy;
-                await UniTask.Yield();
+                await YieldFrameAsync();
                 _audioSample!.Stop();
                 _noteAudioManager.StopAnswerTrack();
                 _thisFrameSec = 0;
+#if GODOT
+                _scene.ClearPlayback();
+                _scene.StopVideo();
+#else
                 ClearAll();
                 _bgManager.StopVideo();
                 _bgManager.SetBackgroundPic(null);
+#endif
                 _state = ViewStatus.Loaded;
                 return true;
             }
-            catch(Exception ex)
+#if GODOT
+            catch (OperationCanceledException) when (_scene.Lifetime.IsCancellationRequested)
+            {
+                throw;
+            }
+#endif
+            catch (Exception ex)
             {
                 MajDebug.LogException(ex);
                 _state = ViewStatus.Error;
                 throw;
             }
         }
+#if !GODOT
         void ClearAll()
         {
             _noteLoader.Clear();
@@ -343,15 +462,27 @@ namespace MajdataPlay.Scenes.View
                 _state = ViewStatus.Idle;
             }
         }
+#endif
         internal async Task LoadAssests(string audioPath, string bgPath, string? pvPath)
         {
             while (_state is ViewStatus.Busy)
-                await UniTask.Yield();
+            {
+                await YieldFrameAsync();
+            }
             _state = ViewStatus.Busy;
             try
             {
+#if GODOT
+                _scene.ClearPlayback();
+#else
                 if(_audioSample is not null) _audioSample.Dispose();
+#endif
                 var sample = await MajInstances.AudioManager.LoadMusicAsync(audioPath, true, true);
+#if GODOT
+                _scene.BindMedia(sample, bgPath, pvPath);
+                _errMsg = string.Empty;
+                _thisFrameSec = 0;
+#else
                 if (FileSystem.File.Open(bgPath).Exists)
                 {
                     var cover = await SpriteLoader.LoadFromFileAsync(bgPath);
@@ -363,8 +494,15 @@ namespace MajdataPlay.Scenes.View
                 }
                 _videoPath = pvPath;
                 _audioSample = sample;
+#endif
                 _state = ViewStatus.Loaded;
             }
+#if GODOT
+            catch (OperationCanceledException) when (_scene.Lifetime.IsCancellationRequested)
+            {
+                throw;
+            }
+#endif
             catch (Exception ex)
             {
                 MajDebug.LogException(ex);
@@ -411,16 +549,36 @@ namespace MajdataPlay.Scenes.View
         internal async Task ParseAndLoadChartAsync(double startAt, string fumen)
         {
             while (_state is ViewStatus.Busy)
-                await UniTask.Yield();
+            {
+                await YieldFrameAsync();
+            }
             _state = ViewStatus.Busy;
             try
             {
+#if GODOT
+                _scene.ClearPlayback();
+                if (_audioSample == null)
+                {
+                    throw new InvalidOperationException("Load a local track before starting playback.");
+                }
+#endif
                 _chart = await SimaiParser.ParseChartAsync(string.Empty, string.Empty, fumen);
+#if GODOT
+                _scene.Lifetime.ThrowIfCancellationRequested();
+#endif
                 AudioLength = (float)_audioSample!.Length.TotalSeconds;
+#if GODOT
+                _scene.DisplayChart(_chart, AudioLength);
+#else
                 _chartAnalyzer.SetSimaiChart(_chart, (float)_audioSample.Length.TotalSeconds);
                 await UniTask.SwitchToMainThread();
+#endif
                 var range = new Range<double>(startAt-Offset, double.MaxValue);
                 _chart = _chart.Clamp(range);
+#if GODOT
+                await _scene.LoadNotesAsync(_chart);
+                _scene.Lifetime.ThrowIfCancellationRequested();
+#else
                 await UniTask.SwitchToMainThread();
 
                 var tapSpeed = Math.Abs(_setting.Game.TapSpeed);
@@ -444,10 +602,19 @@ namespace MajdataPlay.Scenes.View
                 {
                     await _bgManager.SetMovieAsync(_videoPath, _bgCover);
                 }
+#endif
                 _audioSample!.CurrentSec = startAt;
+#if !GODOT
                 await UniTask.SwitchToThreadPool();
+#endif
                 _state = ViewStatus.Ready;
             }
+#if GODOT
+            catch (OperationCanceledException) when (_scene.Lifetime.IsCancellationRequested)
+            {
+                throw;
+            }
+#endif
             catch (Exception ex)
             {
                 MajDebug.LogException(ex);
@@ -456,11 +623,13 @@ namespace MajdataPlay.Scenes.View
                 throw;
             }
         }
+#if !GODOT
         void OnDestroy()
         {
             Majdata<ViewManager>.Free();
             Majdata<INoteController>.Free();
             Majdata<INoteTimeProvider>.Free();
         }
+#endif
     }
 }

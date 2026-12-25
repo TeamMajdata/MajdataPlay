@@ -112,7 +112,7 @@ namespace MajdataPlay.Scenes.Game.Parsing
             if (Command.IsSame(last, current)) return;
             var target = GetNodePosition(current);
             // Different commands can name the same point ("A3" then "K3"); a zero-length line has no tangent.
-            if ((target - GetNodePosition(last)).Magnitude < 1e-6)
+            if ((target - GetNodePosition(last)).GetSlideMagnitude() < 1e-6)
             {
                 return;
             }
@@ -125,7 +125,7 @@ namespace MajdataPlay.Scenes.Game.Parsing
             var node = GetNodePosition(last);
             var orbit = SlideGeo.GetCircle(current.Value);
             var diff = node - orbit.Center;
-            if (Math.Abs(diff.Magnitude - orbit.Radius) < 0.1)
+            if (Math.Abs(diff.GetSlideMagnitude() - orbit.Radius) < 0.1)
             {
                 if (last.Type == CommandType.NodeA && current.Value == 9)
                 {
@@ -134,7 +134,7 @@ namespace MajdataPlay.Scenes.Game.Parsing
                 return;  // node on circle, do nothing
             }
 
-            if (diff.Magnitude < orbit.Radius)
+            if (diff.GetSlideMagnitude() < orbit.Radius)
                 throw new ArgumentException($"impossible: {last.Type}{last.Value} -> Orbit{current.Value}");
 
             constructor.TangentToCircle(orbit, isCcw);
@@ -146,13 +146,13 @@ namespace MajdataPlay.Scenes.Game.Parsing
             var node = GetNodePosition(current);
             var orbit = SlideGeo.GetCircle(last.Value);
             var diff = node - orbit.Center;
-            if (Math.Abs(diff.Magnitude - orbit.Radius) < 0.1)
+            if (Math.Abs(diff.GetSlideMagnitude() - orbit.Radius) < 0.1)
             {
                 constructor.ArcToAngle(orbit.Center, diff.Phase, isCcw, false);
                 return;
             }
 
-            if (diff.Magnitude < orbit.Radius)
+            if (diff.GetSlideMagnitude() < orbit.Radius)
                 throw new ArgumentException($"impossible: Orbit{last.Value} -> {current.Type}{current.Value}");
 
             constructor.ArcToTangentTowards(node, orbit.Center, isCcw).LineToPoint(node);

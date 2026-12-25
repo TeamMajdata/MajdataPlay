@@ -8,11 +8,26 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
+#if !GODOT
 using Unity.IL2CPP.CompilerServices;
 using UnityEngine;
-
+#endif
+#nullable enable
 namespace MajdataPlay.Scenes.Game
 {
+#if GODOT
+    /// <summary>Selects a clip exported from the original animator controller.</summary>
+    internal sealed class TapGreatEffectDisplayer
+    {
+        /// <summary>Current Unity clip name, cleared before each judgment.</summary>
+        internal string? Clip { get; private set; }
+
+        /// <summary>Clears the last request before reusing the effect controller.</summary>
+        internal void Reset()
+        {
+            Clip = null;
+        }
+#else
     [Il2CppSetOption(Option.NullChecks, false)]
     [Il2CppSetOption(Option.ArrayBoundsChecks, false)]
     internal sealed class TapGreatEffectDisplayer: MajComponent
@@ -57,6 +72,7 @@ namespace MajdataPlay.Scenes.Game
             _animator.Update(deltaTime);
             _animRemainingTime -= deltaTime;
         }
+#endif
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void PlayEffect(in NoteJudgeResult judgeResult)
         {
@@ -73,12 +89,17 @@ namespace MajdataPlay.Scenes.Game
                 case JudgeGrade.FastGreat3rd:
                 case JudgeGrade.FastGreat2nd:
                 case JudgeGrade.FastGreat:
+#if GODOT
+                    Clip = "greatEffect";
+#else
                     SetActive(true);
                     _expectedTrigger = TAP_GREAT_ANIM_HASH;
                     _animRemainingTime = ANIM_LENGTH_SEC;
+#endif
                     break;
             }
         }
+#if !GODOT
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override void SetActive(bool state)
         {
@@ -113,5 +134,6 @@ namespace MajdataPlay.Scenes.Game
                     break;
             }
         }
+#endif
     }
 }

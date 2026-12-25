@@ -2,7 +2,9 @@ using MajdataPlay.IO;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes;
 using MajdataPlay.Settings;
+#if !GODOT
 using UnityEngine;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
@@ -54,6 +56,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <summary>Gets or sets the grade autoplay assigns; values outside the grade range request random grades.</summary>
         public JudgeGrade AutoplayGrade { get; set; } = JudgeGrade.Perfect;
 
+#if !GODOT
         /// <summary>Gets or sets the material used by break notes.</summary>
         public Material BreakMaterial { get; set; } = null!;
 
@@ -63,6 +66,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
         /// <summary>Gets or sets the material used by pressed holds.</summary>
         public Material HoldShineMaterial { get; set; } = null!;
 
+#endif
         /// <summary>Sets the chart time and the input-clock timestamp of the current frame.</summary>
         /// <param name="seconds">The chart time of the frame.</param>
         /// <param name="frameTicks">The <see cref="InputClock"/> timestamp of the frame.</param>

@@ -23,6 +23,18 @@ namespace MajdataPlay.IO
                 return;
             }
             _initialized = true;
+#if GODOT
+            if (GodotPlayer.PlayerSession.Instance is { UseCabinetDevices: false })
+            {
+#if UNITY_STANDALONE
+                ButtonRing = new KeyboardButtonRingDevice();
+                Register(ButtonRing);
+#endif
+                Register(ScreenTouchPanel);
+                Register(MouseTouchPanel);
+                return;
+            }
+#endif
 #if UNITY_STANDALONE
             var input = MajEnv.SystemSettings.IO.InputDevice;
             var output = MajEnv.SystemSettings.IO.OutputDevice;
@@ -106,11 +118,11 @@ namespace MajdataPlay.IO
                     }
                 }
             }
-#elif UNITY_ANDROID || UNITY_IOS
+#elif UNITY_ANDROID || UNITY_IOS || GODOT_ANDROID || GODOT_IOS
             switch (MajEnv.SystemSettings.IO.InputDevice.ExternalButtonRing)
             {
                 case MobileExternalButtonRingOption.Keyboard:
-#if UNITY_ANDROID
+#if UNITY_ANDROID || GODOT_ANDROID
                     ButtonRing = new AndroidKeyboardButtonRingDevice();
 #else
                     ButtonRing = new IOSKeyboardButtonRingDevice();
@@ -137,6 +149,24 @@ namespace MajdataPlay.IO
 #endif
         }
 
+#if GODOT
+        /// <summary>Releases each shared device once when the engine exits.</summary>
+        internal static void Shutdown()
+        {
+            foreach (var device in _devices)
+            {
+                if (device is IDisposable resource)
+                {
+                    resource.Dispose();
+                }
+            }
+            _devices.Clear();
+            ButtonRing = null;
+            TouchPanel = null;
+            LedDevice = null;
+            _initialized = false;
+        }
+#endif
         static void Register(IGameDevice? device)
         {
             if (device == null)
