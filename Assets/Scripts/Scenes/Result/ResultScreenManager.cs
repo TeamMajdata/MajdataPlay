@@ -774,7 +774,7 @@ namespace MajdataPlay.Scenes.Result
                 }
             }
 #if GODOT
-            while (!scoreSave.IsCompleted || !recordingSave.IsCompleted || !_scene.Sender.Pending.IsCompleted)
+            while (!scoreSave.IsCompleted || !recordingSave.IsCompleted)
             {
                 await PlayerSession.Instance.NextFrameAsync(token);
             }
