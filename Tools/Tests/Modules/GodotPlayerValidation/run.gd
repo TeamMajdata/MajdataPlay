@@ -121,7 +121,7 @@ func send_key(code: Key, pressed: bool) -> void:
         sensor_contacts[code] = sensor_center(sensor)
         contact(sensor_contacts[code], true, code)
         return
-    # A focused field submits with Enter. Escape still leaves a round in GameScene.
+    # A focused field submits with Enter. GameScene checks that Escape does not leave a round.
     var native: bool = scene == "Game" or (code == KEY_ENTER and scene in ["Login", "SortFind"])
     if not native:
         code = RING.get(code, code)
@@ -1750,6 +1750,11 @@ func check_controls() -> void:
     if not await start_manual():
         return
     var attempt := current_scene.get_instance_id()
+    await key_stroke(KEY_ESCAPE)
+    await create_timer(0.3).timeout
+    if current_scene.get_instance_id() != attempt or root.get_node("PlayerSession/GlobalCanvas").visible:
+        fail("Escape closed the round without a source shortcut")
+        return
     await chord([3, 4, 5, 6], 0.25)
     if current_scene.get_instance_id() != attempt or not current_scene.get_node("NoteAudioManager").playing:
         fail("The retry chord ignored its minimum duration")
@@ -3973,7 +3978,7 @@ func run() -> void:
         var options := FileAccess.open(storage.get_current_dir().path_join("settings.json"), FileAccess.WRITE)
         options.store_string(JSON.stringify(user))
         options.close()
-    if OS.get_cmdline_user_args().has("--practice"):
+    if ["--practice", "--course", "--game-over"].any(OS.get_cmdline_user_args().has):
         var options := FileAccess.open(storage.get_current_dir().path_join("settings.json"), FileAccess.WRITE)
         options.store_string(JSON.stringify({"Display": {"BGInfo": "Achievement_101"}}))
         options.close()
