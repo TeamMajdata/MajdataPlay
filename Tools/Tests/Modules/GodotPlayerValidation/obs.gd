@@ -33,6 +33,7 @@ func shutdown() -> bool:
 func _serve() -> bool:
     var peer := WebSocketPeer.new()
     var connected := false
+    var greeted := false
     var step := 0
     while not _stop.try_wait():
         OS.delay_msec(2)
@@ -47,6 +48,10 @@ func _serve() -> bool:
             break
         if peer.get_ready_state() != WebSocketPeer.STATE_OPEN:
             continue
+        if not greeted:
+            # OBS greets every client before it receives a request.
+            peer.send_text(JSON.stringify({"op": 0, "d": {"rpcVersion": 1}}))
+            greeted = true
         if step == 3 and not FileAccess.file_exists(_fixture):
             # Complete the close handshake before the player releases the OBS client.
             peer.close(1000)

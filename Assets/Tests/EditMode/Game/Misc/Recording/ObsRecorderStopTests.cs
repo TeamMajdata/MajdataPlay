@@ -3,6 +3,7 @@ using MajdataPlay.Diagnostics;
 using MajdataPlay.Recording;
 using NUnit.Framework;
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -26,6 +27,10 @@ namespace MajdataPlay.Tests.Game.Misc.Recording
         private const string Stopped = "{\"op\":7,\"d\":{\"requestType\":\"StopRecord\",\"requestStatus\":{\"result\":true},\"responseData\":{\"outputPath\":\"take.mp4\"}}}";
         /// <summary>Event published when the output is running.</summary>
         private const string OutputStarted = "{\"op\":5,\"d\":{\"eventType\":\"RecordStateChanged\",\"eventData\":{\"outputState\":\"OBS_WEBSOCKET_OUTPUT_STARTED\"}}}";
+        /// <summary>First message of OBS on every connection.</summary>
+        private const string Hello = "{\"op\":0,\"d\":{\"rpcVersion\":1}}";
+        /// <summary>Answer to the authentication request.</summary>
+        private const string Identified = "{\"op\":2,\"d\":{\"negotiatedRpcVersion\":1}}";
         /// <summary>Longest wait for a loopback message.</summary>
         private const int Timeout = 5000;
 
@@ -51,12 +56,37 @@ namespace MajdataPlay.Tests.Game.Misc.Recording
             _server.AddWebSocketService("/", () => _obs);
             _server.Start();
             _recorder = (OBSRecorder)FormatterServices.GetUninitializedObject(typeof(OBSRecorder));
-            _socket = new WebSocket($"ws://127.0.0.1:{port}");
-            PrivateMember.SetField(_recorder, "_webSocket", _socket);
-            _socket.OnMessage += (sender, message) => PrivateMember.Invoke(_recorder, "OnMessageReceived", sender, message);
-            _socket.OnClose += (sender, close) => PrivateMember.Invoke(_recorder, "OnClosed", sender, close);
+            _socket = InstallSocket(port, "/");
             _socket.Connect();
+            Assert.That(SpinWait.SpinUntil(() => _obs.IsReady, Timeout), Is.True, "The session did not open");
             _recorder.IsConnected = true;
+        }
+
+        /// <summary>Checks that a greeting received while the connection opens does not end it.</summary>
+        [Test]
+        public void Connect_WhenServerGreetsAtOnce_ReceivesEveryMessage()
+        {
+            _socket.Close();
+            var obs = new ObsServerBehavior
+            {
+                Greeting = Hello
+            };
+            _server.AddWebSocketService("/greeting", () => obs);
+            _socket = InstallSocket(_server.Port, "/greeting");
+            var received = new BlockingCollection<string>();
+            _socket.OnMessage += (_, message) => received.Add(message.Data);
+            // The greeting arrives before the library finishes opening the client.
+            _socket.OnOpen += (_, _) => Thread.Sleep(200);
+
+            PrivateMember.Invoke(_recorder, "Connect");
+            Assert.That(SpinWait.SpinUntil(() => obs.IsReady, Timeout), Is.True, "The session did not open");
+            PrivateMember.Invoke(_recorder, "Authenticate");
+            Assert.That(obs.Requests.TryTake(out _, Timeout), Is.True, "No request arrived");
+            obs.Reply(Identified);
+
+            Assert.That(SpinWait.SpinUntil(() => received.Count == 2, Timeout), Is.True, "A message was lost");
+            Assert.That(received, Is.EqualTo(new[] { Hello, Identified }));
+            Assert.That(_recorder.IsConnected, Is.True);
         }
 
         /// <summary>Closes both ends of the loopback connection.</summary>
@@ -147,6 +177,19 @@ namespace MajdataPlay.Tests.Game.Misc.Recording
                 MajDebug.SetLogWriter(previous, false);
             }
             Assert.That(output.ToString().Contains("The connection closed during a recording"), Is.EqualTo(recording));
+        }
+
+        /// <summary>Installs a client transport into the recorder without connecting it.</summary>
+        /// <param name="port">Port of the loopback server.</param>
+        /// <param name="path">Path of the service.</param>
+        /// <returns>The installed transport.</returns>
+        private WebSocket InstallSocket(int port, string path)
+        {
+            var socket = new WebSocket($"ws://127.0.0.1:{port}{path}");
+            PrivateMember.SetField(_recorder, "_webSocket", socket);
+            socket.OnMessage += (sender, message) => PrivateMember.Invoke(_recorder, "OnMessageReceived", sender, message);
+            socket.OnClose += (sender, close) => PrivateMember.Invoke(_recorder, "OnClosed", sender, close);
+            return socket;
         }
 
         /// <summary>Reads the next request of the recorder.</summary>

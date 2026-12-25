@@ -114,7 +114,15 @@ namespace MajdataPlay.Recording
 
         ~OBSRecorder() => Dispose(false);
 
-        private void Connect() => _webSocket.Connect();
+        /// <summary>Opens the transport to OBS.</summary>
+        private void Connect()
+        {
+#if GODOT
+            MajdataPlay.GodotPlayer.WebSocketConnector.Connect(_webSocket);
+#else
+            _webSocket.Connect();
+#endif
+        }
 
         private void Disconnect()
         {
