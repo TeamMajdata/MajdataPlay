@@ -374,6 +374,7 @@
     <Compile Include="$(Scripts)/Scenes/View/WsServer.cs" LinkBase="Shared/View" />
     <Compile Include="$(Scripts)/Scenes/Test/IOListener.cs" LinkBase="Shared/Input" />
     <Compile Include="$(Scripts)/Scenes/Calibrator/CalibratorManager.cs" LinkBase="Shared/Settings" />
+    <Compile Include="$(Scripts)/Scenes/Other/MultiHttpTest.cs" LinkBase="Shared/Scenes/Other" />
     <Compile Include="$(Scripts)/TestScenes/SlideTest/*.cs" LinkBase="Shared/SlideTest" />
     <Compile Include="$(Scripts)/Scenes/Setting/SettingManager.cs" LinkBase="Shared/Settings" />
     <Compile Include="$(Scripts)/Scenes/Setting/Menu.cs" LinkBase="Shared/Settings" />

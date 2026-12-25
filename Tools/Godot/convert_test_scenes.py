@@ -1,17 +1,19 @@
-"""Rebuild SlideTest.tscn from the committed scene conversions without a new Unity export.
+"""Rebuild the development scenes from the committed conversions without a new Unity export.
 
 SlideTest.unity is a copy of Game.unity that keeps its file IDs. Older exports resolved the note, effect and
 mask components only for Game and View. This script proves in the Unity YAML that both scenes hold the same
 components, takes their converted data from Game.tscn, and reads the remaining values from SlideTest.unity.
-The result is the scene that convert_scenes.py writes from an export of the current GodotSceneExporter.
+SampleScene and FFmpegTest keep their converted layout. Their settings come from the Unity YAML.
+The result is what convert_scenes.py writes from an export of the current GodotSceneExporter.
 
-    python3 Tools/Godot/convert_slide_test.py [--check]
+    python3 Tools/Godot/convert_test_scenes.py [--check]
 """
 
 import argparse
 import re
 
-from convert_scenes import PLAY_SCENES, PROJECT, REPO, play_settings, scene_header
+from convert_scenes import (PLAY_SCENES, PROJECT, REPO, TOOL_SCENES, VIDEO_PLAYER, play_settings, scene_header,
+                            tool_settings)
 
 
 SCENES = REPO / "Assets/Scenes"
@@ -176,9 +178,30 @@ def merge(game, test, source):
         yield game, converted
 
 
+def tool_nodes(name, scene):
+    """Attach the host and its settings, and select the node types that draw the source graphics."""
+    source = (SCENES / TOOL_SCENES[name]).read_text(encoding="utf-8-sig")
+    # 10905 is UISprite in Unity's built-in resources, the only sprite of these scenes.
+    images = re.findall(r"m_Sprite: \{fileID: (\d+), guid: 0000000000000000f000000000000000", source)
+    if set(images) - {"10905"} or len(images) != source.count("m_Sprite: "):
+        raise ValueError(f"Unexpected sprite in {name}")
+    yield scene, [f'[node name="{name}" type="Node"]', 'script = ExtResource("scene")', *tool_settings(name, source)]
+    for path, lines in scene.nodes.items():
+        components = lines[-1]
+        if path == ".":
+            continue
+        if '"UnityEngine.UI.Image"' in components:
+            lines[0] = lines[0].replace('type="Control"', 'type="ColorRect"')
+        elif f'"{VIDEO_PLAYER}"' in components and 'type="Control"' in lines[0]:
+            lines[0] = lines[0].replace('type="Control"', 'type="TextureRect"')
+            graphic = next(i for i, line in enumerate(lines) if line.startswith("self_modulate"))
+            lines[graphic:graphic] = ["flip_v = true", "expand_mode = 1", "stretch_mode = 0"]
+        yield scene, lines
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--check", action="store_true", help="Compare the committed scene without writing it")
+    parser.add_argument("--check", action="store_true", help="Compare the committed scenes without writing them")
     args = parser.parse_args()
     source = verify_sources()
     game_path = PROJECT / "Scenes/Game.tscn"
@@ -187,13 +210,17 @@ def main():
     # An unchanged scene must survive the resource numbering used below.
     if rebuild("Game", ((game, lines) for lines in game.nodes.values())) != game_path.read_text(encoding="utf-8"):
         raise ValueError("The resource order no longer matches convert_scenes.py")
-    output = rebuild("SlideTest", merge(game, Scene(test_path), source))
-    if args.check:
-        if output != test_path.read_text(encoding="utf-8"):
-            raise ValueError("SlideTest.tscn differs from its Unity sources")
-        print("Verified SlideTest.tscn")
-        return
-    test_path.write_text(output, encoding="utf-8")
+    outputs = {test_path: rebuild("SlideTest", merge(game, Scene(test_path), source))}
+    for name, relative in TOOL_SCENES.items():
+        path = PROJECT / "Scenes" / relative.replace(".unity", ".tscn")
+        outputs[path] = rebuild(name, tool_nodes(name, Scene(path)))
+    for path, output in outputs.items():
+        if not args.check:
+            path.write_text(output, encoding="utf-8")
+        elif output != path.read_text(encoding="utf-8"):
+            raise ValueError(f"{path.name} differs from its Unity sources")
+        else:
+            print(f"Verified {path.name}")
 
 
 if __name__ == "__main__":

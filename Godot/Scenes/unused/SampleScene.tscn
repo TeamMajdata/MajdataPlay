@@ -1,7 +1,15 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://Runtime/SampleScene.cs" id="scene"]
 
 [node name="SampleScene" type="Node"]
+script = ExtResource("scene")
+metadata/reference_size = Vector2i(800, 600)
+metadata/background = Color(0.19215687, 0.3019608, 0.4745098, 1)
+TestUrl = "http://dlptest.com/api/http-post/"
+Method = "POST"
+Payload = "{\"Name\": \"MajdataPlay Client\",\"Description\": \"MajdataPlay Client QR Code Authentication\"}"
+ConcurrentRequests = 1
 
 [node name="Main Camera" type="Camera3D" parent="."]
 position = Vector3(0, 0, 10)
@@ -53,7 +61,7 @@ vertical_alignment = 0
 self_modulate = Color(1, 1, 1, 1)
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Text"]
 
-[node name="Curl" type="Control" parent="Canvas"]
+[node name="Curl" type="ColorRect" parent="Canvas"]
 anchor_left = 0.5
 offset_left = -374
 anchor_top = 0.5
@@ -90,7 +98,7 @@ vertical_alignment = 1
 self_modulate = Color(0.196078435, 0.196078435, 0.196078435, 1)
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Text"]
 
-[node name="HttpClient" type="Control" parent="Canvas"]
+[node name="HttpClient" type="ColorRect" parent="Canvas"]
 anchor_left = 0.5
 offset_left = -374
 anchor_top = 0.5
@@ -127,7 +135,7 @@ vertical_alignment = 1
 self_modulate = Color(0.196078435, 0.196078435, 0.196078435, 1)
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Text"]
 
-[node name="UWR" type="Control" parent="Canvas"]
+[node name="UWR" type="ColorRect" parent="Canvas"]
 anchor_left = 0.5
 offset_left = -374
 anchor_top = 0.5

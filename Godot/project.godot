@@ -35,7 +35,7 @@ project/assembly_name="MajdataPlay"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/majdata_android/plugin.cfg", "res://addons/slide_test/plugin.cfg")
+enabled=PackedStringArray("res://addons/majdata_android/plugin.cfg", "res://addons/test_scenes/plugin.cfg")
 
 [rendering]
 

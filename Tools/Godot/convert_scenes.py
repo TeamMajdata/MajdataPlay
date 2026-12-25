@@ -33,6 +33,10 @@ FLOW = {"Init", "Title", "Login", "List", "Game", "Result", "SortFind", "Empty",
 # Scenes with the note controllers. Game and SlideTest also share the complete gameplay canvas.
 PLAY_SCENES = {"Game": "Game.unity", "View": "unused/View.unity", "SlideTest": "Tests/SlideTest.unity"}
 GAME_CANVAS = {"Game", "SlideTest"}
+# Development scenes outside the scene flow. Their host exposes the serialized component settings.
+TOOL_SCENES = {"SampleScene": "unused/SampleScene.unity", "FFmpegTest": "Tests/FFmpegTest.unity"}
+VIDEO_PLAYER = "MajdataPlay.FFmpeg.FFmpegVideoPlayer"
+BUILTIN_SPRITE = "Resources/unity_builtin_extra"
 LUCIDE = Path("Assets/Sprites/UI/Icon/Lucide icons")
 FONT_FILES = {
     "Assets/Fonts/General/AlimamaFangYuanTiVF-Thin-2.ttf",
@@ -476,6 +480,42 @@ def slide_test_settings(original):
         yield f"{name[1].upper()}{name[2:]} = {value}"
 
 
+def component_fields(original, name):
+    """Read the plain serialized fields of the only component with this class name."""
+    block = re.search(rf"m_EditorClassIdentifier: \S+::{re.escape(name)}\n((?:  .*\n)+)", original)[1]
+    # Unity folds long quoted strings. A line break stands for one space.
+    block = re.sub(r"\n    (?=[^\n]*'\n)", " ", block)
+    return {(match[1] or match[2]): match[3] for match in
+            re.finditer(r"^ +(?:<(\w+)>k__BackingField|(\w+)): (.*)$", block, re.MULTILINE)}
+
+
+def tool_settings(scene_name, original):
+    """Bind the serialized settings of a development scene to the exported properties of its Godot host."""
+    size = re.search(r"m_ReferenceResolution: \{x: (\d+), y: (\d+)\}", original).groups()
+    yield "metadata/reference_size = " + vector("Vector2i", [int(value) for value in size])
+    if scene_name == "SampleScene":
+        color = re.search(r"m_BackGroundColor: \{r: ([^,]+), g: ([^,]+), b: ([^,]+),", original).groups()
+        yield "metadata/background = " + vector("Color", [float(value) for value in color] + [1.0])
+        fields = component_fields(original, "MajdataPlay.Scenes.Other.MultiHttpTest")
+        for name in ("testUrl", "method", "payload"):
+            yield f"{name[0].upper()}{name[1:]} = " + quoted(fields[name].strip("'"))
+        yield f'ConcurrentRequests = {fields["concurrentRequests"]}'
+        return
+    fields = component_fields(original, VIDEO_PLAYER)
+    yield "Source = " + quoted(fields["_source"])
+    for name in ("PlayOnAwake", "Loop", "_preferHardwareDecoding", "_preferNativeTextures", "_requireHardwareDecoding"):
+        key = name.lstrip("_")
+        yield f"{key[0].upper()}{key[1:]} = " + ("true" if fields[name] == "1" else "false")
+    yield f'PlaybackRate = {float(fields["_playbackRate"])}'
+    for name in ("BufferedFrameLimit", "IOTimeoutSeconds"):
+        yield f"{name} = {fields[name]}"
+    fields = component_fields(original, "MajdataPlay.FFmpeg.FFmpegCameraCapturer")
+    for name in ("Width", "Height", "FrameRate", "PreferredEncoderType", "MaximumSoftwareThreads", "Format",
+                 "BitRate", "MaximumBitRate", "RateControlMode"):
+        yield f"{name} = {fields[name]}"
+    yield f'CaptureFrameLimit = {fields["_bufferedFrameLimit"]}'
+
+
 def convert(source, destination, scene_name, project, prefab=False):
     roots = json.loads(source.read_text(encoding="utf-8-sig"))
     lines = [f'[node name={quoted(scene_name)} type="Node"]']
@@ -485,9 +525,12 @@ def convert(source, destination, scene_name, project, prefab=False):
     regions = {}
     masks = {}
     fonts = {}
-    if scene_name in FLOW:
+    if scene_name in FLOW or scene_name in TOOL_SCENES:
         lines.append('script = ExtResource("scene")')
 
+    if scene_name in TOOL_SCENES:
+        original = (REPO / "Assets/Scenes" / TOOL_SCENES[scene_name]).read_text(encoding="utf-8-sig")
+        lines.extend(tool_settings(scene_name, original))
     if scene_name == "Init":
         lines.extend(transition_settings())
     if scene_name in PLAY_SCENES:
@@ -615,6 +658,11 @@ def convert(source, destination, scene_name, project, prefab=False):
                     kind = "TextureRect"
                 elif node.get("image") == "":
                     kind = "ColorRect"
+                elif scene_name in TOOL_SCENES and node.get("image") == BUILTIN_SPRITE:
+                    # Unity's built-in button sprite is white and cannot be redistributed.
+                    kind = "ColorRect"
+                elif VIDEO_PLAYER in node["components"]:
+                    kind = "TextureRect"
             elif "camera" in node and node["camera"]["enabled"] and live:
                 kind = "Camera3D"
             ownership = f" parent={quoted(parent)}" if parent else ""
@@ -798,7 +846,7 @@ def convert(source, destination, scene_name, project, prefab=False):
                         reference = {key: value for key, value in node.items() if key != "border"}
                     lines.append("texture = " + texture(reference))
                 if kind == "TextureRect":
-                    if name == "VideoRenderer":
+                    if name == "VideoRenderer" or VIDEO_PLAYER in node["components"]:
                         lines.append("flip_v = true")
                     lines.extend(["expand_mode = 1", f"stretch_mode = {5 if node.get('preserveAspect', False) else 0}"])
                 else:
@@ -841,8 +889,8 @@ def convert(source, destination, scene_name, project, prefab=False):
 def scene_header(scene_name, lines, resources, masks, fonts, regions):
     """Declare the files and generated resources in the order of their first use."""
     header = ["[gd_scene format=3]", ""]
-    if scene_name in FLOW:
-        header.append(f'[ext_resource type="Script" path="res://Runtime/{scene_name}Scene.cs" id="scene"]')
+    if scene_name in FLOW or scene_name in TOOL_SCENES:
+        header.append('[ext_resource type="Script" path="res://Runtime/' + scene_name.removesuffix("Scene") + 'Scene.cs" id="scene"]')
     if scene_name in PLAY_SCENES:
         header.append('[ext_resource type="Script" path="res://Runtime/Playfield.cs" id="field"]')
     if scene_name == "Init":

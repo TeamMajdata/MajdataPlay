@@ -1,5 +1,7 @@
 ﻿using Cysharp.Threading.Tasks;
+#if !GODOT_SYSTEM_HTTP
 using MajdataPlay.Net.Curl;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,13 +11,44 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+#if GODOT
+using Button = Godot.BaseButton;
+using Debug = Godot.GD;
+using Text = MajdataPlay.GodotPlayer.SceneText;
+#else
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.UI;
+#endif
 
 #nullable enable
 namespace MajdataPlay.Scenes.Other
 {
+#if GODOT
+    /// <summary>Runs the source request batches on the converted Godot scene.</summary>
+    internal sealed class MultiHttpTest
+    {
+        /// <summary>The serialized address that receives every request.</summary>
+        private readonly string testUrl;
+
+        /// <summary>The number of simultaneous requests in a batch.</summary>
+        private readonly int concurrentRequests;
+
+        /// <summary>The HTTP method of each request.</summary>
+        private readonly string method;
+
+        /// <summary>The optional text content of each request.</summary>
+        private readonly string payload;
+
+        /// <summary>The label that receives the log.</summary>
+        private readonly Text? logText;
+
+        /// <summary>The button that starts the curl batch.</summary>
+        private readonly Button? curlButton;
+
+        /// <summary>The button that starts the HttpClient batch.</summary>
+        private readonly Button? httpClientButton;
+#else
     public class MultiHttpTest : MonoBehaviour
     {
         [Header("Config")]
@@ -29,6 +62,7 @@ namespace MajdataPlay.Scenes.Other
         [SerializeField] private Button? curlButton;
         [SerializeField] private Button? httpClientButton;
         [SerializeField] private Button? unityWebRequestButton;
+#endif
 
         // Curl client and HttpClient instances
         private HttpClient _curl = null!;
@@ -38,24 +72,65 @@ namespace MajdataPlay.Scenes.Other
         private StringBuilder _log = new();
         private CancellationTokenSource _cts = null!;
 
-        void Start()
+#if GODOT
+        /// <summary>Binds the settings and controls of the converted scene.</summary>
+        /// <param name="scene">The scene that holds the serialized request settings.</param>
+        /// <param name="log">The label that receives the log.</param>
+        /// <param name="curl">The button that starts the curl batch.</param>
+        /// <param name="httpClient">The button that starts the HttpClient batch.</param>
+        internal MultiHttpTest(GodotPlayer.SampleScene scene, Text log, Button curl, Button httpClient)
         {
+            testUrl = scene.TestUrl;
+            concurrentRequests = scene.ConcurrentRequests;
+            method = scene.Method;
+            payload = scene.Payload;
+            logText = log;
+            curlButton = curl;
+            httpClientButton = httpClient;
+        }
+
+        /// <summary>Creates both clients and connects the buttons to their batches.</summary>
+        internal void Start()
+#else
+        void Start()
+#endif
+        {
+#if GODOT_SYSTEM_HTTP
+            var curlHandler = new HttpClientHandler
+#else
             var curlHandler = new CurlHttpMessageHandler
+#endif
             {
                 MaxConnectionsPerServer = 64
             };
             _httpClient = MajEnv.CreateHttpClient(new HttpClientHandler(), useGameTimeout: false);
             _curl = MajEnv.CreateHttpClient(curlHandler, useGameTimeout: false);
 
+#if GODOT
+            if (curlButton != null)
+            {
+                curlButton.Pressed += () => RunCurlBatch().Forget();
+            }
+            if (httpClientButton != null)
+            {
+                httpClientButton.Pressed += () => RunHttpClientBatch().Forget();
+            }
+#else
             if (curlButton != null)
                 curlButton.onClick.AddListener(() => RunCurlBatch().Forget());
             if (httpClientButton != null)
                 httpClientButton.onClick.AddListener(() => RunHttpClientBatch().Forget());
             if (unityWebRequestButton != null)
                 unityWebRequestButton.onClick.AddListener(() => RunUnityWebRequestBatch().Forget());
+#endif
         }
 
+#if GODOT
+        /// <summary>Cancels the running batch and releases both clients.</summary>
+        internal void OnDestroy()
+#else
         void OnDestroy()
+#endif
         {
             _httpClient?.Dispose();
             _curl?.Dispose();
@@ -71,7 +146,11 @@ namespace MajdataPlay.Scenes.Other
 
         void Log(string msg)
         {
+#if GODOT
+            Debug.Print(msg);
+#else
             Debug.Log(msg);
+#endif
             _log.AppendLine(msg);
             if (logText != null) logText.text = _log.ToString();
         }
@@ -220,6 +299,7 @@ namespace MajdataPlay.Scenes.Other
             }
         }
 
+#if !GODOT
         // ---------- UnityWebRequest ----------
         async UniTask RunUnityWebRequestBatch()
         {
@@ -277,6 +357,7 @@ namespace MajdataPlay.Scenes.Other
             }
         }
 
+#endif
         // ---------- Helpers ----------
         private static string ComputeSha256Hex(byte[]? data)
         {

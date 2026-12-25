@@ -1,7 +1,29 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://Runtime/FFmpegTestScene.cs" id="scene"]
 
 [node name="FFmpegTest" type="Node"]
+script = ExtResource("scene")
+metadata/reference_size = Vector2i(3840, 2160)
+Source = "D:\\Documents\\maimai\\FFmpeg test\\pv_transcoded\\H264@1080p\\pv.mp4"
+PlayOnAwake = false
+Loop = false
+PreferHardwareDecoding = true
+PreferNativeTextures = true
+RequireHardwareDecoding = false
+PlaybackRate = 1.0
+BufferedFrameLimit = 3
+IOTimeoutSeconds = 15
+Width = 1920
+Height = 1080
+FrameRate = 60
+PreferredEncoderType = 0
+MaximumSoftwareThreads = 8
+Format = 4
+BitRate = 8000000
+MaximumBitRate = 16000000
+RateControlMode = 1
+CaptureFrameLimit = 3
 
 [node name="Main Camera" type="Camera3D" parent="."]
 position = Vector3(0, 4.2, 20)
@@ -20,7 +42,7 @@ anchor_bottom = 1.0
 mouse_filter = 2
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.Canvas", "UnityEngine.UI.CanvasScaler"]
 
-[node name="FFmpeg" type="Control" parent="Canvas"]
+[node name="FFmpeg" type="TextureRect" parent="Canvas"]
 anchor_left = 0
 offset_left = 0
 anchor_top = 0
@@ -33,5 +55,8 @@ rotation = 0
 scale = Vector2(1, 1)
 pivot_offset_ratio = Vector2(0.5, 0.5)
 mouse_filter = 2
+flip_v = true
+expand_mode = 1
+stretch_mode = 0
 self_modulate = Color(1, 1, 1, 1)
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.RawImage", "MajdataPlay.FFmpeg.FFmpegVideoPlayer"]

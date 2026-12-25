@@ -95,7 +95,7 @@ func run(player: SceneTree) -> bool:
 
 # The debugger tab shows the same status and actions as SlideTestManagerInspector.
 func panel() -> bool:
-    var tab: Control = load("res://addons/slide_test/panel.gd").new()
+    var tab: Control = load("res://addons/test_scenes/slide_test.gd").new()
     tree.root.add_child(tab)
     var actions := []
     tab.requested.connect(func(action: String, data: Array) -> void: actions.append([action, data]))

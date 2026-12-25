@@ -77,6 +77,7 @@ CASES = {
     "cabinet": Case("GODOT_CABINET_VALIDATION_PASSED", timeout=90),
     "view-video": Case("GODOT_VIEW_VIDEO_PASSED", "--view-mode --editor-video"),
     "view": Case("GODOT_VIEW_VALIDATION_PASSED", "--view-mode"),
+    "tools": Case("GODOT_TOOL_SCENES_PASSED", graphics=True),
     "slide-test": Case("GODOT_SLIDE_TEST_PASSED", "--slide-test"),
     "online": Case("LOOPBACK_VALIDATION_PASSED"),
     "recommend": Case("GODOT_RECOMMEND_VALIDATION_PASSED", "--recommend"),
@@ -162,7 +163,7 @@ def command(name, case, engine, renderer="mobile"):
         return [sys.executable, "-B", str(HERE / "online.py"), *case.flags.split()]
     if name == "cabinet":
         return ["dotnet", "run", "--project", str(HERE / "GodotPlayerValidation.csproj")]
-    script = "scenes.gd" if name == "scenes" else "run.gd"
+    script = {"scenes": "scenes.gd", "tools": "tools.gd"}.get(name, "run.gd")
     driver = ["--rendering-method", renderer, "--audio-driver", "Dummy"] if case.graphics else ["--headless"]
     if "--native-audio" in case.flags:
         # The BASS gain is muted by the profile. A real audio clock must still be present.
@@ -194,6 +195,11 @@ def validate(name, case, log):
             if log.count(error) != 1:
                 raise ValueError(f"expected one report of {error}")
             log = log.replace(error, "[expected]")
+    if name == "tools":
+        error = "ERROR: [FFmpegTest] Native GPU video playback is unavailable."
+        if log.count(error) != 1:
+            raise ValueError("the unavailable native frames were not logged once")
+        log = log.replace(error, error.replace("ERROR", "Expected"))
     if name == "slide-test":
         error = '][E][SlideTestManager]System.ArgumentException: No predefined slide table is named "line9".'
         if log.count(error) != 1:
