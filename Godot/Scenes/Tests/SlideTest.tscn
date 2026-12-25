@@ -1913,7 +1913,7 @@ stretch_mode = 0
 self_modulate = Color(1, 1, 1, 1)
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "MajdataPlay.Rendering.QualityUiImage"]
 
-[node name="BG" type="ColorRect" parent="CanvasTemplate/Sub_Display/Static"]
+[node name="BG" type="TextureRect" parent="CanvasTemplate/Sub_Display/Static"]
 anchor_left = 0
 offset_left = 0
 anchor_top = 0
@@ -1926,6 +1926,8 @@ rotation = 0
 scale = Vector2(1, 1)
 pivot_offset_ratio = Vector2(0.5, 0.5)
 mouse_filter = 2
+expand_mode = 1
+stretch_mode = 0
 self_modulate = Color(0, 0, 0, 1)
 metadata/unity_components = ["UnityEngine.RectTransform", "UnityEngine.CanvasRenderer", "UnityEngine.UI.Image", "MajdataPlay.LoadSubBg"]
 

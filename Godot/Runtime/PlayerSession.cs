@@ -63,20 +63,8 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Gets the initial resource check and service startup observed by the Init scene, whose failures are logged.</summary>
         internal Task LoadingSkin { get; private set; } = Task.CompletedTask;
 
-        /// <summary>The upper background retained with the selected skin.</summary>
-        private TextureRect? _upperDisplay;
-
-        /// <summary>Updates the retained upper display after an account or skin change.</summary>
-        /// <param name="sender">The original skin manager.</param>
-        /// <param name="skin">Newly loaded skin.</param>
-        private void OnSkinChanged(SkinManager sender, Scenes.Game.Notes.Skins.CustomSkin skin)
-        {
-            if (_upperDisplay != null)
-            {
-                SceneTransition.ShowSubDisplay(_upperDisplay, skin.SubDisplay, Colors.White);
-                _motion.ApplySkin(skin);
-            }
-        }
+        /// <summary>Original components which show the selected skin on both persistent upper backgrounds.</summary>
+        private LoadSubBg? _overlayBackground, _subBackground;
 
         /// <summary>Whether the original mobile lifecycle, extraction and update rules apply to this player.</summary>
         private bool _mobileResources;
@@ -286,7 +274,8 @@ namespace MajdataPlay.GodotPlayer
             FileSystemFFmpegOutputFileOpener.Install();
             var skins = new SkinManager();
             Majdata<SkinManager>.Instance = skins;
-            skins.OnSkinChanged += OnSkinChanged;
+            _overlayBackground = new LoadSubBg(root.GetNode<TextureRect>("GlobalCanvas/Sub_Display/OverlayBG"));
+            _subBackground = new LoadSubBg(root.GetNode<TextureRect>("Canvas_Background/Sub_Display/BG"));
             LoadingSkin = LoadAssetsAsync(root, skins, _shutdown.Token);
 #if GODOT_PC
             GameManager.ApplyScreenConfig(GetWindow());
@@ -410,11 +399,6 @@ namespace MajdataPlay.GodotPlayer
             _transition.Reparent(this, false);
             // GlobalMask is the last player sorting layer, but the transition graphics still draw after it.
             _transition.ZIndex = (int)RenderingServer.CanvasItemZMax - 1;
-            var skins = MajInstances.SkinManager;
-            if (skins.IsInited)
-            {
-                _motion.ApplySkin(skins.SelectedSkin);
-            }
             SetLoadingText(string.Empty);
             canvas.Reparent(this, false);
             _sensorRoot.Reparent(this, false);
@@ -426,11 +410,6 @@ namespace MajdataPlay.GodotPlayer
             var info = _transition.GetNode<Label>("Sub_Display/RuntimeInfoDisplayer");
             info.Reparent(canvas.GetNode<Control>("Sub_Display"), false);
             _runtimeInfo = new RuntimeInfoDisplayer(info);
-            _upperDisplay = canvas.GetNode<TextureRect>("Sub_Display/BG");
-            if (skins.IsInited)
-            {
-                SceneTransition.ShowSubDisplay(_upperDisplay, skins.SelectedSkin.SubDisplay, Colors.White);
-            }
             _background = canvas.GetNode<VideoStreamPlayer>("Main_Display/GlobalBackgroundVideo/BG");
             _background.Play();
         }
@@ -621,11 +600,6 @@ namespace MajdataPlay.GodotPlayer
         /// <returns>The lifetime of the current close operation.</returns>
         internal async Task FadeInAsync()
         {
-            var skins = MajInstances.SkinManager;
-            if (skins.IsInited)
-            {
-                _motion.UpdateSubDisplays(_upperDisplay, skins.SelectedSkin.SubDisplay);
-            }
             SetLoadingText(string.Empty);
             await _motion.PlayAsync(true);
 #if GODOT_PC
@@ -733,6 +707,7 @@ namespace MajdataPlay.GodotPlayer
         private async Task NavigateAsync(MajScenes next, bool autoFadeOut)
         {
             InputManager.ClearAllSubscriber();
+            _motion.UpdateBGSprite();
             if (_scene is MajScenes.List or MajScenes.Setting or MajScenes.SortFind or MajScenes.Practice)
             {
                 Save();
@@ -1320,6 +1295,7 @@ namespace MajdataPlay.GodotPlayer
             DisposeViewHost();
             Majdata<GameInfo>.Free();
             PanelOptics.Release();
+            SceneSprites.Release();
             _updater.Dispose();
             _runtimeInfo?.Dispose();
             GetWindow().FilesDropped -= OnFilesDropped;
@@ -1343,7 +1319,8 @@ namespace MajdataPlay.GodotPlayer
                 }
                 Majdata<AudioManager>.Free();
                 var skins = MajInstances.SkinManager;
-                skins.OnSkinChanged -= OnSkinChanged;
+                _overlayBackground?.Dispose();
+                _subBackground?.Dispose();
                 if (skins.IsInited)
                 {
                     skins.SelectedSkin.UnloadAsync().GetAwaiter().GetResult();

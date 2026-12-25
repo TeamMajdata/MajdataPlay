@@ -40,6 +40,7 @@ GAME_CANVAS = {"Game", "SlideTest"}
 TOOL_SCENES = {"SampleScene": "unused/SampleScene.unity", "FFmpegTest": "Tests/FFmpegTest.unity"}
 VIDEO_PLAYER = "MajdataPlay.FFmpeg.FFmpegVideoPlayer"
 SPINNER_CONTROLLER = "Assets/Animation/UI/LoadingAnimController.controller"
+SKIN_BACKGROUND = "MajdataPlay.LoadSubBg"
 BUILTIN_SPRITE = "Resources/unity_builtin_extra"
 LUCIDE = Path("Assets/Sprites/UI/Icon/Lucide icons")
 FONT_LICENSES = ("Assets/Fonts/General/NotoSansSymbols2/OFL.txt",
@@ -633,6 +634,8 @@ def convert(source, destination, scene_name, project, prefab=False):
                     kind = "ColorRect"
                 elif name == "Radar" and "UnityEngine.UI.RawImage" in node["components"]:
                     kind = "ColorRect"
+                elif SKIN_BACKGROUND in node["components"]:
+                    kind = "TextureRect"
                 elif "MajdataPlay.Scenes.Game.RecorderStatusDisplayer" in node["components"]:
                     kind = "TextureRect"
                 elif "MajdataPlay.Scenes.Game.ChartVisualDisplayer" in node["components"]:
@@ -654,7 +657,7 @@ def convert(source, destination, scene_name, project, prefab=False):
                     if scene_name in {"SortFind", "Login", "Result"} and parent.endswith("/Text Area"):
                         kind = "LineEdit"
                 elif scene_name == "Init" and parent == "GlobalCanvas/Main_Display/Image" and name == "Image":
-                    # Only the active skin can supply a loading splash. Keep the original rect without the reserved art.
+                    # Keep the original rect without the reserved art.
                     kind = "TextureRect"
                 elif name in {"CoverImage", "SongCover", "Cover"} and "image" in node:
                     kind = "TextureRect"

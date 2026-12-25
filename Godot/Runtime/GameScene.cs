@@ -100,6 +100,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Owns the original cover, movie and brightness of the main display.</summary>
         private BGManager _background = null!;
 
+        /// <summary>Shows the selected skin behind the upper display.</summary>
+        private LoadSubBg? _subBackground;
+
         /// <summary>Title of the center display, which appears with the music.</summary>
         private InfoHeaderAnimator _infoHeader = null!;
 
@@ -269,7 +272,7 @@ namespace MajdataPlay.GodotPlayer
             indicators.GetNode<Control>("Pause").Hide();
 #endif
             _recorder = new RecorderStatusDisplayer(indicators.GetNode<TextureRect>("RecorderStateDisplayer"));
-            GetNode<Control>("CanvasTemplate/Sub_Display/Static/BG").Hide();
+            _subBackground = new LoadSubBg(GetNode<TextureRect>("CanvasTemplate/Sub_Display/Static/BG"));
             SkipControl = GetNode<Control>("CanvasTemplate/Main_Display/SkipBtn");
             SkipControl.Hide();
             var level = (int)_round.CurrentLevel;
@@ -1221,6 +1224,7 @@ namespace MajdataPlay.GodotPlayer
             _lifetime.Cancel();
             _lifetime.Dispose();
             _effect?.Dispose();
+            _subBackground?.Dispose();
             _background?.Dispose();
             StopMusic();
             _playback?.Dispose();

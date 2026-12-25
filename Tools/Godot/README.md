@@ -78,7 +78,7 @@ python3 -B Tools/Godot/refresh_scenes.py --check
 
 Use `--check` on its own after exporting the intermediate Unity data to compare a fresh temporary conversion with the working tree. This leaves the player files untouched. It checks every scene, prefab, translated shader, copied asset and decompressed optics texture. It also uses FFprobe and FFmpeg to verify the silent title video's dimensions, frame rate and duration in frames, then compares each downsampled frame against the source. Put both tools on `PATH`.
 
-Pass `--ffmpeg /path/to/ffmpeg` to `convert_scenes.py` to refresh the silent Theora menu background from the original WebM. This requires an FFmpeg build with the libtheora encoder. The converter keeps the existing file on normal runs. The source icon comes from Unity Player Settings. Preserve the sprite allowlist and excluded model, voice and character assets. The transition can use the selected skin's loading splash. No reserved default splash is staged.
+Pass `--ffmpeg /path/to/ffmpeg` to `convert_scenes.py` to refresh the silent Theora menu background from the original WebM. This requires an FFmpeg build with the libtheora encoder. The converter keeps the existing file on normal runs. The source icon comes from Unity Player Settings. Preserve the sprite allowlist and excluded model, voice and character assets. The transition covers the main display with a black surface, because the default splash is reserved artwork and is not staged.
 
 ## Local exports
 

@@ -930,8 +930,8 @@ func check_transition() -> void:
     var spinner: TextureRect = overlay.get_node("Main_Display/Image/LoadingPrefab")
     var text: Label = overlay.get_node("Main_Display/Text (TMP)")
     var shader: ShaderMaterial = sprite.material
-    if not shader or sprite.texture != null or sprite.visible:
-        fail("Expected the original mask with no reserved loading art")
+    if not shader or not is_plain(sprite, Color.WHITE) or sprite.texture.get_image().get_pixel(0, 0) != Color.BLACK:
+        fail("Expected the original curtain with a plain black surface")
         return
     while text.visible:
         await process_frame
@@ -3503,9 +3503,27 @@ func check_preview() -> void:
     print("GODOT_PREVIEW_VALIDATION_PASSED")
     finish()
 
+## Tells whether an upper background has a plain color instead of the picture of a skin.
+func is_plain(image: TextureRect, tint: Color) -> bool:
+    return image.texture and image.texture.get_size() == Vector2.ONE and image.self_modulate == tint
+
+# LoadSubBg keeps both upper backgrounds black until the skin is ready.
+func check_dark_start() -> bool:
+    while not current_scene or current_scene.name != "Init":
+        await process_frame
+    for path in ["GlobalCanvas/Sub_Display/OverlayBG", "Canvas_Background/Sub_Display/BG"]:
+        if not is_plain(current_scene.get_node(path), Color.BLACK):
+            fail("The upper display was not black before the skin was loaded " + path)
+            return false
+    return true
+
 func check_skin() -> void:
     var background: TextureRect = root.get_node("PlayerSession/Canvas_Background/Sub_Display/BG")
-    var original := background.texture.get_instance_id()
+    var overlay: TextureRect = root.get_node("PlayerSession/GlobalCanvas/Sub_Display/OverlayBG")
+    var splash: TextureRect = root.get_node("PlayerSession/GlobalCanvas/Main_Display/Image/Image")
+    if is_plain(background, Color.WHITE) or background.self_modulate != Color.WHITE:
+        fail("The background of the default skin was not shown")
+        return
     await key_stroke(KEY_A)
     await scene_named("Setting")
     for i in range(20):
@@ -3518,29 +3536,30 @@ func check_skin() -> void:
         return
     for expected in ["partial", "default", "partial"]:
         await key_stroke(KEY_UP)
-        await process_frame
-        if selected_option("Value").text != expected or not background.texture or background.texture.get_instance_id() == original:
-            fail("The retained background did not follow the selected skin " + selected_option("Value").text)
-            return
-        original = background.texture.get_instance_id()
-        # SkinManager gives an Image without a sprite, which Unity fills with its plain color.
-        if (background.texture.get_size() == Vector2.ONE) != (expected == "partial"):
-            fail("The missing background was taken from another skin " + str(background.texture.get_size()))
-            return
-        if expected == "partial" and background.self_modulate != Color.WHITE:
-            fail("The missing background is not drawn as an empty Unity Image")
-            return
+        # Loading an atlas delays the input of the following frames, but the skin changes together with its name.
+        while selected_option("Value").text != expected:
+            await process_frame
+        for image in [background, overlay]:
+            if is_plain(image, Color.WHITE) != (expected == "partial") or image.self_modulate != Color.WHITE:
+                fail("The retained background did not follow the selected skin " + expected)
+                return
     await key_stroke(KEY_ENTER)
     await scene_named("List")
+    if not is_plain(background, Color.BLACK) or not is_plain(overlay, Color.BLACK):
+        fail("The scene switch did not darken a skin without an upper background")
+        return
+    if not is_plain(splash, Color.WHITE):
+        fail("The curtain showed the loading splash of a skin")
+        return
     var settings = JSON.parse_string(FileAccess.get_file_as_string(storage.get_current_dir().path_join("settings.json")))
     if settings.Display.Skin != "partial":
         fail("The original skin enumerator did not save its selection")
         return
-    if background.texture.get_size() != Vector2.ONE or background.self_modulate != Color.BLACK:
-        fail("SceneSwitcher did not blacken the display of a skin without background")
-        return
     await key_stroke(KEY_C)
     await scene_named("Game")
+    if not is_plain(current_scene.get_node(SUB + "Static/BG"), Color.WHITE):
+        fail("The round did not apply the skin to its own upper background")
+        return
     var player: AudioStreamPlayer = current_scene.get_node("NoteAudioManager")
     while not player.playing:
         await process_frame
@@ -3553,7 +3572,7 @@ func check_skin() -> void:
         return
     if not await cancel_round(player):
         return
-    print("GODOT_SKIN_VALIDATION_PASSED retained background, atlas swap and missing sprites")
+    print("GODOT_SKIN_VALIDATION_PASSED upper backgrounds, atlas swap and missing sprites")
     finish()
 
 func write_sampling_skin(limited: bool) -> bool:
@@ -4084,6 +4103,8 @@ func run() -> void:
         if DirAccess.copy_absolute(ProjectSettings.globalize_path(tap), folder.path_join("tap.png")) != OK:
             fail("Cannot copy the original tap texture into the isolated profile")
             return
+        # The source ignores the splash of a skin.
+        DirAccess.copy_absolute(ProjectSettings.globalize_path(tap), folder.get_base_dir().path_join("now_loading.png"))
     var skin_limit := OS.get_cmdline_user_args().has("--skin-limit")
     var skin_mipmaps := OS.get_cmdline_user_args().has("--skin-mipmaps")
     if (skin_limit or skin_mipmaps) and not write_sampling_skin(skin_limit):
@@ -4179,6 +4200,8 @@ func run() -> void:
         fail("Cannot open the configured main scene")
         return
     if OS.get_cmdline_user_args().has("--transition") and not await check_boot():
+        return
+    if OS.get_cmdline_user_args().has("--skin") and not await check_dark_start():
         return
     await scene_named("Init")
     # Only the mobile pack reports the progress of its resource check here.

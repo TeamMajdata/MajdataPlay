@@ -133,6 +133,7 @@
     <Compile Remove="Bindings/**" />
     <TrimmerRootAssembly Include="MajdataPlay" />
     <Compile Include="$(Misc)/Base/MajCache.cs" LinkBase="Shared/Base" />
+    <Compile Include="$(Misc)/Base/LoadSubBg.cs" LinkBase="Shared/Base" />
     <Compile Include="$(Misc)/Base/Extensions/ObjectExtensions.cs" LinkBase="Shared/Base" />
     <Compile Include="$(Scripts)/IO/Base/Audio/AudioTrackNotFoundException.cs" LinkBase="Shared/Audio" />
     <Compile Include="$(Scripts)/Utils/Reflection.cs" LinkBase="Shared/Utils" />

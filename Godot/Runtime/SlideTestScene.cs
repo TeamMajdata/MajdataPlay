@@ -127,6 +127,9 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>The note controllers of the generated chart.</summary>
         private NotePlayback? _playback;
 
+        /// <summary>Shows the selected skin behind the upper display.</summary>
+        private LoadSubBg? _subBackground;
+
         /// <summary>Binds the converted game canvas and starts the original manager.</summary>
         public override void _Ready()
         {
@@ -138,7 +141,7 @@ namespace MajdataPlay.GodotPlayer
             _player = GetNode<AudioStreamPlayer>("NoteAudioManager");
             _time = new TimeDisplayer(GetNode<Control>("CanvasTemplate/Sub_Display/Dynamic/Time"));
             var board = GetNode<Control>("CanvasTemplate/Sub_Display/Static");
-            board.GetNode<Control>("BG").Hide();
+            _subBackground = new LoadSubBg(board.GetNode<TextureRect>("BG"));
             _ = new RecorderStatusDisplayer(board.GetNode<TextureRect>("Indicators/RecorderStateDisplayer"));
             ChartDisplay.HidePreview(board.GetNode<Control>("ChartAnalyzer"));
             _manager = new SlideTestManager(this);
@@ -226,6 +229,7 @@ namespace MajdataPlay.GodotPlayer
             _lifetime.Cancel();
             _lifetime.Dispose();
             _playback?.Dispose();
+            _subBackground?.Dispose();
             _time.Dispose();
             Background.Dispose();
         }

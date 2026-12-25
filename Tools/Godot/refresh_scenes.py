@@ -9,7 +9,7 @@ Every other line of a .tscn file is preserved. The refreshed properties are
 
   - text size, limits, alignment, wrapping, overflow, spacing, margins and line metrics,
   - TMP material dilation, outline and underlay, and the uGUI Outline and Shadow components of a text,
-  - solid RawImage rectangles, and rounded or circular materials on plain Image components,
+  - solid RawImage rectangles, skin backgrounds, and rounded or circular materials on plain Image components,
   - ContentSizeFitter axes and layout padding,
   - the speed of the loading indicators,
   - the sampled curves of the hit, grade and slide result clips,
@@ -381,6 +381,10 @@ class Refresher:
         if raw and not file_id(raw["m_Texture"]) and node.kind == "Control":
             node.kind = "ColorRect"
             node.header = node.header.replace('type="Control"', 'type="ColorRect"')
+        if source.component("LoadSubBg") and node.kind == "ColorRect":
+            node.kind = "TextureRect"
+            node.header = node.header.replace('type="ColorRect"', 'type="TextureRect"')
+            node.replace({"expand_mode", "stretch_mode"}, ["expand_mode = 1", "stretch_mode = 0"], before="self_modulate")
         image = source.component("Image")
         parameters = mask_material(image) if image else None
         if parameters:

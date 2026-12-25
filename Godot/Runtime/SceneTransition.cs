@@ -1,6 +1,5 @@
 #nullable enable
 using Godot;
-using MajdataPlay.Scenes.Game.Notes.Skins;
 using System.Threading.Tasks;
 
 namespace MajdataPlay.GodotPlayer
@@ -11,11 +10,14 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>The overlay originally serialized below GlobalCanvas.</summary>
         private readonly Control _canvas;
 
-        /// <summary>The loading splash supplied by the selected skin.</summary>
+        /// <summary>The surface of the triangle curtain.</summary>
         private readonly TextureRect _main;
 
         /// <summary>The top-screen image that fades on a delayed track.</summary>
         private readonly TextureRect _overlay;
+
+        /// <summary>The upper background below the scenes, whose picture and tint follow the overlay.</summary>
+        private readonly TextureRect _sub;
 
         /// <summary>The rotating decoration below the main mask.</summary>
         private readonly TextureRect _spinner;
@@ -59,9 +61,6 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Keeps the mask and edge bars of the canvas after a reveal, as DontDestroyOnLoad does in the player.</summary>
         internal bool KeepsMasks { get; set; } = true;
 
-        /// <summary>White rectangle of an Image without a sprite.</summary>
-        private static readonly Texture2D s_solid = CreateSolid();
-
         /// <summary>Current shader coverage, also retained when a motion reverses.</summary>
         private float _progress;
 
@@ -80,11 +79,13 @@ namespace MajdataPlay.GodotPlayer
         {
             _canvas = root.GetNode<Control>("GlobalCanvas");
             _main = _canvas.GetNode<TextureRect>("Main_Display/Image/Image");
-            _main.TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps;
             _overlay = _canvas.GetNode<TextureRect>("Sub_Display/OverlayBG");
+            _sub = root.GetNode<TextureRect>("Canvas_Background/Sub_Display/BG");
             _message = _canvas.GetNode<Label>("Main_Display/Text (TMP)");
             _spinner = _canvas.GetNode<TextureRect>("Main_Display/Image/LoadingPrefab");
             _material = (ShaderMaterial)_main.Material;
+            // The default splash is reserved artwork. The source does not use the splash of a skin either.
+            _main.Texture = SceneSprites.Black;
             _main.GetParent<Control>().Size = Vector2.One * root.GetMeta("coveredMaskSize").AsSingle();
             _material.SetShaderParameter("_MajSceneTriangleColumns", Mathf.Clamp(root.GetMeta("triangleColumns").AsSingle(), 6f, 24f));
             _triangleFadeSpan = Mathf.Clamp(root.GetMeta("triangleFadeSpan").AsSingle(), 0.2f, 0.4f);
@@ -108,45 +109,19 @@ namespace MajdataPlay.GodotPlayer
             Finish();
         }
 
-        /// <summary>Uses only the active skin's own images. The reserved default splash is excluded.</summary>
-        /// <param name="skin">The original player's selected skin.</param>
-        internal void ApplySkin(CustomSkin skin)
+        /// <summary>Refreshes both upper images before a scene switch, which darkens a skin without a picture for them.</summary>
+        internal void UpdateBGSprite()
         {
-            _main.Texture = skin.LoadingSplash;
-            _main.Visible = _main.Texture != null && _progress > 0f;
-            ShowSubDisplay(_overlay, skin.SubDisplay, Colors.White);
-        }
-
-        /// <summary>Repeats SceneSwitcher.UpdateBGSprite, which blackens both displays without skin artwork.</summary>
-        /// <param name="background">The retained upper display below every scene.</param>
-        /// <param name="sprite">The selected skin's artwork, or null when the skin provides none.</param>
-        internal void UpdateSubDisplays(TextureRect? background, Texture2D? sprite)
-        {
-            ShowSubDisplay(_overlay, sprite, Colors.Black);
-            if (background != null)
+            var sprite = MajInstances.SkinManager?.SelectedSkin?.SubDisplay;
+            var tint = Colors.Black;
+            if (sprite != null)
             {
-                ShowSubDisplay(background, sprite, Colors.Black);
+                _overlay.Texture = sprite;
+                _sub.Texture = sprite;
+                tint = Colors.White;
             }
-        }
-
-        /// <summary>Shows upper display artwork, or the solid rectangle which a Unity Image draws without a sprite.</summary>
-        /// <param name="image">The upper display to change.</param>
-        /// <param name="sprite">The artwork, or null when the skin provides none.</param>
-        /// <param name="empty">Color of the rectangle without artwork.</param>
-        internal static void ShowSubDisplay(TextureRect image, Texture2D? sprite, Color empty)
-        {
-            image.TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps;
-            image.Texture = sprite ?? s_solid;
-            image.SelfModulate = sprite == null ? empty : Colors.White;
-        }
-
-        /// <summary>Creates the white texture of a Unity Image without a sprite.</summary>
-        /// <returns>A single opaque pixel.</returns>
-        private static Texture2D CreateSolid()
-        {
-            using var image = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
-            image.Fill(Colors.White);
-            return ImageTexture.CreateFromImage(image);
+            _overlay.SelfModulate = new Color(tint, _overlay.SelfModulate.A);
+            _sub.SelfModulate = tint;
         }
 
         /// <summary>Schedules the original close or reveal animations, sharing concurrent waits in one direction.</summary>
@@ -163,7 +138,7 @@ namespace MajdataPlay.GodotPlayer
             _closing = closing;
             var target = closing ? 1f : 0f;
             _canvas.Show();
-            _main.Visible = _main.Texture != null;
+            _main.Show();
             _message.Show();
             _material.SetShaderParameter("_MajSceneTriangleClosing", target);
             if (closing && _progress <= 0.001f)
@@ -205,7 +180,7 @@ namespace MajdataPlay.GodotPlayer
             _message.Modulate = new Color(Colors.White, alpha);
             _message.Visible = _closing;
             _main.Scale = Vector2.One * (_closing ? 1f : _scales.Y);
-            _main.Visible = _closing && _main.Texture != null;
+            _main.Visible = _closing;
             _canvas.Visible = _closing || KeepsMasks;
             _motion = null;
             _completion?.TrySetResult();
