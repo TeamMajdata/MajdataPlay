@@ -1377,6 +1377,25 @@ func check_hud(gauge_enabled: bool) -> void:
     print("GODOT_HUD_VALIDATION_PASSED gauge=", gauge_enabled)
     finish()
 
+## Creates a checkerboard of single pixels in a color and black.
+func checkerboard(side: int, color: Color) -> Image:
+    var image := Image.create_empty(side, side, false, Image.FORMAT_RGBA8)
+    for y in range(side):
+        for x in range(side):
+            image.set_pixel(x, y, color if (x + y) % 2 == 0 else Color.BLACK)
+    return image
+
+## Tells whether a minified checkerboard became an even gray in a square of a picture.
+func is_even(picture: Image, center: Vector2i, radius: int) -> bool:
+    var values: Array[float] = []
+    for y in range(-radius, radius):
+        for x in range(-radius, radius):
+            values.append(picture.get_pixelv(center + Vector2i(x, y)).r)
+    var mean: float = values.reduce(func(sum, value): return sum + value, 0.0) / values.size()
+    var spread := sqrt(values.reduce(func(sum, value): return sum + (value - mean) ** 2, 0.0) / values.size())
+    print("[Validation] Checkerboard radius ", radius, " average ", mean, " spread ", spread)
+    return absf(mean - 0.5) <= 0.08 and spread <= 0.05
+
 func region_image() -> Image:
     RenderingServer.force_draw(false)
     var display: Control = current_scene.get_node(MAIN.trim_suffix("/"))
@@ -1986,6 +2005,9 @@ func check_covers() -> void:
         await create_timer(1.0).timeout
         for cover in [selected.get_node("SongCover"), current_scene.get_node(MAIN + "Background/SongCover")]:
             var is_picture: bool = cover.texture != null and cover.texture.get_width() > 1
+            if is_picture and not cover.texture.get_image().has_mipmaps():
+                fail("The cover of " + name + " has no mipmaps")
+                return
             if plain_color(cover) != expected[name] or is_picture != (name == "WebP"):
                 fail("Wrong cover of " + name + " " + str([cover.get_path(), cover.texture, plain_color(cover)]))
                 return
@@ -2686,6 +2708,19 @@ func check_carousel() -> void:
             visible_previews += 1
     if visible_covers != 7 or visible_previews != 13 or selected_level() == "":
         fail("Unexpected source binding window %s" % [[visible_covers, visible_previews]])
+        return
+    # The default filter of the canvas has to sample the mipmaps of covers and sprites.
+    var checker := checkerboard(1024, Color.WHITE)
+    checker.generate_mipmaps()
+    var selected: TextureRect = covers.get_child(-1).get_node("SongCover")
+    selected.texture = ImageTexture.create_from_image(checker)
+    await process_frame
+    var picture := region_image()
+    var screen: Rect2 = current_scene.get_node(MAIN.trim_suffix("/")).get_global_rect()
+    var ratio := picture.get_width() / screen.size.x
+    var area := selected.get_global_rect()
+    if not is_even(picture, Vector2i((area.get_center() - screen.position) * ratio), int(area.size.x * ratio / 8)):
+        fail("A minified cover is not sampled from its mipmaps")
         return
     print("GODOT_CAROUSEL_VALIDATION_PASSED original pool, 7 covers, 13 thumbnails, reversal and ring")
     finish()
@@ -3675,9 +3710,7 @@ func write_sampling_skin(limited: bool) -> bool:
             if large.save_png(folder.path_join("HoldSkins").path_join(name)) != OK:
                 return false
     else:
-        for y in range(122):
-            for x in range(122):
-                tap.set_pixel(x, y, Color.MAGENTA if (x + y) % 2 == 0 else Color.BLACK)
+        tap = checkerboard(122, Color.MAGENTA)
     if tap.save_png(folder.path_join("TapSkins/tap.png")) != OK:
         return false
     var options := FileAccess.open(storage.get_current_dir().path_join("settings.json"), FileAccess.WRITE)
@@ -3722,15 +3755,7 @@ func check_skin_sampling(limited: bool) -> void:
             fail("The reduced atlas changed the size of the notes")
             return
     else:
-        var values: Array[float] = []
-        var radius := int(side / 4)
-        for y in range(-radius, radius):
-            for x in range(-radius, radius):
-                values.append(picture.get_pixelv(Vector2i(center) + Vector2i(x, y)).r)
-        var mean: float = values.reduce(func(sum, value): return sum + value, 0.0) / values.size()
-        var spread := sqrt(values.reduce(func(sum, value): return sum + (value - mean) ** 2, 0.0) / values.size())
-        print("[Validation] Tap width ", side, " average ", mean, " spread ", spread)
-        if absf(mean - 0.5) > 0.08 or spread > 0.05:
+        if not is_even(picture, Vector2i(center), int(side / 4)):
             fail("A minified note is not sampled from its mipmaps")
             return
     if not await cancel_round(player):

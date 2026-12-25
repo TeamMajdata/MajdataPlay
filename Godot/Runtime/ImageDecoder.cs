@@ -10,7 +10,7 @@ namespace MajdataPlay.GodotPlayer
     /// <summary>Passes images which are not skin files to the original decoder.</summary>
     internal static class ImageDecoder
     {
-        /// <summary>Decodes an image into straight-alpha pixels. Safe on every thread.</summary>
+        /// <summary>Decodes an image into straight-alpha pixels with mipmaps, like TextureLoader. Safe on every thread.</summary>
         /// <param name="data">The encoded image, whose format is detected from its content.</param>
         /// <returns>The pixels owned by the caller, or null after logging an unsupported or damaged image.</returns>
         internal static Image? Decode(ReadOnlySpan<byte> data)
@@ -33,7 +33,9 @@ namespace MajdataPlay.GodotPlayer
                 MajDebug.LogWarning(nameof(ImageDecoder), "The image is damaged or too large.");
                 return null;
             }
-            return pixels.ToImage();
+            var image = pixels.ToImage();
+            image.GenerateMipmaps();
+            return image;
         }
     }
 }

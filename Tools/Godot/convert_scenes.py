@@ -86,9 +86,6 @@ RING_FLASH = "Assets/Sprites/Game/outline_effect.bak.png"
 HIT_SPRITES = {f"Assets/Sprites/Game/EffectSprites/{name}.png" for name in (
     "Hex", "Hex_Green", "Hex_Pink", "Star", "Star_Green", "Star_Pink", "TouchEff", "TouchEffparts_01", "TouchEffparts_02")}
 HIT_SPRITES |= {f"Assets/Sprites/Game/{name}.png" for name in ("ColorBall", "Firework_new", "CircleMiss")}
-# Textures drawn by the note and effect layers, which sample mipmaps like the Unity sprites.
-FIELD_TEXTURES = HIT_SPRITES | {FEEDBACK_TEXTURE, RING_FLASH, "Assets/Sprites/Game/NoteMaskA.png",
-                                "Assets/Sprites/Game/NoteMaskB.png"}
 TEXTURE_PATHS = IMAGE_PATHS | {OUTLINED, FEEDBACK_TEXTURE, RING_FLASH, *RECORD_ICONS.values()}
 
 

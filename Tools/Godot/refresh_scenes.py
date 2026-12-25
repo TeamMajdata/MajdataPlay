@@ -13,7 +13,7 @@ Every other line of a .tscn file is preserved. The refreshed properties are
   - ContentSizeFitter axes and layout padding,
   - the speed of the loading indicators,
   - the sampled curves of the hit, grade and slide result clips,
-  - the mipmap setting in the .import files of the note and effect textures.
+  - the mipmap setting in the .import files of the sprites.
 
 The hold particles need Unity's simulation. Their samples stay as exported.
 Font files, rectangles and text other than a trailing TMP line feed stay as exported. --exclude leaves a scene owned by
@@ -477,6 +477,17 @@ def targets():
         yield path.relative_to(REPO).as_posix(), PROJECT / "Scenes" / relative.with_suffix(".tscn")
 
 
+def sprite_imports():
+    """List the source path and the Godot .import file of every staged image which Unity imports as a texture."""
+    result = []
+    for target in sorted((PROJECT / "Assets").rglob("*.import")):
+        path = target.relative_to(PROJECT).as_posix().removesuffix(".import")
+        meta = REPO / (path + ".meta")
+        if meta.exists() and "\nTextureImporter:\n" in meta.read_text(encoding="utf-8-sig"):
+            result.append((path, target))
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="Report files which differ, without writing them")
@@ -501,8 +512,8 @@ def main():
         different.append(clips.relative_to(REPO).as_posix())
         if not args.check:
             clips.write_text(result, encoding="utf-8")
-    for path in sorted(convert_scenes.FIELD_TEXTURES):
-        target = PROJECT / (path + ".import")
+    sprites = sprite_imports()
+    for path, target in sprites:
         committed = target.read_text(encoding="utf-8")
         result = convert_scenes.import_settings(path, committed)
         if result != committed:
@@ -512,7 +523,7 @@ def main():
     if args.check and different:
         print("Not refreshed: " + ", ".join(different))
         return 1
-    count = len(listed) + 1 + len(convert_scenes.FIELD_TEXTURES)
+    count = len(listed) + 1 + len(sprites)
     print(f"{'Verified' if args.check else 'Refreshed'} {count} files, {len(different)} changed")
     return 0
 

@@ -41,5 +41,7 @@ enabled=PackedStringArray("res://addons/majdata_android/plugin.cfg", "res://addo
 
 ; The background color of Assets/Prefabs/Main Camera.prefab.
 environment/defaults/default_clear_color=Color(0, 0, 0, 1)
+; Samples the mipmaps of the sprites which have them in Unity.
+textures/canvas_textures/default_texture_filter=2
 renderer/rendering_method="mobile"
 textures/vram_compression/import_etc2_astc=true

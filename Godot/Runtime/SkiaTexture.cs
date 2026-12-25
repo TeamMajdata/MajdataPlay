@@ -16,7 +16,7 @@ namespace MajdataPlay.Drawing
             return new SKColor((byte)color.R8, (byte)color.G8, (byte)color.B8, (byte)color.A8);
         }
 
-        /// <summary>Copies an existing surface into a straight-alpha texture.</summary>
+        /// <summary>Copies an existing surface into a straight-alpha texture with mipmaps.</summary>
         /// <param name="surface">Completed graph from the shared chart analyzer.</param>
         /// <param name="info">Unity display rectangle in pixels.</param>
         /// <returns>The texture for the exported raw image.</returns>
@@ -33,6 +33,7 @@ namespace MajdataPlay.Drawing
                 }
             }
             using var image = Image.CreateFromData(info.Width, info.Height, false, Image.Format.Rgba8, pixels);
+            image.GenerateMipmaps();
             return ImageTexture.CreateFromImage(image);
         }
     }
