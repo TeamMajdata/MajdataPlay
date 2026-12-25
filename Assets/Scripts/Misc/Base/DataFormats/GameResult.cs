@@ -16,5 +16,8 @@ namespace MajdataPlay
         public long TotalDXScore { get; init; }
         public ComboState ComboState { get; init; }
         public ReadOnlyMemory<float> NoteJudgeDiffs { get; init; }
+
+        /// <summary>Gets the input events of the play ordered by time, or null without a complete recording.</summary>
+        public ReadOnlyMemory<InputRecord>? InputRecords { get; init; }
     }
 }

@@ -242,6 +242,10 @@ namespace MajdataPlay.Scenes.Game
         private MusicTimeMap _musicTimeMap = new();
         /// <summary>The provider used for the previous chart clock sample.</summary>
         private ITimeProvider? _musicTimeProvider;
+
+        /// <summary>Records the input of this play, or null when the play is not eligible for a recording.</summary>
+        private IORecorder? _ioRecorder;
+
         private float _displayedAudioDifference;
         private float _displayedVideoDifference;
         private float _displayedLatency;
@@ -279,6 +283,7 @@ namespace MajdataPlay.Scenes.Game
             //print(MajInstances.GameManager.SelectedIndex);
             _screenRotationAngle = _systemSettings.Rendering.GameplayScreenRotationAngle;
             _songDetail = _gameInfo.Current;
+            _ioRecorder = IORecorder.CreateFor(_songDetail, IsPracticeMode, _systemSettings.Mod);
             HistoryScore = ScoreManager.GetScore(_songDetail, _listConfig.SelectedDiff);
             if (HistoryScore is not null)
             {
@@ -1249,6 +1254,7 @@ namespace MajdataPlay.Scenes.Game
                 }
 
                 AudioTimeUpdate(frameInputTicks, inputCutoffTicks);
+                RecordInput();
                 ComponentPreUpdate();
             }
         }
@@ -1424,6 +1430,22 @@ namespace MajdataPlay.Scenes.Game
                         }
                         break;
                 }
+            }
+        }
+        /// <summary>Records the input that the notes are about to judge.</summary>
+        private void RecordInput()
+        {
+            if (_ioRecorder is null)
+            {
+                return;
+            }
+            switch (State)
+            {
+                case GamePlayStatus.Blocking:
+                case GamePlayStatus.Running:
+                    _ioRecorder.Record(InputManager.ButtonStatusInThisFrame, InputManager.SensorStatusInThisFrame,
+                        InputManager.ClicksInThisFrame, this);
+                    break;
             }
         }
         private void ComponentPreUpdate()
@@ -1722,7 +1744,10 @@ namespace MajdataPlay.Scenes.Game
         {
             var accStats = _objectCounter.AccurateStats;
             print("GameResult: " + accStats.Achievement_A);
-            var result = _objectCounter.GetPlayRecord(_songDetail, _listConfig.SelectedDiff);
+            var result = _objectCounter.GetPlayRecord(_songDetail, _listConfig.SelectedDiff) with
+            {
+                InputRecords = _ioRecorder?.Finish()
+            };
             _gameInfo.RecordResult(result);
 
             if (!playEffect)
