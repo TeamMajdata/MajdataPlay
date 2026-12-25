@@ -747,7 +747,7 @@ namespace MajdataPlay.Scenes.Game
             while (!loaderTask.Status.IsCompleted())
             {
                 var percent = (float)_noteLoader.Progress.Clamp(0, 1);
-                MajInstances.SceneSwitcher.SetLoadingText($"{"MAJTEXT_LOADING_CHART".i18n()}...\n{_noteLoader.Progress * 100:F2}%");
+                MajInstances.SceneSwitcher.SetLoadingText(GameplayChart.GetLoadingText(_noteLoader.Progress));
                 LedRingLoadingUpdate(percent, lastPercent);
                 lastPercent = percent;
                 await UniTask.Yield();
@@ -762,13 +762,13 @@ namespace MajdataPlay.Scenes.Game
                 var task = loaderTask.AsTask();
                 var e = task.Exception.InnerException;
 
-                MajInstances.SceneSwitcher.SetLoadingText($"{"MAJTEXT_ERR_LOAD_CHART_FAILED".i18n()}\n{e.Message}%", Color.red);
+                MajInstances.SceneSwitcher.SetLoadingText(GameplayChart.GetLoadFailureText(e), Color.red);
                 CabinetLed.SetAllLight(Color.red);
                 MajDebug.LogException(task.Exception);
                 StopAllCoroutines();
                 throw e;
             }
-            MajInstances.SceneSwitcher.SetLoadingText($"{"MAJTEXT_LOADING_CHART".i18n()}...\n100.00%");
+            MajInstances.SceneSwitcher.SetLoadingText(GameplayChart.GetLoadingText(1));
 
             _noteEffectPool.Init();
             await UniTask.Yield();
@@ -1032,28 +1032,9 @@ namespace MajdataPlay.Scenes.Game
             {
                 return;
             }
-            switch (MajEnv.UserSettings.Display.BGInfo)
+            if (GameplayChart.HidesInfoHeader(MajEnv.UserSettings.Display.BGInfo))
             {
-                case BGInfoOption.Achievement_101:
-                case BGInfoOption.Achievement_100:
-                case BGInfoOption.Achievement:
-                case BGInfoOption.AchievementClassical:
-                case BGInfoOption.AchievementClassical_100:
-                case BGInfoOption.S_Border:
-                case BGInfoOption.SS_Border:
-                case BGInfoOption.SSS_Border:
-                case BGInfoOption.MyBest:
-                case BGInfoOption.DXScore:
-                    _bgInfoHeaderAnim.SetTrigger("fadeOut");
-                    break;
-                case BGInfoOption.CPCombo:
-                case BGInfoOption.PCombo:
-                case BGInfoOption.Combo:
-                case BGInfoOption.DXScoreRank:
-                case BGInfoOption.Diff:
-                    break;
-                default:
-                    return;
+                _bgInfoHeaderAnim.SetTrigger("fadeOut");
             }
         }
 

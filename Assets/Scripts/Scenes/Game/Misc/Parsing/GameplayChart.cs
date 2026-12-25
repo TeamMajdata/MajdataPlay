@@ -177,6 +177,50 @@ namespace MajdataPlay.Scenes.Game
             return ((time - start) / BackgroundFadeSeconds).Clamp(0f, 1f);
         }
 
+        /// <summary>Describes the progress of the note loader on the loading canvas.</summary>
+        /// <param name="progress">Fraction of the chart loaded so far.</param>
+        /// <returns>The localized text including the percentage.</returns>
+        internal static string GetLoadingText(double progress)
+        {
+            return $"{"MAJTEXT_LOADING_CHART".i18n()}...\n{progress * 100:F2}%";
+        }
+
+        /// <summary>Describes an error raised by the note loader.</summary>
+        /// <param name="error">The original exception.</param>
+        /// <returns>The localized text including the message of the exception.</returns>
+        internal static string GetLoadFailureText(Exception error)
+        {
+            return $"{"MAJTEXT_ERR_LOAD_CHART_FAILED".i18n()}\n{error.Message}%";
+        }
+
+        /// <summary>Gets whether the title of the center display is hidden after the start of the music.</summary>
+        /// <param name="option">The configured center display.</param>
+        /// <returns>True for the scores, whose value explains itself.</returns>
+        internal static bool HidesInfoHeader(BGInfoOption option)
+        {
+            switch (option)
+            {
+                case BGInfoOption.Achievement_101:
+                case BGInfoOption.Achievement_100:
+                case BGInfoOption.Achievement:
+                case BGInfoOption.AchievementClassical:
+                case BGInfoOption.AchievementClassical_100:
+                case BGInfoOption.S_Border:
+                case BGInfoOption.SS_Border:
+                case BGInfoOption.SSS_Border:
+                case BGInfoOption.MyBest:
+                case BGInfoOption.DXScore:
+                    return true;
+                case BGInfoOption.CPCombo:
+                case BGInfoOption.PCombo:
+                case BGInfoOption.Combo:
+                case BGInfoOption.DXScoreRank:
+                case BGInfoOption.Diff:
+                default:
+                    return false;
+            }
+        }
+
         /// <summary>Converts the configured tap speed to the original world-space movement rate.</summary>
         /// <param name="configuredSpeed">Signed speed shown in the settings UI.</param>
         /// <returns>Signed world units per second.</returns>
