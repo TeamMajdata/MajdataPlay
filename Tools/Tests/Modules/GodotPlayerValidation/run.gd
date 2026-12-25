@@ -2874,7 +2874,8 @@ func check_view() -> void:
         fail("Editor failed to load the installed song")
         return
     var cover: TextureRect = current_scene.get_node("Background/BackgroundCanvas/Cover")
-    if cover.texture:
+    # BGManager shows its default cover, which the converted project replaces with one black pixel.
+    if cover.texture.get_size() != Vector2.ONE:
         fail("The cover was shown before a chart was parsed for Play")
         return
     if not native_audio and current_scene.SourceVolume != 1:
@@ -2886,7 +2887,7 @@ func check_view() -> void:
     if status.get("State") != "Playing":
         fail("Editor did not enter playback")
         return
-    if not cover.texture or cover.self_modulate != Color.WHITE or not cover.scale.is_equal_approx(Vector2(1, 360.0 / 640.0)):
+    if cover.texture.get_width() != 640 or cover.self_modulate != Color.WHITE or not cover.scale.is_equal_approx(Vector2(1, 360.0 / 640.0)):
         fail("The preview changed the source cover size or brightness " + str([cover.texture, cover.self_modulate, cover.scale]))
         return
     var player: AudioStreamPlayer = current_scene.Mixer
@@ -2937,6 +2938,9 @@ func check_view() -> void:
     if status.get("State") != "Loaded" or status.Timeline != 0 or current_scene.IsMusicPlaying:
         fail("Editor stop did not clear timing and retain the loaded media")
         return
+    if cover.texture.get_size() != Vector2.ONE or cover.scale != Vector2.ONE:
+        fail("Editor stop did not restore the default cover " + str([cover.texture, cover.scale]))
+        return
     var stream_id := player.stream.get_instance_id() if player else 0
     if not await open_view_settings():
         return
@@ -2962,7 +2966,7 @@ func check_view() -> void:
         fail("The original editor stream was lost while editing settings")
         return
     cover = current_scene.get_node("Background/BackgroundCanvas/Cover")
-    if not cover.texture:
+    if cover.texture.get_width() != 640:
         fail("The loaded cover was not restored with the View scene")
         return
     print("[Validation] View settings retained heartbeat, connection and loaded media")
@@ -3013,6 +3017,9 @@ func check_view() -> void:
             if not surface.visible or not surface.texture or movie_cover.visible or current_scene.VideoPosition < 0:
                 fail("The first movie frame was not ready when playback started")
                 return
+            if surface.self_modulate != Color.WHITE:
+                fail("The movie did not share the material of the cover " + str(surface.self_modulate))
+                return
             await create_timer(1.1).timeout
             var frame: float = current_scene.VideoPosition
             print("[Validation] Editor EX-AID seek ", start_at, " music ", current_scene.MusicPosition, " video ", frame)
@@ -3031,7 +3038,7 @@ func check_view() -> void:
                 fail("Editor movie failed to resume")
                 return
             await editor_request(peer, "Stop", "PlayStopped")
-            if surface.visible or surface.texture:
+            if surface.visible or surface.texture or movie_cover.texture.get_size() != Vector2.ONE:
                 fail("The editor retained a stale movie frame after Stop")
                 return
         # Returning to View prepares the movie again without starting its clock.
@@ -3056,7 +3063,7 @@ func check_view() -> void:
         status = await editor_request(peer, "Play", "PlayStarted", {
             "StartAt": 5.0, "SimaiFumen": expert, "Offset": offset, "Speed": 1.0
         })
-        if status.get("State") != "Playing" or not movie_cover.visible or not movie_cover.texture or surface.visible:
+        if status.get("State") != "Playing" or not movie_cover.visible or movie_cover.texture.get_width() == 1 or surface.visible:
             fail("The cover did not replace an unreadable movie")
             return
         await editor_request(peer, "Stop", "PlayStopped")

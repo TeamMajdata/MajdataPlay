@@ -106,7 +106,7 @@ namespace MajdataPlay.GodotPlayer
         public double TimeSeconds { get; private set; }
 
         /// <summary>Gets the movie length in seconds, or zero while unknown.</summary>
-        public double LengthSeconds => _movie?.Length ?? 0;
+        public double LengthSeconds => _movie?.Duration ?? 0;
 
         /// <summary>Gets whether a recording accepts frames.</summary>
         public bool IsRecording => _capture?.IsRecording == true;
@@ -382,7 +382,7 @@ namespace MajdataPlay.GodotPlayer
                 Fail(error);
                 return;
             }
-            var finished = movie.EndOfStream && TimeSeconds >= movie.Length;
+            var finished = movie.EndOfStream && TimeSeconds >= movie.Duration;
             if (!finished)
             {
                 return;
@@ -393,7 +393,7 @@ namespace MajdataPlay.GodotPlayer
                 return;
             }
             Pause();
-            TimeSeconds = movie.Length;
+            TimeSeconds = movie.Duration;
             _ended = true;
         }
 

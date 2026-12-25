@@ -90,6 +90,8 @@ namespace MajdataPlay.Scenes.Game
         {
             _coverRenderer = background.GetNode<Godot.TextureRect>("Cover");
             _videoRenderer = background.GetNode<Godot.TextureRect>("VideoRenderer");
+            // The source draws both graphics with one shared material.
+            _videoRenderer.SelfModulate = _coverRenderer.SelfModulate;
             _videoPlayer = new BackgroundPlayer(_videoRenderer);
             _videoPlayer.ErrorReceived += OnVideoError;
             using var pixel = Godot.Image.CreateEmpty(1, 1, false, Godot.Image.Format.Rgb8);

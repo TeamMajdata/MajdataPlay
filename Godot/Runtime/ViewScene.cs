@@ -16,9 +16,6 @@ namespace MajdataPlay.GodotPlayer
     /// <summary>Runs the original local chart editor protocol on the converted landscape View scene.</summary>
     public sealed partial class ViewScene : Node
     {
-        /// <summary>The time BGManager allows for preparing the first video frame.</summary>
-        private const ulong PreloadTimeoutMilliseconds = 15000;
-
         /// <summary>Time formatter shared with the Game HUD.</summary>
         private TimeDisplayer _time = null!;
 
@@ -31,11 +28,14 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Gets the note audio controller prepared for the current editor request.</summary>
         internal NoteAudioManager Sounds => _playback!.Sounds;
 
+        /// <summary>Gets the original cover and movie manager of the preview.</summary>
+        internal BGManager Background { get; private set; } = null!;
+
         /// <summary>Gets the lifetime of this scene and its queued editor operations.</summary>
         internal CancellationToken Lifetime { get; private set; }
 
         /// <summary>Gets the current time of the last frame uploaded to the source video surface.</summary>
-        public double VideoPosition => _movie?.PresentationTime ?? -1;
+        public double VideoPosition => Background.VideoPosition;
 
         /// <summary>Gets the mixer channel when previewing through the engine.</summary>
         public AudioStreamPlayer? Mixer => (Host.Track as GodotAudioSample)?.Output;
@@ -95,12 +95,6 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Shared chart clock and judgment pipeline.</summary>
         private NotePlayback? _playback;
 
-        /// <summary>Optional source video, driven by the same media cursor as the song.</summary>
-        private VideoSurface? _movie;
-
-        /// <summary>The jacket and video canvas beneath the field.</summary>
-        private Control _background = null!;
-
         /// <summary>The original screen-space View controls.</summary>
         private Control _display = null!;
 
@@ -112,9 +106,10 @@ namespace MajdataPlay.GodotPlayer
         {
             PlayerSession.Instance.Enter(this);
             _display = GetNode<Control>("Main_Display");
-            _background = GetNode<Control>("Background/BackgroundCanvas");
-            _background.ZIndex = -2;
-            _background.Scale *= PlayerSession.Instance.PixelsPerUnit;
+            var background = GetNode<Control>("Background/BackgroundCanvas");
+            background.ZIndex = -2;
+            background.Scale *= PlayerSession.Instance.PixelsPerUnit;
+            Background = new BGManager(background);
             _field = GetNode<Playfield>("Notes");
             _field.Hide();
             _player = GetNode<AudioStreamPlayer>("NoteAudioManager");
@@ -161,70 +156,6 @@ namespace MajdataPlay.GodotPlayer
             }
         }
 
-        /// <summary>Applies BGManager's picture layout, fitting the width of the cover and keeping its aspect.</summary>
-        /// <param name="picture">The editor cover, or null for the empty background after Stop.</param>
-        internal void SetBackgroundPic(Texture2D? picture)
-        {
-            DisableVideo();
-            var cover = _background.GetNode<TextureRect>("Cover");
-            cover.Texture = picture;
-            cover.Scale = Vector2.One;
-            if (picture != null)
-            {
-                cover.Scale = new Vector2(1, (float)picture.GetHeight() / picture.GetWidth());
-            }
-        }
-
-        /// <summary>Closes the movie and shows the cover, as BGManager does. A pending preload ends without an effect.</summary>
-        internal void DisableVideo()
-        {
-            _movie?.Dispose();
-            _movie = null;
-            _background.GetNode<TextureRect>("VideoRenderer").Hide();
-            _background.GetNode<TextureRect>("Cover").Show();
-        }
-
-        /// <summary>Shows the cover until the first frame of the movie is ready, and keeps it when the movie fails.</summary>
-        /// <param name="path">The local movie path.</param>
-        /// <param name="fallback">The editor cover, or null for the empty background.</param>
-        /// <returns>The preparation of the first frame, which does not start the playback clock.</returns>
-        /// <exception cref="OperationCanceledException">The scene closed during preparation.</exception>
-        internal async Task SetMovieAsync(string path, Texture2D? fallback)
-        {
-            SetBackgroundPic(fallback);
-            var movie = new VideoSurface(_background, path);
-            _movie = movie;
-            var started = Time.GetTicksMsec();
-            try
-            {
-                while (!movie.PresentFirst())
-                {
-                    if (Time.GetTicksMsec() - started >= PreloadTimeoutMilliseconds)
-                    {
-                        throw new TimeoutException();
-                    }
-                    await PlayerSession.Instance.NextFrameAsync(Lifetime);
-                    if (movie != _movie)
-                    {
-                        // A newer load or a picture change owns the background now.
-                        return;
-                    }
-                }
-            }
-            catch (Exception error) when (error is not OperationCanceledException)
-            {
-                if (error is TimeoutException)
-                {
-                    MajDebug.LogError("MAJTEXT_ERR_VIDEO_PLAYER_PREPARE_TIMEOUT".i18n());
-                }
-                else
-                {
-                    MajDebug.LogException(error);
-                }
-                SetBackgroundPic(fallback);
-            }
-        }
-
         /// <summary>Displays the complete song analysis before the source manager applies its range.</summary>
         /// <param name="chart">Unclamped Simai chart.</param>
         /// <param name="length">Duration of the loaded channel in seconds.</param>
@@ -246,17 +177,12 @@ namespace MajdataPlay.GodotPlayer
             Lifetime.ThrowIfCancellationRequested();
         }
 
-        /// <summary>Pauses the optional movie with the source transport.</summary>
-        internal void PauseVideo()
-        {
-            _movie?.Pause();
-        }
-
         /// <summary>Advances the original editor transport and its busy indicator.</summary>
         /// <param name="delta">Elapsed engine time in seconds.</param>
         public override void _Process(double delta)
         {
             _manager?.Update();
+            Background.Advance(delta);
             _loading.Visible = ViewManager.Summary.State == ViewStatus.Busy;
         }
 
@@ -265,7 +191,6 @@ namespace MajdataPlay.GodotPlayer
         /// <param name="duration">Full length of the preview track in seconds.</param>
         internal void Display(float time, float duration)
         {
-            _movie?.Display(MusicPosition);
             _playback!.Update(time, duration);
             _time.OnPreUpdate(time, duration);
         }
@@ -274,7 +199,6 @@ namespace MajdataPlay.GodotPlayer
         internal void ClearPlayback()
         {
             Host?.Track?.Stop();
-            _movie?.Pause();
             _field.Hide();
             _playback?.Dispose();
             _playback = null;
@@ -288,7 +212,7 @@ namespace MajdataPlay.GodotPlayer
             _time?.Dispose();
             _manager?.Dispose();
             ClearPlayback();
-            _movie?.Dispose();
+            Background?.Dispose();
         }
     }
 }

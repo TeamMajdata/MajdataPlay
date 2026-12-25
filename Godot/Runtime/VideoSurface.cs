@@ -39,9 +39,6 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>The converted movie surface in the Unity background canvas.</summary>
         private readonly TextureRect _surface;
 
-        /// <summary>Fallback jacket while the decoder prepares the first frame.</summary>
-        private readonly TextureRect? _cover;
-
         /// <summary>RGBA staging image reused for each upload.</summary>
         private readonly Image _image = new();
 
@@ -104,19 +101,6 @@ namespace MajdataPlay.GodotPlayer
 #endif
         }
 
-        /// <summary>Starts loading the selected local background movie.</summary>
-        /// <param name="background">The converted Background object.</param>
-        /// <param name="path">The local file chosen by the song scanner.</param>
-        internal VideoSurface(Control background, string path)
-        {
-            _surface = background.GetNode<TextureRect>("VideoRenderer");
-            _cover = background.GetNode<TextureRect>("Cover");
-            _surface.SelfModulate = _cover.SelfModulate;
-            _surface.Hide();
-            _path = path;
-            _decoder = Open(path, _mayRetry);
-        }
-
         /// <summary>Opens a movie on a renderer whose owner manages the fallback jacket.</summary>
         /// <param name="surface">Converted RawImage or effect renderer.</param>
         /// <param name="path">Resolved local movie.</param>
@@ -145,9 +129,6 @@ namespace MajdataPlay.GodotPlayer
             _stretch = true;
             _decoder = Open(path, _mayRetry);
         }
-
-        /// <summary>Gets the movie length in seconds, or zero until the decoder reports it.</summary>
-        internal double Length => _decoder.Info?.Duration ?? 0;
 
         /// <summary>Gets whether every frame of the movie has been presented.</summary>
         internal bool EndOfStream => _decoder.EndOfStream;
@@ -309,7 +290,6 @@ namespace MajdataPlay.GodotPlayer
                 }
                 Failure = error.Message;
                 _surface.Hide();
-                _cover?.Show();
                 GD.PushWarning($"[Video] Cannot present the background movie. {error.Message}");
                 return;
             }
@@ -359,7 +339,6 @@ namespace MajdataPlay.GodotPlayer
                     _surface.Scale = new Vector2(1, (float)frame.Height / frame.Width);
                 }
                 _surface.Show();
-                _cover?.Hide();
                 GD.Print($"[Video] {frame.Width}x{frame.Height} {_decoder.Info?.Codec} at {frame.PresentationTime:F3}s");
             }
             else

@@ -47,7 +47,7 @@ namespace MajdataPlay.Scenes.View
         private string? _videoPath => _scene.Host.Movie;
 
         /// <summary>Gets the background of the converted scene.</summary>
-        private ViewScene _bgManager => _scene;
+        private BGManager _bgManager => _scene.Background;
 
         /// <summary>Gets the note and answer channels of the current preview.</summary>
         private NoteAudioManager _noteAudioManager => _scene.Sounds;
@@ -338,8 +338,8 @@ namespace MajdataPlay.Scenes.View
                 _noteAudioManager.SeekAnswerTrack(_audioSample.CurrentSec, viewSpeed);
                 _audioSample.Play();
                 _noteAudioManager.PlayAnswerTrack();
-#if !GODOT
                 _bgManager.PlayVideo(_audioTimeNoOffset, viewSpeed);
+#if !GODOT
                 await UniTask.SwitchToThreadPool();
 #endif
                 return true;
@@ -419,8 +419,8 @@ namespace MajdataPlay.Scenes.View
                 _scene.ClearPlayback();
 #else
                 ClearAll();
-                _bgManager.StopVideo();
 #endif
+                _bgManager.StopVideo();
                 _bgManager.SetBackgroundPic(null);
                 _state = ViewStatus.Loaded;
                 return true;
@@ -614,6 +614,9 @@ namespace MajdataPlay.Scenes.View
                 {
                     await _bgManager.SetMovieAsync(_videoPath, _bgCover);
                 }
+#if GODOT
+                _scene.Lifetime.ThrowIfCancellationRequested();
+#endif
                 _audioSample!.CurrentSec = startAt;
 #if !GODOT
                 await UniTask.SwitchToThreadPool();
