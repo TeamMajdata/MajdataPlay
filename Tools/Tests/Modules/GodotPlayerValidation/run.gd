@@ -2344,6 +2344,16 @@ func check_collections() -> void:
     if selected_collection() != "Original":
         fail("The first source collection was not selected " + selected_collection())
         return
+    for tab in current_scene.get_node(MAIN + "CollectionList/Collections").get_children():
+        var viewport: Control = tab.get_node("TitleViewport")
+        var name_label: Label = viewport.get_node("Name")
+        if tab.visible and absf(name_label.position.y + name_label.size.y / 2 - viewport.size.y / 2) > 0.51:
+            fail("A collection title left the middle of its tab " + str([name_label.position, name_label.size]))
+            return
+    var award: Label = current_scene.get_node(MAIN + "CoverList/CenterCoverDisplayer/MaiScoreDisplayer/AP/Rate (1)")
+    if award.clip_text or award.grow_horizontal != Control.GROW_DIRECTION_BOTH:
+        fail("An unwrapped source text is cut at its rectangle")
+        return
     await key_stroke(KEY_PAGEDOWN)
     if selected_collection() != "All" or heart.texture != heart.get_meta("add_icon"):
         fail("The original All collection and add icon were not bound")

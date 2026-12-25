@@ -115,6 +115,14 @@ namespace MajdataPlay.GodotPlayer
             }
         }
 
+        /// <summary>Scrolls the title horizontally and keeps its line centered in the viewport.</summary>
+        /// <remarks>The line box of the fallback fonts can be taller than the viewport, which grows the label.</remarks>
+        /// <param name="offset">Horizontal offset supplied by the shared controller.</param>
+        internal void SetScroll(float offset)
+        {
+            Label.Position = new Vector2(offset, (_viewport.Size.Y - Label.Size.Y) / 2f);
+        }
+
         /// <summary>Measures the actual translated string and retains the original scroll distance.</summary>
         /// <returns>Text width extending beyond the tab's clip rectangle.</returns>
         internal float GetOverflow()

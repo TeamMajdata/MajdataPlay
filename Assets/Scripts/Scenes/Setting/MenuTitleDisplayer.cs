@@ -264,7 +264,7 @@ namespace MajdataPlay.Scenes.Setting
             var target = _titleScrollTowardsEnd ? -_titleOverflowWidth : 0f;
 #if GODOT
             _titleScrollOffset = Mathf.MoveToward(_titleScrollOffset, target, TitleScrollSpeed * delta);
-            _view.Label.Position = Vector2.Right * _titleScrollOffset;
+            _view.SetScroll(_titleScrollOffset);
 #else
             _titleScrollOffset = Mathf.MoveTowards(_titleScrollOffset, target, TitleScrollSpeed * delta);
             _titleRectTransform.anchoredPosition = _titleOriginPosition + new Vector2(_titleScrollOffset, 0f);
@@ -413,7 +413,7 @@ namespace MajdataPlay.Scenes.Setting
             _titleScrollTowardsEnd = true;
             _titleScrollPause = TitleScrollPauseSeconds;
 #if GODOT
-            _view.Label.Position = Vector2.Zero;
+            _view.SetScroll(0f);
 #else
             if (_titleRectTransform != null)
             {
