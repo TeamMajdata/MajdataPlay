@@ -28,6 +28,7 @@ using System;
 using System.IO;
 using System.Text;
 using FileSystem = MajdataPlay.IO.Storage.FileSystem;
+using SystemInfo = MajdataPlay.GodotPlayer.HostSystemInfo;
 #else
 using Cysharp.Threading.Tasks;
 #if UNITY_STANDALONE
@@ -195,9 +196,11 @@ namespace MajdataPlay
             MajDebug.Init();
             MajDebugFFmpegLogSink.Install();
             MajDebugSimaiLogger.Install();
+            LogStartupCheck();
             InitSettings();
 #if GODOT_IOS
             IOSNativeSettings.Init();
+            LogiOSNativeSettings();
             ReadiOSNativeSettings();
 #endif
             InitNetwork();
@@ -640,21 +643,47 @@ namespace MajdataPlay
             GameManager.OnAppQuit += OnApplicationQuit;
             GameManager.OnSave += OnSave;
 
+            LogStartupCheck();
+            LogiOSNativeSettings();
+
+#if !UNITY_EDITOR
+            if(MainThread.Name is not null)
+            {
+                MainThread.Name = "MajdataPlay MainThread";
+            }
+#endif
+        }
+#endif
+        /// <summary>Logs the device, the process and the version of this session.</summary>
+        private static void LogStartupCheck()
+        {
             var s = "\n";
             s += $"################ MajdataPlay Startup Check ################\n";
             s += $"     OS       : {SystemInfo.operatingSystem}\n";
             s += $"     Model    : {SystemInfo.deviceModel} - {SystemInfo.deviceType}\n";
             s += $"     Processor: {SystemInfo.processorType}\n";
             s += $"     Memory   : {SystemInfo.systemMemorySize} MB\n";
+#if GODOT
+            // Godot does not report the size of the graphics memory.
+            s += $"     Graphices: {SystemInfo.graphicsDeviceName} - {SystemInfo.graphicsDeviceType}\n";
+#else
             s +=
                 $"     Graphices: {SystemInfo.graphicsDeviceName} ({SystemInfo.graphicsMemorySize} MB) - {SystemInfo.graphicsDeviceType}\n";
+#endif
             s += $"################     Startup Check  End    ################";
             MajDebug.LogInfo(s);
+#if GODOT
+            MajDebug.LogInfo($"PID: {Environment.ProcessId}");
+#else
             MajDebug.LogInfo($"PID: {MajEnv.GameProcess.Id}");
+#endif
             MajDebug.LogInfo($"Version: {MajInstances.GameVersion}");
-
+        }
+        /// <summary>Logs the settings of the iOS settings app with masked credentials. Other systems have none.</summary>
+        private static void LogiOSNativeSettings()
+        {
             // Check iOS Native Settings
-#if UNITY_IOS 
+#if UNITY_IOS || GODOT_IOS
             static string MaskSetting(string? value)
             {
                 return string.IsNullOrEmpty(value) ? "<empty>" : "***";
@@ -689,15 +718,7 @@ namespace MajdataPlay
                              """
                              );
 #endif
-
-#if !UNITY_EDITOR
-            if(MainThread.Name is not null)
-            {
-                MainThread.Name = "MajdataPlay MainThread";
-            }
-#endif
         }
-#endif
         /// <summary>
         /// Loads the user and system settings from <see cref="RootDirectory"/>, upgrading files written by older versions,
         /// backing up unreadable files and writing a missing file with the loaded settings.
@@ -1254,9 +1275,7 @@ namespace MajdataPlay
 
             WriteRuntimeConfig(MajDatabase.Runtime, RuntimeConfig);
 
-#if !GODOT
             MajDebug.FlushLog();
-#endif
         }
 
         /// <summary>Writes a settings file through a temporary sibling so an interrupted save never leaves a truncated file.</summary>

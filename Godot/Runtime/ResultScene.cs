@@ -152,12 +152,12 @@ namespace MajdataPlay.GodotPlayer
             _indicators.Advance((float)delta);
             if (_pending.Exception != null)
             {
-                GD.PushWarning($"[Result] Account request failed ({_pending.Exception.GetBaseException().GetType().Name}).");
+                Diagnostics.MajDebug.LogWarning(nameof(ResultScene), $"Account request failed ({_pending.Exception.GetBaseException().GetType().Name}).");
                 _pending = Task.CompletedTask;
             }
             if (_completion.Exception is { } error)
             {
-                GD.PushError($"[Result] Confirmation failed. {error.GetBaseException().Message}");
+                Diagnostics.MajDebug.LogError(nameof(ResultScene), $"Confirmation failed. {error.GetBaseException()}");
                 _completion = Task.CompletedTask;
             }
         }

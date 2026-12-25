@@ -122,7 +122,7 @@ namespace MajdataPlay.GodotPlayer
             Host = PlayerSession.Instance.EditorView;
             if (Host.Status != Error.Ok)
             {
-                GD.PushError($"[View] Cannot open the editor listener ({Host.Status}).");
+                MajDebug.LogError(nameof(ViewScene), $"Cannot open the editor listener ({Host.Status}).");
                 SetProcess(false);
                 return;
             }

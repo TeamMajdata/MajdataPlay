@@ -397,6 +397,8 @@ func check_failures(skins: String) -> void:
     if current_scene.name != "Title":
         fail("The failed navigation replaced the current scene")
         return
+    if not check_log_file():
+        return
     while current_scene.get_node(MAIN + "Title echo bg/LoadingPrefab").visible:
         await process_frame
     # List is entered without the automatic reveal and opens the curtain itself.
@@ -423,6 +425,24 @@ func check_failures(skins: String) -> void:
         return
     print("GODOT_FAILURE_VALIDATION_PASSED skin, scene, curtain and covers")
     finish()
+
+func check_log_file() -> bool:
+    # Saving flushes the queue, so the file is complete before the writer thread wakes up.
+    var file := storage.get_current_dir().path_join("Logs/MajPlayRuntime.log")
+    for attempt in range(5):
+        var message := "Log probe %d" % attempt
+        push_warning(message)
+        root.get_node("PlayerSession").call("Save")
+        if not FileAccess.get_file_as_string(file).contains("[W]" + message):
+            fail("Saving did not flush the engine warning into the game log")
+            return false
+    var text := FileAccess.get_file_as_string(file)
+    for entry in ["MajdataPlay Startup Check", "     Processor: ", "[I]PID: %d" % OS.get_process_id(), "[I]Version: ",
+            "][E]Failed loading resource: res://Scenes/99.tscn.", "][E][PlayerSession]Could not load 99"]:
+        if text.count(entry) != 1:
+            fail("The game log does not contain one entry of " + entry)
+            return false
+    return true
 
 func check_mobile_suspend() -> bool:
     # A suspended mobile process may end without a quit notification.

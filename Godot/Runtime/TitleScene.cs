@@ -43,7 +43,7 @@ namespace MajdataPlay.GodotPlayer
             }
             if (Initialization.Exception != null)
             {
-                GD.PushError($"[Title] {Initialization.Exception.GetBaseException().Message}");
+                Diagnostics.MajDebug.LogException(nameof(TitleScene), Initialization.Exception.GetBaseException());
             }
             GD.Print($"[Title] {SongStorage.TotalChartCount} songs in {SongStorage.Collections.Length} collections");
             SetProcess(false);

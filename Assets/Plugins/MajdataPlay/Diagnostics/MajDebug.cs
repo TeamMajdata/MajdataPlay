@@ -117,21 +117,32 @@ namespace MajdataPlay.Diagnostics
 
             StartLogWritebackTask();
 
-            Application.logMessageReceivedThreaded += (string condition, string stackTrace, LogType type) =>
-            {
-                var sb = ZString.CreateStringBuilder();
-                sb.Append(condition);
-                var log = new GameLog()
-                {
-                    Date = DateTime.Now,
-                    Condition = sb,
-                    StackTrace = stackTrace,
-                    Level = ToMajdataLogLevel(type),
-                    IsFromUnityLogger = true
-                };
-                s_logQueue.Enqueue(log);
-            };
+            Application.logMessageReceivedThreaded += OnEngineMessageReceived;
 #endif
+        }
+
+        /// <summary>Queues a message the engine already printed, so that it reaches the log file but not the engine again.</summary>
+        /// <param name="condition">The message text.</param>
+        /// <param name="stackTrace">The location reported by the engine, or an empty string.</param>
+        /// <param name="type">The severity assigned by the engine.</param>
+        /// <remarks>The engine may call this from any thread.</remarks>
+#if GODOT
+        internal static void OnEngineMessageReceived(string condition, string stackTrace, LogType type)
+#else
+        private static void OnEngineMessageReceived(string condition, string stackTrace, LogType type)
+#endif
+        {
+            var sb = ZString.CreateStringBuilder();
+            sb.Append(condition);
+            var log = new GameLog()
+            {
+                Date = DateTime.Now,
+                Condition = sb,
+                StackTrace = stackTrace,
+                Level = ToMajdataLogLevel(type),
+                IsFromUnityLogger = true
+            };
+            s_logQueue.Enqueue(log);
         }
 
         [HideInCallstack]

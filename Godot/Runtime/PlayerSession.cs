@@ -240,6 +240,7 @@ namespace MajdataPlay.GodotPlayer
         public override void _Ready()
         {
             Instance = this;
+            EngineLogger.Install();
 #if TOOLS
             TaskTracker.ReadActiveScene = GetScenePath;
             TaskTracker.InitializeRuntime();
@@ -804,7 +805,7 @@ namespace MajdataPlay.GodotPlayer
             if (error != Error.Ok)
             {
                 _changing = false;
-                GD.PushError($"[Scene] Could not load {next} ({error}).");
+                Diagnostics.MajDebug.LogError(nameof(PlayerSession), $"Could not load {next} ({error}).");
                 _ = FadeOutAsync();
             }
         }
@@ -1053,7 +1054,7 @@ namespace MajdataPlay.GodotPlayer
             {
                 _navigation = Task.CompletedTask;
                 _changing = false;
-                GD.PushError($"[Scene] Navigation failed. {navigationError.GetBaseException().Message}");
+                Diagnostics.MajDebug.LogError(nameof(PlayerSession), $"Navigation failed. {navigationError.GetBaseException()}");
                 _ = FadeOutAsync();
             }
             if (_recordingSave is { IsCompleted: true } recording)
@@ -1062,7 +1063,7 @@ namespace MajdataPlay.GodotPlayer
                 SetLoadingText(string.Empty);
                 if (recording.Exception != null || Recorder.LastSaveFailed)
                 {
-                    GD.PushWarning(Text("MAJTEXT_RECORDING_SAVE_FAILED"));
+                    Diagnostics.MajDebug.LogWarning(nameof(Recorder), Text("MAJTEXT_RECORDING_SAVE_FAILED"));
                 }
                 if (_quitting)
                 {
@@ -1304,7 +1305,7 @@ namespace MajdataPlay.GodotPlayer
             }
             catch (Exception error)
             {
-                GD.PushError($"[Settings] Save failed. {error.Message}");
+                Diagnostics.MajDebug.LogError(nameof(PlayerSession), $"Save failed. {error}");
             }
         }
 
@@ -1365,6 +1366,7 @@ namespace MajdataPlay.GodotPlayer
             Cache.MaidataRadar.Clear();
             Cache.MaidataAnalyze.Clear();
             _theme.Dispose();
+            EngineLogger.Uninstall();
             Diagnostics.MajDebug.Shutdown();
 #if TOOLS
             TaskTracker.ClearCompleted();

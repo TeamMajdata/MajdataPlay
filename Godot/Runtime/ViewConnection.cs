@@ -95,7 +95,7 @@ namespace MajdataPlay.GodotPlayer
                 }
                 if (_requests[i].Exception is { } error)
                 {
-                    GD.PushError($"[View] {error.GetBaseException().Message}");
+                    Diagnostics.MajDebug.LogException(nameof(ViewConnection), error.GetBaseException());
                     return false;
                 }
                 _requests.RemoveAt(i);

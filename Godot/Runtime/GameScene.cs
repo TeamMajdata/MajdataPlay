@@ -755,7 +755,7 @@ namespace MajdataPlay.GodotPlayer
             {
                 return;
             }
-            GD.PushError($"[Game] Transition failed. {failure.GetBaseException().Message}");
+            MajDebug.LogError(nameof(GameScene), $"Transition failed. {failure.GetBaseException()}");
             _exitTask = null;
             _finishing = true;
             PlayerSession.Instance.Switch(MajScenes.List, false);
@@ -1033,7 +1033,7 @@ namespace MajdataPlay.GodotPlayer
             session.SetLoadingText(string.Empty);
             if (saving.Exception != null)
             {
-                GD.PushWarning(session.Text("MAJTEXT_RECORDING_SAVE_FAILED"));
+                MajDebug.LogWarning(nameof(Recorder), session.Text("MAJTEXT_RECORDING_SAVE_FAILED"));
             }
         }
 
@@ -1128,7 +1128,7 @@ namespace MajdataPlay.GodotPlayer
             var snapshot = Counter.CaptureDebugInfo();
             foreach (var problem in snapshot.FindInconsistencies())
             {
-                GD.PushError($"[ObjectCounter] {problem}");
+                MajDebug.LogError(nameof(ObjectCounter), problem);
             }
             if (OS.IsStdOutVerbose())
             {

@@ -95,7 +95,7 @@ namespace MajdataPlay.GodotPlayer
                 }
                 if (_loading.Exception != null)
                 {
-                    GD.PushError($"[Practice] {_loading.Exception.GetBaseException()}");
+                    Diagnostics.MajDebug.LogException(nameof(PracticeScene), _loading.Exception.GetBaseException());
                     PlayerSession.Instance.Switch(MajScenes.List, false);
                     return;
                 }

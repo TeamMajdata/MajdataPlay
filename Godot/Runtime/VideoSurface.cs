@@ -153,7 +153,7 @@ namespace MajdataPlay.GodotPlayer
                     return video;
                 }
             }
-            GD.PushWarning($"[Video] Missing effect {relative}.");
+            Diagnostics.MajDebug.LogWarning(nameof(VideoSurface), $"Missing effect {relative}.");
             return null;
         }
 
@@ -290,7 +290,7 @@ namespace MajdataPlay.GodotPlayer
                 }
                 Failure = error.Message;
                 _surface.Hide();
-                GD.PushWarning($"[Video] Cannot present the background movie. {error.Message}");
+                Diagnostics.MajDebug.LogWarning(nameof(VideoSurface), $"Cannot present the background movie. {error.Message}");
                 return;
             }
             if (position < _lastPosition || position - Math.Max(_lastPosition, 0) > 0.5)

@@ -228,7 +228,7 @@ def validate(name, case, log):
         log = log.replace(error, "][expected][FFmpegRecorder]Recording finalization failed:", 1)
     if name == "failures":
         expected = ["ERROR: Cannot open file 'res://Scenes/99.tscn'.", "ERROR: Failed loading resource: res://Scenes/99.tscn.",
-                    "ERROR: [Scene] Could not load 99 (CantOpen)."]
+                    "][E][PlayerSession]Could not load 99 (CantOpen)."]
         if sys.platform != "win32":
             expected.append("][E][SkinManager]System.UnauthorizedAccessException:")
         for error in expected:

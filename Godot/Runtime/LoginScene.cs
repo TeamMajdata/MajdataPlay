@@ -44,7 +44,7 @@ namespace MajdataPlay.GodotPlayer
             }
             if (_login.Completion.Exception != null)
             {
-                GD.PushWarning($"[Login] {_login.Completion.Exception.GetBaseException().GetType().Name}");
+                Diagnostics.MajDebug.LogWarning(nameof(LoginScene), _login.Completion.Exception.GetBaseException().GetType().Name);
                 PlayerSession.Instance.Switch(MajScenes.List, false);
                 return;
             }
