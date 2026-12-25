@@ -24,7 +24,6 @@ namespace MajdataPlay.Behaviours.UI
         [SerializeField]
         private bool _loadOnly;
 
-#if !UNITY_OPENHARMONY || UNITY_EDITOR // FFmpeg has no OpenHarmony library, so there is no player to load a video into
         private void Awake()
         {
             _ffmpegPlayer = GetComponent<FFmpegVideoPlayer>();
@@ -84,6 +83,5 @@ namespace MajdataPlay.Behaviours.UI
                 _ffmpegPlayer.Play();
             }
         }
-#endif
     }
 }

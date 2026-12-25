@@ -1,4 +1,3 @@
-#if !UNITY_OPENHARMONY || UNITY_EDITOR
 using MajdataPlay.FFmpeg;
 #nullable enable
 namespace MajdataPlay.Settings
@@ -31,4 +30,3 @@ namespace MajdataPlay.Settings
         }
     }
 }
-#endif

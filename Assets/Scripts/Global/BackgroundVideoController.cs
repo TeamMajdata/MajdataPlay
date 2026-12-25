@@ -16,7 +16,6 @@ namespace MajdataPlay
         [SerializeField]
         private SpriteRenderer _videoRenderer = null!;
 
-#if !UNITY_OPENHARMONY || UNITY_EDITOR
         protected override void Awake()
         {
             base.Awake();
@@ -66,34 +65,5 @@ namespace MajdataPlay
             _videoRenderer.enabled = true;
             Play();
         }
-#else
-        // FFmpeg has no OpenHarmony library. Without a video the renderer would show its placeholder sprite, so it stays hidden.
-        protected override void Awake()
-        {
-            base.Awake();
-            Majdata<BackgroundVideoController>.SetAsSingleton(this);
-            _videoRenderer.enabled = false;
-        }
-
-        public void Pause()
-        {
-        }
-
-        public void Play()
-        {
-        }
-
-        public void Stop()
-        {
-        }
-
-        public void Hide()
-        {
-        }
-
-        public void Show()
-        {
-        }
-#endif
     }
 }

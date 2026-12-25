@@ -1,4 +1,3 @@
-#if !UNITY_OPENHARMONY || UNITY_EDITOR
 using MajdataPlay.FFmpeg;
 using UnityEngine;
 
@@ -85,4 +84,3 @@ namespace MajdataPlay.Diagnostics
         }
     }
 }
-#endif

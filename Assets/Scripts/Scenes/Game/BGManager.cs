@@ -57,12 +57,7 @@ namespace MajdataPlay.Scenes.Game
             {
                 _defaultSprite = RuntimeDatabase.Sprite.EmptySongCover;
             }
-#if UNITY_OPENHARMONY && !UNITY_EDITOR
-            // The scene's player belongs to the FFmpeg plugin, which this platform excludes, so an idle stand-in replaces it.
-            _videoPlayer = gameObject.AddComponent<FFmpegVideoPlayer>();
-#else
             _videoPlayer = GetComponent<FFmpegVideoPlayer>();
-#endif
             _videoPlayer.Loop = false;
             _videoPlayer.TextureChanged += OnVideoTextureChanged;
             _videoPlayer.ErrorReceived += OnVideoError;
@@ -189,20 +184,6 @@ namespace MajdataPlay.Scenes.Game
             _backgroundMaterial.SetFloat("_Brightness", brightness.Clamp(0, 1));
         }
 
-#if UNITY_OPENHARMONY && !UNITY_EDITOR
-        /// <summary>Shows the cover, because FFmpeg has no OpenHarmony library to play the video with.</summary>
-        /// <param name="path">The video file, which is ignored.</param>
-        /// <param name="fallback">The cover, or null for the default one.</param>
-        /// <returns>A completed task.</returns>
-        public UniTask SetMovieAsync(string path, Sprite? fallback)
-        {
-            if (!_destroyed)
-            {
-                SetBackgroundPic(fallback);
-            }
-            return UniTask.CompletedTask;
-        }
-#else
         public async UniTask SetMovieAsync(string path, Sprite? fallback)
         {
             if (_destroyed)
@@ -243,7 +224,6 @@ namespace MajdataPlay.Scenes.Game
                 SetBackgroundPic(fallback);
             }
         }
-#endif
 
         private void OnVideoTextureChanged(FFmpegVideoPlayer player, Texture? texture)
         {
