@@ -42,8 +42,8 @@ namespace MajdataPlay.Settings
                     return;
                 }
                 using var fileStream = storageFile.OpenRead();
-                var (isSuccess, data, exception) = await Serializer.Json.TryDeserializeAsync<ChartSetting?[]>(fileStream);
-                if (!isSuccess || data is null)
+                var (isSuccess, data, exception) = await Serializer.Json.TryDeserializeAsync<ChartSetting[]>(fileStream);
+                if (!isSuccess)
                 {
                     var lastWriteTime = storageFile.Entry?.LastWriteTimeUtc;
                     var backupFile = storageFile.CopyTo(storageDirectory, $"{StorageFileName}.{DateTime.Now:yyyy-MM-dd-HH-mm-ss}.bak");
@@ -51,15 +51,14 @@ namespace MajdataPlay.Settings
                     {
                         backupFile.SetLastWriteTime(timestamp);
                     }
-                    MajDebug.LogError(nameof(ChartSettingStorage),
-                        $"Failed to load chart settings at {storageFile.Location}. {exception?.Message ?? "Expected a settings array."}");
+                    MajDebug.LogError($"Failed to load chart settings\nPath: {storageFile.Location}\nException: {exception}");
                 }
                 else
                 {
                     for (var i = 0; i < data.Length; i++)
                     {
                         var setting = data[i];
-                        if (setting is null || string.IsNullOrEmpty(setting.Hash) || _storage.TryGetValue(setting.Hash, out _))
+                        if(string.IsNullOrEmpty(setting.Hash) || _storage.TryGetValue(setting.Hash, out _))
                         {
                             continue;
                         }

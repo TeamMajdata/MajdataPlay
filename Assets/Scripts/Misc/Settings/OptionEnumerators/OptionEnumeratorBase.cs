@@ -41,8 +41,7 @@ namespace MajdataPlay.Settings.OptionEnumerators
         internal IReadOnlyList<string> LocalizedValuesForWarmup => LocalizedValueTexts;
         protected int ModeFlag = 0;
 
-        /// <summary>Gets or sets the reflected member, including an unset optional value.</summary>
-        protected object? Value
+        protected object Value
         {
             get
             {
@@ -86,8 +85,7 @@ namespace MajdataPlay.Settings.OptionEnumerators
         protected bool IsOptional { get; private set; }
         protected bool IsReadOnly { get; set; }
 
-        /// <summary>Lists the selectable values, including null for an unset choice.</summary>
-        protected object?[] OptionValues = Array.Empty<object?>();
+        protected object[] OptionValues = Array.Empty<object>();
         protected string[] ValueTexts = Array.Empty<string>();
         protected string[] LocalizedValueTexts = Array.Empty<string>();
         protected int ValueIndex = 0;

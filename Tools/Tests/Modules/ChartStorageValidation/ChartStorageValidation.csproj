@@ -14,16 +14,6 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Shared/UniTaskStub.cs" Link="Shared/UniTaskStub.cs" />
-    <Compile Include="../../../../Assets/Scripts/Misc/Base/MajDatabaseHandle.cs" Link="Production/MajDatabaseHandle.cs" />
-    <Compile Include="../../../../Assets/Scripts/Misc/Net/OnlineChartSyncPoint.cs" Link="Production/OnlineChartSyncPoint.cs" />
-    <Reference Include="../../../../Assets/Packages/TeamMajdata.MajdataNet.Client.*/lib/netstandard2.1/MajdataNet.Client.dll" />
-    <Reference Include="../../../../Assets/Packages/System.Text.Json.*/lib/net462/System.Text.Json.dll" />
-    <Reference Include="../../../../Assets/Packages/System.Text.Encodings.Web.*/lib/net462/System.Text.Encodings.Web.dll" />
-    <Reference Include="../../../../Assets/Packages/Microsoft.Bcl.AsyncInterfaces.*/lib/net462/Microsoft.Bcl.AsyncInterfaces.dll" />
-    <Reference Include="../../../../Assets/Packages/System.IO.Pipelines.*/lib/net462/System.IO.Pipelines.dll" />
-    <Compile Include="../../../../Assets/Plugins/MajdataPlay/Buffers/PooledArray.cs" Link="Production/PooledArray.cs" />
-    <Compile Include="../../../../Assets/Plugins/MajdataPlay/Buffers/PooledDisposable.cs" Link="Production/PooledDisposable.cs" />
     <Compile Include="../../../../Assets/Plugins/MajdataPlay/IO/Storage/*.cs" Link="Production/Storage/%(Filename)%(Extension)" />
     <Compile Include="../../../../Assets/Scripts/Misc/Base/ChartSettingStorage.cs" Link="Production/ChartSettingStorage.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Base/DirectoryIdentity.cs" Link="Production/DirectoryIdentity.cs" />

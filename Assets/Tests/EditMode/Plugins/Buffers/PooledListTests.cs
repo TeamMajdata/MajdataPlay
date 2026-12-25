@@ -471,20 +471,7 @@ namespace MajdataPlay.Tests.Plugins.Buffers
             Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext());
         }
 
-        /// <summary>Checks that a finished enumerator releases its last reference.</summary>
-        [Test]
-        public void Enumerator_EndClearsCurrent()
-        {
-            using var list = new PooledList<object>();
-            list.Add(new object());
-            var enumerator = list.GetEnumerator();
-            Assert.That(enumerator.MoveNext(), Is.True);
-            Assert.That(enumerator.Current, Is.SameAs(list[0]));
-            Assert.That(enumerator.MoveNext(), Is.False);
-            Assert.That(enumerator.Current, Is.Null);
-        }
-
-        /// <summary>Checks that non-generic Current is only valid on an item and Reset respects changes.</summary>
+        /// <summary>Checks the non-generic enumerator: Current before MoveNext fails, Reset restarts, and Reset after a change fails.</summary>
         [Test]
         public void Enumerator_NonGenericCurrentAndReset()
         {
@@ -495,13 +482,7 @@ namespace MajdataPlay.Tests.Plugins.Buffers
             Assert.That(enumerator.MoveNext(), Is.True);
             Assert.That(enumerator.Current, Is.EqualTo(1));
             Assert.That(enumerator.MoveNext(), Is.True);
-            Assert.That(enumerator.Current, Is.EqualTo(2));
-            Assert.That(enumerator.MoveNext(), Is.False);
-            Assert.Throws<InvalidOperationException>(() => _ = enumerator.Current);
-            Assert.That(enumerator.MoveNext(), Is.False);
-            Assert.Throws<InvalidOperationException>(() => _ = enumerator.Current);
             enumerator.Reset();
-            Assert.Throws<InvalidOperationException>(() => _ = enumerator.Current);
             Assert.That(enumerator.MoveNext(), Is.True);
             Assert.That(enumerator.Current, Is.EqualTo(1));
 

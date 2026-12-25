@@ -1,7 +1,6 @@
 ﻿using MajdataPlay.Diagnostics;
 using System;
 
-#nullable enable
 namespace MajdataPlay.Settings.OptionEnumerators;
 public class DefaultBooleanEnumerator : OptionEnumeratorBase, IOptionEnumerator
 {
@@ -14,7 +13,7 @@ public class DefaultBooleanEnumerator : OptionEnumeratorBase, IOptionEnumerator
         }
         if (IsOptional)
         {
-            OptionValues = new object?[3]
+            OptionValues = new object[3]
             {
                 false, true, null
             };

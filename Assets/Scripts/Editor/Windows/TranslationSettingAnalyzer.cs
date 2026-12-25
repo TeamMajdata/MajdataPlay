@@ -749,9 +749,10 @@ namespace MajdataPlay.Editor.Windows
         /// <returns>The value text.</returns>
         private static string FormatNumber(decimal value, Type type)
         {
-            // The numeric types accepted by IsNumber all support invariant formatting.
-            var converted = (IFormattable)Convert.ChangeType(value, type, CultureInfo.InvariantCulture);
-            return converted.ToString(null, CultureInfo.InvariantCulture);
+            var converted = Convert.ChangeType(value, type, CultureInfo.InvariantCulture);
+            return converted is IFormattable formattable
+                ? formattable.ToString(null, CultureInfo.InvariantCulture)
+                : converted.ToString();
         }
 
         /// <summary>

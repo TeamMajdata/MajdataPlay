@@ -8,11 +8,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Net;
-using MajdataNet.Client.Models;
+using MajdataPlay.Net.Models;
 
 namespace MajdataPlay
 {
-    /// <summary>Supplies the switch for online refresh cases.</summary>
+    /// <summary>Supplies only the settings needed to compile storage's disabled online branches.</summary>
     internal sealed class TestOnlineSettings
     {
         /// <summary>Gets or sets whether the stub online branch is enabled.</summary>
@@ -39,7 +39,7 @@ namespace MajdataPlay
         public SongOrder OrderBy { get; } = new SongOrder();
     }
 
-    /// <summary>Captures remote metadata and the record selected by production storage.</summary>
+    /// <summary>Compiles unused online chart branches without network or Unity dependencies.</summary>
     internal sealed class OnlineSongDetail : SongDetail
     {
         /// <summary>Gets constructed remote details so rollback tests can observe unpublished ownership cleanup.</summary>
@@ -47,21 +47,6 @@ namespace MajdataPlay
 
         /// <summary>Gets the endpoint owning this fixture song.</summary>
         public ApiEndpoint ServerInfo { get; }
-
-        /// <summary>Gets the record supplied by the production online collection builder.</summary>
-        public OnlineChartRecord? Record { get; }
-
-        /// <summary>Captures a chart from a list or cached snapshot without downloading resources.</summary>
-        /// <param name="source">The endpoint owning this chart.</param>
-        /// <param name="metadata">The remote list entry.</param>
-        /// <param name="record">The cache record selected by storage.</param>
-        public OnlineSongDetail(ApiEndpoint source, ChartFixture metadata, OnlineChartRecord record) : base(metadata, null)
-        {
-            IsOnline = true;
-            ServerInfo = source;
-            Record = record;
-            CreatedDetails.Enqueue(this);
-        }
 
         /// <summary>Creates fixture metadata while retaining the caller's authoritative song-cache directory.</summary>
         /// <param name="directory">The already-created per-song cache directory and its backend.</param>
@@ -102,21 +87,11 @@ namespace Cysharp.Threading.Tasks.Linq
 
 namespace MajdataPlay.Buffers
 {
-    /// <summary>Uses the production lease with the framework array pool.</summary>
-    /// <typeparam name="T">The type of the leased elements.</typeparam>
-    internal static class Pool<T>
+    /// <summary>Supplies the unused storage import without substituting the production pooling code.</summary>
+    internal static class NamespaceMarker
     {
-        /// <summary>Rents a temporary buffer for chart IDs.</summary>
-        /// <param name="length">The minimum buffer size.</param>
-        /// <param name="clearArrayWhenReturn">Whether to clear the returned array.</param>
-        /// <returns>The leased array.</returns>
-        public static PooledArray<T> Rent(int length, bool clearArrayWhenReturn)
-        {
-            return new PooledArray<T>(length, clearArrayWhenReturn);
-        }
     }
 }
-
 namespace MajdataPlay.Net
 {
     /// <summary>Supplies the endpoint data inspected by production collections and storage.</summary>
@@ -129,43 +104,96 @@ namespace MajdataPlay.Net
     }
 
     /// <summary>Provides explicit in-process chart-list and playlist fixtures without any network execution.</summary>
-    internal sealed class Online
+    internal static class Online
     {
         /// <summary>Gets or sets deterministic offline playlist responses for endpoint refresh cases.</summary>
-        public static Func<ApiEndpoint, CancellationToken, Task<FavoriteCollection[]?>>? FavoritesHandler { get; set; }
+        public static Func<ApiEndpoint, CancellationToken, Task<MajNetOnlineDanInfo[]?>>? FavoritesHandler { get; set; }
         /// <summary>Gets or sets an explicitly configured in-process chart-list response.</summary>
         public static Func<ApiEndpoint, CancellationToken, Task<ChartFixture[]?>>? ChartListHandler { get; set; }
-        /// <summary>Gets the endpoints signed in by the active playlist fixture.</summary>
-        internal static HashSet<ApiEndpoint> SignedInEndpoints { get; } = new();
-
         /// <summary>Leaves the nonexistent response cache unchanged.</summary>
-        public void ClearResponseCache()
+        public static void ClearResponseCache()
         {
         }
 
-        /// <summary>Creates a catalog and account bound to an offline fixture.</summary>
-        /// <param name="endpoint">The requested endpoint.</param>
-        /// <returns>The session used to read fixture responses.</returns>
-        public ApiEndpointContext GetContext(ApiEndpoint endpoint)
+        /// <summary>Supplies the chart APIs read by production storage.</summary>
+        internal static class MaiChart
         {
-            return new ApiEndpointContext(endpoint);
+            /// <summary>Runs a configured offline chart-list fixture or rejects execution outside this harness's scope.</summary>
+            /// <param name="endpoint">The requested endpoint.</param>
+            /// <param name="cancellationToken">Cancels the deterministic offline API boundary.</param>
+            /// <returns>The configured chart-list response without any network access.</returns>
+            /// <exception cref="InvalidOperationException">The harness entered an online network branch.</exception>
+            /// <exception cref="OperationCanceledException">The caller canceled the fixture request.</exception>
+            public static Task<ChartFixture[]?> GetListAsync(ApiEndpoint endpoint, CancellationToken cancellationToken = default)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var handler = ChartListHandler ?? throw new InvalidOperationException("Online requests are outside the chart-storage harness.");
+                return handler(endpoint, cancellationToken);
+            }
         }
 
-        /// <summary>Looks up the session for a signed-in fixture endpoint.</summary>
-        /// <param name="endpoint">The requested endpoint.</param>
-        /// <returns>The session, or null if this endpoint has no account fixture.</returns>
-        public ApiEndpointContext? FindContext(ApiEndpoint endpoint)
+        /// <summary>Supplies the account APIs read by production storage.</summary>
+        internal static class Account
         {
-            return IsLoggedIn(endpoint) ? GetContext(endpoint) : null;
+            /// <summary>Gets the endpoints signed in by the active playlist fixture.</summary>
+            internal static HashSet<ApiEndpoint> SignedInEndpoints { get; } = new();
+
+            /// <summary>Checks whether a fixture endpoint is signed in.</summary>
+            /// <param name="endpoint">The endpoint to look up.</param>
+            /// <returns>True for endpoints in the current signed-in set.</returns>
+            public static bool IsLoggedIn(ApiEndpoint endpoint)
+            {
+                return SignedInEndpoints.Contains(endpoint);
+            }
+
+            /// <summary>Runs only an explicitly configured in-process playlist response.</summary>
+            /// <param name="endpoint">The requested endpoint.</param>
+            /// <param name="cancellationToken">Cancels the deterministic offline API boundary.</param>
+            /// <returns>The configured response task without issuing any network request.</returns>
+            /// <exception cref="InvalidOperationException">No offline response handler was configured.</exception>
+            /// <exception cref="OperationCanceledException">The request was canceled.</exception>
+            public static Task<MajNetOnlineDanInfo[]?> GetFavoriteCollectionsAsync(ApiEndpoint endpoint, CancellationToken cancellationToken = default)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return FavoritesHandler?.Invoke(endpoint, cancellationToken)
+                    ?? throw new InvalidOperationException("Online requests are outside the chart-storage harness.");
+            }
         }
 
-        /// <summary>Checks whether a fixture endpoint is signed in.</summary>
-        /// <param name="endpoint">The endpoint to look up.</param>
-        /// <returns>True for endpoints in the current signed-in set.</returns>
-        public bool IsLoggedIn(ApiEndpoint endpoint)
+        /// <summary>Supplies the recommendation APIs read by production storage.</summary>
+        internal static class Recommend
         {
-            return SignedInEndpoints.Contains(endpoint);
+            /// <summary>Rejects recommendation requests outside the managed storage fixture scope.</summary>
+            /// <param name="endpoint">The endpoint whose recommendations were requested.</param>
+            /// <param name="page">The requested page number.</param>
+            /// <param name="pageSize">The maximum number of requested charts.</param>
+            /// <returns>No response because recommendation requests are unsupported.</returns>
+            /// <exception cref="InvalidOperationException">Recommendation fetching is outside this harness's scope.</exception>
+            public static Task<ChartFixture[]?> GetFeedAsync(ApiEndpoint endpoint, int page, int pageSize)
+            {
+                throw new InvalidOperationException("Recommendation requests are outside the chart-storage harness.");
+            }
         }
+    }
+}
+
+namespace MajdataPlay.Net.Models
+{
+    /// <summary>Supplies the online playlist shape referenced by production storage.</summary>
+    internal sealed class MajNetOnlineDanInfo
+    {
+        /// <summary>Gets the fixture endpoint identity.</summary>
+        public string Id { get; init; } = string.Empty;
+        /// <summary>Gets the display name.</summary>
+        public string Name { get; init; } = string.Empty;
+        /// <summary>Gets the description.</summary>
+        public string Description { get; init; } = string.Empty;
+        /// <summary>Gets the chart hashes.</summary>
+        public string[] SongHashs { get; init; } = Array.Empty<string>();
+        /// <summary>Gets the playlist flag.</summary>
+        public bool IsPlayList { get; init; }
+        /// <summary>Gets the forced game-over flag.</summary>
+        public bool IsForceGameover { get; init; }
     }
 }
 
@@ -190,8 +218,10 @@ namespace SQLite
     [Flags]
     internal enum SQLiteOpenFlags
     {
-        /// <summary>Opens an existing legacy database.</summary>
-        ReadOnly = 1,
+        /// <summary>Allows reads and writes in production.</summary>
+        ReadWrite = 1,
+        /// <summary>Allows file creation in production.</summary>
+        Create = 2,
         /// <summary>Requests serialized access in production.</summary>
         FullMutex = 4
     }
@@ -213,85 +243,57 @@ namespace SQLite
     {
     }
 
-    /// <summary>Holds favorite rows under the production database handle's connection lock.</summary>
-    internal sealed class SQLiteConnection : IDisposable
+    /// <summary>Provides an in-memory favorites boundary, not a SQLite integration test.</summary>
+    internal sealed class SQLiteAsyncConnection
     {
-        /// <summary>Gets or sets an injected table-query failure.</summary>
+        /// <summary>Gets or sets an injected favorites table-query failure.</summary>
         public static Exception? QueryException { get; set; }
+        /// <summary>Owns the single in-memory favorites table.</summary>
+        private readonly SQLiteConnection _connection = new SQLiteConnection();
 
-        /// <summary>Tracks creation of the only table accessed by the fixture.</summary>
-        private bool _hasTable;
-
-        /// <summary>Creates a new in-memory connection.</summary>
-        public SQLiteConnection()
+        /// <summary>Constructs the in-memory substitute without creating a database file.</summary>
+        /// <param name="path">The unused database path.</param>
+        /// <param name="flags">The unused database flags.</param>
+        public SQLiteAsyncConnection(string path, SQLiteOpenFlags flags)
         {
         }
 
-        /// <summary>Rejects legacy files so a migration cannot silently succeed with empty rows.</summary>
-        /// <param name="path">The requested file path.</param>
-        /// <param name="flags">The access mode.</param>
-        /// <exception cref="NotSupportedException">Legacy migration requires native SQLite.</exception>
-        public SQLiteConnection(string path, SQLiteOpenFlags flags)
-        {
-            throw new NotSupportedException("Legacy database migration requires SQLite.");
-        }
-
-        /// <summary>Executes a write under the production handle's connection lock.</summary>
-        /// <param name="write">The production write operation.</param>
-        public void RunInTransaction(Action write)
-        {
-            write();
-        }
-
-        /// <summary>Records creation of the favorites table.</summary>
+        /// <summary>Completes table initialization without schema or native database work.</summary>
         /// <typeparam name="T">The production row type.</typeparam>
-        public void CreateTable<T>()
+        /// <returns>A completed task.</returns>
+        public Task CreateTableAsync<T>()
         {
-            _hasTable = true;
+            return Task.CompletedTask;
         }
 
-        /// <summary>Reports whether the favorites table exists.</summary>
-        /// <typeparam name="T">The result type of the table count.</typeparam>
-        /// <param name="query">The table existence query.</param>
-        /// <returns>One for an existing table, otherwise zero.</returns>
-        /// <exception cref="NotSupportedException">The query is outside this fixture.</exception>
-        public T ExecuteScalar<T>(string query)
-        {
-            if (!query.Contains("sqlite_master") || !query.Contains("FavoriteHashes"))
-            {
-                throw new NotSupportedException(query);
-            }
-            return (T)(object)(_hasTable ? 1 : 0);
-        }
-
-        /// <summary>Rejects direct SQL for legacy migration.</summary>
-        /// <param name="query">The unsupported statement.</param>
-        /// <param name="hash">The row to migrate.</param>
-        /// <exception cref="NotSupportedException">Legacy migration requires native SQLite.</exception>
-        public void Execute(string query, string hash)
-        {
-            throw new NotSupportedException(query);
-        }
-
-        /// <summary>Reads the favorites rows or raises an injected failure.</summary>
+        /// <summary>Exposes the in-memory favorites rows.</summary>
         /// <typeparam name="T">The production row type.</typeparam>
-        /// <returns>The fixture rows of the requested type.</returns>
-        /// <exception cref="Exception">The exception supplied through QueryException.</exception>
-        public IEnumerable<T> Table<T>()
+        /// <returns>The query substitute.</returns>
+        public TestTableQuery<T> Table<T>()
         {
-            if (QueryException is { } failure)
-            {
-                throw failure;
-            }
-            return Rows.OfType<T>();
+            return new TestTableQuery<T>(_connection.Rows.OfType<T>().ToList());
         }
 
-        /// <summary>Releases the fixture rows.</summary>
-        public void Dispose()
+        /// <summary>Executes a favorites mutation synchronously without emulating SQLite transactions.</summary>
+        /// <param name="action">The favorites mutation.</param>
+        /// <returns>A completed task after the mutation.</returns>
+        public Task RunInTransactionAsync(Action<SQLiteConnection> action)
         {
-            Rows.Clear();
+            action(_connection);
+            return Task.CompletedTask;
         }
 
+        /// <summary>Closes no native resources.</summary>
+        /// <returns>A completed task.</returns>
+        public Task CloseAsync()
+        {
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Stores fixture favorites using the production Hash property as their key.</summary>
+    internal sealed class SQLiteConnection
+    {
         /// <summary>Gets the in-memory rows.</summary>
         public List<object> Rows { get; } = new List<object>();
 
@@ -317,6 +319,29 @@ namespace SQLite
         public void Delete<T>(string hash)
         {
             Rows.RemoveAll(existing => Equals(existing.GetType().GetProperty("Hash")!.GetValue(existing), hash));
+        }
+    }
+
+    /// <summary>Supplies only materialization of the in-memory favorite rows.</summary>
+    /// <typeparam name="T">The production row type.</typeparam>
+    internal sealed class TestTableQuery<T>
+    {
+        /// <summary>Owns the copied row snapshot.</summary>
+        private readonly List<T> _rows;
+
+        /// <summary>Stores the snapshot returned by the connection boundary.</summary>
+        /// <param name="rows">The current in-memory rows.</param>
+        public TestTableQuery(List<T> rows)
+        {
+            _rows = rows;
+        }
+
+        /// <summary>Returns a copy of the in-memory favorites.</summary>
+        /// <returns>A completed row snapshot.</returns>
+        public Task<List<T>> ToListAsync()
+        {
+            var exception = SQLiteAsyncConnection.QueryException;
+            return exception is null ? Task.FromResult(new List<T>(_rows)) : Task.FromException<List<T>>(exception);
         }
     }
 }

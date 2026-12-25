@@ -19,11 +19,5 @@ namespace TMPro
         public UnityEngine.Color color;
         public TMP_FontAsset font;
         public event Action<TMP_TextInfo> OnPreRenderText;
-
-        /// <summary>Simulates TMP discovering a new renderer before drawing glyphs.</summary>
-        public void RaisePreRenderText()
-        {
-            OnPreRenderText?.Invoke(new TMP_TextInfo());
-        }
     }
 }

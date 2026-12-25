@@ -66,8 +66,6 @@ namespace MajdataPlay.Buffers
                     return true;
                 }
 
-                _index = _list._size + 1;
-                _current = default!;
                 return false;
             }
 

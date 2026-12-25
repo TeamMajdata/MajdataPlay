@@ -37,11 +37,7 @@ namespace MajdataPlay.Settings
         /// <exception cref="InvalidCastException"><see cref="EnumeratorType"/> does not implement <see cref="IOptionEnumerator"/>.</exception>
         public IOptionEnumerator Instance()
         {
-            if (Activator.CreateInstance(EnumeratorType) is IOptionEnumerator enumerator)
-            {
-                return enumerator;
-            }
-            throw new InvalidCastException($"{EnumeratorType} did not produce an {nameof(IOptionEnumerator)}.");
+            return (IOptionEnumerator)Activator.CreateInstance(EnumeratorType);
         }
     }
 }

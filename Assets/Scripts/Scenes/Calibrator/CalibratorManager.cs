@@ -77,38 +77,23 @@ namespace MajdataPlay.Scenes.Calibrator
                     MajDebug.LogError($"[Audio Calibration] Audio file not found: SFX/{CALIBRATION_AUDIO_FILE_NAME}");
                     return;
                 }
-                var audio = await MajInstances.AudioManager.LoadMusicAsync(audioFile.Location, normalize: false);
-                // The decoder may finish off-thread. A late result still needs to be disposed.
-                await UniTask.SwitchToMainThread();
-                if (audio.IsEmpty)
+                _calibrationAudio = await MajInstances.AudioManager.LoadMusicAsync(audioFile.Location, normalize: false);
+                if (_calibrationAudio.IsEmpty)
                 {
                     MajDebug.LogError($"[Audio Calibration] Failed to load: {audioFile.Location}");
                     return;
                 }
 
-                AcceptCalibrationAudio(audio);
+                _calibrationAudio.SetVolume(1f);
+                _isAudioReady = true;
+                if (_isStartPending)
+                {
+                    StartCalibration();
+                }
             }
             catch (Exception e)
             {
                 MajDebug.LogException(e);
-            }
-        }
-
-        /// <summary>Adopts the decoded track on the main thread unless the scene has already exited.</summary>
-        /// <param name="audio">The newly loaded calibration track owned by this scene.</param>
-        private void AcceptCalibrationAudio(AudioSampleWrap audio)
-        {
-            if (_isExited)
-            {
-                audio.Dispose();
-                return;
-            }
-            _calibrationAudio = audio;
-            _calibrationAudio.SetVolume(1f);
-            _isAudioReady = true;
-            if (_isStartPending)
-            {
-                StartCalibration();
             }
         }
 
@@ -212,7 +197,6 @@ namespace MajdataPlay.Scenes.Calibrator
             if (context.TryConsume(_exitInput, UiTrigger.ClickCompleted))
             {
                 _isExited = true;
-                _isStartPending = false;
                 _isCalibrating = false;
                 _calibrationAudio.Stop();
                 ResumeSettingsBackgroundMusic();
@@ -222,8 +206,6 @@ namespace MajdataPlay.Scenes.Calibrator
 
         void OnDestroy()
         {
-            _isExited = true;
-            _isStartPending = false;
             if (ReferenceEquals(Majdata<CalibratorManager>.Instance, this))
             {
                 Majdata<CalibratorManager>.Free();

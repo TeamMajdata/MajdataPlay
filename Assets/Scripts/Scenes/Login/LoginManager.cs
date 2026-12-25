@@ -78,19 +78,6 @@ namespace MajdataPlay.Scenes.Login
         private Color _succeedColor;
 
         private RawImage _qrCodeRawImage = null!;
-        /// <summary>Texture allocated for the active QR code, excluding any shared UI textures.</summary>
-        private Texture2D? _qrTexture;
-        /// <summary>Cancels the current registration and polls when a new code replaces them.</summary>
-        private CancellationTokenSource? _qrCancellation;
-        /// <summary>Registration belonging to the current QR code.</summary>
-        private Task<ApiResult<AuthorizationRequest>?>? _authSessionTask;
-        /// <summary>Outstanding poll belonging to the current QR code.</summary>
-        private Task<ApiResult<AuthorizationCheck>>? _authCheckTask;
-        /// <summary>Unscaled seconds remaining until another poll is due.</summary>
-        private double _authCheckCooldownSec;
-        /// <summary>Interval in seconds between authorization checks.</summary>
-        private const double AUTH_CHECK_INTERVAL_SEC = 2d;
-
         private ApiEndpoint[] _apiEndpoints = Array.Empty<ApiEndpoint>();
         private ApiEndpoint[] _enabledEndpoints = Array.Empty<ApiEndpoint>();
 
@@ -150,7 +137,6 @@ namespace MajdataPlay.Scenes.Login
             }
             _isExited = true;
             InvalidateInputStage();
-            EndQrSession();
         }
 
         /// <summary>Checks that this manager is still a live, enabled object.</summary>
@@ -258,70 +244,6 @@ namespace MajdataPlay.Scenes.Login
             inputField.MoveTextEnd(false);
         }
 
-        /// <summary>Starts a new polling interval without carrying a previous response across codes.</summary>
-        /// <param name="sceneToken">Cancellation token tied to scene destruction.</param>
-        /// <returns>The cancellation token for this code.</returns>
-        private CancellationToken BeginQrSession(CancellationToken sceneToken)
-        {
-            EndQrSession();
-            _authCheckCooldownSec = AUTH_CHECK_INTERVAL_SEC;
-            _qrCancellation = CancellationTokenSource.CreateLinkedTokenSource(sceneToken);
-            return _qrCancellation.Token;
-        }
-
-        /// <summary>Consumes a completed poll once, including failed and cancelled polls.</summary>
-        /// <returns>The finished poll or null when no response is ready.</returns>
-        private Task<ApiResult<AuthorizationCheck>>? TakeCompletedAuthCheck()
-        {
-            if (_authCheckTask is not { IsCompleted: true } completed)
-            {
-                return null;
-            }
-            _authCheckTask = null;
-            return completed;
-        }
-
-        /// <summary>Observes faults from requests that can finish after cancellation.</summary>
-        /// <param name="request">The discarded request, if any.</param>
-        private static void ObserveDiscardedRequest(Task? request)
-        {
-            if (request is null)
-            {
-                return;
-            }
-            if (request.IsCompleted)
-            {
-                _ = request.Exception;
-                return;
-            }
-            _ = request.ContinueWith(static failed =>
-            {
-                _ = failed.Exception;
-            }, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
-        }
-
-        /// <summary>Stops polling and releases the generated QR texture on the main thread.</summary>
-        private void EndQrSession()
-        {
-            _qrCancellation?.Cancel();
-            _qrCancellation?.Dispose();
-            _qrCancellation = null;
-            ObserveDiscardedRequest(_authSessionTask);
-            ObserveDiscardedRequest(_authCheckTask);
-            _authSessionTask = null;
-            _authCheckTask = null;
-            if (_qrTexture != null)
-            {
-                if (_qrCodeRawImage != null && _qrCodeRawImage.texture == _qrTexture)
-                {
-                    _qrCodeRawImage.texture = null!;
-                }
-                Destroy(_qrTexture);
-                _qrTexture = null;
-            }
-        }
-
         private async UniTaskVoid LoginProcessor()
         {
             const int AUTH_FLAG_REQUESTING = 0;
@@ -352,7 +274,6 @@ namespace MajdataPlay.Scenes.Login
                 _sceneTitle.text = $"Login to {siteName}";
 
                 _qrCodeComponent.SetActive(true);
-                _qrCodeErrorIcon.SetActive(false);
                 _qrCodeLoading.SetActive(true);
                 _usernameComponent.SetActive(true);
                 _passwordComponent.SetActive(true);
@@ -366,12 +287,14 @@ namespace MajdataPlay.Scenes.Login
                 {
                     return;
                 }
+                Task<ApiResult<AuthorizationCheck>>? authCheckTask = null;
                 var authProcessFlag = AUTH_FLAG_REQUESTING;
-                var qrToken = BeginQrSession(token);
+                var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
                 var authRequestId = string.Empty;
+                var authCheckCooldownSec = 2d;
+                var authSessionTask = context.Machine.RequestAuthorizationAsync(MajEnv.SystemSettings.Network.Online.Machine, cts.Token);
                 try
                 {
-                    _authSessionTask = context.Machine.RequestAuthorizationAsync(MajEnv.SystemSettings.Network.Online.Machine, qrToken);
                     while (true)
                     {
                         if (!IsAlive)
@@ -387,18 +310,17 @@ namespace MajdataPlay.Scenes.Login
                         {
                             if (authProcessFlag == AUTH_FLAG_REQUESTING)
                             {
-                                var authSessionTask = _authSessionTask!;
                                 if (authSessionTask.IsCompletedSuccessfully && authSessionTask.Result is { Value: { } request, Location: { } location })
                                 {
-                                    using var qrCodeData = s_qrGenerator.CreateQrCode(location.OriginalString, ECCLevel.Q);
-                                    using var qrCode = new PngByteQRCode(qrCodeData);
+                                    var qrCodeData = s_qrGenerator.CreateQrCode(location.OriginalString, ECCLevel.Q);
+                                    var qrCode = new PngByteQRCode(qrCodeData);
                                     var pngBytes = qrCode.GetGraphic(20, false);
-                                    _qrTexture = new Texture2D(0, 0);
+                                    var texture = new Texture2D(0, 0);
                                     authRequestId = request.RequestId;
 
-                                    _qrTexture.LoadImage(pngBytes);
+                                    texture.LoadImage(pngBytes);
 
-                                    _qrCodeRawImage.texture = _qrTexture;
+                                    _qrCodeRawImage.texture = texture;
                                     _qrCodeLoading.SetActive(false);
                                     _qrCodeErrorIcon.SetActive(false);
                                     _qrCodeRawImage.color = Color.white;
@@ -420,20 +342,23 @@ namespace MajdataPlay.Scenes.Login
                                     }
                                 }
                             }
-                            else if (authProcessFlag == AUTH_FLAG_WAIT_FOR_PERMIT && !isRefreshQRCodeRequested)
+                            else if (authProcessFlag == AUTH_FLAG_WAIT_FOR_PERMIT)
                             {
-                                if (TakeCompletedAuthCheck() is { } task)
+                                if (authCheckTask is { } task)
                                 {
-                                    if (task.Exception is { } error)
+                                    if (task.IsCompleted && !task.IsCompletedSuccessfully)
                                     {
-                                        MajDebug.LogException("Network", error);
+                                        if (task.IsFaulted)
+                                        {
+                                            MajDebug.LogException("Network", task.Exception!);
+                                        }
+                                        authCheckTask = null;
                                     }
                                     else if (task.IsCompletedSuccessfully)
                                     {
                                         var rsp = task.Result;
                                         if (rsp.Value is { IsPending: false, UserInfo: { } granted })
                                         {
-                                            EndQrSession();
                                             _loading.SetActive(true);
                                             _isReady = false;
                                             var profile = await context.Account.ConfirmAuthorizationAsync(granted, token);
@@ -446,6 +371,7 @@ namespace MajdataPlay.Scenes.Login
                                             {
                                                 // The one-time grant was consumed. Never poll it again.
                                                 authRequestId = string.Empty;
+                                                authCheckTask = null;
                                                 authProcessFlag = AUTH_FLAG_ERROR;
                                                 _loading.SetActive(false);
                                                 _qrCodeErrorIcon.SetActive(true);
@@ -462,25 +388,28 @@ namespace MajdataPlay.Scenes.Login
                                         else if (rsp.Value is { IsPending: true })
                                         {
                                             // Still waiting for user to authorize
+                                            authCheckTask = null;
                                             MajDebug.LogDebug("No user has granted authorization");
                                         }
                                         else if (rsp.StatusCode is HttpStatusCode.NotFound)
                                         {
                                             MajDebug.LogDebug("The authorization session has expired.");
                                             isRefreshQRCodeRequested = true;
+                                            authCheckTask = null;
                                         }
                                         else
                                         {
                                             MajDebug.LogError($"Auth check returned unexpected status code: {rsp.StatusCode}");
+                                            authCheckTask = null;
                                         }
                                     }
                                 }
-                                else if (_authCheckTask is null)
+                                else
                                 {
-                                    if (_authCheckCooldownSec <= 0)
+                                    if (authCheckCooldownSec < 0)
                                     {
-                                        _authCheckTask = context.Client.Machine.CheckAuthorizationAsync(authRequestId, qrToken);
-                                        _authCheckCooldownSec = AUTH_CHECK_INTERVAL_SEC;
+                                        authCheckTask = context.Client.Machine.CheckAuthorizationAsync(authRequestId, cts.Token);
+                                        authCheckCooldownSec = 2d;
                                         MajDebug.LogDebug("Checking the auth session");
                                     }
                                     else
@@ -488,7 +417,7 @@ namespace MajdataPlay.Scenes.Login
                                         var deltaTime = MajTimeline.UnscaledDeltaTime;
                                         if (float.IsFinite(deltaTime) && deltaTime > 0f)
                                         {
-                                            _authCheckCooldownSec -= deltaTime;
+                                            authCheckCooldownSec -= deltaTime;
                                         }
                                     }
                                 }
@@ -499,7 +428,7 @@ namespace MajdataPlay.Scenes.Login
                             {
                                 var cancelStage = InvalidateInputStage();
                                 var cancelSession = _authSessionGeneration;
-                                EndQrSession();
+                                cts.Cancel();
                                 if (!string.IsNullOrEmpty(authRequestId))
                                 {
                                     await sceneSwitcher.FadeInAsync();
@@ -522,10 +451,15 @@ namespace MajdataPlay.Scenes.Login
                             {
                                 var refreshStage = InvalidateInputStage();
                                 var refreshSession = _authSessionGeneration;
-                                qrToken = BeginQrSession(token);
+                                cts.Cancel();
+                                cts.Dispose();
+                                cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                                authCheckTask = null;
+                                authCheckCooldownSec = 2d;
                                 authProcessFlag = AUTH_FLAG_REQUESTING;
                                 _qrCodeErrorIcon.SetActive(false);
                                 _qrCodeLoading.SetActive(true);
+                                _qrCodeRawImage.texture = null!;
                                 _qrCodeRawImage.color = new Color(0.5f, 0.5f, 0.5f);
                                 if (!string.IsNullOrEmpty(authRequestId))
                                 {
@@ -536,7 +470,7 @@ namespace MajdataPlay.Scenes.Login
                                     }
                                     authRequestId = string.Empty;
                                 }
-                                _authSessionTask = context.Machine.RequestAuthorizationAsync(MajEnv.SystemSettings.Network.Online.Machine, qrToken);
+                                authSessionTask = context.Machine.RequestAuthorizationAsync(MajEnv.SystemSettings.Network.Online.Machine, cts.Token);
                                 stage = refreshStage;
                                 session = refreshSession;
                                 // The commands belonged to the refreshed stage and must not be replayed.
@@ -594,7 +528,6 @@ namespace MajdataPlay.Scenes.Login
                                 }
                                 else
                                 {
-                                    EndQrSession();
                                     Hint("MAJTEXT_LOGIN_LOGIN_SUCCESS".i18n(), false);
                                     _loading.SetActive(true);
                                     if (!string.IsNullOrEmpty(authRequestId))
@@ -621,7 +554,8 @@ namespace MajdataPlay.Scenes.Login
                 }
                 finally
                 {
-                    EndQrSession();
+                    cts.Cancel();
+                    cts.Dispose();
                 }
                 await sceneSwitcher.FadeInAsync();
                 if (!IsAlive)

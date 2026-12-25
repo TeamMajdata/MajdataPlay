@@ -56,7 +56,6 @@
     <Compile Include="MajTimeline.cs" />
     <Compile Include="Mathf.cs" />
     <Compile Include="MenuTitleDisplayer.cs" />
-    <Compile Include="MissingValueProbe.cs" />
     <Compile Include="MonoBehaviour.cs" />
     <Compile Include="Motion.cs" />
     <Compile Include="MotionBuilder.cs" />
