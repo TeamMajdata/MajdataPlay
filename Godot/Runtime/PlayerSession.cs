@@ -846,25 +846,8 @@ namespace MajdataPlay.GodotPlayer
         /// <returns>The loaded texture or null for an unsupported format.</returns>
         internal static Texture2D? Texture(ReadOnlySpan<byte> bytes)
         {
-            using var image = Decode(bytes);
+            using var image = ImageDecoder.Decode(bytes);
             return image == null ? null : ImageTexture.CreateFromImage(image);
-        }
-
-        /// <summary>Decodes an image on any thread.</summary>
-        /// <param name="bytes">Encoded source data.</param>
-        /// <returns>The pixels, or null for an unsupported format. The caller disposes them.</returns>
-        private static Image? Decode(ReadOnlySpan<byte> bytes)
-        {
-            var image = new Image();
-            // Several shipped bg.jpg files contain PNG data.
-            var png = bytes.StartsWith(new byte[] { 0x89, 0x50, 0x4e, 0x47 });
-            var error = png ? image.LoadPngFromBuffer(bytes) : image.LoadJpgFromBuffer(bytes);
-            if (error == Error.Ok)
-            {
-                return image;
-            }
-            image.Dispose();
-            return null;
         }
 
         /// <summary>Uses the original object store and bounded sprite cache for every visible cover.</summary>
@@ -958,7 +941,7 @@ namespace MajdataPlay.GodotPlayer
                 using var image = await Task.Run(() =>
                 {
                     var file = FileSystem.File.Open(path);
-                    return file.Exists ? Decode(file.ReadAllBytes()) : null;
+                    return file.Exists ? ImageDecoder.Decode(file.ReadAllBytes()) : null;
                 });
                 if (image == null)
                 {
