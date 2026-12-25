@@ -104,6 +104,18 @@ namespace MajdataPlay.IO
             }
         }
 
+        /// <summary>Gets the hardware contact size, which the engine's touch events leave out.</summary>
+        /// <param name="id">Finger index of the engine event.</param>
+        /// <returns>The radius in view pixels, or zero where only the position is known.</returns>
+        private static float GetContactRadius(int id)
+        {
+#if GODOT_ANDROID
+            return GodotPlayer.Platform.Android.AndroidTouch.GetRadius(id);
+#else
+            return 0;
+#endif
+        }
+
         /// <summary>Projects touch events, including taps completed between frames, into the source device.</summary>
         /// <param name="state">Active frame of the shared touch panel.</param>
         internal void SampleTouches(PointerInputState state)
@@ -113,14 +125,13 @@ namespace MajdataPlay.IO
             {
                 if (!_positions.ContainsKey(id))
                 {
-                    state.AddPointer(id, start.Position, 0, true, start.Ticks);
+                    state.AddPointer(id, start.Position, GetContactRadius(id), true, start.Ticks);
                 }
             }
             foreach (var (id, position) in _positions)
             {
                 var ticks = _began.TryGetValue(id, out var start) ? start.Ticks : stamp;
-                // The engine supplies a screen coordinate without the hardware contact radius.
-                state.AddPointer(id, position, 0, false, ticks);
+                state.AddPointer(id, position, GetContactRadius(id), false, ticks);
             }
             _began.Clear();
         }

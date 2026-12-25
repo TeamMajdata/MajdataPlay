@@ -102,7 +102,7 @@ Debug exports support an isolated test profile. Pass `--release` to request the 
 | Linux | The x86_64 executable loads the staged native libraries and runtime assets relative to its own directory. |
 | Windows | The exporter checks PE architecture. x86 and ARM64 use hash-pinned BASS SDK files for missing architectures. `MAJDATA_BASS_ARCHIVES` selects the local archive cache. ARM64 ASIO is unavailable in the staged SDK. |
 | Android | Configure the JDK and Android SDK in Godot, export `ANDROID_NDK_ROOT` and install the matching Gradle source template. `MAJDATA_ANDROID_TEMPLATE` can point to `android_source.zip`. The temporary template reuses the original storage picker and shortcuts. The APK contains arm64-v8a and armeabi-v7a. |
-| iOS | Use macOS, Xcode, the iOS SDK and the .NET tooling for the target. The exporter stages the file inbox, settings bundle and native frameworks in an arm64 Xcode project. Select a development team and provisioning profile to run on a device. |
+| iOS | Use macOS, Xcode, the iOS SDK and the .NET tooling for the target. The exporter stages the file inbox, settings bundle and native frameworks in an arm64 Xcode project. Select a development team and provisioning profile to run on a device. Hardware recording uses the original VideoToolbox bridge with CPU frames. The host does not report contact sizes, so `Touch.TouchRadiusAdjust` has no effect on iOS. |
 
 [Shared tests](../Tests/Modules/GodotSharedValidation/README.md) run the original NUnit fixtures inside Godot. [Player validation](../Tests/Modules/GodotPlayerValidation/README.md) describes isolated runs, device checks and the limits of each test.
 

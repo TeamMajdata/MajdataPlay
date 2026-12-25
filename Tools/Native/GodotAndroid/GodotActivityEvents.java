@@ -27,6 +27,9 @@ public final class GodotActivityEvents
     /** Publishes the native view size independently from its deliberately smaller surface. */
     private static native void publishLayout(int width, int height);
 
+    /** Publishes the contact radius that Godot's touch events leave out. */
+    private static native void publishRadius(int pointer, float radius);
+
     private GodotActivityEvents()
     {
     }
@@ -110,6 +113,12 @@ public final class GodotActivityEvents
      */
     static MotionEvent surfaceTouch(GodotActivity activity, MotionEvent original)
     {
+        for (int i = 0; i < original.getPointerCount(); i++)
+        {
+            // The original panel reads the length of a vector that holds both half axes.
+            double diameter = Math.hypot(original.getTouchMajor(i), original.getTouchMinor(i));
+            publishRadius(original.getPointerId(i), (float)(diameter / 2));
+        }
         if (!scaled)
         {
             return original;

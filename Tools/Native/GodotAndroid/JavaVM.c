@@ -29,6 +29,26 @@ JNIEXPORT uint64_t majdata_android_layout_size(void)
     return atomic_load(&layout_size);
 }
 
+// Godot's touch events carry no contact size. The UI thread publishes it per
+// pointer before the event is queued, and the player samples it on demand.
+static _Atomic(float) contact_radius[32];
+
+JNIEXPORT void JNICALL Java_net_majdata_majdataplay_GodotActivityEvents_publishRadius(
+    JNIEnv *env, jclass type, jint pointer, jfloat radius)
+{
+    (void)env;
+    (void)type;
+    if (pointer >= 0 && pointer < 32)
+    {
+        atomic_store(&contact_radius[pointer], radius);
+    }
+}
+
+JNIEXPORT float majdata_android_touch_radius(int32_t pointer)
+{
+    return pointer >= 0 && pointer < 32 ? atomic_load(&contact_radius[pointer]) : 0;
+}
+
 JNIEXPORT void majdata_android_listen(activity_callback callback)
 {
     atomic_store(&listener, callback);
