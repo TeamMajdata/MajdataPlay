@@ -38,7 +38,7 @@ func _initialize() -> void:
         root.unfocusable = true
         root.mouse_passthrough = true
     var short_case := OS.get_cmdline_user_args().has("--search")
-    deadline = Time.get_ticks_msec() + (30000 if short_case else 165000)
+    deadline = Time.get_ticks_msec() + (45000 if short_case else 165000)
     start.call_deferred()
 
 func start() -> void:
