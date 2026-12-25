@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Threading.Tasks;
 using LitMotion;
 using MajdataPlay.Behaviours.UI;
 using MajdataPlay.Collections;
@@ -137,29 +138,45 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             PrivateMember.SetField(dx, "_dxScoreDisplayer", CreateText("DXText", dx.transform));
             Activate(dx);
             PrivateMember.SetField(manager, "_dxScoreDisplayer", dx);
-            var indicator = AddInactiveUi<ScoreUploadIndicator>("Indicator", manager.transform);
+            var indicators = CreateRect("Indicators", manager.transform);
+            var indicator = AddInactiveUi<ScoreUploadIndicator>("ScoreUpload", indicators.transform);
             PrivateMember.SetField(indicator, "_uploadingIconDisplayer", Objects.Add<SVGImage>("Up", indicator.transform));
             PrivateMember.SetField(indicator, "_successIconDisplayer", Objects.Add<SVGImage>("Ok", indicator.transform));
             PrivateMember.SetField(indicator, "_errorIconDisplayer", Objects.Add<SVGImage>("Err", indicator.transform));
             PrivateMember.SetField(indicator, "_textDisplayer", CreateText("IndicatorText", indicator.transform));
-            Activate(indicator);
+            var record = AddInactiveUi<RecordSaveIndicator>("RecordSave", indicators.transform);
+            PrivateMember.SetField(record, "_savingIconDisplayer", Objects.Add<SVGImage>("Saving", record.transform));
+            PrivateMember.SetField(record, "_successIconDisplayer", Objects.Add<SVGImage>("Success", record.transform));
+            var statusText = CreateText("Text", record.transform);
+#if UNITY_EDITOR
+            statusText.font = UnityEditor.AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
+                "Assets/Fonts/TMP Font Assets/UI/[UI]AlimamaFang.asset");
+#endif
+            PrivateMember.SetField(record, "_textDisplayer", statusText);
+            PrivateMember.SetField(manager, "_recordSaveIndicator", record);
+            var carousel = indicators.AddComponent<ResultIndicatorCarousel>();
+            PrivateMember.SetField(carousel, "_indicators", new[]
+            {
+                indicator.gameObject.AddComponent<CanvasGroup>(),
+                record.gameObject.AddComponent<CanvasGroup>()
+            });
             var sender = AddInactiveUi<OnlineInteractionSender>("Sender", manager.transform);
             PrivateMember.SetField(sender, "_scoreUploadIndicator", indicator);
             Activate(sender);
             PrivateMember.SetField(manager, "_onlineInteractionSender", sender);
-            PrivateMember.SetField(manager, "_feedbackPanel", CreateFeedbackPanel(manager));
+            PrivateMember.SetField(manager, "_feedbackPanel", CreateFeedbackPanel(manager, indicators));
             return manager;
         }
 
         /// <summary>Creates the separate feedback view required by the result screen.</summary>
         /// <param name="manager">The result screen which owns the view.</param>
+        /// <param name="scoreIndicators">The status line hidden while feedback is open.</param>
         /// <returns>The configured panel, activated together with its parent screen.</returns>
-        private SongFeedbackPanel CreateFeedbackPanel(ResultScreenManager manager)
+        private SongFeedbackPanel CreateFeedbackPanel(ResultScreenManager manager, GameObject scoreIndicators)
         {
             var feedback = AddInactiveUi<SongFeedbackPanel>("Feedback", manager.transform);
             var panel = CreateRect("Panel", feedback.transform);
             var songResult = CreateRect("SongResult", feedback.transform);
-            var scoreIndicators = CreateRect("ScoreIndicators", feedback.transform);
             var entry = CreateRect("Entry", feedback.transform);
             PrivateMember.SetField(feedback, "_panel", panel);
             PrivateMember.SetField(feedback, "_songResult", songResult);
@@ -285,47 +302,54 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             Assert.That(manager.accDX.text, Is.EqualTo((98d).ToString("F2") + "%"));
         }
 
+        /// <summary>Starts a result screen with a controlled recorder and restores the previous one after the test.</summary>
+        /// <param name="recorder">The recorder whose stop task controls the save status.</param>
+        /// <param name="mode">The recording mode used by the game.</param>
+        /// <returns>The active result screen.</returns>
+        private ResultScreenManager StartRecordingScreen(GamePlayFakeRecorder recorder, RecordModeOption mode = RecordModeOption.FFmpeg)
+        {
+            var previousRecorder = PrivateMember.GetStaticField<object?>(typeof(Recorder), "s_recorder");
+            AddCleanup(() => PrivateMember.SetStaticField(typeof(Recorder), "s_recorder", previousRecorder));
+            MajEnv.SystemSettings.Common.RecordMode = mode;
+            PrivateMember.SetStaticField(typeof(Recorder), "s_recorder", recorder);
+            InstallGame(GameMode.Normal, 99, JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 1))), Array.Empty<float>());
+            var manager = CreateScreen();
+            Activate(manager);
+            return manager;
+        }
+
+        /// <summary>Starts a recording whose save is completed explicitly by the test.</summary>
+        /// <returns>The result screen and the completion source for its pending file operation.</returns>
+        private (ResultScreenManager Manager, TaskCompletionSource<bool> Save) StartPendingSave()
+        {
+            var save = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            AddCleanup(() => save.TrySetResult(true));
+            var recorder = new GamePlayFakeRecorder { IsConnected = true, IsRecording = true, SaveCompletion = save.Task };
+            return (StartRecordingScreen(recorder), save);
+        }
+
         /// <summary>Checks that active frames and unrelated input continue while exit waits for the recording file.</summary>
         /// <returns>The delayed-save confirmation scenario.</returns>
         [UnityTest]
         public IEnumerator RecordingSave_KeepsUpdatingAndRequiresFreshConfirmation()
         {
-            var save = new System.Threading.Tasks.TaskCompletionSource<bool>(
-                System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
-            var recorder = new GamePlayFakeRecorder { IsConnected = true, IsRecording = true, SaveCompletion = save.Task };
-            var previousRecorder = PrivateMember.GetStaticField<object?>(typeof(Recorder), "s_recorder");
-            var previousMode = MajEnv.SystemSettings.Common.RecordMode;
-            AddCleanup(() =>
-            {
-                save.TrySetResult(true);
-                PrivateMember.SetStaticField(typeof(Recorder), "s_recorder", previousRecorder);
-                MajEnv.SystemSettings.Common.RecordMode = previousMode;
-            });
-            MajEnv.SystemSettings.Common.RecordMode = RecordModeOption.FFmpeg;
-            PrivateMember.SetStaticField(typeof(Recorder), "s_recorder", recorder);
-            InstallGame(GameMode.Normal, 99, JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 1))), Array.Empty<float>());
-            var manager = CreateScreen();
-            Activate(manager);
+            var (manager, save) = StartPendingSave();
             yield return null;
             CompleteAnimations(manager);
             var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
-            var feedback = PrivateMember.GetField<SongFeedbackPanel>(manager, "_feedbackPanel");
-            var nextLabel = PrivateMember.GetField<TMP_Text>(feedback, "_nextLabel");
-#if UNITY_EDITOR
-            nextLabel.font = UnityEditor.AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
-                "Assets/Fonts/TMP Font Assets/UI/[UI]AlimamaFang.asset");
-            Assert.That(nextLabel.font, Is.Not.Null.And.Not.SameAs(manager.title.font));
-#endif
-            yield return WaitUntil(() => !recorder.IsRecording, 9f);
-            Assert.That(recorder.IsRecording, Is.False);
+            var status = manager.transform.Find("Indicators/RecordSave");
+            Assert.That(status.gameObject.activeSelf, Is.False);
+            yield return WaitUntil(() => !Recorder.IsRecording, 9f);
+            Assert.That(Recorder.IsRecording, Is.False);
             Assert.That(confirm.Active, Is.False);
-            var status = manager.transform.Find("RecordingSaveStatus");
-            Assert.That(status, Is.Not.Null);
+            Assert.That(status.gameObject.activeInHierarchy, Is.True);
+            Assert.That(status.Find("Saving").gameObject.activeSelf, Is.True);
+            Assert.That(status.Find("Success").gameObject.activeSelf, Is.False);
             var label = status.GetComponentInChildren<TextMeshProUGUI>();
-            Assert.That(label.font, Is.SameAs(nextLabel.font));
-            Assert.That(label.raycastTarget, Is.False);
             var initial = label.text;
-            Assert.That(initial, Is.Not.Empty);
+            Assert.That(initial, Does.EndWith(" 0s"));
+            var pulse = PrivateMember.GetField<MotionHandle>(status.GetComponent<RecordSaveIndicator>(), "_iconAnimHandle");
+            Assert.That(pulse.IsActive(), Is.True);
             var frame = Time.frameCount;
             manager.Advance();
             InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A4);
@@ -338,13 +362,115 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             save.SetResult(true);
             yield return WaitUntil(() => confirm.Active);
             yield return null;
-            Assert.That(manager.transform.Find("RecordingSaveStatus"), Is.Null);
+            Assert.That(status.gameObject.activeSelf, Is.True);
+            Assert.That(status.Find("Saving").gameObject.activeSelf, Is.False);
+            Assert.That(status.Find("Success").gameObject.activeSelf, Is.True);
+            Assert.That(label.text, Is.EqualTo("MAJTEXT_RECORDING_SAVED".i18n()));
+            Assert.That(pulse.IsActive(), Is.False);
             Assert.That(confirm.Active, Is.True);
             Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.False);
             ExpectSceneSwitch();
             InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A4);
             yield return null;
             Assert.That(PrivateMember.GetField<bool>(manager, "_isExited"), Is.True);
+        }
+
+        /// <summary>Checks that even a synchronous save has a visible success state.</summary>
+        /// <returns>The completed recording scenario.</returns>
+        [UnityTest]
+        public IEnumerator RecordingSave_ImmediateSuccess_ShowsCheckedDisk()
+        {
+            var manager = StartRecordingScreen(new GamePlayFakeRecorder { IsConnected = true, IsRecording = true });
+            var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            yield return WaitUntil(() => confirm.Active, 9f);
+            Assert.That(confirm.Active, Is.True);
+            var status = manager.transform.Find("Indicators/RecordSave");
+            Assert.That(status.Find("Success").gameObject.activeInHierarchy, Is.True);
+            Assert.That(status.Find("Saving").gameObject.activeSelf, Is.False);
+            Assert.That(status.GetComponent<CanvasGroup>().alpha, Is.EqualTo(1f));
+        }
+
+        /// <summary>Checks that an idle recorder does not announce a nonexistent file.</summary>
+        /// <returns>The idle recorder scenario.</returns>
+        [UnityTest]
+        public IEnumerator RecordingSave_NoCapture_LeavesIndicatorInactive()
+        {
+            var manager = StartRecordingScreen(new GamePlayFakeRecorder { IsConnected = true });
+            var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            yield return WaitUntil(() => confirm.Active, 9f);
+            Assert.That(confirm.Active, Is.True);
+            Assert.That(manager.transform.Find("Indicators/RecordSave").gameObject.activeSelf, Is.False);
+        }
+
+        /// <summary>Checks that stopping OBS does not claim that a built-in recording was saved.</summary>
+        /// <returns>The external recorder scenario.</returns>
+        [UnityTest]
+        public IEnumerator RecordingSave_ExternalRecorder_LeavesIndicatorInactive()
+        {
+            var recorder = new GamePlayFakeRecorder { IsConnected = true, IsRecording = true };
+            var manager = StartRecordingScreen(recorder, RecordModeOption.OBSTrigger);
+            var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            yield return WaitUntil(() => confirm.Active, 9f);
+            Assert.That(confirm.Active, Is.True);
+            Assert.That(recorder.IsRecording, Is.False);
+            Assert.That(manager.transform.Find("Indicators/RecordSave").gameObject.activeSelf, Is.False);
+        }
+
+        /// <summary>Checks that a failed save shows a red disk and retains the notice after confirmation appears.</summary>
+        /// <returns>The failed save scenario.</returns>
+        [UnityTest]
+        public IEnumerator RecordingSave_Failure_KeepsNoticeWithoutShowingSuccess()
+        {
+            var (manager, save) = StartPendingSave();
+            var confirm = PrivateMember.GetField<ButtonAnimation>(manager, "_confirmBtnAnim");
+            yield return WaitUntil(() => !Recorder.IsRecording, 9f);
+            var status = manager.transform.Find("Indicators/RecordSave");
+            var label = status.GetComponentInChildren<TextMeshProUGUI>();
+            var icon = status.Find("Saving").GetComponent<SVGImage>();
+            yield return WaitUntil(() => icon.canvasRenderer.GetAlpha() < 0.75f);
+            Assert.That(icon.canvasRenderer.GetAlpha(), Is.LessThan(0.75f));
+            // The save can fail just as the score status takes over the line.
+            var score = manager.GetComponentInChildren<ScoreUploadIndicator>(true);
+            score.SetSuccess();
+            score.SetText("Score uploaded");
+            var scoreGroup = score.GetComponent<CanvasGroup>();
+            var recordGroup = status.GetComponent<CanvasGroup>();
+            yield return WaitUntil(() => scoreGroup.alpha == 1f);
+            Assert.That(scoreGroup.alpha, Is.EqualTo(1f));
+            Assert.That(recordGroup.alpha, Is.Zero);
+            save.SetException(new InvalidOperationException("Simulated save failure"));
+            _ = save.Task.Exception;
+            var failed = "MAJTEXT_RECORDING_SAVE_FAILED".i18n();
+            yield return WaitUntil(() => label.text == failed);
+            Assert.That(label.text, Is.EqualTo(failed));
+            Assert.That(icon.color.r, Is.EqualTo(1f));
+            Assert.That(icon.color.g, Is.LessThan(0.3f));
+            Assert.That(icon.canvasRenderer.GetAlpha(), Is.EqualTo(1f));
+            Assert.That(status.Find("Success").gameObject.activeSelf, Is.False);
+            Assert.That(confirm.Active, Is.False);
+            yield return WaitUntil(() => confirm.Active);
+            Assert.That(confirm.Active, Is.True);
+            Assert.That(label.text, Is.EqualTo(failed));
+            Assert.That(recordGroup.alpha, Is.EqualTo(1f), "The failure must be visible before leaving is allowed.");
+        }
+
+        /// <summary>Checks that closing the screen releases the pulse and leaves the recording task alone.</summary>
+        /// <returns>The screen destruction scenario.</returns>
+        [UnityTest]
+        public IEnumerator RecordingSave_DestroyScreen_CancelsOnlyTheIndicator()
+        {
+            var (manager, save) = StartPendingSave();
+            var status = PrivateMember.GetField<RecordSaveIndicator>(manager, "_recordSaveIndicator");
+            yield return WaitUntil(() => status.gameObject.activeSelf, 9f);
+            var pulse = PrivateMember.GetField<MotionHandle>(status, "_iconAnimHandle");
+            Assert.That(pulse.IsActive(), Is.True);
+
+            UnityEngine.Object.DestroyImmediate(manager.gameObject);
+            yield return null;
+            Assert.That(pulse.IsActive(), Is.False);
+            Assert.That(save.Task.IsCompleted, Is.False);
+            save.SetResult(true);
+            yield return null;
         }
 
         /// <summary>Checks that a press during saving cannot skip the entrance or trigger a delayed exit.</summary>
@@ -362,7 +488,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             Assert.That(confirm.Active, Is.False);
             Assert.That(group.alpha, Is.Zero);
 
-            var save = new System.Threading.Tasks.TaskCompletionSource<bool>();
+            var save = new TaskCompletionSource<bool>();
             PrivateMember.SetField(manager, "_scoreSaveTask", save.Task);
             yield return WaitUntil(() => PrivateMember.GetField<bool>(manager, "_isInited"), 5f);
             Assert.That(PrivateMember.GetField<bool>(manager, "_isInited"), Is.True);

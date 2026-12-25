@@ -1,5 +1,6 @@
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Net;
+using Nito.AsyncEx;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -40,6 +41,12 @@ namespace MajdataPlay.Settings.Sync
 
         /// <summary>The loop draining <see cref="s_pendingJson"/>, or null before the first upload.</summary>
         private static Task? s_pushLoop;
+
+        /// <summary>Wakes the active upload loop when logout or shutdown cannot wait for the debounce.</summary>
+        private static TaskCompletionSource<bool>? s_flush;
+
+        /// <summary>Stops unfinished uploads when their account is detached.</summary>
+        private static CancellationTokenSource s_session = new();
 
         /// <summary>The API used to exchange the document; replaced by tests.</summary>
         private static IUserSettingApi s_api = OnlineUserSettingApi.Shared;
@@ -109,9 +116,14 @@ namespace MajdataPlay.Settings.Sync
                 return UserSettingAttachResult.Attached;
             }
 
-            MajDebug.LogWarning(LOG_TAG, result is UserSettingReadResult.Empty
-                ? "The account holds no user settings, the local settings are uploaded."
-                : "The user settings of the account cannot be read, the local settings are uploaded instead.");
+            if (result is UserSettingReadResult.Empty)
+            {
+                MajDebug.LogWarning(LOG_TAG, "The account holds no user settings, the local settings are uploaded.");
+            }
+            else
+            {
+                MajDebug.LogWarning(LOG_TAG, "The user settings of the account cannot be read, the local settings are uploaded instead.");
+            }
 
             if (await StoreAsync(owner, MajEnv.SerializeUserSettings(), token))
             {
@@ -124,22 +136,22 @@ namespace MajdataPlay.Settings.Sync
             return UserSettingAttachResult.Degraded;
         }
 
-        /// <summary>Returns to the local settings after the account is left, so the account copy never reaches settings.json.</summary>
+        /// <summary>Stops new saves, drains the current player's uploads and restores the local settings before logout.</summary>
         /// <param name="token">The token canceling the last upload.</param>
         /// <returns>A task completing when the local settings are in use again.</returns>
         internal static async ValueTask DetachAsync(CancellationToken token = default)
         {
             MajEnv.SetUserSettingSource(UserSettingSource.Switching, null);
             await FlushAsync(s_detachFlushTimeout, token);
-            await MajEnv.RestoreLocalUserSettingsAsync();
             Reset();
+            await MajEnv.RestoreLocalUserSettingsAsync();
         }
 
         /// <summary>Queues the user settings for upload after a save; never blocks the caller and never throws.</summary>
         /// <param name="json">The settings document to upload; an empty document is ignored.</param>
         internal static void QueuePush(string json)
         {
-            if (string.IsNullOrEmpty(json))
+            if (string.IsNullOrEmpty(json) || MajEnv.UserSettingOwner is not { } owner)
             {
                 return;
             }
@@ -149,7 +161,10 @@ namespace MajdataPlay.Settings.Sync
                 s_pendingVersion++;
                 if (s_pushLoop is null || s_pushLoop.IsCompleted)
                 {
-                    s_pushLoop = Task.Run(PushLoopAsync);
+                    var flush = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var token = s_session.Token;
+                    s_flush = flush;
+                    s_pushLoop = Task.Run(() => PushLoopAsync(owner, flush.Task, token));
                 }
             }
         }
@@ -177,90 +192,96 @@ namespace MajdataPlay.Settings.Sync
         /// <returns>A task completing when nothing is pending or the budget is spent.</returns>
         internal static async ValueTask FlushAsync(TimeSpan timeout, CancellationToken token = default)
         {
-            var deadline = DateTime.UtcNow + timeout;
-            while (true)
+            Task loop;
+            lock (s_pushGate)
             {
-                string? json;
-                lock (s_pushGate)
-                {
-                    json = s_pendingJson;
-                    s_pendingJson = null;
-                }
-                if (json is null)
+                if (s_pushLoop is null)
                 {
                     return;
                 }
-                var owner = MajEnv.UserSettingOwner;
-                if (owner is null || DateTime.UtcNow >= deadline)
-                {
-                    return;
-                }
-                if (!await StoreAsync(owner, json, token))
-                {
-                    MajDebug.LogWarning(LOG_TAG, "Failed to upload the pending user settings.");
-                }
+                // Let the single writer finish any active request before sending the last queued document.
+                loop = s_pushLoop;
+                s_flush?.TrySetResult(true);
+            }
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(timeout);
+            try
+            {
+                await loop.WaitAsync(deadline.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+            {
+                MajDebug.LogWarning(LOG_TAG, "The pending settings upload did not finish before leaving the account.");
             }
         }
 
-        /// <summary>Clears the pending upload and restores the shared API, so a session starts from a clean state.</summary>
+        /// <summary>Retires the current writer and its pending document before another account can save.</summary>
         internal static void Reset()
         {
+            CancellationTokenSource previous;
             lock (s_pushGate)
             {
+                previous = s_session;
+                s_session = new CancellationTokenSource();
                 s_pendingJson = null;
-                s_pendingVersion++;
+                s_pushLoop = null;
+                s_flush?.TrySetResult(true);
+                s_flush = null;
             }
+            previous.Cancel();
+            previous.Dispose();
             s_api = OnlineUserSettingApi.Shared;
             PushDebounceMilliseconds = DefaultPushDebounceMilliseconds;
         }
 
-        /// <summary>Drains the pending document, merging saves that arrive while an upload is running.</summary>
-        /// <returns>A task completing when nothing is pending; it never faults.</returns>
-        private static async Task PushLoopAsync()
+        /// <summary>Serializes uploads for the original owner and coalesces saves during the debounce.</summary>
+        /// <param name="owner">The account endpoint captured before the first save.</param>
+        /// <param name="flush">Ends the debounce early when the game is leaving this account.</param>
+        /// <param name="token">Cancels any remaining work for a retired account.</param>
+        /// <returns>A task completing when the queue is empty or the session ends.</returns>
+        private static async Task PushLoopAsync(ApiEndpoint owner, Task flush, CancellationToken token)
         {
-            try
+            while (true)
             {
-                while (true)
+                int version;
+                lock (s_pushGate)
                 {
-                    string? json;
-                    int version;
-                    lock (s_pushGate)
-                    {
-                        json = s_pendingJson;
-                        version = s_pendingVersion;
-                    }
-                    if (json is null)
+                    if (s_flush?.Task != flush)
                     {
                         return;
                     }
-                    var debounce = PushDebounceMilliseconds;
-                    if (debounce > 0)
+                    if (s_pendingJson is null)
                     {
-                        await Task.Delay(debounce).ConfigureAwait(false);
-                    }
-                    lock (s_pushGate)
-                    {
-                        if (version != s_pendingVersion)
-                        {
-                            // A newer save arrived while waiting, so it gets its own delay and the newer document is sent.
-                            continue;
-                        }
-                        s_pendingJson = null;
-                    }
-                    var owner = MajEnv.UserSettingOwner;
-                    if (owner is null)
-                    {
+                        // Publish completion under the same lock that starts a new writer.
+                        s_pushLoop = null;
+                        s_flush = null;
                         return;
                     }
-                    if (!await StoreAsync(owner, json, CancellationToken.None).ConfigureAwait(false))
-                    {
-                        MajDebug.LogWarning(LOG_TAG, "Failed to upload the user settings after a save; the next save uploads them again.");
-                    }
+                    version = s_pendingVersion;
                 }
-            }
-            catch (Exception e)
-            {
-                MajDebug.LogException(LOG_TAG, e);
+                var debounce = PushDebounceMilliseconds;
+                if (debounce > 0 && !flush.IsCompleted)
+                {
+                    await Task.WhenAny(flush, Task.Delay(debounce)).ConfigureAwait(false);
+                }
+                string json;
+                lock (s_pushGate)
+                {
+                    if (s_flush?.Task != flush || s_pendingJson is null)
+                    {
+                        return;
+                    }
+                    if (version != s_pendingVersion && !flush.IsCompleted)
+                    {
+                        continue;
+                    }
+                    json = s_pendingJson;
+                    s_pendingJson = null;
+                }
+                if (!await StoreAsync(owner, json, token).ConfigureAwait(false) && !token.IsCancellationRequested)
+                {
+                    MajDebug.LogWarning(LOG_TAG, "Failed to upload the user settings after a save; the next save uploads them again.");
+                }
             }
         }
 
@@ -273,7 +294,12 @@ namespace MajdataPlay.Settings.Sync
         {
             try
             {
-                return await s_api.StoreAsync(owner, json, token);
+                token.ThrowIfCancellationRequested();
+                return await s_api.StoreAsync(owner, json, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return false;
             }
             catch (Exception e)
             {

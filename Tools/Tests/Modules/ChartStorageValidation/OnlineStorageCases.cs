@@ -77,8 +77,6 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             var originalEndpoints = MajEnv.ApiEndpoints;
             var endpoint = new ApiEndpoint { Name = "Successful endpoint" };
             var failingEndpoint = new ApiEndpoint { Name = "Failed endpoint" };
-            endpoint.RuntimeConfig.IsLoggedIn = true;
-            failingEndpoint.RuntimeConfig.IsLoggedIn = true;
             var cache = MajEnv.CacheDirectory.CreateDirectory("RetainedEndpoint");
             var remoteVisible = new OnlineSongDetail(cache.CreateDirectory("Visible"), endpoint, new ChartFixture { Hash = "remote-visible", Title = "Visible remote" });
             var remoteHidden = new OnlineSongDetail(cache.CreateDirectory("Hidden"), endpoint, new ChartFixture { Hash = "remote-hidden", Title = "Hidden remote" });
@@ -117,6 +115,8 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             MajEnv.ApiEndpoints = new[] { endpoint, failingEndpoint };
             try
             {
+                Online.Account.SignedInEndpoints.Add(endpoint);
+                Online.Account.SignedInEndpoints.Add(failingEndpoint);
                 SongDetail.Probe = new ParseProbe();
                 await SongStorage.RefreshLocal();
                 var all = SongStorage.Collections.Single(collection => collection.Name == "All");
@@ -219,6 +219,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             finally
             {
                 Online.FavoritesHandler = null;
+                Online.Account.SignedInEndpoints.Clear();
                 MajEnv.ApiEndpoints = originalEndpoints;
                 MajEnv.SystemSettings.Network.Online.Enable = false;
             }

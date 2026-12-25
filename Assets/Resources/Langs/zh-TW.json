@@ -210,6 +210,8 @@
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_3": "3秒",
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_4": "4秒",
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_5": "5秒",
+    "MAJSETTING_PROPERTY_LoudnessNormalization": "響度均衡",
+    "MAJSETTING_PROPERTY_LoudnessNormalization_DESC": "以統一的響度播放譜面音樂，減少不同樂曲之間的音量差異",
     "MAJSETTING_PROPERTY_MainScreenOffset": "主螢幕位置偏移",
     "MAJSETTING_PROPERTY_MainScreenOffset_DESC": "調整主遊戲畫面在螢幕中的位置，用於微調顯示對齊。",
     "MAJSETTING_PROPERTY_MainScreenPosition": "主畫面位置",
@@ -526,6 +528,7 @@
     "MAJTEXT_THUMBUP_SENDING": "按讚中...",
     "MAJTEXT_WAITING_FOR_BACKGROUND_TASKS_SUSPEND": "正在等待背景工作完成",
     "MAJTEXT_SAVING_RECORDING": "正在保存影片",
+    "MAJTEXT_RECORDING_SAVED": "錄影已儲存",
     "MAJTEXT_RECORDING_SAVE_FAILED": "錄影儲存失敗，請查看日誌",
     "MAJTEXT_WAITING_FOR_RECORDER": "正在等待錄製器"
   }

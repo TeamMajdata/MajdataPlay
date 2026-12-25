@@ -140,8 +140,9 @@ namespace MajdataPlay.Scenes.Game
             if (context.TryConsumeChord(s_subScreen))
             {
                 sources = s_subScreen;
-                threshold = _subScreenBehavior is GameplaySubScreenClickBehaviorOption.TrackSkip_1_Sec_Delay
-                    or GameplaySubScreenClickBehaviorOption.FastRetry_1_Sec_Delay ? 1f : 0f;
+                var delayed = _subScreenBehavior is GameplaySubScreenClickBehaviorOption.TrackSkip_1_Sec_Delay
+                    or GameplaySubScreenClickBehaviorOption.FastRetry_1_Sec_Delay;
+                threshold = delayed ? 1f : 0f;
                 action = _subScreenBehavior switch
                 {
                     GameplaySubScreenClickBehaviorOption.TrackSkip or

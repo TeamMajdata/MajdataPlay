@@ -1,6 +1,13 @@
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Net.Models;
+using ChartChangeKind = MajdataNet.Client.Models.ChartChangeKind;
+using ChartChanges = MajdataNet.Client.Models.ChartChanges;
+using ChartChange = MajdataNet.Client.Models.ChartChange;
+using ChartInfo = MajdataNet.Client.Models.ChartInfo;
+using ChartResource = MajdataNet.Client.Models.ChartResource;
+using ChartResources = MajdataNet.Client.Models.ChartResources;
+using ServerInfo = MajdataNet.Client.Models.ServerInfo;
 using MajdataPlay.Utils;
 using Newtonsoft.Json;
 using SQLite;
@@ -131,7 +138,7 @@ namespace MajdataPlay.Net
         /// identifier, the rows recorded under the endpoint's URL move to it, so the addresses of one server share one
         /// row per chart. A database failure is logged and the key then only lives in memory.
         /// </remarks>
-        public string ResolveServer(ApiEndpoint api, MajNetServerInfo? serverInfo)
+        public string ResolveServer(ApiEndpoint api, ServerInfo? serverInfo)
         {
             if (serverInfo is null)
             {
@@ -260,7 +267,7 @@ namespace MajdataPlay.Net
         /// <param name="charts">The charts of the list.</param>
         /// <param name="infos">The info of the charts keyed by chart identity, or null when the info could not be fetched.</param>
         /// <param name="changesTo">
-        /// The <see cref="MajNetChartChanges.To"/> of a <c>maichart/changes</c> query sent before the list was read, which
+        /// The <see cref="ChartChanges.To"/> of a <c>maichart/changes</c> query sent before the list was read, which
         /// becomes the sync point of the server together with this full sync; null to leave the sync point unchanged.
         /// </param>
         /// <returns>The record of every chart with an identity, keyed by chart identity.</returns>
@@ -273,7 +280,7 @@ namespace MajdataPlay.Net
         /// another way, such as a recommendation, keeps its files. A database failure is logged and the records then only
         /// live in memory.
         /// </remarks>
-        public async Task<Dictionary<string, OnlineChartRecord>> SyncAsync(ApiEndpoint api, ReadOnlyMemory<MajnetSongDetail> charts, IReadOnlyDictionary<string, MajNetChartInfo>? infos, DateTime? changesTo = null)
+        public async Task<Dictionary<string, OnlineChartRecord>> SyncAsync(ApiEndpoint api, ReadOnlyMemory<MajnetSongDetail> charts, IReadOnlyDictionary<string, ChartInfo>? infos, DateTime? changesTo = null)
         {
             var server = GetServerKey(api);
             var records = new Dictionary<string, OnlineChartRecord>(StringComparer.Ordinal);
@@ -357,7 +364,7 @@ namespace MajdataPlay.Net
         /// <param name="api">The endpoint serving the charts.</param>
         /// <param name="charts">The charts.</param>
         /// <param name="infos">The info of the charts keyed by chart identity, or null when it is not known.</param>
-        private void AddTransientRecords(Dictionary<string, OnlineChartRecord> records, ApiEndpoint api, ReadOnlySpan<MajnetSongDetail> charts, IReadOnlyDictionary<string, MajNetChartInfo>? infos)
+        private void AddTransientRecords(Dictionary<string, OnlineChartRecord> records, ApiEndpoint api, ReadOnlySpan<MajnetSongDetail> charts, IReadOnlyDictionary<string, ChartInfo>? infos)
         {
             foreach (var chart in charts)
             {
@@ -405,7 +412,7 @@ namespace MajdataPlay.Net
         /// <returns>The edits to the previous list, or null when persistence is unavailable or the write failed.</returns>
         /// <exception cref="ArgumentException">The range is incomplete.</exception>
         /// <exception cref="OperationCanceledException">The caller canceled the update.</exception>
-        public async Task<ListUpdate?> ApplyChangesAsync(ApiEndpoint api, MajNetChartChanges changes, IReadOnlyDictionary<string, MajNetChartInfo> infos, CancellationToken token = default)
+        public async Task<ListUpdate?> ApplyChangesAsync(ApiEndpoint api, ChartChanges changes, IReadOnlyDictionary<string, ChartInfo> infos, CancellationToken token = default)
         {
             if (!changes.IsComplete)
             {
@@ -434,7 +441,7 @@ namespace MajdataPlay.Net
                     connection.InsertOrReplace(new ChangeQueryRow
                     {
                         Server = server,
-                        LastQueryToTicks = ToUtcTicks(changes.To),
+                        LastQueryToTicks = changes.To.UtcDateTime.Ticks,
                         LastFullSyncTicks = lastFullSyncTicks,
                         UpdatedAtTicks = DateTime.UtcNow.Ticks
                     });
@@ -462,7 +469,7 @@ namespace MajdataPlay.Net
         /// <returns>The existing rows for this range, including unlisted recommendations.</returns>
         /// <exception cref="SQLiteException">The database rejected a lookup.</exception>
         /// <exception cref="OperationCanceledException">The caller canceled the update.</exception>
-        private static Dictionary<string, OnlineChartRow> ReadChangedRows(SQLiteConnection connection, string server, MajNetChartChange[] changes, CancellationToken token)
+        private static Dictionary<string, OnlineChartRow> ReadChangedRows(SQLiteConnection connection, string server, ChartChange[] changes, CancellationToken token)
         {
             var rows = new Dictionary<string, OnlineChartRow>(changes.Length, StringComparer.Ordinal);
             for (var offset = 0; offset < changes.Length; offset += ChangeBatchSize)
@@ -473,7 +480,7 @@ namespace MajdataPlay.Net
                 arguments[0] = server;
                 for (var i = 0; i < count; i++)
                 {
-                    arguments[i + 1] = changes[offset + i].ChartId;
+                    arguments[i + 1] = changes[offset + i].ChartId.ToString("D");
                 }
                 var placeholders = string.Join(",", Enumerable.Repeat("?", count));
                 var sql = $"SELECT * FROM {TableName} WHERE {nameof(OnlineChartRow.Server)} = ? AND {nameof(OnlineChartRow.ChartId)} IN ({placeholders})";
@@ -497,8 +504,8 @@ namespace MajdataPlay.Net
         /// <param name="token">Cancels the transaction between batches or changes.</param>
         /// <exception cref="SQLiteException">The database rejected a lookup or write.</exception>
         /// <exception cref="OperationCanceledException">The caller canceled the update.</exception>
-        private void ApplyRows(SQLiteConnection connection, string server, MajNetChartChange[] changes,
-            IReadOnlyDictionary<string, MajNetChartInfo> infos, ListUpdate update, CancellationToken token)
+        private void ApplyRows(SQLiteConnection connection, string server, ChartChange[] changes,
+            IReadOnlyDictionary<string, ChartInfo> infos, ListUpdate update, CancellationToken token)
         {
             var rows = ReadChangedRows(connection, server, changes, token);
             var added = new List<OnlineChartRow>();
@@ -506,15 +513,11 @@ namespace MajdataPlay.Net
             foreach (var change in changes)
             {
                 token.ThrowIfCancellationRequested();
-                var chartId = change.ChartId;
-                if (string.IsNullOrWhiteSpace(chartId))
-                {
-                    continue;
-                }
+                var chartId = change.ChartId.ToString("D");
                 rows.TryGetValue(chartId, out var row);
                 var info = FindInfo(infos, chartId);
                 // A chart with no info disappeared after the range was read. Its objects can be pruned too.
-                if (change.Kind == MajNetChartChangeKind.Deleted || info?.Metadata is not { } detail)
+                if (change.Kind == ChartChangeKind.Deleted || info?.Metadata is not { } detail)
                 {
                     if (row is not null)
                     {
@@ -529,7 +532,7 @@ namespace MajdataPlay.Net
                 }
                 var isNew = row is null;
                 row ??= new OnlineChartRow { ChartId = chartId, Server = server };
-                var isChanged = Apply(row, detail, info);
+                var isChanged = Apply(row, ChartCatalog.ToDetail(detail), info);
                 if (!row.IsListed)
                 {
                     frontOrder ??= Math.Min(0L, connection.ExecuteScalar<long>(
@@ -557,14 +560,14 @@ namespace MajdataPlay.Net
                 if (rows.TryGetValue(row.ChartId, out var current) && ReferenceEquals(current, row))
                 {
                     var info = infos[row.ChartId];
-                    update.Added.Add((info.Metadata!, CreateRecord(row, info, true)));
+                    update.Added.Add((ChartCatalog.ToDetail(info.Metadata), CreateRecord(row, info, true)));
                     rows.Remove(row.ChartId);
                 }
             }
             foreach (var row in rows.Values)
             {
                 var info = infos[row.ChartId];
-                update.Replacements[row.ChartId] = (info.Metadata!, CreateRecord(row, info, true));
+                update.Replacements[row.ChartId] = (ChartCatalog.ToDetail(info.Metadata), CreateRecord(row, info, true));
             }
         }
 
@@ -575,7 +578,7 @@ namespace MajdataPlay.Net
         /// <returns>All readable listed charts, in server order.</returns>
         /// <exception cref="SQLiteException">The list could not be read.</exception>
         /// <exception cref="OperationCanceledException">The caller canceled the read.</exception>
-        public async Task<IReadOnlyList<(MajnetSongDetail Detail, OnlineChartRecord Record)>> LoadListedAsync(ApiEndpoint api, IReadOnlyDictionary<string, MajNetChartInfo> infos, CancellationToken token = default)
+        public async Task<IReadOnlyList<(MajnetSongDetail Detail, OnlineChartRecord Record)>> LoadListedAsync(ApiEndpoint api, IReadOnlyDictionary<string, ChartInfo> infos, CancellationToken token = default)
         {
             token.ThrowIfCancellationRequested();
             if (!IsPersistent)
@@ -600,7 +603,7 @@ namespace MajdataPlay.Net
         /// <returns>The readable charts in their original order.</returns>
         /// <exception cref="OperationCanceledException">The caller canceled the read.</exception>
         private (MajnetSongDetail Detail, OnlineChartRecord Record)[] RestoreListedCharts(List<OnlineChartRow> rows,
-            IReadOnlyDictionary<string, MajNetChartInfo> infos, string server, CancellationToken token)
+            IReadOnlyDictionary<string, ChartInfo> infos, string server, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             if (rows.Count == 0)
@@ -768,7 +771,7 @@ namespace MajdataPlay.Net
         /// <param name="chart">The chart.</param>
         /// <param name="info">The info of the chart, or null when it is not known.</param>
         /// <returns>The record, resolved when the info has resources.</returns>
-        public OnlineChartRecord CreateTransientRecord(ApiEndpoint api, MajnetSongDetail chart, MajNetChartInfo? info = null)
+        public OnlineChartRecord CreateTransientRecord(ApiEndpoint api, MajnetSongDetail chart, ChartInfo? info = null)
         {
             var row = new OnlineChartRow
             {
@@ -985,7 +988,7 @@ namespace MajdataPlay.Net
         /// <param name="infos">The info keyed by chart identity, or null.</param>
         /// <param name="chartId">The chart identity.</param>
         /// <returns>The info, or null when it is not known.</returns>
-        private static MajNetChartInfo? FindInfo(IReadOnlyDictionary<string, MajNetChartInfo>? infos, string? chartId)
+        private static ChartInfo? FindInfo(IReadOnlyDictionary<string, ChartInfo>? infos, string? chartId)
         {
             if (infos is null || chartId is null)
             {
@@ -999,7 +1002,7 @@ namespace MajdataPlay.Net
         /// <param name="chart">The chart metadata of the chart list.</param>
         /// <param name="info">The info of the chart, or null when it is not known.</param>
         /// <returns>True when the row changed and has to be written; otherwise false.</returns>
-        private static bool Apply(OnlineChartRow row, MajnetSongDetail chart, MajNetChartInfo? info)
+        private static bool Apply(OnlineChartRow row, MajnetSongDetail chart, ChartInfo? info)
         {
             var isChanged = false;
             var detail = Serializer.Json.Serialize(chart);
@@ -1030,7 +1033,7 @@ namespace MajdataPlay.Net
                 var isResolved = true;
                 foreach (var kind in s_kinds)
                 {
-                    var digest = ReadDigest(resources.Get(kind), out var isValid);
+                    var digest = ReadDigest(GetResource(resources, kind), out var isValid);
                     // A malformed digest leaves the file unknown, so it is downloaded from the chart endpoint instead of skipped.
                     isResolved &= isValid;
                     var recorded = GetDigest(row, kind);
@@ -1105,11 +1108,29 @@ namespace MajdataPlay.Net
             return (moment.Kind == DateTimeKind.Local ? moment.ToUniversalTime() : moment).Ticks;
         }
 
+        /// <summary>Looks up the SDK file descriptor associated with a local object kind.</summary>
+        /// <param name="resources">The descriptors returned by the server, if available.</param>
+        /// <param name="kind">The object to look up.</param>
+        /// <returns>The descriptor, or null for a missing resource.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The kind is unknown.</exception>
+        private static ChartResource? GetResource(ChartResources? resources, OnlineChartResourceKind kind)
+        {
+            return kind switch
+            {
+                OnlineChartResourceKind.Maidata => resources?.Maidata,
+                OnlineChartResourceKind.Track => resources?.Track,
+                OnlineChartResourceKind.Video => resources?.Video,
+                OnlineChartResourceKind.CoverArt => resources?.CoverArt,
+                OnlineChartResourceKind.Thumbnail => resources?.Thumbnail,
+                _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
+            };
+        }
+
         /// <summary>Reads the digests of a file reported by the info API.</summary>
         /// <param name="resource">The file, or null when the server does not store it.</param>
         /// <param name="isValid">Set to false when the file has a malformed digest; otherwise true.</param>
         /// <returns>The lowercase digests, or null when the file is missing or its digests are malformed.</returns>
-        private static ChartResourceDigest? ReadDigest(MajNetChartResource? resource, out bool isValid)
+        private static ChartResourceDigest? ReadDigest(ChartResource? resource, out bool isValid)
         {
             isValid = true;
             if (resource is null)
@@ -1132,7 +1153,7 @@ namespace MajdataPlay.Net
         /// <param name="isPersistent">Whether digests learned later are written to the row.</param>
         /// <param name="serializer">The list worker's reusable serializer, or null for an individual record.</param>
         /// <returns>The record.</returns>
-        private OnlineChartRecord CreateRecord(OnlineChartRow row, MajNetChartInfo? info, bool isPersistent, JsonSerializer? serializer = null)
+        private OnlineChartRecord CreateRecord(OnlineChartRow row, ChartInfo? info, bool isPersistent, JsonSerializer? serializer = null)
         {
             var record = new OnlineChartRecord(this, row.Server, row.ChartId, row.ChartHash, row.IsResolved, isPersistent);
             if (!string.IsNullOrEmpty(row.LevelHashes)
@@ -1143,7 +1164,7 @@ namespace MajdataPlay.Net
             }
             foreach (var kind in s_kinds)
             {
-                record.Load(kind, GetDigest(row, kind), info?.Resources?.Get(kind)?.Url);
+                record.Load(kind, GetDigest(row, kind), GetResource(info?.Resources, kind)?.Url);
             }
             return record;
         }

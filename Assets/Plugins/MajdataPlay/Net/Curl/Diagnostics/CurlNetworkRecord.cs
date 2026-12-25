@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
+using MajdataPlay.Net.Curl.Utils;
 
 namespace MajdataPlay.Net.Curl.Diagnostics
 {
@@ -605,13 +606,13 @@ namespace MajdataPlay.Net.Curl.Diagnostics
             var headers = new List<KeyValuePair<string, string>>();
             foreach (var header in request.Headers)
             {
-                headers.Add(new KeyValuePair<string, string>(header.Key, string.Join(", ", header.Value)));
+                headers.Add(new KeyValuePair<string, string>(header.Key, CurlUtility.FormatHeaderValue(header)));
             }
             if (request.Content is not null)
             {
                 foreach (var header in request.Content.Headers)
                 {
-                    headers.Add(new KeyValuePair<string, string>(header.Key, string.Join(", ", header.Value)));
+                    headers.Add(new KeyValuePair<string, string>(header.Key, CurlUtility.FormatHeaderValue(header)));
                 }
             }
             if (!string.IsNullOrEmpty(containerCookies))

@@ -97,7 +97,9 @@ namespace MajdataPlay
                 var extent = Mathf.Max(0.1f, Mathf.Max(sample.Radius, outer)) + 0.08f;
                 var groups = new Vector4(SignedRadius(sample.A), SignedRadius(sample.B), SignedRadius(sample.C), SignedRadius(sample.D));
                 var groupE = SignedRadius(sample.E);
-                var target = new Vector2(sample.IsButton ? 1f : 0f, sample.IsSensor ? 1f : 0f);
+                var buttonWeight = sample.IsButton ? 1f : 0f;
+                var sensorWeight = sample.IsSensor ? 1f : 0f;
+                var target = new Vector2(buttonWeight, sensorWeight);
                 for (var corner = 0; corner < 4; corner++)
                 {
                     var x = corner == 0 || corner == 3 ? -extent : extent;

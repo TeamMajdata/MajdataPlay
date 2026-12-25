@@ -11,6 +11,7 @@ using MajdataPlay.Databases;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.i18n;
 using MajdataPlay.IO;
+using MajdataPlay.Net;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Game.Notes.Skins;
 using MajdataPlay.Scenes.List;
@@ -145,6 +146,14 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.Support
             var collections = SongStorage.Collections;
             _restoreActions.Add(() => PrivateMember.SetStaticProperty(typeof(SongStorage), nameof(SongStorage.Collections), collections));
 
+            var sessions = MajEnv.Online;
+            var testSessions = MajEnv.CreateOnlineSessions();
+            PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.Online), testSessions);
+            _restoreActions.Add(() =>
+            {
+                testSessions.Dispose();
+                PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.Online), sessions);
+            });
             SnapshotDictionaryKeys(typeof(ScoreManager), "s_buckets");
             SnapshotDictionaryKeys(typeof(ChartSettingStorage), "_storage");
             var onlineBuckets = PrivateMember.GetStaticField<object?>(typeof(ScoreManager), "s_onlineBuckets");

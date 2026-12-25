@@ -386,7 +386,8 @@ public static class WinUsbIo
         return instanceId.ToString();
     }
 
-    private static bool TryGetInterfaceNumber(string[] hardwareIds, ushort vid, ushort pid, out byte interfaceNumber)
+#nullable enable
+    private static bool TryGetInterfaceNumber(string[]? hardwareIds, ushort vid, ushort pid, out byte interfaceNumber)
     {
         interfaceNumber = 0;
         if (hardwareIds == null) return false;
@@ -401,10 +402,9 @@ public static class WinUsbIo
             var interfacePart = "&MI_";
             var index = hardwareId.IndexOf(interfacePart, StringComparison.OrdinalIgnoreCase);
             // 复合设备的硬件 ID 才带 MI_xx；单接口设备默认接口 0。
-            if (index >= 0 &&
-                index + interfacePart.Length + 2 <= hardwareId.Length &&
-                byte.TryParse(hardwareId.Substring(index + interfacePart.Length, 2),
-                    System.Globalization.NumberStyles.HexNumber, null, out var parsed))
+            var hasInterfaceNumber = index >= 0 && index + interfacePart.Length + 2 <= hardwareId.Length;
+            if (hasInterfaceNumber && byte.TryParse(hardwareId.Substring(index + interfacePart.Length, 2),
+                System.Globalization.NumberStyles.HexNumber, null, out var parsed))
             {
                 interfaceNumber = parsed;
                 return true;
@@ -413,6 +413,7 @@ public static class WinUsbIo
 
         return matched;
     }
+#nullable disable
 
     private static string GetInterfaceSerial(string path)
     {
@@ -602,6 +603,7 @@ public static class WinUsbIo
         }
     }
 
+#nullable enable
     /// <summary>从设备接口路径中解析 VID/PID（形如 vid_2e3c&amp;pid_5751）。</summary>
     private static bool TryParseVidPid(string path, out ushort vid, out ushort pid)
     {
@@ -610,10 +612,15 @@ public static class WinUsbIo
         var lower = path.ToLowerInvariant();
         var vi = lower.IndexOf("vid_", StringComparison.Ordinal);
         var pi = lower.IndexOf("pid_", StringComparison.Ordinal);
-        if (vi < 0 || pi < 0) return false;
-        return ushort.TryParse(lower.Substring(vi + 4, 4), System.Globalization.NumberStyles.HexNumber, null, out vid)
-               && ushort.TryParse(lower.Substring(pi + 4, 4), System.Globalization.NumberStyles.HexNumber, null, out pid);
+        if (vi < 0 || pi < 0)
+        {
+            return false;
+        }
+        const System.Globalization.NumberStyles Hex = System.Globalization.NumberStyles.HexNumber;
+        var hasVendorId = ushort.TryParse(lower.Substring(vi + 4, 4), Hex, null, out vid);
+        return hasVendorId && ushort.TryParse(lower.Substring(pi + 4, 4), Hex, null, out pid);
     }
+#nullable disable
 
     /// <summary>
     /// 一个已打开的 WinUSB 接口。读操作带超时，可安全地在一个循环里长期挂起。

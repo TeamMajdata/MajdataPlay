@@ -241,6 +241,8 @@
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_3": "3 seconds",
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_4": "4 seconds",
     "MAJSETTING_PROPERTY_LeadInTime_OPTION_5": "5 seconds",
+    "MAJSETTING_PROPERTY_LoudnessNormalization": "Loudness Normalization",
+    "MAJSETTING_PROPERTY_LoudnessNormalization_DESC": "Play chart music at a common loudness to reduce volume differences between songs",
     "MAJSETTING_PROPERTY_MainScreenOffset": "Main Screen Position Offset",
     "MAJSETTING_PROPERTY_MainScreenOffset_DESC": "Adjusts the position of the main gameplay screen on your display. Use this to fine-tune alignment.",
     "MAJSETTING_PROPERTY_MainScreenPosition": "Main Screen Position",
@@ -557,6 +559,7 @@
     "MAJTEXT_THUMBUP_SENDING": "...",
     "MAJTEXT_WAITING_FOR_BACKGROUND_TASKS_SUSPEND": "Waiting for background tasks to complete",
     "MAJTEXT_SAVING_RECORDING": "Saving recording",
+    "MAJTEXT_RECORDING_SAVED": "Recording saved",
     "MAJTEXT_RECORDING_SAVE_FAILED": "Could not save recording. Check the log.",
     "MAJTEXT_WAITING_FOR_RECORDER": "Waiting for recorder"
   }

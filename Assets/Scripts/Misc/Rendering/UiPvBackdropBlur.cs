@@ -520,9 +520,9 @@ namespace MajdataPlay.Rendering
         /// <returns>Whether native storage is available for all six ordered capture and filtering targets.</returns>
         private static bool AreTargetsReady()
         {
-            return IsTargetReady(s_liquidCategoryTexture) && IsTargetReady(s_liquidButtonTexture)
-                && IsTargetReady(s_boardBlurTexture) && IsTargetReady(s_categoryBlurTexture)
-                && IsTargetReady(s_buttonBlurTexture) && IsTargetReady(s_blurScratchTexture);
+            var liquidReady = IsTargetReady(s_liquidCategoryTexture) && IsTargetReady(s_liquidButtonTexture);
+            var panelsReady = liquidReady && IsTargetReady(s_boardBlurTexture) && IsTargetReady(s_categoryBlurTexture);
+            return panelsReady && IsTargetReady(s_buttonBlurTexture) && IsTargetReady(s_blurScratchTexture);
         }
 
         /// <summary>Checks one retained target without allocating.</summary>
@@ -847,10 +847,13 @@ namespace MajdataPlay.Rendering
             {
                 foreach (var panel in s_panels)
                 {
-                    if (panel == null || panel.SourceRole != role ||
-                        (role == UiBackdropSourceRole.Board && !panel.ClipsLiquidBoardCapture) ||
-                        (role == UiBackdropSourceRole.Peripheral && !panel.IsButton) ||
-                        !panel.IsVisible || panel.RenderCamera != camera)
+                    if (panel == null || panel.SourceRole != role)
+                    {
+                        continue;
+                    }
+                    var skipBoard = role == UiBackdropSourceRole.Board && !panel.ClipsLiquidBoardCapture;
+                    var skipPeripheral = !skipBoard && role == UiBackdropSourceRole.Peripheral && !panel.IsButton;
+                    if (skipBoard || skipPeripheral || !panel.IsVisible || panel.RenderCamera != camera)
                     {
                         continue;
                     }
@@ -915,10 +918,12 @@ namespace MajdataPlay.Rendering
         /// <param name="role">The independent board, category or peripheral result to publish.</param>
         private static void FilterBackground(CommandBuffer buffer, Camera camera, RenderTexture source, UiBackdropSourceRole role)
         {
-            var readyId = role == UiBackdropSourceRole.Board ? PanelReadyId
-                : role == UiBackdropSourceRole.Category ? ReadyId : ButtonReadyId;
-            var sampleName = role == UiBackdropSourceRole.Board ? BoardSampleName
-                : role == UiBackdropSourceRole.Category ? CategorySampleName : ButtonSampleName;
+            var (readyId, sampleName, textureId) = role switch
+            {
+                UiBackdropSourceRole.Board => (PanelReadyId, BoardSampleName, PanelBlurTextureId),
+                UiBackdropSourceRole.Category => (ReadyId, CategorySampleName, BlurTextureId),
+                _ => (ButtonReadyId, ButtonSampleName, ButtonBlurTextureId)
+            };
             try
             {
                 LoadResources();
@@ -937,10 +942,20 @@ namespace MajdataPlay.Rendering
                     s_blurMaterial.SetVectorArray(GaussianPairsId, s_gaussianKernelPairs);
                 }
                 var rawSnapshot = IsLiquidGlass && role != UiBackdropSourceRole.Board;
-                var result = rawSnapshot
-                    ? (role == UiBackdropSourceRole.Category ? s_liquidCategoryTexture! : s_liquidButtonTexture!)
-                    : role == UiBackdropSourceRole.Board ? s_boardBlurTexture!
-                    : role == UiBackdropSourceRole.Category ? s_categoryBlurTexture! : s_buttonBlurTexture!;
+                RenderTexture result;
+                if (rawSnapshot)
+                {
+                    result = role == UiBackdropSourceRole.Category ? s_liquidCategoryTexture! : s_liquidButtonTexture!;
+                }
+                else
+                {
+                    result = role switch
+                    {
+                        UiBackdropSourceRole.Board => s_boardBlurTexture!,
+                        UiBackdropSourceRole.Category => s_categoryBlurTexture!,
+                        _ => s_buttonBlurTexture!
+                    };
+                }
                 SetCaptureClipMapping(buffer, camera, role, result.width, result.height);
                 buffer.BeginSample(sampleName);
                 try
@@ -970,8 +985,6 @@ namespace MajdataPlay.Rendering
                 {
                     buffer.EndSample(sampleName);
                 }
-                var textureId = role == UiBackdropSourceRole.Board ? PanelBlurTextureId
-                    : role == UiBackdropSourceRole.Category ? BlurTextureId : ButtonBlurTextureId;
                 if (rawSnapshot && role == UiBackdropSourceRole.Peripheral)
                 {
                     buffer.SetGlobalVector(ButtonCaptureInvSizeId, new Vector4(1f / result.width, 1f / result.height, 0f, 0f));

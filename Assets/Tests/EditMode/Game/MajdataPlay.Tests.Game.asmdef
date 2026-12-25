@@ -6,6 +6,7 @@
         "UnityEditor.TestRunner",
         "MajdataPlay.Tests.Shared",
         "MajdataPlay.Tests.Game.PlayMode",
+        "MajdataPlay.Tests.Net.PlayMode",
         "MajdataPlay.Core",
         "MajdataPlay.Core.Editor",
         "Gilzoide.SqliteNet",
@@ -41,6 +42,7 @@
     "allowUnsafeCode": false,
     "overrideReferences": true,
     "precompiledReferences": [
+        "MajdataNet.Client.dll",
         "MajSimai.dll",
         "nunit.framework.dll",
         "Newtonsoft.Json.dll",

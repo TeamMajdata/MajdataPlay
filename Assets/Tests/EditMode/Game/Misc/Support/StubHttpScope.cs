@@ -1,9 +1,7 @@
 using System;
-using System.Collections;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http;
-using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -73,30 +71,20 @@ namespace MajdataPlay.Tests.Game.Misc.Support
         /// <summary>The recorded requests.</summary>
         private readonly ConcurrentQueue<RecordedRequest> _requests = new();
 
-        /// <summary>The handler field of <see cref="HttpMessageInvoker"/>, which every shared client sends through.</summary>
-        private static readonly FieldInfo s_handlerField = FindHandlerField();
+        /// <summary>The public client to restore when the scope exits.</summary>
+        private readonly HttpClient _savedSharedClient;
 
-        /// <summary>The handler the shared clients used before the scope.</summary>
-        private readonly object? _savedSharedHandler;
-
-        /// <summary>The handler the background client used before the scope.</summary>
-        private readonly object? _savedBackgroundHandler;
-
-        /// <summary>The stub handler installed by the scope.</summary>
-        private readonly StubHandler _handler;
+        /// <summary>The live game registry, kept separate from the test sessions.</summary>
+        private readonly OnlineSessions _savedSessions;
 
         /// <summary>Installs the stub handler, answering with 404 until <see cref="Responder"/> is replaced.</summary>
         public StubHttpScope()
         {
-            // The client properties are read-only statics whose values the JIT may fold, so the handler inside the
-            // existing clients is replaced instead of the clients themselves.
-            _handler = new StubHandler(this);
             Responder = _ => Respond(HttpStatusCode.NotFound, string.Empty);
-            _savedSharedHandler = s_handlerField.GetValue(MajEnv.SharedHttpClient);
-            _savedBackgroundHandler = s_handlerField.GetValue(MajEnv.BackgroundHttpClient);
-            s_handlerField.SetValue(MajEnv.SharedHttpClient, _handler);
-            s_handlerField.SetValue(MajEnv.BackgroundHttpClient, _handler);
-            ClearOnlineState();
+            _savedSharedClient = MajEnv.SharedHttpClient;
+            _savedSessions = MajEnv.Online;
+            PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.SharedHttpClient), new HttpClient(new StubHandler(this)));
+            PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.Online), new OnlineSessions(_ => new StubHandler(this)));
         }
 
         /// <summary>Gets or sets the function answering requests.</summary>
@@ -125,35 +113,19 @@ namespace MajdataPlay.Tests.Game.Misc.Support
             Responder = _ => Respond(status, body);
         }
 
-        /// <summary>Finds the private field of <see cref="HttpMessageInvoker"/> holding its handler.</summary>
-        /// <returns>The handler field.</returns>
-        /// <exception cref="MissingFieldException">The runtime has no such field.</exception>
-        private static FieldInfo FindHandlerField()
-        {
-            foreach (var field in typeof(HttpMessageInvoker).GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
-            {
-                if (field.FieldType == typeof(HttpMessageHandler))
-                {
-                    return field;
-                }
-            }
-            throw new MissingFieldException(typeof(HttpMessageInvoker).FullName, "handler");
-        }
-
-        /// <summary>Clears the per-endpoint statistics and cached responses kept by <see cref="Online"/>.</summary>
+        /// <summary>Clears the endpoint sessions and cached responses kept by <see cref="OnlineSessions"/>.</summary>
         public static void ClearOnlineState()
         {
-            PrivateMember.GetStaticField<IDictionary>(typeof(Online), "_endpointStatistics").Clear();
-            Online.ClearResponseCache();
+            MajEnv.Online.Reset();
         }
 
         /// <summary>Restores the original clients and clears the online state.</summary>
         public void Dispose()
         {
-            s_handlerField.SetValue(MajEnv.SharedHttpClient, _savedSharedHandler);
-            s_handlerField.SetValue(MajEnv.BackgroundHttpClient, _savedBackgroundHandler);
-            ClearOnlineState();
-            _handler.Dispose();
+            MajEnv.Online.Dispose();
+            MajEnv.SharedHttpClient.Dispose();
+            PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.Online), _savedSessions);
+            PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.SharedHttpClient), _savedSharedClient);
         }
     }
 }

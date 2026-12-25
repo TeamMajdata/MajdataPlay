@@ -373,6 +373,93 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             });
         }
 
+        /// <summary>Checks a range resumed by the SDK through a redirect that supplies the digest.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator SdkSource_ResumesAndVerifiesTheOriginalDigest()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var endpoint = new ApiEndpoint { Url = new Uri("https://api.invalid/proxy/api/") };
+                var files = MajEnv.Online.GetContext(endpoint).Client.Files;
+                var id = Guid.NewGuid();
+                var source = DownloadSource.ForChart(files, id, OnlineChartResourceKind.Track);
+                WritePartial(UriChunkName(source.Uri), s_content.Take(10).ToArray());
+                var ranges = new List<string?>();
+                _http.Responder = request =>
+                {
+                    ranges.Add(request.Headers.Range?.ToString());
+                    if (request.RequestUri == source.Uri)
+                    {
+                        var redirect = Bytes(HttpStatusCode.Redirect, Array.Empty<byte>(), HashHeader(s_content));
+                        redirect.Headers.Location = s_uri;
+                        return redirect;
+                    }
+                    var response = Bytes(HttpStatusCode.PartialContent, s_content.Skip(10).ToArray(), HashHeader(Array.Empty<byte>()));
+                    response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(10, s_content.Length - 1, s_content.Length);
+                    return response;
+                };
+                var result = await _store.GetOrDownloadAsync(source, null, null, default);
+                Assert.That(source.Uri.AbsolutePath, Is.EqualTo($"/proxy/api/maichart/{id}/track"));
+                Assert.That(_http.Requests.Select(request => request.Uri), Is.EqualTo(new[] { source.Uri, s_uri }));
+                Assert.That(ranges, Is.EqualTo(new[] { "bytes=10-", "bytes=10-" }));
+                Assert.That(result.File!.ReadAllBytes(), Is.EqualTo(s_content));
+                Assert.That(result.Sha256, Is.EqualTo(Sha256(s_content)));
+                Assert.That(CountPartials(), Is.Zero);
+            });
+        }
+
+        /// <summary>Checks that a mismatched range cannot corrupt an object with no prior digest.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator SdkSource_WrongRangeRestartsFromZero()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var endpoint = new ApiEndpoint { Url = new Uri("https://api.invalid/api/") };
+                var source = DownloadSource.ForChart(MajEnv.Online.GetContext(endpoint).Client.Files, Guid.NewGuid(), OnlineChartResourceKind.Video);
+                WritePartial(UriChunkName(source.Uri), s_content.Take(10).ToArray());
+                _http.Responder = request =>
+                {
+                    if (request.Headers.Range is null)
+                    {
+                        return Bytes(HttpStatusCode.OK, s_content);
+                    }
+                    var response = Bytes(HttpStatusCode.PartialContent, s_content.Skip(11).ToArray());
+                    response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(11, s_content.Length - 1, s_content.Length);
+                    return response;
+                };
+                var result = await _store.GetOrDownloadAsync(source, null, null, default);
+                Assert.That(_http.Requests, Has.Length.EqualTo(2));
+                Assert.That(result.File!.ReadAllBytes(), Is.EqualTo(s_content));
+            });
+        }
+
+        /// <summary>Checks multiple bounded responses when the server limits the size of a resumed transfer.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator SdkSource_PersistsOnlyACompleteObject()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var endpoint = new ApiEndpoint { Url = new Uri("https://api.invalid/api/") };
+                var source = DownloadSource.ForChart(MajEnv.Online.GetContext(endpoint).Client.Files, Guid.NewGuid(), OnlineChartResourceKind.Maidata);
+                WritePartial(UriChunkName(source.Uri), s_content.Take(5).ToArray());
+                _http.Responder = request =>
+                {
+                    var offset = (int)request.Headers.Range!.Ranges.Single().From!.Value;
+                    var end = offset == 5 ? 12 : s_content.Length;
+                    var response = Bytes(HttpStatusCode.PartialContent, s_content.Skip(offset).Take(end - offset).ToArray());
+                    response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(offset, end - 1, s_content.Length);
+                    return response;
+                };
+                var result = await _store.GetOrDownloadAsync(source, null, null, default);
+                Assert.That(_http.Requests, Has.Length.EqualTo(2));
+                Assert.That(result.File!.ReadAllBytes(), Is.EqualTo(s_content));
+                Assert.That(result.Sha256, Is.EqualTo(Sha256(s_content)));
+            });
+        }
+
         /// <summary>Checks that a partial download of an unknown digest is resumed by the next download of the same URI.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

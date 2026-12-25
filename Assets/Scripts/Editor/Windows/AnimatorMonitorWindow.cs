@@ -144,9 +144,13 @@ namespace MajdataPlay.Editor.Windows
 
                 if(!_cachedMinitors.TryGetValue(animator.GetEntityId(), out cache))
                 {
+                    if (!animator.TryGetComponent<AnimatorMonitor>(out var existingMonitor))
+                    {
+                        existingMonitor = animator.gameObject.AddComponent<AnimatorMonitor>();
+                    }
                     cache = new AnimatorCache()
                     {
-                        Monitor = animator.TryGetComponent<AnimatorMonitor>(out var existingMonitor) ? existingMonitor : animator.gameObject.AddComponent<AnimatorMonitor>(),
+                        Monitor = existingMonitor,
                         GameObject = animator.gameObject,
                         Transform = animator.transform
                     };

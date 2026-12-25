@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using System.Collections.Concurrent;
@@ -13,6 +14,12 @@ using MajdataPlay.Collections;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
+using ChartChangeKind = MajdataNet.Client.Models.ChartChangeKind;
+using ChartChanges = MajdataNet.Client.Models.ChartChanges;
+using ChartChange = MajdataNet.Client.Models.ChartChange;
+using ChartInfo = MajdataNet.Client.Models.ChartInfo;
+using ServerInfo = MajdataNet.Client.Models.ServerInfo;
+using Chart = MajdataNet.Client.Models.Chart;
 using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.Misc.Support;
 using MajdataPlay.Utils;
@@ -566,6 +573,9 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         {
             return UniTask.ToCoroutine(async () =>
             {
+                var sharedId = Guid.NewGuid().ToString();
+                var otherId = Guid.NewGuid().ToString();
+                var addedId = Guid.NewGuid().ToString();
                 using var http = new StubHttpScope();
                 var a = new ApiEndpoint { Name = "A", Url = new Uri("https://a.invalid/api/") };
                 var b = new ApiEndpoint { Name = "B", Url = new Uri("https://b.invalid/api/") };
@@ -575,17 +585,17 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 var from = DateTime.UtcNow;
                 var charts = new[]
                 {
-                    new MajnetSongDetail { Id = "shared", Hash = "same-hash" },
-                    new MajnetSongDetail { Id = "other", Hash = "other-hash" }
+                    new MajnetSongDetail { Id = sharedId, Hash = "same-hash" },
+                    new MajnetSongDetail { Id = otherId, Hash = "other-hash" }
                 };
                 await OnlineChartCache.Shared.SyncAsync(a, charts, null, from);
                 await OnlineChartCache.Shared.SyncAsync(b, charts, null, from);
-                var changesA = new MajNetChartChanges { IsComplete = true, To = from.AddMinutes(3) };
-                var changesB = new MajNetChartChanges { IsComplete = true, To = changesA.To };
+                var changesA = new ChartChanges { IsComplete = true, To = from.AddMinutes(3) };
+                var changesB = new ChartChanges { IsComplete = true, To = changesA.To };
                 http.Responder = request => StubHttpScope.Respond(System.Net.HttpStatusCode.OK, request.RequestUri!.AbsolutePath switch
                 {
-                    var path when path.EndsWith("maichart/changes") => Serializer.Json.Serialize(request.RequestUri.Host == a.Url.Host ? changesA : changesB),
-                    var path when path.EndsWith("maichart/info") => ChartInfoJson("shared", "added"),
+                    var path when path.EndsWith("maichart/changes") => ApiJson(request.RequestUri.Host == a.Url.Host ? changesA : changesB),
+                    var path when path.EndsWith("maichart/info") => ChartInfoJson(sharedId, addedId),
                     _ => "{}"
                 });
 
@@ -601,17 +611,17 @@ namespace MajdataPlay.Tests.Game.Misc.Base
 
                 changesA.Changes = new[]
                 {
-                    new MajNetChartChange { Kind = MajNetChartChangeKind.Deleted, ChartId = "other" },
-                    new MajNetChartChange { Kind = MajNetChartChangeKind.Modified, ChartId = "shared" },
-                    new MajNetChartChange { Kind = MajNetChartChangeKind.Added, ChartId = "added" }
+                    new ChartChange { Kind = ChartChangeKind.Deleted, ChartId = Guid.Parse(otherId) },
+                    new ChartChange { Kind = ChartChangeKind.Modified, ChartId = Guid.Parse(sharedId) },
+                    new ChartChange { Kind = ChartChangeKind.Added, ChartId = Guid.Parse(addedId) }
                 };
                 await SongStorage.RefreshOnline();
                 var nextA = Collection("A").GetOriginSnapshot();
-                Assert.That(nextA.Select(song => song.Id), Is.EqualTo(new[] { "added", "shared" }));
+                Assert.That(nextA.Select(song => song.Id), Is.EqualTo(new[] { addedId, sharedId }));
                 Assert.That(oldA.All(song => PrivateMember.GetField<bool>(song, "_isDisposed")), Is.True);
                 Assert.That(Collection("B").GetOriginSnapshot(), Is.EqualTo(oldB));
 
-                changesA.Changes = Array.Empty<MajNetChartChange>();
+                changesA.Changes = Array.Empty<ChartChange>();
                 await SongStorage.RefreshOnline();
                 Assert.That(nextA.Concat(oldB).Any(song => PrivateMember.GetField<bool>(song, "_isDisposed")), Is.False);
 
@@ -625,6 +635,40 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 Assert.That(Collection("A-Collection")[0], Is.SameAs(local));
                 Assert.That(PrivateMember.GetField<bool>(local, "_isDisposed"), Is.False);
                 Assert.That(http.Requests.Any(request => request.Uri.AbsolutePath.EndsWith("maichart/list")), Is.False);
+            });
+        }
+
+        /// <summary>Checks that favorites and recommendations follow the active account of each endpoint.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator RefreshPersonalCollections_UsesOnlyLoggedInEndpoints()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var http = new StubHttpScope();
+                http.RespondWith(System.Net.HttpStatusCode.OK, "[]");
+                var guest = new ApiEndpoint { Name = "Guest", Url = new Uri("https://guest.invalid/api/") };
+                var member = new ApiEndpoint { Name = "Member", Url = new Uri("https://member.invalid/api/") };
+                _environment.Set(nameof(MajEnv.ApiEndpoints), new[] { guest, member });
+                MajEnv.SystemSettings.Network.Online.Enable = true;
+                await SongStorage.InitAsync();
+                var context = MajEnv.Online.GetContext(member);
+                context.SetUserProfile(new UserProfile { Username = "player" });
+
+                Assert.That(await SongStorage.RefreshUserOnlineFavAsync(), Is.True);
+                await SongStorage.RefreshRecommendAsync();
+                Assert.That(http.Requests.Select(request => request.Uri.AbsolutePath), Is.EqualTo(new[]
+                {
+                    "/api/account/favorite/collection/list",
+                    "/api/recommend/feed"
+                }));
+                Assert.That(http.Requests.All(request => request.Uri.Host == member.Url.Host), Is.True);
+                Assert.That(MajEnv.Online.FindContext(guest), Is.Null);
+
+                context.ResetAccount();
+                Assert.That(await SongStorage.RefreshUserOnlineFavAsync(), Is.True);
+                await SongStorage.RefreshRecommendAsync();
+                Assert.That(http.Requests, Has.Length.EqualTo(2));
             });
         }
 
@@ -1026,6 +1070,17 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             return MajDatabase.Runtime.Read(connection => connection.ExecuteScalar<int>("SELECT COUNT(*) FROM OnlineChartCache WHERE ChartId = ?", chartId));
         }
 
+        /// <summary>Emits camel-case HTTP fixtures independent of the local settings serializer.</summary>
+        /// <param name="value">The simulated API response.</param>
+        /// <returns>JSON with the server's property names.</returns>
+        private static string ApiJson(object value)
+        {
+            return Newtonsoft.Json.JsonConvert.SerializeObject(value, new Newtonsoft.Json.JsonSerializerSettings
+            {
+                ContractResolver = new Newtonsoft.Json.Serialization.CamelCasePropertyNamesContractResolver()
+            });
+        }
+
         /// <summary>Creates the chart list JSON of the stub endpoint.</summary>
         /// <param name="ids">The chart identities.</param>
         /// <returns>The JSON array.</returns>
@@ -1206,23 +1261,24 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         {
             return UniTask.ToCoroutine(async () =>
             {
+                var newId = Guid.NewGuid().ToString();
                 using var http = new StubHttpScope();
                 var endpoint = new ApiEndpoint { Name = "Server", Url = new Uri("https://api.invalid/api/") };
                 var cache = OnlineChartCache.Shared;
-                cache.ResolveServer(endpoint, new MajNetServerInfo { Id = "old" });
+                cache.ResolveServer(endpoint, new ServerInfo { Id = "old" });
                 await cache.SyncAsync(endpoint, new[] { new MajnetSongDetail { Id = "old-chart" } }, null, DateTime.UtcNow.AddDays(-1));
-                var changes = new MajNetChartChanges { IsComplete = true, To = DateTime.UtcNow };
+                var changes = new ChartChanges { IsComplete = true, To = DateTime.UtcNow };
                 http.Responder = request => StubHttpScope.Respond(System.Net.HttpStatusCode.OK, request.RequestUri!.AbsolutePath switch
                 {
-                    var path when path.EndsWith("maichart/changes") => Serializer.Json.Serialize(changes),
-                    var path when path.EndsWith("maichart/list") => ChartListJson("new-chart"),
-                    var path when path.EndsWith("maichart/info") => ChartInfoJson("new-chart"),
+                    var path when path.EndsWith("maichart/changes") => ApiJson(changes),
+                    var path when path.EndsWith("maichart/list") => ChartListJson(newId),
+                    var path when path.EndsWith("maichart/info") => ChartInfoJson(newId),
                     _ => "{\"id\":\"new\"}"
                 });
 
                 using var song = (OnlineSongDetail)(await GetOnlineCollectionAsync(endpoint)).Single();
 
-                Assert.That(song.Id, Is.EqualTo("new-chart"));
+                Assert.That(song.Id, Is.EqualTo(newId));
                 Assert.That(song.Record.Server, Is.EqualTo("new"));
                 Assert.That(CountOnlineChartRows("old-chart"), Is.EqualTo(1));
             });
@@ -1263,7 +1319,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
 
                 Assert.That(first.Select(song => song.Id), Is.EqualTo(ids));
                 Assert.That(CountRequests("maichart/list"), Is.EqualTo(1));
-                Assert.That(http.Requests.First().Uri.Query, Is.EqualTo("?from=1970-01-01T00:00:00.000Z"));
+                Assert.That(Uri.UnescapeDataString(http.Requests.First().Uri.Query), Is.EqualTo("?from=1970-01-01T00:00:00.000Z"));
                 Assert.That(OnlineChartCache.Shared.GetSyncPoint(endpoint)!.Value.ChangesTo, Is.EqualTo(new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc)));
 
                 changesJson = "{\"to\":\"2026-11-03T00:00:00Z\",\"isComplete\":true,\"changes\":[" +
@@ -1279,7 +1335,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 Assert.That(second[1], Is.SameAs(first[0]));
                 Assert.That(second[2], Is.Not.SameAs(first[2]));
                 Assert.That(requests.Any(request => request.Uri.AbsolutePath.EndsWith("maichart/list")), Is.False);
-                Assert.That(requests[0].Uri.Query, Is.EqualTo("?from=2026-11-01T23:58:00.000Z"));
+                Assert.That(Uri.UnescapeDataString(requests[0].Uri.Query), Is.EqualTo("?from=2026-11-01T23:58:00.000Z"));
                 var infoRequest = requests.Single(request => request.Uri.AbsolutePath.EndsWith("maichart/info"));
                 Assert.That(Newtonsoft.Json.Linq.JArray.Parse(infoRequest.Body).Select(id => id.ToString()), Is.EquivalentTo(new[] { ids[2], added }));
                 Assert.That(second[0].Record.TryGetDigest(OnlineChartResourceKind.Track, out var track), Is.True);
@@ -1316,9 +1372,9 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 await OnlineChartCache.Shared.SyncAsync(endpoint, charts, null, from);
                 MajDatabase.Runtime.Write(connection =>
                     connection.Execute("UPDATE OnlineChartCache SET Detail = '{}' WHERE ChartId = ?", "invalid"));
-                var changes = new MajNetChartChanges { IsComplete = true, To = from.AddMinutes(3) };
+                var changes = new ChartChanges { IsComplete = true, To = from.AddMinutes(3) };
                 http.Responder = request => StubHttpScope.Respond(System.Net.HttpStatusCode.OK,
-                    request.RequestUri!.AbsolutePath.EndsWith("maichart/changes") ? Serializer.Json.Serialize(changes) : "{}");
+                    request.RequestUri!.AbsolutePath.EndsWith("maichart/changes") ? ApiJson(changes) : "{}");
 
                 var collection = (OnlineSongCollection)await GetOnlineCollectionAsync(endpoint);
                 using var song = (OnlineSongDetail)collection.Single();
@@ -1341,12 +1397,12 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 _environment.Set(nameof(MajEnv.ApiEndpoints), new[] { endpoint });
                 MajEnv.SystemSettings.Network.Online.Enable = true;
                 await SongStorage.InitAsync();
-                var ids = new[] { "first", "same", "Same", "last" };
-                var changes = new MajNetChartChanges { To = DateTime.UtcNow, IsComplete = false };
+                var ids = new[] { Guid.NewGuid().ToString(), "a1234567-89ab-cdef-0123-456789abcdef", Guid.NewGuid().ToString(), Guid.NewGuid().ToString() };
+                var changes = new ChartChanges { To = DateTime.UtcNow, IsComplete = false };
                 var info = ChartInfoJson(ids);
                 http.Responder = request => StubHttpScope.Respond(System.Net.HttpStatusCode.OK, request.RequestUri!.AbsolutePath switch
                 {
-                    var path when path.EndsWith("maichart/changes") => Serializer.Json.Serialize(changes),
+                    var path when path.EndsWith("maichart/changes") => ApiJson(changes),
                     var path when path.EndsWith("maichart/list") => ChartListJson(ids),
                     var path when path.EndsWith("maichart/info") => info,
                     _ => "{}"
@@ -1358,18 +1414,18 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 first.SortAndFilter(new SongOrder { Keyword = "nothing matches this" });
                 Assert.That(first.Count, Is.Zero);
                 Assert.That(first.Positions, Is.Not.Null);
-                Assert.That(first.Positions!.IndexOf("same"), Is.EqualTo(1));
-                Assert.That(first.Positions.IndexOf("Same"), Is.EqualTo(2));
-                Assert.That(first.Positions.IndexOf("SAME"), Is.EqualTo(-1));
+                Assert.That(first.Positions!.IndexOf(ids[1]), Is.EqualTo(1));
+                Assert.That(first.Positions.IndexOf(ids[2]), Is.EqualTo(2));
+                Assert.That(first.Positions.IndexOf(ids[1].ToUpperInvariant()), Is.EqualTo(-1));
 
                 changes.IsComplete = true;
                 changes.To = changes.To.AddMinutes(3);
                 changes.Changes = new[]
                 {
-                    new MajNetChartChange { Kind = MajNetChartChangeKind.Modified, ChartId = "last" },
-                    new MajNetChartChange { Kind = MajNetChartChangeKind.Modified, ChartId = "Same" }
+                    new ChartChange { Kind = ChartChangeKind.Modified, ChartId = Guid.Parse(ids[3]) },
+                    new ChartChange { Kind = ChartChangeKind.Modified, ChartId = Guid.Parse(ids[2]) }
                 };
-                info = ChartInfoJson("last", "Same");
+                info = ChartInfoJson(ids[3], ids[2]);
                 await SongStorage.RefreshOnline();
                 var second = (OnlineSongCollection)Collection(endpoint.Name);
                 Assert.That(second.Positions, Is.SameAs(first.Positions));
@@ -1397,35 +1453,37 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         {
             return UniTask.ToCoroutine(async () =>
             {
+                var newId = Guid.NewGuid().ToString();
+                var temporaryId = Guid.NewGuid().ToString();
                 using var http = new StubHttpScope();
                 var endpoint = new ApiEndpoint { Name = "Indexed", Url = new Uri("https://indexed.invalid/api/") };
                 _environment.Set(nameof(MajEnv.ApiEndpoints), new[] { endpoint });
                 MajEnv.SystemSettings.Network.Online.Enable = true;
                 await SongStorage.InitAsync();
                 var cache = OnlineChartCache.Shared;
-                var changes = new MajNetChartChanges { IsComplete = true, To = DateTime.UtcNow };
-                var charts = Enumerable.Range(0, 24).Select(i => new MajnetSongDetail { Id = $"s{i}", Hash = $"h{i}" }).ToArray();
-                await cache.SyncAsync(endpoint, charts, null, changes.To);
-                var infos = new Dictionary<string, MajNetChartInfo>(StringComparer.Ordinal);
+                var changes = new ChartChanges { IsComplete = true, To = DateTime.UtcNow };
+                var charts = Enumerable.Range(0, 24).Select(i => new MajnetSongDetail { Id = Guid.NewGuid().ToString(), Hash = $"h{i}" }).ToArray();
+                await cache.SyncAsync(endpoint, charts, null, changes.To.UtcDateTime);
+                var infos = new Dictionary<string, ChartInfo>(StringComparer.Ordinal);
                 http.Responder = request => StubHttpScope.Respond(System.Net.HttpStatusCode.OK, request.RequestUri!.AbsolutePath switch
                 {
-                    var path when path.EndsWith("maichart/changes") => Serializer.Json.Serialize(changes),
-                    var path when path.EndsWith("maichart/info") => Serializer.Json.Serialize(infos.Values.ToArray()),
+                    var path when path.EndsWith("maichart/changes") => ApiJson(changes),
+                    var path when path.EndsWith("maichart/info") => ApiJson(infos.Values.ToArray()),
                     _ => "{}"
                 });
 
-                async Task<OnlineSongCollection> RefreshAsync(params (string Id, MajNetChartChangeKind Kind)[] edits)
+                async Task<OnlineSongCollection> RefreshAsync(params (string Id, ChartChangeKind Kind)[] edits)
                 {
                     changes.To = changes.To.AddMinutes(3);
-                    changes.Changes = edits.Select(edit => new MajNetChartChange { ChartId = edit.Id, Kind = edit.Kind }).ToArray();
+                    changes.Changes = edits.Select(edit => new ChartChange { ChartId = Guid.Parse(edit.Id), Kind = edit.Kind }).ToArray();
                     infos.Clear();
                     foreach (var edit in edits)
                     {
-                        if (edit.Kind != MajNetChartChangeKind.Deleted)
+                        if (edit.Kind != ChartChangeKind.Deleted)
                         {
-                            infos[edit.Id] = new MajNetChartInfo
+                            infos[edit.Id] = new ChartInfo
                             {
-                                Metadata = new MajnetSongDetail { Id = edit.Id, Title = $"{edit.Id}-{changes.To.Ticks}" }
+                                Metadata = new Chart { Id = Guid.Parse(edit.Id), Title = $"{edit.Id}-{changes.To.Ticks}" }
                             };
                         }
                     }
@@ -1451,22 +1509,22 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                     return collection;
                 }
 
-                const MajNetChartChangeKind Add = MajNetChartChangeKind.Added;
-                const MajNetChartChangeKind Remove = MajNetChartChangeKind.Deleted;
-                const MajNetChartChangeKind Modify = MajNetChartChangeKind.Modified;
+                const ChartChangeKind Add = ChartChangeKind.Added;
+                const ChartChangeKind Remove = ChartChangeKind.Deleted;
+                const ChartChangeKind Modify = ChartChangeKind.Modified;
                 var original = await RefreshAsync();
-                var first = await RefreshAsync(("s23", Remove), ("s8", Remove), ("s2", Remove), ("s1", Modify),
-                    ("s8", Add), ("new", Add), ("temp", Add), ("temp", Remove));
-                Assert.That(first.Take(2).Select(song => song.Id), Is.EqualTo(new[] { "new", "s8" }));
-                Assert.That(first.Positions!.IndexOf("s2"), Is.EqualTo(-1));
-                Assert.That(first.Positions.IndexOf("temp"), Is.EqualTo(-1));
-                Assert.That(original.Positions!.IndexOf("s8"), Is.EqualTo(8));
+                var first = await RefreshAsync((charts[23].Id, Remove), (charts[8].Id, Remove), (charts[2].Id, Remove), (charts[1].Id, Modify),
+                    (charts[8].Id, Add), (newId, Add), (temporaryId, Add), (temporaryId, Remove));
+                Assert.That(first.Take(2).Select(song => song.Id), Is.EqualTo(new[] { newId, charts[8].Id }));
+                Assert.That(first.Positions!.IndexOf(charts[2].Id), Is.EqualTo(-1));
+                Assert.That(first.Positions.IndexOf(temporaryId), Is.EqualTo(-1));
+                Assert.That(original.Positions!.IndexOf(charts[8].Id), Is.EqualTo(8));
                 Assert.That(first.Positions, Is.Not.SameAs(original.Positions));
 
-                var second = await RefreshAsync(("s6", Remove), ("new", Remove), ("s2", Add), ("s8", Modify), ("s22", Modify));
-                Assert.That(second.Positions!.IndexOf("new"), Is.EqualTo(-1));
-                Assert.That(first.Positions.IndexOf("new"), Is.Zero);
-                var third = await RefreshAsync(("s2", Modify), ("s8", Modify), ("s21", Modify));
+                var second = await RefreshAsync((charts[6].Id, Remove), (newId, Remove), (charts[2].Id, Add), (charts[8].Id, Modify), (charts[22].Id, Modify));
+                Assert.That(second.Positions!.IndexOf(newId), Is.EqualTo(-1));
+                Assert.That(first.Positions.IndexOf(newId), Is.Zero);
+                var third = await RefreshAsync((charts[2].Id, Modify), (charts[8].Id, Modify), (charts[21].Id, Modify));
                 Assert.That(third.Positions, Is.SameAs(second.Positions));
                 Assert.That(third[0], Is.Not.SameAs(second[0]));
                 Assert.That(third[1], Is.Not.SameAs(second[1]));
@@ -1474,10 +1532,10 @@ namespace MajdataPlay.Tests.Game.Misc.Base
 
                 var empty = await RefreshAsync(third.Select(song => (song.Id, Remove)).ToArray());
                 Assert.That(empty.Count, Is.Zero);
-                Assert.That(empty.Positions!.IndexOf("s8"), Is.EqualTo(-1));
-                await RefreshAsync(("s8", Add));
-                var last = await RefreshAsync(("s8", Modify));
-                Assert.That(last.Single().Title, Is.EqualTo(infos["s8"].Metadata!.Title));
+                Assert.That(empty.Positions!.IndexOf(charts[8].Id), Is.EqualTo(-1));
+                await RefreshAsync((charts[8].Id, Add));
+                var last = await RefreshAsync((charts[8].Id, Modify));
+                Assert.That(last.Single().Title, Is.EqualTo(infos[charts[8].Id].Metadata!.Title));
                 Assert.That(http.Requests.Any(request => request.Uri.AbsolutePath.EndsWith("maichart/list")), Is.False);
                 ((OnlineSongDetail)last.Single()).Dispose();
             });
@@ -1490,6 +1548,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         {
             return UniTask.ToCoroutine(async () =>
             {
+                var removedId = Guid.NewGuid().ToString();
                 using var http = new StubHttpScope();
                 var endpoint = new ApiEndpoint { Name = "Server", Url = new Uri("https://api.invalid/api/") };
                 _environment.Set(nameof(MajEnv.ApiEndpoints), new[] { endpoint });
@@ -1500,12 +1559,12 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 var charts = new[]
                 {
                     new MajnetSongDetail { Id = "kept", Hash = "first" },
-                    new MajnetSongDetail { Id = "removed", Hash = "second" },
+                    new MajnetSongDetail { Id = removedId, Hash = "second" },
                 };
                 await cache.SyncAsync(endpoint, charts, null, from);
-                var changes = new MajNetChartChanges { IsComplete = true, To = from.AddDays(1) };
+                var changes = new ChartChanges { IsComplete = true, To = from.AddDays(1) };
                 http.Responder = request => StubHttpScope.Respond(System.Net.HttpStatusCode.OK,
-                    request.RequestUri!.AbsolutePath.EndsWith("maichart/changes") ? Serializer.Json.Serialize(changes) : "{}");
+                    request.RequestUri!.AbsolutePath.EndsWith("maichart/changes") ? ApiJson(changes) : "{}");
 
                 await SongStorage.RefreshOnline();
                 var initial = Collection(endpoint.Name);
@@ -1514,16 +1573,16 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 changes.To = from.AddDays(2);
                 await SongStorage.RefreshOnline();
                 Assert.That(Collection(endpoint.Name), Is.SameAs(initial));
-                Assert.That(cache.GetSyncPoint(endpoint)!.Value.ChangesTo, Is.EqualTo(changes.To));
+                Assert.That(cache.GetSyncPoint(endpoint)!.Value.ChangesTo, Is.EqualTo(changes.To.UtcDateTime));
 
                 changes.To = from.AddDays(3);
-                changes.Changes = new[] { new MajNetChartChange { ChartId = removed.Id, Kind = MajNetChartChangeKind.Deleted } };
+                changes.Changes = new[] { new ChartChange { ChartId = Guid.Parse(removed.Id), Kind = ChartChangeKind.Deleted } };
                 using var cancellation = new CancellationTokenSource();
                 var progress = new ProgressRecorder
                 {
                     OnReport = () =>
                     {
-                        if (cache.GetSyncPoint(endpoint)?.ChangesTo == changes.To)
+                        if (cache.GetSyncPoint(endpoint)?.ChangesTo == changes.To.UtcDateTime)
                         {
                             cancellation.Cancel();
                         }
@@ -1545,7 +1604,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
                 Assert.That(((OnlineSongCollection)initial).Positions!.IndexOf(removed.Id), Is.EqualTo(1));
 
                 changes.To = from.AddDays(4);
-                changes.Changes = Array.Empty<MajNetChartChange>();
+                changes.Changes = Array.Empty<ChartChange>();
                 await SongStorage.RefreshOnline();
                 Assert.That(Collection(endpoint.Name).Single().Id, Is.EqualTo(kept.Id));
                 Assert.That(((OnlineSongCollection)Collection(endpoint.Name)).Positions!.IndexOf(removed.Id), Is.EqualTo(-1));

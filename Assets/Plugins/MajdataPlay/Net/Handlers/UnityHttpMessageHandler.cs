@@ -98,10 +98,15 @@ namespace MajdataPlay.Net.Handlers
 
             uwr.redirectLimit = MaxRedirects;
             //uwr.timeout = (int)UnityWebRequestFactory.Timeout.TotalMilliseconds / 1000;
-            //uwr.SetRequestHeader("User-Agent", UnityWebRequestFactory.UserAgent);
 
             foreach (var header in request.Headers)
             {
+                // SetRequestHeader replaces the previous value, so send every User-Agent product in one call.
+                if (string.Equals(header.Key, "User-Agent", StringComparison.OrdinalIgnoreCase))
+                {
+                    uwr.SetRequestHeader(header.Key, string.Join(" ", header.Value));
+                    continue;
+                }
                 foreach (var value in header.Value)
                 {
                     uwr.SetRequestHeader(header.Key, value);

@@ -1,3 +1,5 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
+using Cysharp.Threading.Tasks;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Net;
 using MajdataPlay.Settings;
@@ -7,9 +9,12 @@ using MajdataPlay.Tests.Game.Misc.Support;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using System;
+using System.Collections;
 using System.Linq;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using UnityEngine.TestTools;
 #nullable enable
 namespace MajdataPlay.Tests.Game.Misc.Settings
 {
@@ -195,6 +200,121 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(MajEnv.UserSettingOwner, Is.Null);
         }
 
+        /// <summary>Checks that leaving before the debounce sends only the latest settings through the signed-in SDK.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Detach_UploadsTheLatestSaveBeforeRetiringThePlayer()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var http = new StubHttpScope();
+                InitLocalSettings(8.5f);
+                MajEnv.Online.GetContext(_primary).SetUserProfile(new UserProfile { Username = "player" });
+                UserSettingSync.Api = OnlineUserSettingApi.Shared;
+                UserSettingSync.PushDebounceMilliseconds = 10000;
+                http.RespondWith(HttpStatusCode.OK, "{\"Game\":{\"TapSpeed\":9.5}}");
+                Assert.That(await UserSettingSync.AttachAsync(_primary), Is.EqualTo(UserSettingAttachResult.Attached));
+
+                http.RespondWith(HttpStatusCode.OK, "{}");
+                MajEnv.UserSettings.Game.TapSpeed = 7.5f;
+                Step("OnSave", null, null);
+                MajEnv.UserSettings.Game.TapSpeed = 6.5f;
+                Step("OnSave", null, null);
+                await UserSettingSync.DetachAsync();
+                await MajEnv.Online.LogoutAllAsync();
+
+                var requests = http.Requests;
+                Assert.That(requests, Has.Length.EqualTo(3));
+                Assert.That(requests[1].Uri.AbsolutePath, Is.EqualTo("/api/account/gamesetting"));
+                Assert.That(JObject.Parse(requests[1].Body)["Game"]!["TapSpeed"]!.Value<float>(), Is.EqualTo(6.5f));
+                Assert.That(requests[2].Uri.AbsolutePath, Is.EqualTo("/api/account/logout"));
+                Assert.That(MajEnv.UserSettings.Game.TapSpeed, Is.EqualTo(8.5f));
+                Assert.That(MajEnv.UserSettingOwner, Is.Null);
+            });
+        }
+
+        /// <summary>Checks the synchronous quit path can finish a debounced write without a main-thread continuation.</summary>
+        [Test]
+        public void FlushOnQuit_SendsOnlyTheLastPendingSave()
+        {
+            MajEnv.SetUserSettingSource(UserSettingSource.Remote, _primary);
+            UserSettingSync.PushDebounceMilliseconds = 10000;
+            UserSettingSync.QueuePush("{\"n\":1}");
+            UserSettingSync.QueuePush("{\"n\":2}");
+            UserSettingSync.FlushOnQuit();
+            UserSettingSync.FlushOnQuit();
+            Assert.That(_api.StoreCount, Is.EqualTo(1));
+            Assert.That(_api.LastStoredJson, Is.EqualTo("{\"n\":2}"));
+        }
+
+        /// <summary>Checks that a flush waits for the active write and never overtakes it with a newer document.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Flush_WaitsForTheActiveUploadAndSendsTheLatestDocumentOnce()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _api.StoreResult = gate.Task;
+                MajEnv.SetUserSettingSource(UserSettingSource.Remote, _primary);
+                UserSettingSync.QueuePush("{\"n\":1}");
+                WaitUntil(() => _api.StoreCount == 1);
+                UserSettingSync.QueuePush("{\"n\":2}");
+                UserSettingSync.QueuePush("{\"n\":3}");
+                var flush = UserSettingSync.FlushAsync(TimeSpan.FromSeconds(5)).AsTask();
+                try
+                {
+                    Assert.That(flush.IsCompleted, Is.False);
+                    Assert.That(_api.StoreCount, Is.EqualTo(1));
+                }
+                finally
+                {
+                    gate.TrySetResult(true);
+                }
+                await flush;
+                Assert.That(_api.StoreCount, Is.EqualTo(2));
+                Assert.That(_api.LastStoredJson, Is.EqualTo("{\"n\":3}"));
+            });
+        }
+
+        /// <summary>Checks that a stalled upload is canceled at detach and cannot consume another player's saves.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Detach_TimesOutAndRetiresAStalledUpload()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                InitLocalSettings(8.5f);
+                var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _api.StoreResult = gate.Task;
+                MajEnv.SetUserSettingSource(UserSettingSource.Remote, _primary);
+                UserSettingSync.QueuePush("{\"n\":1}");
+                WaitUntil(() => _api.StoreCount == 1);
+                try
+                {
+                    using var safety = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    await UserSettingSync.DetachAsync(safety.Token);
+                    Assert.That(safety.IsCancellationRequested, Is.False);
+                    Assert.That(_api.StoreToken.IsCancellationRequested, Is.True);
+                    Assert.That(MajEnv.ActiveUserSettingSource, Is.EqualTo(UserSettingSource.Local));
+
+                    var next = new FakeUserSettingApi();
+                    UserSettingSync.Api = next;
+                    UserSettingSync.PushDebounceMilliseconds = 0;
+                    MajEnv.SetUserSettingSource(UserSettingSource.Remote, _primary);
+                    UserSettingSync.QueuePush("{\"n\":2}");
+                    await UserSettingSync.FlushAsync(TimeSpan.FromSeconds(1));
+                    Assert.That(next.LastStoredJson, Is.EqualTo("{\"n\":2}"));
+                    Assert.That(next.StoreCount, Is.EqualTo(1));
+                }
+                finally
+                {
+                    gate.TrySetResult(true);
+                }
+                Assert.That(_api.StoreCount, Is.EqualTo(1));
+            });
+        }
+
         /// <summary>Checks which documents of an account are read as settings, as empty, or as unreadable.</summary>
         [Test]
         public void ReadUserSettings_TellsEmptyAndUnreadableDocumentsApart()
@@ -272,8 +392,17 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             /// <summary>Gets the number of fetches.</summary>
             public int FetchCount { get; private set; }
 
-            /// <summary>Gets the number of stores.</summary>
-            public int StoreCount { get; private set; }
+            /// <summary>The number of uploads that have entered the fake server.</summary>
+            private int _storeCount;
+
+            /// <summary>Gets the published number of stores, including any blocked on the test response.</summary>
+            public int StoreCount => Volatile.Read(ref _storeCount);
+
+            /// <summary>Gets or sets an optional delayed server response.</summary>
+            public Task<bool>? StoreResult { get; set; }
+
+            /// <summary>Gets the cancellation token of the most recent upload.</summary>
+            public CancellationToken StoreToken { get; private set; }
 
             /// <summary>Gets the document of the last store.</summary>
             public string? LastStoredJson { get; private set; }
@@ -288,9 +417,10 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             /// <inheritdoc />
             public ValueTask<bool> StoreAsync(ApiEndpoint endpoint, string json, CancellationToken token)
             {
-                StoreCount++;
                 LastStoredJson = json;
-                return new ValueTask<bool>(true);
+                StoreToken = token;
+                Interlocked.Increment(ref _storeCount);
+                return StoreResult is { } task ? new ValueTask<bool>(task) : new ValueTask<bool>(true);
             }
         }
     }

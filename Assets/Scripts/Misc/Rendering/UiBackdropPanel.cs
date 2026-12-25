@@ -357,9 +357,9 @@ namespace MajdataPlay.Rendering
             get
             {
                 var material = _liquidRenderMaterial != null ? _liquidRenderMaterial : _material;
-                return isActiveAndEnabled && SupportsCurrentStyle && UiPvBackdropBlur.Enabled &&
-                    material != null && material.IsKeywordEnabled(LiquidStyleKeyword) &&
-                    material.GetFloat("_LiquidRefractionReady") > 0.5f;
+                var active = isActiveAndEnabled && SupportsCurrentStyle && UiPvBackdropBlur.Enabled;
+                return active && material != null && material.IsKeywordEnabled(LiquidStyleKeyword)
+                    && material.GetFloat("_LiquidRefractionReady") > 0.5f;
             }
         }
 
@@ -367,8 +367,17 @@ namespace MajdataPlay.Rendering
         internal bool UsesStrongBlur => _useStrongBlur && !IsButton && !IsCategory && !_usePeripheralBackdrop;
 
         /// <summary>Gets the ordered scene prefix consumed independently of the surface's contour role.</summary>
-        internal UiBackdropSourceRole SourceRole => IsButton || (_usePeripheralBackdrop && !IsCategory) ? UiBackdropSourceRole.Peripheral
-            : UsesStrongBlur ? UiBackdropSourceRole.Board : UiBackdropSourceRole.Category;
+        internal UiBackdropSourceRole SourceRole
+        {
+            get
+            {
+                if (IsButton || (_usePeripheralBackdrop && !IsCategory))
+                {
+                    return UiBackdropSourceRole.Peripheral;
+                }
+                return UsesStrongBlur ? UiBackdropSourceRole.Board : UiBackdropSourceRole.Category;
+            }
+        }
 
         /// <summary>Gets whether this surface must fall back to original Alpha unless another panel requests the first capture.</summary>
         internal bool ReusesPanelCaptureOnly => _reusePanelCaptureOnly && !UiPvBackdropBlur.IsLiquidGlass;
@@ -526,14 +535,8 @@ namespace MajdataPlay.Rendering
                 return themed;
             }
             var supportsShape = !IsButton && !IsCategory && image.type == Image.Type.Simple && !image.useSpriteMesh;
-            if (_material == null || _themedMaterial != themed || _sprite != sprite || _supportsShape != supportsShape ||
-                _materialIsRoundedRect != roundedRect ||
-                _materialIsButton != IsButton || _materialIsCategory != IsCategory || _materialUsesStrongBlur != UsesStrongBlur ||
-                _materialSourceRole != SourceRole ||
-                _materialTintStrength != _tintStrength || _materialLiquidTintStrength != _liquidTintStrength ||
-                _materialLiquidArtworkBlend != _liquidArtworkBlend ||
-                _materialFrostStrength != _frostStrength ||
-                _materialFillSamplePosition != _fillSamplePosition)
+            if (_material == null || _themedMaterial != themed || _sprite != sprite
+                || MaterialStyleChanged(supportsShape, roundedRect))
             {
                 ReleaseMaterial();
                 _material = new Material(template)
@@ -543,9 +546,19 @@ namespace MajdataPlay.Rendering
                 };
                 _material.CopyMatchingPropertiesFromMaterial(themed);
                 SetStyleKeyword(_material);
-                _material.renderQueue = SourceRole == UiBackdropSourceRole.Board ? MajUiBackdropBridge.BoardQueue
-                    : IsCategory ? MajUiBackdropBridge.CategoryQueue
-                    : SourceRole == UiBackdropSourceRole.Peripheral ? MajUiBackdropBridge.ButtonBodyQueue : themed.renderQueue;
+                if (SourceRole == UiBackdropSourceRole.Board)
+                {
+                    _material.renderQueue = MajUiBackdropBridge.BoardQueue;
+                }
+                else if (IsCategory)
+                {
+                    _material.renderQueue = MajUiBackdropBridge.CategoryQueue;
+                }
+                else
+                {
+                    var peripheral = SourceRole == UiBackdropSourceRole.Peripheral;
+                    _material.renderQueue = peripheral ? MajUiBackdropBridge.ButtonBodyQueue : themed.renderQueue;
+                }
                 if (themed.IsKeywordEnabled("UNITY_UI_ALPHACLIP"))
                 {
                     _material.EnableKeyword("UNITY_UI_ALPHACLIP");
@@ -571,7 +584,8 @@ namespace MajdataPlay.Rendering
                 _material.SetFloat("_FrostStrength", Mathf.Clamp01(_frostStrength));
                 _material.SetFloat("_BackdropIsButton", SourceRole == UiBackdropSourceRole.Peripheral ? 1f : 0f);
                 _material.SetFloat("_BackdropIsCategory", IsCategory ? 1f : 0f);
-                _material.SetFloat("_BackdropIsNativeControl", !IsButton && !IsCategory && SourceRole != UiBackdropSourceRole.Board ? 1f : 0f);
+                var nativeControl = !IsButton && !IsCategory && SourceRole != UiBackdropSourceRole.Board;
+                _material.SetFloat("_BackdropIsNativeControl", nativeControl ? 1f : 0f);
                 _material.SetFloat("_BackdropUsesPanelBlur", UsesStrongBlur ? 1f : 0f);
                 _material.SetFloat("_BackdropIsRoundedRect", roundedRect ? 1f : 0f);
                 var fillUv = sprite != null ? UnityEngine.Sprites.DataUtility.GetOuterUV(sprite) : new Vector4(0f, 0f, 1f, 1f);
@@ -593,6 +607,28 @@ namespace MajdataPlay.Rendering
             return _material;
         }
 
+        /// <summary>Checks the cached panel shape, role and appearance before reusing a material.</summary>
+        /// <param name="supportsShape">Whether the image supports the panel shape.</param>
+        /// <param name="roundedRect">Whether the image uses the rounded rectangle shader.</param>
+        /// <returns>True when the existing material no longer matches the panel style.</returns>
+        private bool MaterialStyleChanged(bool supportsShape, bool roundedRect)
+        {
+            var shapeChanged = _supportsShape != supportsShape || _materialIsRoundedRect != roundedRect;
+            if (shapeChanged)
+            {
+                return true;
+            }
+            var roleChanged = _materialIsButton != IsButton || _materialIsCategory != IsCategory
+                || _materialUsesStrongBlur != UsesStrongBlur || _materialSourceRole != SourceRole;
+            if (roleChanged)
+            {
+                return true;
+            }
+            var tintChanged = _materialTintStrength != _tintStrength || _materialLiquidTintStrength != _liquidTintStrength;
+            return tintChanged || _materialLiquidArtworkBlend != _liquidArtworkBlend
+                || _materialFrostStrength != _frostStrength || _materialFillSamplePosition != _fillSamplePosition;
+        }
+
         /// <summary>Synchronizes the liquid contour and explicit tint source after layout without rebuilding native UI meshes.</summary>
         private void UpdateLiquidGeometry()
         {
@@ -609,17 +645,18 @@ namespace MajdataPlay.Rendering
             var tintChanged = UpdateLiquidTintSource();
             var rect = image.GetPixelAdjustedRect();
             var sprite = _sprite;
-            var nativeContour = sprite == null && _materialIsRoundedRect && image.type == Image.Type.Simple &&
-                !image.useSpriteMesh && !IsButton && !_liquidEllipse && !_liquidClippedCircle &&
-                rect.width > 0f && rect.height > 0f;
+            var simpleRect = sprite == null && _materialIsRoundedRect && image.type == Image.Type.Simple && !image.useSpriteMesh;
+            var rectangularPanel = simpleRect && !IsButton && !_liquidEllipse && !_liquidClippedCircle;
+            var nativeContour = rectangularPanel && rect.width > 0f && rect.height > 0f;
             var usesLegacyMesh = UiAtlasMeshGenerator.TryGetLegacy(sprite, out var legacy, out _);
             if (usesLegacyMesh)
             {
                 sprite = legacy;
             }
             var hasOpticalContour = sprite != null;
-            if (sprite != null && image.preserveAspect && image.type == Image.Type.Simple &&
-                rect.width > 0f && rect.height > 0f && sprite.rect.height > 0f)
+            var preserveAspect = hasOpticalContour && image.preserveAspect && image.type == Image.Type.Simple;
+            var canFitSprite = preserveAspect && rect.width > 0f && rect.height > 0f;
+            if (canFitSprite && sprite!.rect.height > 0f)
             {
                 var aspect = sprite.rect.width / sprite.rect.height;
                 if (aspect > rect.width / rect.height)
@@ -654,7 +691,10 @@ namespace MajdataPlay.Rendering
             }
             var worldToLocal = image.rectTransform.worldToLocalMatrix;
             var logicalRect = new Vector4(rect.center.x, rect.center.y, halfWidth, halfHeight);
-            var shape = new Vector4(radius, ellipse ? 1f : 0f, _liquidClippedCircle ? 1f : 0f, hasOpticalContour ? 1f : 0f);
+            var ellipseFlag = ellipse ? 1f : 0f;
+            var clipFlag = _liquidClippedCircle ? 1f : 0f;
+            var contourFlag = hasOpticalContour ? 1f : 0f;
+            var shape = new Vector4(radius, ellipseFlag, clipFlag, contourFlag);
             var corners = new Vector4(radius, radius, radius, radius);
             var sourceRect = Vector4.zero;
             var sourceCorners = Vector4.zero;
@@ -673,14 +713,25 @@ namespace MajdataPlay.Rendering
                     Mathf.Clamp(material.GetFloat("_RadiusBL"), 0f, shortHalfSize));
             }
             var circleRadius = Mathf.Max(0f, _liquidCircleRadius) * rect.width;
-            var circle = hasOpticalContour ? opticalContour.Circle : new Vector4(
-                _liquidCircleCenter.x * rect.width, _liquidCircleCenter.y * rect.height,
-                circleRadius, circleRadius * Mathf.Clamp(_liquidCircleAspect, 0.1f, 4f));
-            var clipBlend = hasOpticalContour ? opticalContour.ClipSmoothness
-                : Mathf.Clamp(_liquidClipSmoothness, 0f, 0.1f) * rect.width;
+            Vector4 circle;
+            float clipBlend;
+            if (hasOpticalContour)
+            {
+                circle = opticalContour.Circle;
+                clipBlend = opticalContour.ClipSmoothness;
+            }
+            else
+            {
+                circle = new Vector4(_liquidCircleCenter.x * rect.width, _liquidCircleCenter.y * rect.height,
+                    circleRadius, circleRadius * Mathf.Clamp(_liquidCircleAspect, 0.1f, 4f));
+                clipBlend = Mathf.Clamp(_liquidClipSmoothness, 0f, 0.1f) * rect.width;
+            }
             var rootCanvas = image.canvas != null ? image.canvas.rootCanvas : null;
-            var toCanvas = rootCanvas != null
-                ? rootCanvas.transform.worldToLocalMatrix * image.rectTransform.localToWorldMatrix : Matrix4x4.identity;
+            var toCanvas = Matrix4x4.identity;
+            if (rootCanvas != null)
+            {
+                toCanvas = rootCanvas.transform.worldToLocalMatrix * image.rectTransform.localToWorldMatrix;
+            }
             var scaleX = toCanvas.MultiplyVector(Vector3.right).magnitude;
             var scaleY = toCanvas.MultiplyVector(Vector3.up).magnitude;
             var unitsPerDesignUnit = Mathf.Min(CanvasUnitsPerDesignUnit / Mathf.Max(Mathf.Min(scaleX, scaleY), 0.0001f),
@@ -699,15 +750,20 @@ namespace MajdataPlay.Rendering
             // A 1.2 thickness-to-width ratio retains an ordered inward lens without image folds.
             var reflectionScale = _liquidSuppressContourGlint ? 0f : unitsPerDesignUnit;
             var optics = new Vector4(bevelWidth, bevelWidth * 1.2f, 1.5f * reflectionScale, 0.875f * reflectionScale);
-            var artworkProtection = hasOpticalContour && _liquidOriginalArtworkLeft.x > 0f
-                ? new Vector4((Mathf.Clamp01(_liquidOriginalArtworkLeft.x) - 0.5f) * opticalContour.Size.x,
-                    Mathf.Clamp(_liquidOriginalArtworkLeft.y, 0f, 0.5f) * opticalContour.Size.x, 1f, 0f)
-                : Vector4.zero;
-            var changed = !_liquidGeometryInitialized || _liquidWorldToLocal != worldToLocal ||
-                _liquidNativeContour != nativeContour ||
-                _liquidRect != logicalRect || _liquidShape != shape || _liquidCorners != corners || _liquidOptics != optics ||
-                _liquidSpriteRect != sourceRect || _liquidSpriteCorners != sourceCorners || _liquidCircle != circle ||
-                _liquidClipBlend != clipBlend || _liquidArtworkProtection != artworkProtection;
+            var artworkProtection = Vector4.zero;
+            if (hasOpticalContour && _liquidOriginalArtworkLeft.x > 0f)
+            {
+                var left = (Mathf.Clamp01(_liquidOriginalArtworkLeft.x) - 0.5f) * opticalContour.Size.x;
+                var width = Mathf.Clamp(_liquidOriginalArtworkLeft.y, 0f, 0.5f) * opticalContour.Size.x;
+                artworkProtection = new Vector4(left, width, 1f, 0f);
+            }
+            var transformChanged = !_liquidGeometryInitialized || _liquidWorldToLocal != worldToLocal
+                || _liquidNativeContour != nativeContour;
+            var shapeChanged = transformChanged || _liquidRect != logicalRect || _liquidShape != shape
+                || _liquidCorners != corners || _liquidOptics != optics;
+            var contourChanged = shapeChanged || _liquidSpriteRect != sourceRect || _liquidSpriteCorners != sourceCorners
+                || _liquidCircle != circle;
+            var changed = contourChanged || _liquidClipBlend != clipBlend || _liquidArtworkProtection != artworkProtection;
             if (changed)
             {
                 _liquidWorldToLocal = worldToLocal;
@@ -724,9 +780,14 @@ namespace MajdataPlay.Rendering
                 _liquidGeometryInitialized = true;
                 var atlas = UiGlassOpticsAtlas.Load();
                 _bakedProfileTexture = atlas != null ? atlas.ProfileTexture : null;
-                _bakedContourTexture = atlas != null && hasOpticalContour &&
-                    atlas.TryResolve(in opticalContour, material.GetVector("_LiquidGlassUvToLocal"),
-                        out _bakedContourUv, out _bakedContourClamp, out _bakedContourDecode) ? atlas.DistanceTexture : null;
+                Texture2D? contourTexture = null;
+                if (atlas != null && hasOpticalContour)
+                {
+                    var resolved = atlas.TryResolve(in opticalContour, material.GetVector("_LiquidGlassUvToLocal"),
+                        out _bakedContourUv, out _bakedContourClamp, out _bakedContourDecode);
+                    contourTexture = resolved ? atlas.DistanceTexture : null;
+                }
+                _bakedContourTexture = contourTexture;
             }
             if (changed || tintChanged)
             {
@@ -735,10 +796,13 @@ namespace MajdataPlay.Rendering
             // MaskableGraphic can own a separate stencil clone. Update that actual draw material
             // as well, otherwise moving categories would retain an earlier contour under a Mask.
             var rendered = image.canvasRenderer.materialCount > 0 ? image.canvasRenderer.GetMaterial(0) : null;
-            if (rendered != null && rendered != material && rendered.shader == material.shader &&
-                (changed || tintChanged || rendered != _liquidRenderMaterial))
+            if (rendered != null && rendered != material && rendered.shader == material.shader)
             {
-                SetLiquidGeometry(rendered);
+                var needsSync = changed || tintChanged || rendered != _liquidRenderMaterial;
+                if (needsSync)
+                {
+                    SetLiquidGeometry(rendered);
+                }
             }
             _liquidRenderMaterial = rendered;
         }
@@ -885,11 +949,13 @@ namespace MajdataPlay.Rendering
             var circleRadius = Mathf.Max(0f, _liquidCircleRadius) * size.x;
             var circle = new Vector4(center.x, center.y, circleRadius,
                 circleRadius * Mathf.Clamp(_liquidCircleAspect, 0.1f, 4f));
+            var ellipseFlag = ellipse ? 1f : 0f;
+            var clipFlag = _liquidClippedCircle ? 1f : 0f;
+            var smoothness = Mathf.Clamp(_liquidClipSmoothness, 0f, 0.1f) * size.x;
+            var alphaThreshold = _liquidArtworkContour ? Mathf.Clamp01(_fillAlpha) * 0.5f : 0f;
             return new UiGlassOpticsAtlas.Contour(_opticalSpriteName, size, sourceRect,
-                new Vector4(radius, radius, radius, radius),
-                new Vector2(ellipse ? 1f : 0f, _liquidClippedCircle ? 1f : 0f), circle,
-                Mathf.Clamp(_liquidClipSmoothness, 0f, 0.1f) * size.x,
-                _liquidArtworkContour ? Mathf.Clamp01(_fillAlpha) * 0.5f : 0f);
+                new Vector4(radius, radius, radius, radius), new Vector2(ellipseFlag, clipFlag), circle,
+                smoothness, alphaThreshold);
         }
 
         /// <summary>Refreshes the liquid panel policy and inherited tint without rebuilding materials.</summary>
@@ -933,10 +999,14 @@ namespace MajdataPlay.Rendering
                 }
             }
             // Losing an inherited source may change surface parameters, but never the draw queue or shader.
-            var isPanel = UsesStrongBlur || (IsCategory && !_materialIsRoundedRect)
-                || (!IsButton && !IsCategory && !_usePeripheralBackdrop && source != null);
-            var changed = !_liquidSourceTintInitialized || _liquidIsPanel != isPanel || _liquidSourceTexture != texture ||
-                _liquidSourceUv != fillUv || _liquidSourceColor != color;
+            var isPanel = UsesStrongBlur || (IsCategory && !_materialIsRoundedRect);
+            if (!isPanel)
+            {
+                var inheritsBackdrop = !IsButton && !IsCategory && !_usePeripheralBackdrop;
+                isPanel = inheritsBackdrop && source != null;
+            }
+            var sourceChanged = !_liquidSourceTintInitialized || _liquidIsPanel != isPanel || _liquidSourceTexture != texture;
+            var changed = sourceChanged || _liquidSourceUv != fillUv || _liquidSourceColor != color;
             _liquidIsPanel = isPanel;
             _liquidSourceTexture = texture;
             _liquidSourceUv = fillUv;

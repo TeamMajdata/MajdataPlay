@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.IO;
 using System.Linq;
@@ -81,18 +82,13 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             Assert.That(MajEnv.FRAME_LENGTH_MSEC, Is.EqualTo(1000f / 60).Within(1e-4f));
             Assert.That(MajEnv.SupportedAudioFormats, Does.Contain(".mp3"));
             Assert.That(MajEnv.SupportedVideoFormats, Does.Contain(".mp4"));
-#if UNITY_ANDROID
-            Assert.That(MajEnv.HTTP_USER_AGENT, Does.StartWith("MajdataPlay Android/"));
-#elif UNITY_IOS
-            Assert.That(MajEnv.HTTP_USER_AGENT, Does.StartWith("MajdataPlay iOS/"));
-#else
-            Assert.That(MajEnv.HTTP_USER_AGENT, Does.StartWith("MajdataPlay/"));
-#endif
+            Assert.That(MajEnv.UserAgent, Is.EqualTo($"{MajEnv.ProductName}/{MajInstances.GameVersion}"));
             Assert.That(MajEnv.Randomizer, Is.SameAs(MajEnv.Randomizer));
             Assert.That(MajEnv.GameProcess.Id, Is.GreaterThan(0));
             Assert.That(MajEnv.GlobalCT.IsCancellationRequested, Is.False);
-            Assert.That(MajEnv.SharedHttpClient, Is.Not.SameAs(MajEnv.BackgroundHttpClient));
+            Assert.That(Handler.CookieContainer, Is.Null, "Public requests must not send account cookies.");
             Assert.That(MajEnv.SharedHttpClient.Timeout, Is.EqualTo(MajEnv.HttpTimeout));
+            Assert.That(MajEnv.SharedHttpClient.DefaultRequestHeaders.UserAgent.ToString(), Is.EqualTo(MajEnv.UserAgent));
             Assert.That(MajEnv.UserJsonReaderOption.Converters, Is.Not.Empty);
             Assert.That(MajInstances.GameVersion.ToString(), Is.EqualTo("0.1.51"));
         }
@@ -535,10 +531,14 @@ namespace MajdataPlay.Tests.Game.Misc.Base
         {
             MajEnv.SystemSettings.Network.Online.ApiEndpoints = new[]
             {
-                new ApiEndpoint { Name = "Main", Url = new Uri("https://example.invalid/api"), Username = "u", Password = "p" },
+                new ApiEndpoint { Name = "Main", Url = new Uri("https://example.invalid/api"), Username = "u", Password = "p", AutoLogin = true },
                 new ApiEndpoint { Name = "Duplicate", Url = new Uri("https://example.invalid/api/") },
                 new ApiEndpoint { Name = string.Empty, Url = new Uri("https://unnamed.invalid/") },
                 new ApiEndpoint { Name = "NoUrl", Url = null! },
+                new ApiEndpoint { Name = "Relative", Url = new Uri("api", UriKind.Relative) },
+                new ApiEndpoint { Name = "Query", Url = new Uri("https://example.invalid/api?test=true") },
+                new ApiEndpoint { Name = "Fragment", Url = new Uri("https://example.invalid/api#test") },
+                new ApiEndpoint { Name = "Unsupported", Url = new Uri("ftp://example.invalid/api/") },
                 new ApiEndpoint { Name = "Other", Url = new Uri("https://other.invalid/v1/"), Username = "x", Password = "y" },
             };
 
@@ -547,9 +547,14 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             var endpoints = MajEnv.ApiEndpoints!;
             Assert.That(endpoints.Select(endpoint => endpoint.Name), Is.EqualTo(new[] { "Main", "Other" }));
             Assert.That(endpoints[0].Url.OriginalString, Is.EqualTo("https://example.invalid/api/"));
-            Assert.That(endpoints[0].RuntimeConfig.AuthUsername, Is.EqualTo("u"));
-            Assert.That(endpoints[0].RuntimeConfig.AuthPassword, Is.EqualTo("p"));
-            Assert.That(endpoints[1].RuntimeConfig.AuthUsername, Is.EqualTo("x"));
+            Assert.That(endpoints[0].AutoLogin, Is.True);
+            Assert.That(MajEnv.Online.GetContext(endpoints[0]).AuthUsername, Is.EqualTo("u"));
+            Assert.That(MajEnv.Online.GetContext(endpoints[0]).AuthPassword, Is.EqualTo("p"));
+            Assert.That(MajEnv.Online.GetContext(endpoints[1]).AuthUsername, Is.EqualTo("x"));
+
+            MajEnv.Online.GetContext(endpoints[1]).SetUserProfile(new UserProfile { Username = "player" });
+            Step("InitOnlineEndpoints");
+            Assert.That(MajEnv.Online.FindContext(endpoints[1]), Is.Null);
         }
 
         /// <summary>Checks the proxy configuration for disabled, invalid, unsupported and credentialed proxies.</summary>

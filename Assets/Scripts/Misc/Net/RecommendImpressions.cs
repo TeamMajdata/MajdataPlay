@@ -102,9 +102,10 @@ namespace MajdataPlay.Net
             }
             var endpoint = recommendCollection.Source;
             var generation = SongStorage.GetRecommendGeneration(endpoint);
-            if (!s_entries.TryGetValue(endpoint, out var entry))
+            var session = MajEnv.Online.FindContext(endpoint);
+            if (!s_entries.TryGetValue(endpoint, out var entry) || entry.Session != session)
             {
-                entry = new TrackerEntry(endpoint, generation);
+                entry = new TrackerEntry(session, generation);
                 s_entries[endpoint] = entry;
             }
             else if (entry.Generation != generation)
@@ -115,7 +116,11 @@ namespace MajdataPlay.Net
             }
             return entry;
         }
-        private static async UniTaskVoid SendAsync(ApiEndpoint endpoint, string[] chartHashes, Task? sendAfter)
+        /// <summary>Reports a batch only for the player who saw the corresponding charts.</summary>
+        /// <param name="context">The original endpoint session.</param>
+        /// <param name="chartHashes">The chart hashes in this batch.</param>
+        /// <param name="sendAfter">The optional refresh that records the feed on the server.</param>
+        private static async UniTaskVoid SendAsync(ApiEndpointContext context, string[] chartHashes, Task? sendAfter)
         {
             try
             {
@@ -131,11 +136,27 @@ namespace MajdataPlay.Net
                         MajDebug.LogException(e);
                     }
                 }
-                await Online.Recommend.PostImpressionsAsync(endpoint, chartHashes);
+                await UniTask.SwitchToThreadPool();
+                if (context.IsLoggedIn)
+                {
+                    var result = await context.Client.Recommendations.ReportImpressionsAsync(chartHashes, MajEnv.GlobalCT);
+                    if (!result.IsSuccess)
+                    {
+                        MajDebug.LogWarning("Network", $"[Online] Impression report failed. Status={result.StatusCode}, error={result.Error?.Kind}");
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (MajEnv.GlobalCT.IsCancellationRequested || !context.IsLoggedIn)
+            {
+                // Impression reports are best effort and stop with the session.
+            }
+            catch (ObjectDisposedException) when (!context.IsLoggedIn)
+            {
+                // The player left while the report was being sent.
             }
             catch (Exception e)
             {
-                MajDebug.LogException(e);
+                MajDebug.LogException("Network", e);
             }
         }
         private sealed class TrackerEntry
@@ -147,22 +168,26 @@ namespace MajdataPlay.Net
             /// </summary>
             public Task? SendAfter { get; set; }
 
-            private readonly ApiEndpoint _endpoint;
+            /// <summary>Gets the session that received the tracked recommendations.</summary>
+            public ApiEndpointContext? Session { get; }
 
-            public TrackerEntry(ApiEndpoint endpoint, int generation)
+            /// <summary>Starts a fresh impression batch for the current player.</summary>
+            /// <param name="session">The owner of the feed, or null for guests.</param>
+            /// <param name="generation">The initial feed generation.</param>
+            public TrackerEntry(ApiEndpointContext? session, int generation)
             {
-                _endpoint = endpoint;
+                Session = session;
                 Generation = generation;
                 Tracker = new ImpressionTracker(() => Time.realtimeSinceStartupAsDouble, Send, () => FlushLaterAsync().Forget());
             }
             private void Send(string[] chartHashes)
             {
                 // Impressions belong to the logged-in user; after logout the server would reject them anyway
-                if (s_isQuitting || !_endpoint.RuntimeConfig.IsLoggedIn)
+                if (s_isQuitting || Session is not { IsLoggedIn: true } session)
                 {
                     return;
                 }
-                SendAsync(_endpoint, chartHashes, SendAfter).Forget();
+                SendAsync(session, chartHashes, SendAfter).Forget();
             }
             private async UniTaskVoid FlushLaterAsync()
             {

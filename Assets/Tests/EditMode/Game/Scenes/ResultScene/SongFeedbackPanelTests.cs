@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using System.Linq;
@@ -351,24 +352,6 @@ namespace MajdataPlay.Tests.Game.Scenes.ResultScene
             Assert.That(missing.ToString(), Is.Empty, $"The panel face has no glyph for: {missing}");
         }
 
-        /// <summary>Checks that showing the recording timer needs no new glyphs on its first frame.</summary>
-        /// <param name="language">The language of the save message.</param>
-        [TestCase("zh-CN")]
-        [TestCase("zh-TW")]
-        [TestCase("en-US")]
-        [TestCase("ja-JP")]
-        public void ConfirmationFont_ContainsTheRecordingTimer(string language)
-        {
-            var face = LoadPanelFace();
-            var document = AssetDatabase.LoadAssetAtPath<TextAsset>($"Assets/Resources/Langs/{language}.json");
-            var text = JObject.Parse(document.text)["Translations"]?["MAJTEXT_SAVING_RECORDING"]?.Value<string>();
-            Assert.That(text, Is.Not.Null.And.Not.Empty);
-            foreach (var character in text + " 0123456789s")
-            {
-                Assert.That(face.HasCharacter(character), Is.True, $"Missing recording timer glyph '{character}' in {language}");
-            }
-        }
-
         /// <summary>
         /// Checks that re-enabling the panel while the like contact stays held does not vote until the contact releases
         /// and a new press arrives.
@@ -431,8 +414,9 @@ namespace MajdataPlay.Tests.Game.Scenes.ResultScene
                 Username = "user",
                 Password = "pass"
             };
-            endpoint.RuntimeConfig.IsLoggedIn = true;
-            endpoint.RuntimeConfig.AuthMethod = NetAuthMethodOption.QRCode;
+            var context = MajEnv.Online.GetContext(endpoint);
+            context.SetUserProfile(new UserProfile { Username = "player" });
+            context.SetAuthentication(NetAuthMethodOption.QRCode);
             var detail = new MajnetSongDetail
             {
                 Id = Guid.NewGuid().ToString(),

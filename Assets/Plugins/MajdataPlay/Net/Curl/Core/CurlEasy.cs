@@ -1,5 +1,6 @@
 ﻿using MajdataPlay.Net.Curl.Core.PInvoke;
 using MajdataPlay.Net.Curl.Lifecycle;
+using MajdataPlay.Net.Curl.Utils;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -94,7 +95,7 @@ namespace MajdataPlay.Net.Curl.Core
             ClearSList();
             foreach (var header in headers)
             {
-                var headerString = $"{header.Key}: {string.Join(", ", header.Value)}";
+                var headerString = $"{header.Key}: {CurlUtility.FormatHeaderValue(header)}";
                 AppendSList(headerString);
             }
             SetOption(CurlOption.HttpHeader, _headersList);

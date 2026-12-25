@@ -243,11 +243,11 @@ namespace MajdataPlay.Rendering
             get
             {
                 EnsureRenderer();
-                return _sharedMaterial != null
-                    ? _sharedMaterial
-                    : _meshRenderer != null
-                        ? _meshRenderer.sharedMaterial
-                        : null;
+                if (_sharedMaterial != null)
+                {
+                    return _sharedMaterial;
+                }
+                return _meshRenderer != null ? _meshRenderer.sharedMaterial : null;
             }
             set
             {
@@ -418,12 +418,9 @@ namespace MajdataPlay.Rendering
                 MarkColorDirty();
             }
 
-            if (_flipX != _appliedFlipX ||
-                _flipY != _appliedFlipY ||
-                _drawMode != _appliedDrawMode ||
-                !_size.Equals(_appliedSize) ||
-                _tileMode != _appliedTileMode ||
-                _adaptiveModeThreshold != _appliedAdaptiveModeThreshold)
+            var flipChanged = _flipX != _appliedFlipX || _flipY != _appliedFlipY;
+            var geometryChanged = flipChanged || _drawMode != _appliedDrawMode || !_size.Equals(_appliedSize);
+            if (geometryChanged || _tileMode != _appliedTileMode || _adaptiveModeThreshold != _appliedAdaptiveModeThreshold)
             {
                 MarkGeometryDirty();
             }

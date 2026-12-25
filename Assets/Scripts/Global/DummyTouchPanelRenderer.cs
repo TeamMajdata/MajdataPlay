@@ -181,10 +181,8 @@ namespace MajdataPlay
         /// <returns>Whether all four components are finite.</returns>
         private static bool IsFinite(Vector4 value)
         {
-            return !float.IsNaN(value.x) && !float.IsInfinity(value.x) &&
-                !float.IsNaN(value.y) && !float.IsInfinity(value.y) &&
-                !float.IsNaN(value.z) && !float.IsInfinity(value.z) &&
-                !float.IsNaN(value.w) && !float.IsInfinity(value.w);
+            var xyFinite = float.IsFinite(value.x) && float.IsFinite(value.y);
+            return xyFinite && float.IsFinite(value.z) && float.IsFinite(value.w);
         }
 
         /// <summary>Conservatively transforms a local box without allocating corner arrays.</summary>

@@ -86,6 +86,8 @@ namespace MajdataPlay.Tests.Plugins.Net.Curl
             using var server = LoopbackHttpServer.Respond(200, "hello", "Content-Type: text/plain; charset=utf-8", "X-Test: one");
             using var handler = new CurlHttpMessageHandler();
             using var client = new HttpClient(handler);
+            const string UserAgent = "TestClient Android/1.0";
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
             using var request = new HttpRequestMessage(HttpMethod.Get, server.Url + "path?q=1");
             request.Headers.Add("X-Request", "abc");
 
@@ -105,6 +107,7 @@ namespace MajdataPlay.Tests.Plugins.Net.Curl
             Assert.That(received!.Method, Is.EqualTo("GET"));
             Assert.That(received.Target, Is.EqualTo("/path?q=1"));
             Assert.That(received.GetHeader("X-Request"), Is.EqualTo("abc"));
+            Assert.That(received.GetHeader("User-Agent"), Is.EqualTo(UserAgent));
         });
 
         /// <summary>Checks that the response reports the HTTP version of the server's status line.</summary>
@@ -724,6 +727,39 @@ namespace MajdataPlay.Tests.Plugins.Net.Curl
             Assert.That(received!.GetHeader("Cookie"), Is.EqualTo("session=abc"));
             Assert.That(cookies.GetCookies(uri)["token"]!.Value, Is.EqualTo("xyz"));
         });
+
+        /// <summary>Checks cookie isolation and manual redirects while the parent transport keeps its defaults.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Sessions_ShareTransportWithoutSharingCookieStores()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var server = new LoopbackHttpServer((request, stream, token) => request.Target == "/redirect"
+                    ? LoopbackHttpServer.WriteResponseAsync(stream, 302, Array.Empty<byte>(), "Location: /target", "Set-Cookie: player=one; Path=/")
+                    : LoopbackHttpServer.WriteResponseAsync(stream, 200, Array.Empty<byte>()));
+                using var transport = new CurlHttpMessageHandler { CookieContainer = new CookieContainer() };
+                var cookies = new CookieContainer();
+                using (var signedIn = new HttpClient(transport.CreateSessionHandler(cookies)))
+                {
+                    using var redirect = await SendAsync(signedIn, new HttpRequestMessage(HttpMethod.Get, server.Url + "redirect"));
+                    Assert.That(redirect.StatusCode, Is.EqualTo(HttpStatusCode.Redirect));
+                }
+                using var background = new HttpClient(transport.CreateSessionHandler(cookies));
+                using var guest = new HttpClient(transport.CreateSessionHandler(new CookieContainer()));
+                using var download = new HttpClient(transport.CreateSessionHandler(null));
+                using var memberResponse = await SendAsync(background, new HttpRequestMessage(HttpMethod.Get, server.Url + "feed"));
+                using var guestResponse = await SendAsync(guest, new HttpRequestMessage(HttpMethod.Get, server.Url + "guest"));
+                using var publicResponse = await SendAsync(download, new HttpRequestMessage(HttpMethod.Get, server.Url + "public"));
+                var requests = server.Requests.ToArray();
+                Assert.That(requests, Has.Length.EqualTo(4));
+                Assert.That(requests[1].GetHeader("Cookie"), Is.EqualTo("player=one"));
+                Assert.That(requests[2].GetHeader("Cookie"), Is.Null);
+                Assert.That(requests[3].GetHeader("Cookie"), Is.Null);
+                Assert.That(transport.CookieContainer!.Count, Is.Zero);
+                Assert.That(transport.AllowAutoRedirect, Is.True);
+            });
+        }
 
         /// <summary>Checks that pre-authentication sends basic credentials with the first request.</summary>
         /// <returns>The test coroutine.</returns>

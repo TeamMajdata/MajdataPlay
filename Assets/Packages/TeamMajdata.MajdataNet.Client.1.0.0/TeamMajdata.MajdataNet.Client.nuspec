@@ -1,0 +1,18 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>TeamMajdata.MajdataNet.Client</id>
+    <version>1.0.0</version>
+    <authors>TeamMajdata</authors>
+    <license type="file">LICENSE</license>
+    <licenseUrl>https://aka.ms/deprecateLicenseUrl</licenseUrl>
+    <readme>README.md</readme>
+    <description>Typed HTTP client for the MajdataNET API, including game, organizer and administrator operations.</description>
+    <repository type="git" url="https://github.com/TeamMajdata/MajdataNet.Client" commit="923278607d6469f731028ee048210513baaeeaf3" />
+    <dependencies>
+      <group targetFramework=".NETStandard2.1">
+        <dependency id="System.Text.Json" version="10.0.16" exclude="Build,Analyzers" />
+      </group>
+    </dependencies>
+  </metadata>
+</package>

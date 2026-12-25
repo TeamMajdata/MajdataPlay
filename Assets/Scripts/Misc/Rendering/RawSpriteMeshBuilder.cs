@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
+#nullable enable
 namespace MajdataPlay.Rendering
 {
     internal static class RawSpriteMeshBuilder
@@ -34,7 +35,9 @@ namespace MajdataPlay.Rendering
             var indices = new int[quadCount * 6];
             var pivot = new Vector2(sprite.pivot.x / rect.width, sprite.pivot.y / rect.height);
             var offset = Vector2.Scale(pivot, size);
-            var scale = new Vector2(flipX ? -1f : 1f, flipY ? -1f : 1f);
+            var scaleX = flipX ? -1f : 1f;
+            var scaleY = flipY ? -1f : 1f;
+            var scale = new Vector2(scaleX, scaleY);
             GetUVTransform(sprite, out var uvOrigin, out var uvX, out var uvY);
 
             var q = 0;

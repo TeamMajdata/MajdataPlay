@@ -101,15 +101,6 @@ namespace MajdataPlay.Net
         public string Name { get; init; } = "fixture";
         /// <summary>Gets the endpoint URI, never contacted by this harness.</summary>
         public Uri Url { get; init; } = new Uri("https://chart-storage.invalid/");
-        /// <summary>Gets the authentication boundary.</summary>
-        public TestEndpointConfig RuntimeConfig { get; } = new TestEndpointConfig();
-    }
-
-    /// <summary>Supplies the endpoint authentication flag.</summary>
-    public sealed class TestEndpointConfig
-    {
-        /// <summary>Gets whether the offline endpoint is authenticated.</summary>
-        public bool IsLoggedIn { get; set; }
     }
 
     /// <summary>Provides explicit in-process chart-list and playlist fixtures without any network execution.</summary>
@@ -144,6 +135,17 @@ namespace MajdataPlay.Net
         /// <summary>Supplies the account APIs read by production storage.</summary>
         internal static class Account
         {
+            /// <summary>Gets the endpoints signed in by the active playlist fixture.</summary>
+            internal static HashSet<ApiEndpoint> SignedInEndpoints { get; } = new();
+
+            /// <summary>Checks whether a fixture endpoint is signed in.</summary>
+            /// <param name="endpoint">The endpoint to look up.</param>
+            /// <returns>True for endpoints in the current signed-in set.</returns>
+            public static bool IsLoggedIn(ApiEndpoint endpoint)
+            {
+                return SignedInEndpoints.Contains(endpoint);
+            }
+
             /// <summary>Runs only an explicitly configured in-process playlist response.</summary>
             /// <param name="endpoint">The requested endpoint.</param>
             /// <param name="cancellationToken">Cancels the deterministic offline API boundary.</param>

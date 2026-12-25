@@ -41,7 +41,6 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             PrivateMember.SetField(_indicator, "_successIconDisplayer", _success);
             PrivateMember.SetField(_indicator, "_errorIconDisplayer", _error);
             PrivateMember.SetField(_indicator, "_textDisplayer", _text);
-            Activate(_indicator);
         }
 
         /// <summary>Checks that uploading shows only the uploading icon and pulses its alpha.</summary>
@@ -49,9 +48,11 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
         [UnityTest]
         public IEnumerator SetUploading_ShowsUploadingIconAndAnimatesAlpha()
         {
+            Assert.That(_indicator.gameObject.activeSelf, Is.False);
             _indicator.SetUploading();
             yield return null;
             yield return null;
+            Assert.That(_indicator.gameObject.activeSelf, Is.True);
 
             Assert.That(_uploading.gameObject.activeSelf, Is.True);
             Assert.That(_success.gameObject.activeSelf, Is.False);
@@ -59,7 +60,6 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             Assert.That(PrivateMember.GetField<MotionHandle>(_indicator, "_iconAnimHandle").IsActive(), Is.True);
             Assert.That(_uploading.color.r, Is.EqualTo(0.3098039f).Within(1e-4f));
 
-            // The looping motion is not bound to the indicator's lifetime, so the test stops it explicitly.
             _indicator.SetError();
         }
 

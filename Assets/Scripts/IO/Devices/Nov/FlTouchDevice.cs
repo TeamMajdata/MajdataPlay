@@ -1,4 +1,5 @@
 #if UNITY_STANDALONE_WIN
+#nullable enable
 using System;
 using System.Collections.Generic;
 using MajdataPlay.Settings;
@@ -38,9 +39,13 @@ namespace MajdataPlay.IO
         protected override string DiagnosticName => "FL";
 
         protected override UsbEndpoint ResolveEndpoint(WinUsbIo.DevicePath devicePath)
-            => devicePath.InterfaceNumber == 0
-                ? new UsbEndpoint(0, 0x81)
-                : throw new InvalidOperationException($"FLTouch 设备接口号不支持: {devicePath.InterfaceNumber}");
+        {
+            if (devicePath.InterfaceNumber != 0)
+            {
+                throw new InvalidOperationException($"FLTouch 设备接口号不支持: {devicePath.InterfaceNumber}");
+            }
+            return new UsbEndpoint(0, 0x81);
+        }
 
         protected override void InitializeDevice(WinUsbIo.Device device)
         {

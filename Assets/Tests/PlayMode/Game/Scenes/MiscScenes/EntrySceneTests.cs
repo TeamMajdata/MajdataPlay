@@ -1,3 +1,4 @@
+using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using LitMotion;
@@ -295,6 +296,51 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             Assert.That(PrivateMember.GetField<ApiEndpoint[]>(login, "_enabledEndpoints"), Is.Empty);
         }
 
+        /// <summary>Checks that a rejected startup sign-in leaves the form editable and the saved setting intact.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Login_FailedAutoLoginDoesNotChangeTheEndpointOrRetry()
+        {
+            var login = CreateLogin();
+            PrivateMember.SetField(login, "_sceneTitle", CreateText("Title", login.transform));
+            PrivateMember.SetField(login, "_qrCodeLoading", CreateRect("LoadingQR", login.transform));
+            PrivateMember.SetField(login, "_qrCodeErrorIcon", CreateRect("ErrorQR", login.transform));
+            var username = PrivateMember.GetField<TMP_InputField>(login, "_usernameInput");
+            var password = PrivateMember.GetField<TMP_InputField>(login, "_passwordInput");
+            PrivateMember.SetField(login, "_usernameComponent", username.gameObject);
+            PrivateMember.SetField(login, "_passwordComponent", password.gameObject);
+            var hint = PrivateMember.GetField<TextMeshProUGUI>(login, "_hintText");
+
+            // The placeholder is rejected locally. An unsupported machine cannot send a QR request either.
+            var endpoint = new ApiEndpoint
+            {
+                Name = "Test",
+                Url = new Uri("https://login.invalid/api/"),
+                Username = "YourUsername",
+                Password = "configured",
+                AutoLogin = true
+            };
+            MajEnv.Online.GetContext(endpoint).Machine.IsSupported = false;
+            PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.ApiEndpoints), new[] { endpoint });
+            var previous = SceneSwitcher.LastScene;
+            AddCleanup(() => PrivateMember.SetStaticProperty(typeof(SceneSwitcher), nameof(SceneSwitcher.LastScene), previous));
+            PrivateMember.SetStaticProperty(typeof(SceneSwitcher), nameof(SceneSwitcher.LastScene), MajScenes.Title);
+
+            Activate(login);
+            yield return WaitUntil(() => !string.IsNullOrEmpty(hint.text) && !username.readOnly);
+            Assert.That(hint.text, Is.Not.Empty);
+            Assert.That(hint.color, Is.EqualTo(Color.red));
+            Assert.That(username.text, Is.EqualTo(endpoint.Username));
+            Assert.That(password.text, Is.EqualTo(endpoint.Password));
+            Assert.That(username.readOnly || password.readOnly, Is.False);
+            var stage = PrivateMember.GetField<uint>(login, "_authStageGeneration");
+            yield return null;
+            yield return null;
+            Assert.That(PrivateMember.GetField<uint>(login, "_authStageGeneration"), Is.EqualTo(stage));
+            Assert.That(endpoint.AutoLogin, Is.True);
+            Assert.That(MajEnv.Online.IsLoggedIn(endpoint), Is.False);
+        }
+
         /// <summary>Checks the hint colors and the clear buttons that follow the inputs.</summary>
         [Test]
         public void Login_HintAndClearButtons()
@@ -438,7 +484,12 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         private static OnlineSongDetail OnlineSong(TemporaryDirectory directory, NetAuthMethodOption authMethod)
         {
             var endpoint = new ApiEndpoint { Name = "Test", Url = new Uri("http://majdataplay.test/api/") };
-            endpoint.RuntimeConfig.AuthMethod = authMethod;
+            if (authMethod != NetAuthMethodOption.None)
+            {
+                var context = MajEnv.Online.GetContext(endpoint);
+                context.SetAuthentication(authMethod);
+                context.SetUserProfile(new UserProfile { Username = "player" });
+            }
             var detail = new MajnetSongDetail
             {
                 Id = "1",
@@ -462,7 +513,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         {
             using var directory = new TemporaryDirectory();
             var local = CreateSender();
-            local.Init(new FakeSongDetail("majtest-interaction-local"), new OnlineMaiScore());
+            local.Init(new FakeSongDetail("majtest-interaction-local"), new MaiScore(), ChartLevel.Basic);
             var localPost = local.SendScoreAsync();
             Assert.That(localPost.IsCompleted, Is.True);
             Assert.That(localPost.IsFaulted, Is.False);
@@ -470,7 +521,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             Assert.That(PrivateMember.GetField<bool>(local, "_isInited"), Is.False);
 
             var guest = CreateSender();
-            guest.Init(OnlineSong(directory, NetAuthMethodOption.None), new OnlineMaiScore());
+            guest.Init(OnlineSong(directory, NetAuthMethodOption.None), new MaiScore(), ChartLevel.Basic);
             var guestPost = guest.SendScoreAsync();
             Assert.That(guestPost.IsCompleted, Is.True);
             Assert.That(guestPost.IsFaulted, Is.False);
@@ -485,12 +536,12 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             using var directory = new TemporaryDirectory();
             var sender = CreateSender();
             var song = OnlineSong(directory, NetAuthMethodOption.Plain);
-            var score = new OnlineMaiScore();
-            sender.Init(song, score);
+            var score = new MaiScore();
+            sender.Init(song, score, ChartLevel.Expert);
             Assert.That(PrivateMember.GetField<bool>(sender, "_isInited"), Is.True);
             Assert.That(PrivateMember.GetField<bool>(sender, "_isLocalOrGuest"), Is.False);
             Assert.That(PrivateMember.GetField<OnlineSongDetail>(sender, "_onlineDetail"), Is.SameAs(song));
-            Assert.That(PrivateMember.GetField<OnlineMaiScore>(sender, "_score"), Is.SameAs(score));
+            Assert.That(PrivateMember.GetField<MaiScore>(sender, "_score"), Is.SameAs(score));
 
             PrivateMember.SetField(sender, "_isScorePosted", true);
             var post = sender.SendScoreAsync();

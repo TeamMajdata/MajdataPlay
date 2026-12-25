@@ -148,7 +148,11 @@ BREAKING CHANGE: implicit IPv4 channels are no longer inferred.
 - 所有C#代码不要使用单行语句样式。
 - 所有C#代码都应当启用Nullable（包括Unity object），并在源码中添加`#nullable enable`
 - 为统一代码风格，局部参数尽可能地使用`var`。
+- 布尔表达式过长或逻辑复杂时，必须先按语义将子条件拆分为多个命名清晰的 `bool` 局部变量，再用这些变量组合最终条件。拆分时必须保留原有的求值顺序和短路行为，避免提前执行依赖前置条件的操作。
+- 仅当判断条件和两个分支都简短易读时，才允许使用三元运算符 `?:`。同一表达式中最多使用一次 `?:`，禁止嵌套或串联。复杂判断或多分支选择应改用 `if/else` 或 `switch`。
 - 禁止在单个文件内声明多个 `class`、`enum` 或 `struct`；需要多个类型时应拆分到独立文件。
+- 严禁滥用 `partial`；除非有明确且必要的理由（例如源生成、Unity 序列化或跨文件扩展的既有架构约束），不得将类型拆分到多个 `partial` 声明中。
+- 避免方法、构造函数含有过多的形参；当传入参数数量较多时，优先创建新的 `class` 或 `struct` 将多个参数聚合。
 - 从`MonoBehaviour`派生的类中，所有由Unity进行序列化和反序列化序列化的字段都应当为`private`，并且使用`SerializeField`和`FormerlySerializedAs`特性，`FormerlySerializedAs`特性中的命名应当为PascalCase；如果该字段有公开访问的需求，可以使用自动属性，并对属性添加`[field: SerializeField]`和`[field: FormerlySerializedAs]`特性；成员声明应当避免和特性处于同一行。
 - 命名空间应与目录和程序集职责一致，通常位于 `MajdataPlay.*` 下。
 - 遵循相邻代码的语言特性和可见性；不要为风格偏好大范围改写已有文件。
@@ -161,6 +165,7 @@ BREAKING CHANGE: implicit IPv4 channels are no longer inferred.
 - 所有成员均需添加英文XML文档（Unity message方法非必要可以不添加），文档应说明成员的用途；如果方法有参数，应当说明各个参数的用途；如果方法有返回值，应当说明方法会返回什么；如果方法有可能抛出异常，文档也应当列出可能的异常类型。
 - Android开发时，如果需要编写Java C# wrapper，请使用项目内的`Tools/CSharp/AndroidJavaWrapperGenerator`生成器生成wrapper（步骤见`Tools/AndroidJavaWrapper/README.md`）；并更新`Assets/Plugins/MajdataPlay/Platform/Android`下的wrapper dll和xml文档。`Tools/CSharp/AndroidJavaGenerator`是仅为回归验证保留的旧分析器，不要用它编写新wrapper。
 - 应使用`MajdataPlay.IO.Storage.FileSystem`进行文件/目录访问，禁止使用`System.IO`进行文件/目录访问。
+- 优先使用项目内编写的库和工具集（如 `MajdataPlay.Buffers`、`MajdataPlay.Collections` 等 `MajdataPlay.*` 命名空间下的实现）；项目已有等价实现时，不要直接使用 `System.Buffers` 等 BCL 库。
 
 ## 日志输出
 

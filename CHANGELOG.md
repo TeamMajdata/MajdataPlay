@@ -2,6 +2,51 @@
 
 All notable changes to MajdataPlay, grouped by release tag and ordered from newest to oldest. Every entry links to the commit that introduced it.
 
+## 2.1.5 (2026-12-23)
+
+### New Features
+
+- Added the hidden `Rendering.ExclusiveFullScreen` option so Windows and Linux fullscreen can use a borderless window instead of exclusive mode. ([14d4d807b](https://github.com/TeamMajdata/MajdataPlay/commit/14d4d807b67f11f18d4353a493e89060f5bef4d8))
+- Added `Display.TouchRadiusDisplay` with `Disable`, `Base` and `All` modes, drawing each contact's adjusted base radius, sensor-group radii and final input target. ([29edf9be1](https://github.com/TeamMajdata/MajdataPlay/commit/29edf9be1b482b322085836eceae07010399d347))
+- Android recording now selects Vulkan surface capture and MediaCodec hardware encoding automatically, with `FFmpegEncoding.AndroidCaptureMode` to force surface or compatibility input. ([46c3cb636](https://github.com/TeamMajdata/MajdataPlay/commit/46c3cb636a31fc83625554e8e316667baeb17d3e))
+- Added `FFmpegEncoding.AudioGain` to scale recorded audio independently of playback volume, with whole-track peak protection. ([51405b3bf](https://github.com/TeamMajdata/MajdataPlay/commit/51405b3bfe245f3c8ab4e32648c0be5b32cc6551))
+- iOS recordings now convert resolved camera textures through Metal and VideoToolbox hardware encoding without a CPU readback. ([f54b59483](https://github.com/TeamMajdata/MajdataPlay/commit/f54b59483ac8d5409c8ea70d0c7df67c048f6ace))
+
+### Improvements
+
+- Online chart lists now perform a full refresh every 30 days instead of 14, fetching only changes in between. ([4fcdeb7ae](https://github.com/TeamMajdata/MajdataPlay/commit/4fcdeb7ae0080fa3435b6354b38ba05ac5ca1103))
+- Online chart refreshes now reuse unchanged songs and merge edits incrementally, reducing work on large libraries. ([4a65d114f](https://github.com/TeamMajdata/MajdataPlay/commit/4a65d114f7da5d29ee34d70f636e7e89bb28b239))
+- Cached online chart lists are now decoded in parallel. ([da08c8e56](https://github.com/TeamMajdata/MajdataPlay/commit/da08c8e56cdcb97b8153650853b11822bd204920))
+- Music pre-roll now preserves float PCM instead of quantizing the stream to 16-bit. ([2c8eb8fac](https://github.com/TeamMajdata/MajdataPlay/commit/2c8eb8faca888a27a19285f0a3f27ba13bd12688))
+- Android recording now captures mixer blocks outside IL2CPP, keeping the audio tap independent of managed pauses. ([f932b579e](https://github.com/TeamMajdata/MajdataPlay/commit/f932b579e3563e0624c047c800b80c4c88154951))
+- Master volume is now applied after recording taps, so playback volume no longer changes the recorded audio. ([4902c9b9f](https://github.com/TeamMajdata/MajdataPlay/commit/4902c9b9f3b4d2dda8cc443e984a553d502ef786))
+- Recording file publication, fallback and cleanup now run off the player loop. ([d1f1ae110](https://github.com/TeamMajdata/MajdataPlay/commit/d1f1ae1105450581620b0d1507ec0c7d1fc59992))
+- Android now registers the bundled BASS_AAC decoder alongside BASSOpus so AAC streams use it before MediaCodec. ([afc13119b](https://github.com/TeamMajdata/MajdataPlay/commit/afc13119b162c2dfd26e9ea9d9edec9b6d91f6d0))
+- iOS now prefers the bundled BASSOpus decoder over CoreAudio. ([d3affd8f1](https://github.com/TeamMajdata/MajdataPlay/commit/d3affd8f126a1fb99b7929ee7d6a1c689a4ada99))
+- The FFmpeg plugin is now consumed from the standalone MajFFmpeg submodule, keeping its assembly names and script GUIDs. ([4ba2abf79](https://github.com/TeamMajdata/MajdataPlay/commit/4ba2abf794ff9d34d16e2f4c5677faa1dfccbb18))
+- Online session state now lives on each endpoint instance, so the UI and network requests share the same login state across login, logout and endpoint changes. ([2bd49c713](https://github.com/TeamMajdata/MajdataPlay/commit/2bd49c7134a7df3b84a00d5509d4945473cbc455))
+- In-game recordings now default to 320 kbps stereo AAC. ([293314360](https://github.com/TeamMajdata/MajdataPlay/commit/2933143603e77daf04dc9dd8278fed5e5f22f9e2))
+- Menu input now publishes versioned control snapshots and routes them to active roots, so stale or duplicate presses after focus changes and overlapping scene transitions no longer trigger actions. ([f37e1ac8a](https://github.com/TeamMajdata/MajdataPlay/commit/f37e1ac8aea927b3e50cca771b92926092453f0f))
+
+### Bug Fixes
+
+- Fixed the result screen allowing confirmation, retries and song selection before the recording was saved; it now shows elapsed save time and waits for completion. ([6bfb9604e](https://github.com/TeamMajdata/MajdataPlay/commit/6bfb9604ec662cf5e845f767e9810bf95a5bd45b))
+- Fixed the result confirmation button accepting presses before saving and recording finished; it now fades in when confirmation becomes available. ([8868f75e2](https://github.com/TeamMajdata/MajdataPlay/commit/8868f75e210892a5726ee611cef5090a9d606e6a))
+- Fixed fast retry showing the recording wait text before the scene fade completed. ([3cae00cbb](https://github.com/TeamMajdata/MajdataPlay/commit/3cae00cbbcf7186cbb9f2dbbd998f096e4c40909))
+- Fixed Android recording startup failures aborting gameplay; unavailable output or hardware now leaves the chart running. ([98de31653](https://github.com/TeamMajdata/MajdataPlay/commit/98de3165342c5c6d559a54a346346599cc71822e))
+- Fixed Android surface capture committing a take before sustained muxed packets were confirmed; it now retries once with the same hardware codec and format. ([07506f9e3](https://github.com/TeamMajdata/MajdataPlay/commit/07506f9e3117696c9a410736778a445a71b7db75))
+- Fixed muxed frames being lost after a surface fault by finishing the open Matroska cluster on the packet worker. ([467ff4c50](https://github.com/TeamMajdata/MajdataPlay/commit/467ff4c50e09b59f1f4f83443414f9a6b9cca9b9))
+- Fixed transient Vulkan image timeouts on Android by retrying for up to 500 ms while keeping the acquired fence. ([96c0bb4c5](https://github.com/TeamMajdata/MajdataPlay/commit/96c0bb4c51683b51da667c968f355bcd36c012ed))
+- Fixed iOS recordings failing on odd capture widths by rounding the capture size to even pixels, and moved software encoder input conversion off the main thread. ([f645f36a9](https://github.com/TeamMajdata/MajdataPlay/commit/f645f36a9123b04c6b40ad1ff9a236c8eb5dd402))
+- Fixed Android audio capture adding silence when the reported device latency changed by confirming gaps on the sample clock. ([b00aa1e6d](https://github.com/TeamMajdata/MajdataPlay/commit/b00aa1e6de8d0512781cf5dc3fff54047d9c59e7))
+- Fixed automatic sign-in being disabled after a failed startup attempt or an endpoint URL normalization. ([aaceab3b4](https://github.com/TeamMajdata/MajdataPlay/commit/aaceab3b462137f2f1c83af960325541bb0acf51))
+- Fixed holds that started while a menu view was unfocused being applied when input sampling resumed. ([952aad8c1](https://github.com/TeamMajdata/MajdataPlay/commit/952aad8c13e781cbf3c2e7b61d46787c07466d5d))
+- Fixed held note contacts triggering menu shortcuts by reserving them through release. ([3ddb668a8](https://github.com/TeamMajdata/MajdataPlay/commit/3ddb668a8c16c114c9e2196becfe8f9beaef14d6))
+- Fixed start and skip prompts reacting to an already-held button; they now require a new press. ([a82417d42](https://github.com/TeamMajdata/MajdataPlay/commit/a82417d428c77a57f5981f765484b0f3bd387f4a))
+- Fixed the xxlb mascot drawing in front of the global display mask. ([6f2045ea5](https://github.com/TeamMajdata/MajdataPlay/commit/6f2045ea537c1adba3a587759a8939056f4f7c97))
+- Fixed Live2D models ignoring parent transforms, including the TotalResult sub-display. ([b8f276d57](https://github.com/TeamMajdata/MajdataPlay/commit/b8f276d572137c79465af6f27862c49901b36027))
+- Fixed localization bindings in the search, login and result screens. ([ba89070a7](https://github.com/TeamMajdata/MajdataPlay/commit/ba89070a73602841e3cfb55ff7ae766c712c3f23))
+
 ## 2.1.4 (2026-12-06)
 
 ### New Features

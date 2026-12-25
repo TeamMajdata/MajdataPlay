@@ -86,14 +86,23 @@ namespace MajdataPlay.Editor.Rendering
                 var distances = contour.AlphaContourThreshold > 0f
                     ? BakeArtworkDistances(source, innerWidth, innerHeight) : null;
                 var paddedWidth = innerWidth + Padding * 2;
+
+                float GetDistance(int px, int py)
+                {
+                    if (distances != null)
+                    {
+                        return distances[(py + Padding) * paddedWidth + px + Padding];
+                    }
+                    return EvaluateTexelDistance(in contour, px, py, innerWidth, innerHeight);
+                }
+
                 var minimum = float.PositiveInfinity;
                 var maximum = float.NegativeInfinity;
                 for (var py = -Padding; py < innerHeight + Padding; py++)
                 {
                     for (var px = -Padding; px < innerWidth + Padding; px++)
                     {
-                        var value = distances != null ? distances[(py + Padding) * paddedWidth + px + Padding]
-                            : EvaluateTexelDistance(in contour, px, py, innerWidth, innerHeight);
+                        var value = GetDistance(px, py);
                         if (float.IsNaN(value) || float.IsInfinity(value))
                         {
                             throw new InvalidOperationException("The authored glass contour produced a non-finite source distance.");
@@ -107,8 +116,7 @@ namespace MajdataPlay.Editor.Rendering
                 {
                     for (var px = -Padding; px < innerWidth + Padding; px++)
                     {
-                        var value = distances != null ? distances[(py + Padding) * paddedWidth + px + Padding]
-                            : EvaluateTexelDistance(in contour, px, py, innerWidth, innerHeight);
+                        var value = GetDistance(px, py);
                         pixels[(position.y + py + Padding) * atlasWidth + position.x + px + Padding] = EncodeDistance(value, decode);
                     }
                 }
@@ -608,7 +616,15 @@ namespace MajdataPlay.Editor.Rendering
                 return (new Vector2(p.x / half.x, p.y / half.y).magnitude - 1f) * Mathf.Min(half.x, half.y);
             }
             var corners = contour.Corners;
-            var radiusAtY = p.y >= 0f ? (p.x < 0f ? corners.x : corners.y) : (p.x < 0f ? corners.w : corners.z);
+            float radiusAtY;
+            if (p.y >= 0f)
+            {
+                radiusAtY = p.x < 0f ? corners.x : corners.y;
+            }
+            else
+            {
+                radiusAtY = p.x < 0f ? corners.w : corners.z;
+            }
             var r = Mathf.Clamp(radiusAtY, 0f, Mathf.Min(half.x, half.y));
             var corner = new Vector2(Mathf.Abs(p.x) - half.x + r, Mathf.Abs(p.y) - half.y + r);
             return new Vector2(Mathf.Max(corner.x, 0f), Mathf.Max(corner.y, 0f)).magnitude + Mathf.Min(Mathf.Max(corner.x, corner.y), 0f) - r;

@@ -86,15 +86,13 @@ namespace MajdataPlay
         /// <returns><see langword="true"/> if every value is exactly equal; otherwise, <see langword="false"/>.</returns>
         public bool Equals(ScreenPosCanvasLayoutInput other)
         {
-            return ScreenWidth == other.ScreenWidth &&
-                   ScreenHeight == other.ScreenHeight &&
-                   BaseReferenceResolution.x.Equals(other.BaseReferenceResolution.x) &&
-                   BaseReferenceResolution.y.Equals(other.BaseReferenceResolution.y) &&
-                   IsTransformEnabled == other.IsTransformEnabled &&
-                   MainScreenOffset.Equals(other.MainScreenOffset) &&
-                   MainScreenScale.Equals(other.MainScreenScale) &&
-                   SubDisplayOffset.Equals(other.SubDisplayOffset) &&
-                   SubDisplayScale.Equals(other.SubDisplayScale);
+            var sameScreen = ScreenWidth == other.ScreenWidth && ScreenHeight == other.ScreenHeight;
+            var sameResolution = sameScreen && BaseReferenceResolution.x.Equals(other.BaseReferenceResolution.x)
+                && BaseReferenceResolution.y.Equals(other.BaseReferenceResolution.y);
+            var sameMainDisplay = sameResolution && IsTransformEnabled == other.IsTransformEnabled
+                && MainScreenOffset.Equals(other.MainScreenOffset) && MainScreenScale.Equals(other.MainScreenScale);
+            return sameMainDisplay && SubDisplayOffset.Equals(other.SubDisplayOffset)
+                && SubDisplayScale.Equals(other.SubDisplayScale);
         }
 
         /// <summary>

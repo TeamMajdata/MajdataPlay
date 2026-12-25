@@ -4,7 +4,7 @@ using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
 using MajdataPlay.Net;
-using MajdataPlay.Net.Models;
+using MajdataNet.Client.Models;
 using LitMotion;
 using TMPro;
 using UnityEngine;
@@ -37,9 +37,6 @@ namespace MajdataPlay.Scenes.Result.Components
         [SerializeField] GameObject _nextIcon = null!;
         [SerializeField] TMP_Text _backLabel = null!;
         [SerializeField] TMP_Text _nextLabel = null!;
-
-        /// <summary>Gets the localized typeface shared by the result confirmation button and its save status.</summary>
-        internal TMP_FontAsset ConfirmationFont => _nextLabel.font;
 
         public bool IsOpen => _panel.activeSelf;
         /// <summary>Gets whether the panel may be shown: the player may send and the server answers the interaction API.</summary>
@@ -131,17 +128,17 @@ namespace MajdataPlay.Scenes.Result.Components
             IsAvailable = false;
             IsFirstPlay = false;
             _canSend = allowFeedback && _song != null
-                && _song.ServerInfo.RuntimeConfig.IsLoggedIn
-                && _song.ServerInfo.RuntimeConfig.AuthMethod != NetAuthMethodOption.None;
+                && MajEnv.Online.FindContext(_song.ServerInfo) is { IsLoggedIn: true, AuthMethod: not NetAuthMethodOption.None };
             if (_canSend)
             {
                 // Ratings belong to the song/chart ID, shared by all its difficulties.
                 // Capture this before saving the current result increments PlayCount.
                 var history = ScoreManager.GetSongScores(song);
-                IsFirstPlay = history.Easy.PlayCount == 0 && history.Basic.PlayCount == 0
-                    && history.Advance.PlayCount == 0 && history.Expert.PlayCount == 0
-                    && history.Master.PlayCount == 0 && history.ReMaster.PlayCount == 0
-                    && history.UTAGE.PlayCount == 0;
+                var unplayedThroughExpert = history.Easy.PlayCount == 0 && history.Basic.PlayCount == 0
+                    && history.Advance.PlayCount == 0 && history.Expert.PlayCount == 0;
+                var unplayedThroughReMaster = unplayedThroughExpert && history.Master.PlayCount == 0
+                    && history.ReMaster.PlayCount == 0;
+                IsFirstPlay = unplayedThroughReMaster && history.UTAGE.PlayCount == 0;
             }
             SetVisible(false);
             if (!_canSend)
@@ -257,9 +254,9 @@ namespace MajdataPlay.Scenes.Result.Components
             var token = this.GetCancellationTokenOnDestroy();
             try
             {
-                var response = await Online.MaiChart.GetInteractSummaryAsync(_song!, token, forceRefresh: true);
+                var response = await _song!.Activity.GetSummaryAsync(token, forceRefresh: true);
                 await UniTask.SwitchToMainThread(token);
-                if (response is not MajNetChartInteractSummary summary)
+                if (response is not InteractionSummary summary)
                 {
                     _status.text = "MAJTEXT_FEEDBACK_LOAD_FAILED".i18n();
                     return;
@@ -287,7 +284,11 @@ namespace MajdataPlay.Scenes.Result.Components
 
         public void SelectVote(int vote)
         {
-            if (IsBusy || _loading || !_loaded || !_canSend || (vote != 1 && vote != -1)) return;
+            var readyToVote = !IsBusy && !_loading && _loaded && _canSend;
+            if (!readyToVote || (vote != 1 && vote != -1))
+            {
+                return;
+            }
             _vote = _vote == vote ? 0 : vote;
             RefreshControls();
         }
@@ -325,9 +326,9 @@ namespace MajdataPlay.Scenes.Result.Components
                 {
                     // A failed response does not prove that the server rejected the vote, so it stays unconfirmed.
                     _isVoteUnconfirmed = true;
-                    var response = await Online.MaiChart.VoteAsync(_song!, vote, token);
+                    var response = await _song!.Activity.VoteAsync(vote, token);
                     await UniTask.SwitchToMainThread(token);
-                    if (!response.IsSuccessfully)
+                    if (!response.IsSuccess)
                     {
                         ShowFailure(response.StatusCode);
                         return false;
@@ -337,9 +338,9 @@ namespace MajdataPlay.Scenes.Result.Components
                 }
                 if (comment.Length != 0)
                 {
-                    var response = await Online.MaiChart.PostCommentAsync(_song!, comment, token);
+                    var response = await _song!.Activity.PostCommentAsync(comment, token);
                     await UniTask.SwitchToMainThread(token);
-                    if (!response.IsSuccessfully)
+                    if (!response.IsSuccess)
                     {
                         ShowFailure(response.StatusCode);
                         return false;

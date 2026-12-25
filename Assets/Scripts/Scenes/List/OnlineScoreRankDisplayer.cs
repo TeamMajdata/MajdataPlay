@@ -2,14 +2,13 @@
 using MajdataPlay.Diagnostics;
 using MajdataPlay.i18n;
 using MajdataPlay.Net;
-using MajdataPlay.Net.Models;
-using MajdataPlay.Scenes.Game;
+using MajdataNet.Client.Models;
+using SdkComboState = MajdataNet.Client.Models.ComboState;
 using MajdataPlay.Threading;
 using MajdataPlay.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TMPro;
@@ -60,7 +59,16 @@ namespace MajdataPlay.Scenes.List
         OnlineSongDetail? _currentSongDetail;
         ChartLevel _currentLevel;
 
-        Task<MajNetSongScoreInfo?>? _onlineScoreFetchTask;
+        Task<ChartLeaderboard?>? _onlineScoreFetchTask;
+
+        /// <summary>All returned usernames in rank order, including players below the visible rows.</summary>
+        private readonly List<string> _rankedUsernames = new();
+
+        /// <summary>The endpoint session that owns the displayed leaderboard.</summary>
+        private ApiEndpointContext? _rankContext;
+
+        /// <summary>The unique username used to compute the current personal rank.</summary>
+        private string? _rankedUsername;
 
         CancellationToken _cancellationToken;
 
@@ -117,11 +125,21 @@ namespace MajdataPlay.Scenes.List
 
         void LateUpdate()
         {
-            if (_currentSongDetail is null)
+            if (_cancellationToken.IsCancellationRequested)
             {
+                ClearSelection();
+                SetEmpty();
                 return;
             }
-            else if (_loadTimer < LOAD_DEBOUNCE_INTERVAL_SEC)
+            if (_currentSongDetail is null)
+            {
+                if (_rankContext is not null && _rankContext.UserProfile?.Username != _rankedUsername)
+                {
+                    RefreshPersonalRank();
+                }
+                return;
+            }
+            if (_loadTimer < LOAD_DEBOUNCE_INTERVAL_SEC)
             {
                 _loadTimer += MajTimeline.DeltaTime;
                 _loadDelayTimer -= MajTimeline.DeltaTime;
@@ -134,14 +152,7 @@ namespace MajdataPlay.Scenes.List
             }
             else if (_onlineScoreFetchTask is null)
             {
-                if (_cancellationToken.IsCancellationRequested)
-                {
-                    SetEmpty();
-                    _currentSongDetail = null;
-                    _loadTimer = 0f;
-                    return;
-                }
-                _onlineScoreFetchTask = Online.MaiChart.GetScoreInfoAsync(_currentSongDetail, _cancellationToken)
+                _onlineScoreFetchTask = _currentSongDetail.Activity.GetLeaderboardAsync(_cancellationToken)
                                               .AsTask()
                                               .Register($"[{nameof(OnlineScoreRankDisplayer)}]Fetch online ranking");
                 ListManager.AllBackgroundTasks.Add(_onlineScoreFetchTask);
@@ -157,7 +168,7 @@ namespace MajdataPlay.Scenes.List
                 {
                     MajDebug.LogException(_onlineScoreFetchTask.Exception);
                 }
-                if (!_onlineScoreFetchTask.IsCompletedSuccessfully || _onlineScoreFetchTask.Result is not MajNetSongScoreInfo scoreInfo)
+                if (!_onlineScoreFetchTask.IsCompletedSuccessfully || _onlineScoreFetchTask.Result is not ChartLeaderboard scoreInfo)
                 {
                     SetEmpty(UNAVAILABLE_MESSAGE_LOCALIZATION_KEY);
                     return;
@@ -179,66 +190,74 @@ namespace MajdataPlay.Scenes.List
                 _loadTimer = 0f;
             }
         }
-        void DisplayRanker(MajNetSongScore[] scores)
+
+        /// <summary>Ranks every player in the selected difficulty and renders the rows that fit the panel.</summary>
+        /// <param name="scores">The shared leaderboard entries in server order.</param>
+        private void DisplayRanker(LeaderboardEntry[] scores)
         {
-            if(scores.Length == 0)
+            if (scores.Length == 0)
             {
                 SetEmpty();
                 return;
             }
+
             _loadingIndicator.SetActive(false);
             _emptyIndicator.SetActive(false);
-            var rankerIndex = 0;
-            var apiEndpoint = _currentSongDetail!.ServerInfo;
-            var apiRuntimeInfo = apiEndpoint.RuntimeConfig;
-            var selfUsername = string.Empty;
-            if(apiRuntimeInfo.IsLoggedIn)
+            _rankContext = MajEnv.Online.FindContext(_currentSongDetail!.ServerInfo);
+            _rankedUsernames.Clear();
+
+            // The stable sort preserves the server's tie order without modifying the cached array.
+            foreach (var score in scores.OrderByDescending(entry => entry.Acc))
             {
-                selfUsername = apiRuntimeInfo.Username;
-                _rankDisplayer.text = "--";
+                var player = score.Player;
+                var index = _rankedUsernames.Count;
+                _rankedUsernames.Add(player.Username);
+                if (index >= _rankerDisplayers.Length)
+                {
+                    continue;
+                }
+
+                var row = _rankerDisplayers[index];
+                row.Object.SetActive(true);
+                row.UsernameDisplayer.text = player.Nickname is { Length: > 0 } nickname ? nickname : player.Username;
+                row.RankDisplayer.color = _rankerRankColors[index];
+                var combo = CombostateToStr(score.ComboState);
+                row.AccurateDisplayer.text = $"{combo}<pos=30%>{(int)score.Acc}.<size=70%>{(int)((score.Acc - Math.Truncate(score.Acc)) * 10000):D4}%";
             }
-            foreach (var scoreInfo in scores.OrderByDescending(x => x.Acc))
-            {
-                var playerInfo = scoreInfo.Player;
-                if (!string.IsNullOrEmpty(selfUsername) && playerInfo.Username == selfUsername)
-                {
-                    _rankDisplayer.text = $"#{rankerIndex + 1}";
-                    selfUsername = string.Empty;
-                }
-                if (rankerIndex < _rankerDisplayers.Length)
-                {
-                    var displayer = _rankerDisplayers[rankerIndex];
-                    displayer.Object.SetActive(true);
-                    displayer.UsernameDisplayer.text = playerInfo.DisplayName;
-                    displayer.RankDisplayer.color = _rankerRankColors[rankerIndex];
-                    var combostate = CombostateToStr(scoreInfo.ComboState);
-                    displayer.AccurateDisplayer.text = $"{combostate}<pos=30%>{(int)scoreInfo.Acc}.<size=70%>{(int)((scoreInfo.Acc - MathF.Truncate(scoreInfo.Acc)) * 10000):D4}%";
-                }
-                else if (string.IsNullOrEmpty(selfUsername))
-                {
-                    break;
-                }
-                rankerIndex++;
-            }
+            RefreshPersonalRank();
         }
 
-        private string CombostateToStr(ComboState cs)
+        /// <summary>Uses the server username for this chart's endpoint, independently of nicknames and login emails.</summary>
+        private void RefreshPersonalRank()
+        {
+            _rankedUsername = _rankContext?.UserProfile?.Username;
+            if (_rankedUsername is not { Length: > 0 } username)
+            {
+                _rankDisplayer.text = string.Empty;
+                return;
+            }
+
+            var index = _rankedUsernames.IndexOf(username);
+            _rankDisplayer.text = index < 0 ? "--" : $"#{index + 1}";
+        }
+
+        private string CombostateToStr(SdkComboState cs)
         {
             var apcolorstr = "#" + ColorUtility.ToHtmlStringRGB(_apColor);
             var fccolorstr = "#" + ColorUtility.ToHtmlStringRGB(_fcColor);
-            if (cs == ComboState.APPlus)
+            if (cs == SdkComboState.APPlus)
             {
                 return $"<color={apcolorstr}>AP<sup>+</sup></color>";
             }
-            else if (cs == ComboState.FCPlus)
+            else if (cs == SdkComboState.FCPlus)
             {
                 return $"<color={fccolorstr}>FC<sup>+</sup></color>";
             }
-            else if (cs == ComboState.AP)
+            else if (cs == SdkComboState.AP)
             {
                 return $"<color={apcolorstr}>AP</color>";
             }
-            else if (cs == ComboState.FC)
+            else if (cs == SdkComboState.FC)
             {
                 return $"<color={fccolorstr}>FC</color>";
             }
@@ -263,30 +282,32 @@ namespace MajdataPlay.Scenes.List
             _loadingIndicator.SetActive(false);
         }
 
+        /// <summary>Starts a new ranking query or hides the panel for a local song.</summary>
+        /// <param name="songDetail">The selected song.</param>
+        /// <param name="level">The selected difficulty.</param>
+        /// <param name="loadDelayMS">The minimum delay before issuing a request, in milliseconds.</param>
+        /// <param name="token">Cancels the selection, including results waiting for the next frame.</param>
         public void SetSongDetail(ISongDetail songDetail, ChartLevel level, int loadDelayMS = 0, CancellationToken token = default)
         {
-            if(songDetail is not OnlineSongDetail onlineSongDetail)
+            if (songDetail is not OnlineSongDetail onlineSongDetail)
             {
                 Hide();
                 return;
             }
-            else
-            {
-                Show();
-            }
-            
+
+            ClearSelection();
+            Show();
             SetLoading();
-            HideAllDisplayer();
             _cancellationToken = token;
             _currentSongDetail = onlineSongDetail;
             _currentLevel = level;
-            _onlineScoreFetchTask = null;
-            _rankDisplayer.text = string.Empty;
-            _loadTimer = 0f;
             _loadDelayTimer = loadDelayMS / 1000f;
         }
+
+        /// <summary>Hides the ranking and drops the previous song's pending and displayed results.</summary>
         public void Hide()
         {
+            ClearSelection();
             if (_isIn)
             {
                 _isIn = false;
@@ -308,8 +329,17 @@ namespace MajdataPlay.Scenes.List
             }
         }
 
-        void HideAllDisplayer()
+        /// <summary>Forgets the current selection so a late response cannot restore a previous rank.</summary>
+        private void ClearSelection()
         {
+            _cancellationToken = default;
+            _currentSongDetail = null;
+            _onlineScoreFetchTask = null;
+            _loadTimer = 0f;
+            _rankContext = null;
+            _rankedUsername = null;
+            _rankedUsernames.Clear();
+            _rankDisplayer.text = string.Empty;
             for (var i = 0; i < _rankerDisplayers.Length; i++)
             {
                 var displayer = _rankerDisplayers[i];

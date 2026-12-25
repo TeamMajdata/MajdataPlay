@@ -10,6 +10,7 @@ using System.Text;
 using HidSharp;
 #endif
 
+#nullable enable
 namespace MajdataPlay.IO
 {
     public static class IODetector
@@ -119,6 +120,8 @@ namespace MajdataPlay.IO
                 {
                     MajDebug.LogInfo("User has set the IO manufacturer and button ring type, use the user-set values");
                     manufacturer = (DeviceManufacturerOption)userManufacturer;
+                    var generalProductId = playerIndex == 1 ? GENERAL_HID_1P_PID : GENERAL_HID_2P_PID;
+                    var generalVendorId = playerIndex == 1 ? GENERAL_HID_1P_VID : GENERAL_HID_2P_VID;
                     switch (manufacturer)
                     {
                         case DeviceManufacturerOption.General:
@@ -135,8 +138,8 @@ namespace MajdataPlay.IO
                             ButtonRingHidConnInfo = new()
                             {
                                 DeviceName = buttonRingSettings.HidOptions.DeviceName ?? string.Empty,
-                                ProductId = buttonRingSettings.HidOptions.ProductId ?? (playerIndex == 1 ? GENERAL_HID_1P_PID : GENERAL_HID_2P_PID),
-                                VendorId = buttonRingSettings.HidOptions.VendorId ?? (playerIndex == 1 ? GENERAL_HID_1P_VID : GENERAL_HID_2P_VID),
+                                ProductId = buttonRingSettings.HidOptions.ProductId ?? generalProductId,
+                                VendorId = buttonRingSettings.HidOptions.VendorId ?? generalVendorId,
                                 Exclusice = buttonRingSettings.HidOptions.Exclusice,
                                 OpenPriority = buttonRingSettings.HidOptions.OpenPriority
                             };
@@ -161,11 +164,13 @@ namespace MajdataPlay.IO
 #endif
                                 BaudRate = touchPanelSettings.SerialPortOptions.BaudRate ?? 9600,
                             };
+                            var yuanProductId = playerIndex == 1 ? YUAN_HID_1P_PID : YUAN_HID_2P_PID;
+                            var yuanVendorId = playerIndex == 1 ? YUAN_HID_1P_VID : YUAN_HID_2P_VID;
                             ButtonRingHidConnInfo = new()
                             {
                                 DeviceName = buttonRingSettings.HidOptions.DeviceName ?? string.Empty,
-                                ProductId = buttonRingSettings.HidOptions.ProductId ?? (playerIndex == 1 ? YUAN_HID_1P_PID : YUAN_HID_2P_PID),
-                                VendorId = buttonRingSettings.HidOptions.VendorId ?? (playerIndex == 1 ? YUAN_HID_1P_VID : YUAN_HID_2P_VID),
+                                ProductId = buttonRingSettings.HidOptions.ProductId ?? yuanProductId,
+                                VendorId = buttonRingSettings.HidOptions.VendorId ?? yuanVendorId,
                                 Exclusice = buttonRingSettings.HidOptions.Exclusice,
                                 OpenPriority = buttonRingSettings.HidOptions.OpenPriority
                             };
@@ -212,8 +217,8 @@ namespace MajdataPlay.IO
                             ButtonRingHidConnInfo = new()
                             {
                                 DeviceName = buttonRingSettings.HidOptions.DeviceName ?? string.Empty,
-                                ProductId = buttonRingSettings.HidOptions.ProductId ?? (playerIndex == 1 ? GENERAL_HID_1P_PID : GENERAL_HID_2P_PID),
-                                VendorId = buttonRingSettings.HidOptions.VendorId ?? (playerIndex == 1 ? GENERAL_HID_1P_VID : GENERAL_HID_2P_VID),
+                                ProductId = buttonRingSettings.HidOptions.ProductId ?? generalProductId,
+                                VendorId = buttonRingSettings.HidOptions.VendorId ?? generalVendorId,
                                 Exclusice = buttonRingSettings.HidOptions.Exclusice,
                                 OpenPriority = buttonRingSettings.HidOptions.OpenPriority
                             };

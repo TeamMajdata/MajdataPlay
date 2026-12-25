@@ -16,6 +16,7 @@ using MajdataPlay.Numerics;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO.Storage;
+using MajdataPlay.Net;
 
 
 #nullable enable
@@ -588,11 +589,11 @@ namespace MajdataPlay.IO
             {
                 return null;
             }
-            (byte[]? encodedData, double gain) = sample switch
+            (byte[]? encodedData, AudioLevel level) = sample switch
             {
-                BassAudioSample bass => (bass.EncodedData, bass.NormalizationGain),
-                BassSimpleAudioSample simple => (simple.EncodedData, simple.NormalizationGain),
-                _ => (null, 1),
+                BassAudioSample bass => (bass.EncodedData, bass.Level),
+                BassSimpleAudioSample simple => (simple.EncodedData, simple.Level),
+                _ => (null, AudioLevel.Unmeasured),
             };
             if (encodedData is null)
             {
@@ -618,7 +619,7 @@ namespace MajdataPlay.IO
                 var wav = new PreRollTrackWav(reader, preRollFrames);
                 var useMixer = MajEnv.SystemSettings.Audio.Backend is SoundBackendOption.Asio or SoundBackendOption.Wasapi;
                 playback = BassVirtualTrack.TryCreate(wav, useMixer, useMixer ? GetBassGlobalMixer() : 0,
-                    sample.SupportsSpeedChange, gain: gain);
+                    sample.SupportsSpeedChange, level: level);
                 if (playback is null)
                 {
                     return null;
@@ -748,32 +749,52 @@ namespace MajdataPlay.IO
         /// <exception cref="System.Net.Http.HttpRequestException">A BASS backend's request failed or returned an error status code.</exception>
         /// <exception cref="System.IO.IOException">A BASS backend's download failed before the format could be identified.</exception>
         /// <exception cref="BassException">BASS could not create the stream.</exception>
-        public async UniTask<AudioSampleWrap> LoadMusicFromUriAsync(Uri uri, CancellationToken token = default)
+        public UniTask<AudioSampleWrap> LoadMusicFromUriAsync(Uri uri, CancellationToken token = default)
         {
-            MajDebug.LogInfo($"Try creating channel from uri: {uri}");
-            await UniTask.SwitchToThreadPool();
-            var backend = MajEnv.SystemSettings.Audio.Backend;
-            AudioSampleWrap? sample;
-            switch (backend)
-            {
-                case SoundBackendOption.Unity:
-                    await UniTask.SwitchToMainThread();
-                    sample = await UnityAudioSample.CreateAsync(uri.OriginalString, gameObject);
-                    break;
-                case SoundBackendOption.Asio:
-                case SoundBackendOption.Wasapi:
-                    sample = await BassAudioSample.CreateFromUriAsync(uri, BassGlobalMixer, token);
-                    break;
-                case SoundBackendOption.BassSimple:
-                    sample = await BassSimpleAudioSample.CreateFromUriAsync(uri, token);
-                    break;
-                default:
-                    MajDebug.LogError("Backend not supported");
-                    return AudioSampleWrap.Empty;
-            }
-            MajDebug.LogInfo("Channel created");
-            return sample;
+            return LoadMusicFromSourceAsync(new DownloadSource(uri), token);
         }
+
+        /// <summary>Streams a preview through the SDK for BASS or passes its URL to Unity's audio loader.</summary>
+        /// <param name="source">The download source of the preview.</param>
+        /// <param name="token">Cancels the request and the creation of the stream.</param>
+        /// <returns>The preview sample, or an empty sample for an unsupported backend.</returns>
+        /// <exception cref="OperationCanceledException">The caller canceled loading.</exception>
+        /// <exception cref="System.Net.Http.HttpRequestException">The server refused or failed the request.</exception>
+        /// <exception cref="TimeoutException">The server did not respond in time.</exception>
+        /// <exception cref="System.IO.IOException">The download failed while opening the audio stream.</exception>
+        /// <exception cref="BassException">BASS could not open the audio stream.</exception>
+        internal async UniTask<AudioSampleWrap> LoadMusicFromSourceAsync(DownloadSource source, CancellationToken token = default)
+        {
+            await UniTask.SwitchToThreadPool();
+            token.ThrowIfCancellationRequested();
+            var backend = MajEnv.SystemSettings.Audio.Backend;
+            if (backend == SoundBackendOption.Unity)
+            {
+                await UniTask.SwitchToMainThread(token);
+                return await UnityAudioSample.CreateAsync(source.Uri.OriginalString, gameObject);
+            }
+            if (backend is not (SoundBackendOption.Asio or SoundBackendOption.Wasapi or SoundBackendOption.BassSimple))
+            {
+                MajDebug.LogError("Audio", "Backend not supported");
+                return AudioSampleWrap.Empty;
+            }
+
+            var displayUri = source.Uri.GetLeftPart(UriPartial.Path);
+            var download = await source.OpenAsync(0, token).ConfigureAwait(false);
+            if (download.Content is not { } content)
+            {
+                download.Dispose();
+                throw new HttpException(displayUri, HttpErrorCode.Unsuccessful, download.StatusCode);
+            }
+            // BASS reads on demand. Its close callback releases the response after the last read.
+            var file = new BassHttpFileSource(download, content, download.ContentLength ?? 0, displayUri);
+            if (backend == SoundBackendOption.BassSimple)
+            {
+                return BassSimpleAudioSample.CreateFromHttpStream(file.CreateStream(BassFlags.Default, token));
+            }
+            return BassAudioSample.CreateFromHttpStream(file.CreateStream(BassFlags.Decode, token), BassGlobalMixer);
+        }
+
         public AudioSampleWrap PlaySFX(string name, bool isLoop = false)
         {
             var psp = SFXSamples.FirstOrDefault(o => o.Name == name);
@@ -991,17 +1012,28 @@ namespace MajdataPlay.IO
                 {
 #if UNITY_STANDALONE_WIN
                     case SoundBackendOption.Wasapi:
-                        return BassWasapi.IsStarted && BassWasapi.GetInfo(out var wasapi) &&
-                               wasapi.Frequency > 0 && wasapi.Channels > 0 &&
-                               BassGlobalMixer > 0 && Bass.ChannelGetInfo(BassGlobalMixer, out _);
+                        if (!BassWasapi.IsStarted || !BassWasapi.GetInfo(out var wasapi))
+                        {
+                            return false;
+                        }
+                        var hasWasapiOutput = wasapi.Frequency > 0 && wasapi.Channels > 0;
+                        return hasWasapiOutput && BassGlobalMixer > 0 && Bass.ChannelGetInfo(BassGlobalMixer, out _);
                     case SoundBackendOption.Asio:
-                        return BassAsio.IsStarted && BassAsio.GetInfo(out var asio) && asio.Outputs > 0 &&
-                               BassAsio.Rate > 0 && BassGlobalMixer > 0 && Bass.ChannelGetInfo(BassGlobalMixer, out _);
+                        if (!BassAsio.IsStarted || !BassAsio.GetInfo(out var asio))
+                        {
+                            return false;
+                        }
+                        var hasAsioOutput = asio.Outputs > 0 && BassAsio.Rate > 0;
+                        return hasAsioOutput && BassGlobalMixer > 0 && Bass.ChannelGetInfo(BassGlobalMixer, out _);
 #endif
                     case SoundBackendOption.BassSimple:
                         var device = Bass.CurrentDevice;
-                        return device > Bass.NoSoundDevice && Bass.GetDeviceInfo(device, out var bassDevice) &&
-                               bassDevice.IsEnabled && bassDevice.IsInitialized && Bass.GetInfo(out _);
+                        if (device <= Bass.NoSoundDevice || !Bass.GetDeviceInfo(device, out var bassDevice))
+                        {
+                            return false;
+                        }
+                        var isDeviceReady = bassDevice.IsEnabled && bassDevice.IsInitialized;
+                        return isDeviceReady && Bass.GetInfo(out _);
                     default:
                         return false;
                 }
