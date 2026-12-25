@@ -195,5 +195,15 @@ namespace MajdataPlay.IO
             Events = events;
             DelaySeconds = delaySeconds;
         }
+
+        /// <summary>Finds the frame at which an event starts, rounded the same way by every backend.</summary>
+        /// <param name="answer">The event.</param>
+        /// <param name="frame">Receives the onset; an event before the track starts with it.</param>
+        /// <returns>False when the event starts behind the end of the track.</returns>
+        internal bool TryGetOnsetFrame(AnswerSoundEvent answer, out long frame)
+        {
+            frame = Math.Max(0, (long)Math.Round((answer.Time + DelaySeconds) * SampleRate));
+            return frame < FrameCount;
+        }
     }
 }

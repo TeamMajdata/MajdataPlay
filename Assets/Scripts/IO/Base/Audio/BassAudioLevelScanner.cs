@@ -11,9 +11,6 @@ namespace MajdataPlay.IO
     /// <summary>Measures the loudness and the peak of an encoded track through a decode stream of its own.</summary>
     internal static class BassAudioLevelScanner
     {
-        /// <summary>The largest number of samples decoded at once, over all channels.</summary>
-        private const int ChunkSamples = 16384;
-
         /// <summary>Decodes a whole encoded track and measures its level.</summary>
         /// <param name="data">The address of the encoded file, which the caller keeps pinned for the duration of the call.</param>
         /// <param name="length">The length of the encoded file in bytes.</param>
@@ -62,14 +59,13 @@ namespace MajdataPlay.IO
                 throw new InvalidOperationException("The decoder did not return float samples.");
             }
 
-            var meter = new LoudnessMeter(info.Frequency, info.Channels);
+            var meter = new AudioLevelMeter(new AudioTrackFormat(info.Frequency, info.Channels));
             // A rented array can be longer than requested, so the read size is kept to whole frames separately.
-            var chunkLength = Math.Max(1, ChunkSamples / info.Channels) * info.Channels;
-            using var chunk = Pool<float>.Rent(chunkLength);
+            using var chunk = Pool<float>.Rent(meter.ChunkLength);
             var buffer = chunk.AsArray();
             while (true)
             {
-                var bytes = Bass.ChannelGetData(decode, buffer, chunkLength * sizeof(float));
+                var bytes = Bass.ChannelGetData(decode, buffer, meter.ChunkLength * sizeof(float));
                 if (bytes <= 0)
                 {
                     var error = Bass.LastError;
@@ -80,18 +76,10 @@ namespace MajdataPlay.IO
                     break;
                 }
 
-                var samples = buffer.AsSpan(0, bytes / sizeof(float));
-                for (var i = 0; i < samples.Length; i++)
-                {
-                    // The playback streams decode to 16 bits and clip at full scale.
-                    samples[i] = Math.Clamp(samples[i], -1f, 1f);
-                }
-                meter.Add(samples);
+                meter.Add(buffer.AsSpan(0, bytes / sizeof(float)));
             }
 
-            var level = new AudioLevel(meter.Peak, meter.GetIntegratedLoudness());
-            MajDebug.LogInfo("Audio", $"[Loudness] {level.Loudness:F2} LUFS, peak {level.Peak:F3} at {info.Frequency} Hz, {info.Channels} channels");
-            return level;
+            return meter.GetLevel();
         }
     }
 }

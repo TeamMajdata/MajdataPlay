@@ -32,8 +32,8 @@ namespace MajdataPlay.IO
             _channels = content.Channels;
             _frameCount = content.FrameCount;
             _mix = new float[_channels];
-            _normal = KindStream.Create(content.Events, AnswerSoundKind.Normal, content.Normal, content.DelaySeconds, _sampleRate, _frameCount, _channels);
-            _mine = KindStream.Create(content.Events, AnswerSoundKind.Mine, content.Mine, content.DelaySeconds, _sampleRate, _frameCount, _channels);
+            _normal = KindStream.Create(content, AnswerSoundKind.Normal, content.Normal);
+            _mine = KindStream.Create(content, AnswerSoundKind.Mine, content.Mine);
         }
 
         /// <summary>Gets the sample rate in hertz.</summary>
@@ -129,33 +129,21 @@ namespace MajdataPlay.IO
                 _maxLengthFrames = maxLengthFrames;
             }
 
-            internal static KindStream Create(AnswerSoundEvent[] events,
-                                              AnswerSoundKind kind,
-                                              AnswerSoundPcm pcm,
-                                              double delaySeconds,
-                                              int sampleRate,
-                                              long frameCount,
-                                              int channels)
+            /// <summary>Collects the onsets of one answer sound.</summary>
+            /// <param name="content">The track content.</param>
+            /// <param name="kind">The answer sound whose events are used.</param>
+            /// <param name="pcm">The samples of that sound.</param>
+            /// <returns>The sound's starts and ends on the track.</returns>
+            internal static KindStream Create(AnswerTrackContent content, AnswerSoundKind kind, AnswerSoundPcm pcm)
             {
-                var starts = new List<long>(events.Length);
-                foreach (var @event in events)
+                var channels = content.Channels;
+                var starts = new List<long>(content.Events.Length);
+                foreach (var @event in content.Events)
                 {
-                    if (@event.Kind != kind)
+                    if (@event.Kind == kind && content.TryGetOnsetFrame(@event, out var frame))
                     {
-                        continue;
+                        starts.Add(frame);
                     }
-
-                    var frame = (long)Math.Round((@event.Time + delaySeconds) * sampleRate);
-                    if (frame < 0)
-                    {
-                        frame = 0;
-                    }
-                    if (frame >= frameCount)
-                    {
-                        continue;
-                    }
-
-                    starts.Add(frame);
                 }
 
                 if (starts.Count == 0 || pcm.FrameCount == 0)
@@ -168,7 +156,7 @@ namespace MajdataPlay.IO
                 for (var i = 0; i < starts.Count; i++)
                 {
                     var start = starts[i];
-                    var end = Math.Min(start + pcm.FrameCount, frameCount);
+                    var end = Math.Min(start + pcm.FrameCount, content.FrameCount);
                     if (i + 1 < starts.Count)
                     {
                         // The next onset of the same sound restarts it, exactly like a re-triggered one-shot channel.
