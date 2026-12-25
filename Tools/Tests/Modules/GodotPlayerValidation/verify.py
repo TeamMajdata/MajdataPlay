@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import sqlite3
@@ -133,6 +134,32 @@ CASES = {
 }
 DEVICE_CASES = {"view-native", "view-peak", "hardware", "native-audio", "native-record"}
 SMOKE = ("scenes", "search", "preview", "settings", "import", "player")
+
+
+def background_engine(engine):
+    """Copy the macOS editor as an agent application, which cannot take the focus from the desktop."""
+    app = next((path for path in Path(engine).resolve().parents if path.suffix == ".app"), None)
+    if sys.platform != "darwin" or app is None:
+        return None
+    copy = WORK / f"background-{Path(engine).stat().st_mtime_ns}" / app.name
+    if not copy.exists():
+        with tempfile.TemporaryDirectory(dir=WORK) as temporary:
+            staged = Path(temporary) / "engine" / app.name
+            staged.parent.mkdir()
+            subprocess.run(["cp", "-Rc", str(app), str(staged)], check=True)
+            info = staged / "Contents/Info.plist"
+            values = plistlib.loads(info.read_bytes())
+            values["LSUIElement"] = True
+            info.write_bytes(plistlib.dumps(values))
+            subprocess.run(["codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements", str(staged)],
+                           check=True, capture_output=True)
+            try:
+                staged.parent.rename(copy.parent)
+            except OSError:
+                # Another driver finished the same copy first.
+                if not copy.exists():
+                    raise
+    return str(copy / Path(engine).resolve().relative_to(app))
 
 
 @contextmanager
@@ -507,7 +534,7 @@ def validate_library(log, song, levels):
             raise ValueError(f"Unexpected automatic score for {song} {display}")
 
 
-def run_case(name, engine, output, renderer="mobile", song=None, levels=None):
+def run_case(name, engine, output, renderer="mobile", song=None, levels=None, foreground=False):
     """Run a single case with unshared settings and output logs."""
     case = CASES[name]
     env = {key: value for key, value in os.environ.items() if not key.startswith("MAJDATA_TEST_")}
@@ -516,6 +543,10 @@ def run_case(name, engine, output, renderer="mobile", song=None, levels=None):
         env["MAJDATA_TEST_SONG"] = song
         env["MAJDATA_TEST_LEVELS"] = ",".join(levels)
     logfile = output / (name + ".log")
+    background = background_engine(engine) if case.graphics and not foreground else None
+    if background:
+        engine = background
+        env["MAJDATA_TEST_BACKGROUND"] = "1"
     with isolated_profile(name, output, env), tempfile.TemporaryDirectory(dir=output) as scratch:
         recording = Path(scratch) / "capture.mp4"
         if case.marker == RECORD:
@@ -524,7 +555,11 @@ def run_case(name, engine, output, renderer="mobile", song=None, levels=None):
             if name == "mobile-cache":
                 verify_mobile_cache(command(name, case, engine, renderer), env, stream)
                 return
-            result = subprocess.run(command(name, case, engine, renderer), cwd=ROOT, env=env,
+            arguments = command(name, case, engine, renderer)
+            if background:
+                # The window opens small in the corner. background_window.gd restores its size out of sight.
+                arguments[1:1] = ["--resolution", "64x64", "--position", "30000,30000"]
+            result = subprocess.run(arguments, cwd=ROOT, env=env,
                                     stdout=stream, stderr=subprocess.STDOUT, timeout=case.timeout)
         if result.returncode:
             raise ValueError(f"exit code {result.returncode}")
@@ -544,6 +579,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--renderer", choices=("mobile", "gl_compatibility"), default="mobile",
                         help="Rendering method for graphical cases")
+    parser.add_argument("--foreground", action="store_true",
+                        help="Show the windows of graphical cases on macOS instead of keeping them in the screen corner")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--all", action="store_true", help="Run every portable case and the desktop graphics cases")
     group.add_argument("--headless", action="store_true", help="Run all checks that do not need a window")
@@ -593,7 +630,7 @@ def main():
         label = f"{name} {song} ({len(levels)} charts)" if song else name
         started = time.monotonic()
         try:
-            run_case(name, engine, folder, args.renderer, song, levels)
+            run_case(name, engine, folder, args.renderer, song, levels, args.foreground)
         except (ValueError, OSError, RuntimeError, struct.error, subprocess.TimeoutExpired) as error:
             failures.append(name)
             print(f"FAIL {label} ({error})", flush=True)

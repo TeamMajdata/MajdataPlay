@@ -16,7 +16,11 @@ func _initialize() -> void:
     root.unfocusable = true
     root.mouse_passthrough = true
     deadline = Time.get_ticks_msec() + 45000
-    run.call_deferred()
+    start.call_deferred()
+
+func start() -> void:
+    await load(get_script().resource_path.get_base_dir().path_join("background_window.gd")).place(root)
+    await run()
 
 func _process(_delta: float) -> bool:
     if server.is_connection_available():
