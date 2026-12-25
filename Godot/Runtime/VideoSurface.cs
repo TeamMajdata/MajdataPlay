@@ -24,6 +24,15 @@ namespace MajdataPlay.GodotPlayer
         /// <summary>Whether this stream still permits one hardware-to-software transition.</summary>
         private bool _mayRetry = MajEnv.SystemSettings.Decoding.PreferredDecoder == FFmpegCodecPreference.Hardware;
 
+        /// <summary>Seconds to wait for a blocking input operation or a missing hardware frame.</summary>
+        private readonly int _timeout = Math.Clamp(MajEnv.SystemSettings.Decoding.IOTimeoutSeconds, 1, int.MaxValue / 1000);
+
+        /// <summary>Number of decoded frames waiting for presentation.</summary>
+        private readonly int _capacity = 3;
+
+        /// <summary>Whether the movie fills its rectangle instead of keeping the aspect ratio of the video.</summary>
+        private readonly bool _stretch;
+
         /// <summary>First playback position for which the device has not delivered a due frame.</summary>
         private double? _waitingSince;
 
@@ -116,6 +125,33 @@ namespace MajdataPlay.GodotPlayer
             _decoder = Open(path, _mayRetry);
         }
 
+        /// <summary>Opens a movie on a RawImage with the settings serialized on its FFmpegVideoPlayer.</summary>
+        /// <param name="surface">The rectangle filled by the movie.</param>
+        /// <param name="path">Local movie file.</param>
+        /// <param name="hardware">Whether to prefer hardware decoding.</param>
+        /// <param name="timeout">Positive I/O timeout in seconds.</param>
+        /// <param name="capacity">The number of buffered frames, from one to eight.</param>
+        internal VideoSurface(TextureRect surface, string path, bool hardware, int timeout, int capacity)
+        {
+            _surface = surface;
+            _surface.Hide();
+            _path = path;
+            _mayRetry = hardware;
+            _timeout = Math.Clamp(timeout, 1, int.MaxValue / 1000);
+            _capacity = capacity;
+            _stretch = true;
+            _decoder = Open(path, _mayRetry);
+        }
+
+        /// <summary>Gets the movie length in seconds, or zero until the decoder reports it.</summary>
+        internal double Length => _decoder.Info?.Duration ?? 0;
+
+        /// <summary>Gets whether every frame of the movie has been presented.</summary>
+        internal bool EndOfStream => _decoder.EndOfStream;
+
+        /// <summary>Gets the decoder failure, or null.</summary>
+        internal Exception? Error => _decoder.Error;
+
         /// <summary>Resolves the source effect using the original video extension order.</summary>
         /// <param name="surface">The target effect rectangle.</param>
         /// <returns>The active video or null if the original movie is unavailable.</returns>
@@ -145,19 +181,18 @@ namespace MajdataPlay.GodotPlayer
             _surface.Position = session.Display.GetCenter() + bounds.Position * session.PixelsPerUnit;
         }
 
-        /// <summary>Opens the original decoder using the user's I/O timeout.</summary>
+        /// <summary>Opens the original decoder using the configured I/O timeout.</summary>
         /// <param name="path">Local chart or effect file.</param>
         /// <param name="hardware">Whether to request the platform decoder with FFmpeg's fallback support.</param>
         /// <returns>A bounded original MajFFmpeg decoder.</returns>
-        private static VideoDecodeSession Open(string path, bool hardware)
+        private VideoDecodeSession Open(string path, bool hardware)
         {
-            var timeout = Math.Clamp(MajEnv.SystemSettings.Decoding.IOTimeoutSeconds, 1, int.MaxValue / 1000);
-            var options = new DecoderOptions { IOTimeoutMilliseconds = timeout * 1000 };
+            var options = new DecoderOptions { IOTimeoutMilliseconds = _timeout * 1000 };
             if (hardware)
             {
                 PreferHardware(options);
             }
-            return new VideoDecodeSession(path, options, 3);
+            return new VideoDecodeSession(path, options, _capacity);
         }
 
         /// <summary>Supplies the platform backend to MajFFmpeg while retaining its RGBA-upload fallback path.</summary>
@@ -223,7 +258,7 @@ namespace MajdataPlay.GodotPlayer
 
         /// <summary>Selects the newest due frame using the music clock and releases it immediately after uploading.</summary>
         /// <param name="seconds">Current source audio position in seconds.</param>
-        internal unsafe void Display(double seconds)
+        internal void Display(double seconds)
         {
             if (_failed || seconds < _wait)
             {
@@ -258,7 +293,7 @@ namespace MajdataPlay.GodotPlayer
                 if (stalled)
                 {
                     _waitingSince ??= position;
-                    if (position - _waitingSince.Value >= MajEnv.SystemSettings.Decoding.IOTimeoutSeconds)
+                    if (position - _waitingSince.Value >= _timeout)
                     {
                         RetrySoftware(position, "No frame arrived before the configured decoder timeout.");
                     }
@@ -270,6 +305,26 @@ namespace MajdataPlay.GodotPlayer
                 return;
             }
             _waitingSince = null;
+            Present(frame);
+        }
+
+        /// <summary>Uploads the first decoded frame without starting the playback clock.</summary>
+        /// <returns>Whether a frame was available.</returns>
+        internal bool DisplayFirstFrame()
+        {
+            using var frame = _decoder.TakeFrame();
+            if (frame == null)
+            {
+                return false;
+            }
+            Present(frame);
+            return true;
+        }
+
+        /// <summary>Uploads one decoded frame to the converted surface.</summary>
+        /// <param name="frame">The frame owned by the caller.</param>
+        private unsafe void Present(DecodedVideoFrame frame)
+        {
             var pixels = new ReadOnlySpan<byte>(frame.Data.ToPointer(), frame.DataSize);
             _image.SetData(frame.Width, frame.Height, false, Image.Format.Rgba8, pixels);
             if (_texture == null || _texture.GetWidth() != frame.Width || _texture.GetHeight() != frame.Height)
@@ -277,7 +332,10 @@ namespace MajdataPlay.GodotPlayer
                 _texture?.Dispose();
                 _texture = ImageTexture.CreateFromImage(_image);
                 _surface.Texture = _texture;
-                _surface.Scale = new Vector2(1, (float)frame.Height / frame.Width);
+                if (!_stretch)
+                {
+                    _surface.Scale = new Vector2(1, (float)frame.Height / frame.Width);
+                }
                 _surface.Show();
                 _cover?.Hide();
                 GD.Print($"[Video] {frame.Width}x{frame.Height} {_decoder.Info?.Codec} at {frame.PresentationTime:F3}s");

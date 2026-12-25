@@ -18,14 +18,14 @@ namespace MajdataPlay.GodotPlayer
     /// <summary>Feeds the rendered Godot viewport to the original bounded FFmpeg encoder session.</summary>
     public sealed class PlayerCapture
     {
-        /// <summary>Matches the frame capacity of FFmpegCameraCapturer.</summary>
-        private const int BufferedFrameLimit = 6;
+        /// <summary>The frame capacity serialized on FFmpegCameraCapturer.</summary>
+        private readonly int _bufferedFrameLimit;
 
         /// <summary>Root viewport containing both source displays.</summary>
         private readonly Viewport _viewport;
 
-        /// <summary>Clock shared with the PCM consumed by the original audio worker.</summary>
-        private readonly IAudioRecorder _audio;
+        /// <summary>Clock shared with the PCM consumed by the original audio worker, or null when recording only the picture.</summary>
+        private readonly IAudioRecorder? _audio;
 
         /// <summary>The monotonic time origin used by the original BASS recording DSP.</summary>
         private long _startTimestamp;
@@ -61,16 +61,24 @@ namespace MajdataPlay.GodotPlayer
         internal bool CanStartRecording => _session == null;
 
         /// <summary>Gets whether capture accepts new frames.</summary>
-        internal bool IsRecording => _audio.IsRecording && _session is { Finished: false, Error: null };
+        internal bool IsRecording => _audio?.IsRecording != false && _session is { Finished: false, Error: null };
+
+        /// <summary>Gets the failure of the active session, or null.</summary>
+        internal Exception? Error => _session?.Error;
+
+        /// <summary>Gets the number of frames written by the active session.</summary>
+        internal long EncodedFrames => _session?.EncodedFrames ?? 0;
 
         /// <summary>Starts the audio recorder once video capture has a common time origin.</summary>
         internal event Action<PlayerCapture>? Started;
 
         /// <summary>Binds the application's own viewport without opening any camera device.</summary>
         /// <param name="viewport">The active player viewport.</param>
-        /// <param name="audio">Mixer capture installed by the shared recording controller.</param>
-        internal PlayerCapture(Viewport viewport, IAudioRecorder audio)
+        /// <param name="audio">Mixer capture installed by the shared recording controller, or null to record only the picture.</param>
+        /// <param name="bufferedFrameLimit">The number of frames reserved for the encoder, from one to eight.</param>
+        internal PlayerCapture(Viewport viewport, IAudioRecorder? audio, int bufferedFrameLimit = 6)
         {
+            _bufferedFrameLimit = bufferedFrameLimit;
             _audio = audio;
             _viewport = viewport;
         }
@@ -99,7 +107,7 @@ namespace MajdataPlay.GodotPlayer
             MajDebug.LogInfo("FFmpeg", $"[Capturer] Using {component} for hardware buffer input.");
 #endif
             _timeline.Reset();
-            var session = new VideoEncodeSession(path, Options, BufferedFrameLimit, token);
+            var session = new VideoEncodeSession(path, Options, _bufferedFrameLimit, token);
             _session = session;
             try
             {
