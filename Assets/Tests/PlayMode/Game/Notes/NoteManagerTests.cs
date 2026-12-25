@@ -94,7 +94,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(Manager.IsSensorClickedInThisFrame(SensorArea.E6), Is.False);
         }
 
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
         /// <summary>Checks that a button mapped to a sensor shares one consumable click across both queries.</summary>
         /// <param name="consumeButtonFirst">Whether the first consumer reads the button or the mapped sensor.</param>
         [TestCase(true)]
@@ -314,7 +314,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(Manager.GetSensorStatusInPreviousFrame(SensorArea.B7), Is.EqualTo(SwitchStatus.Off));
         }
 
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
         /// <summary>Checks that autoplay input lets the button ring drive the outer sensors when enabled.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]

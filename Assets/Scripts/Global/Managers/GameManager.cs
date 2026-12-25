@@ -239,7 +239,7 @@ namespace MajdataPlay
             }
 
             ApplyDisplaySettings();
-#if UNITY_EDITOR || !(UNITY_ANDROID || UNITY_IOS)
+#if UNITY_EDITOR || !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
             QualitySettings.vSyncCount = SystemSettings.Rendering.VSync ? 1 : 0;
 #endif
             QualitySettings.maxQueuedFrames = SystemSettings.Debug.MaxQueuedFrames;
@@ -496,7 +496,7 @@ namespace MajdataPlay
         public void EnableGC()
         {
             GC.Collect();
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR //Android/iOS Only (GC Enable)
+#if (UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY) && !UNITY_EDITOR //Mobile Only (GC Enable)
             UnityEngine.Scripting.GarbageCollector.GCMode = UnityEngine.Scripting.GarbageCollector.Mode.Enabled;
             MajDebug.LogWarning("GC has been enabled");
 #endif
@@ -504,7 +504,7 @@ namespace MajdataPlay
         public void DisableGC()
         {
             GC.Collect();
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR //Android/iOS Only (GC Disable)
+#if (UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY) && !UNITY_EDITOR //Mobile Only (GC Disable)
             UnityEngine.Scripting.GarbageCollector.GCMode = UnityEngine.Scripting.GarbageCollector.Mode.Disabled;
             MajDebug.LogWarning("GC has been disabled");
 #endif
@@ -559,7 +559,7 @@ namespace MajdataPlay
             {
                 OnAppFocus(this, focus);
             }
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             if (!focus)
             {
                 RequestSave(this);
@@ -583,7 +583,7 @@ namespace MajdataPlay
             {
                 OnAppPause(this, pause);
             }
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             if (pause)
             {
                 RequestSave(this);

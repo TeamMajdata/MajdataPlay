@@ -75,11 +75,15 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(system.Network.Proxy.Enable, Is.True);
             Assert.That(system.Network.Proxy.Url, Is.Empty);
             Assert.That(system.Mod.IsAnyModActive(), Is.False);
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             Assert.That(user.Game.GameplaySubScreenClickBehavior, Is.EqualTo(GameplaySubScreenClickBehaviorOption.TrackSkip_1_Sec_Delay));
             Assert.That(user.Game.ButtonRingForTouch, Is.True);
             Assert.That(system.Rendering.MainScreenTransform, Is.True);
+#if UNITY_OPENHARMONY
+            Assert.That(system.Audio.Backend, Is.EqualTo(SoundBackendOption.Unity));
+#else
             Assert.That(system.Audio.Backend, Is.EqualTo(SoundBackendOption.BassSimple));
+#endif
             Assert.That(system.Audio.Bass.DeviceBufferLengthMs, Is.EqualTo(32));
             Assert.That(system.Audio.Bass.DeviceUpdatePeriodMs, Is.EqualTo(8));
             Assert.That(system.Debug.TapPoolCapacity, Is.EqualTo(48));

@@ -135,7 +135,7 @@ namespace MajdataPlay.IO
             for (var i = 0; i < InputClickFrame.ButtonCount; i++)
             {
                 var clicks = s_clickFrame.GetButtonBuffer(i);
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
                 if (_btnStatusInThisFrame[i] != SwitchStatus.On)
                 {
                     continue;
@@ -144,7 +144,7 @@ namespace MajdataPlay.IO
                 CopyPointerClickTicks(screen.GetButtonClicks(i), mouse.GetButtonClicks(i), clicks);
                 if (_btnStatusInPreviousFrame[i] == SwitchStatus.Off)
                 {
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
                     if (ButtonRing.IsOn(i) || ButtonRing.IsHadOn(i))
                     {
                         var ticks = ButtonRing.GetPressTicks(i);
@@ -164,7 +164,7 @@ namespace MajdataPlay.IO
             const int TouchPanelCenter = (int)SensorArea.C;
             for (var i = 0; i < InputClickFrame.SensorCount; i++)
             {
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
                 if (_sensorStatusInThisFrame[i] != SwitchStatus.On)
                 {
                     continue;
@@ -182,7 +182,7 @@ namespace MajdataPlay.IO
                     CopyPointerClickTicks(screen.GetSensorClicks(physicalIndex), mouse.GetSensorClicks(physicalIndex), clicks);
                 }
 
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
                 if (_sensorStatusInPreviousFrame[i] == SwitchStatus.Off && clicks.Count == 0)
                 {
                     clicks.Add(sensorPressTicks[i]);

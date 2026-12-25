@@ -236,7 +236,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _holdShineMaterial = _noteController.HoldShineMaterial;
             AutoplayMode = ModInfo.AutoPlay;
             AutoplayGrade = _noteController.AutoplayGrade;
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             IsUseButtonRingForTouch = false;
 #else
             IsUseButtonRingForTouch = ModInfo.ButtonRingForTouch;

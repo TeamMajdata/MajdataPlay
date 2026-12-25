@@ -29,7 +29,7 @@ namespace MajdataPlay.Scenes.Game
 
         private Texture2D _emptyTexture;
 
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
         private const int MAX_CACHE_COUNT = 8;
 #else
         const int MAX_CACHE_COUNT = 32;

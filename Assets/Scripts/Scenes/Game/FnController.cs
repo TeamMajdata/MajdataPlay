@@ -16,7 +16,7 @@ namespace MajdataPlay.Scenes.Game
         private const float ChordSeconds = 0.5f;
 
         /// <summary>Whether this platform accepts a complete touch chord as an alternative to buttons.</summary>
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
         private const bool UseTouchChords = true;
 #else
         private const bool UseTouchChords = false;

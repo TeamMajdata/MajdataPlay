@@ -317,7 +317,7 @@ namespace MajdataPlay.Scenes.Game
             {
                 Destroy(GameObject.Find("EventSystem"));
             }
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             InputManager.UseOuterTouchAsSensor = _userSettings.Game.ButtonRingForTouch;
             InputManager.UseGameplayTouchEnhancementFeatures = true;
 #endif

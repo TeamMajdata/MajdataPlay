@@ -13,7 +13,7 @@ namespace MajdataPlay.Settings
 
             public const int UpdatePeriodMs = 200;
 
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             public const int DeviceBufferLengthMs = 32;
 
             public const int DeviceUpdatePeriodMs = 8;
