@@ -110,7 +110,7 @@ foreach ($name in @('com.unity.ugui', 'com.unity.test-framework', 'com.unity.ext
 @{ dependencies = $dependencies } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$project/Packages/manifest.json" -Encoding utf8
 
 $production = 'Assets/Scripts/Misc/Rendering'
-foreach ($relative in @("$production/QualityUiImage.cs", "$production/UiOutlineTheme.cs", "$production/UiOutlineMode.cs", "$production/UiOutlineResources.cs", "$production/UiAtlasLayout.cs", "$production/UiAtlasMeshGenerator.cs", "$production/MainDisplayUiClip.cs", "$production/UiBackdropPanel.cs", "$production/UiGlassOpticsAtlas.cs", "$production/UiBackdropForeground.cs", "$production/UiBackdropStyle.cs", "$production/UiPvBackdropBlur.cs", "$production/UiTransitionOverlay.cs"))
+foreach ($relative in @("$production/QualityUiImage.cs", "$production/UiOutlineTheme.cs", "$production/UiOutlineMode.cs", "$production/UiOutlineResources.cs", "$production/UiAtlasLayout.cs", "$production/UiAtlasMeshGenerator.cs", "$production/MainDisplayUiClip.cs", "$production/MainDisplayUiClipEdge.cs", "$production/UiBackdropPanel.cs", "$production/UiGlassOpticsAtlas.cs", "$production/UiBackdropForeground.cs", "$production/UiBackdropStyle.cs", "$production/UiPvBackdropBlur.cs", "$production/UiTransitionOverlay.cs"))
 {
     Copy-ProductionFile $relative
 }
