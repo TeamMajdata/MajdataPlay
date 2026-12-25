@@ -18,11 +18,13 @@ The scripts need macOS or Linux with bash, Git, rsync and Python 3.8 or later.
 ## Requirements
 
 - Tuanjie `2022.3.62t21` with the OpenHarmony module, and an activated license.
-- DevEco Studio 26.0.0. The module template compiles against SDK 26.0.0 and runs on API 13 or later.
+- DevEco Studio 26.0.0 or 26.0.1. The engine compiles against the installed SDK, may warn that 26.0.1 is newer than
+  it supports, and the package runs on API 13 or later.
 - Node.js 24.14.1 or later; the engine stops the build with an older one. The build uses the copy inside DevEco
   Studio unless another one is given.
-- A JDK with `bin/java` and `bin/javac`. The JDK inside Tuanjie is x86_64, so an Apple silicon Mac without Rosetta
-  needs the one inside DevEco Studio (the default) or another arm64 JDK 17 or later.
+- A JDK with `bin/java` and `bin/javac`, version 17 or later; the default is the one inside DevEco Studio.
+- Network access: each build runs `ohpm install`. The engine's build tool also writes npm registries to `~/.npmrc`;
+  set `NPM_CONFIG_USERCONFIG` to another file for the build to keep yours unchanged.
 - All submodules: `git submodule update --init --recursive`.
 
 ## Build
@@ -55,6 +57,9 @@ bash Tools/Tuanjie/prepare_project.sh "$HOME/MajdataPlay-Tuanjie"
 | `-compatibleSdkVersion V` | `OHOS_COMPATIBLE_SDK_VERSION` | Oldest supported system; the default is `5.0.1(13)` |
 | `-buildVersion V` | `OHOS_BUILD_VERSION` | Version name |
 | `-versionCode N` | `OHOS_VERSION_CODE` | Version code; the default is the Android one |
+
+Only an exported project targets phones, tablets and 2-in-1 devices by name. A direct package declares the device types
+of `Assets/Plugins/OpenHarmony/module.json5`, which are `default` and `tablet`.
 
 Exit codes: 0 success, 100 exception, 101 failed, 102 cancelled, 103 unknown result, 110 invalid argument.
 

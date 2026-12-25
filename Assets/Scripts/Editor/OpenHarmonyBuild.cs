@@ -123,7 +123,7 @@ namespace MajdataPlay.Editor
             var nodePath = GetToolPath(GetValue(arguments, "nodePath", "OHOS_NODE"), devEcoContents, "tools/node");
             if (sdkPath is not null)
             {
-                OpenHarmonyExternalToolsSettings.sdkRootPath = sdkPath;
+                OpenHarmonyExternalToolsSettings.sdkRootPath = LinkSdkByVersion(sdkPath);
             }
             if (jdkPath is not null)
             {
@@ -134,6 +134,48 @@ namespace MajdataPlay.Editor
                 OpenHarmonyExternalToolsSettings.nodejsRootPath = nodePath;
             }
             Debug.Log($"[{nameof(OpenHarmonyBuild)}]SDK: {OpenHarmonyExternalToolsSettings.sdkRootPath}, JDK: {OpenHarmonyExternalToolsSettings.jdkRootPath}, Node.js: {OpenHarmonyExternalToolsSettings.nodejsRootPath}");
+        }
+
+        /// <summary>Links the SDK into a writable directory under the name of its version.</summary>
+        /// <param name="sdkPath">The directory that contains <c>native</c> and <c>toolchains</c>.</param>
+        /// <returns>The link, or <paramref name="sdkPath"/> when its name already is the version.</returns>
+        /// <remarks>
+        /// The engine gives hvigor the parent directory as <c>sdk.dir</c>. For an OpenHarmony package hvigor searches
+        /// <c>sdk.dir/VERSION</c> there and requires write access, and DevEco Studio offers neither.
+        /// </remarks>
+        /// <exception cref="ArgumentException">The directory is not an OpenHarmony SDK.</exception>
+        /// <exception cref="IOException">The link could not be created.</exception>
+        private static string LinkSdkByVersion(string sdkPath)
+        {
+            var description = Path.Combine(sdkPath, "native/oh-uni-package.json");
+            if (!File.Exists(description))
+            {
+                throw new ArgumentException($"{sdkPath} is not an OpenHarmony SDK: native/oh-uni-package.json is missing");
+            }
+
+            var match = Regex.Match(File.ReadAllText(description), "\"platformVersion\"\\s*:\\s*\"([0-9.]+)\"");
+            if (!match.Success)
+            {
+                throw new ArgumentException($"{description} has no platformVersion");
+            }
+
+            var version = match.Groups[1].Value;
+            var source = Path.GetFullPath(sdkPath).TrimEnd('/');
+            if (Path.GetFileName(source) == version)
+            {
+                return source;
+            }
+
+            var directory = Path.GetFullPath("Library/OpenHarmonySdk");
+            var link = Path.Combine(directory, version);
+            Directory.CreateDirectory(directory);
+            using var process = System.Diagnostics.Process.Start("/bin/ln", $"-sfn \"{source}\" \"{link}\"");
+            process.WaitForExit();
+            if (process.ExitCode != 0)
+            {
+                throw new IOException($"Could not link {source} to {link}");
+            }
+            return link;
         }
 
         /// <summary>Finds the contents of DevEco Studio.</summary>
