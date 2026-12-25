@@ -235,6 +235,7 @@
     <Compile Include="$(GameTests)/Utils/ThrowHelperTests.cs" LinkBase="Game" />
     <Compile Include="SystemLocaleTests.cs" />
     <Compile Include="HostLifecycleTests.cs" />
+    <Compile Include="HostDisplayTests.cs" />
     <Compile Include="EngineLoggerTests.cs" />
     <Compile Include="SceneResourcesTests.cs" />
     <Compile Include="DelayedFinalizer.cs" />

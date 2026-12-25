@@ -3,6 +3,7 @@ using Godot;
 using MajdataPlay.Rendering;
 using MajdataPlay.Settings;
 using System;
+using System.Diagnostics;
 using System.Linq;
 
 namespace MajdataPlay
@@ -86,6 +87,26 @@ namespace MajdataPlay
                     return;
                 }
             }
+        }
+
+        /// <summary>Sets the process priority that the source chooses when it leaves the startup scene.</summary>
+        /// <remarks>Only Windows has these classes without elevated rights, and the source sets them only there.</remarks>
+        internal static void ApplyProcessPriority()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return;
+            }
+            using var process = Process.GetCurrentProcess();
+            process.PriorityClass = GetProcessPriority(MajEnv.Mode);
+        }
+
+        /// <summary>Selects the priority class of a running mode.</summary>
+        /// <param name="mode">The mode requested on the command line.</param>
+        /// <returns>A lowered class for the preview, which runs beside the chart editor, and a raised class otherwise.</returns>
+        internal static ProcessPriorityClass GetProcessPriority(RunningMode mode)
+        {
+            return mode == RunningMode.View ? ProcessPriorityClass.BelowNormal : ProcessPriorityClass.AboveNormal;
         }
 
         /// <summary>Applies the application frame limit.</summary>

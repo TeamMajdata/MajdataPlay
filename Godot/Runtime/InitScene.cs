@@ -70,13 +70,16 @@ namespace MajdataPlay.GodotPlayer
                         break;
 #endif
                     case RunningMode.View:
+                        GameManager.ApplyProcessPriority();
                         session.Switch(MajScenes.View);
                         break;
                     case RunningMode.Test:
+                        GameManager.ApplyProcessPriority();
                         IOListener.NextScene = nameof(MajScenes.Title);
                         session.Switch(MajScenes.Test);
                         break;
                     default:
+                        GameManager.ApplyProcessPriority();
                         session.Switch(MajScenes.Title);
                         break;
                 }
