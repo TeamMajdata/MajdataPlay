@@ -50,6 +50,9 @@ namespace MajdataPlay.Recording
         private static IRecorder? s_recorder;
         private static bool s_isInited = false;
 
+        /// <summary>Limits how long quitting waits for OBS to start a recording that must be stopped again.</summary>
+        private static readonly TimeSpan s_pendingStartTimeout = TimeSpan.FromSeconds(2);
+
         internal static void Init()
         {
             if (s_isInited)
@@ -213,6 +216,10 @@ namespace MajdataPlay.Recording
                 return;
             }
             s_recorder.StopRecord();
+            if (s_recorder is OBSRecorder obs)
+            {
+                obs.WaitForPendingStart(s_pendingStartTimeout);
+            }
             GameManager.OnAppQuit -= OnApplicationQuit;
         }
     }

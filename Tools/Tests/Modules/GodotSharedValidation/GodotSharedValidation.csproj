@@ -205,6 +205,8 @@
     <Compile Include="$(GameTests)/Misc/Extensions/SimaiNoteExtensionsTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/Misc/Extensions/SimaiProcessExtensionsTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/Misc/Json/JudgeConverterTests.cs" LinkBase="Game" />
+    <Compile Include="$(GameTests)/Misc/Recording/Obs*.cs" LinkBase="Game" />
+    <Reference Include="../../../../Assets/Packages/WebSocketSharp-netstandard.1.0.1/lib/net45/websocket-sharp.dll" />
     <Compile Include="$(GameTests)/Misc/Recording/FileSystemFFmpegOutputFileOpenerTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/Misc/ResourceUpdate/ResourceManifestTests.cs" LinkBase="Game" />
     <Compile Include="$(GameTests)/Misc/Settings/NumberFoldingTests.cs" LinkBase="Game" />

@@ -24,6 +24,21 @@ namespace MajdataPlay.Recording
         /// <summary>Prevents a second stop while navigation and shutdown share the same recording.</summary>
         private int _stopPending;
 
+        /// <summary>Whether OBS has not answered the latest start request.</summary>
+        private volatile bool _startPending;
+
+        /// <summary>Whether a stop overtook its start and must be repeated once OBS is recording.</summary>
+        private volatile bool _stopAfterStart;
+
+        /// <summary>Whether OBS reported that the output of the latest start is running.</summary>
+        private volatile bool _outputStarted;
+
+        /// <summary>Whether this recorder closes the transport itself.</summary>
+        private volatile bool _closing;
+
+        /// <summary>Gets whether OBS records or is about to record for this player.</summary>
+        private bool HasTake => _recording || _startPending;
+
         /// <inheritdoc/>
         public bool IsConnected
         {
@@ -103,6 +118,7 @@ namespace MajdataPlay.Recording
 
         private void Disconnect()
         {
+            _closing = true;
             _webSocket.Close();
             ResetConnection();
         }
@@ -112,6 +128,10 @@ namespace MajdataPlay.Recording
         /// <param name="e">Close details supplied by the transport.</param>
         private void OnClosed(object? sender, CloseEventArgs e)
         {
+            if (HasTake && !_closing)
+            {
+                MajDebug.LogWarning("OBS", "The connection closed during a recording. OBS may continue to record.");
+            }
             ResetConnection();
         }
 
@@ -120,10 +140,28 @@ namespace MajdataPlay.Recording
         {
             IsConnected = false;
             IsRecording = false;
+            _startPending = false;
+            _stopAfterStart = false;
             Interlocked.Exchange(ref _stopPending, 0);
         }
 
-        public void StartRecord() => _webSocket.Send(StartRecordMessage);
+        /// <summary>Requests a new recording, which stays pending until OBS answers.</summary>
+        /// <exception cref="InvalidOperationException">The transport is not open.</exception>
+        public void StartRecord()
+        {
+            _stopAfterStart = false;
+            _outputStarted = false;
+            _startPending = true;
+            try
+            {
+                _webSocket.Send(StartRecordMessage);
+            }
+            catch
+            {
+                _startPending = false;
+                throw;
+            }
+        }
         public async Task StartRecordAsync()
         {
             try
@@ -141,10 +179,11 @@ namespace MajdataPlay.Recording
 
             await Task.Run(StartRecord);
         }
-        /// <summary>Requests one stop for an acknowledged recording, even when quitting during a save.</summary>
+        /// <summary>Requests one stop for an acknowledged or pending recording, even when quitting during a save.</summary>
         public void StopRecord()
         {
-            if (!IsConnected || !IsRecording)
+            var starting = _startPending;
+            if (!IsConnected || (!IsRecording && !starting))
             {
                 return;
             }
@@ -152,6 +191,40 @@ namespace MajdataPlay.Recording
             {
                 return;
             }
+            _stopAfterStart = starting;
+            SendStop();
+        }
+
+        /// <summary>Repeats a stop that OBS rejected because its output was still starting.</summary>
+        private void RetryStop()
+        {
+            if (!_stopAfterStart || !_outputStarted)
+            {
+                return;
+            }
+            if (Interlocked.Exchange(ref _stopPending, 1) != 0)
+            {
+                // The answer to the first request decides whether another one is needed.
+                return;
+            }
+            SendStop();
+            _stopAfterStart = false;
+        }
+
+        /// <summary>Waits while a stop depends on OBS reporting that the recording started.</summary>
+        /// <param name="timeout">Longest delay added to quitting.</param>
+        /// <remarks>Returns immediately unless the application quits before OBS acknowledged the start.</remarks>
+        internal void WaitForPendingStart(TimeSpan timeout)
+        {
+            if (!SpinWait.SpinUntil(() => !_stopAfterStart, timeout))
+            {
+                MajDebug.LogWarning("OBS", "OBS did not confirm that the pending recording was stopped.");
+            }
+        }
+
+        /// <summary>Sends the stop request reserved by the caller.</summary>
+        private void SendStop()
+        {
             try
             {
                 _webSocket.Send(StopRecordMessage);
@@ -163,7 +236,10 @@ namespace MajdataPlay.Recording
         }
         public async Task StopRecordAsync()
         {
-            if (!IsConnected || !IsRecording) return;
+            if (!IsConnected || !HasTake)
+            {
+                return;
+            }
             await Task.Run(StopRecord);
         }
         private void Authenticate() => _webSocket.Send(AuthenticateMessage);
@@ -203,8 +279,10 @@ namespace MajdataPlay.Recording
                                 }
                                 else
                                 {
+                                    _stopAfterStart = false;
                                     MajDebug.LogInfo("[OBS] Start Record Failed.");
                                 }
+                                _startPending = false;
                             }
 
                             if (message.d.requestType == "StopRecord")
@@ -212,6 +290,7 @@ namespace MajdataPlay.Recording
                                 if (message.d.requestStatus.result)
                                 {
                                     IsRecording = false;
+                                    _stopAfterStart = false;
                                     _obsOutPath = message.d.responseData.outputPath;
 #if GODOT
                                     MajDebug.LogInfo("OBS", "Recording saved.");
@@ -224,11 +303,17 @@ namespace MajdataPlay.Recording
                                     MajDebug.LogInfo("[OBS] Stop Record Failed.");
                                 }
                                 Interlocked.Exchange(ref _stopPending, 0);
+                                RetryStop();
                             }
                             break;
                         }
                     case 5:
                         {
+                            if (message.d.eventType == "RecordStateChanged" && message.d.eventData.outputState == "OBS_WEBSOCKET_OUTPUT_STARTED")
+                            {
+                                _outputStarted = true;
+                                RetryStop();
+                            }
                             //we move the file after record finishs
                             if (message.d.eventType == "RecordStateChanged" && message.d.eventData.outputState == "OBS_WEBSOCKET_OUTPUT_STOPPED")
                             {
