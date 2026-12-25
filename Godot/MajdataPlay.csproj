@@ -42,9 +42,11 @@
   <Target Name="LinkAppleBridges" BeforeTargets="SetupOSSpecificProps" Condition="'$(RuntimeIdentifier)' == 'ios-arm64'">
     <Exec Command="xcrun --sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=$(AppleMinOSVersion) -fobjc-arc -c ../Assets/Plugins/iOS/SettingsBridge.mm -o &quot;$(IntermediateOutputPath)SettingsBridge.o&quot;" />
     <Exec Command="xcrun --sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=$(AppleMinOSVersion) -fobjc-arc -c ../Tools/Native/GodotIOS/ChartInbox.mm -o &quot;$(IntermediateOutputPath)ChartInbox.o&quot;" />
+    <Exec Command="xcrun --sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=$(AppleMinOSVersion) -fobjc-arc -I &quot;$(Plugins)/FFmpeg/Recording/Runtime/iOS&quot; -I &quot;$(Plugins)/FFmpeg/Tools~/FFmpeg/Native&quot; -std=c++17 -O2 -c ../Tools/Native/GodotIOS/VideoToolbox.mm -o &quot;$(IntermediateOutputPath)VideoToolbox.o&quot;" />
     <ItemGroup>
       <NativeLibrary Include="$(IntermediateOutputPath)ChartInbox.o" />
       <NativeLibrary Include="$(IntermediateOutputPath)SettingsBridge.o" />
+      <NativeLibrary Include="$(IntermediateOutputPath)VideoToolbox.o" />
     </ItemGroup>
   </Target>
   <Target Name="LinkAppleSQLite" BeforeTargets="SetupOSSpecificProps" Condition="'$(GodotTargetPlatform)' == 'ios'">

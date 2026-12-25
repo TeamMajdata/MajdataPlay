@@ -10,11 +10,14 @@
     <DefineConstants Condition="'$(MajdataPlatform)' == 'windows'">$(DefineConstants);UNITY_STANDALONE_WIN</DefineConstants>
     <DefineConstants Condition="'$(MajdataPlatform)' == 'linuxbsd'">$(DefineConstants);UNITY_STANDALONE_LINUX</DefineConstants>
     <DefineConstants Condition="'$(MajdataPlatform)' == 'macos'">$(DefineConstants);UNITY_STANDALONE_OSX</DefineConstants>
+    <DefineConstants Condition="'$(MajdataPlatform)' == 'ios'">$(DefineConstants);UNITY_IOS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="MajdataPlay" />
     <ProjectReference Include="../Android/Jni/UnityEngine.AndroidJNIModule.csproj" Condition="'$(MajdataPlatform)' == 'android'" />
     <Compile Remove="AutoGen/**" />
+    <Compile Remove="MetalCapture.cs" Condition="'$(MajdataPlatform)' != 'ios'" />
+    <Compile Include="$(Source)/Recording/Runtime/iOS/VideoToolboxEncoder.cs" LinkBase="Encoding" />
     <ProjectReference Include="AutoGen/FFmpeg.AutoGen.csproj" AdditionalProperties="MajdataPlatform=$(MajdataPlatform)" />
     <Compile Include="$(Source)/Runtime/*.cs" Exclude="$(Source)/Runtime/AssemblyInfo.cs;$(Source)/Runtime/FFmpegVideoPlayer.cs" LinkBase="Playback" />
     <Compile Include="$(Source)/Runtime/Decoding/*.cs" LinkBase="Decoding" />
