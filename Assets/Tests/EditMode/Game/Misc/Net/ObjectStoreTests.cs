@@ -627,14 +627,18 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 var digest = Sha256(s_content);
                 using var gate = new ManualResetEventSlim(false);
+                using var requested = new ManualResetEventSlim(false);
                 _http.Responder = _ =>
                 {
+                    requested.Set();
                     gate.Wait(s_gateTimeout);
                     return Bytes(HttpStatusCode.OK, s_content);
                 };
                 using var canceled = new CancellationTokenSource();
 
                 var abandoned = _store.GetOrDownloadAsync(s_uri, digest, null, canceled.Token);
+                // The download starts on the thread pool and may otherwise be canceled before its request.
+                Assert.That(requested.Wait(s_gateTimeout), Is.True);
                 canceled.Cancel();
                 var failure = await CatchAsync(async () => await abandoned);
                 var next = _store.GetOrDownloadAsync(s_uri, digest, null, default);
