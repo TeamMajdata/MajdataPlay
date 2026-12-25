@@ -3938,20 +3938,40 @@ func check_spinners(expected: int) -> bool:
         fail("Expected %d loading indicators in %s and found %d" % [expected, current_scene.name, spinners.size()])
         return false
     var shown := spinners.filter(func(item): return item.get_parent().is_visible_in_tree())
-    var states := shown.map(func(item): return item.visible)
-    for item in shown:
-        item.hide()
-        item.show()
-    var start := Time.get_ticks_usec()
-    await create_timer(0.3).timeout
-    var degrees := 120.0 * (Time.get_ticks_usec() - start) / 1000000.0
-    var idle := shown.filter(func(item): return absf(item.rotation_degrees - degrees) > 12)
-    for i in range(shown.size()):
-        shown[i].hide()
-        idle += [shown[i]] if shown[i].rotation != 0 else []
-        shown[i].visible = states[i]
-    if shown.is_empty() or not idle.is_empty():
-        fail("Loading indicators of %s do not follow their source animation: %s" % [current_scene.name, idle])
+    var failed := []
+    var pending := shown
+    for attempt in range(5):
+        var interrupted := []
+        var states := pending.map(func(item): return item.visible)
+        for item in pending:
+            item.hide()
+            item.show()
+        # The scene hides an indicator itself when its work ends. Such a sample says nothing and is repeated.
+        var changed := {}
+        var watches := pending.map(func(item): return func(): changed[item] = true)
+        for i in range(pending.size()):
+            pending[i].visibility_changed.connect(watches[i])
+        var start := Time.get_ticks_usec()
+        await create_timer(0.3).timeout
+        var degrees := 120.0 * (Time.get_ticks_usec() - start) / 1000000.0
+        for i in range(pending.size()):
+            var item: Control = pending[i]
+            item.visibility_changed.disconnect(watches[i])
+            if changed.has(item):
+                interrupted.append(item)
+                continue
+            if absf(item.rotation_degrees - degrees) > 12:
+                failed.append(item)
+            item.hide()
+            if item.rotation != 0:
+                failed.append(item)
+            item.visible = states[i]
+        pending = interrupted
+        if pending.is_empty():
+            break
+        print("[Validation] Sampling again after the scene changed ", pending.map(func(item): return item.get_path()))
+    if shown.is_empty() or not pending.is_empty() or not failed.is_empty():
+        fail("Loading indicators of %s do not follow their source animation: %s, never sampled: %s" % [current_scene.name, failed, pending])
         return false
     return true
 
