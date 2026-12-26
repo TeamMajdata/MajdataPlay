@@ -69,7 +69,7 @@ namespace MajdataPlay
                 return;
             }
 #if UNITY_ANDROID || UNITY_IOS
-            MobilePlayAreaDefaults.Apply(renderingOptions, screenWidth, screenHeight, _baseReferenceResolution);
+            MobilePlayAreaLayoutDetector.Apply(renderingOptions, screenWidth, screenHeight, _baseReferenceResolution);
 #endif
 
             var input = CreateInput(screenWidth, screenHeight, renderingOptions);

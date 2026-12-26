@@ -17,7 +17,7 @@ namespace MajdataPlay
     /// <see cref="Settings.SettingMigration"/> applies the defaults while the settings are read, and <see cref="Apply"/>
     /// applies them for the screen the game is shown on when the settings were read without one.
     /// </remarks>
-    internal static class MobilePlayAreaDefaults
+    internal static class MobilePlayAreaLayoutDetector
     {
         /// <summary>
         /// The gap between the sub display and the main display, in canvas units of the unmodified reference resolution.
@@ -74,7 +74,7 @@ namespace MajdataPlay
             options.MainScreenOffset = CalculateOffset(screenWidth, screenHeight, baseReferenceResolution,
                 options.SubDisplayOffset, options.SubDisplayScale);
             options.MobilePlayAreaDefaultsMigrated = true;
-            MajDebug.LogInfo(nameof(MobilePlayAreaDefaults),
+            MajDebug.LogInfo(nameof(MobilePlayAreaLayoutDetector),
                 $"Applied the mobile play area defaults for {screenWidth}x{screenHeight}: scale {options.MainScreenScale}, offset {options.MainScreenOffset}");
             return true;
         }

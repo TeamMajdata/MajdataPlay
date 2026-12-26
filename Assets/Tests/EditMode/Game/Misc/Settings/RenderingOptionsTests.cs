@@ -95,20 +95,20 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             var reference = new Vector2(1080f, 1920f);
             var standard = new RenderingOptions();
 
-            Assert.That(MobilePlayAreaDefaults.Apply(standard, 1080, 1920, reference), Is.True);
+            Assert.That(MobilePlayAreaLayoutDetector.Apply(standard, 1080, 1920, reference), Is.True);
 
             Assert.That(standard.MainScreenScale, Is.EqualTo(0.9f));
             Assert.That(standard.MainScreenOffset, Is.EqualTo(-0.26f), "the offset is snapped onto the step grid of the option");
             Assert.That(standard.MobilePlayAreaDefaultsMigrated, Is.True);
-            Assert.That(DisplayGap(standard, 1080, 1920, reference), Is.EqualTo(MobilePlayAreaDefaults.DisplayGap).Within(1.3f));
+            Assert.That(DisplayGap(standard, 1080, 1920, reference), Is.EqualTo(MobilePlayAreaLayoutDetector.DisplayGap).Within(1.3f));
             AssertKeptBySettingUI(standard.MainScreenOffset);
 
             var writtenOffset = standard.MainScreenOffset;
-            Assert.That(MobilePlayAreaDefaults.Apply(standard, 1080, 1920, reference), Is.False, "the defaults are written once");
+            Assert.That(MobilePlayAreaLayoutDetector.Apply(standard, 1080, 1920, reference), Is.False, "the defaults are written once");
             Assert.That(standard.MainScreenOffset, Is.EqualTo(writtenOffset));
 
             var tall = new RenderingOptions();
-            Assert.That(MobilePlayAreaDefaults.Apply(tall, 1080, 2400, reference), Is.True);
+            Assert.That(MobilePlayAreaLayoutDetector.Apply(tall, 1080, 2400, reference), Is.True);
 
             Assert.That(tall.MainScreenScale, Is.EqualTo(0.9f));
             Assert.That(tall.MainScreenOffset, Is.EqualTo(-1f), "the offset stays inside the range of the option");
@@ -116,10 +116,10 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             AssertKeptBySettingUI(tall.MainScreenOffset);
 
             var withoutSavedLayout = Read("{}");
-            Assert.That(MobilePlayAreaDefaults.Apply(withoutSavedLayout, 1080, 2400, reference), Is.True);
+            Assert.That(MobilePlayAreaLayoutDetector.Apply(withoutSavedLayout, 1080, 2400, reference), Is.True);
 
             var saved = Read("{\"MainScreenScale\":0.8,\"MainScreenOffset\":0.5}");
-            Assert.That(MobilePlayAreaDefaults.Apply(saved, 1080, 2400, reference), Is.False, "saved values are kept");
+            Assert.That(MobilePlayAreaLayoutDetector.Apply(saved, 1080, 2400, reference), Is.False, "saved values are kept");
             Assert.That(saved.MainScreenScale, Is.EqualTo(0.8f));
             Assert.That(saved.MainScreenOffset, Is.EqualTo(0.5f));
 #else

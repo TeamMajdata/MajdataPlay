@@ -206,7 +206,7 @@ namespace MajdataPlay.Settings
         /// A layout that still holds the values of earlier versions is replaced by the mobile defaults calculated for the
         /// current screen, and every examined document is marked, so a layout the user later returns to those values is
         /// kept. While the screen size is unknown the two keys are removed instead and nothing is marked, which leaves the
-        /// layout unset for <see cref="MobilePlayAreaDefaults.Apply"/> to derive once the game is shown on its screen.
+        /// layout unset for <see cref="MobilePlayAreaLayoutDetector.Apply"/> to derive once the game is shown on its screen.
         /// </remarks>
         internal static bool ApplyMobilePlayAreaDefaults(JObject system, int screenWidth, int screenHeight)
         {
@@ -251,7 +251,7 @@ namespace MajdataPlay.Settings
                 ? (float)storedSubDisplayOffset : SettingDefaults.Rendering.SubDisplayOffset;
             var subDisplayScale = TryGetNumber(rendering, nameof(RenderingOptions.SubDisplayScale), out var storedSubDisplayScale)
                 ? (float)storedSubDisplayScale : SettingDefaults.Rendering.SubDisplayScale;
-            var offset = MobilePlayAreaDefaults.CalculateOffset(screenWidth, screenHeight,
+            var offset = MobilePlayAreaLayoutDetector.CalculateOffset(screenWidth, screenHeight,
                 ScreenPosCanvasLayoutProvider.DefaultReferenceResolution, subDisplayOffset, subDisplayScale);
             rendering[nameof(RenderingOptions.MainScreenScale)] = SettingDefaults.Rendering.MainScreenScale;
             rendering[nameof(RenderingOptions.MainScreenOffset)] = offset;
