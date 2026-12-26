@@ -306,8 +306,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         }
 
         /// <summary>Routes sign-in requests to a test server that waits for an explicit rejection.</summary>
+        /// <param name="enableQr">Whether the cabinet is registered for QR sign-in.</param>
         /// <returns>The handler controlling the sign-in response.</returns>
-        private LoginStubHandler SetUpLoginServer()
+        private LoginStubHandler SetUpLoginServer(bool enableQr = false)
         {
             var handler = new LoginStubHandler();
             var previous = MajEnv.Online;
@@ -325,7 +326,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
                 Username = "player",
                 Password = "test"
             };
-            sessions.GetContext(endpoint).Machine.IsSupported = false;
+            var machine = sessions.GetContext(endpoint).Machine;
+            machine.IsSupported = enableQr;
+            machine.IsRegistered = enableQr;
             PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.ApiEndpoints), new[] { endpoint });
             return handler;
         }
@@ -352,8 +355,8 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             AssertLoginChoices(login, true);
 
             InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A4);
-            yield return WaitUntil(() => server.Requests > 0);
-            Assert.That(server.Requests, Is.EqualTo(1));
+            yield return WaitUntil(() => server.AccountRequests > 0);
+            Assert.That(server.AccountRequests, Is.EqualTo(1));
             AssertLoginChoices(login, false);
 
             InputSimulator.StepUntilSensorClickCompleted(SensorArea.A4);
@@ -365,7 +368,51 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             server.Reject();
             yield return WaitUntil(() => PrivateMember.GetField<bool>(login, "_isReady"));
             AssertLoginChoices(login, true);
-            Assert.That(server.Requests, Is.EqualTo(1));
+            Assert.That(server.AccountRequests, Is.EqualTo(1));
+        }
+
+        /// <summary>Checks that only an approved QR poll hides the buttons and an expired grant restores them.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Login_QrGrantHidesBothButtonsBeforeProfileConfirmation()
+        {
+            var login = CreateLogin();
+            var server = SetUpLoginServer(enableQr: true);
+            Activate(login);
+            var qr = PrivateMember.GetField<RawImage>(login, "_qrCodeRawImage");
+            yield return WaitUntil(() => qr.texture != null);
+            Assert.That(qr.texture, Is.Not.Null);
+            Objects.Track(qr.texture);
+
+            SetDeltaTime(3f);
+            yield return WaitUntil(() => server.Polls > 0);
+            Assert.That(server.Polls, Is.EqualTo(1));
+            yield return null;
+            AssertLoginChoices(login, true);
+
+            // The second poll grants access before this press completes its click delay.
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.Step();
+            SetDeltaTime(3f);
+            yield return WaitUntil(() => server.AccountRequests > 0);
+            Assert.That(server.Polls, Is.EqualTo(2));
+            Assert.That(server.AccountRequests, Is.EqualTo(1));
+            AssertLoginChoices(login, false);
+
+            server.Reject();
+            yield return WaitUntil(() => PrivateMember.GetField<bool>(login, "_isReady"));
+            AssertLoginChoices(login, true);
+            Assert.That(PrivateMember.GetField<GameObject>(login, "_qrCodeErrorIcon").activeSelf, Is.True);
+
+            InputSimulator.SetButton(ButtonZone.A4, false);
+            for (var i = 0; i < 5; i++)
+            {
+                InputSimulator.Step(0.1f);
+                yield return null;
+            }
+            AssertLoginChoices(login, true);
+            Assert.That(server.AccountRequests, Is.EqualTo(1), "The earlier press must not submit the password.");
+            Assert.That(server.Polls, Is.EqualTo(2));
         }
 
         /// <summary>Checks that a rejected startup sign-in leaves the form editable and the saved setting intact.</summary>

@@ -173,10 +173,16 @@ namespace MajdataPlay.Scenes.Login
             {
                 _authSessionGeneration = 1;
             }
-            _commandMailbox.Clear();
-            _isReady = false;
-            _actions.CancelAll();
+            SuspendInput();
             return _authStageGeneration;
+        }
+
+        /// <summary>Stops input and discards delayed clicks so they cannot run after a failed login.</summary>
+        private void SuspendInput()
+        {
+            _isReady = false;
+            _commandMailbox.Clear();
+            _actions.CancelAll();
         }
 
         /// <summary>Processes the published frame for field focus, clearing and login commands.</summary>
@@ -379,8 +385,9 @@ namespace MajdataPlay.Scenes.Login
                                         var rsp = task.Result;
                                         if (rsp.Value is { IsPending: false, UserInfo: { } granted })
                                         {
+                                            SuspendInput();
+                                            SetLoginButtonsVisible(false);
                                             _loading.SetActive(true);
-                                            _isReady = false;
                                             var profile = await context.Account.ConfirmAuthorizationAsync(granted, token);
                                             await UniTask.SwitchToMainThread(token);
                                             if (!IsStageCurrent(stage, session))
