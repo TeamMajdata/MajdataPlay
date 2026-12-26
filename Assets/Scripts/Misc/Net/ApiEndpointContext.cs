@@ -77,6 +77,9 @@ namespace MajdataPlay.Net
         /// <summary>Gets the public catalog and this player's recommendations.</summary>
         public ChartCatalog Catalog { get; }
 
+        /// <summary>Gets score and recording lookups for this endpoint, independent of the current catalog.</summary>
+        public ScoreHistory Scores { get; }
+
         /// <summary>Gets the player operations sharing the cabinet and account cookies.</summary>
         public AccountSession Account { get; }
 
@@ -105,6 +108,7 @@ namespace MajdataPlay.Net
                 throw;
             }
             Catalog = new ChartCatalog(this);
+            Scores = new ScoreHistory(this);
             Account = new AccountSession(this);
             Machine = new MachineSession(this);
             AuthUsername = endpoint.Username;
