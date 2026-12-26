@@ -176,6 +176,35 @@ namespace MajdataPlay.Tests.Game.IO
             }
         }
 
+        /// <summary>Checks that a mixed sample keeps its stereo sides apart unless mono output is forced.</summary>
+        /// <param name="isForceMono">Whether mono output is forced.</param>
+        /// <param name="left">The expected left level.</param>
+        /// <param name="right">The expected right level.</param>
+        [TestCase(false, 0.5f, -0.25f)]
+        [TestCase(true, 0.125f, 0.125f)]
+        public void Mixed_ForceMono_AveragesBothSides(bool isForceMono, float left, float right)
+        {
+            _settings.SystemSettings.Audio.ForceMono = isForceMono;
+            _settings.UserSettings.Volume.Global = 1f;
+            var samples = new short[BassTestSupport.SampleRate * 2];
+            for (var i = 0; i < samples.Length; i += 2)
+            {
+                samples[i] = 16384;
+                samples[i + 1] = -8192;
+            }
+            var file = _temporary.Directory.CreateFile("sides.wav");
+            file.WriteAllBytes(BassTestSupport.CreateWav(2, samples));
+            using var sample = BassAudioSample.Create(file.Location, _mixer, normalize: false);
+            sample.Play();
+
+            var mixed = new float[BassTestSupport.SampleRate / 2];
+            var bytes = Bass.ChannelGetData(_mixer, mixed, mixed.Length * sizeof(float));
+
+            Assert.That(bytes, Is.EqualTo(mixed.Length * sizeof(float)));
+            Assert.That(mixed[mixed.Length - 2], Is.EqualTo(left).Within(0.001f));
+            Assert.That(mixed[mixed.Length - 1], Is.EqualTo(right).Within(0.001f));
+        }
+
         /// <summary>Checks that speed changes only apply to samples created for them.</summary>
         [Test]
         public void Simple_SpeedChangeNeedsTempoSupport()

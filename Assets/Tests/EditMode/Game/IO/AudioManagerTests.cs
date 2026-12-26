@@ -91,7 +91,7 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
 #if UNITY_STANDALONE
-        /// <summary>Checks the stereo routing generated for every supported speaker layout.</summary>
+        /// <summary>Checks the stereo routing for every named speaker layout, and that other layouts play on the first two channels only.</summary>
         /// <param name="channels">The output channel count.</param>
         [TestCase(1)]
         [TestCase(2)]
@@ -100,6 +100,7 @@ namespace MajdataPlay.Tests.Game.IO
         [TestCase(5)]
         [TestCase(6)]
         [TestCase(8)]
+        [TestCase(10)]
         public void MixingMatrix_RoutesStereoToEachLayout(int channels)
         {
             var volumes = _settings.SystemSettings.Audio.Channel;
@@ -113,39 +114,48 @@ namespace MajdataPlay.Tests.Game.IO
 
             var expected = channels switch
             {
+                1 => new float[,] { { 0.5f, 0.5f } },
                 2 => new float[,] { { 0.9f, 0f }, { 0f, 0.9f } },
-                3 => new float[,] { { 0.9f, 0f }, { 0.4f, 0.4f }, { 0f, 0.9f } },
+                3 => new float[,] { { 0.9f, 0f }, { 0f, 0.9f }, { 0.4f, 0.4f } },
                 4 => new float[,] { { 0.9f, 0f }, { 0f, 0.9f }, { 0.6f, 0f }, { 0f, 0.6f } },
                 6 => new float[,] { { 0.9f, 0f }, { 0f, 0.9f }, { 0.8f, 0f }, { 0f, 0.8f }, { 0.7f, 0f }, { 0f, 0.7f } },
                 8 => new float[,] { { 0.9f, 0f }, { 0f, 0.9f }, { 0.8f, 0f }, { 0f, 0.8f }, { 0.7f, 0f }, { 0f, 0.7f }, { 0.6f, 0f }, { 0f, 0.6f } },
-                _ => new float[,] { { 0.5f, 0.5f } },
+                _ => new float[channels, 2],
             };
+            if (channels is 5 or 10)
+            {
+                expected[0, 0] = 0.9f;
+                expected[1, 1] = 0.9f;
+            }
             Assert.That(matrix, Is.EqualTo(expected));
         }
 #endif
 
-        /// <summary>Checks that forced mono sends both inputs equally to every speaker.</summary>
+        /// <summary>Checks that forced mono sends both inputs equally to every audible speaker.</summary>
         /// <param name="channels">The output channel count.</param>
-        /// <param name="rows">The expected number of matrix rows.</param>
+        /// <param name="audibleRows">The number of leading channels that play.</param>
         [TestCase(1, 1)]
         [TestCase(2, 2)]
         [TestCase(3, 3)]
         [TestCase(4, 4)]
-        [TestCase(5, 1)]
+        [TestCase(5, 2)]
         [TestCase(6, 6)]
         [TestCase(8, 8)]
-        public void MixingMatrix_ForceMono_UsesEqualWeights(int channels, int rows)
+        [TestCase(10, 2)]
+        public void MixingMatrix_ForceMono_UsesEqualWeights(int channels, int audibleRows)
         {
             _settings.SystemSettings.Audio.ForceMono = true;
 
             PrivateMember.InvokeStatic(typeof(AudioManager), "GenerateMixingMatrix", channels);
             var matrix = AudioManager.MixingMatrix;
 
-            Assert.That(matrix.GetLength(0), Is.EqualTo(rows));
+            Assert.That(matrix.GetLength(0), Is.EqualTo(channels));
             Assert.That(matrix.GetLength(1), Is.EqualTo(2));
-            foreach (var value in matrix)
+            for (var row = 0; row < channels; row++)
             {
-                Assert.That(value, Is.EqualTo(0.5f));
+                var expected = row < audibleRows ? 0.5f : 0f;
+                Assert.That(matrix[row, 0], Is.EqualTo(expected));
+                Assert.That(matrix[row, 1], Is.EqualTo(expected));
             }
         }
 

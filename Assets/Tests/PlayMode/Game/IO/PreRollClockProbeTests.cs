@@ -51,6 +51,7 @@ namespace MajdataPlay.Tests.Game.IO.PlayMode
             var savedSystem = MajEnv.SystemSettings;
             var savedUser = MajEnv.UserSettings;
             var savedMixer = PrivateMember.GetStaticField<int>(managerType, "BassGlobalMixer");
+            var savedOutputMixer = PrivateMember.GetStaticField<int>(managerType, "s_bassOutputMixer");
             var savedOutputStream = PrivateMember.GetStaticField<int>(managerType, "s_bassDeviceOutputStream");
             var savedMixingMatrix = AudioManager.MixingMatrix;
             var singleton = SingletonSlot.Capture<AudioManager>();
@@ -68,6 +69,7 @@ namespace MajdataPlay.Tests.Game.IO.PlayMode
                 PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.UserSettings), user);
                 PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.AssetsDirectory), temporary.Directory);
                 PrivateMember.SetStaticField(managerType, "BassGlobalMixer", 0);
+                PrivateMember.SetStaticField(managerType, "s_bassOutputMixer", 0);
                 PrivateMember.SetStaticField(managerType, "s_bassDeviceOutputStream", 0);
 
                 // TestObjects destroys the manager synchronously while the test backend is still selected.
@@ -154,6 +156,7 @@ namespace MajdataPlay.Tests.Game.IO.PlayMode
                 singleton.Restore();
                 PrivateMember.SetStaticField(managerType, "_isInited", savedIsInited);
                 PrivateMember.SetStaticField(managerType, "BassGlobalMixer", savedMixer);
+                PrivateMember.SetStaticField(managerType, "s_bassOutputMixer", savedOutputMixer);
                 PrivateMember.SetStaticField(managerType, "s_bassDeviceOutputStream", savedOutputStream);
                 PrivateMember.SetStaticProperty(managerType, nameof(AudioManager.MixingMatrix), savedMixingMatrix);
                 PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.AssetsDirectory), savedAssets);

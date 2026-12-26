@@ -24,16 +24,20 @@ namespace MajdataPlay.IO
 {
     public class AudioManager : MonoBehaviour
     {
+        /// <summary>Gets the levels that route the stereo bus to the speakers, with one row per output channel.</summary>
         public static float[,] MixingMatrix { get; private set; } = new float[0, 0];
 
         private List<AudioSampleWrap> SFXSamples = new();
 
+        /// <summary>Holds the stereo bus that WASAPI and ASIO samples join and recorders capture.</summary>
         private static int BassGlobalMixer = -114514;
+        /// <summary>Holds the mixer that feeds the WASAPI or ASIO device with one channel per speaker, or zero without one.</summary>
+        private static int s_bassOutputMixer;
         /// <summary>Holds the seconds of output audio an audio recorder buffers for a slow consumer.</summary>
         private const int AudioRecorderBufferSeconds = 4;
         /// <summary>Holds BASSmix's BASS_ATTRIB_MIXER_THREADS attribute, which ManagedBass does not name.</summary>
         private const ChannelAttribute MixerThreadsAttribute = (ChannelAttribute)86017;
-        /// <summary>Holds the number of threads that render the global mixer's sources; one renders them on the device's output thread.</summary>
+        /// <summary>Holds the number of threads that render the sources of the stereo bus and the output mixer; one renders them on the device's output thread.</summary>
         /// <remarks>
         /// With more threads, BASSmix hands sources to its own worker threads and the output thread waits for them. Under the CPU
         /// load of a scene switch those workers run late and the device underruns: in WASAPI shared mode 8 threads lost 10-164 ms
@@ -160,11 +164,11 @@ namespace MajdataPlay.IO
                             var asioInfo = BassAsio.Info;
                             var deviceInfo = BassAsio.GetDeviceInfo(BassAsio.CurrentDevice);
                             BassAsio.Rate = asioOptions.SampleRate;
-                            BassGlobalMixer = BassMix.CreateMixerStream((int)BassAsio.Rate, asioInfo.Outputs, BassFlags.MixerNonStop | BassFlags.Decode | BassFlags.Float);
-                            Bass.ChannelSetAttribute(BassGlobalMixer, ChannelAttribute.Buffer, 0);
-                            Bass.ChannelSetAttribute(BassGlobalMixer, MixerThreadsAttribute, GlobalMixerThreads);
+                            s_bassOutputMixer = BassMix.CreateMixerStream((int)BassAsio.Rate, asioInfo.Outputs, BassFlags.MixerNonStop | BassFlags.Decode | BassFlags.Float);
+                            Bass.ChannelSetAttribute(s_bassOutputMixer, ChannelAttribute.Buffer, 0);
+                            Bass.ChannelSetAttribute(s_bassOutputMixer, MixerThreadsAttribute, GlobalMixerThreads);
                             //BassAsio.ChannelEnable(false, 0, asioProcedure, IntPtr.Zero);
-                            BassAsio.ChannelEnableBass(false, 0, BassGlobalMixer, true);
+                            BassAsio.ChannelEnableBass(false, 0, s_bassOutputMixer, true);
                             BassAsio.ChannelSetFormat(false, 0, AsioSampleFormat.Float);
                             //we dont use Asio.Inputs because we only use stero channels
                             for (int i = 1; i < 2; i++)
@@ -180,6 +184,7 @@ namespace MajdataPlay.IO
                             }
                             MajDebug.LogInfo("Audio", $"[BassAsio]Channel count: {asioInfo.Outputs}");
                             GenerateMixingMatrix(asioInfo.Outputs);
+                            CreateGlobalMixer();
 
                             BassAsio.Start();
                         }
@@ -257,6 +262,7 @@ namespace MajdataPlay.IO
                                 BassWasapi.GetInfo(out var wasapiInfo);
                                 MajDebug.LogInfo("Audio", $"[BassWasapi]Channel count: {wasapiInfo.Channels}");
                                 GenerateMixingMatrix(wasapiInfo.Channels);
+                                CreateGlobalMixer();
                                 BassWasapi.Start();
                             }
                         }
@@ -306,7 +312,7 @@ namespace MajdataPlay.IO
             }
         }
 #if UNITY_STANDALONE_WIN
-        /// <summary>Initializes the default WASAPI output in one mode and lets BASSWASAPI pull the global mixer natively.</summary>
+        /// <summary>Initializes the default WASAPI output in one mode and lets BASSWASAPI pull the output mixer natively.</summary>
         /// <remarks>
         /// A managed output callback would register the WASAPI output thread with the managed runtime, whose garbage collections
         /// suspend every registered thread, so a blocking collection such as the one during a scene load would starve the device.
@@ -317,7 +323,7 @@ namespace MajdataPlay.IO
         /// <param name="flags">The WASAPI mode flags.</param>
         /// <param name="buffer">The device buffer length in seconds, or zero for the default.</param>
         /// <param name="period">The device update period in seconds, or zero for the default.</param>
-        /// <returns>True when the output is initialized and <see cref="BassGlobalMixer"/> feeds it; false when this mode is unavailable.</returns>
+        /// <returns>True when the output is initialized and <see cref="s_bassOutputMixer"/> feeds it; false when this mode is unavailable.</returns>
         private static bool TryInitWasapiOutput(WasapiInitFlags flags, float buffer, float period)
         {
             var probeFlags = flags & ~WasapiInitFlags.EventDriven;
@@ -344,8 +350,24 @@ namespace MajdataPlay.IO
                 Bass.StreamFree(mixer);
                 return false;
             }
-            BassGlobalMixer = mixer;
+            s_bassOutputMixer = mixer;
             return true;
+        }
+        /// <summary>Creates the stereo bus and routes it to the output mixer through <see cref="MixingMatrix"/>.</summary>
+        /// <remarks>On failure the global mixer stays unavailable, so samples fail to load instead of playing on wrong speakers.</remarks>
+        private static void CreateGlobalMixer()
+        {
+            try
+            {
+                BassGlobalMixer = BassStereoBus.Create(s_bassOutputMixer, MixingMatrix);
+                Bass.ChannelSetAttribute(BassGlobalMixer, ChannelAttribute.Buffer, 0);
+                Bass.ChannelSetAttribute(BassGlobalMixer, MixerThreadsAttribute, GlobalMixerThreads);
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+            {
+                BassGlobalMixer = 0;
+                MajDebug.LogError("Audio", $"[Bass]Cannot create the stereo bus: {error.Message}");
+            }
         }
 #endif
         /// <summary>Loads every file of a streaming assets sound directory through the entries its backend enumerates.</summary>
@@ -464,6 +486,10 @@ namespace MajdataPlay.IO
                     {
                         Bass.StreamFree(BassGlobalMixer);
                     }
+                    if (s_bassOutputMixer != 0)
+                    {
+                        Bass.StreamFree(s_bassOutputMixer);
+                    }
                     Bass.Stop();
                     Bass.Free();
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -487,6 +513,7 @@ namespace MajdataPlay.IO
                 }
                 // Bass.Free released the device output stream with the device.
                 BassGlobalMixer = 0;
+                s_bassOutputMixer = 0;
                 s_bassDeviceOutputStream = 0;
             }
         }
@@ -944,7 +971,7 @@ namespace MajdataPlay.IO
         }
         /// <summary>Creates a recorder that captures the BASS mix before global playback volume.</summary>
         /// <remarks>
-        /// WASAPI and ASIO capture the global mixer that feeds the device; BassSimple captures the device's final output mix.
+        /// WASAPI and ASIO capture the stereo bus before speaker routing and speaker volumes; BassSimple captures the device's final output mix.
         /// Every call returns an independent recorder with its own capture DSP, buffer, start/stop state, and output latency
         /// probe; recorders only share the observed output channel, which disposing a recorder never frees. The caller owns the
         /// returned recorder and must dispose it before this manager is destroyed.
@@ -1085,7 +1112,7 @@ namespace MajdataPlay.IO
             }
         }
 
-        /// <summary>Gets the global mixer feeding the WASAPI or ASIO device.</summary>
+        /// <summary>Gets the stereo bus that is routed to the WASAPI or ASIO device.</summary>
         /// <returns>The decoding mixer handle.</returns>
         /// <exception cref="InvalidOperationException">The mixer has not been created.</exception>
         private static int GetBassGlobalMixer()
@@ -1119,6 +1146,8 @@ namespace MajdataPlay.IO
             s_bassDeviceOutputStream = stream;
             return stream;
         }
+        /// <summary>Generates <see cref="MixingMatrix"/> for a speaker layout from the channel volumes and the mono setting.</summary>
+        /// <param name="chCount">The output channel count; other than 1, 2, 3, 4, 6 and 8, only the first two channels play.</param>
         private static void GenerateMixingMatrix(int chCount)
         {
             //        var matrix = new float[8, 2]
@@ -1214,10 +1243,7 @@ namespace MajdataPlay.IO
                         };
                         break;
                     default:
-                        matrix = new float[1, 2]
-                        {
-                            { 0.5f, 0.5f }
-                        };
+                        matrix = CreateFrontPairMatrix(chCount, 0.5f, 0.5f);
                         break;
                 }
             }
@@ -1242,8 +1268,8 @@ namespace MajdataPlay.IO
                         matrix = new float[3, 2]
                         {
                             { volumeSettings.FrontVolume, 0f },
-                            { volumeSettings.CenterAndLFEVolume/2f, volumeSettings.CenterAndLFEVolume/2f },
                             { 0f, volumeSettings.FrontVolume },
+                            { volumeSettings.CenterAndLFEVolume/2f, volumeSettings.CenterAndLFEVolume/2f },
                         };
                         break;
                     case 4: // 4.0
@@ -1280,16 +1306,27 @@ namespace MajdataPlay.IO
                         };
                         break;
                     default:
-                        matrix = new float[1, 2]
-                        {
-                            { 0.5f, 0.5f }
-                        };
+                        matrix = CreateFrontPairMatrix(chCount, volumeSettings.FrontVolume, 0f);
                         break;
                 }
             }
 
 
             MixingMatrix = matrix;
+        }
+        /// <summary>Creates a matrix that plays on the first two output channels and mutes the others.</summary>
+        /// <param name="chCount">The output channel count.</param>
+        /// <param name="sameSide">The level of each input on its own side.</param>
+        /// <param name="otherSide">The level of each input on the opposite side.</param>
+        /// <returns>A matrix with one row per output channel, and at least the first two rows.</returns>
+        private static float[,] CreateFrontPairMatrix(int chCount, float sameSide, float otherSide)
+        {
+            var matrix = new float[Math.Max(chCount, 2), 2];
+            matrix[0, 0] = sameSide;
+            matrix[0, 1] = otherSide;
+            matrix[1, 0] = otherSide;
+            matrix[1, 1] = sameSide;
+            return matrix;
         }
     }
 }
