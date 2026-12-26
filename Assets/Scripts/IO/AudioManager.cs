@@ -1119,6 +1119,8 @@ namespace MajdataPlay.IO
             s_bassDeviceOutputStream = stream;
             return stream;
         }
+        /// <summary>Generates <see cref="MixingMatrix"/> for a speaker layout from the channel volumes and the mono setting.</summary>
+        /// <param name="chCount">The output channel count; other than 1, 2, 3, 4, 6 and 8, only the first two channels play.</param>
         private static void GenerateMixingMatrix(int chCount)
         {
             //        var matrix = new float[8, 2]
@@ -1214,10 +1216,7 @@ namespace MajdataPlay.IO
                         };
                         break;
                     default:
-                        matrix = new float[1, 2]
-                        {
-                            { 0.5f, 0.5f }
-                        };
+                        matrix = CreateFrontPairMatrix(chCount, 0.5f, 0.5f);
                         break;
                 }
             }
@@ -1242,8 +1241,8 @@ namespace MajdataPlay.IO
                         matrix = new float[3, 2]
                         {
                             { volumeSettings.FrontVolume, 0f },
-                            { volumeSettings.CenterAndLFEVolume/2f, volumeSettings.CenterAndLFEVolume/2f },
                             { 0f, volumeSettings.FrontVolume },
+                            { volumeSettings.CenterAndLFEVolume/2f, volumeSettings.CenterAndLFEVolume/2f },
                         };
                         break;
                     case 4: // 4.0
@@ -1280,16 +1279,27 @@ namespace MajdataPlay.IO
                         };
                         break;
                     default:
-                        matrix = new float[1, 2]
-                        {
-                            { 0.5f, 0.5f }
-                        };
+                        matrix = CreateFrontPairMatrix(chCount, volumeSettings.FrontVolume, 0f);
                         break;
                 }
             }
 
 
             MixingMatrix = matrix;
+        }
+        /// <summary>Creates a matrix that plays on the first two output channels and mutes the others.</summary>
+        /// <param name="chCount">The output channel count.</param>
+        /// <param name="sameSide">The level of each input on its own side.</param>
+        /// <param name="otherSide">The level of each input on the opposite side.</param>
+        /// <returns>A matrix with one row per output channel, and at least the first two rows.</returns>
+        private static float[,] CreateFrontPairMatrix(int chCount, float sameSide, float otherSide)
+        {
+            var matrix = new float[Math.Max(chCount, 2), 2];
+            matrix[0, 0] = sameSide;
+            matrix[0, 1] = otherSide;
+            matrix[1, 0] = otherSide;
+            matrix[1, 1] = sameSide;
+            return matrix;
         }
     }
 }
