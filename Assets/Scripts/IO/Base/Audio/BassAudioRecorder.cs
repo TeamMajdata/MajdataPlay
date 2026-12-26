@@ -12,8 +12,9 @@ namespace MajdataPlay.IO
     /// <remarks>
     /// Each instance attaches its own DSP and owns its own buffer, so several recorders on one channel run independently.
     /// The capture DSP runs on the BASS output thread. Android device recording queues blocks in native code
-    /// for the reader to process. Other backends copy the mix under a short lock. At most the front stereo pair
-    /// of a multichannel mix is kept because <see cref="AudioManager.MixingMatrix"/> routes audio to every pair.
+    /// for the reader to process. Other backends copy the mix under a short lock. WASAPI and ASIO
+    /// record <see cref="BassStereoBus"/>, ahead of speaker routing. A BassSimple device mix can have more channels,
+    /// of which at most the front stereo pair is kept.
     /// <para>
     /// The first block sets <see cref="PlaybackDelay"/> from its mixer time and device latency.
     /// Android follows the delivered sample count because changes in device buffering alone do not

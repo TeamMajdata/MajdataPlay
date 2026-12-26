@@ -250,7 +250,7 @@ namespace MajdataPlay.IO
             Bass.ChannelStop(_decode);
             MajDebug.LogInfo(Bass.LastError);
             MajDebug.LogInfo($"Add Channel to Mixer: {BassMix.MixerAddChannel(globalMixer, _resampler, BassFlags.MixerChanMatrix)}");
-            BassMix.ChannelSetMatrix(_resampler, AudioManager.MixingMatrix);
+            BassMix.ChannelSetMatrix(_resampler, BassStereoBus.GetSourceMatrix(MajEnv.SystemSettings.Audio.ForceMono));
         }
         /// <summary>Creates a sample that plays a decode channel created elsewhere.</summary>
         /// <param name="decode">The decode channel; the sample frees it when it is disposed.</param>
