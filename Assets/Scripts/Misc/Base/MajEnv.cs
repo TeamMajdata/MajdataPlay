@@ -577,6 +577,13 @@ namespace MajdataPlay
             var sourceFile = systemFile ?? userFile;
             var sourceName = systemFile is not null ? SystemSettingsFileName : UserSettingsFileName;
             SystemSettings = ReadSettings<SystemSetting>(systemDocument, serializer, sourceFile, sourceName);
+#if UNITY_ANDROID || UNITY_IOS
+            if (userFile is null && systemFile is null)
+            {
+                InitializeMobilePlayArea(SystemSettings.Rendering, Screen.width, Screen.height,
+                    ScreenPosCanvasLayoutProvider.DefaultReferenceResolution);
+            }
+#endif
             UserSettingsPath = userFile ?? CreateSettingsFile(UserSettingsFileName, UserSettings);
             SystemSettingsPath = systemFile ?? CreateSettingsFile(SystemSettingsFileName, SystemSettings);
 
@@ -591,6 +598,27 @@ namespace MajdataPlay
             ImportLegacyMachineDescription(systemDocument);
 
             MajDebug.MinLogLevel = SystemSettings.Debug.DebugLevel;
+        }
+
+        /// <summary>Applies the initial mobile layout on first launch when screen dimensions are available.</summary>
+        /// <param name="options">The device's rendering settings.</param>
+        /// <param name="screenWidth">The screen width in pixels.</param>
+        /// <param name="screenHeight">The screen height in pixels.</param>
+        /// <param name="referenceResolution">The unmodified reference resolution of the canvas.</param>
+        internal static void InitializeMobilePlayArea(RenderingOptions options, int screenWidth, int screenHeight,
+                                                      Vector2 referenceResolution)
+        {
+            var layout = MobilePlayAreaLayoutDetector.Detect(screenWidth, screenHeight, referenceResolution,
+                options.SubDisplayOffset, options.SubDisplayScale);
+            if (layout is not { } detected)
+            {
+                return;
+            }
+
+            options.MainScreenScale = detected.MainScreenScale;
+            options.MainScreenOffset = detected.MainScreenOffset;
+            MajDebug.LogInfo(nameof(MajEnv),
+                $"Initialized the mobile play area for {screenWidth}x{screenHeight}: scale {detected.MainScreenScale}, offset {detected.MainScreenOffset}");
         }
 
         /// <summary>Imports a legacy machine_description.json into <see cref="OnlineOptions.Machine"/> of <see cref="SystemSettings"/>.</summary>
@@ -763,6 +791,7 @@ namespace MajdataPlay
             SettingMigration.Migrate(userDocument ?? new JObject(), systemDocument ?? new JObject(), serializer);
             return (userDocument?.ToObject<UserSetting>(serializer), systemDocument?.ToObject<SystemSetting>(serializer));
         }
+
         private static void ReadiOSNativeSettings()
         {
 #if UNITY_IOS

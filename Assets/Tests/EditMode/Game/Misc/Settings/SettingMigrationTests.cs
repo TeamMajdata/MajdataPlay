@@ -684,6 +684,53 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(() => Read(document), Throws.InstanceOf<JsonException>());
         }
 
+        /// <summary>Checks the layout serialized on a first mobile launch, with and without a usable screen size.</summary>
+        /// <param name="width">The available screen width in pixels.</param>
+        /// <param name="height">The available screen height in pixels.</param>
+        /// <param name="scale">The scale to write to the first settings file.</param>
+        /// <param name="offset">The offset to write to the first settings file.</param>
+        [TestCase(1080, 2400, 0.9f, -1f)]
+        [TestCase(0, 0, 1f, 1f)]
+        public void InitializeMobilePlayArea_SerializesTheFirstLaunchLayout(int width, int height, float scale, float offset)
+        {
+            var serializer = CreateSerializer();
+            serializer.ContractResolver = new SettingContractResolver(SettingPlatform.Android);
+            var system = new SystemSetting();
+            var reference = ScreenPosCanvasLayoutProvider.DefaultReferenceResolution;
+
+            MajEnv.InitializeMobilePlayArea(system.Rendering, width, height, reference);
+
+            var saved = JObject.FromObject(system, serializer);
+            var rendering = (JObject)saved["Rendering"]!;
+            Assert.That(rendering["MainScreenScale"]!.Value<float>(), Is.EqualTo(scale));
+            Assert.That(rendering["MainScreenOffset"]!.Value<float>(), Is.EqualTo(offset));
+        }
+
+        /// <summary>Checks that reading existing settings keeps their saved layout or standard defaults.</summary>
+        /// <param name="json">The saved system settings.</param>
+        /// <param name="scale">The expected main display scale.</param>
+        /// <param name="offset">The expected main display offset.</param>
+        [TestCase("{}", 1f, 1f)]
+        [TestCase("{\"Rendering\":{\"MainScreenScale\":1.0,\"MainScreenOffset\":1.0}}", 1f, 1f)]
+        [TestCase("{\"rendering\":{\"mainScreenScale\":0.8,\"mainScreenOffset\":0.5}}", 0.8f, 0.5f)]
+        public void Read_ExistingSystemSettingsKeepTheirScreenLayout(string json, float scale, float offset)
+        {
+            var (_, system) = Read("{}", json);
+
+            Assert.That(system.Rendering.MainScreenScale, Is.EqualTo(scale));
+            Assert.That(system.Rendering.MainScreenOffset, Is.EqualTo(offset));
+        }
+
+        /// <summary>Checks that migrating a layout from settings.json keeps the previous scale and offset.</summary>
+        [Test]
+        public void Read_LegacyUserSettingsKeepTheirScreenLayout()
+        {
+            var (_, system) = Read("{\"Display\":{\"MainScreenScale\":1.0,\"MainScreenOffset\":1.0}}");
+
+            Assert.That(system.Rendering.MainScreenScale, Is.EqualTo(1f));
+            Assert.That(system.Rendering.MainScreenOffset, Is.EqualTo(1f));
+        }
+
         /// <summary>Checks the argument validation.</summary>
         [Test]
         public void Migrate_RejectsNullArguments()

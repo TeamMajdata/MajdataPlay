@@ -33,6 +33,7 @@ internal static class Program
         VerifyDisabledTransformMatchesTemplate();
         VerifyDefaultTransformMatchesTemplate();
         VerifyMainScaleAnchorsAtScreenCenter();
+        VerifyMainScreenOffsetForDisplayGap();
         VerifyTallScreenCoversGaps();
         VerifyWideScreenKeepsVerticalLayout();
         VerifySubDisplayTransform();
@@ -91,6 +92,30 @@ internal static class Program
         CheckRect(layout.SubCover, -540f, 2040f, 1080f, 390f, "scale 0.5: Sub_Cover");
         CheckRect(layout.SubCoverBottom, -540f, 0f, 1080f, 960f, "scale 0.5: Sub_Cover_Bottom");
         CheckRect(layout.SubCoverTop, -540f, 2880f, 1080f, 960f, "scale 0.5: Sub_Cover_Top");
+    }
+
+    /// <summary>
+    /// The main screen offset calculated for a gap lays the main display that far below the sub display.
+    /// </summary>
+    static void VerifyMainScreenOffsetForDisplayGap()
+    {
+        foreach (var (width, height) in new[] { (1080, 1920), (1080, 2400), (768, 1706), (1920, 1080) })
+        {
+            foreach (var scale in new[] { 0.75f, 0.9f, 1f })
+            {
+                foreach (var gap in new[] { 45f, 90f })
+                {
+                    var offset = ScreenPosCanvasLayout.CalculateMainScreenOffset(
+                        CreateInput(width, height, true, 0f, scale, 0.5f, 1.5f), gap);
+                    var layout = Calculate(width, height, true, offset, scale, 0.5f, 1.5f);
+                    CheckFloat(layout.SubCover.height * scale, gap,
+                        $"{width}x{height} scale {scale}: gap is {gap} canvas units");
+                }
+            }
+        }
+
+        var standard = ScreenPosCanvasLayout.CalculateMainScreenOffset(CreateInput(1080, 1920, true, 0f, 0.9f, 0f, 1f), 45f);
+        CheckFloat(standard, -70f / 270f, "1080x1920 scale 0.9: offset of a 45 canvas unit gap");
     }
 
     /// <summary>

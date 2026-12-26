@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using MajdataPlay.Rendering;
 using MajdataPlay.Settings;
+using MajdataPlay.Settings.OptionEnumerators;
 using MajdataPlay.Utils;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using UnityEngine;
 
 #nullable enable
 namespace MajdataPlay.Tests.Game.Misc.Settings
@@ -81,6 +84,62 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(names, Has.No.Member(nameof(RenderingOptions.ExclusiveFullScreen)));
             Assert.That(names, Has.No.Member(nameof(RenderingOptions.Topmost)));
 #endif
+        }
+
+        /// <summary>Checks that the detector returns the mobile scale and a screen-specific offset the settings menu keeps.</summary>
+        /// <param name="height">The device screen height in pixels at a width of 1080.</param>
+        /// <param name="expectedOffset">The offset snapped to the setting's range and step.</param>
+        /// <param name="expectedGap">The resulting gap in canvas units.</param>
+        [TestCase(1920, -0.26f, MobilePlayAreaLayoutDetector.DisplayGap)]
+        [TestCase(2400, -1f, 81f)]
+        public void MobilePlayAreaLayoutDetector_ReturnsLayoutWithinSettingRange(int height, float expectedOffset, float expectedGap)
+        {
+            var reference = new Vector2(1080f, 1920f);
+            var result = MobilePlayAreaLayoutDetector.Detect(1080, height, reference, 0f, 1f);
+
+            Assert.That(result.HasValue, Is.True);
+            var (scale, offset) = result!.Value;
+            Assert.That(scale, Is.EqualTo(0.9f));
+            Assert.That(offset, Is.EqualTo(expectedOffset));
+            AssertKeptBySettingUI(offset);
+
+            var layout = ScreenPosCanvasLayout.Calculate(new ScreenPosCanvasLayoutInput(
+                1080, height, reference, true, offset, scale, 0f, 1f));
+            Assert.That(layout.SubCover.height * scale, Is.EqualTo(expectedGap).Within(0.2f));
+        }
+
+        /// <summary>Checks that the detector waits for both screen dimensions.</summary>
+        /// <param name="width">The available screen width in pixels.</param>
+        /// <param name="height">The available screen height in pixels.</param>
+        [TestCase(0, 1920)]
+        [TestCase(1080, 0)]
+        public void MobilePlayAreaLayoutDetector_ReturnsNoLayoutWithoutScreenSize(int width, int height)
+        {
+            var reference = new Vector2(1080f, 1920f);
+
+            Assert.That(MobilePlayAreaLayoutDetector.Detect(width, height, reference, 0f, 1f), Is.Null);
+        }
+
+        /// <summary>Checks that model defaults keep the standard layout when detection has not run.</summary>
+        [Test]
+        public void ScreenLayoutDefaults_KeepStandardScaleAndOffset()
+        {
+            var options = new RenderingOptions();
+
+            Assert.That(options.MainScreenScale, Is.EqualTo(1f));
+            Assert.That(options.MainScreenOffset, Is.EqualTo(1f));
+        }
+
+        /// <summary>Checks that the setting UI keeps an offset instead of snapping or clamping it.</summary>
+        /// <param name="offset">The offset the detector wrote.</param>
+        private static void AssertKeptBySettingUI(float offset)
+        {
+            var property = typeof(RenderingOptions).GetProperty(nameof(RenderingOptions.MainScreenOffset))!;
+            var range = property.GetCustomAttribute<MajdataPlay.Settings.RangeAttribute>()!;
+            var step = property.GetCustomAttribute<StepAttribute>()!;
+
+            Assert.That((decimal)offset, Is.InRange(range.Min, range.Max));
+            Assert.That(DefaultNumberEnumerator.Snap((decimal)offset, step.Value, range.Min, range.Max), Is.EqualTo((decimal)offset));
         }
 
         /// <summary>Gets the names of the listed options whose <see cref="ShowInSettingUIWhenAttribute"/> conditions hold.</summary>
