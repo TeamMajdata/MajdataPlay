@@ -577,8 +577,15 @@ namespace MajdataPlay
             var sourceFile = systemFile ?? userFile;
             var sourceName = systemFile is not null ? SystemSettingsFileName : UserSettingsFileName;
             SystemSettings = ReadSettings<SystemSetting>(systemDocument, serializer, sourceFile, sourceName);
+#if UNITY_ANDROID || UNITY_IOS
+            if (userFile is null && systemFile is null)
+            {
+                InitializeMobilePlayArea(SystemSettings.Rendering, Screen.width, Screen.height,
+                    ScreenPosCanvasLayoutProvider.DefaultReferenceResolution);
+            }
+#endif
             UserSettingsPath = userFile ?? CreateSettingsFile(UserSettingsFileName, UserSettings);
-            SystemSettingsPath = systemFile ?? WriteSettingsFile(SystemSettingsFileName, SerializeSystemSettings());
+            SystemSettingsPath = systemFile ?? CreateSettingsFile(SystemSettingsFileName, SystemSettings);
 
 #if UNITY_STANDALONE
             var inputDevice = SystemSettings.IO.InputDevice;
@@ -591,6 +598,27 @@ namespace MajdataPlay
             ImportLegacyMachineDescription(systemDocument);
 
             MajDebug.MinLogLevel = SystemSettings.Debug.DebugLevel;
+        }
+
+        /// <summary>Applies the initial mobile layout on first launch when screen dimensions are available.</summary>
+        /// <param name="options">The device's rendering settings.</param>
+        /// <param name="screenWidth">The screen width in pixels.</param>
+        /// <param name="screenHeight">The screen height in pixels.</param>
+        /// <param name="referenceResolution">The unmodified reference resolution of the canvas.</param>
+        internal static void InitializeMobilePlayArea(RenderingOptions options, int screenWidth, int screenHeight,
+                                                      Vector2 referenceResolution)
+        {
+            var layout = MobilePlayAreaLayoutDetector.Detect(screenWidth, screenHeight, referenceResolution,
+                options.SubDisplayOffset, options.SubDisplayScale);
+            if (layout is not { } detected)
+            {
+                return;
+            }
+
+            options.MainScreenScale = detected.MainScreenScale;
+            options.MainScreenOffset = detected.MainScreenOffset;
+            MajDebug.LogInfo(nameof(MajEnv),
+                $"Initialized the mobile play area for {screenWidth}x{screenHeight}: scale {detected.MainScreenScale}, offset {detected.MainScreenOffset}");
         }
 
         /// <summary>Imports a legacy machine_description.json into <see cref="OnlineOptions.Machine"/> of <see cref="SystemSettings"/>.</summary>
@@ -617,7 +645,7 @@ namespace MajdataPlay
                 return;
             }
             SystemSettings.Network.Online.Machine = machine;
-            SystemSettingsPath = WriteSettingsFile(SystemSettingsFileName, SerializeSystemSettings());
+            SystemSettingsPath = WriteSettingsFile(SystemSettingsFileName, Serializer.Json.Serialize(SystemSettings, UserJsonReaderOption));
             BackupLegacyMachineDescription(legacyFile);
         }
 
@@ -726,31 +754,6 @@ namespace MajdataPlay
             return WriteSettingsFile(name, Serializer.Json.Serialize(settings, UserJsonReaderOption));
         }
 
-        /// <summary>Serializes <see cref="SystemSettings"/>, leaving out a play-area layout the mobile defaults still have to derive.</summary>
-        /// <returns>The text of system-settings.json.</returns>
-        /// <remarks>
-        /// On mobile, while neither main screen setting was ever assigned, the two keys stay out of the file. A launch that
-        /// ends before the layout is derived for the screen then finds them missing again instead of a placeholder layout
-        /// that would be kept as if the user had chosen it.
-        /// </remarks>
-        private static string SerializeSystemSettings()
-        {
-            var json = Serializer.Json.Serialize(SystemSettings, UserJsonReaderOption);
-#if UNITY_ANDROID || UNITY_IOS
-            if (!SystemSettings.Rendering.HasMainScreenLayout)
-            {
-                var document = ParseSettingsDocument(json, SystemSettingsFileName)!;
-                if (document[nameof(SystemSetting.Rendering)] is JObject rendering)
-                {
-                    rendering.Remove(nameof(RenderingOptions.MainScreenScale));
-                    rendering.Remove(nameof(RenderingOptions.MainScreenOffset));
-                }
-                json = document.ToString();
-            }
-#endif
-            return json;
-        }
-
         /// <summary>Parses the text of a settings file into its JSON document.</summary>
         /// <param name="json">The text of the settings file.</param>
         /// <param name="fileName">The settings file name, used in error messages.</param>
@@ -788,6 +791,7 @@ namespace MajdataPlay
             SettingMigration.Migrate(userDocument ?? new JObject(), systemDocument ?? new JObject(), serializer);
             return (userDocument?.ToObject<UserSetting>(serializer), systemDocument?.ToObject<SystemSetting>(serializer));
         }
+
         private static void ReadiOSNativeSettings()
         {
 #if UNITY_IOS
@@ -1090,7 +1094,7 @@ namespace MajdataPlay
             //listConfig.SelectedSongIndex = SongStorage.WorkingCollection.Index;
             //listConfig.SelectedDir = SongStorage.CollectionIndex;
 
-            var systemJson = SerializeSystemSettings();
+            var systemJson = Serializer.Json.Serialize(SystemSettings, UserJsonReaderOption);
 
             // system-settings.json describes this device, so it stays local whatever copy the user settings come from.
             // It is written first: settings.json may still hold the legacy system settings until it is rewritten.

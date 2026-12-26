@@ -75,7 +75,6 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That(names[0], Is.EqualTo(nameof(RenderingOptions.RenderQuality)));
             Assert.That(names.GetRange(names.Count - s_screenOptionNames.Length, s_screenOptionNames.Length), Is.EqualTo(s_screenOptionNames));
             Assert.That(names, Has.No.Member(nameof(RenderingOptions.MainScreenCachedScreenCenterY)));
-            Assert.That(names, Has.No.Member(nameof(RenderingOptions.MobilePlayAreaDefaultsMigrated)));
             Assert.That(names, Has.Member(nameof(RenderingOptions.UIOutlineMode)));
             Assert.That(names, Has.Member(nameof(RenderingOptions.UIBackdropStyle)));
             Assert.That(names, Has.No.Member("UIBackdropBlur"));
@@ -87,72 +86,48 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
 #endif
         }
 
-        /// <summary>Checks that the detector writes the mobile defaults once, inside the range of the option, and leaves saved values untouched.</summary>
-        [Test]
-        public void MobilePlayAreaDefaults_WriteScreenSpecificGapOnceAndKeepSavedValues()
+        /// <summary>Checks that the detector returns the mobile scale and a screen-specific offset the settings menu keeps.</summary>
+        /// <param name="height">The device screen height in pixels at a width of 1080.</param>
+        /// <param name="expectedOffset">The offset snapped to the setting's range and step.</param>
+        /// <param name="expectedGap">The resulting gap in canvas units.</param>
+        [TestCase(1920, -0.26f, MobilePlayAreaLayoutDetector.DisplayGap)]
+        [TestCase(2400, -1f, 81f)]
+        public void MobilePlayAreaLayoutDetector_ReturnsLayoutWithinSettingRange(int height, float expectedOffset, float expectedGap)
         {
-#if UNITY_ANDROID || UNITY_IOS
             var reference = new Vector2(1080f, 1920f);
-            var standard = new RenderingOptions();
+            var result = MobilePlayAreaLayoutDetector.Detect(1080, height, reference, 0f, 1f);
 
-            Assert.That(MobilePlayAreaLayoutDetector.Apply(standard, 1080, 1920, reference), Is.True);
+            Assert.That(result.HasValue, Is.True);
+            var (scale, offset) = result!.Value;
+            Assert.That(scale, Is.EqualTo(0.9f));
+            Assert.That(offset, Is.EqualTo(expectedOffset));
+            AssertKeptBySettingUI(offset);
 
-            Assert.That(standard.MainScreenScale, Is.EqualTo(0.9f));
-            Assert.That(standard.MainScreenOffset, Is.EqualTo(-0.26f), "the offset is snapped onto the step grid of the option");
-            Assert.That(standard.MobilePlayAreaDefaultsMigrated, Is.True);
-            Assert.That(DisplayGap(standard, 1080, 1920, reference), Is.EqualTo(MobilePlayAreaLayoutDetector.DisplayGap).Within(1.3f));
-            AssertKeptBySettingUI(standard.MainScreenOffset);
-
-            var writtenOffset = standard.MainScreenOffset;
-            Assert.That(MobilePlayAreaLayoutDetector.Apply(standard, 1080, 1920, reference), Is.False, "the defaults are written once");
-            Assert.That(standard.MainScreenOffset, Is.EqualTo(writtenOffset));
-
-            var tall = new RenderingOptions();
-            Assert.That(MobilePlayAreaLayoutDetector.Apply(tall, 1080, 2400, reference), Is.True);
-
-            Assert.That(tall.MainScreenScale, Is.EqualTo(0.9f));
-            Assert.That(tall.MainScreenOffset, Is.EqualTo(-1f), "the offset stays inside the range of the option");
-            Assert.That(DisplayGap(tall, 1080, 2400, reference), Is.EqualTo(81f).Within(1e-2f));
-            AssertKeptBySettingUI(tall.MainScreenOffset);
-
-            var withoutSavedLayout = Read("{}");
-            Assert.That(MobilePlayAreaLayoutDetector.Apply(withoutSavedLayout, 1080, 2400, reference), Is.True);
-
-            var saved = Read("{\"MainScreenScale\":0.8,\"MainScreenOffset\":0.5}");
-            Assert.That(MobilePlayAreaLayoutDetector.Apply(saved, 1080, 2400, reference), Is.False, "saved values are kept");
-            Assert.That(saved.MainScreenScale, Is.EqualTo(0.8f));
-            Assert.That(saved.MainScreenOffset, Is.EqualTo(0.5f));
-#else
-            Assert.Ignore("The mobile play-area defaults only exist on mobile platforms.");
-#endif
+            var layout = ScreenPosCanvasLayout.Calculate(new ScreenPosCanvasLayoutInput(
+                1080, height, reference, true, offset, scale, 0f, 1f));
+            Assert.That(layout.SubCover.height * scale, Is.EqualTo(expectedGap).Within(0.2f));
         }
 
-        /// <summary>Checks that only mobile builds default to a smaller main display.</summary>
+        /// <summary>Checks that the detector waits for both screen dimensions.</summary>
+        /// <param name="width">The available screen width in pixels.</param>
+        /// <param name="height">The available screen height in pixels.</param>
+        [TestCase(0, 1920)]
+        [TestCase(1080, 0)]
+        public void MobilePlayAreaLayoutDetector_ReturnsNoLayoutWithoutScreenSize(int width, int height)
+        {
+            var reference = new Vector2(1080f, 1920f);
+
+            Assert.That(MobilePlayAreaLayoutDetector.Detect(width, height, reference, 0f, 1f), Is.Null);
+        }
+
+        /// <summary>Checks that model defaults keep the standard layout when detection has not run.</summary>
         [Test]
-        public void ScreenLayoutDefaults_UseSmallerMainScreenOnMobile()
+        public void ScreenLayoutDefaults_KeepStandardScaleAndOffset()
         {
             var options = new RenderingOptions();
-#if UNITY_ANDROID || UNITY_IOS
-            Assert.That(options.MainScreenScale, Is.EqualTo(0.9f));
-#else
-            Assert.That(options.MainScreenScale, Is.EqualTo(1f));
-#endif
-            Assert.That(options.MainScreenOffset, Is.EqualTo(1f));
-        }
 
-#if UNITY_ANDROID || UNITY_IOS
-        /// <summary>Gets the gap the written settings leave between the sub display and the main display.</summary>
-        /// <param name="options">The rendering settings to lay out.</param>
-        /// <param name="screenWidth">The screen width in pixels.</param>
-        /// <param name="screenHeight">The screen height in pixels.</param>
-        /// <param name="reference">The unmodified reference resolution of the canvas scaler.</param>
-        /// <returns>The gap in canvas units of the unmodified reference resolution.</returns>
-        private static float DisplayGap(RenderingOptions options, int screenWidth, int screenHeight, Vector2 reference)
-        {
-            var layout = ScreenPosCanvasLayout.Calculate(new ScreenPosCanvasLayoutInput(
-                screenWidth, screenHeight, reference, true, options.MainScreenOffset, options.MainScreenScale,
-                options.SubDisplayOffset, options.SubDisplayScale));
-            return layout.SubCover.height * options.MainScreenScale;
+            Assert.That(options.MainScreenScale, Is.EqualTo(1f));
+            Assert.That(options.MainScreenOffset, Is.EqualTo(1f));
         }
 
         /// <summary>Checks that the setting UI keeps an offset instead of snapping or clamping it.</summary>
@@ -166,7 +141,6 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             Assert.That((decimal)offset, Is.InRange(range.Min, range.Max));
             Assert.That(DefaultNumberEnumerator.Snap((decimal)offset, step.Value, range.Min, range.Max), Is.EqualTo((decimal)offset));
         }
-#endif
 
         /// <summary>Gets the names of the listed options whose <see cref="ShowInSettingUIWhenAttribute"/> conditions hold.</summary>
         /// <param name="options">The options the conditions are evaluated against.</param>

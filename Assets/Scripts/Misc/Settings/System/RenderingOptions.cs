@@ -62,10 +62,6 @@ namespace MajdataPlay.Settings
         private bool _legacyUIBackdropBlur;
         private int _renderScale = SettingDefaults.Rendering.RenderScale;
         private int _fpsLimit = SettingDefaults.Rendering.FPSLimit;
-        private float _mainScreenScale = SettingDefaults.Rendering.MainScreenScale;
-        private float _mainScreenOffset = SettingDefaults.Rendering.MainScreenOffset;
-        /// <summary>Stores whether the main screen scale or offset was assigned, which the mobile play-area defaults must not overwrite.</summary>
-        private bool _hasMainScreenLayout;
         private bool _deserializing;
 
         [ShowInSettingUIWhen(nameof(CompatibilityMode), false)]
@@ -319,40 +315,12 @@ namespace MajdataPlay.Settings
         /// <summary>Gets or sets the scale of the main display.</summary>
         [Step("0.01")]
         [Range("0.05", "1.5")]
-        public float MainScreenScale
-        {
-            get => _mainScreenScale;
-            set
-            {
-                _mainScreenScale = value;
-                _hasMainScreenLayout = true;
-            }
-        }
+        public float MainScreenScale { get; set; } = SettingDefaults.Rendering.MainScreenScale;
 
         /// <summary>Gets or sets the vertical offset of the main display.</summary>
         [Step("0.01")]
         [Range("-1", "1")]
-        public float MainScreenOffset
-        {
-            get => _mainScreenOffset;
-            set
-            {
-                _mainScreenOffset = value;
-                _hasMainScreenLayout = true;
-            }
-        }
-
-        /// <summary>Gets whether the main screen scale or offset holds a value that the mobile play-area defaults must not overwrite.</summary>
-        internal bool HasMainScreenLayout => _hasMainScreenLayout;
-
-        /// <summary>Gets or sets whether the one-time migration to the mobile play-area defaults already examined this install.</summary>
-        /// <remarks>
-        /// The marker is written while the settings are read on mobile, so a layout the user later returns to the earlier
-        /// 1.0 / 1.0 values is kept instead of being migrated again.
-        /// </remarks>
-        [HideInSettingUI]
-        [JsonIgnoreOnPlatform(SettingPlatform.Desktop)]
-        public bool MobilePlayAreaDefaultsMigrated { get; set; } = SettingDefaults.Rendering.MobilePlayAreaDefaultsMigrated;
+        public float MainScreenOffset { get; set; } = SettingDefaults.Rendering.MainScreenOffset;
 
         [HideInSettingUI]
         public float MainScreenCachedScreenCenterY { get; set; } = SettingDefaults.Rendering.MainScreenCachedScreenCenterY;
@@ -451,7 +419,6 @@ namespace MajdataPlay.Settings
         private void OnReading(StreamingContext context)
         {
             _deserializing = true;
-            _hasMainScreenLayout = false;
             _hasSerializedUIOutlineMode = false;
             _legacyUIOutline = false;
             _legacyUIBackgroundMode = LegacyUiBackgroundMode.OriginalAlpha;
